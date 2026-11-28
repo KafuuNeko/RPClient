@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.first
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentLimitDraft
 import me.kafuuneko.rpclient.feature.agent.model.AgentLimitField
-import me.kafuuneko.rpclient.feature.agent.model.AgentPresetItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentSettingsDialog
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolItem
@@ -28,7 +27,6 @@ import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
-import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 
@@ -43,7 +41,6 @@ class AgentUiCoordinator(
     private val mManager: () -> AgentRunManager,
     private val mChats: ChatRepository,
     private val mGroups: GroupChatRepository,
-    private val mPresets: PromptPresetRepository,
     private val mScenes: SceneStateRepository,
     private val mProgress: AgentProgressStore,
     private val mToolConfigurations: ToolConfigRepository? = null,
@@ -80,7 +77,7 @@ class AgentUiCoordinator(
      *
      * @param conversation 当前单聊或群聊身份引用。
      * @param previous 页面已持有的 Agent 状态快照。
-     * @param settings 是否一并加载设置页所需的预设、工具列表与剧情状态。
+     * @param settings 是否一并加载设置页所需的工具列表与剧情状态。
      * @return 更新后的完整 Agent 状态树。
      */
     suspend fun load(
@@ -88,22 +85,10 @@ class AgentUiCoordinator(
         previous: AgentUiState,
         settings: Boolean = previous.settingsLoaded,
     ): AgentUiState {
-        // 读取会话级别的 Agent 开关与预设绑定。
-        val enabled: Boolean
-        val preset: Long?
-        when (conversation) {
-            is ConversationRef.Single -> {
-                val session = mChats.getSessionById(conversation.id) ?: return AgentUiState()
-                enabled = session.agentEnabled
-                preset = session.agentPromptPresetId
-            }
-
-            is ConversationRef.Group -> {
-                val session = mGroups.getSessionById(conversation.id) ?: return AgentUiState()
-                enabled = session.agentEnabled
-                preset = session.agentPromptPresetId
-            }
-        }
+        val enabled = when (conversation) {
+            is ConversationRef.Single -> mChats.getSessionById(conversation.id)?.agentEnabled
+            is ConversationRef.Group -> mGroups.getSessionById(conversation.id)?.agentEnabled
+        } ?: return AgentUiState()
         // 读取内置覆写显示名与已配置 HTTP 工具名，供任务卡与设置页共用。
         val overrideDisplayNames = mToolConfigurations?.overrides().orEmpty().mapNotNull { entry ->
             val label = runCatching {
@@ -132,18 +117,17 @@ class AgentUiCoordinator(
             enabled = enabled,
             tasks = tasks,
             question = question,
-            selectedPresetId = preset,
         )
         if (!settings) return base
         return loadSettings(conversation, base, overrideDisplayNames, configuredTools)
     }
 
-    /** 设置数据仅在打开设置时加载，任务刷新不反复构建剧情和预设列表。 */
+    /** 设置数据仅在打开设置时加载，任务刷新不反复构建工具列表和剧情状态。 */
     private suspend fun loadSettings(
         conversation: ConversationRef, base: AgentUiState,
         overrideDisplayNames: Map<String, String>, configuredTools: List<ToolDefinition>,
     ): AgentUiState {
-        // 加载设置页所需的工具清单、预设列表、成本限额与剧情状态修订历史。
+        // 加载设置页所需的工具策略、成本限额与剧情状态修订历史。
         val policy = mRuns.policy(conversation)
         val selected = mRuns.enabledTools(policy)
         val scene = mScenes.get(conversation)
@@ -156,10 +140,6 @@ class AgentUiCoordinator(
                 difference = sceneDifference(previousJson, revision.stateJson),
             )
         }.reversed()
-        val presets = listOf(AgentPresetItem(id = null, name = "")) +
-            mPresets.observePresets().first()
-                .filter { it.preset.id > 0 }
-                .map { AgentPresetItem(id = it.preset.id, name = it.preset.name) }
         // 按连接一次性探测 URL 与本机凭据就绪状态，避免多个绑定工具重复访问 Keystore。
         val connectionsById = mToolConfigurations?.connections().orEmpty().associateBy { it.id }
         val connectionStates = connectionsById.mapValues { (_, connection) ->
@@ -198,7 +178,6 @@ class AgentUiCoordinator(
                     label = overrideDisplayNames[spec.toolId],
                 )
             } + external,
-            presets = presets,
             memoryReadOnly = policy.memoryReadOnly,
             autoPromoteMemory = policy.autoPromoteMemory,
             limits = AgentLimitDraft(
@@ -312,7 +291,6 @@ class AgentUiCoordinator(
         // 读取当前权威策略并按动作计算目标配置。
         var policy = mRuns.policy(conversation)
         var enabled = state.enabled
-        var presetId = state.selectedPresetId
         var nextDialog = state.settingsDialog
         when (action) {
             is AgentUiAction.ToggleEnabled -> {
@@ -320,7 +298,6 @@ class AgentUiCoordinator(
                 if (!enabled) nextDialog = AgentSettingsDialog.None
             }
 
-            is AgentUiAction.SelectPreset -> presetId = action.id
             is AgentUiAction.ToggleMemoryReadOnly -> {
                 policy = policy.copy(memoryReadOnly = action.enabled)
             }
@@ -352,7 +329,7 @@ class AgentUiCoordinator(
         }
         // 校验并原子保存策略，若限额越界则保留弹窗并就地提示。
         try {
-            mRuns.saveSettings(conversation, enabled, presetId, policy)
+            mRuns.saveSettings(conversation = conversation, enabled = enabled, policy = policy)
         } catch (_: IllegalArgumentException) {
             return invalidLimitState(state)
         }

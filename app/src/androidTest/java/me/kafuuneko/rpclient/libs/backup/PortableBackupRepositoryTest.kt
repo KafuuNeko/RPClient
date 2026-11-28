@@ -423,10 +423,10 @@ class PortableBackupRepositoryTest {
             val conversation = ConversationRef.Single(chat)
             val runs = koin.get<AgentRunRepository>()
             runs.saveSettings(
-                conversation,
-                true,
-                null,
-                runs.policy(conversation).copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+                conversation = conversation,
+                enabled = true,
+                policy = runs.policy(conversation)
+                    .copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
             )
             koin.get<SceneStateRepository>().update(
                 conversation,

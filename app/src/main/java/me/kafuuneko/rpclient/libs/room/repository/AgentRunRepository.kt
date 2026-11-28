@@ -58,13 +58,15 @@ class AgentRunRepository(
         }
 
     /**
-     * 保存会话开关、预设及工具策略，并在同一事务先撤销当前运行资格。
-     * @param policy 新策略；为空时只修改开关与预设。提交时钟由仓库保留。
+     * 保存会话开关及工具策略，并在同一事务撤销当前运行资格。
+     *
+     * @param conversation 当前单聊或群聊。
+     * @param enabled 是否启用 Agent。
+     * @param policy 新策略，传空值时沿用现有策略。提交时钟由仓库维护。
      */
     suspend fun saveSettings(
         conversation: ConversationRef,
         enabled: Boolean,
-        presetId: Long?,
         policy: ConversationToolPolicy? = null,
     ) = mDatabase.withTransaction {
         val current = this@AgentRunRepository.policy(conversation)
@@ -77,10 +79,10 @@ class AgentRunRepository(
         // 设置更新与撤权原子提交，页面的旧表单不能恢复旧运行。
         when (conversation) {
             is ConversationRef.Single -> mDatabase.getChatSessionDao()
-                .updateAgentSettings(conversation.id, enabled, presetId)
+                .updateAgentSettings(id = conversation.id, enabled = enabled)
 
             is ConversationRef.Group -> mDatabase.getGroupChatSessionDao()
-                .updateAgentSettings(conversation.id, enabled, presetId)
+                .updateAgentSettings(id = conversation.id, enabled = enabled)
         }
         mDao.updatePolicy(next)
         revokeActive(conversation, AgentRunState.Cancelled)

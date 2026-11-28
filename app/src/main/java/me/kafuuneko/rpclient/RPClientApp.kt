@@ -271,7 +271,7 @@ internal fun createAppModules() = module {
     single {
         AgentUiCoordinator(
             mRuns = get(), mManager = { get<AgentRunManager>() },
-            mChats = get(), mGroups = get(), mPresets = get(), mScenes = get(),
+            mChats = get(), mGroups = get(), mScenes = get(),
             mProgress = get(), mToolConfigurations = get(), mToolStatus = get(), mCatalog = get(),
         )
     }

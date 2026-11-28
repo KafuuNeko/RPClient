@@ -1669,7 +1669,6 @@
     <string name="agent_enable">Включить Agent для этого чата</string>
     <string name="agent_model_capability_hint">Поддержка инструментов зависит от модели. Для неизвестной модели выполняется нативный вызов без платной проверки.</string>
     <string name="agent_preset">Набор подсказок Agent: %1$s</string>
-    <string name="agent_follow_active_preset">Использовать активный набор</string>
     <string name="agent_memory_read_only">Память только для чтения</string>
     <string name="agent_auto_promote">Разрешить автоматическое повышение памяти</string>
     <string name="agent_select_tools">Выбрать инструменты</string>
@@ -1721,7 +1720,6 @@
     <string name="agent_repeated_reads">Повторное чтение не дало новой информации. Инструменты отключены для итогового ответа.</string>
     <string name="agent_unsupported_models">Вызов инструментов отключён или не поддерживается для: %1$s. Выберите другую модель или отключите Agent.</string>
     <string name="agent_enable_desc">Разрешает персонажу вызывать инструменты для лора, памяти, состояния сцены и др.</string>
-    <string name="agent_preset_label">Пресет Agent</string>
     <string name="agent_memory_read_only_desc">Agent может искать и читать память, но не может записывать или изменять её.</string>
     <string name="agent_auto_promote_desc">Автоматически переносит несобытийные факты в память персонажа без подтверждения.</string>
     <string name="agent_tools_enabled_count">Включено %1$d / %2$d</string>

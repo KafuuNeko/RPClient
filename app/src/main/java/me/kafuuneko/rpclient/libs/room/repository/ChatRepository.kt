@@ -242,7 +242,6 @@ class ChatRepository(
                     recallMemoryInNormalChat = current.recallMemoryInNormalChat,
                     agentEnabled = current.agentEnabled,
                     agentSettingsVersion = current.agentSettingsVersion,
-                    agentPromptPresetId = current.agentPromptPresetId,
                 )
             )
             session.id
@@ -441,7 +440,6 @@ class ChatRepository(
                 recallMemoryInNormalChat = current.recallMemoryInNormalChat,
                 agentEnabled = current.agentEnabled,
                 agentSettingsVersion = current.agentSettingsVersion,
-                agentPromptPresetId = current.agentPromptPresetId,
             )
         )
     }

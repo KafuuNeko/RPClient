@@ -1659,7 +1659,6 @@
     <string name="agent_enable">Enable Agent for this conversation</string>
     <string name="agent_model_capability_hint">Tool support follows model settings. Unknown models use native calls without a paid probe.</string>
     <string name="agent_preset">Agent preset: %1$s</string>
-    <string name="agent_follow_active_preset">Follow active preset</string>
     <string name="agent_memory_read_only">Read-only memory</string>
     <string name="agent_auto_promote">Allow automatic memory promotion</string>
     <string name="agent_select_tools">Choose tools</string>
@@ -1711,7 +1710,6 @@
     <string name="agent_repeated_reads">Repeated reads produced no new information. Tools were disabled for the final reply.</string>
     <string name="agent_unsupported_models">Tool calling is disabled or unsupported for: %1$s. Choose another model or disable Agent.</string>
     <string name="agent_enable_desc">Allow the character to call tools for lore, memory, scene state and more.</string>
-    <string name="agent_preset_label">Agent preset</string>
     <string name="agent_memory_read_only_desc">Agent can search and read memories, but cannot write or modify them.</string>
     <string name="agent_auto_promote_desc">Promote non-event memories to character memory without asking each time.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d enabled</string>

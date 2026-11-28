@@ -1641,7 +1641,6 @@
     <string name="agent_enable">이 대화에서 Agent 사용</string>
     <string name="agent_model_capability_hint">도구 지원은 모델 설정을 따릅니다. 알 수 없는 모델은 유료 사전 검사 없이 기본 호출을 시도합니다.</string>
     <string name="agent_preset">Agent 프리셋: %1$s</string>
-    <string name="agent_follow_active_preset">활성 프리셋 따르기</string>
     <string name="agent_memory_read_only">메모리 읽기 전용</string>
     <string name="agent_auto_promote">메모리 범위 자동 승격 허용</string>
     <string name="agent_select_tools">도구 선택</string>
@@ -1693,7 +1692,6 @@
     <string name="agent_repeated_reads">반복 읽기에서 새로운 정보를 얻지 못했습니다. 최종 답변을 위해 도구를 비활성화했습니다.</string>
     <string name="agent_unsupported_models">다음 모델은 도구 호출이 비활성화되었거나 지원되지 않습니다: %1$s. 다른 모델을 선택하거나 Agent를 끄세요.</string>
     <string name="agent_enable_desc">답변 전에 월드북, 기억, 장면 상태 등의 도구를 호출할 수 있도록 허용합니다.</string>
-    <string name="agent_preset_label">Agent 프리셋</string>
     <string name="agent_memory_read_only_desc">Agent가 기억을 검색하고 읽을 수만 있으며 쓰거나 수정할 수 없습니다.</string>
     <string name="agent_auto_promote_desc">사건 외 기억을 매번 확인하지 않고 캐릭터 공통 기억으로 자동 승격합니다.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d개 사용</string>

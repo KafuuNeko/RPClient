@@ -28,7 +28,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
@@ -37,27 +36,16 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -65,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import me.kafuuneko.rpclient.R
-import me.kafuuneko.rpclient.feature.agent.model.AgentPresetItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionKind
 import me.kafuuneko.rpclient.feature.agent.model.AgentStepItem
@@ -88,13 +75,12 @@ import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.PageSwitch
 import me.kafuuneko.rpclient.ui.widgets.SettingsSection
-import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
 import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 
 /**
  * 会话独立 Agent 设置分区，沿用单聊/群聊设置页的毛玻璃控件与弹窗交互体系。
  * - 关闭时仅展示紧凑的主开关行，不占据首屏高频操作区。
- * - 开启后提供预设下拉菜单、记忆权限开关，以及工具、运行限额与剧情状态三个独立弹窗入口。
+ * - 开启后提供记忆权限开关，以及工具、运行限额与剧情状态三个独立弹窗入口。
  *
  * @param state 当前会话的 Agent 状态树。
  * @param emit 宿主页面的 Agent 意图发送回调。
@@ -121,11 +107,6 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
                 HorizontalDivider(
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                )
-                AgentPresetDropdown(
-                    presets = state.presets,
-                    selectedPresetId = state.selectedPresetId,
-                    onSelect = { presetId -> emit(AgentUiAction.SelectPreset(presetId)) },
                 )
                 AgentSettingsSwitchRow(
                     title = stringResource(R.string.agent_memory_read_only),
@@ -779,68 +760,6 @@ private fun AgentQuestionSection(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-        }
-    }
-}
-
-/** 与 UserPersonaPicker 一致的下拉菜单样式，用于选择当前会话绑定的 Agent 预设。 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AgentPresetDropdown(
-    presets: List<AgentPresetItem>,
-    selectedPresetId: Long?,
-    onSelect: (Long?) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val followActiveLabel = stringResource(R.string.agent_follow_active_preset)
-    val selectedName = presets.firstOrNull { it.id == selectedPresetId }
-        ?.name
-        ?.takeIf { it.isNotBlank() }
-        ?: followActiveLabel
-    val shape = RoundedCornerShape(12.dp)
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        PageOutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            singleLine = true,
-            shape = shape,
-            label = { Text(stringResource(R.string.agent_preset_label)) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(
-                    type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                    enabled = true,
-                )
-                .generalContentBackground(shape = shape, hasLabel = true),
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            presets.forEach { preset ->
-                val isSelected = preset.id == selectedPresetId
-                val label = preset.name.ifBlank { followActiveLabel }
-                DropdownMenuItem(
-                    modifier = Modifier.semantics { selected = isSelected },
-                    text = { Text(label) },
-                    trailingIcon = {
-                        if (isSelected) {
-                            Icon(imageVector = Icons.Rounded.Check, contentDescription = null)
-                        }
-                    },
-                    onClick = {
-                        expanded = false
-                        onSelect(preset.id)
-                    },
-                )
             }
         }
     }

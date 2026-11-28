@@ -158,7 +158,7 @@ class AgentRuntimeIntegrationTest {
                 userPersonaId = 1
             )
         )
-        mRuns.saveSettings(mConversation, true, null)
+        mRuns.saveSettings(conversation = mConversation, enabled = true)
     }
 
     @After
@@ -207,8 +207,6 @@ class AgentRuntimeIntegrationTest {
                 get<AgentCheckpointStore>(),
                 get<AgentCheckpointCodec>(),
                 get<LLMRepository>(),
-                mChats,
-                mGroups,
                 get<ToolCallingCapabilityResolver>(),
                 get<ConversationGenerationActivityRegistry>(),
                 scope
@@ -330,10 +328,9 @@ class AgentRuntimeIntegrationTest {
     @Test
     fun limitsReserveAToolFreeFinalRequestAndFreezePrefix(): Unit = runBlocking {
         mRuns.saveSettings(
-            mConversation,
-            true,
-            null,
-            mRuns.policy(mConversation).copy(maxToolRounds = 1, maxModelRequests = 3)
+            conversation = mConversation,
+            enabled = true,
+            policy = mRuns.policy(mConversation).copy(maxToolRounds = 1, maxModelRequests = 3)
         )
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
@@ -367,10 +364,9 @@ class AgentRuntimeIntegrationTest {
     @Test
     fun watermarkCompactsOnlyOldHistoryAndCountsTheSummaryRequest(): Unit = runBlocking {
         mRuns.saveSettings(
-            mConversation,
-            true,
-            null,
-            mRuns.policy(mConversation).copy(compactionWatermarkPercent = 1)
+            conversation = mConversation,
+            enabled = true,
+            policy = mRuns.policy(mConversation).copy(compactionWatermarkPercent = 1)
         )
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
@@ -419,7 +415,7 @@ class AgentRuntimeIntegrationTest {
                 userPersonaId = 1
             )
         )
-        mRuns.saveSettings(group, true, null)
+        mRuns.saveSettings(conversation = group, enabled = true)
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
                 when (index) {
@@ -626,10 +622,9 @@ class AgentRuntimeIntegrationTest {
                 )
             )
             mRuns.saveSettings(
-                mConversation,
-                true,
-                null,
-                mRuns.policy(mConversation)
+                conversation = mConversation,
+                enabled = true,
+                policy = mRuns.policy(mConversation)
                     .copy(enabledToolIdsJson = "[\"upsert_memory\",\"promote_memory_scope\"]")
             )
             val memories = get<MemoryRepository>()
@@ -683,10 +678,9 @@ class AgentRuntimeIntegrationTest {
             }
             // 只读策略在执行器入口强制执行，不能用旧调用或新调用绕过。
             mRuns.saveSettings(
-                mConversation,
-                true,
-                null,
-                mRuns.policy(mConversation).copy(memoryReadOnly = true)
+                conversation = mConversation,
+                enabled = true,
+                policy = mRuns.policy(mConversation).copy(memoryReadOnly = true)
             )
             val token = mRuns.start(mConversation, mCharacterId, 1)
             val step = mRuns.appendStep(token, "Tools")
@@ -863,10 +857,9 @@ class AgentRuntimeIntegrationTest {
                 listOf(search, reader, custom).forEach { configurations.save(it) }
                 val ids = listOf(search, reader, custom).map { "http.${it.id}" }
                 mRuns.saveSettings(
-                    mConversation,
-                    true,
-                    null,
-                    mRuns.policy(mConversation)
+                    conversation = mConversation,
+                    enabled = true,
+                    policy = mRuns.policy(mConversation)
                         .copy(enabledToolIdsJson = JsonArray().apply { ids.forEach(::add) }
                             .toString())
                 )
@@ -932,10 +925,10 @@ class AgentRuntimeIntegrationTest {
             val tool = configurations.template(false).copy(connectionId = connection.id)
             configurations.save(tool)
             mRuns.saveSettings(
-                mConversation,
-                true,
-                null,
-                mRuns.policy(mConversation).copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+                conversation = mConversation,
+                enabled = true,
+                policy = mRuns.policy(mConversation)
+                    .copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
             )
             AgentHttpServer { index, _ ->
                 AgentHttpServer.Reply(
@@ -979,10 +972,10 @@ class AgentRuntimeIntegrationTest {
             )
             configurations.save(tool)
             mRuns.saveSettings(
-                mConversation,
-                true,
-                null,
-                mRuns.policy(mConversation).copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+                conversation = mConversation,
+                enabled = true,
+                policy = mRuns.policy(mConversation)
+                    .copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
             )
             AgentHttpServer { index, _ ->
                 AgentHttpServer.Reply(
@@ -1026,10 +1019,10 @@ class AgentRuntimeIntegrationTest {
                 .copy(name = "http_write", connectionId = connection.id, mappingJson = "{}")
             configurations.save(tool)
             mRuns.saveSettings(
-                mConversation,
-                true,
-                null,
-                mRuns.policy(mConversation).copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+                conversation = mConversation,
+                enabled = true,
+                policy = mRuns.policy(mConversation)
+                    .copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
             )
             // 用户确认之后才发生一次真实网络派发，失败不能转成可恢复的模型重试。
             AgentHttpServer { _, _ ->
@@ -1182,7 +1175,7 @@ class AgentRuntimeIntegrationTest {
                         userPersonaId = 1,
                     ),
                 )
-                runs.saveSettings(session, true, null)
+                runs.saveSettings(conversation = session, enabled = true)
                 assertTrue("custom_note" in runs.enabledTools(runs.policy(session)))
                 val draft = requireNotNull(editor.builtin("custom_note"))
                 editor.saveBuiltinDraft(

@@ -1059,7 +1059,6 @@ class GroupChatRepository(
                 recallMemoryInNormalChat = current.recallMemoryInNormalChat,
                 agentEnabled = current.agentEnabled,
                 agentSettingsVersion = current.agentSettingsVersion,
-                agentPromptPresetId = current.agentPromptPresetId,
             )
         )
     }

@@ -22,8 +22,6 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
-import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
-import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.utils.jsonObject
 
@@ -45,8 +43,6 @@ class AgentRunManager(
     private val mStore: AgentCheckpointStore,
     private val mCodec: AgentCheckpointCodec,
     private val mProviders: LLMRepository,
-    private val mChats: ChatRepository,
-    private val mGroups: GroupChatRepository,
     private val mCapabilities: ToolCallingCapabilityResolver,
     private val mActivities: ConversationGenerationActivityRegistry,
     application: AgentApplicationScope,
@@ -61,7 +57,12 @@ class AgentRunManager(
     /** 返回独立工具请求的同源预算检查信息，不影响普通生成的检查器快照。 */
     fun inspection(conversation: ConversationRef) = mComposer.inspection(conversation)
 
-    /** 创建新运行，准备阶段固定身份、预设和模型配置。 */
+    /**
+     * 创建新运行，准备阶段固定输入中的身份、预设和模型配置。
+     *
+     * @param input 生成入口采集的本轮输入快照。
+     * @return 完成时使用的运行计划。
+     */
     suspend fun run(input: AgentTurnInput): AgentTurnPlan = withContext(Dispatchers.IO) {
         // 先等待冷启动异常回收完成，再校验供应商启用与工具调用能力。
         mInitialization.await()
@@ -75,11 +76,8 @@ class AgentRunManager(
             val started =
                 mRuns.start(input.conversation, input.characterId, input.personaId, input.batchId)
             token = started
-            val preset = when (val conversation = input.conversation) {
-                is ConversationRef.Single -> mChats.getSessionById(conversation.id)?.agentPromptPresetId
-                is ConversationRef.Group -> mGroups.getSessionById(conversation.id)?.agentPromptPresetId
-            }
-            val checkpoint = AgentRuntimeCheckpoint(mComposer.prepare(input, preset, started))
+            val checkpoint =
+                AgentRuntimeCheckpoint(mComposer.prepare(input = input, token = started))
             mRuntime.save(started, checkpoint)
             mRuntime.execute(started, checkpoint)
         } catch (error: Exception) {

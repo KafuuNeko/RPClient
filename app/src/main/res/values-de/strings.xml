@@ -1652,7 +1652,6 @@
     <string name="agent_enable">Agent für diesen Chat aktivieren</string>
     <string name="agent_model_capability_hint">Die Modellkonfiguration bestimmt die Werkzeugunterstützung. Unbekannte Modelle werden direkt ohne kostenpflichtigen Test aufgerufen.</string>
     <string name="agent_preset">Agent-Vorlage: %1$s</string>
-    <string name="agent_follow_active_preset">Aktiver Vorlage folgen</string>
     <string name="agent_memory_read_only">Erinnerungen nur lesen</string>
     <string name="agent_auto_promote">Erinnerungen automatisch hochstufen</string>
     <string name="agent_select_tools">Werkzeuge auswählen</string>
@@ -1704,7 +1703,6 @@
     <string name="agent_repeated_reads">Wiederholtes Lesen lieferte keine neuen Informationen. Werkzeuge wurden für die abschließende Antwort deaktiviert.</string>
     <string name="agent_unsupported_models">Werkzeugaufrufe sind für folgende Modelle deaktiviert oder nicht unterstützt: %1$s. Anderes Modell wählen oder Agent deaktivieren.</string>
     <string name="agent_enable_desc">Erlaubt der Figur Werkzeuge für Weltenbuch, Erinnerungen, Szenenstatus und mehr.</string>
-    <string name="agent_preset_label">Agent-Vorlage</string>
     <string name="agent_memory_read_only_desc">Agent kann Erinnerungen suchen und lesen, aber nicht schreiben oder ändern.</string>
     <string name="agent_auto_promote_desc">Übernimmt Nicht-Ereignis-Erinnerungen ohne Rückfrage in den Figurenspeicher.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d aktiv</string>

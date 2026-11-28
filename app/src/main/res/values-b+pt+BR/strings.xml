@@ -1663,7 +1663,6 @@ Falhas: %2$d</string>
     <string name="agent_enable">Ativar Agent nesta conversa</string>
     <string name="agent_model_capability_hint">O suporte a ferramentas segue o modelo. Modelos desconhecidos usam chamadas nativas sem teste pago.</string>
     <string name="agent_preset">Predefinição do Agent: %1$s</string>
-    <string name="agent_follow_active_preset">Seguir predefinição ativa</string>
     <string name="agent_memory_read_only">Memória somente leitura</string>
     <string name="agent_auto_promote">Permitir promoção automática de memória</string>
     <string name="agent_select_tools">Escolher ferramentas</string>
@@ -1715,7 +1714,6 @@ Falhas: %2$d</string>
     <string name="agent_repeated_reads">As leituras repetidas não trouxeram novas informações. As ferramentas foram desativadas para a resposta final.</string>
     <string name="agent_unsupported_models">Chamadas de ferramentas desativadas ou sem suporte em: %1$s. Escolha outro modelo ou desative o Agent.</string>
     <string name="agent_enable_desc">Permite que o personagem use ferramentas para livro do mundo, memórias, estado da cena e mais.</string>
-    <string name="agent_preset_label">Predefinição do Agent</string>
     <string name="agent_memory_read_only_desc">O Agent pode buscar e ler memórias, mas não pode gravar nem alterar.</string>
     <string name="agent_auto_promote_desc">Promove memórias que não sejam eventos para a memória do personagem sem confirmar a cada vez.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d ativadas</string>

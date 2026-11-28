@@ -10,9 +10,14 @@ import me.kafuuneko.rpclient.libs.room.model.MessageType
 /** 单聊会话元数据访问接口；消息写入和世界书运行时状态不得在此处单独编排。 */
 @Dao
 interface ChatSessionDao : MutableDao<ChatSession> {
-    /** 原子修改 Agent 配置并撤销此前读取的设置版本。 */
-    @Query("UPDATE chat_sessions SET agentEnabled = :enabled, agentPromptPresetId = :presetId, agentSettingsVersion = agentSettingsVersion + 1 WHERE id = :id")
-    suspend fun updateAgentSettings(id: Long, enabled: Boolean, presetId: Long?)
+    /**
+     * 原子更新 Agent 开关和设置版本，使旧运行持有的版本失效。
+     *
+     * @param id 单聊会话 ID。
+     * @param enabled 是否启用 Agent。
+     */
+    @Query("UPDATE chat_sessions SET agentEnabled = :enabled, agentSettingsVersion = agentSettingsVersion + 1 WHERE id = :id")
+    suspend fun updateAgentSettings(id: Long, enabled: Boolean)
 
     /** 仅更新记忆开关，避免会话草稿覆盖其他字段。 */
     @Query("UPDATE chat_sessions SET inheritCharacterMemory = :inherit, recallMemoryInNormalChat = :recall WHERE id = :id")

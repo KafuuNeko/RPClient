@@ -1659,7 +1659,6 @@
     <string name="agent_enable">Activer Agent pour cette conversation</string>
     <string name="agent_model_capability_hint">Les outils dépendent du modèle. Les modèles inconnus utilisent directement les appels natifs sans test payant.</string>
     <string name="agent_preset">Préréglage Agent : %1$s</string>
-    <string name="agent_follow_active_preset">Suivre le préréglage actif</string>
     <string name="agent_memory_read_only">Mémoire en lecture seule</string>
     <string name="agent_auto_promote">Autoriser la promotion automatique de mémoire</string>
     <string name="agent_select_tools">Choisir les outils</string>
@@ -1711,7 +1710,6 @@
     <string name="agent_repeated_reads">Les lectures répétées n’ont fourni aucune nouvelle information. Les outils ont été désactivés pour la réponse finale.</string>
     <string name="agent_unsupported_models">Les appels d’outils sont désactivés ou non pris en charge pour : %1$s. Choisissez un autre modèle ou désactivez Agent.</string>
     <string name="agent_enable_desc">Autorise le personnage à appeler des outils pour le lore, la mémoire, l’état de scène, etc.</string>
-    <string name="agent_preset_label">Préréglage Agent</string>
     <string name="agent_memory_read_only_desc">Agent peut chercher et lire la mémoire, sans pouvoir écrire ni modifier.</string>
     <string name="agent_auto_promote_desc">Promeut les souvenirs hors événements vers la mémoire du personnage sans confirmation.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d actifs</string>

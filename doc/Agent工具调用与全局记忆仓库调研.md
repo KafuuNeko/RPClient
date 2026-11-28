@@ -1,6 +1,6 @@
 # Agent 工具链调用实施计划与架构规范
 
-修订日期：2026-11-27。代码基线：`901d5c29`（分支 `feature/agent`，Room schema `v7`）。
+修订于 2026-11-28。代码基线为 `901d5c29`（分支 `feature/agent`，Room schema `v7`）。
 
 本文面向执行 AI 直接实施，聚焦**本版本的核心 Agent 工具链调用能力**：五协议原生工具调用、单聊与群聊运行循环、全套本地内置工具（世界书、聊天历史、记忆读写/提升、掷骰、计算、剧情状态、`ask_user`）、80% 水位上下文压缩，以及配置化 HTTP 工具（含 `web_search` 与 `read_url`）与安全围栏。
 
@@ -18,7 +18,7 @@
 ### 本版本交付范围
 
 - **五协议原生工具调用**：在不破坏普通生成契约的前提下，为五种协议补齐工具定义编码、流式与非流式调用解析、结果回传、续接载荷及 Provider 级工具能力设置。
-- **单聊与群聊 Agent 运行引擎**：每会话独立 `agentEnabled` 开关与预设绑定；单聊内部工具循环、群聊“外层成员调度 + 内层成员工具循环”；关闭路径强制兼容原有普通生成；80% 输入预算水位压缩；聊天内默认折叠的任务卡。
+- **单聊与群聊 Agent 运行引擎**。每个会话独立启用 Agent，提示词跟随全局活动预设。单聊直接运行工具循环，群聊为每名发言成员运行工具循环。关闭 Agent 时走普通生成路径。输入预算达到 80% 时触发压缩，聊天中的任务卡默认折叠。
 - **首批本地内置工具与剧情状态**：
     - 世界书检索与读取（`search_lore` / `read_lore_entry`）
     - 当前聊天检索与读取（`search_chat` / `read_messages`）
@@ -60,7 +60,7 @@
 | 协议工厂与装饰器 | [LLMClientFactory](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMClientFactory.kt#L36)、[LLMSystemPromptClient](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMSystemPromptClient.kt#L17)、[LLMTokenUsageTrackingClient](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMTokenUsageTrackingClient.kt#L26) | 在 `LLMClient` 增加独立工具轮次方法；系统指令装饰器防重复注入；用量统计增加按 `runId` 关联与估算补全 |
 | 通用模型与校验 | [LLMModels](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/model/LLMModels.kt#L148)、[LLMContentBlock](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/model/LLMContentBlock.kt#L4)、[LLMResponseValidator](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMResponseValidator.kt#L24) | 新增独立工具轮次请求/响应/流事件模型；原有文本校验继续拒绝空正文，新校验接受合法工具响应 |
 | 协议补丁与响应边界 | [RequestBodyPatch](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/adapter/RequestBodyPatch.kt#L144)、[OpenAIResponsesResponseCodec](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/adapter/OpenAIResponsesResponseCodec.kt#L83) | 补齐 Agent 模式保护路径（含 Interactions 的 `tools`、`generation_config.tool_choice` 等）；函数调用接入执行器，未支持类型继续显式报错 |
-| 提示词预设与目录 | [PromptType](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/preset/PromptType.kt#L223)、[PromptTemplateSnapshot](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/preset/PromptTemplateSnapshot.kt#L6)、[PromptPresetCatalog](../app/src/main/java/me/kafuuneko/rpclient/feature/promptpreset/model/PromptPresetCatalog.kt#L9) | 补齐 Agent 分类与 6 个新键、会话级 `agentPromptPresetId` 覆盖与快照冻结 |
+| 提示词预设与目录 | [PromptType](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/preset/PromptType.kt#L223)、[PromptTemplateSnapshot](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/preset/PromptTemplateSnapshot.kt#L6)、[PromptPresetCatalog](../app/src/main/java/me/kafuuneko/rpclient/feature/promptpreset/model/PromptPresetCatalog.kt#L9) | 补齐 Agent 分类与 6 个新键，生成时冻结全局活动预设快照 |
 | Prompt 最终化与记忆 | [PromptRequestFinalizer](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/request/PromptRequestFinalizer.kt#L54)、[NormalMemoryPromptComposer](../app/src/main/java/me/kafuuneko/rpclient/libs/memory/NormalMemoryPromptComposer.kt#L21)、[MemoryRetriever](../app/src/main/java/me/kafuuneko/rpclient/libs/memory/MemoryRetriever.kt#L40) | 为 Agent 新增只读草稿输出入口与 `AgentPromptComposer`，复用已有记忆召回与检查器机制 |
 | 单聊生成与提交 | [ChatViewModel](../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L880)（流式 `#L2628`、返回 `#L741`、摘要 `#L2828`）、[ChatRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepository.kt#L1208) | 入口分流与繁忙注册；接入 `ChatAgentRuntime`、`AgentRunRepository` 原子提交与会话开关 |
 | 群聊调度与提交 | [GroupChatViewModel](../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/GroupChatViewModel.kt#L2848)（批次 `#L2945`、成员 `#L3020`、摘要 `#L3351`）、[GroupChatRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L887) | 保留外层成员调度，成员内部接入工具循环；处理 `deleteMessagesFrom` 的剧情状态回滚 |
@@ -142,8 +142,8 @@ feature/toolsettings → ToolConfigRepository / ToolCredentialRepository
 
 - `PromptType`、`availableMacros`、`PromptTemplateSnapshot` 与 `PromptPresetCatalog` 同步更新；缺项自动使用默认值，显式空串表示省略该段。
 - 复用 `MacroExpander` 与当轮冻结快照；工具结果、记忆正文和外部网页内容始终作为字面值，不二次展开其中的宏形文本。
-- 会话表新增可空外键 `agentPromptPresetId REFERENCES prompt_presets(id) ON DELETE SET NULL`（`NULL` 表示跟随全局活动预设）。该选择仅覆盖上述 Agent 键及 Agent 压缩所用的摘要键；角色基础设定仍沿用既有解析规则。分支复制该绑定，整库备份保留引用。
-- 一次运行开始时冻结预设快照、ID 与修订；运行中编辑或删除预设只影响新运行（删除绑定预设的会话自动回退跟随全局）。
+- 单聊与群聊统一使用全局活动预设。预设中的 Agent 指令、压缩摘要模板和基础 Prompt 复用生成入口捕获的同一份快照。
+- 编辑、切换或删除活动预设后，新生成使用更新后的活动预设。已开始的运行继续使用原快照，群聊同一批次的后续发言及挂起后恢复也沿用该快照。
 
 ### 工具与策略的自定义边界
 
@@ -151,7 +151,7 @@ feature/toolsettings → ToolConfigRepository / ToolCredentialRepository
 | --- | --- | --- |
 | 内置本地工具 | 显示名称、面向模型的工具与参数说明、适用提示、契约允许调整的默认参数，以及每会话逐项启停 | 稳定 `toolId`、处理器、**固定模型函数名**（不开放内置工具改函数名，减少冲突与模型理解退化）、参数类型、作用域和授权门禁；关闭 `ask_user` 后应用级写入确认弹窗仍独立生效 |
 | 配置化 HTTP 工具 | 新建、复制、编辑、测试、删除、导入导出；自定义模型调用名、说明、参数 Schema、连接绑定、结构化请求/响应映射及会话选用；提供 `web_search` 与 `read_url` 可复制模板 | 统一校验命名与 Schema，凭据由 `ToolCredentialRepository` 注入，走统一五协议调用路径与安全围栏 |
-| 会话 Agent 策略 | 会话开关、绑定预设、工具集、记忆写入策略（工具主动写入 / 只读记忆）、写入确认策略、轮次/Token/耗时限额与压缩水位 | 根运行统一计量；作用域、体积上限、取消撤权与安全拦截由代码强制执行 |
+| 会话 Agent 策略 | 会话开关、工具集、记忆写入策略（工具主动写入 / 只读记忆）、写入确认策略、轮次/Token/耗时限额与压缩水位 | 根运行统一计量；作用域、体积上限、取消撤权与安全拦截由代码强制执行 |
 
 内置工具覆盖按稳定 `toolId` 稀疏存储，恢复默认删除覆盖行。修改说明或默认值不撤销活动运行，停用工具或收紧权限立即生效并拒绝待执行调用。
 
@@ -214,7 +214,7 @@ feature/toolsettings → ToolConfigRepository / ToolCredentialRepository
 
 ### 开关持久化与保存
 
-- 在 `v7` 表结构（及 `v6 → v7` 迁移）中为 `chat_sessions` 与 `group_chat_sessions` 新增 3 列：`agentEnabled`（`INTEGER NOT NULL DEFAULT 0`）、`agentSettingsVersion`（`INTEGER NOT NULL DEFAULT 0`）与 `agentPromptPresetId`（`INTEGER NULL REFERENCES prompt_presets(id) ON DELETE SET NULL`）。
+- 在 `v7` 表结构及 `v6 → v7` 迁移中为 `chat_sessions` 与 `group_chat_sessions` 新增 `agentEnabled` 和 `agentSettingsVersion` 两列，类型均为 `INTEGER NOT NULL DEFAULT 0`。
 - 全局新增 `AppModel.defaultAgentEnabled`（默认 `false`），仅在新建会话时复制为初始值，不影响既有会话；迁移与旧备份缺失字段一律为 `false`。分支复制源会话当时的开关与策略。
 - 会话级工具集、记忆写入模式、限额与水位保存在会话关联表，不在两处冗余存储 `agentEnabled`。
 - 切换开关采用专门字段 UPDATE 并原子递增 `agentSettingsVersion`；单聊/群聊原设置页的 `updateSession` 在事务中保留实时 Agent 字段与版本号，防止旧表单草稿覆盖。
@@ -344,7 +344,7 @@ flowchart TD
 
 - **数据库版本与迁移（保持 `v7`，维护 `v6 → v7`）**：当前开发分支对应的正式发行版处于 `v6`（`2026.4.5`），同一待发布软件版本内无需升级到 `v8`，允许对开发期 `v7` 结构直接演进（同版本内开发库允许破坏性更新/重装覆盖 `7.json`）。所有新增 Agent 表、`LLMProvider.toolCallingSetting` 与两张会话表的 3 个 Agent 列直接合入 `v7` schema，并同步维护从正式版 `v6 → v7` 的非破坏性迁移；从 `v6` 升级后既有会话 `agentEnabled = false`，历史消息与摘要保持不变。
 - **分支与中间消息删除回滚**：
-    - 单聊与群聊创建分支时，在同一事务内复制 `agentEnabled`、`agentPromptPresetId`、`ConversationToolPolicy` 及分支点 `effectiveAfterMessageId` 有效的 `SceneState` 快照。
+    - 单聊与群聊创建分支时，在同一事务内复制 `agentEnabled`、`ConversationToolPolicy` 及分支点 `effectiveAfterMessageId` 有效的 `SceneState` 快照。
     - 群聊消息菜单执行 [GroupChatRepository.deleteMessagesFrom](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L896) 删除截断点及后续消息时，在同一事务内将 `SceneState` 回滚至截断点前最近有效修订（无更早修订则归位初始状态）。
 - **删除 `UserPersona` 联动**：[UserPersonaRepository.delete](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/UserPersonaRepository.kt#L119) 同步取消受影响人设（含被替换默认人设的 `FOLLOW_DEFAULT` 会话）上的活动 Agent 运行。
 - **全量备份与恢复协同**：[PortableBackupRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/backup/PortableBackupRepository.kt#L39) 与 [BackupArchiveRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/backup/BackupArchiveRepository.kt) 替换数据库前必须先通过 `AgentRunManager` 终止全部活动运行并调用 `ContentSearchRepository.stop()`；替换完成后清空本机 `noBackupFilesDir` 中的旧 `AgentCheckpointStore` 载荷防止跨库 ID 碰撞。全量备份保存权威配置、策略、`SceneState` 与运行摘要元数据，不导出协议续接载荷与加密凭据，恢复暂存库校验全部外键与不变量。
@@ -357,7 +357,7 @@ flowchart TD
 | 界面落点 | 参考组件 | 交互要点 |
 | --- | --- | --- |
 | 单聊/群聊任务卡 | [ConversationMessageBubble](../app/src/main/java/me/kafuuneko/rpclient/ui/message/ConversationMessageBubble.kt#L141) | 复用公共气泡思考区，置于正文之前，默认折叠为单行摘要（状态、步骤进度、展开箭头及等待态快捷“回答/确认”）；模型可展示思考内容并入同卡详情；展开后展示步骤摘要、累计估算 Token 与请求数；展开态按运行 ID 由页面持有，不随流式更新重置 |
-| 单聊/群聊 Agent 设置 | [ChatSettingsPage](../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ui/ChatSettingsPage.kt)、[GroupChatSettingsPage](../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/ui/GroupChatSettingsPage.kt) | 展示持久化开关、切换收尾态、绑定 Agent 预设、模型工具能力提示、会话工具集、记忆写入模式（主动写入/只读）及 `SceneState` 查看撤销入口 |
+| 单聊/群聊 Agent 设置 | [ChatSettingsPage](../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ui/ChatSettingsPage.kt)、[GroupChatSettingsPage](../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/ui/GroupChatSettingsPage.kt) | 展示持久化开关、切换收尾态、模型工具能力提示、会话工具集、记忆写入模式（主动写入/只读）及 `SceneState` 查看撤销入口 |
 | 工具配置页（`feature/toolsettings`） | [PromptPresetLayout](../app/src/main/java/me/kafuuneko/rpclient/feature/promptpreset/ui/PromptPresetLayout.kt)、[RpJsonCodeEditorField](../app/src/main/java/me/kafuuneko/rpclient/ui/widgets/RpJsonCodeEditorField.kt) | 管理内置工具说明/默认参数覆写、HTTP 连接与凭据绑定、自定义 HTTP 工具与 `web_search`/`read_url` 模板编辑和测试 |
 
 请求日志页保持原职责；关闭或清空调试日志不影响任务卡展示、等待恢复与运行历史查看。
@@ -383,7 +383,7 @@ flowchart TD
 
 实施顺序：
 
-- **数据层与通用契约（保持 Room `v7`）**：新增 6 个 Agent 预设键与会话 `agentPromptPresetId`、`LLMProvider.toolCallingSetting`、会话开关与策略表、`AgentRun`/`AgentStep`/`ToolInvocation`/`SceneState` 表，直接合入 `v7` schema 并更新 `v6 → v7` 迁移、导出 `7.json` 及备份校验；落地 `AgentTool`、Schema 树、`ToolRegistry`、`ToolExecutor` 与 `AgentCheckpointStore`。
+- **数据层与通用契约（Room `v7`）**。将 6 个 Agent 预设键、`LLMProvider.toolCallingSetting`、会话开关与策略表、`AgentRun`/`AgentStep`/`ToolInvocation`/`SceneState` 表合入 `v7` schema，并同步更新 `v6 → v7` 迁移、`7.json` 和备份校验。实现 `AgentTool`、Schema 树、`ToolRegistry`、`ToolExecutor` 与 `AgentCheckpointStore`。
 - **五协议工具调用**：扩展 `LLMClient` / `LLMRepository` 工具轮次方法，完成五协议 `ToolProtocolCodec` 与系统指令/用量装饰器适配，跑通五协议本地合成 HTTP 验收矩阵。
 - **核心运行引擎与本地内置工具**：实现 `AgentRunManager`、`AgentRuntime`、`ChatAgentRuntime`、`GroupChatAgentRuntime`、`AgentPromptComposer`（前缀字节冻结 + 80% 水位压缩）、`ConversationGenerationActivityRegistry`、全部 6 组本地内置工具、单聊/群聊设置接入及公共 `ConversationMessageBubble` 任务卡。
 
@@ -421,7 +421,7 @@ flowchart TD
 - `AgentRunManager` / `AgentRuntime` 共用运行循环、授权时钟、唯一请求成本账本和本机检查点；等待用户释放连接与执行栈，退出重进或进程重启后复核版本恢复。停止先撤权，随后有界取消，旧任务收尾只能终止自身。
 - 六组共 15 个本地工具全部注册，统一 Schema、作用域、分页、错误分类及幂等回放；记忆提升确认独立于 `ask_user` 开关，准备失败的结果也固定回放，不能在后续版本变化后重新变成写入。
 - 用户消息证据在工具事务中核验；待生成剧情先暂存为提案，读取返回叠加视图，最终清洗后正文支持的变更与回复、世界书状态一起提交。没有成立的前序提案时，后续依赖版本不会强行套用。
-- 单聊／群聊设置支持独立开关、预设绑定、工具选择、只读记忆、提升策略和成本／水位限额；提供剧情快照、最近修订差异及撤销。共用气泡内接入默认折叠任务卡，支持过程预览、提问、显式确认、恢复和取消。
+- 单聊和群聊各自配置 Agent 开关、工具、只读记忆、提升策略及成本和水位限额，也可查看剧情快照、比较近期修订和撤销。Agent 提示词统一跟随全局活动预设。聊天气泡中的任务卡默认折叠，支持过程预览、提问、显式确认、恢复和取消。
 - Provider 设置提供 `Auto` / `Enabled` / `Disabled`；未知能力不额外付费探测，明确不支持时列出模型并阻断，不静默回退普通生成。
 - 全量恢复前停止运行及搜索工作器，恢复后清理检查点、预览及检查器缓存；人设删除前撤销实际使用该身份的运行。物理删除回复时同步清理关联任务，恢复校验检查消息归属。
 - 保持 Room `v7`，更新未发布版本的表结构及正式版 `v6 → v7` 自动迁移；新增 Agent 文案覆盖默认英文和全部 12 个已支持译文目录。

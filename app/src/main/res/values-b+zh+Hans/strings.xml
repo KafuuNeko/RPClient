@@ -1643,7 +1643,6 @@
     <string name="agent_enable">为此会话启用 Agent</string>
     <string name="agent_model_capability_hint">工具能力遵循模型设置。能力未知时直接尝试原生调用，不额外付费探测。</string>
     <string name="agent_preset">Agent 预设：%1$s</string>
-    <string name="agent_follow_active_preset">跟随活动预设</string>
     <string name="agent_memory_read_only">只读记忆</string>
     <string name="agent_auto_promote">允许自动提升记忆范围</string>
     <string name="agent_select_tools">选择工具</string>
@@ -1695,7 +1694,6 @@
     <string name="agent_repeated_reads">重复读取未获得新信息，已关闭工具并生成最终回复。</string>
     <string name="agent_unsupported_models">以下模型已禁用或不支持工具调用：%1$s。请更换模型或关闭 Agent。</string>
     <string name="agent_enable_desc">允许角色在回复前调用工具检索世界书、记忆、剧情状态等。</string>
-    <string name="agent_preset_label">Agent 预设</string>
     <string name="agent_memory_read_only_desc">Agent 仅可检索与读取记忆，不能写入或修改。</string>
     <string name="agent_auto_promote_desc">允许直接将非剧情类记忆提升至角色通用记忆，不再逐条确认。</string>
     <string name="agent_tools_enabled_count">已启用 %1$d / %2$d 项</string>

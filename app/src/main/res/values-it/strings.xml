@@ -1638,7 +1638,6 @@ Non riusciti: %2$d</string>
     <string name="agent_enable">Attiva Agent per questa conversazione</string>
     <string name="agent_model_capability_hint">Gli strumenti seguono le impostazioni del modello. I modelli sconosciuti usano chiamate native senza test a pagamento.</string>
     <string name="agent_preset">Preset Agent: %1$s</string>
-    <string name="agent_follow_active_preset">Segui preset attivo</string>
     <string name="agent_memory_read_only">Memoria in sola lettura</string>
     <string name="agent_auto_promote">Consenti promozione automatica della memoria</string>
     <string name="agent_select_tools">Scegli strumenti</string>
@@ -1690,7 +1689,6 @@ Non riusciti: %2$d</string>
     <string name="agent_repeated_reads">Le letture ripetute non hanno fornito nuove informazioni. Gli strumenti sono stati disattivati per la risposta finale.</string>
     <string name="agent_unsupported_models">Le chiamate agli strumenti sono disattivate o non supportate per: %1$s. Scegli un altro modello o disattiva Agent.</string>
     <string name="agent_enable_desc">Consente al personaggio di usare strumenti per lore, memoria, stato scena e altro.</string>
-    <string name="agent_preset_label">Preset Agent</string>
     <string name="agent_memory_read_only_desc">Agent può cercare e leggere la memoria, ma non scrivere né modificarla.</string>
     <string name="agent_auto_promote_desc">Promuove memorie non legate a eventi nella memoria del personaggio senza chiedere.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d attivi</string>

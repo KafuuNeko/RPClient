@@ -36,7 +36,6 @@ import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
-import me.kafuuneko.rpclient.libs.room.entity.PromptPreset
 import me.kafuuneko.rpclient.libs.room.migration.AgentDatabaseConstraints
 import me.kafuuneko.rpclient.libs.room.migration.MemoryDatabaseConstraints
 import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
@@ -121,25 +120,18 @@ class AgentFoundationTest {
         mDirectory.deleteRecursively()
     }
 
-    /** 旧设置草稿不能覆盖 Agent 字段，删除绑定预设后外键回退为跟随全局。 */
+    /** 旧设置草稿不能覆盖 Agent 开关与设置版本，单聊开关与群聊独立。 */
     @Test
     fun settingsAreIndependentAndStaleFormsCannotOverwriteAgentFields(): Unit = runBlocking {
         // 持有旧页面草稿时并发开启 Agent，再保存普通字段。
         val draft = requireNotNull(mChats.getSessionById(mSingle.id))
-        val preset = mDatabase.getPromptPresetDao()
-            .insertPreset(PromptPreset(name = "Agent", createdAt = 1, updatedAt = 1))
-        mRuns.saveSettings(mSingle, true, preset)
+        mRuns.saveSettings(conversation = mSingle, enabled = true)
         mChats.updateSession(draft.copy(title = "Edited"))
         val latest = requireNotNull(mChats.getSessionById(mSingle.id))
+        assertEquals("Edited", latest.title)
         assertTrue(latest.agentEnabled)
         assertEquals(1L, latest.agentSettingsVersion)
-        assertEquals(preset, latest.agentPromptPresetId)
         assertFalse(requireNotNull(mGroups.getSessionById(mGroup.id)).agentEnabled)
-        mDatabase.openHelper.writableDatabase.execSQL(
-            "DELETE FROM prompt_presets WHERE id = ?",
-            arrayOf(preset)
-        )
-        assertNull(requireNotNull(mChats.getSessionById(mSingle.id)).agentPromptPresetId)
     }
 
     /** 普通历史写入立即失效旧令牌，另一个身份域的运行不受影响。 */
@@ -223,7 +215,7 @@ class AgentFoundationTest {
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
         val job = async { ToolExecutor(registry, mRuns, mStore).execute(token, call) }
         entered.await()
-        mRuns.saveSettings(mSingle, false, null)
+        mRuns.saveSettings(conversation = mSingle, enabled = false)
         release.complete(Unit)
         assertEquals(ToolResult.FatalError("tool_authorization_revoked"), job.await())
         assertEquals("", requireNotNull(mChats.getSessionById(mSingle.id)).userNote)
@@ -338,7 +330,7 @@ class AgentFoundationTest {
         val registry = ToolRegistry(listOf(tool))
         val policy =
             mRuns.policy(mSingle).copy(enabledToolIdsJson = "[\"test\"]", memoryReadOnly = true)
-        mRuns.saveSettings(mSingle, true, null, policy)
+        mRuns.saveSettings(conversation = mSingle, enabled = true, policy = policy)
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
         val executor = ToolExecutor(registry, mRuns, mStore)
@@ -491,7 +483,7 @@ class AgentFoundationTest {
     private suspend fun enable(conversation: ConversationRef, toolId: String? = null) {
         val policy = mRuns.policy(conversation)
             .copy(enabledToolIdsJson = toolId?.let { "[\"$it\"]" } ?: "[]")
-        mRuns.saveSettings(conversation, true, null, policy)
+        mRuns.saveSettings(conversation = conversation, enabled = true, policy = policy)
     }
 
     private fun definition(effect: ToolEffect) =

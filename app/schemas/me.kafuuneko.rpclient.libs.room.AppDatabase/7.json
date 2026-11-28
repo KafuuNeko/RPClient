@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "cbb0f64456ab90c471ed320347fec364",
+    "identityHash": "d001815669e2f496c26e9a462865f9e6",
     "entities": [
       {
         "tableName": "tool_connections",
@@ -3589,7 +3589,7 @@
       },
       {
         "tableName": "chat_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `characterId` INTEGER NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `title` TEXT NOT NULL, `userNote` TEXT NOT NULL, `userName` TEXT, `userDescription` TEXT, `creatorNotes` TEXT, `worldInfoStateJson` TEXT NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0, `agentSettingsVersion` INTEGER NOT NULL DEFAULT 0, `agentPromptPresetId` INTEGER, FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`agentPromptPresetId`) REFERENCES `prompt_presets`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `characterId` INTEGER NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `title` TEXT NOT NULL, `userNote` TEXT NOT NULL, `userName` TEXT, `userDescription` TEXT, `creatorNotes` TEXT, `worldInfoStateJson` TEXT NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0, `agentSettingsVersion` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -3700,11 +3700,6 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
-          },
-          {
-            "fieldPath": "agentPromptPresetId",
-            "columnName": "agentPromptPresetId",
-            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -3731,15 +3726,6 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_sessions_userPersonaId` ON `${TABLE_NAME}` (`userPersonaId`)"
-          },
-          {
-            "name": "index_chat_sessions_agentPromptPresetId",
-            "unique": false,
-            "columnNames": [
-              "agentPromptPresetId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_sessions_agentPromptPresetId` ON `${TABLE_NAME}` (`agentPromptPresetId`)"
           }
         ],
         "foreignKeys": [
@@ -3749,17 +3735,6 @@
             "onUpdate": "NO ACTION",
             "columns": [
               "characterId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "prompt_presets",
-            "onDelete": "SET NULL",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "agentPromptPresetId"
             ],
             "referencedColumns": [
               "id"
@@ -4066,7 +4041,7 @@
       },
       {
         "tableName": "group_chat_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `userName` TEXT, `userDescription` TEXT, `scenario` TEXT NOT NULL, `userNote` TEXT NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `worldInfoStateJson` TEXT NOT NULL, `systemPromptOverride` TEXT NOT NULL, `groupNudgePromptOverride` TEXT NOT NULL, `newGroupChatPromptOverride` TEXT NOT NULL, `activationStrategy` TEXT NOT NULL, `allowSelfResponses` INTEGER NOT NULL, `characterCardMode` TEXT NOT NULL, `includeMutedCards` INTEGER NOT NULL, `autoModeEnabled` INTEGER NOT NULL, `trimOtherSpeakers` INTEGER NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0, `agentSettingsVersion` INTEGER NOT NULL DEFAULT 0, `agentPromptPresetId` INTEGER, FOREIGN KEY(`agentPromptPresetId`) REFERENCES `prompt_presets`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `userName` TEXT, `userDescription` TEXT, `scenario` TEXT NOT NULL, `userNote` TEXT NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `worldInfoStateJson` TEXT NOT NULL, `systemPromptOverride` TEXT NOT NULL, `groupNudgePromptOverride` TEXT NOT NULL, `newGroupChatPromptOverride` TEXT NOT NULL, `activationStrategy` TEXT NOT NULL, `allowSelfResponses` INTEGER NOT NULL, `characterCardMode` TEXT NOT NULL, `includeMutedCards` INTEGER NOT NULL, `autoModeEnabled` INTEGER NOT NULL, `trimOtherSpeakers` INTEGER NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0, `agentSettingsVersion` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -4226,11 +4201,6 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
-          },
-          {
-            "fieldPath": "agentPromptPresetId",
-            "columnName": "agentPromptPresetId",
-            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -4248,28 +4218,6 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_sessions_userPersonaId` ON `${TABLE_NAME}` (`userPersonaId`)"
-          },
-          {
-            "name": "index_group_chat_sessions_agentPromptPresetId",
-            "unique": false,
-            "columnNames": [
-              "agentPromptPresetId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_sessions_agentPromptPresetId` ON `${TABLE_NAME}` (`agentPromptPresetId`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "prompt_presets",
-            "onDelete": "SET NULL",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "agentPromptPresetId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
           }
         ]
       },
@@ -5378,7 +5326,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'cbb0f64456ab90c471ed320347fec364')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd001815669e2f496c26e9a462865f9e6')"
     ]
   }
 }

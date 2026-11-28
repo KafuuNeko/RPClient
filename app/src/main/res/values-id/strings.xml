@@ -1648,7 +1648,6 @@ Gagal: %2$d</string>
     <string name="agent_enable">Aktifkan Agent untuk percakapan ini</string>
     <string name="agent_model_capability_hint">Dukungan alat mengikuti pengaturan model. Model yang belum diketahui memakai panggilan asli tanpa uji berbayar.</string>
     <string name="agent_preset">Preset Agent: %1$s</string>
-    <string name="agent_follow_active_preset">Ikuti preset aktif</string>
     <string name="agent_memory_read_only">Memori hanya baca</string>
     <string name="agent_auto_promote">Izinkan promosi memori otomatis</string>
     <string name="agent_select_tools">Pilih alat</string>
@@ -1700,7 +1699,6 @@ Gagal: %2$d</string>
     <string name="agent_repeated_reads">Pembacaan berulang tidak menghasilkan informasi baru. Alat dinonaktifkan untuk balasan akhir.</string>
     <string name="agent_unsupported_models">Pemanggilan alat dinonaktifkan atau tidak didukung untuk: %1$s. Pilih model lain atau nonaktifkan Agent.</string>
     <string name="agent_enable_desc">Izinkan karakter memanggil alat untuk buku dunia, memori, status adegan, dan lainnya.</string>
-    <string name="agent_preset_label">Preset Agent</string>
     <string name="agent_memory_read_only_desc">Agent dapat mencari dan membaca memori, tetapi tidak dapat menulis atau mengubahnya.</string>
     <string name="agent_auto_promote_desc">Naikkan memori non-peristiwa ke memori karakter tanpa konfirmasi setiap kali.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d aktif</string>

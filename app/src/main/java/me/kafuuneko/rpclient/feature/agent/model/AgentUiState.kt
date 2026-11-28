@@ -13,8 +13,6 @@ data class AgentUiState(
     val enabled: Boolean = false,
     val settingsLoaded: Boolean = false,
     val tools: List<AgentToolItem> = emptyList(),
-    val presets: List<AgentPresetItem> = emptyList(),
-    val selectedPresetId: Long? = null,
     val memoryReadOnly: Boolean = false,
     val autoPromoteMemory: Boolean = false,
     val limits: AgentLimitDraft = AgentLimitDraft(),
@@ -59,9 +57,6 @@ data class AgentToolItem(
     val needsConfiguration: Boolean = false,
     val globallyDisabled: Boolean = false,
 )
-
-/** 可供会话绑定的 Agent 提示词预设项；[id] 为空表示跟随全局活动预设。 */
-data class AgentPresetItem(val id: Long?, val name: String)
 
 /** 最近修订的可读差异，不把工具原始参数作为界面数据。 */
 data class AgentSceneRevisionItem(val revision: Long, val difference: String)
@@ -182,7 +177,6 @@ data class AgentQuestionItem(
 /** Agent 控件只发送用户行为，持久化和权限收紧由协调器完成。 */
 sealed interface AgentUiAction {
     data class ToggleEnabled(val enabled: Boolean) : AgentUiAction
-    data class SelectPreset(val id: Long?) : AgentUiAction
     data class ToggleMemoryReadOnly(val enabled: Boolean) : AgentUiAction
     data class ToggleAutoPromote(val enabled: Boolean) : AgentUiAction
     data object OpenToolsDialog : AgentUiAction

@@ -23,6 +23,8 @@ import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
@@ -33,6 +35,7 @@ import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
@@ -50,18 +53,23 @@ class AgentConversationFlowTest {
     private val mChats = mKoin.get<ChatRepository>()
     private val mGroups = mKoin.get<GroupChatRepository>()
     private val mRuns = mKoin.get<AgentRunRepository>()
+    private val mPresets = mKoin.get<PromptPresetRepository>()
     private var mCharacter = 0L
     private var mOtherCharacter = 0L
     private var mGroup = 0L
     private var mProvider = 0L
     private var mOldProvider = 0L
+    private var mPreset = 0L
+    private var mOldPreset = PromptTemplateSnapshot.BUILTIN_ID
     private var mOldStreaming = false
     private var mOldSummary = false
 
     /** 仅创建本测试持有的角色，关闭自动摘要以便精确核对请求与用户消息次数。 */
     @Before
     fun setup(): Unit = runBlocking {
+        // 隔离模型和提示词偏好，避免请求与同一进程内的其他测试相互影响。
         mOldProvider = AppModel.currentLLMProvider
+        mOldPreset = mPresets.getActiveSnapshot().presetId
         mOldStreaming = AppModel.streamEnabled
         mOldSummary = AppModel.autoSummaryEnabled
         AppModel.streamEnabled = false
@@ -81,7 +89,7 @@ class AgentConversationFlowTest {
         )
     }
 
-    /** 不清理全局库，仅删除测试自己的实体并恢复模型与生成偏好。 */
+    /** 删除测试创建的实体并恢复模型、提示词预设与生成偏好。 */
     @After
     fun close(): Unit = runBlocking {
         if (mGroup > 0) mGroups.deleteSession(mGroup)
@@ -91,12 +99,19 @@ class AgentConversationFlowTest {
         AppModel.streamEnabled = mOldStreaming
         AppModel.autoSummaryEnabled = mOldSummary
         if (mProvider > 0) mKoin.get<LLMRepository>().deleteProvider(mProvider)
+        if (mPreset > 0) {
+            mPresets.activate(mOldPreset)
+            mPresets.delete(mPreset)
+        }
     }
 
+    /** 单聊使用活动预设，离页后从挂起的请求快照恢复。 */
     @Test
     fun singleChatReentryResumesQuestionWithoutResendingTheUserMessage(): Unit = runBlocking {
         server().use { server ->
             configure(server)
+            val instruction = "Single Agent instruction from the active preset."
+            activatePreset(type = PromptType.AgentInstruction, instruction = instruction)
             val persona = mKoin.get<UserPersonaRepository>().active().id
             val id = mChats.createSession(
                 characterId = mCharacter,
@@ -106,7 +121,7 @@ class AgentConversationFlowTest {
                 userPersonaId = persona
             )
             val conversation = ConversationRef.Single(id)
-            mRuns.saveSettings(conversation, true, null)
+            mRuns.saveSettings(conversation = conversation, enabled = true)
             withModel(::ChatViewModel) { vm ->
                 val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
                 vm.emit(ChatUiIntent.Init(id.toString()))
@@ -115,7 +130,8 @@ class AgentConversationFlowTest {
                 vm.emit(ChatUiIntent.SendMessage)
                 withTimeout(15_000) { states.first { it.agentState.question != null && it.conversationState.generationState == ChatGenerationState.Idle } }
             }
-            // 等待不持有页面协程，重新进入后使用原调用，不创建第二条用户输入。
+            // 切换全局预设后重进聊天，续接继续使用挂起时的请求前缀与原用户消息。
+            mPresets.activate(PromptTemplateSnapshot.BUILTIN_ID)
             withModel(::ChatViewModel) { vm ->
                 val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
                 vm.emit(ChatUiIntent.Init(id.toString()))
@@ -133,14 +149,18 @@ class AgentConversationFlowTest {
             assertEquals(1, messages.count { it.source == ChatMessage.Source.User })
             assertEquals("The party heads north.", messages.last().content)
             assertEquals(2, server.requests.size)
+            assertTrue(server.requests.all { request -> instruction in request.toString() })
             assertTrue(server.requests.last().toString().contains("North"))
         }
     }
 
+    /** 群聊使用全局活动预设的群聊 Agent 指令，并通过共用面板恢复。 */
     @Test
     fun groupChatRoutesQuestionAndAnswerThroughTheSharedPanel(): Unit = runBlocking {
         server().use { server ->
             configure(server)
+            val instruction = "Group Agent instruction from the active preset."
+            activatePreset(type = PromptType.AgentGroupInstruction, instruction = instruction)
             val characters = mKoin.get<AppDatabase>().getCharacterDao()
             mOtherCharacter = characters.insertOrReplace(
                 requireNotNull(characters.getCharacterById(mCharacter)).copy(
@@ -156,7 +176,8 @@ class AgentConversationFlowTest {
                 userPersonaId = mKoin.get<UserPersonaRepository>().active().id
             )
             val conversation = ConversationRef.Group(mGroup)
-            mRuns.saveSettings(conversation, true, null)
+            mRuns.saveSettings(conversation = conversation, enabled = true)
+            // 从真实群聊入口选择发言者，让实际模型请求携带活动预设中的群聊指令。
             withModel(::GroupChatViewModel) { vm ->
                 val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
                 vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
@@ -176,8 +197,22 @@ class AgentConversationFlowTest {
                 mKoin.get<AppDatabase>().getGroupChatMessageDao().getMessages(mGroup).last().content
             )
             assertEquals(2, server.requests.size)
+            assertTrue(server.requests.all { request -> instruction in request.toString() })
             mKoin.get<AgentRunManager>().stop(conversation)
         }
+    }
+
+    /** 创建并启用当前用例的预设覆盖，供真实生成入口读取。 */
+    private suspend fun activatePreset(type: PromptType, instruction: String) {
+        mPreset = mPresets.create(name = "Agent flow fixture", description = "")
+        val detail = mPresets.getDetail(mPreset)
+        mPresets.savePrompt(
+            id = mPreset,
+            revision = detail.preset.revision,
+            type = type,
+            content = instruction,
+        )
+        mPresets.activate(mPreset)
     }
 
     private suspend fun configure(server: AgentHttpServer) {

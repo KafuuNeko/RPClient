@@ -1648,7 +1648,6 @@ Thất bại: %2$d</string>
     <string name="agent_enable">Bật Agent cho cuộc trò chuyện này</string>
     <string name="agent_model_capability_hint">Công cụ tuân theo cài đặt mô hình. Mô hình chưa rõ khả năng sẽ gọi trực tiếp mà không kiểm tra trả phí.</string>
     <string name="agent_preset">Mẫu Agent: %1$s</string>
-    <string name="agent_follow_active_preset">Theo mẫu đang dùng</string>
     <string name="agent_memory_read_only">Bộ nhớ chỉ đọc</string>
     <string name="agent_auto_promote">Cho phép tự động nâng phạm vi bộ nhớ</string>
     <string name="agent_select_tools">Chọn công cụ</string>
@@ -1700,7 +1699,6 @@ Thất bại: %2$d</string>
     <string name="agent_repeated_reads">Việc đọc lặp lại không cung cấp thông tin mới. Công cụ đã được tắt để tạo câu trả lời cuối cùng.</string>
     <string name="agent_unsupported_models">Lệnh gọi công cụ bị tắt hoặc không được hỗ trợ cho: %1$s. Chọn mô hình khác hoặc tắt Agent.</string>
     <string name="agent_enable_desc">Cho phép nhân vật gọi công cụ tra cứu sách thế giới, ký ức, trạng thái cảnh và hơn thế nữa.</string>
-    <string name="agent_preset_label">Mẫu Agent</string>
     <string name="agent_memory_read_only_desc">Agent chỉ có thể tìm kiếm và đọc ký ức, không thể ghi hay chỉnh sửa.</string>
     <string name="agent_auto_promote_desc">Tự động nâng ký ức không phải sự kiện lên ký ức chung của nhân vật mà không cần hỏi.</string>
     <string name="agent_tools_enabled_count">Đã bật %1$d / %2$d</string>

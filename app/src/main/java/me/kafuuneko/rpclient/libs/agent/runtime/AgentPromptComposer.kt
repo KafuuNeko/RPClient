@@ -23,7 +23,6 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
-import me.kafuuneko.rpclient.libs.prompt.preset.AgentPromptSnapshot
 import me.kafuuneko.rpclient.libs.prompt.request.DEFAULT_STRICT_PROMPT_PLACEHOLDER
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
@@ -31,7 +30,6 @@ import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
-import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 
 /**
@@ -40,7 +38,6 @@ import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
  * - 系统指令和工具 Schema 先计量，后续交换段只向冻结前缀尾部追加。
  */
 class AgentPromptComposer(
-    private val mPresets: PromptPresetRepository,
     private val mRuns: AgentRunRepository,
     private val mRegistry: ToolRegistry,
     private val mScenes: SceneStateRepository,
@@ -126,23 +123,25 @@ class AgentPromptComposer(
         )
     }
 
-    /** 捕获当前 Agent 覆盖和工具定义，明确空模板保持省略语义。 */
+    /**
+     * 用生成入口已捕获的活动预设组装 Agent 提示词，并冻结可用工具定义。
+     *
+     * @param input 本轮基础请求及其预设快照。
+     * @param token 本轮运行令牌。
+     * @return 工具循环与恢复流程共用的运行计划。
+     */
     suspend fun prepare(
         input: AgentTurnInput,
-        presetId: Long?,
         token: AgentExecutionToken
     ): AgentTurnPlan {
-        // 先按配置版本刷新目录，再解析本轮冻结预设并执行字面宏展开。
+        // 复用基础请求的快照，避免预设切换导致同一轮使用不同来源的模板。
         mRegistry.refresh()
-        val snapshot = AgentPromptSnapshot.resolve(
-            input.templates,
-            mPresets.getAgentSnapshot(presetId).templates
-        ).templates
+        val templates = input.templates
         val scope = MacroScope(input.macros.mapValues { MacroValue.Literal(it.value) })
         val render: (String) -> String = { text -> promptMacroExpander.expand(text, scope).text }
         val instruction = listOf(
-            snapshot.agentInstruction, snapshot.agentToolGuidance,
-            snapshot.agentGroupInstruction.takeIf { input.conversation is ConversationRef.Group }
+            templates.agentInstruction, templates.agentToolGuidance,
+            templates.agentGroupInstruction.takeIf { input.conversation is ConversationRef.Group }
                 .orEmpty()
         ).map(render).filter(String::isNotBlank).joinToString("\n\n")
         // 组装固定系统前缀、当前剧情状态与去重后的可见记忆上下文。
@@ -166,9 +165,9 @@ class AgentPromptComposer(
         ).filterNot { hasMemory && it.ref.table == MemoryTable.Character }.take(6)
         val memoryText = MemoryPromptRenderer.renderContext(memories.map {
             MemoryPromptRenderer.renderItem(
-                it.fields.content.body.take(300), snapshot, scope
+                it.fields.content.body.take(300), templates, scope
             )
-        }, snapshot, scope)
+        }, templates, scope)
         val fixedPrefix = prefix + listOfNotNull(
             memoryText.takeIf(String::isNotBlank)?.let { LLMMessage(LLMMessageRole.System, it) })
         // 原子保留本轮允许的工具指纹，只读记忆策略下过滤记忆写工具。
@@ -182,13 +181,13 @@ class AgentPromptComposer(
             isPromptFinalized = true
         )
         return AgentTurnPlan(
-            input.copy(request = request, templates = snapshot),
+            input.copy(request = request),
             providerDigest(input.provider),
             tools.associate { it.definition.toolId to it.digest },
-            render(snapshot.agentFinalize),
-            render(snapshot.agentToolErrorGuidance),
-            render(if (input.conversation is ConversationRef.Single) snapshot.summarizePrompt else snapshot.groupSummarizePrompt) + "\n\n" + render(
-                snapshot.agentCompactionGuidance
+            render(templates.agentFinalize),
+            render(templates.agentToolErrorGuidance),
+            render(if (input.conversation is ConversationRef.Single) templates.summarizePrompt else templates.groupSummarizePrompt) + "\n\n" + render(
+                templates.agentCompactionGuidance
             ),
             prefixMessageCount = fixedPrefix.size
         )

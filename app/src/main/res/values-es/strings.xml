@@ -1660,7 +1660,6 @@
     <string name="agent_enable">Activar Agent en esta conversación</string>
     <string name="agent_model_capability_hint">Las herramientas dependen del modelo. Los modelos desconocidos se prueban con llamadas nativas, sin sondeos de pago.</string>
     <string name="agent_preset">Preajuste de Agent: %1$s</string>
-    <string name="agent_follow_active_preset">Usar preajuste activo</string>
     <string name="agent_memory_read_only">Memoria de solo lectura</string>
     <string name="agent_auto_promote">Permitir ampliar la memoria automáticamente</string>
     <string name="agent_select_tools">Elegir herramientas</string>
@@ -1712,7 +1711,6 @@
     <string name="agent_repeated_reads">Las lecturas repetidas no aportaron información nueva. Se desactivaron las herramientas para la respuesta final.</string>
     <string name="agent_unsupported_models">Las llamadas a herramientas están desactivadas o no se admiten en: %1$s. Elige otro modelo o desactiva Agent.</string>
     <string name="agent_enable_desc">Permite al personaje usar herramientas de mundo, memoria, estado de escena y más.</string>
-    <string name="agent_preset_label">Preajuste de Agent</string>
     <string name="agent_memory_read_only_desc">Agent puede buscar y leer memorias, pero no escribir ni modificarlas.</string>
     <string name="agent_auto_promote_desc">Promueve memorias que no sean eventos a la memoria del personaje sin preguntar.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d activas</string>
