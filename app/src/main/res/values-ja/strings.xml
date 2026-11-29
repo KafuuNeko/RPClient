@@ -1874,4 +1874,18 @@
     <string name="tool_settings_usage_hint_label">追加の利用ヒント</string>
     <string name="tool_settings_value_label">値</string>
     <string name="tool_settings_deleted_external_tool">削除された外部ツール</string>
+    <string name="agent_policy_tab">ポリシー</string>
+    <string name="agent_policy_default">既定のポリシー</string>
+    <string name="agent_policy_active">有効</string>
+    <string name="agent_policy_activate">有効にする</string>
+    <string name="agent_policy_create">新しいポリシー</string>
+    <string name="agent_policy_name">ポリシー名</string>
+    <string name="agent_policy_read_only">既定のポリシーは読み取り専用です。カスタマイズするには一覧からコピーしてください。</string>
+    <string name="agent_policy_delete">ポリシーを削除しますか？</string>
+    <string name="agent_policy_delete_active">「%1$s」を削除して既定のポリシーに切り替えますか？</string>
+    <string name="agent_policy_delete_message">「%1$s」を削除しますか？</string>
+    <string name="agent_policy_load_failed">このポリシーを開けませんでした。</string>
+    <string name="agent_policy_save_failed">ポリシーを保存できませんでした。</string>
+    <string name="agent_policy_tab_permissions">権限とツール</string>
+    <string name="agent_policy_view">表示</string>
 </resources>

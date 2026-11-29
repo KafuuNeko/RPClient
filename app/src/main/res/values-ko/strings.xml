@@ -1873,4 +1873,18 @@
     <string name="tool_settings_usage_hint_label">추가 사용 힌트</string>
     <string name="tool_settings_value_label">값</string>
     <string name="tool_settings_deleted_external_tool">삭제된 외부 도구</string>
+    <string name="agent_policy_tab">정책</string>
+    <string name="agent_policy_default">기본 정책</string>
+    <string name="agent_policy_active">활성</string>
+    <string name="agent_policy_activate">활성화</string>
+    <string name="agent_policy_create">새 정책</string>
+    <string name="agent_policy_name">정책 이름</string>
+    <string name="agent_policy_read_only">기본 정책은 읽기 전용입니다. 목록에서 복사하여 변경할 수 있습니다.</string>
+    <string name="agent_policy_delete">정책을 삭제할까요?</string>
+    <string name="agent_policy_delete_active">‘%1$s’을(를) 삭제하고 기본 정책으로 전환할까요?</string>
+    <string name="agent_policy_delete_message">‘%1$s’을(를) 삭제할까요?</string>
+    <string name="agent_policy_load_failed">이 정책을 열 수 없습니다.</string>
+    <string name="agent_policy_save_failed">정책을 저장할 수 없습니다.</string>
+    <string name="agent_policy_tab_permissions">권한 및 도구</string>
+    <string name="agent_policy_view">보기</string>
 </resources>

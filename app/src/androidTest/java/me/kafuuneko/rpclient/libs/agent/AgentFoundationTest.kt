@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRestoreValidator
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
@@ -32,6 +33,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
@@ -72,10 +74,13 @@ class AgentFoundationTest {
     private lateinit var mSingle: ConversationRef.Single
     private lateinit var mGroup: ConversationRef.Group
     private var mCharacterId = 0L
+    private var mOldPolicyId = AgentPolicy.BUILTIN_ID
 
     /** 创建隔离数据库、真实角色及两种会话，不依赖模型服务。 */
     @Before
     fun setup(): Unit = runBlocking {
+        mOldPolicyId = AppModel.activeAgentPolicyId
+        AppModel.activeAgentPolicyId = AgentPolicy.BUILTIN_ID
         mDatabase = Room.inMemoryDatabaseBuilder(mContext, AppDatabase::class.java)
             .withTestPersonas().addCallback(MemoryDatabaseConstraints)
             .addCallback(AgentDatabaseConstraints).build()
@@ -116,8 +121,30 @@ class AgentFoundationTest {
     /** 只清理本测试创建的数据库和文件。 */
     @After
     fun close() {
+        AppModel.activeAgentPolicyId = mOldPolicyId
         mDatabase.close()
         mDirectory.deleteRecursively()
+    }
+
+    /** 内置策略无需落库，保存草稿按身份更新，删除正在使用的策略时回到默认。 */
+    @Test
+    fun activePolicyUsesCurrentSelectionAndFallsBackAfterDeletion(): Unit = runBlocking {
+        val builtin = mRuns.policy()
+        assertEquals(AgentPolicy.BUILTIN_ID, builtin.id)
+        assertTrue(mDatabase.getAgentRunDao().policies().isEmpty())
+        val first = mRuns.savePolicy(AgentPolicy(name = "First", memoryReadOnly = true))
+        val second = mRuns.savePolicy(AgentPolicy(name = "Second", autoPromoteMemory = true))
+        mRuns.activatePolicy(second)
+
+        // 编辑其他策略不会覆盖正在使用的选择或它的字段。
+        mRuns.savePolicy(requireNotNull(mRuns.policy(first)).copy(name = "Renamed"))
+        assertEquals("Renamed", mRuns.policy(first)?.name)
+        assertEquals(second, mRuns.policy().id)
+        assertTrue(mRuns.policy().autoPromoteMemory)
+        mRuns.deletePolicy(second)
+        assertEquals(AgentPolicy.BUILTIN_ID, AppModel.activeAgentPolicyId)
+        assertEquals(builtin, mRuns.policy())
+        assertEquals(listOf(AgentPolicy.BUILTIN_ID, first), mRuns.policies().map { it.id })
     }
 
     /** 旧设置草稿不能覆盖 Agent 开关，单聊开关与群聊独立。 */
@@ -328,7 +355,12 @@ class AgentFoundationTest {
         }
         val registry = ToolRegistry(listOf(tool))
         mRuns.setEnabled(mSingle, enabled = true)
-        mRuns.updatePolicy { it.copy(enabledToolIdsJson = """["test"]""", memoryReadOnly = true) }
+        mRuns.updateTestPolicy {
+            it.copy(
+                toolOverridesJson = """{"test":true}""",
+                memoryReadOnly = true
+            )
+        }
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
         val executor = ToolExecutor(registry, mRuns, mStore)
@@ -373,7 +405,7 @@ class AgentFoundationTest {
         assertEquals(AgentRunState.Interrupted, mDatabase.getAgentRunDao().run(token.runId)?.state)
         assertNull(mDatabase.getAgentRunDao().activeRun(mSingle.key))
         assertEquals("tower", sceneLocation(mSingle))
-        assertEquals("[\"test\"]", mRuns.policy().enabledToolIdsJson)
+        assertEquals(setOf("test"), mRuns.enabledTools(mRuns.policy()))
         assertThrows(Exception::class.java) {
             db.execSQL(
                 "UPDATE conversation_agent_states SET conversationKey = 'group/999' WHERE conversationKey = ?",
@@ -479,8 +511,9 @@ class AgentFoundationTest {
 
     private suspend fun enable(conversation: ConversationRef, toolId: String? = null) {
         mRuns.setEnabled(conversation, enabled = true)
-        mRuns.updatePolicy {
-            it.copy(enabledToolIdsJson = toolId?.let { id -> """["$id"]""" } ?: "[]")
+        mRuns.updateTestPolicy {
+            val ids = listOfNotNull(toolId).toTypedArray()
+            it.copy(toolOverridesJson = mRuns.onlyTestTools(*ids))
         }
     }
 

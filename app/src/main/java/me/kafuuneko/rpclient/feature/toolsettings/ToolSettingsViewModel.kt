@@ -2,7 +2,6 @@ package me.kafuuneko.rpclient.feature.toolsettings
 
 import androidx.annotation.StringRes
 import androidx.lifecycle.viewModelScope
-import com.google.gson.JsonArray
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -10,9 +9,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
-import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentLimitDraft
-import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentLimitField
+import me.kafuuneko.rpclient.feature.agentpolicy.AgentPolicyActivity
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentPolicyItem
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpBindingDraft
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolCodeEditorTarget
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
@@ -36,6 +37,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 import org.koin.core.component.KoinComponent
@@ -98,88 +100,50 @@ class ToolSettingsViewModel :
         state.copy(content = state.content.copy(tab = intent.tab)).setup()
     }
 
-    /** 保存所有会话通用的记忆只读开关。 */
-    @UiIntentObserver(ToolSettingsUiIntent.ToggleMemoryReadOnly::class)
-    private fun onToggleMemoryReadOnly(intent: ToolSettingsUiIntent.ToggleMemoryReadOnly) =
-        perform {
-            mRuns.updatePolicy { it.copy(memoryReadOnly = intent.enabled) }
-            reload()
-        }
-
-    /** 保存所有会话通用的记忆提升开关。 */
-    @UiIntentObserver(ToolSettingsUiIntent.ToggleAutoPromote::class)
-    private fun onToggleAutoPromote(intent: ToolSettingsUiIntent.ToggleAutoPromote) = perform {
-        mRuns.updatePolicy { it.copy(autoPromoteMemory = intent.enabled) }
-        reload()
+    /** 从详情页返回后刷新策略列表。 */
+    @UiIntentObserver(ToolSettingsUiIntent.RefreshPolicies::class)
+    private fun onRefreshPolicies() {
+        if (ready()?.content?.tab != ToolSettingsTab.Policy) return
+        perform { reloadPolicies() }
     }
 
-    /** 从当前策略初始化工具多选草稿。 */
-    @UiIntentObserver(ToolSettingsUiIntent.OpenToolsDialog::class)
-    private fun onOpenToolsDialog() {
-        val state = ready() ?: return
-        val agent = state.content.agent
-        val selected =
-            agent.tools.map { it.id }.filterTo(linkedSetOf()) { it in agent.enabledToolIds }
-        state.copy(dialog = ToolSettingsDialogState.AgentTools(selected)).setup()
+    /** 用内置默认值打开新建草稿。 */
+    @UiIntentObserver(ToolSettingsUiIntent.CreatePolicy::class)
+    private fun onCreatePolicy() = openPolicy(AgentPolicy.BUILTIN_ID, createCopy = true)
+
+    /** 查看或编辑指定策略。 */
+    @UiIntentObserver(ToolSettingsUiIntent.OpenPolicy::class)
+    private fun onOpenPolicy(intent: ToolSettingsUiIntent.OpenPolicy) =
+        openPolicy(intent.id, createCopy = false)
+
+    /** 使用所选策略初始化新草稿。 */
+    @UiIntentObserver(ToolSettingsUiIntent.CopyPolicy::class)
+    private fun onCopyPolicy(intent: ToolSettingsUiIntent.CopyPolicy) =
+        openPolicy(intent.id, createCopy = true)
+
+    /** 切换应用正在使用的策略。 */
+    @UiIntentObserver(ToolSettingsUiIntent.ActivatePolicy::class)
+    private fun onActivatePolicy(intent: ToolSettingsUiIntent.ActivatePolicy) = perform {
+        mRuns.activatePolicy(intent.id)
+        reloadPolicies()
     }
 
-    /** 切换草稿中一个工具的授权。 */
-    @UiIntentObserver(ToolSettingsUiIntent.ToggleDraftTool::class)
-    private fun onToggleDraftTool(intent: ToolSettingsUiIntent.ToggleDraftTool) {
+    /** 确认对话框始终绑定发起删除时的策略。 */
+    @UiIntentObserver(ToolSettingsUiIntent.ShowDeletePolicy::class)
+    private fun onShowDeletePolicy(intent: ToolSettingsUiIntent.ShowDeletePolicy) {
         val state = ready() ?: return
-        val dialog = state.dialog as? ToolSettingsDialogState.AgentTools ?: return
-        val ids = dialog.selectedToolIds
-        val selected = if (intent.id in ids) ids - intent.id else ids + intent.id
-        state.copy(dialog = dialog.copy(selectedToolIds = selected)).setup()
+        val item =
+            state.content.policies.firstOrNull { it.id == intent.id && !it.builtin } ?: return
+        state.copy(dialog = ToolSettingsDialogState.DeletePolicy(item)).setup()
     }
 
-    /** 在工具草稿中全选或清空。 */
-    @UiIntentObserver(ToolSettingsUiIntent.SetAllDraftTools::class)
-    private fun onSetAllDraftTools(intent: ToolSettingsUiIntent.SetAllDraftTools) {
-        val state = ready() ?: return
-        val dialog = state.dialog as? ToolSettingsDialogState.AgentTools ?: return
-        val selected =
-            if (intent.enabled) state.content.agent.tools.mapTo(linkedSetOf()) { it.id } else emptySet()
-        state.copy(dialog = dialog.copy(selectedToolIds = selected)).setup()
-    }
-
-    /** 用当前应用限额初始化编辑草稿。 */
-    @UiIntentObserver(ToolSettingsUiIntent.OpenLimitsDialog::class)
-    private fun onOpenLimitsDialog() {
-        val state = ready() ?: return
-        state.copy(dialog = ToolSettingsDialogState.AgentLimits(state.content.agent.limits)).setup()
-    }
-
-    /** 仅更新当前运行限额草稿。 */
-    @UiIntentObserver(ToolSettingsUiIntent.ChangeLimit::class)
-    private fun onChangeLimit(intent: ToolSettingsUiIntent.ChangeLimit) {
-        val state = ready() ?: return
-        val dialog = state.dialog as? ToolSettingsDialogState.AgentLimits ?: return
-        val draft = dialog.draft
-        val value = intent.value
-        // 更新单个字段并清除上一次保存的提示，其他输入仍留在草稿中。
-        val updated = when (intent.field) {
-            AgentLimitField.Rounds -> draft.copy(rounds = value)
-            AgentLimitField.Calls -> draft.copy(calls = value)
-            AgentLimitField.Requests -> draft.copy(requests = value)
-            AgentLimitField.Tokens -> draft.copy(tokens = value)
-            AgentLimitField.Seconds -> draft.copy(seconds = value)
-            AgentLimitField.ToolSeconds -> draft.copy(toolSeconds = value)
-            AgentLimitField.GroupRequests -> draft.copy(groupRequests = value)
-            AgentLimitField.GroupTokens -> draft.copy(groupTokens = value)
-            AgentLimitField.AutoBatches -> draft.copy(autoBatches = value)
-            AgentLimitField.GroupSeconds -> draft.copy(groupSeconds = value)
-            AgentLimitField.Watermark -> draft.copy(watermark = value)
-        }
-        state.copy(dialog = dialog.copy(draft = updated, errorRes = null)).setup()
-    }
-
-    /** 重置运行限额草稿，确认后才持久化。 */
-    @UiIntentObserver(ToolSettingsUiIntent.ResetDefaultLimits::class)
-    private fun onResetDefaultLimits() {
-        val state = ready() ?: return
-        if (state.dialog !is ToolSettingsDialogState.AgentLimits) return
-        state.copy(dialog = ToolSettingsDialogState.AgentLimits(AgentLimitDraft())).setup()
+    /** 通过宿主打开独立详情页，交接源策略 ID 及编辑模式。 */
+    private fun openPolicy(id: Long, createCopy: Boolean) {
+        if (ready()?.content?.tab != ToolSettingsTab.Policy) return
+        AppViewEvent.StartActivity(
+            AgentPolicyActivity::class.java,
+            AgentPolicyActivity.extras(id, createCopy),
+        ).tryEmit()
     }
 
     /** 打开空白 HTTP 连接新建表单。 */
@@ -698,14 +662,6 @@ class ToolSettingsViewModel :
     private fun onSaveDialog() = perform(onError = ::showDialogError) {
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return@perform
         when (val dialog = state.dialog) {
-            is ToolSettingsDialogState.AgentTools -> {
-                val selected = JsonArray().apply {
-                    state.content.agent.tools.forEach { if (it.id in dialog.selectedToolIds) add(it.id) }
-                }
-                mRuns.updatePolicy { it.copy(enabledToolIdsJson = selected.toString()) }
-            }
-
-            is ToolSettingsDialogState.AgentLimits -> mEditor.saveAgentLimits(dialog.draft)
             is ToolSettingsDialogState.ConnectionEditor -> mEditor.saveConnectionDraft(dialog)
             is ToolSettingsDialogState.ToolEditor -> mEditor.saveToolDraft(dialog)
             is ToolSettingsDialogState.BuiltinEditor -> mEditor.saveBuiltinDraft(dialog)
@@ -716,19 +672,30 @@ class ToolSettingsViewModel :
         AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_saved).tryEmit()
     }
 
-    /** 确认删除连接或 HTTP 工具，并清理孤立凭据密文。 */
+    /** 确认删除所选策略、连接或 HTTP 工具。 */
     @UiIntentObserver(ToolSettingsUiIntent.ConfirmDelete::class)
     private fun onConfirmDelete() = perform {
-        val dialog = getOrNull<ToolSettingsUiState.Normal>()?.dialog
-            as? ToolSettingsDialogState.Delete ?: return@perform
-        if (dialog.tab == ToolSettingsTab.Connections) {
-            mConfigurations.deleteConnection(dialog.id)
-            pruneUnusedCredentials()
-        } else {
-            mConfigurations.deleteTool(dialog.id)
+        // 策略删除只刷新策略列表，连接删除需要清理孤立凭据。
+        when (val dialog = getOrNull<ToolSettingsUiState.Normal>()?.dialog) {
+            is ToolSettingsDialogState.DeletePolicy -> {
+                mRuns.deletePolicy(dialog.item.id)
+                closeDialog()
+                reloadPolicies()
+            }
+
+            is ToolSettingsDialogState.Delete -> {
+                if (dialog.tab == ToolSettingsTab.Connections) {
+                    mConfigurations.deleteConnection(dialog.id)
+                    pruneUnusedCredentials()
+                } else {
+                    mConfigurations.deleteTool(dialog.id)
+                }
+                closeDialog()
+                reload()
+            }
+
+            else -> return@perform
         }
-        closeDialog()
-        reload()
         AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_deleted).tryEmit()
     }
 
@@ -901,9 +868,49 @@ class ToolSettingsViewModel :
 
     /** 重新读取权威配置，保持当前页签和弹窗草稿。 */
     private suspend fun reload() {
-        val content = mEditor.content()
+        val base = mEditor.content()
+        val content = base.copy(policies = policyItems(base.builtins, base.tools))
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
         state.copy(content = content.copy(tab = state.content.tab)).setup()
+    }
+
+    /** 只刷新详情页可能改动的分区，保留其他工具设置。 */
+    private suspend fun reloadPolicies() {
+        val current = getOrNull<ToolSettingsUiState.Normal>() ?: return
+        val items = policyItems(current.content.builtins, current.content.tools)
+        val latest = getOrNull<ToolSettingsUiState.Normal>() ?: return
+        latest.copy(content = latest.content.copy(policies = items)).setup()
+    }
+
+    /** 汇总策略启用状态、当前可见工具授权数量及核心运行限额摘要。 */
+    private suspend fun policyItems(
+        builtins: List<BuiltinToolListItem>,
+        httpTools: List<HttpToolListItem>,
+    ): List<AgentPolicyItem> {
+        val builtinIds = builtins.map { it.id }
+        return mRuns.policies().map { listing ->
+            val policy = listing.policy
+            val enabledIds = mRuns.enabledTools(policy)
+            // 工具数量与详情页口径一致：统计全部内置工具及已启用或已授权的 HTTP 工具。
+            val visibleHttpIds = httpTools
+                .filter { tool -> tool.enabled || "http.${tool.id}" in enabledIds }
+                .map { tool -> "http.${tool.id}" }
+            val enabledCount = builtinIds.count { id -> id in enabledIds } +
+                visibleHttpIds.count { id -> id in enabledIds }
+            AgentPolicyItem(
+                id = listing.id,
+                name = listing.name,
+                builtin = listing.id == AgentPolicy.BUILTIN_ID,
+                active = listing.active,
+                enabledToolCount = enabledCount,
+                totalToolCount = builtinIds.size + visibleHttpIds.size,
+                memoryReadOnly = policy.memoryReadOnly,
+                autoPromoteMemory = policy.autoPromoteMemory,
+                maxToolRounds = policy.maxToolRounds,
+                maxToolCalls = policy.maxToolCalls,
+                compactionWatermarkPercent = policy.compactionWatermarkPercent,
+            )
+        }
     }
 
     /** 清理本机凭据目录中已不被任何连接引用的密文文件。 */
@@ -1009,7 +1016,6 @@ class ToolSettingsViewModel :
             is ToolSettingsDialogState.ToolEditor -> dialog.copy(errorRes = errorRes)
             is ToolSettingsDialogState.BuiltinEditor -> dialog.copy(errorRes = errorRes)
             is ToolSettingsDialogState.Credential -> dialog.copy(errorRes = errorRes)
-            is ToolSettingsDialogState.AgentLimits -> dialog.copy(errorRes = errorRes)
             else -> {
                 AppViewEvent.PopupToastMessageByResId(errorRes).tryEmit()
                 dialog

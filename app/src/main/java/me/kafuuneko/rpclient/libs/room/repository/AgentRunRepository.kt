@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.room.repository
 
 import androidx.room.withTransaction
 import java.util.UUID
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
@@ -28,9 +29,18 @@ class AgentAuthorizationException : IllegalStateException("Agent execution is no
 /** 调用是否首次取得执行权，已有调用只能回放结果或报告未决。 */
 data class ToolInvocationClaim(val invocation: ToolInvocation, val isNew: Boolean)
 
+/** 应用级策略列表条目，包含当前启用标记与摘要展示所需的策略快照。 */
+data class AgentPolicyListing(
+    val id: Long,
+    val name: String,
+    val active: Boolean,
+    val policy: AgentPolicy = AgentPolicy(id = id, name = name),
+)
+
 /**
  * Agent 权威元数据和短事务提交入口。
- * - 会话独占、设置版本、历史时钟和执行世代共同决定写入资格。
+ * - 会话独占、历史时钟和执行世代共同决定写入资格。
+ * - 从应用偏好解析全局策略，内置默认由程序提供。
  * - 先持久化派发标记再执行，恢复时不自动重发未决副作用。
  * - 不在事务内发网络请求、等待用户或读写检查点文件。
  */
@@ -39,6 +49,7 @@ class AgentRunRepository(
     private val mCatalog: ToolCatalog = BuiltinToolRegistrations.catalog
 ) {
     private val mDao = mDatabase.getAgentRunDao()
+    private val mBuiltinPolicy = AgentPolicy(id = AgentPolicy.BUILTIN_ID)
 
     /** @return 当前活动和等待运行的身份，用于安全回收旧工具版本。 */
     suspend fun activeRunIds(): Set<String> = mDao.activeRuns().mapTo(hashSetOf()) { it.id }
@@ -46,15 +57,75 @@ class AgentRunRepository(
     /** 观察指定身份域的运行摘要。 */
     fun observe(conversation: ConversationRef) = mDao.observeRuns(conversation.key)
 
-    /** 读取当前应用级策略，首次保存前使用工具目录的默认集合。 */
+    /** 读取当前应用级策略；缺失的选择回到内置默认。 */
     suspend fun policy(): AgentPolicy =
-        mDao.policy() ?: AgentPolicy(enabledToolIdsJson = mCatalog.defaultToolIdsJson)
+        policy(AppModel.activeAgentPolicyId) ?: mBuiltinPolicy
 
-    /** 在同一事务内读取与保存全局策略，设置页的单项修改保留其他最新值。 */
-    suspend fun updatePolicy(update: (AgentPolicy) -> AgentPolicy) = mDatabase.withTransaction {
-        val next = update(policy())
+    /** 按详情页的指定身份读取策略，区分内置项与已删除的自定义项。 */
+    suspend fun policy(id: Long): AgentPolicy? = when {
+        id == AgentPolicy.BUILTIN_ID -> mBuiltinPolicy
+        id > 0 -> mDao.policy(id)
+        else -> null
+    }
+
+    /** 返回内置项及可管理的自定义项，并标记实际生效的策略。 */
+    suspend fun policies(): List<AgentPolicyListing> = mDatabase.withTransaction {
+        val custom = mDao.policies()
+        val selected = AppModel.activeAgentPolicyId
+        val active = selected.takeIf { id -> custom.any { it.id == id } } ?: AgentPolicy.BUILTIN_ID
+        listOf(
+            AgentPolicyListing(
+                id = AgentPolicy.BUILTIN_ID,
+                name = "",
+                active = active == AgentPolicy.BUILTIN_ID,
+                policy = mBuiltinPolicy,
+            ),
+        ) + custom.map { entity ->
+            AgentPolicyListing(
+                id = entity.id,
+                name = entity.name,
+                active = entity.id == active,
+                policy = entity,
+            )
+        }
+    }
+
+    /** 新建草稿使用自动主键，已有策略只更新指定记录；保存不切换全局选择。 */
+    suspend fun savePolicy(value: AgentPolicy): Long {
+        val next = value.copy(name = value.name.trim())
+        require(next.id >= 0 && AgentPolicyValidator.validName(next.name)) { "Invalid custom agent policy" }
         AgentPolicyValidator.validate(next)
-        mDao.savePolicy(next)
+        if (next.id == 0L) return mDao.insertPolicy(next)
+        check(mDao.updatePolicy(next) == 1) { "Agent policy is missing" }
+        return next.id
+    }
+
+    /** 校验目标存在后切换所有 Agent 会话共用的策略。 */
+    suspend fun activatePolicy(id: Long) = mDatabase.withTransaction {
+        check(policy(id) != null) { "Agent policy is missing" }
+        AppModel.activeAgentPolicyId = id
+    }
+
+    /** 删除自定义策略；先回到默认，以便进程中断时仍有有效选择。 */
+    suspend fun deletePolicy(id: Long) = mDatabase.withTransaction {
+        require(id > 0) { "Built-in agent policy is read-only" }
+        if (AppModel.activeAgentPolicyId == id) AppModel.activeAgentPolicyId =
+            AgentPolicy.BUILTIN_ID
+        mDao.deletePolicy(id)
+    }
+
+    /** 保存可见工具相对于目录默认值的差异。 */
+    fun toolOverrides(
+        policy: AgentPolicy,
+        visibleIds: Set<String>,
+        enabledIds: Set<String>
+    ): String {
+        return AgentPolicyValidator.updateToolOverrides(
+            policy.toolOverridesJson,
+            visibleIds,
+            enabledIds,
+            mCatalog.defaultToolIds,
+        )
     }
 
     /** 保存会话 Agent 开关，和该会话的运行撤销在同一事务提交。 */
@@ -640,9 +711,9 @@ class AgentRunRepository(
         mDao.updateRun(run.copy(state = AgentRunState.ExecutingTools, expiresAt = null))
     }
 
-    /** 读取并验证工具 ID 白名单，不接受逗号串或隐式类型转换。 */
+    /** 解析策略授权的稳定工具 ID，供请求、执行和本地提案提交共用。 */
     fun enabledTools(policy: AgentPolicy): Set<String> =
-        AgentPolicyValidator.enabledTools(policy.enabledToolIdsJson)
+        AgentPolicyValidator.enabledTools(policy.toolOverridesJson, mCatalog.defaultToolIds)
 
     /** 每次提交重新读取全部时钟，界面关闭和历史编辑均可立即撤销旧资格。 */
     private suspend fun checkAuthorized(token: AgentExecutionToken): AgentRun {

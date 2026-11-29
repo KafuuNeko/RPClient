@@ -1880,4 +1880,18 @@ Thất bại: %2$d</string>
     <string name="tool_settings_usage_hint_label">Gợi ý sử dụng bổ sung</string>
     <string name="tool_settings_value_label">Giá trị</string>
     <string name="tool_settings_deleted_external_tool">Công cụ bên ngoài đã xóa</string>
+    <string name="agent_policy_tab">Chính sách</string>
+    <string name="agent_policy_default">Chính sách mặc định</string>
+    <string name="agent_policy_active">Đang dùng</string>
+    <string name="agent_policy_activate">Kích hoạt</string>
+    <string name="agent_policy_create">Chính sách mới</string>
+    <string name="agent_policy_name">Tên chính sách</string>
+    <string name="agent_policy_read_only">Chính sách mặc định chỉ có thể xem. Hãy sao chép từ danh sách để tùy chỉnh.</string>
+    <string name="agent_policy_delete">Xóa chính sách?</string>
+    <string name="agent_policy_delete_active">Xóa “%1$s” và chuyển sang chính sách mặc định?</string>
+    <string name="agent_policy_delete_message">Xóa “%1$s”?</string>
+    <string name="agent_policy_load_failed">Không thể mở chính sách này.</string>
+    <string name="agent_policy_save_failed">Không thể lưu chính sách.</string>
+    <string name="agent_policy_tab_permissions">Quyền &amp; công cụ</string>
+    <string name="agent_policy_view">Xem</string>
 </resources>

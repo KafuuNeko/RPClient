@@ -1891,4 +1891,18 @@
     <string name="tool_settings_usage_hint_label">Indication d\'utilisation supplémentaire</string>
     <string name="tool_settings_value_label">Valeur</string>
     <string name="tool_settings_deleted_external_tool">Outil externe supprimé</string>
+    <string name="agent_policy_tab">Politique</string>
+    <string name="agent_policy_default">Politique par défaut</string>
+    <string name="agent_policy_active">Active</string>
+    <string name="agent_policy_activate">Activer</string>
+    <string name="agent_policy_create">Nouvelle politique</string>
+    <string name="agent_policy_name">Nom de la politique</string>
+    <string name="agent_policy_read_only">La politique par défaut est en lecture seule. Copiez-la depuis la liste pour la personnaliser.</string>
+    <string name="agent_policy_delete">Supprimer la politique ?</string>
+    <string name="agent_policy_delete_active">Supprimer « %1$s » et revenir à la politique par défaut ?</string>
+    <string name="agent_policy_delete_message">Supprimer « %1$s » ?</string>
+    <string name="agent_policy_load_failed">Impossible d’ouvrir cette politique.</string>
+    <string name="agent_policy_save_failed">Impossible d’enregistrer la politique.</string>
+    <string name="agent_policy_tab_permissions">Droits et outils</string>
+    <string name="agent_policy_view">Voir</string>
 </resources>

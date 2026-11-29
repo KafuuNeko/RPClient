@@ -8,14 +8,12 @@ sealed interface ToolSettingsUiIntent {
     data object Back : ToolSettingsUiIntent
     data class SelectTab(val tab: ToolSettingsTab) : ToolSettingsUiIntent
 
-    data class ToggleMemoryReadOnly(val enabled: Boolean) : ToolSettingsUiIntent
-    data class ToggleAutoPromote(val enabled: Boolean) : ToolSettingsUiIntent
-    data object OpenToolsDialog : ToolSettingsUiIntent
-    data class ToggleDraftTool(val id: String) : ToolSettingsUiIntent
-    data class SetAllDraftTools(val enabled: Boolean) : ToolSettingsUiIntent
-    data object OpenLimitsDialog : ToolSettingsUiIntent
-    data class ChangeLimit(val field: AgentLimitField, val value: String) : ToolSettingsUiIntent
-    data object ResetDefaultLimits : ToolSettingsUiIntent
+    data object RefreshPolicies : ToolSettingsUiIntent
+    data object CreatePolicy : ToolSettingsUiIntent
+    data class OpenPolicy(val id: Long) : ToolSettingsUiIntent
+    data class CopyPolicy(val id: Long) : ToolSettingsUiIntent
+    data class ActivatePolicy(val id: Long) : ToolSettingsUiIntent
+    data class ShowDeletePolicy(val id: Long) : ToolSettingsUiIntent
 
     // 连接管理
     data object CreateConnection : ToolSettingsUiIntent

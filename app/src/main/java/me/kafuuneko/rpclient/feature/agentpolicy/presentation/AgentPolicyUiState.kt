@@ -1,16 +1,44 @@
-package me.kafuuneko.rpclient.feature.toolsettings.presentation
+package me.kafuuneko.rpclient.feature.agentpolicy.presentation
 
 import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 
-/** 应用通用的工具授权、记忆权限和运行限额。 */
-data class AgentPolicyUiState(
+/** 策略详情状态树，草稿在页面内直接修改并由保存动作统一提交。 */
+sealed interface AgentPolicyUiState {
+    data object Loading : AgentPolicyUiState
+    data object Failed : AgentPolicyUiState
+
+    data class Normal(
+        val form: AgentPolicyForm,
+        val builtin: Boolean,
+        val creating: Boolean,
+        val selectedTab: AgentPolicyTab = AgentPolicyTab.Permissions,
+        val saving: Boolean = false,
+        @param:StringRes val limitsErrorRes: Int? = null,
+        val dialog: AgentPolicyDialogState = AgentPolicyDialogState.None,
+    ) : AgentPolicyUiState
+
+    data class Finished(val previous: AgentPolicyUiState) : AgentPolicyUiState
+}
+
+/** 策略详情页分段编辑区域。 */
+enum class AgentPolicyTab { Permissions, Limits }
+
+/** 当前策略的名称、工具授权、记忆权限及运行限额草稿。 */
+data class AgentPolicyForm(
+    val name: String,
     val tools: List<AgentToolItem> = emptyList(),
     val enabledToolIds: Set<String> = emptySet(),
     val memoryReadOnly: Boolean = false,
     val autoPromoteMemory: Boolean = false,
     val limits: AgentLimitDraft = AgentLimitDraft(),
 )
+
+/** 详情页互斥弹窗，仅保留离开前未保存更改确认。 */
+sealed interface AgentPolicyDialogState {
+    data object None : AgentPolicyDialogState
+    data object Discard : AgentPolicyDialogState
+}
 
 /** 单个可选工具的展示元数据。 */
 data class AgentToolItem(
@@ -47,7 +75,7 @@ data class AgentLimitDraft(
     }
 }
 
-/** 运行限额弹窗中的可编辑字段。 */
+/** 运行限额编辑器中的可编辑字段。 */
 enum class AgentLimitField {
     Rounds, Calls, Requests, Tokens, Seconds, ToolSeconds, GroupRequests, GroupTokens,
     AutoBatches, GroupSeconds, Watermark

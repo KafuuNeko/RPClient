@@ -24,15 +24,18 @@ object AgentRestoreValidator {
         )
         rejectRows(
             db, """
-            SELECT 1 FROM agent_policy WHERE id != 0 OR
+            SELECT 1 FROM agent_policy WHERE id <= 0 OR
             memoryReadOnly NOT IN (0, 1) OR autoPromoteMemory NOT IN (0, 1) OR maxToolRounds <= 0 OR maxToolCalls <= 0
             OR maxModelRequests <= 0 OR maxTotalTokens <= 0 OR toolTimeoutMillis <= 0 OR maxActiveMillis <= 0
             OR compactionWatermarkPercent NOT BETWEEN 1 AND 100 OR maxGroupModelRequests <= 0
             OR maxGroupTotalTokens <= 0 OR maxAutoBatches <= 0 OR maxGroupActiveMillis <= 0
         """.trimIndent()
         )
-        db.query("SELECT enabledToolIdsJson FROM agent_policy").use { rows ->
-            while (rows.moveToNext()) AgentPolicyValidator.enabledTools(rows.getString(0))
+        db.query("SELECT name, toolOverridesJson FROM agent_policy").use { rows ->
+            while (rows.moveToNext()) {
+                require(AgentPolicyValidator.validName(rows.getString(0))) { "Invalid agent policy name" }
+                AgentPolicyValidator.toolOverrides(rows.getString(1))
+            }
         }
         validateRuns(db)
         validateScenes(db)

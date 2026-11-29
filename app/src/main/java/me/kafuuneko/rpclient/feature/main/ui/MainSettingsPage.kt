@@ -1053,7 +1053,6 @@ private fun ToolSettingsEntryCard(onClick: () -> Unit) {
             iconColor = AccentAmberColor,
             iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
             title = stringResource(R.string.tool_settings_title),
-            subtitle = stringResource(R.string.tool_settings_subtitle),
             onClick = onClick,
             trailing = {
                 Icon(

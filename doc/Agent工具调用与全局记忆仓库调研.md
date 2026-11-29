@@ -216,7 +216,8 @@ feature/toolsettings → ToolConfigRepository / ToolCredentialRepository
 
 - 在 `v7` 表结构及 `v6 → v7` 迁移中为 `chat_sessions` 与 `group_chat_sessions` 新增 `agentEnabled` 列，类型为 `INTEGER NOT NULL DEFAULT 0`。
 - 全局新增 `AppModel.defaultAgentEnabled`（默认 `false`），仅在新建会话时复制为初始值，不影响既有会话；迁移与旧备份缺失字段一律为 `false`。分支继承源会话的开关。
-- 设置 → Agent 工具 → Agent 管理 `agent_policy` 中唯一的全局策略。`conversation_agent_states` 保存会话归属、`historyVersion` 和 `executionEpoch`，并关联运行记录和剧情状态。
+- 设置 → Agent 工具 → 策略管理内置默认及自定义策略。内置策略只读，由代码提供。`agent_policy` 只保存自定义策略，`AppModel.activeAgentPolicyId` 保存应用当前启用的策略。工具开关只保存相对工具目录默认值的差异，自定义 HTTP 工具需要在策略中明确启用。
+- `conversation_agent_states` 保存会话归属、`historyVersion` 和 `executionEpoch`，并关联运行记录和剧情状态。
 - 切换会话开关采用专门字段 UPDATE，在同一事务推进 `executionEpoch` 并撤销该会话的运行。单聊和群聊的普通设置保存保留当前的 Agent 开关，避免旧草稿覆盖。
 
 ### 开关行为与兼容不变量

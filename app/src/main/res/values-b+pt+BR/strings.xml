@@ -1895,4 +1895,18 @@ Falhas: %2$d</string>
     <string name="tool_settings_usage_hint_label">Dica adicional de uso</string>
     <string name="tool_settings_value_label">Valor</string>
     <string name="tool_settings_deleted_external_tool">Ferramenta externa excluída</string>
+    <string name="agent_policy_tab">Política</string>
+    <string name="agent_policy_default">Política padrão</string>
+    <string name="agent_policy_active">Ativa</string>
+    <string name="agent_policy_activate">Ativar</string>
+    <string name="agent_policy_create">Nova política</string>
+    <string name="agent_policy_name">Nome da política</string>
+    <string name="agent_policy_read_only">A política padrão é somente leitura. Faça uma cópia na lista para personalizá-la.</string>
+    <string name="agent_policy_delete">Excluir política?</string>
+    <string name="agent_policy_delete_active">Excluir “%1$s” e voltar à política padrão?</string>
+    <string name="agent_policy_delete_message">Excluir “%1$s”?</string>
+    <string name="agent_policy_load_failed">Não foi possível abrir esta política.</string>
+    <string name="agent_policy_save_failed">Não foi possível salvar a política.</string>
+    <string name="agent_policy_tab_permissions">Permissões e ferramentas</string>
+    <string name="agent_policy_view">Visualizar</string>
 </resources>

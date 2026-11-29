@@ -5,10 +5,13 @@ package me.kafuuneko.rpclient.feature.toolsettings.ui
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolCodeEditorTarget
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiState
+import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 
 
 /** 统一分发工具管理页的互斥业务弹窗，全部采用项目宽弹窗与紧凑头部规范。 */
@@ -21,17 +24,15 @@ internal fun DialogSwitch(
     val dismiss = { ToolSettingsUiIntent.DismissDialog.emit() }
     when (val dialog = state.dialog) {
         ToolSettingsDialogState.None -> Unit
-        is ToolSettingsDialogState.AgentTools -> AgentToolsDialog(
-            tools = state.content.agent.tools,
-            selectedToolIds = dialog.selectedToolIds,
-            memoryReadOnly = state.content.agent.memoryReadOnly,
-            emit = emit,
-        )
-
-        is ToolSettingsDialogState.AgentLimits -> AgentLimitsDialog(
-            draft = dialog.draft,
-            errorRes = dialog.errorRes,
-            emit = emit,
+        is ToolSettingsDialogState.DeletePolicy -> AppDangerDialog(
+            onDismissRequest = dismiss,
+            title = stringResource(R.string.agent_policy_delete),
+            message = stringResource(
+                if (dialog.item.active) R.string.agent_policy_delete_active else R.string.agent_policy_delete_message,
+                dialog.item.name,
+            ),
+            confirmEnabled = !state.busy,
+            onConfirm = { ToolSettingsUiIntent.ConfirmDelete.emit() },
         )
 
         is ToolSettingsDialogState.ConnectionEditor -> ConnectionEditorDialog(

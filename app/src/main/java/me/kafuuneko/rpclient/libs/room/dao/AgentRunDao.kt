@@ -4,7 +4,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
-import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.AgentRun
@@ -15,13 +14,25 @@ import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 /** Agent 元数据访问；授权、时钟推进及跨表事务由 Repository 统一处理。 */
 @Dao
 interface AgentRunDao {
-    /** 读取应用级策略，尚未保存时由仓库提供默认值。 */
-    @Query("SELECT * FROM agent_policy WHERE id = 0")
-    suspend fun policy(): AgentPolicy?
+    /** 读取自定义策略。 */
+    @Query("SELECT * FROM agent_policy WHERE id = :id")
+    suspend fun policy(id: Long): AgentPolicy?
 
-    /** 持久化应用级策略。 */
-    @Upsert
-    suspend fun savePolicy(value: AgentPolicy)
+    /** 按创建顺序列出自定义策略。 */
+    @Query("SELECT * FROM agent_policy ORDER BY id")
+    suspend fun policies(): List<AgentPolicy>
+
+    /** 创建新策略并分配 ID。 */
+    @Insert
+    suspend fun insertPolicy(value: AgentPolicy): Long
+
+    /** 只更新已存在的策略。 */
+    @Update
+    suspend fun updatePolicy(value: AgentPolicy): Int
+
+    /** 删除指定的自定义策略。 */
+    @Query("DELETE FROM agent_policy WHERE id = :id")
+    suspend fun deletePolicy(id: Long)
 
     /** 读取指定会话的提交时钟。 */
     @Query("SELECT * FROM conversation_agent_states WHERE conversationKey = :key")

@@ -37,10 +37,11 @@ internal object BackupDatabaseValidator {
             .addCallback(AgentDatabaseConstraints).build()
         try {
             val db = candidate.openHelper.writableDatabase
-            PromptPresetRestore.prepare(context, db, sourceVersion, preferences)
-            PromptPresetRestore.preparePersonas(db, preferences)
+            BackupPreferencesRestore.preparePromptPresets(context, db, sourceVersion, preferences)
+            BackupPreferencesRestore.preparePersonas(db, preferences)
             MemoryRestoreValidator.validate(db)
             AgentRestoreValidator.prepareForRestore(db)
+            BackupPreferencesRestore.prepareAgentPolicy(db, preferences)
             SearchDatabaseCallback.resetAfterRestore(db)
         } finally {
             candidate.close()

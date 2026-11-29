@@ -1880,4 +1880,18 @@ Gagal: %2$d</string>
     <string name="tool_settings_usage_hint_label">Petunjuk penggunaan tambahan</string>
     <string name="tool_settings_value_label">Nilai</string>
     <string name="tool_settings_deleted_external_tool">Alat eksternal yang dihapus</string>
+    <string name="agent_policy_tab">Kebijakan</string>
+    <string name="agent_policy_default">Kebijakan bawaan</string>
+    <string name="agent_policy_active">Aktif</string>
+    <string name="agent_policy_activate">Aktifkan</string>
+    <string name="agent_policy_create">Kebijakan baru</string>
+    <string name="agent_policy_name">Nama kebijakan</string>
+    <string name="agent_policy_read_only">Kebijakan bawaan hanya dapat dibaca. Buat salinan dari daftar untuk menyesuaikannya.</string>
+    <string name="agent_policy_delete">Hapus kebijakan?</string>
+    <string name="agent_policy_delete_active">Hapus “%1$s” dan beralih ke kebijakan bawaan?</string>
+    <string name="agent_policy_delete_message">Hapus “%1$s”?</string>
+    <string name="agent_policy_load_failed">Kebijakan ini tidak dapat dibuka.</string>
+    <string name="agent_policy_save_failed">Kebijakan tidak dapat disimpan.</string>
+    <string name="agent_policy_tab_permissions">Izin &amp; alat</string>
+    <string name="agent_policy_view">Lihat</string>
 </resources>

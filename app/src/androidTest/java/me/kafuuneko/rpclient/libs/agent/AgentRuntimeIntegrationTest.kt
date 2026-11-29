@@ -17,6 +17,7 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.createAppModules
 import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsEditor
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
@@ -120,11 +121,14 @@ class AgentRuntimeIntegrationTest {
     private var mOtherId = 0L
     private var mOldProvider = 0L
     private var mOldDebug = false
+    private var mOldPolicyId = AgentPolicy.BUILTIN_ID
 
     @Before
     fun setup(): Unit = runBlocking {
         mOldProvider = AppModel.currentLLMProvider
         mOldDebug = AppModel.debugModeEnabled
+        mOldPolicyId = AppModel.activeAgentPolicyId
+        AppModel.activeAgentPolicyId = AgentPolicy.BUILTIN_ID
         AppModel.debugModeEnabled = false
         mDatabase =
             Room.inMemoryDatabaseBuilder(mContext, AppDatabase::class.java).withTestPersonas()
@@ -170,6 +174,7 @@ class AgentRuntimeIntegrationTest {
         mDirectory.deleteRecursively()
         AppModel.currentLLMProvider = mOldProvider
         AppModel.debugModeEnabled = mOldDebug
+        AppModel.activeAgentPolicyId = mOldPolicyId
     }
 
     @Test
@@ -225,13 +230,17 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
-    /** 等待时修改全局设置，续跑使用新工具列表及只读规则，已消耗请求仍计入新限额。 */
+    /** 等待时切换策略，续跑使用新工具列表及只读规则，已消耗请求仍计入新限额。 */
     @Test
     fun waitingRunContinuesWithLatestGlobalPolicy(): Unit = runBlocking {
         val evidence = "The party reaches a new gate."
-        mRuns.updatePolicy {
-            it.copy(enabledToolIdsJson = """["ask_user","upsert_memory","roll_dice"]""")
-        }
+        val firstPolicy = mRuns.savePolicy(
+            AgentPolicy(
+                name = "First",
+                toolOverridesJson = mRuns.onlyTestTools("ask_user", "upsert_memory", "roll_dice")
+            ),
+        )
+        mRuns.activatePolicy(firstPolicy)
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
                 when (index) {
@@ -257,14 +266,24 @@ class AgentRuntimeIntegrationTest {
             assertEquals(2, waiting.modelRequests)
             assertTrue(mRuns.invocations(waiting.id).any { it.writeDisposition == "Proposed" })
 
-            // 保存全局策略后继续同一运行；刚启用的工具可见，关闭和只读的工具消失。
-            mRuns.updatePolicy {
-                it.copy(
-                    enabledToolIdsJson = """["ask_user","upsert_memory","calculate"]""",
+            // 切换到另一条策略后继续同一运行，保持第一条策略的设置独立。
+            val next = mRuns.savePolicy(
+                AgentPolicy(
+                    name = "Next",
+                    toolOverridesJson = mRuns.onlyTestTools(
+                        "ask_user",
+                        "upsert_memory",
+                        "calculate"
+                    ),
                     memoryReadOnly = true,
                     maxModelRequests = 3,
-                )
-            }
+                ),
+            )
+            mRuns.activatePolicy(next)
+            assertEquals(
+                setOf("ask_user", "upsert_memory", "roll_dice"),
+                mRuns.enabledTools(requireNotNull(mRuns.policy(firstPolicy)))
+            )
             assertEquals(waiting.id, mRuns.active(mConversation)?.id)
             mManager.resume(mConversation, "Yes", false)
             val request = server.requests[2]
@@ -383,7 +402,7 @@ class AgentRuntimeIntegrationTest {
 
     @Test
     fun limitsReserveAToolFreeFinalRequestAndFreezePrefix(): Unit = runBlocking {
-        mRuns.updatePolicy {
+        mRuns.updateTestPolicy {
             it.copy(maxToolRounds = 1, maxModelRequests = 3)
         }
         AgentHttpServer { index, _ ->
@@ -417,7 +436,7 @@ class AgentRuntimeIntegrationTest {
 
     @Test
     fun watermarkCompactsOnlyOldHistoryAndCountsTheSummaryRequest(): Unit = runBlocking {
-        mRuns.updatePolicy {
+        mRuns.updateTestPolicy {
             it.copy(compactionWatermarkPercent = 1)
         }
         AgentHttpServer { index, _ ->
@@ -673,8 +692,13 @@ class AgentRuntimeIntegrationTest {
                     content = "I like tea."
                 )
             )
-            mRuns.updatePolicy {
-                it.copy(enabledToolIdsJson = "[\"upsert_memory\",\"promote_memory_scope\"]")
+            mRuns.updateTestPolicy {
+                it.copy(
+                    toolOverridesJson = mRuns.onlyTestTools(
+                        "upsert_memory",
+                        "promote_memory_scope"
+                    )
+                )
             }
             val memories = get<MemoryRepository>()
             AgentHttpServer { index, _ ->
@@ -726,7 +750,7 @@ class AgentRuntimeIntegrationTest {
                 )
             }
             // 只读策略在执行器入口强制执行，不能用旧调用或新调用绕过。
-            mRuns.updatePolicy {
+            mRuns.updateTestPolicy {
                 it.copy(memoryReadOnly = true)
             }
             val token = mRuns.start(mConversation, mCharacterId, 1)
@@ -903,9 +927,8 @@ class AgentRuntimeIntegrationTest {
                 val custom = search.copy(id = UUID.randomUUID().toString(), name = "custom_http")
                 listOf(search, reader, custom).forEach { configurations.save(it) }
                 val ids = listOf(search, reader, custom).map { "http.${it.id}" }
-                mRuns.updatePolicy {
-                    it.copy(enabledToolIdsJson = JsonArray().apply { ids.forEach(::add) }
-                        .toString())
+                mRuns.updateTestPolicy {
+                    it.copy(toolOverridesJson = mRuns.onlyTestTools(*ids.toTypedArray()))
                 }
                 // 每个根运行只请求一个工具，确保后续成员不会继承其他运行的原始外部资料。
                 LLMProviderProtocol.entries.forEach { protocol ->
@@ -968,8 +991,8 @@ class AgentRuntimeIntegrationTest {
             configurations.save(connection)
             val tool = configurations.template(false).copy(connectionId = connection.id)
             configurations.save(tool)
-            mRuns.updatePolicy {
-                it.copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+            mRuns.updateTestPolicy {
+                it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"))
             }
             AgentHttpServer { index, _ ->
                 AgentHttpServer.Reply(
@@ -1012,8 +1035,8 @@ class AgentRuntimeIntegrationTest {
                 mappingJson = """{"bindings":[{"argument":"/query","target":"body","path":"/payload/text"}]}"""
             )
             configurations.save(tool)
-            mRuns.updatePolicy {
-                it.copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+            mRuns.updateTestPolicy {
+                it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"))
             }
             AgentHttpServer { index, _ ->
                 AgentHttpServer.Reply(
@@ -1056,8 +1079,8 @@ class AgentRuntimeIntegrationTest {
             val tool = configurations.template(false)
                 .copy(name = "http_write", connectionId = connection.id, mappingJson = "{}")
             configurations.save(tool)
-            mRuns.updatePolicy {
-                it.copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+            mRuns.updateTestPolicy {
+                it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"))
             }
             // 用户确认之后才发生一次真实网络派发，失败不能转成可恢复的模型重试。
             AgentHttpServer { _, _ ->
@@ -1218,10 +1241,10 @@ class AgentRuntimeIntegrationTest {
                         editableDefaults = draft.editableDefaults.map { it.copy(value = "pinned") },
                     ),
                 )
-                val uiState = editor.content().agent
+                val uiState = editor.content()
                 assertEquals(
                     "Custom Note",
-                    uiState.tools.firstOrNull { it.id == "custom_note" }?.label,
+                    uiState.builtins.firstOrNull { it.id == "custom_note" }?.customDisplayName,
                 )
                 val evidence = "The lantern flares brightly."
                 AgentHttpServer { index, _ ->

@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
 import me.kafuuneko.rpclient.libs.agent.connection.ToolBindingTarget
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 
 /** 工具管理页状态树，凭据正文与底层响应头不进入页面状态。 */
 sealed interface ToolSettingsUiState {
@@ -25,14 +26,29 @@ sealed interface ToolSettingsUiState {
 /** 列表分区与结构化展示条目，不直接携带 Room 实体。 */
 data class ToolSettingsContentState(
     val tab: ToolSettingsTab = ToolSettingsTab.Tools,
-    val agent: AgentPolicyUiState = AgentPolicyUiState(),
+    val policies: List<AgentPolicyItem> = emptyList(),
     val tools: List<HttpToolListItem> = emptyList(),
     val connections: List<ToolConnectionListItem> = emptyList(),
     val builtins: List<BuiltinToolListItem> = emptyList(),
 )
 
 /** 页面分区。 */
-enum class ToolSettingsTab { Tools, Connections, Builtins, Agent }
+enum class ToolSettingsTab { Tools, Connections, Builtins, Policy }
+
+/** 策略列表条目、启用标记及列表摘要指标。 */
+data class AgentPolicyItem(
+    val id: Long,
+    val name: String,
+    val builtin: Boolean,
+    val active: Boolean,
+    val enabledToolCount: Int = 0,
+    val totalToolCount: Int = 0,
+    val memoryReadOnly: Boolean = false,
+    val autoPromoteMemory: Boolean = false,
+    val maxToolRounds: Int = AgentPolicy().maxToolRounds,
+    val maxToolCalls: Int = AgentPolicy().maxToolCalls,
+    val compactionWatermarkPercent: Int = AgentPolicy().compactionWatermarkPercent,
+)
 
 /** 编辑器模式，用于区分新建、编辑与复制的标题及提示。 */
 enum class ToolSettingsEditorMode { Create, Edit, Copy }
@@ -103,14 +119,7 @@ enum class ToolCodeEditorTarget { Parameters, RequestBody }
 sealed interface ToolSettingsDialogState {
     data object None : ToolSettingsDialogState
 
-    /** 全局工具授权编辑草稿，保存前不影响任何会话。 */
-    data class AgentTools(val selectedToolIds: Set<String>) : ToolSettingsDialogState
-
-    /** 全局运行限额编辑草稿，错误时保留输入。 */
-    data class AgentLimits(
-        val draft: AgentLimitDraft,
-        @param:StringRes val errorRes: Int? = null,
-    ) : ToolSettingsDialogState
+    data class DeletePolicy(val item: AgentPolicyItem) : ToolSettingsDialogState
 
     /** 结构化 HTTP 连接表单，凭据引用不暴露为手写 JSON 文本。 */
     data class ConnectionEditor(

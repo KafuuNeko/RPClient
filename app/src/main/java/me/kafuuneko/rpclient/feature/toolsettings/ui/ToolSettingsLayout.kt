@@ -96,7 +96,7 @@ private fun ToolSettingsNormalView(
                 .fillMaxSize()
                 .background(pageCanvasColor()),
         ) {
-            // 顶部固定分区切换与语境说明条，切换标签后列表滚动互不干扰。
+            // 顶部固定分区切换栏，切换标签后列表滚动互不干扰。
             ToolSettingsHeader(
                 tab = tab,
                 enabled = !state.busy,
@@ -127,7 +127,7 @@ internal fun ToolSettingsTab.titleRes(): Int = when (this) {
     ToolSettingsTab.Tools -> R.string.tool_settings_tools
     ToolSettingsTab.Connections -> R.string.tool_settings_connections
     ToolSettingsTab.Builtins -> R.string.tool_settings_builtins
-    ToolSettingsTab.Agent -> R.string.agent_title
+    ToolSettingsTab.Policy -> R.string.agent_policy_tab
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
@@ -179,38 +179,26 @@ private fun ToolSettingsTopBar(
             title = stringResource(R.string.tool_settings_title),
             onBack = { ToolSettingsUiIntent.Back.emit() },
             actions = {
-                IconButton(
-                    onClick = { ToolSettingsUiIntent.ImportClick.emit() },
-                    enabled = actionsEnabled,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FileDownload,
-                        contentDescription = stringResource(R.string.tool_settings_import),
-                    )
+                if (tab != ToolSettingsTab.Policy) {
+                    ToolTransferActions(enabled = actionsEnabled, emit = emit)
                 }
-                IconButton(
-                    onClick = { ToolSettingsUiIntent.ExportClick.emit() },
-                    enabled = actionsEnabled,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FileUpload,
-                        contentDescription = stringResource(R.string.tool_settings_export),
-                    )
-                }
-                if (tab == ToolSettingsTab.Tools || tab == ToolSettingsTab.Connections) {
+                if (tab != ToolSettingsTab.Builtins) {
                     IconButton(
                         onClick = {
-                            if (tab == ToolSettingsTab.Connections) {
-                                ToolSettingsUiIntent.CreateConnection.emit()
-                            } else {
-                                ToolSettingsUiIntent.CreateTool.emit()
+                            when (tab) {
+                                ToolSettingsTab.Tools -> ToolSettingsUiIntent.CreateTool.emit()
+                                ToolSettingsTab.Connections -> ToolSettingsUiIntent.CreateConnection.emit()
+                                ToolSettingsTab.Policy -> ToolSettingsUiIntent.CreatePolicy.emit()
+                                ToolSettingsTab.Builtins -> Unit
                             }
                         },
                         enabled = !state.busy,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.add),
+                            contentDescription = stringResource(
+                                if (tab == ToolSettingsTab.Policy) R.string.agent_policy_create else R.string.add,
+                            ),
                         )
                     }
                 }
@@ -219,6 +207,22 @@ private fun ToolSettingsTopBar(
         if (state.busy) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+@Composable
+private fun ToolTransferActions(enabled: Boolean, emit: ToolSettingsUiIntent.() -> Unit) {
+    IconButton(onClick = { ToolSettingsUiIntent.ImportClick.emit() }, enabled = enabled) {
+        Icon(
+            Icons.Rounded.FileDownload,
+            contentDescription = stringResource(R.string.tool_settings_import)
+        )
+    }
+    IconButton(onClick = { ToolSettingsUiIntent.ExportClick.emit() }, enabled = enabled) {
+        Icon(
+            Icons.Rounded.FileUpload,
+            contentDescription = stringResource(R.string.tool_settings_export)
+        )
     }
 }
 
@@ -275,9 +279,9 @@ private fun LazyListScope.toolSettingsItems(
             }
         }
 
-        ToolSettingsTab.Agent -> {
-            item(key = "agent-policy") {
-                AgentPolicyPanel(state.content.agent, enabled = !state.busy, emit = emit)
+        ToolSettingsTab.Policy -> {
+            items(state.content.policies, key = { "policy-${it.id}" }) { item ->
+                AgentPolicyCard(item, enabled = !state.busy, emit = emit)
             }
         }
 

@@ -1891,4 +1891,18 @@
     <string name="tool_settings_usage_hint_label">Additional usage hint</string>
     <string name="tool_settings_value_label">Value</string>
     <string name="tool_settings_deleted_external_tool">Deleted external tool</string>
+    <string name="agent_policy_tab">Policy</string>
+    <string name="agent_policy_default">Default policy</string>
+    <string name="agent_policy_active">Active</string>
+    <string name="agent_policy_activate">Activate</string>
+    <string name="agent_policy_create">New policy</string>
+    <string name="agent_policy_name">Policy name</string>
+    <string name="agent_policy_read_only">The default policy is read-only. Make a copy from the list to customize it.</string>
+    <string name="agent_policy_delete">Delete policy?</string>
+    <string name="agent_policy_delete_active">Delete “%1$s” and switch to the default policy?</string>
+    <string name="agent_policy_delete_message">Delete “%1$s”?</string>
+    <string name="agent_policy_load_failed">Could not open this policy.</string>
+    <string name="agent_policy_save_failed">Could not save the policy.</string>
+    <string name="agent_policy_tab_permissions">Permissions &amp; tools</string>
+    <string name="agent_policy_view">View</string>
 </resources>

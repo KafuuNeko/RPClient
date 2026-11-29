@@ -38,6 +38,7 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.appearance.BackgroundPage
 import me.kafuuneko.rpclient.libs.appearance.PageBackground
 import me.kafuuneko.rpclient.libs.memory.MemoryDraft
@@ -84,11 +85,13 @@ class PortableBackupRepositoryTest {
     private lateinit var primary: AppDatabase
     private lateinit var logs: RequestLogDatabase
     private var previousPresetId = -1L
+    private var previousAgentPolicyId = AgentPolicy.BUILTIN_ID
 
     /** 所有数据库和文件均位于本项测试的临时目录。 */
     @Before
     fun setUp() {
         previousPresetId = AppModel.activePromptPresetId
+        previousAgentPolicyId = AppModel.activeAgentPolicyId
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         root = File(base.cacheDir, "portable-test-${UUID.randomUUID()}").apply { mkdirs() }
         context = object : ContextWrapper(base) {
@@ -115,6 +118,7 @@ class PortableBackupRepositoryTest {
     @After
     fun tearDown() {
         AppModel.activePromptPresetId = previousPresetId
+        AppModel.activeAgentPolicyId = previousAgentPolicyId
         primary.close()
         logs.close()
         root.deleteRecursively()
@@ -131,7 +135,9 @@ class PortableBackupRepositoryTest {
         File(
             root,
             "shared_prefs/" + AppModel.kotprefName + ".xml"
-        ).writeText("<map><long name=\"activePromptPresetId\" value=\"$presetId\" /></map>")
+        ).writeText(
+            """<map><long name="activePromptPresetId" value="$presetId" /><long name="activeAgentPolicyId" value="999" /></map>""",
+        )
         val db = primary.openHelper.writableDatabase
         db.execSQL(sql = "INSERT INTO search_chunks(rowid, kind, sourceId, parentId, revision, position, tokens) VALUES(42, 1, 7, 3, 1, 0, 'hello world')")
         db.execSQL("INSERT OR REPLACE INTO search_progress(kind, cursor, complete) VALUES(-2, 2, 1)")
@@ -216,6 +222,10 @@ class PortableBackupRepositoryTest {
                 .contains("value=\"$presetId\"")
         )
         assertEquals(presetId, restoredPreset.presetId)
+        assertTrue(
+            File(root, "shared_prefs/" + AppModel.kotprefName + ".xml").readText()
+                .contains("""name="activeAgentPolicyId" value="${AgentPolicy.BUILTIN_ID}""""),
+        )
         assertEquals(3L, restoredPreset.revision)
         assertEquals("", restoredPreset.mainPrompt)
         assertEquals("\n  {{char}} custom story  \n", restoredPreset.storyMainPrompt)
@@ -423,9 +433,12 @@ class PortableBackupRepositoryTest {
             val conversation = ConversationRef.Single(chat)
             val runs = koin.get<AgentRunRepository>()
             runs.setEnabled(conversation = conversation, enabled = true)
-            runs.updatePolicy {
-                it.copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
-            }
+            val overrides = """{"http.${tool.id}":true,"ask_user":false}"""
+            val policyId =
+                runs.savePolicy(AgentPolicy(name = "Backup policy", toolOverridesJson = overrides))
+            runs.activatePolicy(policyId)
+            File(root, "shared_prefs/" + AppModel.kotprefName + ".xml")
+                .writeText("""<map><long name="activeAgentPolicyId" value="$policyId" /></map>""")
             koin.get<SceneStateRepository>().update(
                 conversation,
                 0,
@@ -461,9 +474,12 @@ class PortableBackupRepositoryTest {
             assertEquals(AgentRunState.Interrupted, restored.state)
             assertNull(restored.activeConversationKey)
             assertNull(restored.checkpointKey)
-            assertEquals(
-                "[\"http.${tool.id}\"]",
-                primary.getAgentRunDao().policy()?.enabledToolIdsJson
+            val restoredPolicy = requireNotNull(primary.getAgentRunDao().policy(policyId))
+            assertEquals("Backup policy", restoredPolicy.name)
+            assertEquals(overrides, restoredPolicy.toolOverridesJson)
+            assertTrue(
+                File(root, "shared_prefs/" + AppModel.kotprefName + ".xml").readText()
+                    .contains("""name="activeAgentPolicyId" value="$policyId""""),
             )
             assertTrue(
                 requireNotNull(

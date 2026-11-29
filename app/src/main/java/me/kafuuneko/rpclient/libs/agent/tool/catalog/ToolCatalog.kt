@@ -1,12 +1,10 @@
 package me.kafuuneko.rpclient.libs.agent.tool.catalog
 
-import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.agent.connection.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
-import me.kafuuneko.rpclient.utils.jsonArray
 
 /**
  * 只读注册目录，排序和冲突检查不依赖 Koin 集合迭代顺序。
@@ -18,9 +16,9 @@ class ToolCatalog(registrations: List<ToolRegistration>) {
         registrations.sortedWith(compareBy({ it.order }, { it.specification.toolId }))
     val reservedNames: Set<String> =
         this.registrations.mapTo(linkedSetOf()) { it.specification.toolId }
-    val defaultToolIdsJson: String =
-        jsonArray(this.registrations.filter { it.specification.defaultEnabled }
-            .map { JsonPrimitive(it.specification.toolId) }).toString()
+    val defaultToolIds: Set<String> =
+        this.registrations.filter { it.specification.defaultEnabled }
+            .mapTo(linkedSetOf()) { it.specification.toolId }
 
     init {
         require(reservedNames.size == this.registrations.size) { "Duplicate tool registration" }

@@ -1901,4 +1901,18 @@
     <string name="tool_settings_usage_hint_label">Дополнительная подсказка</string>
     <string name="tool_settings_value_label">Значение</string>
     <string name="tool_settings_deleted_external_tool">Удалённый внешний инструмент</string>
+    <string name="agent_policy_tab">Политика</string>
+    <string name="agent_policy_default">Политика по умолчанию</string>
+    <string name="agent_policy_active">Активна</string>
+    <string name="agent_policy_activate">Активировать</string>
+    <string name="agent_policy_create">Новая политика</string>
+    <string name="agent_policy_name">Название политики</string>
+    <string name="agent_policy_read_only">Политика по умолчанию доступна только для чтения. Создайте копию из списка, чтобы изменить настройки.</string>
+    <string name="agent_policy_delete">Удалить политику?</string>
+    <string name="agent_policy_delete_active">Удалить «%1$s» и вернуться к политике по умолчанию?</string>
+    <string name="agent_policy_delete_message">Удалить «%1$s»?</string>
+    <string name="agent_policy_load_failed">Не удалось открыть эту политику.</string>
+    <string name="agent_policy_save_failed">Не удалось сохранить политику.</string>
+    <string name="agent_policy_tab_permissions">Права и инструменты</string>
+    <string name="agent_policy_view">Просмотр</string>
 </resources>

@@ -1884,4 +1884,18 @@
     <string name="tool_settings_usage_hint_label">Zusätzlicher Nutzungshinweis</string>
     <string name="tool_settings_value_label">Wert</string>
     <string name="tool_settings_deleted_external_tool">Gelöschtes externes Werkzeug</string>
+    <string name="agent_policy_tab">Richtlinie</string>
+    <string name="agent_policy_default">Standardrichtlinie</string>
+    <string name="agent_policy_active">Aktiv</string>
+    <string name="agent_policy_activate">Aktivieren</string>
+    <string name="agent_policy_create">Neue Richtlinie</string>
+    <string name="agent_policy_name">Name der Richtlinie</string>
+    <string name="agent_policy_read_only">Die Standardrichtlinie ist schreibgeschützt. Erstelle in der Liste eine Kopie, um sie anzupassen.</string>
+    <string name="agent_policy_delete">Richtlinie löschen?</string>
+    <string name="agent_policy_delete_active">„%1$s“ löschen und zur Standardrichtlinie wechseln?</string>
+    <string name="agent_policy_delete_message">„%1$s“ löschen?</string>
+    <string name="agent_policy_load_failed">Diese Richtlinie konnte nicht geöffnet werden.</string>
+    <string name="agent_policy_save_failed">Die Richtlinie konnte nicht gespeichert werden.</string>
+    <string name="agent_policy_tab_permissions">Rechte &amp; Tools</string>
+    <string name="agent_policy_view">Ansehen</string>
 </resources>

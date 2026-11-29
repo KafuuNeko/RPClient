@@ -1892,4 +1892,18 @@
     <string name="tool_settings_usage_hint_label">Sugerencia adicional de uso</string>
     <string name="tool_settings_value_label">Valor</string>
     <string name="tool_settings_deleted_external_tool">Herramienta externa eliminada</string>
+    <string name="agent_policy_tab">Política</string>
+    <string name="agent_policy_default">Política predeterminada</string>
+    <string name="agent_policy_active">Activa</string>
+    <string name="agent_policy_activate">Activar</string>
+    <string name="agent_policy_create">Nueva política</string>
+    <string name="agent_policy_name">Nombre de la política</string>
+    <string name="agent_policy_read_only">La política predeterminada es de solo lectura. Haz una copia desde la lista para personalizarla.</string>
+    <string name="agent_policy_delete">¿Eliminar la política?</string>
+    <string name="agent_policy_delete_active">¿Eliminar «%1$s» y cambiar a la política predeterminada?</string>
+    <string name="agent_policy_delete_message">¿Eliminar «%1$s»?</string>
+    <string name="agent_policy_load_failed">No se pudo abrir esta política.</string>
+    <string name="agent_policy_save_failed">No se pudo guardar la política.</string>
+    <string name="agent_policy_tab_permissions">Permisos y herramientas</string>
+    <string name="agent_policy_view">Ver</string>
 </resources>

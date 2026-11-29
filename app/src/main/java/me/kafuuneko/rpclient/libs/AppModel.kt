@@ -4,6 +4,7 @@ import com.chibatching.kotpref.KotprefModel
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.model.AppThemeMode
 import me.kafuuneko.rpclient.model.HomeRecentMode
 
@@ -54,6 +55,9 @@ object AppModel : KotprefModel() {
 
     /** 当前提示词预设；-1 表示直接使用 PromptType 中的默认值。 */
     var activePromptPresetId by longPref(default = -1L, commitByDefault = true)
+
+    /** 所有启用 Agent 的会话共用的当前策略 ID。 */
+    var activeAgentPolicyId by longPref(default = AgentPolicy.BUILTIN_ID, commitByDefault = true)
 
     /** 仅复制给新建会话；迁移与旧备份中的会话始终默认关闭 Agent。 */
     var defaultAgentEnabled by booleanPref(default = false)

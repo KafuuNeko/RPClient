@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "ebe9e80fe1e5c2c3d4522f89716ed85b",
+    "identityHash": "4c4bda324d68d8efc85de51e72ff7bf0",
     "entities": [
       {
         "tableName": "tool_connections",
@@ -622,7 +622,7 @@
       },
       {
         "tableName": "agent_policy",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `enabledToolIdsJson` TEXT NOT NULL, `memoryReadOnly` INTEGER NOT NULL, `autoPromoteMemory` INTEGER NOT NULL, `maxToolRounds` INTEGER NOT NULL, `maxToolCalls` INTEGER NOT NULL, `maxModelRequests` INTEGER NOT NULL, `maxTotalTokens` INTEGER NOT NULL, `toolTimeoutMillis` INTEGER NOT NULL, `maxActiveMillis` INTEGER NOT NULL, `compactionWatermarkPercent` INTEGER NOT NULL, `maxGroupModelRequests` INTEGER NOT NULL, `maxGroupTotalTokens` INTEGER NOT NULL, `maxAutoBatches` INTEGER NOT NULL, `maxGroupActiveMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `toolOverridesJson` TEXT NOT NULL, `memoryReadOnly` INTEGER NOT NULL, `autoPromoteMemory` INTEGER NOT NULL, `maxToolRounds` INTEGER NOT NULL, `maxToolCalls` INTEGER NOT NULL, `maxModelRequests` INTEGER NOT NULL, `maxTotalTokens` INTEGER NOT NULL, `toolTimeoutMillis` INTEGER NOT NULL, `maxActiveMillis` INTEGER NOT NULL, `compactionWatermarkPercent` INTEGER NOT NULL, `maxGroupModelRequests` INTEGER NOT NULL, `maxGroupTotalTokens` INTEGER NOT NULL, `maxAutoBatches` INTEGER NOT NULL, `maxGroupActiveMillis` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -631,8 +631,14 @@
             "notNull": true
           },
           {
-            "fieldPath": "enabledToolIdsJson",
-            "columnName": "enabledToolIdsJson",
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "toolOverridesJson",
+            "columnName": "toolOverridesJson",
             "affinity": "TEXT",
             "notNull": true
           },
@@ -716,7 +722,7 @@
           }
         ],
         "primaryKey": {
-          "autoGenerate": false,
+          "autoGenerate": true,
           "columnNames": [
             "id"
           ]
@@ -5324,7 +5330,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ebe9e80fe1e5c2c3d4522f89716ed85b')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4c4bda324d68d8efc85de51e72ff7bf0')"
     ]
   }
 }

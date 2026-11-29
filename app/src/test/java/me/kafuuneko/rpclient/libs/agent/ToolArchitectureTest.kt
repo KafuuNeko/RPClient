@@ -15,6 +15,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
@@ -253,7 +254,7 @@ class ToolArchitectureTest {
             { config, _ -> readTool(config.definition) })
         val catalog = ToolCatalog(BuiltinToolRegistrations.entries.reversed() + registration)
         assertEquals("new_read", catalog.registrations.first().specification.toolId)
-        assertTrue(AgentJson.parse(catalog.defaultToolIdsJson).asJsonArray.any { it.asString == "new_read" })
+        assertTrue("new_read" in catalog.defaultToolIds)
         assertTrue("new_read" in catalog.reservedNames)
         assertEquals(
             5,
@@ -284,6 +285,41 @@ class ToolArchitectureTest {
                 )
             )
         }
+    }
+
+    @Test
+    fun policyOverridesRetainOptInAndInheritNewToolDefaults() {
+        val defaults = setOf("read_memory", "search_chat", "new_read")
+        val prior = """{"search_chat":false,"http.saved":true,"unknown":false}"""
+        assertEquals(
+            setOf("read_memory", "new_read", "http.saved"),
+            AgentPolicyValidator.enabledTools(prior, defaults),
+        )
+        val edited = AgentPolicyValidator.updateToolOverrides(
+            raw = prior,
+            visibleIds = setOf(
+                "read_memory",
+                "search_chat",
+                "new_read",
+                "requires_opt_in",
+                "http.new"
+            ),
+            enabledIds = setOf("search_chat", "new_read", "requires_opt_in"),
+            defaultToolIds = defaults,
+        )
+        assertEquals(
+            mapOf(
+                "http.saved" to true,
+                "unknown" to false,
+                "read_memory" to false,
+                "requires_opt_in" to true
+            ),
+            AgentPolicyValidator.toolOverrides(edited),
+        )
+        assertEquals(
+            setOf("search_chat", "new_read", "requires_opt_in", "http.saved"),
+            AgentPolicyValidator.enabledTools(edited, defaults),
+        )
     }
 
     @Test

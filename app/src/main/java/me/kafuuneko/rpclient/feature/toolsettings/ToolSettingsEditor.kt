@@ -3,9 +3,6 @@ package me.kafuuneko.rpclient.feature.toolsettings
 import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.R
-import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentLimitDraft
-import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentPolicyUiState
-import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentToolItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinDefaultDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinParamDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolListItem
@@ -32,9 +29,6 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
-import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
-import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
-import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
@@ -50,7 +44,6 @@ class ToolSettingsEditor(
     private val mCredentials: ToolCredentialRepository,
     private val mCatalog: ToolCatalog,
     private val mToolStatus: ToolConfigurationStatus,
-    private val mRuns: AgentRunRepository,
 ) {
     /** @return 指定工具的原始值、当前覆盖及生效预览；未知 ID 返回 null。 */
     suspend fun builtin(id: String): ToolSettingsDialogState.BuiltinEditor? {
@@ -338,88 +331,8 @@ class ToolSettingsEditor(
             tools = toolItems,
             connections = connectionItems,
             builtins = builtinItems,
-            agent = agentPolicy(builtinItems, toolItems),
         )
     }
-
-    /** @return 复用配置列表及其就绪状态构建应用级授权页。 */
-    private suspend fun agentPolicy(
-        builtins: List<BuiltinToolListItem>,
-        tools: List<HttpToolListItem>,
-    ): AgentPolicyUiState {
-        val policy = mRuns.policy()
-        val selected = mRuns.enabledTools(policy)
-        // 已勾选但配置关闭的外部工具保留在列表中，允许用户取消授权。
-        val external = tools.filter { it.enabled || "http.${it.id}" in selected }.map { tool ->
-            AgentToolItem(
-                id = "http.${tool.id}",
-                labelRes = R.string.tool_settings_title,
-                group = ToolGroup.Network,
-                label = tool.name,
-                needsConfiguration = tool.needsConfiguration,
-                globallyDisabled = !tool.enabled,
-            )
-        }
-        return AgentPolicyUiState(
-            tools = builtins.map { builtin ->
-                AgentToolItem(
-                    id = builtin.id,
-                    labelRes = builtin.defaultLabelRes,
-                    group = builtin.group,
-                    label = builtin.customDisplayName,
-                    writesMemory = mCatalog.find(builtin.id)?.specification?.writesMemory == true,
-                )
-            } + external,
-            enabledToolIds = selected,
-            memoryReadOnly = policy.memoryReadOnly,
-            autoPromoteMemory = policy.autoPromoteMemory,
-            limits = AgentLimitDraft(
-                rounds = policy.maxToolRounds.toString(),
-                calls = policy.maxToolCalls.toString(),
-                requests = policy.maxModelRequests.toString(),
-                tokens = policy.maxTotalTokens.toString(),
-                seconds = (policy.maxActiveMillis / 1000).toString(),
-                toolSeconds = (policy.toolTimeoutMillis / 1000).toString(),
-                groupRequests = policy.maxGroupModelRequests.toString(),
-                groupTokens = policy.maxGroupTotalTokens.toString(),
-                autoBatches = policy.maxAutoBatches.toString(),
-                groupSeconds = (policy.maxGroupActiveMillis / 1000).toString(),
-                watermark = policy.compactionWatermarkPercent.toString(),
-            ),
-        )
-    }
-
-    /** 保存限额草稿，保留同时更新的记忆权限和工具设置。 */
-    suspend fun saveAgentLimits(draft: AgentLimitDraft) {
-        try {
-            mRuns.updatePolicy { policy -> applyLimits(policy, draft) }
-        } catch (_: IllegalArgumentException) {
-            throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_LIMITS,
-                "Invalid agent limits"
-            )
-        } catch (_: ArithmeticException) {
-            throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_LIMITS,
-                "Invalid agent duration"
-            )
-        }
-    }
-
-    private fun applyLimits(policy: AgentPolicy, draft: AgentLimitDraft): AgentPolicy =
-        policy.copy(
-            maxToolRounds = draft.rounds.trim().toInt(),
-            maxToolCalls = draft.calls.trim().toInt(),
-            maxModelRequests = draft.requests.trim().toInt(),
-            maxTotalTokens = draft.tokens.trim().toLong(),
-            maxActiveMillis = Math.multiplyExact(draft.seconds.trim().toLong(), 1000L),
-            toolTimeoutMillis = Math.multiplyExact(draft.toolSeconds.trim().toLong(), 1000L),
-            maxGroupModelRequests = draft.groupRequests.trim().toInt(),
-            maxGroupTotalTokens = draft.groupTokens.trim().toLong(),
-            maxAutoBatches = draft.autoBatches.trim().toInt(),
-            maxGroupActiveMillis = Math.multiplyExact(draft.groupSeconds.trim().toLong(), 1000L),
-            compactionWatermarkPercent = draft.watermark.trim().toInt(),
-        )
 
     /** 将连接实体解析为结构化表单草稿。 */
     suspend fun buildConnectionEditor(

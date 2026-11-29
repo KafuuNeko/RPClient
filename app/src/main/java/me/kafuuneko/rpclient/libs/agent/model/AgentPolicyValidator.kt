@@ -1,28 +1,64 @@
 package me.kafuuneko.rpclient.libs.agent.model
 
+import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 
 /** 运行配置与备份恢复共用的策略格式约束。 */
 object AgentPolicyValidator {
-    /** 解析稳定工具 ID 白名单，不接受隐式类型转换。 */
-    fun enabledTools(raw: String): Set<String> {
+    private val mToolId = Regex("^[a-zA-Z0-9_.-]{1,128}$")
+
+    /** 解析稳定工具 ID 到显式启停状态的映射。 */
+    fun toolOverrides(raw: String): Map<String, Boolean> {
         val value = AgentJson.parse(raw)
-        require(value.isJsonArray && value.asJsonArray.size() <= 1000) { "Invalid enabled tool list" }
-        val ids = value.asJsonArray.map {
-            require(it.isJsonPrimitive && it.asJsonPrimitive.isString && it.asString.matches(Regex("^[a-zA-Z0-9_.-]{1,128}$"))) { "Invalid enabled tool id" }
-            it.asString
+        require(value.isJsonObject && value.asJsonObject.size() <= 1000) { "Invalid tool overrides" }
+        return value.asJsonObject.entrySet().associate { (id, enabled) ->
+            require(id.matches(mToolId) && enabled.isJsonPrimitive && enabled.asJsonPrimitive.isBoolean) {
+                "Invalid tool override"
+            }
+            id to enabled.asBoolean
         }
-        require(ids.distinct().size == ids.size) { "Duplicate enabled tool id" }
-        return ids.toSet()
     }
 
-    /** 校验全局工具授权、成本限额和水位。 */
+    /** 合并目录默认状态与策略覆盖；目录外的 HTTP 工具需要显式启用。 */
+    fun enabledTools(raw: String, defaultToolIds: Set<String>): Set<String> {
+        val overrides = toolOverrides(raw)
+        return defaultToolIds.filterTo(linkedSetOf()) { overrides[it] != false }
+            .apply { overrides.forEach { (id, enabled) -> if (enabled) add(id) } }
+    }
+
+    /** 更新可见工具的启停差异，保留当前无法编辑的工具设置。 */
+    fun updateToolOverrides(
+        raw: String,
+        visibleIds: Set<String>,
+        enabledIds: Set<String>,
+        defaultToolIds: Set<String>,
+    ): String {
+        val overrides = toolOverrides(raw).filterKeys { it !in visibleIds }
+        return JsonObject().apply {
+            overrides.forEach(::addProperty)
+            visibleIds.forEach { id ->
+                val enabled = id in enabledIds
+                if (enabled != (id in defaultToolIds)) addProperty(id, enabled)
+            }
+        }.toString()
+    }
+
+    /** 校验自定义策略名称。 */
+    fun validName(name: String): Boolean =
+        name.isNotBlank() && name.length <= AgentPolicy.MAX_NAME_LENGTH
+
+    /** 校验工具覆盖、成本限额和水位。 */
     fun validate(policy: AgentPolicy) {
-        enabledTools(policy.enabledToolIdsJson)
+        toolOverrides(policy.toolOverridesJson)
+        validateLimits(policy)
+    }
+
+    /** 校验运行限额草稿应用后的有效范围。 */
+    fun validateLimits(policy: AgentPolicy) {
         require(
             policy.maxToolRounds > 0 && policy.maxToolCalls > 0 && policy.maxModelRequests > 0 && policy.maxTotalTokens > 0 &&
                 policy.toolTimeoutMillis > 0 && policy.maxActiveMillis > 0 && policy.compactionWatermarkPercent in 1..100 &&
-                policy.maxGroupModelRequests > 0 && policy.maxGroupTotalTokens > 0 && policy.maxAutoBatches > 0 && policy.maxGroupActiveMillis > 0 && policy.id == 0
+                policy.maxGroupModelRequests > 0 && policy.maxGroupTotalTokens > 0 && policy.maxAutoBatches > 0 && policy.maxGroupActiveMillis > 0
         ) { "Invalid agent limits" }
     }
 }

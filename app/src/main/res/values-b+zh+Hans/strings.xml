@@ -1875,4 +1875,18 @@
     <string name="tool_settings_usage_hint_label">附加使用提示</string>
     <string name="tool_settings_value_label">值</string>
     <string name="tool_settings_deleted_external_tool">已删除的外部工具</string>
+    <string name="agent_policy_tab">策略</string>
+    <string name="agent_policy_default">默认策略</string>
+    <string name="agent_policy_active">当前启用</string>
+    <string name="agent_policy_activate">启用</string>
+    <string name="agent_policy_create">新建策略</string>
+    <string name="agent_policy_name">策略名称</string>
+    <string name="agent_policy_read_only">默认策略为只读。可在列表中复制后自定义。</string>
+    <string name="agent_policy_delete">删除策略？</string>
+    <string name="agent_policy_delete_active">删除「%1$s」并切换到默认策略？</string>
+    <string name="agent_policy_delete_message">删除「%1$s」？</string>
+    <string name="agent_policy_load_failed">无法打开此策略。</string>
+    <string name="agent_policy_save_failed">无法保存策略。</string>
+    <string name="agent_policy_tab_permissions">权限与工具</string>
+    <string name="agent_policy_view">查看</string>
 </resources>

@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
@@ -49,64 +48,22 @@ import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.RpSegmentedTabs
 
-/** 渲染工具管理页顶部分段标签与对应分区的语境说明条。 */
+/** 渲染工具管理页顶部分段标签，操作忙碌期间禁止切换分区。 */
 @Composable
 internal fun ToolSettingsHeader(
     tab: ToolSettingsTab,
     enabled: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
-    // 根据当前标签选择对应说明文案，操作忙碌期间禁止切换分区。
-    val tipRes = when (tab) {
-        ToolSettingsTab.Tools -> R.string.tool_settings_tools_tip
-        ToolSettingsTab.Connections -> R.string.tool_settings_connections_tip
-        ToolSettingsTab.Builtins -> R.string.tool_settings_builtins_tip
-        ToolSettingsTab.Agent -> R.string.agent_global_policy_tip
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 18.dp, top = 10.dp, end = 18.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        RpSegmentedTabs(
-            tabs = ToolSettingsTab.entries,
-            selectedTab = tab,
-            onTabSelected = { selected ->
-                if (enabled) ToolSettingsUiIntent.SelectTab(selected).emit()
-            },
-            tabLabel = { item -> stringResource(item.titleRes()) },
-        )
-        AppSurface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
-            border = BorderStroke(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
-            ),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(top = 1.dp)
-                        .size(16.dp),
-                )
-                Text(
-                    text = stringResource(tipRes),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    RpSegmentedTabs(
+        tabs = ToolSettingsTab.entries,
+        selectedTab = tab,
+        onTabSelected = { selected ->
+            if (enabled) ToolSettingsUiIntent.SelectTab(selected).emit()
+        },
+        tabLabel = { item -> stringResource(item.titleRes()) },
+        modifier = Modifier.padding(start = 18.dp, top = 10.dp, end = 18.dp, bottom = 6.dp),
+    )
 }
 
 

@@ -34,6 +34,12 @@ class ToolSettingsActivity : CoreActivityWithEvent() {
         mViewModel.emit(ToolSettingsUiIntent.Init)
     }
 
+    /** 回到工具设置时刷新策略详情中的变更。 */
+    override fun onResume() {
+        super.onResume()
+        mViewModel.emit(ToolSettingsUiIntent.RefreshPolicies)
+    }
+
     /** 由基类处理公共宿主事件。 */
     override fun getViewEventFlow() = mViewModel.viewEventFlow
 

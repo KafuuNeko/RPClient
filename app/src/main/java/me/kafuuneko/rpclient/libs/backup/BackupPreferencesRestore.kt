@@ -7,19 +7,23 @@ import java.io.File
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.upgrade.LegacyPromptSnapshot
 import me.kafuuneko.rpclient.libs.upgrade.PromptPresetMigration
 import me.kafuuneko.rpclient.libs.upgrade.UserPersonaUpgrade
 import org.xmlpull.v1.XmlPullParser
 
 /**
- * 在备份暂存区迁入旧预设并修复 SP 选择。
+ * 在备份暂存区迁入旧偏好并修复预设选择。
  * - 不读取或修改设备在线偏好。
  * - 默认预设不入库；丢失的自定义选择回到 -1。
  */
-internal object PromptPresetRestore {
+internal object BackupPreferencesRestore {
+    private const val PROMPT_ID_KEY = "activePromptPresetId"
+    private const val AGENT_ID_KEY = "activeAgentPolicyId"
+
     /** 数据库与偏好都准备成功后，外层才将它们一起替换到在线目录。 */
-    fun prepare(
+    fun preparePromptPresets(
         context: Context,
         db: SupportSQLiteDatabase,
         sourceVersion: Int,
@@ -38,8 +42,8 @@ internal object PromptPresetRestore {
                 context.getString(R.string.prompt_template_migrated)
             )
         } else {
-            if ("activePromptPresetId" in values) {
-                requireNotNull(values["activePromptPresetId"] as? Long) { "Invalid active prompt preset preference" }
+            if (PROMPT_ID_KEY in values) {
+                requireNotNull(values[PROMPT_ID_KEY] as? Long) { "Invalid active prompt preset preference" }
             } else PromptTemplateSnapshot.BUILTIN_ID
         }
         // 可编辑归档可能删除了当前预设；选择独立保存在 SP，不需要额外状态表。
@@ -49,7 +53,8 @@ internal object PromptPresetRestore {
         ).use { it.moveToFirst() }
         if (file != null) writeSelection(
             file,
-            if (exists) selected else PromptTemplateSnapshot.BUILTIN_ID
+            PROMPT_ID_KEY,
+            if (exists) selected else PromptTemplateSnapshot.BUILTIN_ID,
         )
     }
 
@@ -62,10 +67,22 @@ internal object PromptPresetRestore {
         if (file != null && UserPersonaUpgrade.keys.any(values::containsKey)) {
             writeSelection(
                 file,
-                values["activePromptPresetId"] as? Long ?: PromptTemplateSnapshot.BUILTIN_ID,
+                PROMPT_ID_KEY,
+                values[PROMPT_ID_KEY] as? Long ?: PromptTemplateSnapshot.BUILTIN_ID,
                 UserPersonaUpgrade.keys
             )
         }
+    }
+
+    /** 在可编辑备份中，将指向已删除自定义策略的选择恢复为内置默认。 */
+    fun prepareAgentPolicy(db: SupportSQLiteDatabase, preferences: File?) {
+        val file = preferences?.let { File(it, AppModel.kotprefName + ".xml") } ?: return
+        val value = readPreferences(file)[AGENT_ID_KEY] ?: return
+        val id = requireNotNull(value as? Long) { "Invalid active agent policy preference" }
+        if (id == AgentPolicy.BUILTIN_ID) return
+        val exists = id > 0 && db.query("SELECT id FROM agent_policy WHERE id = ?", arrayOf(id))
+            .use { it.moveToFirst() }
+        if (!exists) writeSelection(file, AGENT_ID_KEY, AgentPolicy.BUILTIN_ID)
     }
 
     /** 校验固定旧键与新选择；未知偏好由原始 XML 原样转写，不参与预设解析。 */
@@ -85,8 +102,10 @@ internal object PromptPresetRestore {
                 }
                 if (parser.eventType == XmlPullParser.START_TAG && parser.depth == 2) {
                     val key = parser.getAttributeValue(null, "name")
-                    if (key in UserPersonaUpgrade.keys || key in LegacyPromptSnapshot.keys || key == "lastMigratedVersionCode" || key == "activePromptPresetId") {
-                        check(key !in result) { "Duplicate prompt preference" }
+                    if (key in UserPersonaUpgrade.keys || key in LegacyPromptSnapshot.keys ||
+                        key == "lastMigratedVersionCode" || key == PROMPT_ID_KEY || key == AGENT_ID_KEY
+                    ) {
+                        check(key !in result) { "Duplicate backup preference" }
                         result[key] = when (parser.name) {
                             "string" -> parser.nextText()
                             "int" -> parser.getAttributeValue(null, "value").toInt()
@@ -103,10 +122,15 @@ internal object PromptPresetRestore {
     }
 
     /** 只替换选择键，保留其他偏好的类型、文本和集合；失败只影响暂存文件。 */
-    private fun writeSelection(file: File, selected: Long, remove: Set<String> = emptySet()) {
+    private fun writeSelection(
+        file: File,
+        key: String,
+        selected: Long,
+        remove: Set<String> = emptySet()
+    ) {
         file.parentFile?.mkdirs()
-        val replacedKeys = remove + "activePromptPresetId"
-        val temporary = File(file.parentFile, file.name + ".prompt-tmp")
+        val replacedKeys = remove + key
+        val temporary = File(file.parentFile, file.name + ".selection-tmp")
         try {
             temporary.outputStream().use { output ->
                 val writer = Xml.newSerializer().apply {
@@ -152,11 +176,11 @@ internal object PromptPresetRestore {
                         parser.next()
                     }
                 }
-                writer.startTag(null, "long").attribute(null, "name", "activePromptPresetId")
+                writer.startTag(null, "long").attribute(null, "name", key)
                     .attribute(null, "value", selected.toString()).endTag(null, "long")
                 writer.endTag(null, "map").endDocument()
             }
-            check(temporary.renameTo(file)) { "Failed to persist restored prompt selection" }
+            check(temporary.renameTo(file)) { "Failed to persist restored preset selection" }
         } finally {
             temporary.delete()
         }

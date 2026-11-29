@@ -1,5 +1,8 @@
 package me.kafuuneko.rpclient.libs.llm.tool
 
+import me.kafuuneko.rpclient.libs.agent.updateTestPolicy
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
+
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.JsonObject
@@ -73,6 +76,7 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
     private lateinit var mRoot: File
     private lateinit var mConversation: ConversationRef.Single
     private var mOldDebug = false
+    private var mOldPolicyId = AgentPolicy.BUILTIN_ID
     private val mHttp = OkHttpClient()
     private val mDefinition = AgentToolDefinition(
         "lookup",
@@ -91,6 +95,8 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
     @Before
     fun setup(): Unit = runBlocking {
         mOldDebug = AppModel.debugModeEnabled
+        mOldPolicyId = AppModel.activeAgentPolicyId
+        AppModel.activeAgentPolicyId = AgentPolicy.BUILTIN_ID
         AppModel.debugModeEnabled = false
         mDatabase =
             Room.inMemoryDatabaseBuilder(mContext, AppDatabase::class.java).withTestPersonas()
@@ -155,13 +161,14 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
         mRoot = File(mContext.cacheDir, "agent-matrix-${System.nanoTime()}")
         mExecutor = ToolExecutor(mRegistry, mRuns, FileAgentCheckpointStore(mRoot))
         mRuns.setEnabled(conversation = mConversation, enabled = true)
-        mRuns.updatePolicy {
-            it.copy(enabledToolIdsJson = "[\"lookup\"]")
+        mRuns.updateTestPolicy {
+            it.copy(toolOverridesJson = """{"lookup":true}""")
         }
     }
 
     @After
     fun close() {
+        AppModel.activeAgentPolicyId = mOldPolicyId
         mHttp.dispatcher.cancelAll()
         mHttp.connectionPool.evictAll()
         mDatabase.close()
@@ -237,7 +244,7 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
             val ordinary = server.requests.last()
             assertFalse(ordinary.has("tools") || ordinary.has("tool_choice") || ordinary.has("toolConfig"))
             assertFalse(ordinary.getAsJsonObject("generation_config")?.has("tool_choice") == true)
-            mRuns.updatePolicy { it.copy(enabledToolIdsJson = "[]") }
+            mRuns.updateTestPolicy { it.copy(toolOverridesJson = "{}") }
             assertTrue(mExecutor.execute(token, calls.first()) is ToolResult.FatalError)
             assertTrue(
                 mExecutor.execute(
