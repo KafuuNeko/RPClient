@@ -1667,6 +1667,12 @@
     <string name="agent_limit_requests">Model requests</string>
     <string name="agent_limit_tokens">Total Token limit</string>
     <string name="agent_limit_seconds">Active time limit (seconds)</string>
+    <string name="agent_global_policy_tip">These tool permissions, memory settings, and limits apply to all Agent-enabled conversations.</string>
+    <string name="agent_limit_tool_seconds">Tool timeout (seconds)</string>
+    <string name="agent_limit_group_requests">Group batch model requests</string>
+    <string name="agent_limit_group_tokens">Group batch Token limit</string>
+    <string name="agent_limit_auto_batches">Automatic group batches</string>
+    <string name="agent_limit_group_seconds">Group active time limit (seconds)</string>
     <string name="agent_limit_watermark">Compaction watermark (%)</string>
     <string name="agent_scene">Scene state · revision %1$d</string>
     <string name="agent_undo_scene">Undo last scene change</string>
@@ -1763,7 +1769,7 @@
     <string name="tool_settings_needs_configuration">Needs configuration</string>
     <string name="tool_settings_run_test">Send test request</string>
     <string name="tool_settings_schema">Parameter schema</string>
-    <string name="tool_settings_subtitle">Manage local tools, HTTP connections and web access. Select tools separately in each chat.</string>
+    <string name="tool_settings_subtitle">Manage local tools, HTTP connections, and shared Agent settings.</string>
     <string name="tool_settings_test_failed">The request failed. Check the connection and try again.</string>
     <string name="tool_settings_test_hint">This sends a real request to the configured destination using these arguments and the bound credential.</string>
     <string name="tool_settings_test_passed">Request and response mapping succeeded.</string>
@@ -1880,7 +1886,7 @@
     <string name="tool_settings_test_timeout">Request timed out. Check the host or increase the connection timeout.</string>
     <string name="tool_settings_test_truncated">Result preview truncated to fit.</string>
     <string name="tool_settings_timeout_seconds">Timeout (seconds)</string>
-    <string name="tool_settings_tools_tip">Configure web readers or custom HTTP APIs here, then choose which tools each chat can call in its Agent settings.</string>
+    <string name="tool_settings_tools_tip">Configure web readers and custom HTTP tools here. Choose which tools Agent can use on the Agent tab.</string>
     <string name="tool_settings_unbound">Unbound</string>
     <string name="tool_settings_usage_hint_label">Additional usage hint</string>
     <string name="tool_settings_value_label">Value</string>

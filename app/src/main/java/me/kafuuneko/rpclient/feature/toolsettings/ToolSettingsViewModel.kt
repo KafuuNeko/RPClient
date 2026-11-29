@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.feature.toolsettings
 
 import androidx.annotation.StringRes
 import androidx.lifecycle.viewModelScope
+import com.google.gson.JsonArray
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +10,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentLimitDraft
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentLimitField
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpBindingDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolCodeEditorTarget
@@ -33,6 +36,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -47,6 +51,7 @@ class ToolSettingsViewModel :
     CoreViewModelWithEvent<ToolSettingsUiIntent, ToolSettingsUiState>(ToolSettingsUiState.None),
     KoinComponent {
     private val mConfigurations by inject<ToolConfigRepository>()
+    private val mRuns by inject<AgentRunRepository>()
     private val mCredentials by inject<ToolCredentialRepository>()
     private val mTools by inject<HttpAgentTools>()
     private val mEditor by inject<ToolSettingsEditor>()
@@ -91,6 +96,90 @@ class ToolSettingsViewModel :
     private fun onSelectTab(intent: ToolSettingsUiIntent.SelectTab) {
         val state = ready() ?: return
         state.copy(content = state.content.copy(tab = intent.tab)).setup()
+    }
+
+    /** 保存所有会话通用的记忆只读开关。 */
+    @UiIntentObserver(ToolSettingsUiIntent.ToggleMemoryReadOnly::class)
+    private fun onToggleMemoryReadOnly(intent: ToolSettingsUiIntent.ToggleMemoryReadOnly) =
+        perform {
+            mRuns.updatePolicy { it.copy(memoryReadOnly = intent.enabled) }
+            reload()
+        }
+
+    /** 保存所有会话通用的记忆提升开关。 */
+    @UiIntentObserver(ToolSettingsUiIntent.ToggleAutoPromote::class)
+    private fun onToggleAutoPromote(intent: ToolSettingsUiIntent.ToggleAutoPromote) = perform {
+        mRuns.updatePolicy { it.copy(autoPromoteMemory = intent.enabled) }
+        reload()
+    }
+
+    /** 从当前策略初始化工具多选草稿。 */
+    @UiIntentObserver(ToolSettingsUiIntent.OpenToolsDialog::class)
+    private fun onOpenToolsDialog() {
+        val state = ready() ?: return
+        val agent = state.content.agent
+        val selected =
+            agent.tools.map { it.id }.filterTo(linkedSetOf()) { it in agent.enabledToolIds }
+        state.copy(dialog = ToolSettingsDialogState.AgentTools(selected)).setup()
+    }
+
+    /** 切换草稿中一个工具的授权。 */
+    @UiIntentObserver(ToolSettingsUiIntent.ToggleDraftTool::class)
+    private fun onToggleDraftTool(intent: ToolSettingsUiIntent.ToggleDraftTool) {
+        val state = ready() ?: return
+        val dialog = state.dialog as? ToolSettingsDialogState.AgentTools ?: return
+        val ids = dialog.selectedToolIds
+        val selected = if (intent.id in ids) ids - intent.id else ids + intent.id
+        state.copy(dialog = dialog.copy(selectedToolIds = selected)).setup()
+    }
+
+    /** 在工具草稿中全选或清空。 */
+    @UiIntentObserver(ToolSettingsUiIntent.SetAllDraftTools::class)
+    private fun onSetAllDraftTools(intent: ToolSettingsUiIntent.SetAllDraftTools) {
+        val state = ready() ?: return
+        val dialog = state.dialog as? ToolSettingsDialogState.AgentTools ?: return
+        val selected =
+            if (intent.enabled) state.content.agent.tools.mapTo(linkedSetOf()) { it.id } else emptySet()
+        state.copy(dialog = dialog.copy(selectedToolIds = selected)).setup()
+    }
+
+    /** 用当前应用限额初始化编辑草稿。 */
+    @UiIntentObserver(ToolSettingsUiIntent.OpenLimitsDialog::class)
+    private fun onOpenLimitsDialog() {
+        val state = ready() ?: return
+        state.copy(dialog = ToolSettingsDialogState.AgentLimits(state.content.agent.limits)).setup()
+    }
+
+    /** 仅更新当前运行限额草稿。 */
+    @UiIntentObserver(ToolSettingsUiIntent.ChangeLimit::class)
+    private fun onChangeLimit(intent: ToolSettingsUiIntent.ChangeLimit) {
+        val state = ready() ?: return
+        val dialog = state.dialog as? ToolSettingsDialogState.AgentLimits ?: return
+        val draft = dialog.draft
+        val value = intent.value
+        // 更新单个字段并清除上一次保存的提示，其他输入仍留在草稿中。
+        val updated = when (intent.field) {
+            AgentLimitField.Rounds -> draft.copy(rounds = value)
+            AgentLimitField.Calls -> draft.copy(calls = value)
+            AgentLimitField.Requests -> draft.copy(requests = value)
+            AgentLimitField.Tokens -> draft.copy(tokens = value)
+            AgentLimitField.Seconds -> draft.copy(seconds = value)
+            AgentLimitField.ToolSeconds -> draft.copy(toolSeconds = value)
+            AgentLimitField.GroupRequests -> draft.copy(groupRequests = value)
+            AgentLimitField.GroupTokens -> draft.copy(groupTokens = value)
+            AgentLimitField.AutoBatches -> draft.copy(autoBatches = value)
+            AgentLimitField.GroupSeconds -> draft.copy(groupSeconds = value)
+            AgentLimitField.Watermark -> draft.copy(watermark = value)
+        }
+        state.copy(dialog = dialog.copy(draft = updated, errorRes = null)).setup()
+    }
+
+    /** 重置运行限额草稿，确认后才持久化。 */
+    @UiIntentObserver(ToolSettingsUiIntent.ResetDefaultLimits::class)
+    private fun onResetDefaultLimits() {
+        val state = ready() ?: return
+        if (state.dialog !is ToolSettingsDialogState.AgentLimits) return
+        state.copy(dialog = ToolSettingsDialogState.AgentLimits(AgentLimitDraft())).setup()
     }
 
     /** 打开空白 HTTP 连接新建表单。 */
@@ -607,8 +696,16 @@ class ToolSettingsViewModel :
     /** 完整校验并保存当前打开的连接、工具或内置覆写弹窗；失败时保留草稿并展示具体错误。 */
     @UiIntentObserver(ToolSettingsUiIntent.SaveDialog::class)
     private fun onSaveDialog() = perform(onError = ::showDialogError) {
-        val dialog = getOrNull<ToolSettingsUiState.Normal>()?.dialog ?: return@perform
-        when (dialog) {
+        val state = getOrNull<ToolSettingsUiState.Normal>() ?: return@perform
+        when (val dialog = state.dialog) {
+            is ToolSettingsDialogState.AgentTools -> {
+                val selected = JsonArray().apply {
+                    state.content.agent.tools.forEach { if (it.id in dialog.selectedToolIds) add(it.id) }
+                }
+                mRuns.updatePolicy { it.copy(enabledToolIdsJson = selected.toString()) }
+            }
+
+            is ToolSettingsDialogState.AgentLimits -> mEditor.saveAgentLimits(dialog.draft)
             is ToolSettingsDialogState.ConnectionEditor -> mEditor.saveConnectionDraft(dialog)
             is ToolSettingsDialogState.ToolEditor -> mEditor.saveToolDraft(dialog)
             is ToolSettingsDialogState.BuiltinEditor -> mEditor.saveBuiltinDraft(dialog)
@@ -912,6 +1009,7 @@ class ToolSettingsViewModel :
             is ToolSettingsDialogState.ToolEditor -> dialog.copy(errorRes = errorRes)
             is ToolSettingsDialogState.BuiltinEditor -> dialog.copy(errorRes = errorRes)
             is ToolSettingsDialogState.Credential -> dialog.copy(errorRes = errorRes)
+            is ToolSettingsDialogState.AgentLimits -> dialog.copy(errorRes = errorRes)
             else -> {
                 AppViewEvent.PopupToastMessageByResId(errorRes).tryEmit()
                 dialog

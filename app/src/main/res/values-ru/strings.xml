@@ -1677,6 +1677,12 @@
     <string name="agent_limit_requests">Запросы к модели</string>
     <string name="agent_limit_tokens">Общий лимит токенов</string>
     <string name="agent_limit_seconds">Активное время (секунды)</string>
+    <string name="agent_global_policy_tip">Разрешения инструментов, настройки памяти и лимиты применяются ко всем чатам с включённым Agent.</string>
+    <string name="agent_limit_tool_seconds">Время ожидания инструмента (секунды)</string>
+    <string name="agent_limit_group_requests">Запросы к модели за пакет в группе</string>
+    <string name="agent_limit_group_tokens">Лимит токенов за пакет в группе</string>
+    <string name="agent_limit_auto_batches">Автоматические пакеты в группе</string>
+    <string name="agent_limit_group_seconds">Лимит активного времени в группе (секунды)</string>
     <string name="agent_limit_watermark">Порог сжатия (%)</string>
     <string name="agent_scene">Состояние сцены · версия %1$d</string>
     <string name="agent_undo_scene">Отменить последнее изменение сцены</string>
@@ -1773,7 +1779,7 @@
     <string name="tool_settings_needs_configuration">Требуется настройка</string>
     <string name="tool_settings_run_test">Отправить тестовый запрос</string>
     <string name="tool_settings_schema">Схема параметров</string>
-    <string name="tool_settings_subtitle">Управляйте локальными инструментами, HTTP-подключениями и доступом к сети. Выбирайте инструменты отдельно в каждом чате.</string>
+    <string name="tool_settings_subtitle">Управляйте локальными инструментами, HTTP-подключениями и общими настройками Agent.</string>
     <string name="tool_settings_test_failed">Ошибка запроса. Проверьте подключение и повторите попытку.</string>
     <string name="tool_settings_test_hint">На настроенный адрес будет отправлен реальный запрос с этими аргументами и привязанными учётными данными.</string>
     <string name="tool_settings_test_passed">Запрос и сопоставление ответа выполнены успешно.</string>
@@ -1890,7 +1896,7 @@
     <string name="tool_settings_test_timeout">Время ожидания истекло. Проверьте хост или увеличьте таймаут.</string>
     <string name="tool_settings_test_truncated">Предпросмотр сокращён для отображения.</string>
     <string name="tool_settings_timeout_seconds">Таймаут (секунды)</string>
-    <string name="tool_settings_tools_tip">Настройте здесь веб-чтение и HTTP API, а затем выберите нужные инструменты в настройках Agent каждого чата.</string>
+    <string name="tool_settings_tools_tip">Настройте здесь веб-чтение и пользовательские HTTP-инструменты. Выберите доступные инструменты на вкладке Agent.</string>
     <string name="tool_settings_unbound">Не привязано</string>
     <string name="tool_settings_usage_hint_label">Дополнительная подсказка</string>
     <string name="tool_settings_value_label">Значение</string>

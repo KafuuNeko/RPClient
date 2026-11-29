@@ -1646,6 +1646,12 @@ Non riusciti: %2$d</string>
     <string name="agent_limit_requests">Richieste al modello</string>
     <string name="agent_limit_tokens">Limite totale Token</string>
     <string name="agent_limit_seconds">Tempo attivo (secondi)</string>
+    <string name="agent_global_policy_tip">Le autorizzazioni degli strumenti, le impostazioni della memoria e i limiti si applicano a tutte le chat con Agent attivo.</string>
+    <string name="agent_limit_tool_seconds">Timeout per strumento (secondi)</string>
+    <string name="agent_limit_group_requests">Richieste al modello per lotto di gruppo</string>
+    <string name="agent_limit_group_tokens">Limite di token per lotto di gruppo</string>
+    <string name="agent_limit_auto_batches">Lotti automatici di gruppo</string>
+    <string name="agent_limit_group_seconds">Limite di tempo attivo di gruppo (secondi)</string>
     <string name="agent_limit_watermark">Soglia di compressione (%)</string>
     <string name="agent_scene">Stato scena · revisione %1$d</string>
     <string name="agent_undo_scene">Annulla ultima modifica della scena</string>
@@ -1742,7 +1748,7 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_needs_configuration">Configurazione necessaria</string>
     <string name="tool_settings_run_test">Invia richiesta di prova</string>
     <string name="tool_settings_schema">Schema dei parametri</string>
-    <string name="tool_settings_subtitle">Gestisci strumenti locali, connessioni HTTP e accesso web. Seleziona gli strumenti in ogni chat.</string>
+    <string name="tool_settings_subtitle">Gestisci gli strumenti locali, le connessioni HTTP e le impostazioni globali di Agent.</string>
     <string name="tool_settings_test_failed">Richiesta non riuscita. Controlla la connessione e riprova.</string>
     <string name="tool_settings_test_hint">Verrà inviata una richiesta reale alla destinazione configurata con questi argomenti e la credenziale collegata.</string>
     <string name="tool_settings_test_passed">Richiesta e mappatura della risposta riuscite.</string>
@@ -1859,7 +1865,7 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_test_timeout">Timeout della richiesta. Verifica l\'host o aumenta il timeout.</string>
     <string name="tool_settings_test_truncated">Anteprima troncata per adattarsi.</string>
     <string name="tool_settings_timeout_seconds">Timeout (secondi)</string>
-    <string name="tool_settings_tools_tip">Configura qui lettori web o API HTTP personalizzate, poi scegli in ogni chat quali strumenti attivare per l\'Agent.</string>
+    <string name="tool_settings_tools_tip">Configura qui lettori web e strumenti HTTP personalizzati. Scegli gli strumenti disponibili nella scheda Agent.</string>
     <string name="tool_settings_unbound">Non associato</string>
     <string name="tool_settings_usage_hint_label">Suggerimento d\'uso aggiuntivo</string>
     <string name="tool_settings_value_label">Valore</string>

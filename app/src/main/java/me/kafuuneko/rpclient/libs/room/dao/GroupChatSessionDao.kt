@@ -16,7 +16,7 @@ interface GroupChatSessionDao : MutableDao<GroupChatSession> {
      * @param id 群聊会话 ID。
      * @param enabled 是否启用 Agent。
      */
-    @Query("UPDATE group_chat_sessions SET agentEnabled = :enabled, agentSettingsVersion = agentSettingsVersion + 1 WHERE id = :id")
+    @Query("UPDATE group_chat_sessions SET agentEnabled = :enabled WHERE id = :id")
     suspend fun updateAgentSettings(id: Long, enabled: Boolean)
 
     /** 仅更新记忆开关，避免会话草稿覆盖其他字段。 */

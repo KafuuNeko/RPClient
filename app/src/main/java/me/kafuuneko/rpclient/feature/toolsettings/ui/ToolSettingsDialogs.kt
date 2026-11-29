@@ -21,6 +21,19 @@ internal fun DialogSwitch(
     val dismiss = { ToolSettingsUiIntent.DismissDialog.emit() }
     when (val dialog = state.dialog) {
         ToolSettingsDialogState.None -> Unit
+        is ToolSettingsDialogState.AgentTools -> AgentToolsDialog(
+            tools = state.content.agent.tools,
+            selectedToolIds = dialog.selectedToolIds,
+            memoryReadOnly = state.content.agent.memoryReadOnly,
+            emit = emit,
+        )
+
+        is ToolSettingsDialogState.AgentLimits -> AgentLimitsDialog(
+            draft = dialog.draft,
+            errorRes = dialog.errorRes,
+            emit = emit,
+        )
+
         is ToolSettingsDialogState.ConnectionEditor -> ConnectionEditorDialog(
             dialog = dialog,
             busy = state.busy,

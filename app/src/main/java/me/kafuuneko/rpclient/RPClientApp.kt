@@ -272,7 +272,7 @@ internal fun createAppModules() = module {
         AgentUiCoordinator(
             mRuns = get(), mManager = { get<AgentRunManager>() },
             mChats = get(), mGroups = get(), mScenes = get(),
-            mProgress = get(), mToolConfigurations = get(), mToolStatus = get(), mCatalog = get(),
+            mProgress = get(), mToolConfigurations = get(), catalog = get(),
         )
     }
     singleOf(::ChatAgentRuntime)

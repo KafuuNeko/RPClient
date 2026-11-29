@@ -16,16 +16,22 @@ object AgentRestoreValidator {
         // Room 的外键不能表达二选一所有者及运行内的调用归属。
         rejectRows(
             db, """
-            SELECT 1 FROM conversation_tool_policies WHERE
+            SELECT 1 FROM conversation_agent_states WHERE
             NOT ((chatId IS NOT NULL AND groupId IS NULL AND conversationKey = 'single/' || chatId)
             OR (groupId IS NOT NULL AND chatId IS NULL AND conversationKey = 'group/' || groupId))
-            OR historyVersion < 0 OR executionEpoch < 0 OR maxToolRounds <= 0 OR maxToolCalls <= 0
+            OR historyVersion < 0 OR executionEpoch < 0
+        """.trimIndent()
+        )
+        rejectRows(
+            db, """
+            SELECT 1 FROM agent_policy WHERE id != 0 OR
+            memoryReadOnly NOT IN (0, 1) OR autoPromoteMemory NOT IN (0, 1) OR maxToolRounds <= 0 OR maxToolCalls <= 0
             OR maxModelRequests <= 0 OR maxTotalTokens <= 0 OR toolTimeoutMillis <= 0 OR maxActiveMillis <= 0
             OR compactionWatermarkPercent NOT BETWEEN 1 AND 100 OR maxGroupModelRequests <= 0
             OR maxGroupTotalTokens <= 0 OR maxAutoBatches <= 0 OR maxGroupActiveMillis <= 0
         """.trimIndent()
         )
-        db.query("SELECT enabledToolIdsJson FROM conversation_tool_policies").use { rows ->
+        db.query("SELECT enabledToolIdsJson FROM agent_policy").use { rows ->
             while (rows.moveToNext()) AgentPolicyValidator.enabledTools(rows.getString(0))
         }
         validateRuns(db)
@@ -54,7 +60,7 @@ object AgentRestoreValidator {
         // 消息关联没有跨表外键，恢复时必须验证任务卡仍属于相同会话和助手回复。
         rejectRows(
             db, """
-            SELECT 1 FROM agent_runs r JOIN conversation_tool_policies p USING (conversationKey)
+            SELECT 1 FROM agent_runs r JOIN conversation_agent_states p USING (conversationKey)
             WHERE r.messageId IS NOT NULL AND
             ((p.chatId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.id = r.messageId AND m.sessionId = p.chatId AND m.source = 'Char'))
             OR (p.groupId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM group_chat_messages m WHERE m.id = r.messageId AND m.sessionId = p.groupId AND m.source = 'Character')))
@@ -67,7 +73,7 @@ object AgentRestoreValidator {
             OR (state IN ('Completed','Failed','Cancelled','Interrupted','Expired') AND activeConversationKey IS NOT NULL)
             OR (state NOT IN ('Completed','Failed','Cancelled','Interrupted','Expired')
                 AND (activeConversationKey IS NULL OR activeConversationKey != conversationKey))
-            OR settingsVersion < 0 OR historyVersion < 0 OR executionEpoch < 0 OR activeMillis < 0
+            OR historyVersion < 0 OR executionEpoch < 0 OR activeMillis < 0
             OR toolRounds < 0 OR toolCalls < 0 OR modelRequests < 0 OR totalTokens < 0
             OR untrustedExternalOutput NOT IN (0, 1)
         """.trimIndent()
@@ -109,7 +115,7 @@ object AgentRestoreValidator {
         // 核验修订记录关联的生效消息仍属于同一会话，防止跨会话脏引用。
         rejectRows(
             db, """
-            SELECT 1 FROM scene_state_revisions r JOIN conversation_tool_policies p USING (conversationKey)
+            SELECT 1 FROM scene_state_revisions r JOIN conversation_agent_states p USING (conversationKey)
             WHERE r.revision <= 0 OR r.effectiveAfterMessageId < 0 OR (r.effectiveAfterMessageId > 0 AND
             ((p.chatId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.id = r.effectiveAfterMessageId AND m.sessionId = p.chatId))
             OR (p.groupId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM group_chat_messages m WHERE m.id = r.effectiveAfterMessageId AND m.sessionId = p.groupId))))

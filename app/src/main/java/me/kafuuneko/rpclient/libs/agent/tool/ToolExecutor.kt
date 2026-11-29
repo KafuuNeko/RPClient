@@ -105,7 +105,7 @@ class ToolExecutor(
                 ), tool.definition
             )
             if (claim.invocation.state != ToolInvocationState.Prepared) return replay(claim.invocation)
-            val policy = mRuns.policy(token.conversation)
+            val policy = mRuns.policy()
             val result = withTimeoutOrNull(policy.toolTimeoutMillis) {
                 executePrepared(token, tool, claim.invocation, arguments, context) {
                     dispatched = true

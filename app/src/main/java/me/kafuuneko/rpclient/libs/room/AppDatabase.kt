@@ -11,9 +11,10 @@ import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 import me.kafuuneko.rpclient.libs.room.entity.BuiltinToolOverride
 import me.kafuuneko.rpclient.libs.room.dao.AgentRunDao
 import me.kafuuneko.rpclient.libs.room.dao.SceneStateDao
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.AgentRun
 import me.kafuuneko.rpclient.libs.room.entity.AgentStep
-import me.kafuuneko.rpclient.libs.room.entity.ConversationToolPolicy
+import me.kafuuneko.rpclient.libs.room.entity.ConversationAgentState
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.entity.SceneState
 import me.kafuuneko.rpclient.libs.room.entity.SceneStateRevision
@@ -97,7 +98,8 @@ import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration3To4Spe
         AgentRun::class,
         AgentStep::class,
         ToolInvocation::class,
-        ConversationToolPolicy::class,
+        AgentPolicy::class,
+        ConversationAgentState::class,
         SceneState::class,
         SceneStateRevision::class,
         CharacterMemory::class,

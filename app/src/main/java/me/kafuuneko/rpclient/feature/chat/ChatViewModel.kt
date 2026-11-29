@@ -21,7 +21,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
-import me.kafuuneko.rpclient.feature.agent.model.AgentSettingsDialog
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.characteredit.CharacterEditActivity
@@ -212,7 +211,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val next = if (preserveLocalUi) {
             state.copy(
                 expandedRunIds = mAgentPanelState.expandedRunIds,
-                settingsDialog = mAgentPanelState.settingsDialog,
+                showScene = mAgentPanelState.showScene,
                 answerDraft = mAgentPanelState.answerDraft,
             )
         } else {
@@ -1769,7 +1768,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
     /** 重新加载已保存设置后切回对话，保留聊天输入草稿。 */
     private suspend fun closeSettingsWithoutSaving(uiState: ChatUiState.Normal) {
-        mAgentPanelState = mAgentPanelState.copy(settingsDialog = AgentSettingsDialog.None)
+        mAgentPanelState = mAgentPanelState.copy(showScene = false)
         refreshUiState(
             sessionId = uiState.session.id,
             page = ChatPage.Conversation,
@@ -2162,7 +2161,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             }
             // 导出不离开设置页，也必须重建已保存基线，避免返回时再次询问保存。
             if (page == ChatPage.Conversation) {
-                mAgentPanelState = mAgentPanelState.copy(settingsDialog = AgentSettingsDialog.None)
+                mAgentPanelState = mAgentPanelState.copy(showScene = false)
             }
             refreshUiState(
                 sessionId = state.session.id,

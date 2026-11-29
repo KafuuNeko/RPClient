@@ -61,6 +61,7 @@ internal fun ToolSettingsHeader(
         ToolSettingsTab.Tools -> R.string.tool_settings_tools_tip
         ToolSettingsTab.Connections -> R.string.tool_settings_connections_tip
         ToolSettingsTab.Builtins -> R.string.tool_settings_builtins_tip
+        ToolSettingsTab.Agent -> R.string.agent_global_policy_tip
     }
     Column(
         modifier = Modifier

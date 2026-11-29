@@ -21,7 +21,7 @@ class SceneStateRepository(
 ) {
     private val mDao = mDatabase.getSceneStateDao()
 
-    /** 读取当前快照，不会为普通会话初始化 Agent 策略。 */
+    /** 读取当前快照，不会为普通会话初始化运行状态。 */
     suspend fun get(conversation: ConversationRef): SceneState =
         mDao.get(conversation.key) ?: SceneState(conversation.key)
 
@@ -50,7 +50,6 @@ class SceneStateRepository(
             val previousBoundary =
                 mDao.revisions(conversation.key).lastOrNull()?.effectiveAfterMessageId ?: 0
             check(effectiveAfterMessageId >= previousBoundary) { "Scene boundary cannot move backwards" }
-            mRuns.policy(conversation)
             result = append(latest, json, effectiveAfterMessageId)
         }
         // JSON 转换与校验先在事务外执行，事务只复核版本和持久化。
@@ -78,27 +77,18 @@ class SceneStateRepository(
         append(current, SceneStateCodec.apply(current.stateJson, changes), boundary)
     }
 
-    /** 在分支事务中复制策略与截断点有效状态，重映射消息边界。 */
+    /** 在分支事务中复制截断点有效的剧情状态，重映射消息边界。 */
     suspend fun copyBranch(
         source: ConversationRef,
         target: ConversationRef,
         messageIds: Map<Long, Long>
     ) = mDatabase.withTransaction {
-        val policy = mDatabase.getAgentRunDao().policy(source.key) ?: return@withTransaction
         require(source::class == target::class && source != target) { "Invalid scene branch owner" }
-        mDatabase.getAgentRunDao().insertPolicy(
-            policy.copy(
-                conversationKey = target.key,
-                chatId = (target as? ConversationRef.Single)?.id,
-                groupId = (target as? ConversationRef.Group)?.id,
-                historyVersion = 0,
-                executionEpoch = 0
-            )
-        )
         // 分支只继承消息前缀内已经生效的状态，不复制运行或协议检查点。
         val revision = mDao.revisions(source.key)
             .lastOrNull { it.effectiveAfterMessageId == 0L || it.effectiveAfterMessageId in messageIds }
             ?: return@withTransaction
+        mRuns.ensureConversationState(target)
         append(
             SceneState(target.key),
             revision.stateJson,

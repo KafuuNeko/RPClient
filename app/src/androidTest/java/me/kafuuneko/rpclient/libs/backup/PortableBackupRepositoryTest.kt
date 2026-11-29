@@ -422,12 +422,10 @@ class PortableBackupRepositoryTest {
             )
             val conversation = ConversationRef.Single(chat)
             val runs = koin.get<AgentRunRepository>()
-            runs.saveSettings(
-                conversation = conversation,
-                enabled = true,
-                policy = runs.policy(conversation)
-                    .copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
-            )
+            runs.setEnabled(conversation = conversation, enabled = true)
+            runs.updatePolicy {
+                it.copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+            }
             koin.get<SceneStateRepository>().update(
                 conversation,
                 0,
@@ -465,7 +463,7 @@ class PortableBackupRepositoryTest {
             assertNull(restored.checkpointKey)
             assertEquals(
                 "[\"http.${tool.id}\"]",
-                primary.getAgentRunDao().policy(conversation.key)?.enabledToolIdsJson
+                primary.getAgentRunDao().policy()?.enabledToolIdsJson
             )
             assertTrue(
                 requireNotNull(

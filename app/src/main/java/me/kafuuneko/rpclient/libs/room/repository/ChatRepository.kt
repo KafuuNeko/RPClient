@@ -241,7 +241,6 @@ class ChatRepository(
                     inheritCharacterMemory = current.inheritCharacterMemory,
                     recallMemoryInNormalChat = current.recallMemoryInNormalChat,
                     agentEnabled = current.agentEnabled,
-                    agentSettingsVersion = current.agentSettingsVersion,
                 )
             )
             session.id
@@ -439,7 +438,6 @@ class ChatRepository(
                 inheritCharacterMemory = current.inheritCharacterMemory,
                 recallMemoryInNormalChat = current.recallMemoryInNormalChat,
                 agentEnabled = current.agentEnabled,
-                agentSettingsVersion = current.agentSettingsVersion,
             )
         )
     }

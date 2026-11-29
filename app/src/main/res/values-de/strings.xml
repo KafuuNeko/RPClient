@@ -1660,6 +1660,12 @@
     <string name="agent_limit_requests">Modellanfragen</string>
     <string name="agent_limit_tokens">Token-Gesamtlimit</string>
     <string name="agent_limit_seconds">Aktive Zeit (Sekunden)</string>
+    <string name="agent_global_policy_tip">Diese Werkzeugberechtigungen, Speichereinstellungen und Grenzen gelten für alle Chats mit aktiviertem Agent.</string>
+    <string name="agent_limit_tool_seconds">Zeitlimit pro Werkzeug (Sekunden)</string>
+    <string name="agent_limit_group_requests">Modellanfragen pro Gruppenrunde</string>
+    <string name="agent_limit_group_tokens">Token-Limit pro Gruppenrunde</string>
+    <string name="agent_limit_auto_batches">Automatische Gruppenrunden</string>
+    <string name="agent_limit_group_seconds">Aktive Zeit im Gruppenchat (Sekunden)</string>
     <string name="agent_limit_watermark">Komprimierungsschwelle (%)</string>
     <string name="agent_scene">Szenenzustand · Revision %1$d</string>
     <string name="agent_undo_scene">Letzte Szenenänderung rückgängig</string>
@@ -1756,7 +1762,7 @@
     <string name="tool_settings_needs_configuration">Konfiguration erforderlich</string>
     <string name="tool_settings_run_test">Testanfrage senden</string>
     <string name="tool_settings_schema">Parameterschema</string>
-    <string name="tool_settings_subtitle">Verwalten Sie lokale Werkzeuge, HTTP-Verbindungen und Webzugriff. Wählen Sie Werkzeuge für jeden Chat aus.</string>
+    <string name="tool_settings_subtitle">Verwalte lokale Werkzeuge, HTTP-Verbindungen und globale Agent-Einstellungen.</string>
     <string name="tool_settings_test_failed">Die Anfrage ist fehlgeschlagen. Prüfen Sie die Verbindung und versuchen Sie es erneut.</string>
     <string name="tool_settings_test_hint">Eine echte Anfrage wird mit diesen Argumenten und den verknüpften Zugangsdaten an das konfigurierte Ziel gesendet.</string>
     <string name="tool_settings_test_passed">Anfrage und Antwortzuordnung erfolgreich.</string>
@@ -1873,7 +1879,7 @@
     <string name="tool_settings_test_timeout">Zeitüberschreitung. Prüfe den Host oder erhöhe das Timeout.</string>
     <string name="tool_settings_test_truncated">Ergebnisvorschau wurde gekürzt.</string>
     <string name="tool_settings_timeout_seconds">Timeout (Sekunden)</string>
-    <string name="tool_settings_tools_tip">Konfiguriere hier URL-Reader und eigene HTTP-APIs und wähle pro Chat in den Agent-Einstellungen aus, welche aktiv sind.</string>
+    <string name="tool_settings_tools_tip">Konfiguriere hier Webleser und eigene HTTP-Werkzeuge. Wähle im Tab „Agent“, welche Werkzeuge der Agent verwenden darf.</string>
     <string name="tool_settings_unbound">Nicht verknüpft</string>
     <string name="tool_settings_usage_hint_label">Zusätzlicher Nutzungshinweis</string>
     <string name="tool_settings_value_label">Wert</string>

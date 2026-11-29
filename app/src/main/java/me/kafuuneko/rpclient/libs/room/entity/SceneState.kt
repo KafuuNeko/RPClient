@@ -9,7 +9,7 @@ import androidx.room.PrimaryKey
 @Entity(
     tableName = "scene_states",
     foreignKeys = [ForeignKey(
-        entity = ConversationToolPolicy::class,
+        entity = ConversationAgentState::class,
         parentColumns = ["conversationKey"],
         childColumns = ["conversationKey"],
         onDelete = ForeignKey.CASCADE

@@ -1650,6 +1650,12 @@
     <string name="agent_limit_requests">モデルリクエスト数</string>
     <string name="agent_limit_tokens">合計 Token 上限</string>
     <string name="agent_limit_seconds">実行時間上限（秒）</string>
+    <string name="agent_global_policy_tip">ツールの権限、メモリの設定、実行上限は Agent が有効なすべてのチャットに適用されます。</string>
+    <string name="agent_limit_tool_seconds">ツールごとのタイムアウト（秒）</string>
+    <string name="agent_limit_group_requests">グループのバッチごとのモデルリクエスト数</string>
+    <string name="agent_limit_group_tokens">グループのバッチごとのトークン上限</string>
+    <string name="agent_limit_auto_batches">グループの自動バッチ数</string>
+    <string name="agent_limit_group_seconds">グループのアクティブ時間上限（秒）</string>
     <string name="agent_limit_watermark">コンテキスト圧縮しきい値（%）</string>
     <string name="agent_scene">シーン状態 · リビジョン %1$d</string>
     <string name="agent_undo_scene">直前のシーン変更を元に戻す</string>
@@ -1746,7 +1752,7 @@
     <string name="tool_settings_needs_configuration">設定が必要</string>
     <string name="tool_settings_run_test">テストリクエストを送信</string>
     <string name="tool_settings_schema">引数スキーマ</string>
-    <string name="tool_settings_subtitle">ローカルツール、HTTP 接続、ウェブアクセスを管理します。ツールはチャットごとに選択します。</string>
+    <string name="tool_settings_subtitle">ローカルツール、HTTP 接続、Agent の共通設定を管理します。</string>
     <string name="tool_settings_test_failed">リクエストに失敗しました。接続を確認して再試行してください。</string>
     <string name="tool_settings_test_hint">この引数と関連付けた認証情報を使用し、設定された送信先に実際のリクエストを送信します。</string>
     <string name="tool_settings_test_passed">リクエストと応答のマッピングに成功しました。</string>
@@ -1863,7 +1869,7 @@
     <string name="tool_settings_test_timeout">タイムアウトしました。接続先を確認するかタイムアウト時間を延ばしてください。</string>
     <string name="tool_settings_test_truncated">表示に収まるよう結果を省略しました。</string>
     <string name="tool_settings_timeout_seconds">タイムアウト (秒)</string>
-    <string name="tool_settings_tools_tip">ここで URL リーダーや HTTP API ツールを設定し、各チャットの Agent 設定で利用するツールを選択します。</string>
+    <string name="tool_settings_tools_tip">ここでウェブリーダーやカスタム HTTP ツールを設定します。使用するツールは Agent タブで選択します。</string>
     <string name="tool_settings_unbound">接続未設定</string>
     <string name="tool_settings_usage_hint_label">追加の利用ヒント</string>
     <string name="tool_settings_value_label">値</string>

@@ -13,7 +13,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
     tableName = "agent_runs",
     foreignKeys = [
         ForeignKey(
-            entity = ConversationToolPolicy::class,
+            entity = ConversationAgentState::class,
             parentColumns = ["conversationKey"],
             childColumns = ["conversationKey"],
             onDelete = ForeignKey.CASCADE
@@ -43,7 +43,6 @@ data class AgentRun(
     val state: AgentRunState = AgentRunState.Preparing,
     val characterId: Long?,
     val personaId: Long?,
-    val settingsVersion: Long,
     val historyVersion: Long,
     val executionEpoch: Long,
     val createdAt: Long,

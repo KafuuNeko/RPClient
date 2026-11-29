@@ -1656,6 +1656,12 @@ Gagal: %2$d</string>
     <string name="agent_limit_requests">Permintaan model</string>
     <string name="agent_limit_tokens">Batas total Token</string>
     <string name="agent_limit_seconds">Batas waktu aktif (detik)</string>
+    <string name="agent_global_policy_tip">Izin alat, pengaturan memori, dan batas ini berlaku untuk semua obrolan yang mengaktifkan Agent.</string>
+    <string name="agent_limit_tool_seconds">Batas waktu per alat (detik)</string>
+    <string name="agent_limit_group_requests">Permintaan model per batch grup</string>
+    <string name="agent_limit_group_tokens">Batas token per batch grup</string>
+    <string name="agent_limit_auto_batches">Batch grup otomatis</string>
+    <string name="agent_limit_group_seconds">Batas waktu aktif grup (detik)</string>
     <string name="agent_limit_watermark">Ambang pemadatan (%)</string>
     <string name="agent_scene">Status adegan · revisi %1$d</string>
     <string name="agent_undo_scene">Batalkan perubahan adegan terakhir</string>
@@ -1752,7 +1758,7 @@ Gagal: %2$d</string>
     <string name="tool_settings_needs_configuration">Perlu konfigurasi</string>
     <string name="tool_settings_run_test">Kirim permintaan uji</string>
     <string name="tool_settings_schema">Skema parameter</string>
-    <string name="tool_settings_subtitle">Kelola alat lokal, koneksi HTTP, dan akses web. Pilih alat secara terpisah di setiap obrolan.</string>
+    <string name="tool_settings_subtitle">Kelola alat lokal, koneksi HTTP, dan pengaturan Agent global.</string>
     <string name="tool_settings_test_failed">Permintaan gagal. Periksa koneksi dan coba lagi.</string>
     <string name="tool_settings_test_hint">Permintaan nyata akan dikirim ke tujuan yang dikonfigurasi menggunakan argumen ini dan kredensial yang ditautkan.</string>
     <string name="tool_settings_test_passed">Permintaan dan pemetaan respons berhasil.</string>
@@ -1869,7 +1875,7 @@ Gagal: %2$d</string>
     <string name="tool_settings_test_timeout">Waktu permintaan habis. Periksa host atau perpanjang batas waktu.</string>
     <string name="tool_settings_test_truncated">Pratinjau hasil dipotong agar sesuai.</string>
     <string name="tool_settings_timeout_seconds">Batas waktu (detik)</string>
-    <string name="tool_settings_tools_tip">Atur pembaca web atau API HTTP kustom di sini, lalu pilih alat yang boleh dipakai pada pengaturan Agent tiap obrolan.</string>
+    <string name="tool_settings_tools_tip">Atur pembaca web dan alat HTTP kustom di sini. Pilih alat yang dapat dipakai Agent di tab Agent.</string>
     <string name="tool_settings_unbound">Belum terhubung</string>
     <string name="tool_settings_usage_hint_label">Petunjuk penggunaan tambahan</string>
     <string name="tool_settings_value_label">Nilai</string>

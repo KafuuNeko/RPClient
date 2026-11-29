@@ -1671,6 +1671,12 @@ Falhas: %2$d</string>
     <string name="agent_limit_requests">Solicitações ao modelo</string>
     <string name="agent_limit_tokens">Limite total de Tokens</string>
     <string name="agent_limit_seconds">Tempo ativo limite (segundos)</string>
+    <string name="agent_global_policy_tip">As permissões de ferramentas, as configurações de memória e os limites valem para todas as conversas com o Agent ativado.</string>
+    <string name="agent_limit_tool_seconds">Tempo limite por ferramenta (segundos)</string>
+    <string name="agent_limit_group_requests">Solicitações ao modelo por lote em grupo</string>
+    <string name="agent_limit_group_tokens">Limite de tokens por lote em grupo</string>
+    <string name="agent_limit_auto_batches">Lotes automáticos em grupo</string>
+    <string name="agent_limit_group_seconds">Limite de tempo ativo em grupo (segundos)</string>
     <string name="agent_limit_watermark">Limiar de compactação (%)</string>
     <string name="agent_scene">Estado da cena · revisão %1$d</string>
     <string name="agent_undo_scene">Desfazer última alteração da cena</string>
@@ -1767,7 +1773,7 @@ Falhas: %2$d</string>
     <string name="tool_settings_needs_configuration">Requer configuração</string>
     <string name="tool_settings_run_test">Enviar solicitação de teste</string>
     <string name="tool_settings_schema">Esquema dos parâmetros</string>
-    <string name="tool_settings_subtitle">Gerencie ferramentas locais, conexões HTTP e acesso à web. Selecione ferramentas em cada conversa.</string>
+    <string name="tool_settings_subtitle">Gerencie ferramentas locais, conexões HTTP e configurações globais do Agent.</string>
     <string name="tool_settings_test_failed">Falha na solicitação. Verifique a conexão e tente novamente.</string>
     <string name="tool_settings_test_hint">Uma solicitação real será enviada ao destino configurado com estes argumentos e a credencial vinculada.</string>
     <string name="tool_settings_test_passed">Solicitação e mapeamento da resposta concluídos.</string>
@@ -1884,7 +1890,7 @@ Falhas: %2$d</string>
     <string name="tool_settings_test_timeout">Tempo esgotado. Verifique o host ou aumente o tempo limite.</string>
     <string name="tool_settings_test_truncated">Prévia truncada para caber na tela.</string>
     <string name="tool_settings_timeout_seconds">Tempo limite (segundos)</string>
-    <string name="tool_settings_tools_tip">Configure leitores web ou APIs HTTP personalizadas aqui e escolha em cada conversa quais ferramentas o Agent pode usar.</string>
+    <string name="tool_settings_tools_tip">Configure leitores web e ferramentas HTTP personalizadas aqui. Escolha as ferramentas disponíveis para o Agent na guia Agent.</string>
     <string name="tool_settings_unbound">Não vinculada</string>
     <string name="tool_settings_usage_hint_label">Dica adicional de uso</string>
     <string name="tool_settings_value_label">Valor</string>

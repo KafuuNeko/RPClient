@@ -65,7 +65,6 @@ data class GroupChatSession(
     @ColumnInfo(defaultValue = "0") val recallMemoryInNormalChat: Boolean = false,
     // 与单聊独立持久化；相同角色在不同会话中不共享开关。
     @ColumnInfo(defaultValue = "0") val agentEnabled: Boolean = false,
-    @ColumnInfo(defaultValue = "0") val agentSettingsVersion: Long = 0,
 ) {
     /** 本轮发言者选择策略。 */
     enum class ActivationStrategy {

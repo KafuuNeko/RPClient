@@ -29,6 +29,7 @@ import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentLocalDataRepository
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 
@@ -135,7 +136,6 @@ class AgentPromptComposer(
         token: AgentExecutionToken
     ): AgentTurnPlan {
         // 复用基础请求的快照，避免预设切换导致同一轮使用不同来源的模板。
-        mRegistry.refresh()
         val templates = input.templates
         val scope = MacroScope(input.macros.mapValues { MacroValue.Literal(it.value) })
         val render: (String) -> String = { text -> promptMacroExpander.expand(text, scope).text }
@@ -170,10 +170,6 @@ class AgentPromptComposer(
         }, templates, scope)
         val fixedPrefix = prefix + listOfNotNull(
             memoryText.takeIf(String::isNotBlank)?.let { LLMMessage(LLMMessageRole.System, it) })
-        // 原子保留本轮允许的工具指纹，只读记忆策略下过滤记忆写工具。
-        val policy = mRuns.policy(input.conversation)
-        val tools = mRegistry.retainAvailable(token.runId, mRuns.enabledTools(policy))
-            .filterNot { policy.memoryReadOnly && it.definition.writesMemory }
         val request = input.request.copy(
             messages = fixedPrefix + input.request.messages,
             includeReasoningInContent = false,
@@ -183,7 +179,7 @@ class AgentPromptComposer(
         return AgentTurnPlan(
             input.copy(request = request),
             providerDigest(input.provider),
-            tools.associate { it.definition.toolId to it.digest },
+            emptyMap(),
             render(templates.agentFinalize),
             render(templates.agentToolErrorGuidance),
             render(if (input.conversation is ConversationRef.Single) templates.summarizePrompt else templates.groupSummarizePrompt) + "\n\n" + render(
@@ -205,7 +201,19 @@ class AgentPromptComposer(
             tokenizer.countImages(request.base.messages.flatMap { it.images })
     }
 
-    /** 工具集冻结后恢复必须逐项复核版本，不能套用新处理器执行旧写入。 */
+    /** 按最新应用策略选取下次模型请求的工具，并保留本次请求的契约指纹。 */
+    suspend fun selectTools(
+        plan: AgentTurnPlan,
+        runId: String,
+        policy: AgentPolicy
+    ): AgentTurnPlan {
+        mRegistry.refresh()
+        val tools = mRegistry.retainAvailable(runId, mRuns.enabledTools(policy))
+            .filterNot { policy.memoryReadOnly && it.definition.writesMemory }
+        return plan.copy(toolDigests = tools.associate { it.definition.toolId to it.digest })
+    }
+
+    /** 用请求发出时的指纹定位处理器，保证已返回的工具调用使用原契约。 */
     fun request(plan: AgentTurnPlan): LLMToolGenerationRequest {
         val tools = plan.toolDigests.map { (id, digest) ->
             mRegistry.find(id, digest)?.definition

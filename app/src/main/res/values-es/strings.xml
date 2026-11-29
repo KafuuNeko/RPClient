@@ -1668,6 +1668,12 @@
     <string name="agent_limit_requests">Solicitudes al modelo</string>
     <string name="agent_limit_tokens">Límite total de Tokens</string>
     <string name="agent_limit_seconds">Tiempo activo (segundos)</string>
+    <string name="agent_global_policy_tip">Los permisos de herramientas, los ajustes de memoria y los límites se aplican a todos los chats con Agent activado.</string>
+    <string name="agent_limit_tool_seconds">Tiempo límite por herramienta (segundos)</string>
+    <string name="agent_limit_group_requests">Solicitudes al modelo por lote grupal</string>
+    <string name="agent_limit_group_tokens">Límite de tokens por lote grupal</string>
+    <string name="agent_limit_auto_batches">Lotes grupales automáticos</string>
+    <string name="agent_limit_group_seconds">Límite de tiempo activo del grupo (segundos)</string>
     <string name="agent_limit_watermark">Umbral de compresión (%)</string>
     <string name="agent_scene">Estado de escena · revisión %1$d</string>
     <string name="agent_undo_scene">Deshacer último cambio de escena</string>
@@ -1764,7 +1770,7 @@
     <string name="tool_settings_needs_configuration">Requiere configuración</string>
     <string name="tool_settings_run_test">Enviar solicitud de prueba</string>
     <string name="tool_settings_schema">Esquema de parámetros</string>
-    <string name="tool_settings_subtitle">Gestiona herramientas locales, conexiones HTTP y acceso web. Selecciona las herramientas en cada chat.</string>
+    <string name="tool_settings_subtitle">Gestiona las herramientas locales, las conexiones HTTP y los ajustes globales de Agent.</string>
     <string name="tool_settings_test_failed">La solicitud falló. Revisa la conexión e inténtalo de nuevo.</string>
     <string name="tool_settings_test_hint">Se enviará una solicitud real al destino configurado con estos argumentos y la credencial vinculada.</string>
     <string name="tool_settings_test_passed">Solicitud y mapeo de respuesta correctos.</string>
@@ -1881,7 +1887,7 @@
     <string name="tool_settings_test_timeout">Tiempo de espera agotado. Revisa el host o aumenta el tiempo de espera.</string>
     <string name="tool_settings_test_truncated">Vista previa truncada para ajustarse.</string>
     <string name="tool_settings_timeout_seconds">Tiempo de espera (segundos)</string>
-    <string name="tool_settings_tools_tip">Configura lectores web o APIs HTTP personalizadas aquí y elige en cada chat qué herramientas puede usar el Agent.</string>
+    <string name="tool_settings_tools_tip">Configura aquí lectores web y herramientas HTTP personalizadas. Elige las herramientas disponibles en la pestaña Agent.</string>
     <string name="tool_settings_unbound">Sin vincular</string>
     <string name="tool_settings_usage_hint_label">Sugerencia adicional de uso</string>
     <string name="tool_settings_value_label">Valor</string>

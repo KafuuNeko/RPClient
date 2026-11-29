@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.agent.runtime
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryOperation
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalRegistry
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
@@ -49,15 +50,15 @@ class AgentReplyCommitter(
     ): AgentExecutionToken {
         val accepted = clean(plan, content)
         if (accepted.isBlank()) throw AgentRuntimeException("empty_final_content")
-        val proposals = mData.proposals(token.runId)
+        val proposals = mData.proposedWrites(token.runId)
         val input = plan.input
         // 未被清洗后正文支持的提案不进入事务，不能借工具返回伪造已发生剧情。
         val supported = proposals.mapNotNull { proposal ->
             val matched = AgentLocalDataRepository.matchEvidenceQuote(
                 content = accepted,
-                quote = proposal["evidence"].asString,
+                quote = proposal.body["evidence"].asString,
             ) ?: return@mapNotNull null
-            proposal.deepCopy().apply { addProperty("evidence", matched) }
+            proposal.copy(body = proposal.body.apply { addProperty("evidence", matched) })
         }
         return mRuns.commitAuthorized(token) {
             val id = persistBody(input, accepted)
@@ -68,7 +69,19 @@ class AgentReplyCommitter(
                 input.characterId,
                 input.personaId
             )
-            supported.forEach { proposal -> mProposals.commit(context, proposal, id) }
+            // 提案可能来自挂起前的工具调用，写入时应用同一份当前全局策略。
+            val policy = mRuns.policy()
+            val enabledTools = mRuns.enabledTools(policy)
+            supported.forEach { proposal ->
+                val promotionNeedsConsent =
+                    proposal.body["operation"].asString == MemoryOperation.Promote.id &&
+                        !policy.autoPromoteMemory && !proposal.confirmationGranted
+                if (proposal.toolId in enabledTools && !(policy.memoryReadOnly && proposal.writesMemory) &&
+                    !promotionNeedsConsent
+                ) {
+                    mProposals.commit(context, proposal.body, id)
+                }
+            }
             mRuns.attachMessage(token, id)
         }
     }

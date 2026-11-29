@@ -1656,6 +1656,12 @@ Thất bại: %2$d</string>
     <string name="agent_limit_requests">Yêu cầu mô hình</string>
     <string name="agent_limit_tokens">Giới hạn tổng Token</string>
     <string name="agent_limit_seconds">Giới hạn thời gian hoạt động (giây)</string>
+    <string name="agent_global_policy_tip">Quyền công cụ, cài đặt bộ nhớ và giới hạn áp dụng cho mọi cuộc trò chuyện đã bật Agent.</string>
+    <string name="agent_limit_tool_seconds">Thời gian chờ mỗi công cụ (giây)</string>
+    <string name="agent_limit_group_requests">Số yêu cầu mô hình mỗi lượt nhóm</string>
+    <string name="agent_limit_group_tokens">Giới hạn token mỗi lượt nhóm</string>
+    <string name="agent_limit_auto_batches">Số lượt nhóm tự động</string>
+    <string name="agent_limit_group_seconds">Giới hạn thời gian hoạt động nhóm (giây)</string>
     <string name="agent_limit_watermark">Ngưỡng nén ngữ cảnh (%)</string>
     <string name="agent_scene">Trạng thái cảnh · phiên bản %1$d</string>
     <string name="agent_undo_scene">Hoàn tác thay đổi cảnh cuối</string>
@@ -1752,7 +1758,7 @@ Thất bại: %2$d</string>
     <string name="tool_settings_needs_configuration">Cần cấu hình</string>
     <string name="tool_settings_run_test">Gửi yêu cầu thử</string>
     <string name="tool_settings_schema">Lược đồ tham số</string>
-    <string name="tool_settings_subtitle">Quản lý công cụ cục bộ, kết nối HTTP và truy cập web. Chọn công cụ riêng cho từng cuộc trò chuyện.</string>
+    <string name="tool_settings_subtitle">Quản lý công cụ cục bộ, kết nối HTTP và cài đặt chung của Agent.</string>
     <string name="tool_settings_test_failed">Yêu cầu thất bại. Kiểm tra kết nối rồi thử lại.</string>
     <string name="tool_settings_test_hint">Thao tác này gửi yêu cầu thật đến đích đã cấu hình bằng các đối số này và thông tin xác thực đã liên kết.</string>
     <string name="tool_settings_test_passed">Yêu cầu và ánh xạ phản hồi thành công.</string>
@@ -1869,7 +1875,7 @@ Thất bại: %2$d</string>
     <string name="tool_settings_test_timeout">Hết thời gian chờ. Kiểm tra máy chủ hoặc tăng thời gian chờ.</string>
     <string name="tool_settings_test_truncated">Kết quả xem trước đã được rút gọn.</string>
     <string name="tool_settings_timeout_seconds">Thời gian chờ (giây)</string>
-    <string name="tool_settings_tools_tip">Cấu hình trình đọc web hoặc API HTTP tùy chỉnh tại đây, sau đó chọn công cụ cho từng cuộc trò chuyện trong cài đặt Agent.</string>
+    <string name="tool_settings_tools_tip">Cấu hình trình đọc web và công cụ HTTP tùy chỉnh tại đây. Chọn công cụ được phép dùng trong thẻ Agent.</string>
     <string name="tool_settings_unbound">Chưa gắn kết nối</string>
     <string name="tool_settings_usage_hint_label">Gợi ý sử dụng bổ sung</string>
     <string name="tool_settings_value_label">Giá trị</string>

@@ -54,7 +54,7 @@ import org.junit.Test
 /** 覆写、并发隔离、目录生命周期与历史检查点的高风险兼容回归。 */
 class ToolArchitectureTest {
     private val mContext = ToolExecutionContext(
-        AgentExecutionToken(ConversationRef.Single(1), "run", 0, 0, 0),
+        AgentExecutionToken(ConversationRef.Single(1), "run", 0, 0),
         1,
         "call",
         1,

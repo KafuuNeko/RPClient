@@ -25,13 +25,14 @@ sealed interface ToolSettingsUiState {
 /** 列表分区与结构化展示条目，不直接携带 Room 实体。 */
 data class ToolSettingsContentState(
     val tab: ToolSettingsTab = ToolSettingsTab.Tools,
+    val agent: AgentPolicyUiState = AgentPolicyUiState(),
     val tools: List<HttpToolListItem> = emptyList(),
     val connections: List<ToolConnectionListItem> = emptyList(),
     val builtins: List<BuiltinToolListItem> = emptyList(),
 )
 
 /** 页面分区。 */
-enum class ToolSettingsTab { Tools, Connections, Builtins }
+enum class ToolSettingsTab { Tools, Connections, Builtins, Agent }
 
 /** 编辑器模式，用于区分新建、编辑与复制的标题及提示。 */
 enum class ToolSettingsEditorMode { Create, Edit, Copy }
@@ -101,6 +102,15 @@ enum class ToolCodeEditorTarget { Parameters, RequestBody }
 /** 互斥对话框与结构化编辑草稿。 */
 sealed interface ToolSettingsDialogState {
     data object None : ToolSettingsDialogState
+
+    /** 全局工具授权编辑草稿，保存前不影响任何会话。 */
+    data class AgentTools(val selectedToolIds: Set<String>) : ToolSettingsDialogState
+
+    /** 全局运行限额编辑草稿，错误时保留输入。 */
+    data class AgentLimits(
+        val draft: AgentLimitDraft,
+        @param:StringRes val errorRes: Int? = null,
+    ) : ToolSettingsDialogState
 
     /** 结构化 HTTP 连接表单，凭据引用不暴露为手写 JSON 文本。 */
     data class ConnectionEditor(

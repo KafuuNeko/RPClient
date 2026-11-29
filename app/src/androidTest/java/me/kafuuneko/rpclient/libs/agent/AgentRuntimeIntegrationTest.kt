@@ -15,8 +15,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.createAppModules
-import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
-import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsEditor
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
@@ -158,7 +156,7 @@ class AgentRuntimeIntegrationTest {
                 userPersonaId = 1
             )
         )
-        mRuns.saveSettings(conversation = mConversation, enabled = true)
+        mRuns.setEnabled(conversation = mConversation, enabled = true)
     }
 
     @After
@@ -224,6 +222,64 @@ class AgentRuntimeIntegrationTest {
             } finally {
                 scope.scope.cancel()
             }
+        }
+    }
+
+    /** 等待时修改全局设置，续跑使用新工具列表及只读规则，已消耗请求仍计入新限额。 */
+    @Test
+    fun waitingRunContinuesWithLatestGlobalPolicy(): Unit = runBlocking {
+        val evidence = "The party reaches a new gate."
+        mRuns.updatePolicy {
+            it.copy(enabledToolIdsJson = """["ask_user","upsert_memory","roll_dice"]""")
+        }
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                when (index) {
+                    1 -> call(
+                        "upsert_memory",
+                        jsonObject(
+                            "body" to evidence,
+                            "kind" to "event",
+                            "sourceMessageId" to 0,
+                            "evidence" to evidence,
+                        ),
+                    )
+
+                    2 -> call("ask_user", jsonObject("question" to "Continue?"))
+                    else -> text(evidence)
+                },
+            )
+        }.use { server ->
+            // 挂起前已有一份可提交提案，运行使用普通工具调用进入等待。
+            val result = runCatching { mManager.run(input(provider(server))) }
+            assertTrue(result.exceptionOrNull() is AgentWaitingForUser)
+            val waiting = requireNotNull(mRuns.active(mConversation))
+            assertEquals(2, waiting.modelRequests)
+            assertTrue(mRuns.invocations(waiting.id).any { it.writeDisposition == "Proposed" })
+
+            // 保存全局策略后继续同一运行；刚启用的工具可见，关闭和只读的工具消失。
+            mRuns.updatePolicy {
+                it.copy(
+                    enabledToolIdsJson = """["ask_user","upsert_memory","calculate"]""",
+                    memoryReadOnly = true,
+                    maxModelRequests = 3,
+                )
+            }
+            assertEquals(waiting.id, mRuns.active(mConversation)?.id)
+            mManager.resume(mConversation, "Yes", false)
+            val request = server.requests[2]
+            val names = request.getAsJsonArray("tools").map { tool ->
+                tool.asJsonObject.getAsJsonObject("function")["name"].asString
+            }.toSet()
+            assertEquals(setOf("ask_user", "calculate"), names)
+            assertEquals("none", request["tool_choice"].asString)
+            assertEquals(AgentRunState.Completed, mRuns.get(waiting.id)?.state)
+            assertEquals(evidence, mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+            // 即使最终正文包含原证据，当前只读策略也不会提交之前暂存的记忆。
+            assertTrue(
+                get<MemoryRepository>().observeEntries(MemoryTarget.Chat(mConversation.id)).first()
+                    .isEmpty(),
+            )
         }
     }
 
@@ -327,11 +383,9 @@ class AgentRuntimeIntegrationTest {
 
     @Test
     fun limitsReserveAToolFreeFinalRequestAndFreezePrefix(): Unit = runBlocking {
-        mRuns.saveSettings(
-            conversation = mConversation,
-            enabled = true,
-            policy = mRuns.policy(mConversation).copy(maxToolRounds = 1, maxModelRequests = 3)
-        )
+        mRuns.updatePolicy {
+            it.copy(maxToolRounds = 1, maxModelRequests = 3)
+        }
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
                 if (index == 1) call(
@@ -363,11 +417,9 @@ class AgentRuntimeIntegrationTest {
 
     @Test
     fun watermarkCompactsOnlyOldHistoryAndCountsTheSummaryRequest(): Unit = runBlocking {
-        mRuns.saveSettings(
-            conversation = mConversation,
-            enabled = true,
-            policy = mRuns.policy(mConversation).copy(compactionWatermarkPercent = 1)
-        )
+        mRuns.updatePolicy {
+            it.copy(compactionWatermarkPercent = 1)
+        }
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
                 if (index == 1) text("Old events summarized.") else text(
@@ -415,7 +467,7 @@ class AgentRuntimeIntegrationTest {
                 userPersonaId = 1
             )
         )
-        mRuns.saveSettings(conversation = group, enabled = true)
+        mRuns.setEnabled(conversation = group, enabled = true)
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
                 when (index) {
@@ -621,12 +673,9 @@ class AgentRuntimeIntegrationTest {
                     content = "I like tea."
                 )
             )
-            mRuns.saveSettings(
-                conversation = mConversation,
-                enabled = true,
-                policy = mRuns.policy(mConversation)
-                    .copy(enabledToolIdsJson = "[\"upsert_memory\",\"promote_memory_scope\"]")
-            )
+            mRuns.updatePolicy {
+                it.copy(enabledToolIdsJson = "[\"upsert_memory\",\"promote_memory_scope\"]")
+            }
             val memories = get<MemoryRepository>()
             AgentHttpServer { index, _ ->
                 val response = when (index) {
@@ -677,11 +726,9 @@ class AgentRuntimeIntegrationTest {
                 )
             }
             // 只读策略在执行器入口强制执行，不能用旧调用或新调用绕过。
-            mRuns.saveSettings(
-                conversation = mConversation,
-                enabled = true,
-                policy = mRuns.policy(mConversation).copy(memoryReadOnly = true)
-            )
+            mRuns.updatePolicy {
+                it.copy(memoryReadOnly = true)
+            }
             val token = mRuns.start(mConversation, mCharacterId, 1)
             val step = mRuns.appendStep(token, "Tools")
             val tool = requireNotNull(get<ToolRegistry>().find("upsert_memory"))
@@ -856,13 +903,10 @@ class AgentRuntimeIntegrationTest {
                 val custom = search.copy(id = UUID.randomUUID().toString(), name = "custom_http")
                 listOf(search, reader, custom).forEach { configurations.save(it) }
                 val ids = listOf(search, reader, custom).map { "http.${it.id}" }
-                mRuns.saveSettings(
-                    conversation = mConversation,
-                    enabled = true,
-                    policy = mRuns.policy(mConversation)
-                        .copy(enabledToolIdsJson = JsonArray().apply { ids.forEach(::add) }
-                            .toString())
-                )
+                mRuns.updatePolicy {
+                    it.copy(enabledToolIdsJson = JsonArray().apply { ids.forEach(::add) }
+                        .toString())
+                }
                 // 每个根运行只请求一个工具，确保后续成员不会继承其他运行的原始外部资料。
                 LLMProviderProtocol.entries.forEach { protocol ->
                     listOf(search, reader, custom).forEach { tool ->
@@ -924,12 +968,9 @@ class AgentRuntimeIntegrationTest {
             configurations.save(connection)
             val tool = configurations.template(false).copy(connectionId = connection.id)
             configurations.save(tool)
-            mRuns.saveSettings(
-                conversation = mConversation,
-                enabled = true,
-                policy = mRuns.policy(mConversation)
-                    .copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
-            )
+            mRuns.updatePolicy {
+                it.copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+            }
             AgentHttpServer { index, _ ->
                 AgentHttpServer.Reply(
                     if (index <= 2) call(
@@ -971,12 +1012,9 @@ class AgentRuntimeIntegrationTest {
                 mappingJson = """{"bindings":[{"argument":"/query","target":"body","path":"/payload/text"}]}"""
             )
             configurations.save(tool)
-            mRuns.saveSettings(
-                conversation = mConversation,
-                enabled = true,
-                policy = mRuns.policy(mConversation)
-                    .copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
-            )
+            mRuns.updatePolicy {
+                it.copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+            }
             AgentHttpServer { index, _ ->
                 AgentHttpServer.Reply(
                     if (index == 1) call(
@@ -1018,12 +1056,9 @@ class AgentRuntimeIntegrationTest {
             val tool = configurations.template(false)
                 .copy(name = "http_write", connectionId = connection.id, mappingJson = "{}")
             configurations.save(tool)
-            mRuns.saveSettings(
-                conversation = mConversation,
-                enabled = true,
-                policy = mRuns.policy(mConversation)
-                    .copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
-            )
+            mRuns.updatePolicy {
+                it.copy(enabledToolIdsJson = "[\"http.${tool.id}\"]")
+            }
             // 用户确认之后才发生一次真实网络派发，失败不能转成可恢复的模型重试。
             AgentHttpServer { _, _ ->
                 AgentHttpServer.Reply(
@@ -1164,7 +1199,6 @@ class AgentRuntimeIntegrationTest {
             try {
                 val runs = customApp.koin.get<AgentRunRepository>()
                 val editor = customApp.koin.get<ToolSettingsEditor>()
-                val coordinator = customApp.koin.get<AgentUiCoordinator>()
                 val manager = customApp.koin.get<AgentRunManager>()
                 val session = ConversationRef.Single(
                     customApp.koin.get<ChatRepository>().createSession(
@@ -1175,8 +1209,8 @@ class AgentRuntimeIntegrationTest {
                         userPersonaId = 1,
                     ),
                 )
-                runs.saveSettings(conversation = session, enabled = true)
-                assertTrue("custom_note" in runs.enabledTools(runs.policy(session)))
+                runs.setEnabled(conversation = session, enabled = true)
+                assertTrue("custom_note" in runs.enabledTools(runs.policy()))
                 val draft = requireNotNull(editor.builtin("custom_note"))
                 editor.saveBuiltinDraft(
                     draft.copy(
@@ -1184,7 +1218,7 @@ class AgentRuntimeIntegrationTest {
                         editableDefaults = draft.editableDefaults.map { it.copy(value = "pinned") },
                     ),
                 )
-                val uiState = coordinator.load(session, AgentUiState(), settings = true)
+                val uiState = editor.content().agent
                 assertEquals(
                     "Custom Note",
                     uiState.tools.firstOrNull { it.id == "custom_note" }?.label,

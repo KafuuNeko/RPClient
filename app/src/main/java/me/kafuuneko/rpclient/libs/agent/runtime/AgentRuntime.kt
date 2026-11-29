@@ -26,7 +26,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
-import me.kafuuneko.rpclient.libs.room.entity.ConversationToolPolicy
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 
@@ -61,13 +61,10 @@ class AgentRuntime(
         initial: AgentRuntimeCheckpoint
     ): AgentTurnPlan {
         var checkpoint = initial
-        val policy = mRuns.policy(token.conversation)
-        if (checkpoint.exchanges.isEmpty() && checkpoint.pending == null) checkpoint =
-            compactOnce(token, checkpoint, policy)
-        mComposer.recordProjection(checkpoint.plan)
         var mustFinalize = false
-        // 每轮只追加交换段，运行中不重新构建角色、世界书、预设或初始剧情。
+        // 先接续已经返回的工具调用，再按当前全局策略构建下一次请求。
         while (true) {
+            val policy = mRuns.policy()
             checkpoint.pending?.let { pending ->
                 val results = executeTools(token, checkpoint, pending, policy)
                 checkpoint = checkpoint.copy(
@@ -83,6 +80,9 @@ class AgentRuntime(
                 }
                 save(token, checkpoint)
             }
+            checkpoint =
+                checkpoint.copy(plan = mComposer.selectTools(checkpoint.plan, token.runId, policy))
+            if (checkpoint.exchanges.isEmpty()) checkpoint = compactOnce(token, checkpoint, policy)
             val plan = checkpoint.plan
             val run = requireNotNull(mRuns.get(token.runId))
             val requestBase =
@@ -151,7 +151,7 @@ class AgentRuntime(
         plan: AgentTurnPlan,
         request: LLMToolGenerationRequest,
         inputTokens: Long,
-        policy: ConversationToolPolicy
+        policy: AgentPolicy
     ): LLMToolTurn {
         // 先切换运行状态并预占估算成本，确保中途失败或取消也能记账。
         mRuns.transition(token, AgentRunState.RequestingModel)
@@ -213,7 +213,7 @@ class AgentRuntime(
         token: AgentExecutionToken,
         checkpoint: AgentRuntimeCheckpoint,
         pending: LLMToolTurn,
-        policy: ConversationToolPolicy
+        policy: AgentPolicy
     ): List<JsonObject> {
         mRuns.transition(token, AgentRunState.ExecutingTools)
         // 按本轮冻结指纹查找每个工具定义，运行中改配置不能悄悄改变并发判定或契约。
@@ -255,7 +255,7 @@ class AgentRuntime(
     private suspend fun compactOnce(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint,
-        policy: ConversationToolPolicy
+        policy: AgentPolicy
     ): AgentRuntimeCheckpoint {
         val plan = initial.plan
         val originalInputTokens = mComposer.inputTokens(plan, mComposer.request(plan))
@@ -328,7 +328,7 @@ class AgentRuntime(
     /** 单成员与群聊批次同时约束当前请求，等待用户不进入主动耗时。 */
     private suspend fun activeBudget(
         token: AgentExecutionToken,
-        policy: ConversationToolPolicy
+        policy: AgentPolicy
     ): Long {
         val run = requireNotNull(mRuns.get(token.runId))
         val own = policy.maxActiveMillis - run.activeMillis

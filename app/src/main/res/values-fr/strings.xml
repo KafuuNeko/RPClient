@@ -1667,6 +1667,12 @@
     <string name="agent_limit_requests">Requêtes au modèle</string>
     <string name="agent_limit_tokens">Limite totale de Tokens</string>
     <string name="agent_limit_seconds">Durée active (secondes)</string>
+    <string name="agent_global_policy_tip">Les autorisations des outils, les paramètres de mémoire et les limites s’appliquent à toutes les discussions où Agent est activé.</string>
+    <string name="agent_limit_tool_seconds">Délai par outil (secondes)</string>
+    <string name="agent_limit_group_requests">Requêtes au modèle par lot de groupe</string>
+    <string name="agent_limit_group_tokens">Limite de jetons par lot de groupe</string>
+    <string name="agent_limit_auto_batches">Lots automatiques en groupe</string>
+    <string name="agent_limit_group_seconds">Limite de temps actif du groupe (secondes)</string>
     <string name="agent_limit_watermark">Seuil de compression (%)</string>
     <string name="agent_scene">État de la scène · révision %1$d</string>
     <string name="agent_undo_scene">Annuler le dernier changement de scène</string>
@@ -1763,7 +1769,7 @@
     <string name="tool_settings_needs_configuration">Configuration requise</string>
     <string name="tool_settings_run_test">Envoyer une requête de test</string>
     <string name="tool_settings_schema">Schéma des paramètres</string>
-    <string name="tool_settings_subtitle">Gérez les outils locaux, les connexions HTTP et les accès web. Sélectionnez les outils dans chaque discussion.</string>
+    <string name="tool_settings_subtitle">Gérez les outils locaux, les connexions HTTP et les paramètres globaux d’Agent.</string>
     <string name="tool_settings_test_failed">Échec de la requête. Vérifiez la connexion et réessayez.</string>
     <string name="tool_settings_test_hint">Une requête réelle sera envoyée à la destination configurée avec ces arguments et les identifiants associés.</string>
     <string name="tool_settings_test_passed">Requête et mappage de réponse réussis.</string>
@@ -1880,7 +1886,7 @@
     <string name="tool_settings_test_timeout">Délai dépassé. Vérifiez l\'hôte ou augmentez le délai d\'attente.</string>
     <string name="tool_settings_test_truncated">Aperçu tronqué pour l\'affichage.</string>
     <string name="tool_settings_timeout_seconds">Délai d\'attente (secondes)</string>
-    <string name="tool_settings_tools_tip">Configurez ici les lecteurs web ou API HTTP, puis activez ceux souhaités dans les réglages Agent de chaque discussion.</string>
+    <string name="tool_settings_tools_tip">Configurez ici les lecteurs web et les outils HTTP personnalisés. Choisissez les outils utilisables dans l’onglet Agent.</string>
     <string name="tool_settings_unbound">Non associé</string>
     <string name="tool_settings_usage_hint_label">Indication d\'utilisation supplémentaire</string>
     <string name="tool_settings_value_label">Valeur</string>

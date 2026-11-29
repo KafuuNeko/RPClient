@@ -1649,6 +1649,12 @@
     <string name="agent_limit_requests">模型請求次數</string>
     <string name="agent_limit_tokens">累計 Token 上限</string>
     <string name="agent_limit_seconds">主動執行時限（秒）</string>
+    <string name="agent_global_policy_tip">工具權限、記憶設定與執行上限適用於所有已開啟 Agent 的對話。</string>
+    <string name="agent_limit_tool_seconds">單一工具逾時（秒）</string>
+    <string name="agent_limit_group_requests">群聊單批模型請求數</string>
+    <string name="agent_limit_group_tokens">群聊單批 Token 上限</string>
+    <string name="agent_limit_auto_batches">群聊自動批次數</string>
+    <string name="agent_limit_group_seconds">群聊活躍時間上限（秒）</string>
     <string name="agent_limit_watermark">上下文壓縮水位（%）</string>
     <string name="agent_scene">劇情狀態 · 修訂 %1$d</string>
     <string name="agent_undo_scene">復原上次劇情變更</string>
@@ -1745,7 +1751,7 @@
     <string name="tool_settings_needs_configuration">需要設定</string>
     <string name="tool_settings_run_test">傳送測試請求</string>
     <string name="tool_settings_schema">參數 Schema</string>
-    <string name="tool_settings_subtitle">管理本機工具、HTTP 連線與網路存取，在各對話中分別選擇工具。</string>
+    <string name="tool_settings_subtitle">管理本機工具、HTTP 連線與全域 Agent 設定。</string>
     <string name="tool_settings_test_failed">請求失敗，請檢查連線後重試。</string>
     <string name="tool_settings_test_hint">將使用這些參數與綁定的憑證，向設定的目標傳送真實請求。</string>
     <string name="tool_settings_test_passed">請求與回應對應成功。</string>
@@ -1862,7 +1868,7 @@
     <string name="tool_settings_test_timeout">請求逾時，請檢查目標位址或調高連線逾時時間。</string>
     <string name="tool_settings_test_truncated">預覽結果已截斷以配合顯示。</string>
     <string name="tool_settings_timeout_seconds">逾時時間（秒）</string>
-    <string name="tool_settings_tools_tip">在此管理網頁讀取與自訂 HTTP 工具；各對話可使用的工具請於該對話的 Agent 設定中分別勾選。</string>
+    <string name="tool_settings_tools_tip">在此設定網頁讀取與自訂 HTTP 工具。Agent 可用的工具在 Agent 分頁統一選擇。</string>
     <string name="tool_settings_unbound">未綁定連線</string>
     <string name="tool_settings_usage_hint_label">附加使用提示</string>
     <string name="tool_settings_value_label">值</string>

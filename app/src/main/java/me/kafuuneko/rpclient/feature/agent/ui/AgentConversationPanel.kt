@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,7 +79,7 @@ import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 /**
  * 会话独立 Agent 设置分区，沿用单聊/群聊设置页的毛玻璃控件与弹窗交互体系。
  * - 关闭时仅展示紧凑的主开关行，不占据首屏高频操作区。
- * - 开启后提供记忆权限开关，以及工具、运行限额与剧情状态三个独立弹窗入口。
+ * - 开启后可查看和撤销本会话的剧情状态。
  *
  * @param state 当前会话的 Agent 状态树。
  * @param emit 宿主页面的 Agent 意图发送回调。
@@ -107,37 +106,6 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
                 HorizontalDivider(
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                )
-                AgentSettingsSwitchRow(
-                    title = stringResource(R.string.agent_memory_read_only),
-                    subtitle = stringResource(R.string.agent_memory_read_only_desc),
-                    checked = state.memoryReadOnly,
-                    onCheckedChange = { enabled -> emit(AgentUiAction.ToggleMemoryReadOnly(enabled)) },
-                )
-                // 开启只读记忆时禁用自动提升开关，避免相互矛盾的设置状态。
-                AgentSettingsSwitchRow(
-                    title = stringResource(R.string.agent_auto_promote),
-                    subtitle = stringResource(R.string.agent_auto_promote_desc),
-                    checked = state.autoPromoteMemory,
-                    enabled = !state.memoryReadOnly,
-                    onCheckedChange = { enabled -> emit(AgentUiAction.ToggleAutoPromote(enabled)) },
-                )
-                val enabledToolsCount = state.tools.count { it.enabled }
-                val totalToolsCount = state.tools.size
-                AgentSettingsEntryRow(
-                    icon = Icons.Rounded.Build,
-                    title = stringResource(R.string.agent_select_tools),
-                    value = "$enabledToolsCount / $totalToolsCount",
-                    onClick = { emit(AgentUiAction.OpenToolsDialog) },
-                )
-                val rounds = state.limits.rounds.toIntOrNull() ?: 5
-                val calls = state.limits.calls.toIntOrNull() ?: 20
-                val watermark = state.limits.watermark.toIntOrNull() ?: 80
-                AgentSettingsEntryRow(
-                    icon = Icons.Rounded.Tune,
-                    title = stringResource(R.string.agent_limits_title),
-                    value = stringResource(R.string.agent_limits_summary, rounds, calls, watermark),
-                    onClick = { emit(AgentUiAction.OpenLimitsDialog) },
                 )
                 AgentSettingsEntryRow(
                     icon = Icons.Rounded.AutoStories,

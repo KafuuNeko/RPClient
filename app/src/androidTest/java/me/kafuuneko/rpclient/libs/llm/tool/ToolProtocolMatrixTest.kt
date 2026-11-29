@@ -154,11 +154,10 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
         mRegistry = ToolRegistry(listOf(tool))
         mRoot = File(mContext.cacheDir, "agent-matrix-${System.nanoTime()}")
         mExecutor = ToolExecutor(mRegistry, mRuns, FileAgentCheckpointStore(mRoot))
-        mRuns.saveSettings(
-            conversation = mConversation,
-            enabled = true,
-            policy = mRuns.policy(mConversation).copy(enabledToolIdsJson = "[\"lookup\"]")
-        )
+        mRuns.setEnabled(conversation = mConversation, enabled = true)
+        mRuns.updatePolicy {
+            it.copy(enabledToolIdsJson = "[\"lookup\"]")
+        }
     }
 
     @After
@@ -238,8 +237,7 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
             val ordinary = server.requests.last()
             assertFalse(ordinary.has("tools") || ordinary.has("tool_choice") || ordinary.has("toolConfig"))
             assertFalse(ordinary.getAsJsonObject("generation_config")?.has("tool_choice") == true)
-            val disabled = mRuns.policy(mConversation).copy(enabledToolIdsJson = "[]")
-            mRuns.saveSettings(conversation = mConversation, enabled = true, policy = disabled)
+            mRuns.updatePolicy { it.copy(enabledToolIdsJson = "[]") }
             assertTrue(mExecutor.execute(token, calls.first()) is ToolResult.FatalError)
             assertTrue(
                 mExecutor.execute(

@@ -20,7 +20,7 @@ object AgentDatabaseConstraints : RoomDatabase.Callback() {
         // 所有者约束及运行归属校验同时保护 Repository 之外的导入和迁移写入。
         listOf("INSERT", "UPDATE").forEach { action ->
             trigger(
-                db, "policy", action, "conversation_tool_policies", """
+                db, "policy", action, "conversation_agent_states", """
                 NOT ((NEW.chatId IS NOT NULL AND NEW.groupId IS NULL AND NEW.conversationKey = 'single/' || NEW.chatId)
                 OR (NEW.groupId IS NOT NULL AND NEW.chatId IS NULL AND NEW.conversationKey = 'group/' || NEW.groupId))
                 OR NEW.historyVersion < 0 OR NEW.executionEpoch < 0
@@ -28,7 +28,7 @@ object AgentDatabaseConstraints : RoomDatabase.Callback() {
             )
             trigger(
                 db, "run", action, "agent_runs", """
-                NEW.settingsVersion < 0 OR NEW.historyVersion < 0 OR NEW.executionEpoch < 0
+                NEW.historyVersion < 0 OR NEW.executionEpoch < 0
                 OR NEW.state NOT IN ('Preparing','RequestingModel','ExecutingTools','WaitingForUser','Committing','Cancelling','Completed','Failed','Cancelled','Interrupted','Expired')
                 OR (NEW.state IN ('Completed','Failed','Cancelled','Interrupted','Expired') AND NEW.activeConversationKey IS NOT NULL)
                 OR (NEW.state NOT IN ('Completed','Failed','Cancelled','Interrupted','Expired')
@@ -85,7 +85,7 @@ object AgentDatabaseConstraints : RoomDatabase.Callback() {
                 """
                 CREATE TRIGGER IF NOT EXISTS agent_${family}_history_${action.lowercase()}
                 AFTER $action ON ${family}_messages
-                BEGIN UPDATE conversation_tool_policies SET historyVersion = historyVersion + 1
+                BEGIN UPDATE conversation_agent_states SET historyVersion = historyVersion + 1
                 WHERE conversationKey IN ($owners); END
             """.trimIndent()
             )

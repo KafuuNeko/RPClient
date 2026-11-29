@@ -96,13 +96,12 @@ class MemoryMigrationTest {
             }
             // 两种会话使用同一默认策略；已有内容不会意外开始携带跨会话资料。
             listOf("chat_sessions", "group_chat_sessions").forEach { table ->
-                db.query("SELECT inheritCharacterMemory, recallMemoryInNormalChat, agentEnabled, agentSettingsVersion FROM $table")
+                db.query("SELECT inheritCharacterMemory, recallMemoryInNormalChat, agentEnabled FROM $table")
                     .use {
                         assertTrue(it.moveToFirst())
                         assertEquals(1, it.getInt(0))
                         assertEquals(0, it.getInt(1))
                         assertEquals(0, it.getInt(2))
-                        assertEquals(0L, it.getLong(3))
                     }
             }
             listOf("character", "chat", "group_chat").forEach { family ->
@@ -117,7 +116,8 @@ class MemoryMigrationTest {
                 assertEquals("Auto", it.getString(0))
             }
             listOf(
-                "conversation_tool_policies",
+                "agent_policy",
+                "conversation_agent_states",
                 "agent_runs",
                 "agent_steps",
                 "tool_invocations",

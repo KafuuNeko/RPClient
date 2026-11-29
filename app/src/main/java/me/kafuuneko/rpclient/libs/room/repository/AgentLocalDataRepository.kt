@@ -179,7 +179,10 @@ class AgentLocalDataRepository(
         mMemories.visibleToAgent(target(context), context.characterId, context.personaId)
 
     /** 查询已完成调用里的未提交提案，检查点缺失必须停止，不能重算副作用。 */
-    suspend fun proposals(runId: String): List<JsonObject> =
+    suspend fun proposals(runId: String): List<JsonObject> = proposedWrites(runId).map { it.body }
+
+    /** 读取待提交提案和当时调用的工具身份，供最终写入按当前策略落库。 */
+    internal suspend fun proposedWrites(runId: String): List<ProposedWrite> =
         mDatabase.getAgentRunDao().invocations(runId)
             .filter { it.writeDisposition == ToolWriteDisposition.Proposed.name }
             .map { invocation ->
@@ -187,9 +190,23 @@ class AgentLocalDataRepository(
                     requireNotNull(invocation.checkpointKey),
                     requireNotNull(invocation.resultDigest)
                 ) ?: error("Proposal checkpoint missing")
-                payload.getAsJsonObject("result").getAsJsonObject("data")
+                val proposal = payload.getAsJsonObject("result").getAsJsonObject("data")
                     .getAsJsonObject("proposal").deepCopy()
-            }.distinctBy { it["proposalId"]?.asString ?: AgentJson.canonical(it) }
+                ProposedWrite(
+                    toolId = invocation.toolId,
+                    writesMemory = payload.getAsJsonObject("definition")["writesMemory"].asBoolean,
+                    confirmationGranted = invocation.confirmationGranted,
+                    body = proposal,
+                )
+            }.distinctBy { it.body["proposalId"]?.asString ?: AgentJson.canonical(it.body) }
+
+    /** 已完成调用暂存的写入，只有正文提交时才会生效。 */
+    internal data class ProposedWrite(
+        val toolId: String,
+        val writesMemory: Boolean,
+        val confirmationGranted: Boolean,
+        val body: JsonObject,
+    )
 
     /** 将当前用户证据绑定为已提交事实，角色生成证据留待最终正文核验。 */
     suspend fun validateEvidence(

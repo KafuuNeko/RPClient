@@ -1058,7 +1058,6 @@ class GroupChatRepository(
                 inheritCharacterMemory = current.inheritCharacterMemory,
                 recallMemoryInNormalChat = current.recallMemoryInNormalChat,
                 agentEnabled = current.agentEnabled,
-                agentSettingsVersion = current.agentSettingsVersion,
             )
         )
     }

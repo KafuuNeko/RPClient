@@ -169,7 +169,7 @@ class MemoryWriteService(
             val entry = mData.memories(context)
                 .firstOrNull { it.ref.id == proposal["memoryId"].asLong && it.ref.table.name == proposal["table"].asString }
                 ?: throw ToolPreparationException(ToolErrorCode.MEMORY_NOT_VISIBLE)
-            if (!mRuns.policy(context.token.conversation).autoPromoteMemory || entry.fields.content.kind in setOf(
+            if (!mRuns.policy().autoPromoteMemory || entry.fields.content.kind in setOf(
                     MemoryKind.event.name,
                     MemoryKind.relationship.name
                 )

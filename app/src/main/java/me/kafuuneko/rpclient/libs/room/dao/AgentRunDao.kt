@@ -4,26 +4,36 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.AgentRun
 import me.kafuuneko.rpclient.libs.room.entity.AgentStep
-import me.kafuuneko.rpclient.libs.room.entity.ConversationToolPolicy
+import me.kafuuneko.rpclient.libs.room.entity.ConversationAgentState
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 
 /** Agent 元数据访问；授权、时钟推进及跨表事务由 Repository 统一处理。 */
 @Dao
 interface AgentRunDao {
-    /** 读取工具策略及提交时钟。 */
-    @Query("SELECT * FROM conversation_tool_policies WHERE conversationKey = :key")
-    suspend fun policy(key: String): ConversationToolPolicy?
+    /** 读取应用级策略，尚未保存时由仓库提供默认值。 */
+    @Query("SELECT * FROM agent_policy WHERE id = 0")
+    suspend fun policy(): AgentPolicy?
 
-    /** 创建策略，冲突不得 REPLACE 以免级联删除运行记录。 */
+    /** 持久化应用级策略。 */
+    @Upsert
+    suspend fun savePolicy(value: AgentPolicy)
+
+    /** 读取指定会话的提交时钟。 */
+    @Query("SELECT * FROM conversation_agent_states WHERE conversationKey = :key")
+    suspend fun conversationState(key: String): ConversationAgentState?
+
+    /** 创建会话状态，冲突不得 REPLACE 以免级联删除运行记录。 */
     @Insert
-    suspend fun insertPolicy(value: ConversationToolPolicy)
+    suspend fun insertConversationState(value: ConversationAgentState)
 
-    /** 更新已经过仓库校验的策略。 */
+    /** 更新会话的提交时钟。 */
     @Update
-    suspend fun updatePolicy(value: ConversationToolPolicy)
+    suspend fun updateConversationState(value: ConversationAgentState)
 
     /** 读取单个运行。 */
     @Query("SELECT * FROM agent_runs WHERE id = :id")

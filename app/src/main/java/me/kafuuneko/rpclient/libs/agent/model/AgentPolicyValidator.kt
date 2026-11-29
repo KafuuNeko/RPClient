@@ -1,6 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.model
 
-import me.kafuuneko.rpclient.libs.room.entity.ConversationToolPolicy
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 
 /** 运行配置与备份恢复共用的策略格式约束。 */
 object AgentPolicyValidator {
@@ -16,14 +16,13 @@ object AgentPolicyValidator {
         return ids.toSet()
     }
 
-    /** 校验成本限额和水位，提交时钟不允许负值。 */
-    fun validate(policy: ConversationToolPolicy) {
+    /** 校验全局工具授权、成本限额和水位。 */
+    fun validate(policy: AgentPolicy) {
         enabledTools(policy.enabledToolIdsJson)
         require(
             policy.maxToolRounds > 0 && policy.maxToolCalls > 0 && policy.maxModelRequests > 0 && policy.maxTotalTokens > 0 &&
                 policy.toolTimeoutMillis > 0 && policy.maxActiveMillis > 0 && policy.compactionWatermarkPercent in 1..100 &&
-                policy.maxGroupModelRequests > 0 && policy.maxGroupTotalTokens > 0 && policy.maxAutoBatches > 0 && policy.maxGroupActiveMillis > 0 &&
-                policy.historyVersion >= 0 && policy.executionEpoch >= 0
+                policy.maxGroupModelRequests > 0 && policy.maxGroupTotalTokens > 0 && policy.maxAutoBatches > 0 && policy.maxGroupActiveMillis > 0 && policy.id == 0
         ) { "Invalid agent limits" }
     }
 }

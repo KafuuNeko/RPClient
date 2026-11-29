@@ -121,7 +121,7 @@ class AgentConversationFlowTest {
                 userPersonaId = persona
             )
             val conversation = ConversationRef.Single(id)
-            mRuns.saveSettings(conversation = conversation, enabled = true)
+            mRuns.setEnabled(conversation = conversation, enabled = true)
             withModel(::ChatViewModel) { vm ->
                 val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
                 vm.emit(ChatUiIntent.Init(id.toString()))
@@ -176,7 +176,7 @@ class AgentConversationFlowTest {
                 userPersonaId = mKoin.get<UserPersonaRepository>().active().id
             )
             val conversation = ConversationRef.Group(mGroup)
-            mRuns.saveSettings(conversation = conversation, enabled = true)
+            mRuns.setEnabled(conversation = conversation, enabled = true)
             // 从真实群聊入口选择发言者，让实际模型请求携带活动预设中的群聊指令。
             withModel(::GroupChatViewModel) { vm ->
                 val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()

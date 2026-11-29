@@ -127,6 +127,7 @@ internal fun ToolSettingsTab.titleRes(): Int = when (this) {
     ToolSettingsTab.Tools -> R.string.tool_settings_tools
     ToolSettingsTab.Connections -> R.string.tool_settings_connections
     ToolSettingsTab.Builtins -> R.string.tool_settings_builtins
+    ToolSettingsTab.Agent -> R.string.agent_title
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
@@ -196,7 +197,7 @@ private fun ToolSettingsTopBar(
                         contentDescription = stringResource(R.string.tool_settings_export),
                     )
                 }
-                if (tab != ToolSettingsTab.Builtins) {
+                if (tab == ToolSettingsTab.Tools || tab == ToolSettingsTab.Connections) {
                     IconButton(
                         onClick = {
                             if (tab == ToolSettingsTab.Connections) {
@@ -271,6 +272,12 @@ private fun LazyListScope.toolSettingsItems(
                         emit = emit,
                     )
                 }
+            }
+        }
+
+        ToolSettingsTab.Agent -> {
+            item(key = "agent-policy") {
+                AgentPolicyPanel(state.content.agent, enabled = !state.busy, emit = emit)
             }
         }
 

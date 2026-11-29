@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "d001815669e2f496c26e9a462865f9e6",
+    "identityHash": "ebe9e80fe1e5c2c3d4522f89716ed85b",
     "entities": [
       {
         "tableName": "tool_connections",
@@ -158,7 +158,7 @@
       },
       {
         "tableName": "agent_runs",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `conversationKey` TEXT NOT NULL, `activeConversationKey` TEXT, `state` TEXT NOT NULL, `characterId` INTEGER, `personaId` INTEGER, `settingsVersion` INTEGER NOT NULL, `historyVersion` INTEGER NOT NULL, `executionEpoch` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `batchId` TEXT, `activeMillis` INTEGER NOT NULL, `toolRounds` INTEGER NOT NULL, `toolCalls` INTEGER NOT NULL, `modelRequests` INTEGER NOT NULL, `totalTokens` INTEGER NOT NULL, `checkpointKey` TEXT, `checkpointDigest` TEXT, `messageId` INTEGER, `outcomeCode` TEXT, `expiresAt` INTEGER, `untrustedExternalOutput` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`), FOREIGN KEY(`conversationKey`) REFERENCES `conversation_tool_policies`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`personaId`) REFERENCES `user_personas`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `conversationKey` TEXT NOT NULL, `activeConversationKey` TEXT, `state` TEXT NOT NULL, `characterId` INTEGER, `personaId` INTEGER, `historyVersion` INTEGER NOT NULL, `executionEpoch` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `batchId` TEXT, `activeMillis` INTEGER NOT NULL, `toolRounds` INTEGER NOT NULL, `toolCalls` INTEGER NOT NULL, `modelRequests` INTEGER NOT NULL, `totalTokens` INTEGER NOT NULL, `checkpointKey` TEXT, `checkpointDigest` TEXT, `messageId` INTEGER, `outcomeCode` TEXT, `expiresAt` INTEGER, `untrustedExternalOutput` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`), FOREIGN KEY(`conversationKey`) REFERENCES `conversation_agent_states`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`personaId`) REFERENCES `user_personas`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "id",
@@ -192,12 +192,6 @@
             "fieldPath": "personaId",
             "columnName": "personaId",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "settingsVersion",
-            "columnName": "settingsVersion",
-            "affinity": "INTEGER",
-            "notNull": true
           },
           {
             "fieldPath": "historyVersion",
@@ -337,7 +331,7 @@
         ],
         "foreignKeys": [
           {
-            "table": "conversation_tool_policies",
+            "table": "conversation_agent_states",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
             "columns": [
@@ -627,24 +621,14 @@
         ]
       },
       {
-        "tableName": "conversation_tool_policies",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`conversationKey` TEXT NOT NULL, `chatId` INTEGER, `groupId` INTEGER, `enabledToolIdsJson` TEXT NOT NULL, `memoryReadOnly` INTEGER NOT NULL, `autoPromoteMemory` INTEGER NOT NULL, `maxToolRounds` INTEGER NOT NULL, `maxToolCalls` INTEGER NOT NULL, `maxModelRequests` INTEGER NOT NULL, `maxTotalTokens` INTEGER NOT NULL, `toolTimeoutMillis` INTEGER NOT NULL, `maxActiveMillis` INTEGER NOT NULL, `compactionWatermarkPercent` INTEGER NOT NULL, `maxGroupModelRequests` INTEGER NOT NULL, `maxGroupTotalTokens` INTEGER NOT NULL, `maxAutoBatches` INTEGER NOT NULL, `maxGroupActiveMillis` INTEGER NOT NULL, `historyVersion` INTEGER NOT NULL, `executionEpoch` INTEGER NOT NULL, PRIMARY KEY(`conversationKey`), FOREIGN KEY(`chatId`) REFERENCES `chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupId`) REFERENCES `group_chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "tableName": "agent_policy",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `enabledToolIdsJson` TEXT NOT NULL, `memoryReadOnly` INTEGER NOT NULL, `autoPromoteMemory` INTEGER NOT NULL, `maxToolRounds` INTEGER NOT NULL, `maxToolCalls` INTEGER NOT NULL, `maxModelRequests` INTEGER NOT NULL, `maxTotalTokens` INTEGER NOT NULL, `toolTimeoutMillis` INTEGER NOT NULL, `maxActiveMillis` INTEGER NOT NULL, `compactionWatermarkPercent` INTEGER NOT NULL, `maxGroupModelRequests` INTEGER NOT NULL, `maxGroupTotalTokens` INTEGER NOT NULL, `maxAutoBatches` INTEGER NOT NULL, `maxGroupActiveMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
-            "fieldPath": "conversationKey",
-            "columnName": "conversationKey",
-            "affinity": "TEXT",
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
             "notNull": true
-          },
-          {
-            "fieldPath": "chatId",
-            "columnName": "chatId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "groupId",
-            "columnName": "groupId",
-            "affinity": "INTEGER"
           },
           {
             "fieldPath": "enabledToolIdsJson",
@@ -729,6 +713,34 @@
             "columnName": "maxGroupActiveMillis",
             "affinity": "INTEGER",
             "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "conversation_agent_states",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`conversationKey` TEXT NOT NULL, `chatId` INTEGER, `groupId` INTEGER, `historyVersion` INTEGER NOT NULL, `executionEpoch` INTEGER NOT NULL, PRIMARY KEY(`conversationKey`), FOREIGN KEY(`chatId`) REFERENCES `chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupId`) REFERENCES `group_chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "conversationKey",
+            "columnName": "conversationKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chatId",
+            "columnName": "chatId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "groupId",
+            "columnName": "groupId",
+            "affinity": "INTEGER"
           },
           {
             "fieldPath": "historyVersion",
@@ -751,22 +763,22 @@
         },
         "indices": [
           {
-            "name": "index_conversation_tool_policies_chatId",
+            "name": "index_conversation_agent_states_chatId",
             "unique": true,
             "columnNames": [
               "chatId"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_conversation_tool_policies_chatId` ON `${TABLE_NAME}` (`chatId`)"
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_conversation_agent_states_chatId` ON `${TABLE_NAME}` (`chatId`)"
           },
           {
-            "name": "index_conversation_tool_policies_groupId",
+            "name": "index_conversation_agent_states_groupId",
             "unique": true,
             "columnNames": [
               "groupId"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_conversation_tool_policies_groupId` ON `${TABLE_NAME}` (`groupId`)"
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_conversation_agent_states_groupId` ON `${TABLE_NAME}` (`groupId`)"
           }
         ],
         "foreignKeys": [
@@ -796,7 +808,7 @@
       },
       {
         "tableName": "scene_states",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`conversationKey` TEXT NOT NULL, `revision` INTEGER NOT NULL, `stateJson` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`conversationKey`), FOREIGN KEY(`conversationKey`) REFERENCES `conversation_tool_policies`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`conversationKey` TEXT NOT NULL, `revision` INTEGER NOT NULL, `stateJson` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`conversationKey`), FOREIGN KEY(`conversationKey`) REFERENCES `conversation_agent_states`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "conversationKey",
@@ -831,7 +843,7 @@
         },
         "foreignKeys": [
           {
-            "table": "conversation_tool_policies",
+            "table": "conversation_agent_states",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
             "columns": [
@@ -3589,7 +3601,7 @@
       },
       {
         "tableName": "chat_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `characterId` INTEGER NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `title` TEXT NOT NULL, `userNote` TEXT NOT NULL, `userName` TEXT, `userDescription` TEXT, `creatorNotes` TEXT, `worldInfoStateJson` TEXT NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0, `agentSettingsVersion` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `characterId` INTEGER NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `title` TEXT NOT NULL, `userNote` TEXT NOT NULL, `userName` TEXT, `userDescription` TEXT, `creatorNotes` TEXT, `worldInfoStateJson` TEXT NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -3690,13 +3702,6 @@
           {
             "fieldPath": "agentEnabled",
             "columnName": "agentEnabled",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "agentSettingsVersion",
-            "columnName": "agentSettingsVersion",
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
@@ -4041,7 +4046,7 @@
       },
       {
         "tableName": "group_chat_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `userName` TEXT, `userDescription` TEXT, `scenario` TEXT NOT NULL, `userNote` TEXT NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `worldInfoStateJson` TEXT NOT NULL, `systemPromptOverride` TEXT NOT NULL, `groupNudgePromptOverride` TEXT NOT NULL, `newGroupChatPromptOverride` TEXT NOT NULL, `activationStrategy` TEXT NOT NULL, `allowSelfResponses` INTEGER NOT NULL, `characterCardMode` TEXT NOT NULL, `includeMutedCards` INTEGER NOT NULL, `autoModeEnabled` INTEGER NOT NULL, `trimOtherSpeakers` INTEGER NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0, `agentSettingsVersion` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `userName` TEXT, `userDescription` TEXT, `scenario` TEXT NOT NULL, `userNote` TEXT NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `worldInfoStateJson` TEXT NOT NULL, `systemPromptOverride` TEXT NOT NULL, `groupNudgePromptOverride` TEXT NOT NULL, `newGroupChatPromptOverride` TEXT NOT NULL, `activationStrategy` TEXT NOT NULL, `allowSelfResponses` INTEGER NOT NULL, `characterCardMode` TEXT NOT NULL, `includeMutedCards` INTEGER NOT NULL, `autoModeEnabled` INTEGER NOT NULL, `trimOtherSpeakers` INTEGER NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -4191,13 +4196,6 @@
           {
             "fieldPath": "agentEnabled",
             "columnName": "agentEnabled",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "agentSettingsVersion",
-            "columnName": "agentSettingsVersion",
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
@@ -5326,7 +5324,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd001815669e2f496c26e9a462865f9e6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ebe9e80fe1e5c2c3d4522f89716ed85b')"
     ]
   }
 }

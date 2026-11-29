@@ -24,7 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
-import me.kafuuneko.rpclient.feature.agent.model.AgentSettingsDialog
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel.Companion.AUTO_MODE_DELAY_MS
@@ -233,7 +232,7 @@ class GroupChatViewModel :
         val next = if (preserveLocalUi) {
             state.copy(
                 expandedRunIds = mAgentPanelState.expandedRunIds,
-                settingsDialog = mAgentPanelState.settingsDialog,
+                showScene = mAgentPanelState.showScene,
                 answerDraft = mAgentPanelState.answerDraft,
             )
         } else {
@@ -1494,7 +1493,7 @@ class GroupChatViewModel :
 
     /** 丢弃设置草稿并刷新回群聊对话页，保留对话页原有输入草稿与已选发言人。 */
     private suspend fun closeSettingsWithoutSaving(uiState: GroupChatUiState.Normal) {
-        mAgentPanelState = mAgentPanelState.copy(settingsDialog = AgentSettingsDialog.None)
+        mAgentPanelState = mAgentPanelState.copy(showScene = false)
         refreshState(
             page = GroupChatPage.Conversation,
             inputDraft = uiState.conversationState.inputDraft,
@@ -2267,7 +2266,7 @@ class GroupChatViewModel :
             }
             // 持续显示保存进度，刷新标题、策略与摘要基线后才切换到后续操作。
             if (page == GroupChatPage.Conversation) {
-                mAgentPanelState = mAgentPanelState.copy(settingsDialog = AgentSettingsDialog.None)
+                mAgentPanelState = mAgentPanelState.copy(showScene = false)
             }
             refreshState(
                 page = page,
@@ -3049,7 +3048,7 @@ class GroupChatViewModel :
                 // 循环处理待发言角色列表（支持单批次及 AutoMode 自动追加的多轮批次）
                 while (pendingSpeakers.isNotEmpty()) {
                     if (mAgentBatchEnabled) {
-                        val policy = mAgentCoordinator.policy(ConversationRef.Group(sessionId))
+                        val policy = mAgentCoordinator.policy()
                         if (++agentBatches > policy.maxAutoBatches || (System.nanoTime() - agentStarted) / 1_000_000 >= policy.maxGroupActiveMillis) {
                             AppViewEvent.PopupToastMessageByResId(R.string.agent_group_limit)
                                 .tryEmit()

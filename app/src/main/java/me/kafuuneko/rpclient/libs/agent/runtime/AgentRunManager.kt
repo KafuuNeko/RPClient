@@ -71,7 +71,7 @@ class AgentRunManager(
         val lease = mActivities.acquire(input.conversation)
         var token: AgentExecutionToken? = null
         try {
-            // 占用会话独占运行并冻结本轮预设、工具快照与初始检查点。
+            // 占用会话独占运行并冻结本轮预设与初始检查点。
             mJobs[input.conversation.key] = currentCoroutineContext().job
             val started =
                 mRuns.start(input.conversation, input.characterId, input.personaId, input.batchId)

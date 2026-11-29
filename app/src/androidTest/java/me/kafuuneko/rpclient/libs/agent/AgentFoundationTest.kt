@@ -120,17 +120,16 @@ class AgentFoundationTest {
         mDirectory.deleteRecursively()
     }
 
-    /** 旧设置草稿不能覆盖 Agent 开关与设置版本，单聊开关与群聊独立。 */
+    /** 旧设置草稿不能覆盖 Agent 开关，单聊开关与群聊独立。 */
     @Test
     fun settingsAreIndependentAndStaleFormsCannotOverwriteAgentFields(): Unit = runBlocking {
         // 持有旧页面草稿时并发开启 Agent，再保存普通字段。
         val draft = requireNotNull(mChats.getSessionById(mSingle.id))
-        mRuns.saveSettings(conversation = mSingle, enabled = true)
+        mRuns.setEnabled(conversation = mSingle, enabled = true)
         mChats.updateSession(draft.copy(title = "Edited"))
         val latest = requireNotNull(mChats.getSessionById(mSingle.id))
         assertEquals("Edited", latest.title)
         assertTrue(latest.agentEnabled)
-        assertEquals(1L, latest.agentSettingsVersion)
         assertFalse(requireNotNull(mGroups.getSessionById(mGroup.id)).agentEnabled)
     }
 
@@ -215,7 +214,7 @@ class AgentFoundationTest {
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
         val job = async { ToolExecutor(registry, mRuns, mStore).execute(token, call) }
         entered.await()
-        mRuns.saveSettings(conversation = mSingle, enabled = false)
+        mRuns.setEnabled(conversation = mSingle, enabled = false)
         release.complete(Unit)
         assertEquals(ToolResult.FatalError("tool_authorization_revoked"), job.await())
         assertEquals("", requireNotNull(mChats.getSessionById(mSingle.id)).userNote)
@@ -328,9 +327,8 @@ class AgentFoundationTest {
             }
         }
         val registry = ToolRegistry(listOf(tool))
-        val policy =
-            mRuns.policy(mSingle).copy(enabledToolIdsJson = "[\"test\"]", memoryReadOnly = true)
-        mRuns.saveSettings(conversation = mSingle, enabled = true, policy = policy)
+        mRuns.setEnabled(mSingle, enabled = true)
+        mRuns.updatePolicy { it.copy(enabledToolIdsJson = """["test"]""", memoryReadOnly = true) }
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
         val executor = ToolExecutor(registry, mRuns, mStore)
@@ -357,7 +355,6 @@ class AgentFoundationTest {
         val branch = ConversationRef.Group(mGroups.createBranchSession(mGroup.id, first, "Branch"))
         assertTrue(requireNotNull(mGroups.getSessionById(branch.id)).agentEnabled)
         assertEquals("tower", sceneLocation(branch))
-        assertEquals("[\"test\"]", mRuns.policy(branch).enabledToolIdsJson)
         mGroups.deleteMessagesFrom(second)
         assertEquals("tower", sceneLocation(mGroup))
         assertTrue(mScenes.revisions(mGroup).none { it.effectiveAfterMessageId == second })
@@ -376,10 +373,10 @@ class AgentFoundationTest {
         assertEquals(AgentRunState.Interrupted, mDatabase.getAgentRunDao().run(token.runId)?.state)
         assertNull(mDatabase.getAgentRunDao().activeRun(mSingle.key))
         assertEquals("tower", sceneLocation(mSingle))
-        assertEquals("[\"test\"]", mRuns.policy(mSingle).enabledToolIdsJson)
+        assertEquals("[\"test\"]", mRuns.policy().enabledToolIdsJson)
         assertThrows(Exception::class.java) {
             db.execSQL(
-                "UPDATE conversation_tool_policies SET conversationKey = 'group/999' WHERE conversationKey = ?",
+                "UPDATE conversation_agent_states SET conversationKey = 'group/999' WHERE conversationKey = ?",
                 arrayOf(mSingle.key)
             )
         }
@@ -481,9 +478,10 @@ class AgentFoundationTest {
     }
 
     private suspend fun enable(conversation: ConversationRef, toolId: String? = null) {
-        val policy = mRuns.policy(conversation)
-            .copy(enabledToolIdsJson = toolId?.let { "[\"$it\"]" } ?: "[]")
-        mRuns.saveSettings(conversation = conversation, enabled = true, policy = policy)
+        mRuns.setEnabled(conversation, enabled = true)
+        mRuns.updatePolicy {
+            it.copy(enabledToolIdsJson = toolId?.let { id -> """["$id"]""" } ?: "[]")
+        }
     }
 
     private fun definition(effect: ToolEffect) =
