@@ -189,7 +189,6 @@ private fun AgentPolicyContent(
     val editable = !state.builtin
     val enabled = !state.saving
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val groupedTools = rememberGroupedTools(state.form.tools)
 
     // 统一使用 RpLazyColumn 承载全页滚动，避免工具列表与外层表单产生嵌套滚动冲突。
     RpLazyColumn(
@@ -239,10 +238,7 @@ private fun AgentPolicyContent(
                     )
                 }
                 agentPolicyToolsItems(
-                    tools = state.form.tools,
-                    groupedTools = groupedTools,
-                    enabledToolIds = state.form.enabledToolIds,
-                    memoryReadOnly = state.form.memoryReadOnly,
+                    form = state.form,
                     enabled = enabled,
                     editable = editable,
                     emit = emit,
@@ -472,6 +468,7 @@ private fun AgentPolicyTab.titleRes(): Int = when (this) {
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun AgentPolicyEditablePreview() {
+    // 样例覆盖多领域分组以及只读规则对写记忆工具的提示。
     AppTheme(darkTheme = true, dynamicColor = false) {
         AgentPolicyLayout(
             uiState = AgentPolicyUiState.Normal(

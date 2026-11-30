@@ -43,6 +43,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.FileAgentCheckpointStore
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
+import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
@@ -67,9 +68,12 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
@@ -195,7 +199,12 @@ class AgentRuntimeIntegrationTest {
                 ) else text("Takes the northern road.")
             )
         }.use { server ->
-            val input = input(provider(server))
+            val omitted = PromptOmittedItem(
+                source = PromptSource(PromptSourceKind.WorldInfo, referenceId = 42),
+                tokenCount = 75,
+                reason = PromptOmissionReason.WorldInfoBudget,
+            )
+            val input = input(provider(server)).copy(omittedItems = listOf(omitted))
             try {
                 mManager.run(input)
                 error("Expected waiting")
@@ -205,12 +214,28 @@ class AgentRuntimeIntegrationTest {
             assertEquals(AgentRunState.WaitingForUser, waiting.state)
             assertEquals("Which road?", mManager.waiting(mConversation)?.question)
             assertFalse(get<ConversationGenerationActivityRegistry>().isBusy(mConversation))
+            val previous = mRuns.invocations(waiting.id).single()
+            val store = get<AgentCheckpointStore>()
+            var verifiedBeforeCommit = false
+            val observingStore = object : AgentCheckpointStore by store {
+                override suspend fun write(key: String, payload: JsonObject): String {
+                    val digest = store.write(key, payload)
+                    // 模拟重启看到的提交间隙：Room 仍指向旧等待载荷，且必须可读。
+                    assertEquals(
+                        previous.checkpointKey,
+                        mRuns.invocations(waiting.id).single().checkpointKey
+                    )
+                    assertEquals("Which road?", mManager.waiting(mConversation)?.question)
+                    verifiedBeforeCommit = true
+                    return digest
+                }
+            }
             val scope = AgentApplicationScope()
             val cold = AgentRunManager(
                 mRuns,
                 get<AgentRuntime>(),
                 get<AgentPromptComposer>(),
-                get<AgentCheckpointStore>(),
+                observingStore,
                 get<AgentCheckpointCodec>(),
                 get<LLMRepository>(),
                 get<ToolCallingCapabilityResolver>(),
@@ -218,7 +243,10 @@ class AgentRuntimeIntegrationTest {
                 scope
             )
             try {
+                assertEquals(listOf(omitted), cold.load(mConversation).plan.omittedItems)
                 cold.resume(mConversation, "North", false)
+                assertTrue(verifiedBeforeCommit)
+                assertEquals(listOf(omitted), cold.inspection(mConversation)?.omittedItems)
                 assertEquals(AgentRunState.Completed, mRuns.get(waiting.id)?.state)
                 assertEquals(1, mRuns.invocations(waiting.id).size)
                 assertEquals(1, mRuns.get(waiting.id)?.toolCalls)
@@ -577,6 +605,80 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 只允许一次模型请求时，过长的收尾指令不能阻止正文生成。 */
+    @Test
+    fun oversizedFinalizeInstructionDoesNotBlockTheReply(): Unit = runBlocking {
+        mRuns.updateTestPolicy {
+            it.copy(maxModelRequests = 1, toolOverridesJson = mRuns.onlyTestTools("calculate"))
+        }
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("Done.")) }.use { server ->
+            val turn = input(provider(server).copy(contextTokens = 4096))
+            val guidance = "Finish marker " + "detail ".repeat(4000)
+            val templates = turn.templates.copy(
+                values = turn.templates.values + (PromptType.AgentFinalize to guidance)
+            )
+            mManager.run(turn.copy(templates = templates))
+
+            // 从实际请求核对指令被省略，工具仍禁用，且正文正常落库。
+            val request = server.requests.single()
+            assertEquals("none", request["tool_choice"].asString)
+            assertFalse(request.toString().contains("Finish marker"))
+            assertEquals("Done.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
+    /** 重生成期间的用户证据提案不能在整轮交换超出预算时随正文提交。 */
+    @Test
+    fun oversizedToolExchangeFailsBeforeCommittingProposedScene(): Unit = runBlocking {
+        mRuns.updateTestPolicy {
+            it.copy(toolOverridesJson = mRuns.onlyTestTools("update_scene_state"))
+        }
+        val evidence = "My lantern is blue."
+        val source = mChats.createMessage(mConversation.id, ChatMessage.Source.User, evidence)
+        val original = "The lantern went out."
+        val replacing = mChats.createMessage(mConversation.id, ChatMessage.Source.Char, original)
+        val response = AgentJson.parse(
+            call(
+                "update_scene_state",
+                jsonObject(
+                    "expectedRevision" to 0,
+                    "sourceMessageId" to source,
+                    "evidence" to evidence,
+                    "changes" to jsonArray(
+                        listOf(
+                            jsonObject(
+                                "path" to JsonArray().apply { add("location") },
+                                "value_json" to JsonPrimitive("blue").toString(),
+                            )
+                        )
+                    ),
+                ),
+            )
+        ).asJsonObject
+        // 放大不能由工具结果裁剪的续接消息，让最小配对交换也放不进预算。
+        response.getAsJsonArray("choices").single().asJsonObject.getAsJsonObject("message")
+            .addProperty("content", "Scene detail ".repeat(3500))
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(if (index == 1) response.toString() else text("Done."))
+        }.use { server ->
+            val result = runCatching {
+                val turn = input(provider(server).copy(contextTokens = 4096))
+                mManager.run(turn.copy(replacingMessageId = replacing))
+            }
+            // 提案确已创建，但预算失败必须阻止下一次请求和本地变更。
+            assertTrue(
+                result.exceptionOrNull().toString(),
+                result.exceptionOrNull() is PromptBudgetExceededException
+            )
+            val run = mRuns.observe(mConversation).first().first()
+            assertEquals(AgentRunState.Failed, run.state)
+            assertEquals("Proposed", mRuns.invocations(run.id).single().writeDisposition)
+            assertEquals(1, server.requests.size)
+            assertEquals("{}", get<SceneStateRepository>().get(mConversation).stateJson)
+            assertEquals(original, mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
     /** 同批超额时保留调用顺序和协议配对，只领取可执行的额度。 */
     @Test
     fun excessCallsReturnResultsAndFinishTheReply(): Unit = runBlocking {
@@ -642,6 +744,47 @@ class AgentRuntimeIntegrationTest {
                 "旅人停下了脚步。",
                 mChats.getLatestMessageBySessionId(mConversation.id)?.content
             )
+        }
+    }
+
+    /** 结构化工具结果超出上下文时，回填稳定错误并完成正文。 */
+    @Test
+    fun oversizedStructuredResultKeepsTheReplyAndTheOmissionRecord(): Unit = runBlocking {
+        val snippet = (0x4E00 until 0x4E00 + 2800).joinToString("") { it.toChar().toString() }
+        val reply = jsonObject(
+            "results" to jsonArray(listOf(jsonObject("title" to "large", "snippet" to snippet))),
+        )
+        ToolFixtureServer { ToolFixtureServer.Reply(reply.toString()) }.use { external ->
+            val configs = get<ToolConfigRepository>()
+            val connection = ToolConnection(
+                id = UUID.randomUUID().toString(),
+                name = "Fixture",
+                configJson = HttpToolConfigCodec.encode(HttpToolConnection(external.url)),
+            )
+            configs.save(connection)
+            val tool = configs.template(false).copy(connectionId = connection.id)
+            configs.save(tool)
+            mRuns.updateTestPolicy {
+                it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"))
+            }
+
+            // 检查真实请求中的工具配对与正文落库，同时核对检查器里的预算遗漏。
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    if (index == 1) call(
+                        tool.name,
+                        jsonObject("query" to "fixture")
+                    ) else text("Done.")
+                )
+            }.use { server ->
+                mManager.run(input(provider(server).copy(contextTokens = 2800)))
+                val result = server.requests[1].getAsJsonArray("messages").map { it.asJsonObject }
+                    .single { it["role"].asString == "tool" }
+                assertTrue(result["content"].asString.contains(ToolErrorCode.TOOL_RESULT_TOO_LARGE))
+                assertEquals("Done.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+                val omissions = requireNotNull(mManager.inspection(mConversation)).omittedItems
+                assertTrue(omissions.any { it.reason == PromptOmissionReason.ContextBudget && it.tokenCount > 0 })
+            }
         }
     }
 

@@ -23,6 +23,7 @@ internal fun summarizeSchema(rawSchema: String): List<String> {
 /** 根据工具参数 Schema 预生成可直接填写的测试参数 JSON 模板。 */
 internal fun defaultTestArguments(rawSchema: String): String {
     val schema = runCatching { ToolSchemaCodec.decode(rawSchema) }.getOrNull() ?: return "{}"
+    // 必要字段全部展示；仅有可选参数时提供少量示例，避免预填大型对象。
     val selectedKeys = if (schema.required.isNotEmpty()) {
         schema.properties.keys.filter { it in schema.required }
     } else {

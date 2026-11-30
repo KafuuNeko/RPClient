@@ -64,7 +64,6 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupSchedule
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
-import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.appearance.BackgroundPage
@@ -202,6 +201,7 @@ class GroupChatViewModel :
 
     /** 订阅低频运行摘要，页面刷新不会丢失按运行 ID 保存的展开态。 */
     private fun observeAgent(sessionId: Long) {
+        // 群聊切换后只消费新会话的流式预览和持久化运行状态。
         mAgentObservation?.cancel()
         mAgentObservation = viewModelScope.launch {
             launch {
@@ -3283,6 +3283,7 @@ class GroupChatViewModel :
                     provider = prepared.provider,
                     request = prepared.result.request,
                     drafts = prepared.result.retainedDrafts,
+                    omittedItems = prepared.result.inspection.omittedItems,
                     templates = templates,
                     scripts = prepared.scripts,
                     macros = prepared.macros,

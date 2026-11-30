@@ -1668,7 +1668,6 @@
     <string name="agent_title">Agent</string>
     <string name="agent_enable">Включить Agent для этого чата</string>
     <string name="agent_model_capability_hint">Поддержка инструментов зависит от модели. Для неизвестной модели выполняется нативный вызов без платной проверки.</string>
-    <string name="agent_preset">Набор подсказок Agent: %1$s</string>
     <string name="agent_memory_read_only">Память только для чтения</string>
     <string name="agent_auto_promote">Разрешить автоматическое повышение памяти</string>
     <string name="agent_select_tools">Выбрать инструменты</string>
@@ -1677,14 +1676,12 @@
     <string name="agent_limit_requests">Запросы к модели</string>
     <string name="agent_limit_tokens">Общий лимит токенов</string>
     <string name="agent_limit_seconds">Активное время (секунды)</string>
-    <string name="agent_global_policy_tip">Разрешения инструментов, настройки памяти и лимиты применяются ко всем чатам с включённым Agent.</string>
     <string name="agent_limit_tool_seconds">Время ожидания инструмента (секунды)</string>
     <string name="agent_limit_group_requests">Запросы к модели за пакет в группе</string>
     <string name="agent_limit_group_tokens">Лимит токенов за пакет в группе</string>
     <string name="agent_limit_auto_batches">Автоматические пакеты в группе</string>
     <string name="agent_limit_group_seconds">Лимит активного времени в группе (секунды)</string>
     <string name="agent_limit_watermark">Порог сжатия (%)</string>
-    <string name="agent_scene">Состояние сцены · версия %1$d</string>
     <string name="agent_undo_scene">Отменить последнее изменение сцены</string>
     <string name="agent_answer">Ваш ответ</string>
     <string name="agent_resume">Ответить и продолжить</string>
@@ -1703,7 +1700,6 @@
     <string name="agent_step_model">Запрос к модели</string>
     <string name="agent_step_tools">Выполнение инструмента</string>
     <string name="agent_step_compaction">Сжатие контекста</string>
-    <string name="agent_failure">Agent не может продолжить. Проверьте задачу или начните новый ответ.</string>
     <string name="agent_invalid_settings">Неверные лимиты или настройки. Проверьте значения и повторите.</string>
     <string name="agent_unsupported">Инструменты отключены или не поддерживаются моделью. Выберите другую модель.</string>
     <string name="agent_group_limit">Достигнут лимит группы Agent. Запустите новую серию.</string>
@@ -1731,7 +1727,6 @@
     <string name="agent_tools_enabled_count">Включено %1$d / %2$d</string>
     <string name="agent_limits_title">Лимиты выполнения</string>
     <string name="agent_limits_summary">%1$d раунд. · %2$d выз. · %3$d%%</string>
-    <string name="agent_limits_desc">Ограничивает раунды инструментов, лимит токенов, время работы и сжатие контекста.</string>
     <string name="agent_limit_watermark_desc">Запускает сжатие контекста при достижении этой доли доступного бюджета токенов.</string>
     <string name="agent_reset_defaults">Сбросить</string>
     <string name="agent_scene_title">Состояние сцены</string>
@@ -1892,9 +1887,12 @@
     <string name="tool_settings_test_cancelled">Тестовый запрос отменён.</string>
     <string name="tool_settings_test_rate_limited">Превышен лимит запросов сервера (429). Попробуйте позже.</string>
     <string name="tool_settings_test_remote_error">Удалённый API вернул ошибку по errorPath.</string>
-    <string name="tool_settings_test_result_title">Предпросмотр результата</string>
+    <string name="tool_settings_test_title">Тест · %1$s</string>
+    <string name="tool_settings_test_result_size">Размер результата сопоставления: %1$d байт</string>
+    <string name="tool_settings_connection_credential_bound">%1$s · Ключ привязан</string>
+    <string name="tool_settings_connection_credential_missing">%1$s · Требуется ключ</string>
     <string name="tool_settings_test_timeout">Время ожидания истекло. Проверьте хост или увеличьте таймаут.</string>
-    <string name="tool_settings_test_truncated">Предпросмотр сокращён для отображения.</string>
+    <string name="tool_settings_test_truncated">Результат сопоставления усечён.</string>
     <string name="tool_settings_timeout_seconds">Таймаут (секунды)</string>
     <string name="tool_settings_tools_tip">Настройте здесь веб-чтение и пользовательские HTTP-инструменты. Выберите доступные инструменты на вкладке Agent.</string>
     <string name="tool_settings_unbound">Не привязано</string>
@@ -1904,10 +1902,8 @@
     <string name="agent_policy_tab">Политика</string>
     <string name="agent_policy_default">Политика по умолчанию</string>
     <string name="agent_policy_active">Активна</string>
-    <string name="agent_policy_activate">Активировать</string>
     <string name="agent_policy_create">Новая политика</string>
     <string name="agent_policy_name">Название политики</string>
-    <string name="agent_policy_read_only">Политика по умолчанию доступна только для чтения. Создайте копию из списка, чтобы изменить настройки.</string>
     <string name="agent_policy_delete">Удалить политику?</string>
     <string name="agent_policy_delete_active">Удалить «%1$s» и вернуться к политике по умолчанию?</string>
     <string name="agent_policy_delete_message">Удалить «%1$s»?</string>

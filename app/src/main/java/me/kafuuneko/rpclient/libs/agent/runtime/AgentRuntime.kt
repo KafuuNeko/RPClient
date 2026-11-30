@@ -55,7 +55,14 @@ class AgentRuntime(
         mPartials[conversation.key]?.takeIf { it.content.isNotBlank() }
             ?.let { it.copy(content = mCommitter.clean(it.plan, it.content)) }
 
-    /** 执行或恢复角色运行；挂起时抛出专用信号，外层不得继续调度群成员。 */
+    /**
+     * 执行或恢复角色运行。
+     *
+     * @param token 本次运行的授权令牌。
+     * @param initial 执行起点的检查点。
+     * @return 正文提交时使用的运行计划。
+     * @throws AgentWaitingForUser 等待玩家操作，外层须暂停调度。
+     */
     suspend fun execute(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint
@@ -68,12 +75,12 @@ class AgentRuntime(
             checkpoint.pending?.let { pending ->
                 val results = executeTools(token, checkpoint, pending, policy)
                 val nextPlan = mComposer.selectTools(checkpoint.plan, token.runId, policy)
-                val exchange = mComposer.fitResultPages(
-                    nextPlan, checkpoint.exchanges,
-                    LLMToolExchange(pending, results, checkpoint.pendingInstruction)
-                )
+                val original = LLMToolExchange(pending, results, checkpoint.pendingInstruction)
+                val exchange = mComposer.fitResultPages(nextPlan, checkpoint.exchanges, original)
+                val omissions = mComposer.resultOmissions(nextPlan, original, exchange)
+                // 已完成的工具调用必须成对回填，避免提案脱离模型看到的结果。
                 checkpoint = checkpoint.copy(
-                    plan = nextPlan,
+                    plan = nextPlan.copy(omittedItems = nextPlan.omittedItems + omissions),
                     exchanges = checkpoint.exchanges + exchange,
                     pending = null,
                     pendingStepId = 0,
@@ -87,7 +94,9 @@ class AgentRuntime(
             }
             if (checkpoint.exchanges.isEmpty()) checkpoint =
                 checkpoint.copy(plan = mComposer.selectTools(checkpoint.plan, token.runId, policy))
-            if (checkpoint.exchanges.isEmpty()) checkpoint = compactOnce(token, checkpoint, policy)
+            if (checkpoint.exchanges.isEmpty()) {
+                checkpoint = compactOnce(token, checkpoint, policy)
+            }
             val plan = checkpoint.plan
             val run = requireNotNull(mRuns.get(token.runId))
             val requestBase =
@@ -98,18 +107,22 @@ class AgentRuntime(
             val groupNearLimit = token.conversation is ConversationRef.Group &&
                 (batch.first >= policy.maxGroupModelRequests - 1 || batch.second + 2 * (inputTokens + plan.input.provider.maxTokens) >= policy.maxGroupTotalTokens)
             // 余量不足以继续容纳一次短工具交换时，直接保留正文收尾。
-            val contextNearLimit =
-                inputTokens + MIN_EXCHANGE_TOKENS >= plan.input.provider.contextTokens - plan.input.provider.maxTokens
+            val inputBudget = plan.input.provider.contextTokens - plan.input.provider.maxTokens
+            val contextNearLimit = inputTokens + MIN_EXCHANGE_TOKENS >= inputBudget
             val nearingLimit =
                 groupNearLimit || mustFinalize || contextNearLimit || run.toolRounds >= policy.maxToolRounds || run.toolCalls >= policy.maxToolCalls || run.modelRequests >= policy.maxModelRequests - 1 ||
                     run.totalTokens + 2 * (inputTokens + plan.input.provider.maxTokens) >= policy.maxTotalTokens
             val guidance =
                 if (nearingLimit) plan.finalizeInstruction else if (checkpoint.exchanges.lastOrNull()?.results?.any { it["kind"]?.asString != "success" } == true) plan.errorInstruction else ""
-            val request = requestBase.copy(
-                choice = if (nearingLimit) LLMToolChoice.None else LLMToolChoice.Auto,
-                tailInstruction = guidance
-            )
-            val projectedInput = mComposer.inputTokens(plan, request)
+            val choice = if (nearingLimit) LLMToolChoice.None else LLMToolChoice.Auto
+            val withGuidance = requestBase.copy(choice = choice, tailInstruction = guidance)
+            val guidedTokens = mComposer.inputTokens(plan, withGuidance)
+            // 收尾指令放不下时仍禁用工具，只省略指令并保留完整交换。
+            val omitGuidance = nearingLimit && guidedTokens > inputBudget
+            val request =
+                if (omitGuidance) withGuidance.copy(tailInstruction = "") else withGuidance
+            val projectedInput =
+                if (omitGuidance) mComposer.inputTokens(plan, request) else guidedTokens
             requireInputBudget(plan, projectedInput)
             mComposer.recordProjection(plan, request)
             val turn = requestModel(token, plan, request, projectedInput, policy)

@@ -19,6 +19,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolNetworkPolicy
 import me.kafuuneko.rpclient.libs.agent.connection.ToolSafeDns
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
+import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
@@ -27,6 +28,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractAgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailability
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailabilityState
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 import okhttp3.Dns
@@ -266,6 +268,30 @@ class HttpToolBoundaryTest {
         }
         assertThrows(ToolConfigValidationException::class.java) {
             HttpToolConfigCodec.connection("""{"url":"https://example.com","authMode":"Query","authHeader":""}""")
+        }
+    }
+
+    @Test
+    fun customAuthenticationFieldsCannotBeSavedOrExportedInPlainText() {
+        val cases = listOf(
+            """{"authMode":"Bearer","headers":{"authorization":"fixture"}}""",
+            """{"authMode":"Bearer","authHeader":"X-Service-Identity","headers":{"x-service-identity":"fixture"}}""",
+            """{"authMode":"ApiKey","authHeader":"X-Service-Identity","headers":{"x-service-identity":"fixture"}}""",
+            """{"authMode":"Header","authHeader":"X-Service-Identity","headers":{"x-service-identity":"fixture"}}""",
+            """{"authMode":"Query","authHeader":"serviceIdentity","query":{"ServiceIdentity":"fixture"}}""",
+            """{"authMode":"Query","authHeader":"serviceIdentity","url":"https://example.com/?ServiceIdentity=fixture"}""",
+        )
+        // 静态认证字段在连接校验和便携包导出边界都必须明确失败。
+        cases.forEach { raw ->
+            val saveFailure = assertThrows(ToolConfigValidationException::class.java) {
+                HttpToolConfigCodec.connection(raw)
+            }
+            assertEquals(ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG, saveFailure.code)
+            val snapshot = ToolConnection(id = "fixture", name = "Fixture", configJson = raw)
+            val exportFailure = assertThrows(ToolConfigValidationException::class.java) {
+                ToolConfigCodec.export(listOf(snapshot), emptyList(), emptyMap())
+            }
+            assertEquals(ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG, exportFailure.code)
         }
     }
 

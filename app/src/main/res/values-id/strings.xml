@@ -1647,7 +1647,6 @@ Gagal: %2$d</string>
     <string name="agent_title">Agent</string>
     <string name="agent_enable">Aktifkan Agent untuk percakapan ini</string>
     <string name="agent_model_capability_hint">Dukungan alat mengikuti pengaturan model. Model yang belum diketahui memakai panggilan asli tanpa uji berbayar.</string>
-    <string name="agent_preset">Preset Agent: %1$s</string>
     <string name="agent_memory_read_only">Memori hanya baca</string>
     <string name="agent_auto_promote">Izinkan promosi memori otomatis</string>
     <string name="agent_select_tools">Pilih alat</string>
@@ -1656,14 +1655,12 @@ Gagal: %2$d</string>
     <string name="agent_limit_requests">Permintaan model</string>
     <string name="agent_limit_tokens">Batas total Token</string>
     <string name="agent_limit_seconds">Batas waktu aktif (detik)</string>
-    <string name="agent_global_policy_tip">Izin alat, pengaturan memori, dan batas ini berlaku untuk semua obrolan yang mengaktifkan Agent.</string>
     <string name="agent_limit_tool_seconds">Batas waktu per alat (detik)</string>
     <string name="agent_limit_group_requests">Permintaan model per batch grup</string>
     <string name="agent_limit_group_tokens">Batas token per batch grup</string>
     <string name="agent_limit_auto_batches">Batch grup otomatis</string>
     <string name="agent_limit_group_seconds">Batas waktu aktif grup (detik)</string>
     <string name="agent_limit_watermark">Ambang pemadatan (%)</string>
-    <string name="agent_scene">Status adegan · revisi %1$d</string>
     <string name="agent_undo_scene">Batalkan perubahan adegan terakhir</string>
     <string name="agent_answer">Jawaban Anda</string>
     <string name="agent_resume">Jawab dan lanjutkan</string>
@@ -1682,7 +1679,6 @@ Gagal: %2$d</string>
     <string name="agent_step_model">Permintaan model</string>
     <string name="agent_step_tools">Eksekusi alat</string>
     <string name="agent_step_compaction">Pemadatan konteks</string>
-    <string name="agent_failure">Agent tidak dapat melanjutkan. Tinjau tugas atau mulai balasan baru.</string>
     <string name="agent_invalid_settings">Batas atau pengaturan tidak valid. Periksa nilai dan coba lagi.</string>
     <string name="agent_unsupported">Panggilan alat dinonaktifkan atau tidak didukung model ini. Pilih model lain.</string>
     <string name="agent_group_limit">Batas grup Agent tercapai. Mulai batch baru untuk melanjutkan.</string>
@@ -1710,7 +1706,6 @@ Gagal: %2$d</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d aktif</string>
     <string name="agent_limits_title">Batas eksekusi</string>
     <string name="agent_limits_summary">%1$d putaran · %2$d panggilan · %3$d%%</string>
-    <string name="agent_limits_desc">Atur putaran alat, batas token, waktu aktif, dan pemadatan konteks per balasan.</string>
     <string name="agent_limit_watermark_desc">Picu pemadatan konteks saat token masukan mencapai porsi anggaran ini.</string>
     <string name="agent_reset_defaults">Reset default</string>
     <string name="agent_scene_title">Status adegan</string>
@@ -1871,9 +1866,12 @@ Gagal: %2$d</string>
     <string name="tool_settings_test_cancelled">Permintaan uji dibatalkan.</string>
     <string name="tool_settings_test_rate_limited">Batas permintaan server tercapai (429). Coba lagi nanti.</string>
     <string name="tool_settings_test_remote_error">API jarak jauh mengembalikan error yang cocok dengan errorPath.</string>
-    <string name="tool_settings_test_result_title">Pratinjau hasil pemetaan</string>
+    <string name="tool_settings_test_title">Uji · %1$s</string>
+    <string name="tool_settings_test_result_size">Ukuran hasil pemetaan: %1$d bita</string>
+    <string name="tool_settings_connection_credential_bound">%1$s · Kredensial terikat</string>
+    <string name="tool_settings_connection_credential_missing">%1$s · Kredensial diperlukan</string>
     <string name="tool_settings_test_timeout">Waktu permintaan habis. Periksa host atau perpanjang batas waktu.</string>
-    <string name="tool_settings_test_truncated">Pratinjau hasil dipotong agar sesuai.</string>
+    <string name="tool_settings_test_truncated">Hasil pemetaan dipotong.</string>
     <string name="tool_settings_timeout_seconds">Batas waktu (detik)</string>
     <string name="tool_settings_tools_tip">Atur pembaca web dan alat HTTP kustom di sini. Pilih alat yang dapat dipakai Agent di tab Agent.</string>
     <string name="tool_settings_unbound">Belum terhubung</string>
@@ -1883,10 +1881,8 @@ Gagal: %2$d</string>
     <string name="agent_policy_tab">Kebijakan</string>
     <string name="agent_policy_default">Kebijakan bawaan</string>
     <string name="agent_policy_active">Aktif</string>
-    <string name="agent_policy_activate">Aktifkan</string>
     <string name="agent_policy_create">Kebijakan baru</string>
     <string name="agent_policy_name">Nama kebijakan</string>
-    <string name="agent_policy_read_only">Kebijakan bawaan hanya dapat dibaca. Buat salinan dari daftar untuk menyesuaikannya.</string>
     <string name="agent_policy_delete">Hapus kebijakan?</string>
     <string name="agent_policy_delete_active">Hapus “%1$s” dan beralih ke kebijakan bawaan?</string>
     <string name="agent_policy_delete_message">Hapus “%1$s”?</string>

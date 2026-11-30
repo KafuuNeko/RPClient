@@ -107,6 +107,7 @@ private fun ConnectionToolCardHeading(
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit
 ) {
+    // 连接停用时仍保留识别信息，颜色与操作状态保持一致。
     val activeAccent =
         if (item.enabled) AccentIndigoColor else AccentIndigoColor.copy(alpha = 0.45f)
     val displayUrl = item.url
@@ -171,12 +172,18 @@ private fun ConnectionToolCardStatus(item: ToolConnectionListItem) {
             RpMetaPill(text = authLabel)
         } else if (item.hasCredential) {
             StatusPill(
-                text = "$authLabel · ${stringResource(R.string.tool_settings_credential_bound)}",
+                text = stringResource(
+                    R.string.tool_settings_connection_credential_bound,
+                    authLabel
+                ),
                 color = AccentEmeraldColor,
             )
         } else {
             StatusPill(
-                text = "$authLabel · ${stringResource(R.string.tool_settings_credential_missing)}",
+                text = stringResource(
+                    R.string.tool_settings_connection_credential_missing,
+                    authLabel
+                ),
                 color = MaterialTheme.colorScheme.error,
             )
         }

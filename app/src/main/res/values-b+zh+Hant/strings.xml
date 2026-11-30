@@ -1640,7 +1640,6 @@
     <string name="agent_title">Agent</string>
     <string name="agent_enable">為此會話啟用 Agent</string>
     <string name="agent_model_capability_hint">工具能力遵循模型設定。能力未知時直接嘗試原生呼叫，不額外付費探測。</string>
-    <string name="agent_preset">Agent 預設：%1$s</string>
     <string name="agent_memory_read_only">唯讀記憶</string>
     <string name="agent_auto_promote">允許自動提升記憶範圍</string>
     <string name="agent_select_tools">選擇工具</string>
@@ -1649,14 +1648,12 @@
     <string name="agent_limit_requests">模型請求次數</string>
     <string name="agent_limit_tokens">累計 Token 上限</string>
     <string name="agent_limit_seconds">主動執行時限（秒）</string>
-    <string name="agent_global_policy_tip">工具權限、記憶設定與執行上限適用於所有已開啟 Agent 的對話。</string>
     <string name="agent_limit_tool_seconds">單一工具逾時（秒）</string>
     <string name="agent_limit_group_requests">群聊單批模型請求數</string>
     <string name="agent_limit_group_tokens">群聊單批 Token 上限</string>
     <string name="agent_limit_auto_batches">群聊自動批次數</string>
     <string name="agent_limit_group_seconds">群聊活躍時間上限（秒）</string>
     <string name="agent_limit_watermark">上下文壓縮水位（%）</string>
-    <string name="agent_scene">劇情狀態 · 修訂 %1$d</string>
     <string name="agent_undo_scene">復原上次劇情變更</string>
     <string name="agent_answer">你的回答</string>
     <string name="agent_resume">回答並繼續</string>
@@ -1675,7 +1672,6 @@
     <string name="agent_step_model">模型請求</string>
     <string name="agent_step_tools">執行工具</string>
     <string name="agent_step_compaction">壓縮上下文</string>
-    <string name="agent_failure">Agent 無法繼續。請查看任務或開始新回覆。</string>
     <string name="agent_invalid_settings">限額或設定無效，請檢查後重試。</string>
     <string name="agent_unsupported">此模型已停用或不支援工具呼叫，請在設定中更換模型。</string>
     <string name="agent_group_limit">已達到 Agent 群聊限額，請啟動新批次繼續。</string>
@@ -1703,7 +1699,6 @@
     <string name="agent_tools_enabled_count">已啟用 %1$d / %2$d 項</string>
     <string name="agent_limits_title">執行限額</string>
     <string name="agent_limits_summary">%1$d 輪 · %2$d 次呼叫 · %3$d%%</string>
-    <string name="agent_limits_desc">限制單次回覆的工具輪次、Token 消耗、耗時與上下文壓縮觸發水位。</string>
     <string name="agent_limit_watermark_desc">當輸入 Token 達到可用預算的該比例時，自動嘗試壓縮較早歷史。</string>
     <string name="agent_reset_defaults">恢復預設</string>
     <string name="agent_scene_title">劇情狀態</string>
@@ -1864,9 +1859,12 @@
     <string name="tool_settings_test_cancelled">已取消測試請求。</string>
     <string name="tool_settings_test_rate_limited">遠端服務限流（429），請稍後再試。</string>
     <string name="tool_settings_test_remote_error">遠端介面回傳錯誤（符合 errorPath）。</string>
-    <string name="tool_settings_test_result_title">對應結果預覽</string>
+    <string name="tool_settings_test_title">測試 · %1$s</string>
+    <string name="tool_settings_test_result_size">映射結果大小：%1$d 位元組</string>
+    <string name="tool_settings_connection_credential_bound">%1$s · 已綁定憑證</string>
+    <string name="tool_settings_connection_credential_missing">%1$s · 未綁定憑證</string>
     <string name="tool_settings_test_timeout">請求逾時，請檢查目標位址或調高連線逾時時間。</string>
-    <string name="tool_settings_test_truncated">預覽結果已截斷以配合顯示。</string>
+    <string name="tool_settings_test_truncated">映射結果已截斷。</string>
     <string name="tool_settings_timeout_seconds">逾時時間（秒）</string>
     <string name="tool_settings_tools_tip">在此設定網頁讀取與自訂 HTTP 工具。Agent 可用的工具在 Agent 分頁統一選擇。</string>
     <string name="tool_settings_unbound">未綁定連線</string>
@@ -1876,10 +1874,8 @@
     <string name="agent_policy_tab">策略</string>
     <string name="agent_policy_default">預設策略</string>
     <string name="agent_policy_active">目前啟用</string>
-    <string name="agent_policy_activate">啟用</string>
     <string name="agent_policy_create">新增策略</string>
     <string name="agent_policy_name">策略名稱</string>
-    <string name="agent_policy_read_only">預設策略為唯讀。可在清單中複製後自訂。</string>
     <string name="agent_policy_delete">刪除策略？</string>
     <string name="agent_policy_delete_active">刪除「%1$s」並切換至預設策略？</string>
     <string name="agent_policy_delete_message">刪除「%1$s」？</string>

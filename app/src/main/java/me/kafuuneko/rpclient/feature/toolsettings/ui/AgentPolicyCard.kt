@@ -404,6 +404,7 @@ private fun OpenPolicyPill(
 @Preview(showBackground = true, widthDp = 390)
 @Composable
 private fun AgentPolicyCardPreview() {
+    // 同时核对内置生效状态与自定义只读策略的信息密度。
     AppTheme(darkTheme = true, dynamicColor = false) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -417,6 +418,9 @@ private fun AgentPolicyCardPreview() {
                     active = true,
                     enabledToolCount = 15,
                     totalToolCount = 15,
+                    maxToolRounds = 5,
+                    maxToolCalls = 20,
+                    compactionWatermarkPercent = 80,
                 ),
                 enabled = true,
                 emit = {},

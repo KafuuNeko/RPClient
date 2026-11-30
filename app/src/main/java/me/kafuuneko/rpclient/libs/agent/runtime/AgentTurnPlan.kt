@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
@@ -29,6 +30,7 @@ data class AgentTurnInput(
     val remainingSpeakers: List<Long> = emptyList(),
     val streaming: Boolean = true,
     val groupSchedule: AgentGroupSchedule = AgentGroupSchedule(),
+    val omittedItems: List<PromptOmittedItem> = emptyList(),
 )
 
 /** 外层群聊调度的检查点，等待玩家期间不会增加批数或主动耗时。 */
@@ -49,6 +51,7 @@ data class AgentTurnPlan(
     val compactionInstruction: String,
     val compactionCoveredMessageId: Long = 0,
     val prefixMessageCount: Int = 0,
+    val omittedItems: List<PromptOmittedItem> = input.omittedItems,
 )
 
 /** 每轮模型和工具完成后发布一次检查点，流式 Token 不写 Room。 */

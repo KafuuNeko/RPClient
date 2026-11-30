@@ -1659,7 +1659,6 @@
     <string name="agent_title">Agent</string>
     <string name="agent_enable">Activar Agent en esta conversación</string>
     <string name="agent_model_capability_hint">Las herramientas dependen del modelo. Los modelos desconocidos se prueban con llamadas nativas, sin sondeos de pago.</string>
-    <string name="agent_preset">Preajuste de Agent: %1$s</string>
     <string name="agent_memory_read_only">Memoria de solo lectura</string>
     <string name="agent_auto_promote">Permitir ampliar la memoria automáticamente</string>
     <string name="agent_select_tools">Elegir herramientas</string>
@@ -1668,14 +1667,12 @@
     <string name="agent_limit_requests">Solicitudes al modelo</string>
     <string name="agent_limit_tokens">Límite total de Tokens</string>
     <string name="agent_limit_seconds">Tiempo activo (segundos)</string>
-    <string name="agent_global_policy_tip">Los permisos de herramientas, los ajustes de memoria y los límites se aplican a todos los chats con Agent activado.</string>
     <string name="agent_limit_tool_seconds">Tiempo límite por herramienta (segundos)</string>
     <string name="agent_limit_group_requests">Solicitudes al modelo por lote grupal</string>
     <string name="agent_limit_group_tokens">Límite de tokens por lote grupal</string>
     <string name="agent_limit_auto_batches">Lotes grupales automáticos</string>
     <string name="agent_limit_group_seconds">Límite de tiempo activo del grupo (segundos)</string>
     <string name="agent_limit_watermark">Umbral de compresión (%)</string>
-    <string name="agent_scene">Estado de escena · revisión %1$d</string>
     <string name="agent_undo_scene">Deshacer último cambio de escena</string>
     <string name="agent_answer">Tu respuesta</string>
     <string name="agent_resume">Responder y continuar</string>
@@ -1694,7 +1691,6 @@
     <string name="agent_step_model">Solicitud al modelo</string>
     <string name="agent_step_tools">Ejecución de herramienta</string>
     <string name="agent_step_compaction">Compresión de contexto</string>
-    <string name="agent_failure">Agent no pudo continuar. Revisa la tarea o inicia otra respuesta.</string>
     <string name="agent_invalid_settings">Límites o ajustes no válidos. Revisa los valores e inténtalo de nuevo.</string>
     <string name="agent_unsupported">Este modelo tiene las herramientas desactivadas o no las admite. Elige otro modelo.</string>
     <string name="agent_group_limit">Se alcanzó el límite de grupo de Agent. Inicia otro lote.</string>
@@ -1722,7 +1718,6 @@
     <string name="agent_tools_enabled_count">%1$d / %2$d activas</string>
     <string name="agent_limits_title">Límites de ejecución</string>
     <string name="agent_limits_summary">%1$d rondas · %2$d llamadas · %3$d%%</string>
-    <string name="agent_limits_desc">Controla rondas de herramientas, límite de tokens, tiempo activo y compactación.</string>
     <string name="agent_limit_watermark_desc">Inicia la compactación de contexto al alcanzar este porcentaje del presupuesto.</string>
     <string name="agent_reset_defaults">Restablecer valores</string>
     <string name="agent_scene_title">Estado de escena</string>
@@ -1883,9 +1878,12 @@
     <string name="tool_settings_test_cancelled">Solicitud de prueba cancelada.</string>
     <string name="tool_settings_test_rate_limited">Límite de peticiones alcanzado en el servidor (429). Inténtalo más tarde.</string>
     <string name="tool_settings_test_remote_error">La API remota devolvió un error coincidente con errorPath.</string>
-    <string name="tool_settings_test_result_title">Vista previa del resultado mapeado</string>
+    <string name="tool_settings_test_title">Probar · %1$s</string>
+    <string name="tool_settings_test_result_size">Tamaño del resultado asignado: %1$d bytes</string>
+    <string name="tool_settings_connection_credential_bound">%1$s · Credencial vinculada</string>
+    <string name="tool_settings_connection_credential_missing">%1$s · Credencial requerida</string>
     <string name="tool_settings_test_timeout">Tiempo de espera agotado. Revisa el host o aumenta el tiempo de espera.</string>
-    <string name="tool_settings_test_truncated">Vista previa truncada para ajustarse.</string>
+    <string name="tool_settings_test_truncated">El resultado asignado se ha truncado.</string>
     <string name="tool_settings_timeout_seconds">Tiempo de espera (segundos)</string>
     <string name="tool_settings_tools_tip">Configura aquí lectores web y herramientas HTTP personalizadas. Elige las herramientas disponibles en la pestaña Agent.</string>
     <string name="tool_settings_unbound">Sin vincular</string>
@@ -1895,10 +1893,8 @@
     <string name="agent_policy_tab">Política</string>
     <string name="agent_policy_default">Política predeterminada</string>
     <string name="agent_policy_active">Activa</string>
-    <string name="agent_policy_activate">Activar</string>
     <string name="agent_policy_create">Nueva política</string>
     <string name="agent_policy_name">Nombre de la política</string>
-    <string name="agent_policy_read_only">La política predeterminada es de solo lectura. Haz una copia desde la lista para personalizarla.</string>
     <string name="agent_policy_delete">¿Eliminar la política?</string>
     <string name="agent_policy_delete_active">¿Eliminar «%1$s» y cambiar a la política predeterminada?</string>
     <string name="agent_policy_delete_message">¿Eliminar «%1$s»?</string>

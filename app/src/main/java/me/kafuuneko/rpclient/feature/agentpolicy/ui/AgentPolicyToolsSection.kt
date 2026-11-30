@@ -15,7 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyForm
+import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyToolGroup
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiIntent
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentToolItem
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
@@ -34,53 +35,36 @@ import me.kafuuneko.rpclient.ui.widgets.RpSettingsDivider
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
 import me.kafuuneko.rpclient.ui.widgets.RpTagPill
 
-/** 按领域分组记忆候选工具列表，避免滚动和单条切换时重复遍历分组。 */
-@Composable
-internal fun rememberGroupedTools(
-    tools: List<AgentToolItem>,
-): List<Pair<ToolGroup, List<AgentToolItem>>> = remember(tools) {
-    ToolGroup.entries.mapNotNull { group ->
-        val matched = tools.filter { it.group == group }
-        if (matched.isEmpty()) null else group to matched
-    }
-}
-
 /**
  * 向策略详情页主惰性列表追加页内工具授权分区。
  * - 顶部展示工具总启用计数与全选/全不选快捷操作。
  * - 下方按领域分组展示卡片，支持分组批量开关与单条直接点击切换。
  */
 internal fun LazyListScope.agentPolicyToolsItems(
-    tools: List<AgentToolItem>,
-    groupedTools: List<Pair<ToolGroup, List<AgentToolItem>>>,
-    enabledToolIds: Set<String>,
-    memoryReadOnly: Boolean,
+    form: AgentPolicyForm,
     enabled: Boolean,
     editable: Boolean,
     emit: AgentPolicyUiIntent.() -> Unit,
 ) {
-    val enabledVisibleCount = tools.count { tool -> tool.id in enabledToolIds }
-    val allSelected = tools.isNotEmpty() && enabledVisibleCount == tools.size
-
     // 先渲染工具总计数与全局批操作头部，再按领域分组输出独立卡片。
     item(key = "tools-section-header") {
         ToolsSectionHeader(
-            enabledCount = enabledVisibleCount,
-            totalCount = tools.size,
-            allSelected = allSelected,
-            showBatchAction = editable && tools.isNotEmpty(),
+            enabledCount = form.enabledVisibleCount,
+            totalCount = form.tools.size,
+            allSelected = form.allToolsSelected,
+            showBatchAction = editable && form.tools.isNotEmpty(),
             enabled = enabled,
-            onToggleAll = { AgentPolicyUiIntent.SetAllTools(enabled = !allSelected).emit() },
+            onToggleAll = {
+                AgentPolicyUiIntent.SetAllTools(enabled = !form.allToolsSelected).emit()
+            },
         )
     }
 
-    groupedTools.forEach { (group, groupTools) ->
+    form.toolGroups.forEach { (group, groupTools) ->
         item(key = "tools-group-${group.name}") {
             ToolGroupCard(
                 group = group,
-                tools = groupTools,
-                enabledToolIds = enabledToolIds,
-                memoryReadOnly = memoryReadOnly,
+                state = groupTools,
                 enabled = enabled,
                 editable = editable,
                 emit = emit,
@@ -143,16 +127,11 @@ private fun ToolsSectionHeader(
 @Composable
 private fun ToolGroupCard(
     group: ToolGroup,
-    tools: List<AgentToolItem>,
-    enabledToolIds: Set<String>,
-    memoryReadOnly: Boolean,
+    state: AgentPolicyToolGroup,
     enabled: Boolean,
     editable: Boolean,
     emit: AgentPolicyUiIntent.() -> Unit,
 ) {
-    val groupEnabledCount = tools.count { tool -> tool.id in enabledToolIds }
-    val allGroupSelected = tools.isNotEmpty() && groupEnabledCount == tools.size
-
     // 分组标题位于卡片外侧，与内置工具列表保持统一层次。
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -162,22 +141,37 @@ private fun ToolGroupCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = stringResource(group.titleRes()),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = "$groupEnabledCount / ${tools.size}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            if (editable && tools.size > 1) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(group.titleRes()),
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     text = stringResource(
-                        if (allGroupSelected) {
+                        R.string.agent_tools_enabled_count,
+                        state.enabledCount,
+                        state.rows.size
+                    ),
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (editable && state.rows.size > 1) {
+                Text(
+                    text = stringResource(
+                        if (state.allSelected) {
                             R.string.agent_clear_all_tools
                         } else {
                             R.string.agent_select_all_tools
@@ -185,6 +179,8 @@ private fun ToolGroupCard(
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     color = if (enabled) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -195,7 +191,7 @@ private fun ToolGroupCard(
                         .clickable(enabled = enabled) {
                             AgentPolicyUiIntent.SetGroupTools(
                                 group = group,
-                                enabled = !allGroupSelected,
+                                enabled = !state.allSelected,
                             ).emit()
                         }
                         .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -204,15 +200,15 @@ private fun ToolGroupCard(
         }
 
         RpSettingsGroup {
-            tools.forEachIndexed { index, tool ->
+            state.rows.forEachIndexed { index, row ->
                 if (index > 0) RpSettingsDivider(startIndent = false)
                 AgentPolicyToolRow(
-                    tool = tool,
-                    selected = tool.id in enabledToolIds,
-                    blockedByReadOnly = memoryReadOnly && tool.writesMemory,
+                    tool = row.item,
+                    selected = row.selected,
+                    blockedByReadOnly = row.blockedByReadOnly,
                     enabled = enabled,
                     editable = editable,
-                    onToggle = { AgentPolicyUiIntent.ToggleTool(tool.id).emit() },
+                    onToggle = { AgentPolicyUiIntent.ToggleTool(row.item.id).emit() },
                 )
             }
         }

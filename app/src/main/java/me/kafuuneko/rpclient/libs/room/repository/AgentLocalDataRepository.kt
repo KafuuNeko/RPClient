@@ -190,8 +190,9 @@ class AgentLocalDataRepository(
     suspend fun proposals(runId: String): List<JsonObject> = proposedWrites(runId).map { it.body }
 
     /** 读取待提交提案和当时调用的工具身份，供最终写入按当前策略落库。 */
-    internal suspend fun proposedWrites(runId: String): List<ProposedWrite> =
-        mDatabase.getAgentRunDao().invocations(runId)
+    internal suspend fun proposedWrites(runId: String): List<ProposedWrite> {
+        // 在正文提交事务外核验本机载荷，缺失时不能根据旧调用重新执行写入。
+        return mDatabase.getAgentRunDao().invocations(runId)
             .filter { it.writeDisposition == ToolWriteDisposition.Proposed.name }
             .map { invocation ->
                 val payload = mCheckpoints.read(
@@ -211,6 +212,7 @@ class AgentLocalDataRepository(
             .values.map { copies ->
                 copies.first().copy(invocationIds = copies.flatMap { it.invocationIds })
             }
+    }
 
     /** 已完成调用暂存的写入，只有正文提交时才会生效。 */
     internal data class ProposedWrite(

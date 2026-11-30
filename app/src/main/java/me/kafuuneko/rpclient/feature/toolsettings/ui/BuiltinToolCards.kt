@@ -26,7 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -169,16 +168,5 @@ private fun BuiltinToolRowBody(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-    }
-}
-
-/** 按共享领域分组顺序整理内置工具列表并记忆结果，避免滚动期间重复过滤。 */
-@Composable
-internal fun groupBuiltins(
-    items: List<BuiltinToolListItem>,
-): List<Pair<ToolGroup, List<BuiltinToolListItem>>> = remember(items) {
-    ToolGroup.entries.mapNotNull { group ->
-        val matched = items.filter { it.group == group }
-        if (matched.isEmpty()) null else group to matched
     }
 }

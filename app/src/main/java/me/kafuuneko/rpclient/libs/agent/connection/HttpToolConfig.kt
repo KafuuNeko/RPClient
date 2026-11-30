@@ -65,55 +65,68 @@ object HttpToolConfigCodec {
      * @param raw 待严格解析的 JSON 或地址文本。
      * @return 通过安全和体积校验的连接。
      */
-    fun connection(raw: String): HttpToolConnection = validateConfig(ToolErrorCode.INVALID_JSON) {
-        // 解析连接 JSON 并拦截未知配置字段。
-        val value = objectValue(raw)
-        known(
-            value,
-            setOf(
-                "url",
-                "method",
-                "query",
-                "headers",
-                "authMode",
-                "authHeader",
-                "credentialRef",
-                "timeoutMillis",
-                "maxResponseBytes",
-                "allowPrivateAddresses"
-            )
-        )
-        // 读取强类型字段，拒绝将字符串隐式转换成布尔或整数。
-        ToolConfigValues.validate(
-            value,
-            strings = setOf("url", "method", "authMode", "authHeader"),
-            nullableStrings = setOf("credentialRef"),
-            integers = setOf("timeoutMillis", "maxResponseBytes"),
-            objects = setOf("query", "headers"), booleans = setOf("allowPrivateAddresses")
-        )
-        val result = HttpToolConnection(
-            url = value["url"]?.asString.orEmpty(),
-            method = value["method"]?.asString ?: ToolHttpMethod.Get,
-            query = strings(value, "query"),
-            headers = strings(value, "headers"),
-            authMode = value["authMode"]?.asString ?: ToolAuthMode.None,
-            authHeader = value["authHeader"]?.asString ?: "Authorization",
-            credentialRef = value["credentialRef"]?.takeUnless { it.isJsonNull }?.asString,
-            timeoutMillis = value["timeoutMillis"]?.asBigDecimal?.longValueExact() ?: 30_000,
-            maxResponseBytes = value["maxResponseBytes"]?.asBigDecimal?.intValueExact()
-                ?: HttpToolConnection.MAX_RESPONSE_BYTES,
-            allowPrivateAddresses = value["allowPrivateAddresses"]?.let {
-                requireConfig(
-                    it.isJsonPrimitive && it.asJsonPrimitive.isBoolean,
-                    ToolErrorCode.INVALID_LIMITS,
-                    "Invalid private address setting",
+    fun connection(raw: String): HttpToolConnection =
+        validateConfig(ToolErrorCode.INVALID_JSON) {
+            // 解析连接 JSON 并拦截未知配置字段。
+            val value = objectValue(raw)
+            known(
+                value,
+                setOf(
+                    "url",
+                    "method",
+                    "query",
+                    "headers",
+                    "authMode",
+                    "authHeader",
+                    "credentialRef",
+                    "timeoutMillis",
+                    "maxResponseBytes",
+                    "allowPrivateAddresses"
                 )
-                it.asBoolean
-            } ?: false,
-        )
-        validateConnection(result)
-        result
+            )
+            // 读取强类型字段，拒绝将字符串隐式转换成布尔或整数。
+            ToolConfigValues.validate(
+                value,
+                strings = setOf("url", "method", "authMode", "authHeader"),
+                nullableStrings = setOf("credentialRef"),
+                integers = setOf("timeoutMillis", "maxResponseBytes"),
+                objects = setOf("query", "headers"), booleans = setOf("allowPrivateAddresses")
+            )
+            val result = HttpToolConnection(
+                url = value["url"]?.asString.orEmpty(),
+                method = value["method"]?.asString ?: ToolHttpMethod.Get,
+                query = strings(value, "query"),
+                headers = strings(value, "headers"),
+                authMode = value["authMode"]?.asString ?: ToolAuthMode.None,
+                authHeader = value["authHeader"]?.asString ?: "Authorization",
+                credentialRef = value["credentialRef"]?.takeUnless { it.isJsonNull }?.asString,
+                timeoutMillis = value["timeoutMillis"]?.asBigDecimal?.longValueExact() ?: 30_000,
+                maxResponseBytes = value["maxResponseBytes"]?.asBigDecimal?.intValueExact()
+                    ?: HttpToolConnection.MAX_RESPONSE_BYTES,
+                allowPrivateAddresses = value["allowPrivateAddresses"]?.let {
+                    requireConfig(
+                        it.isJsonPrimitive && it.asJsonPrimitive.isBoolean,
+                        ToolErrorCode.INVALID_LIMITS,
+                        "Invalid private address setting",
+                    )
+                    it.asBoolean
+                } ?: false,
+            )
+            validateConnection(result)
+            result
+        }
+
+    private fun HttpToolConnection.isAuthHeader(name: String): Boolean = when (authMode) {
+        ToolAuthMode.Bearer ->
+            name.equals("Authorization", ignoreCase = true) ||
+                name.equals(authHeader, ignoreCase = true)
+
+        ToolAuthMode.ApiKey, ToolAuthMode.Header -> name.equals(authHeader, ignoreCase = true)
+        else -> false
     }
+
+    private fun HttpToolConnection.isAuthQuery(name: String): Boolean =
+        authMode == ToolAuthMode.Query && name.equals(authHeader, ignoreCase = true)
 
     /** 在强类型字段解码后验证方法、限额、认证与目标 URL 的安全约束。 */
     private fun validateConnection(result: HttpToolConnection) {
@@ -153,8 +166,8 @@ object HttpToolConfigCodec {
             "Invalid credential reference",
         )
         requireConfig(
-            result.headers.keys.none(::reservedHeader) &&
-                result.query.keys.none(::sensitiveQueryName),
+            result.headers.keys.none { reservedHeader(it) || result.isAuthHeader(it) } &&
+                result.query.keys.none { sensitiveQueryName(it) || result.isAuthQuery(it) },
             ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG,
             "Credentials require encrypted storage",
         )
@@ -184,7 +197,7 @@ object HttpToolConfigCodec {
                 )
             }
             requireConfig(
-                url.queryParameterNames.none(::sensitiveQueryName),
+                url.queryParameterNames.none { sensitiveQueryName(it) || result.isAuthQuery(it) },
                 ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG,
                 "Credentials require encrypted storage",
             )

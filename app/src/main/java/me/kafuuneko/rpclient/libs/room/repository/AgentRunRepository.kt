@@ -23,6 +23,7 @@ import me.kafuuneko.rpclient.libs.room.entity.AgentRun
 import me.kafuuneko.rpclient.libs.room.entity.AgentStep
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.ConversationAgentState
+import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 
@@ -71,9 +72,14 @@ class AgentRunRepository(
         else -> null
     }
 
-    /** 返回内置项及可管理的自定义项，并标记实际生效的策略。 */
+    /**
+     * 读取可管理的自定义策略与内置策略。
+     *
+     * @return 包含当前生效标记的策略列表。
+     */
     suspend fun policies(): List<AgentPolicyListing> = mDatabase.withTransaction {
         val custom = mDao.policies()
+        // 若用户偏好指向不存在的策略，当前生效项为内置默认。
         val selected = AppModel.activeAgentPolicyId
         val active = selected.takeIf { id -> custom.any { it.id == id } } ?: AgentPolicy.BUILTIN_ID
         listOf(
@@ -415,6 +421,21 @@ class AgentRunRepository(
         val state = ensureConversationState(conversation)
         mDao.updateConversationState(state.copy(executionEpoch = state.executionEpoch + 1))
         revokeActive(conversation, AgentRunState.Cancelled)
+    }
+
+    /**
+     * 在正文提交事务中记录已核验的提案结果。
+     *
+     * @param runId 正在提交正文的运行 ID。
+     * @param invocationIds 对应同一提案的调用 ID。
+     * @param outcome 最终核验结果。
+     */
+    internal suspend fun resolveProposals(
+        runId: String,
+        invocationIds: List<String>,
+        outcome: ProposalOutcome,
+    ) {
+        mDao.resolveProposals(runId, invocationIds, outcome.name)
     }
 
     /**

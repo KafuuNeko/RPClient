@@ -24,6 +24,7 @@ object AgentJson {
         JsonReader(StringReader(raw)).use { reader ->
             reader.strictness = Strictness.STRICT
             fun read(depth: Int): JsonElement {
+                // 同时限制递归深度和累计节点，防止宽对象绕过深度约束。
                 require(depth <= maxDepth && ++nodes <= 100_000) { "JSON payload is too complex" }
                 return when (reader.peek()) {
                     JsonToken.BEGIN_OBJECT -> {

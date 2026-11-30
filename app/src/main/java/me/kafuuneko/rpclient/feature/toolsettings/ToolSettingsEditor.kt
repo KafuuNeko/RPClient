@@ -2,7 +2,6 @@ package me.kafuuneko.rpclient.feature.toolsettings
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
-import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinDefaultDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinParamDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolListItem

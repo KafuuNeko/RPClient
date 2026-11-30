@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -32,7 +31,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
@@ -131,7 +129,7 @@ internal fun TestToolDialog(
     }
     AppDialogScaffold(
         onDismissRequest = { ToolSettingsUiIntent.DismissDialog.emit() },
-        title = "${stringResource(R.string.test)} · ${dialog.toolName}",
+        title = stringResource(R.string.tool_settings_test_title, dialog.toolName),
         subtitle = destinationText,
         subtitleMaxLines = 2,
         badgeIcon = Icons.Rounded.PlayArrow,
@@ -234,7 +232,7 @@ internal fun DeleteConfigDialog(
 /** 只展示有界脱敏测试结果，确认或错误不引用底层异常原文。 */
 @Composable
 private fun ToolTestResult(dialog: ToolSettingsDialogState.Test) {
-    // 测试完成后明确区分成功/失败着色，并展示脱敏后的映射结果 JSON 预览。
+    // 反馈映射状态与结果体积，便于确认响应投影已执行。
     dialog.statusRes?.let { statusRes ->
         val passed = dialog.passed == true
         val tint = if (passed) AccentEmeraldColor else MaterialTheme.colorScheme.error
@@ -262,31 +260,11 @@ private fun ToolTestResult(dialog: ToolSettingsDialogState.Test) {
             }
         }
     }
-    if (dialog.previewJson.isNotBlank()) {
+    dialog.resultBytes?.let { bytes ->
         Text(
-            text = stringResource(R.string.tool_settings_test_result_title),
+            text = stringResource(R.string.tool_settings_test_result_size, bytes),
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        AppSurface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
-        ) {
-            SelectionContainer {
-                Text(
-                    text = dialog.previewJson,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        lineHeight = 18.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
     }
 }

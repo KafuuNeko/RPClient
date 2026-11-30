@@ -240,7 +240,12 @@ class ToolHttpEngineTest {
     @Test
     fun readUrlAcceptsTextMarkdownContentType(): Unit = runBlocking {
         // 文档站常见的 text/markdown 响应在网页读取模式中也应放行。
-        Fixture { Reply("# Heading\nBody", contentType = "text/markdown; charset=utf-8") }.use { server ->
+        Fixture {
+            Reply(
+                "# Heading\nBody",
+                contentType = "text/markdown; charset=utf-8"
+            )
+        }.use { server ->
             val result = engine().execute(
                 HttpToolConnection(server.publicUrl),
                 emptyMap(),

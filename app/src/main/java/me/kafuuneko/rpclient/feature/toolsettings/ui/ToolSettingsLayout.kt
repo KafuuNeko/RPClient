@@ -30,7 +30,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
-import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsContentState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsTab
@@ -38,7 +37,6 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiInt
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiState
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
-import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
@@ -102,7 +100,6 @@ private fun ToolSettingsNormalView(
                 enabled = !state.busy,
                 emit = emit,
             )
-            val groupedBuiltins = groupBuiltins(state.content.builtins)
             RpLazyColumn(
                 modifier = Modifier
                     .weight(1f)
@@ -115,7 +112,7 @@ private fun ToolSettingsNormalView(
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                toolSettingsItems(state, groupedBuiltins, emit)
+                toolSettingsItems(state = state, emit = emit)
             }
         }
     }
@@ -214,13 +211,13 @@ private fun ToolSettingsTopBar(
 private fun ToolTransferActions(enabled: Boolean, emit: ToolSettingsUiIntent.() -> Unit) {
     IconButton(onClick = { ToolSettingsUiIntent.ImportClick.emit() }, enabled = enabled) {
         Icon(
-            Icons.Rounded.FileDownload,
+            imageVector = Icons.Rounded.FileDownload,
             contentDescription = stringResource(R.string.tool_settings_import)
         )
     }
     IconButton(onClick = { ToolSettingsUiIntent.ExportClick.emit() }, enabled = enabled) {
         Icon(
-            Icons.Rounded.FileUpload,
+            imageVector = Icons.Rounded.FileUpload,
             contentDescription = stringResource(R.string.tool_settings_export)
         )
     }
@@ -229,7 +226,6 @@ private fun ToolTransferActions(enabled: Boolean, emit: ToolSettingsUiIntent.() 
 /** 保留稳定条目键，各标签只构建自身的惰性列表项。 */
 private fun LazyListScope.toolSettingsItems(
     state: ToolSettingsUiState.Normal,
-    groupedBuiltins: List<Pair<ToolGroup, List<BuiltinToolListItem>>>,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
     // 按当前分区输出对应惰性列表项与空态占位，使用前缀隔离跨分区项键。
@@ -281,12 +277,12 @@ private fun LazyListScope.toolSettingsItems(
 
         ToolSettingsTab.Policy -> {
             items(state.content.policies, key = { "policy-${it.id}" }) { item ->
-                AgentPolicyCard(item, enabled = !state.busy, emit = emit)
+                AgentPolicyCard(item = item, enabled = !state.busy, emit = emit)
             }
         }
 
         ToolSettingsTab.Builtins -> {
-            groupedBuiltins.forEach { (group, groupItems) ->
+            state.content.builtinGroups.forEach { (group, groupItems) ->
                 item(key = "builtin-group-${group.name}") {
                     BuiltinToolGroupCard(
                         group = group,

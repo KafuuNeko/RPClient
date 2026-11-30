@@ -26,9 +26,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
 import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
-import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
-import me.kafuuneko.rpclient.libs.agent.tool.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractAgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAuthorizationRevokedException
@@ -172,23 +170,6 @@ class ToolArchitectureTest {
             }
         }
         assertEquals("http_needs_configuration", failure.code)
-    }
-
-    @Test
-    fun legacyReadConfirmationsDecodeToExplicitKind() {
-        val legacy = ToolResultCodec.encode(
-            ToolResult.AwaitingUser(
-                "", kind = ToolUserRequestKind.ExternalWriteConfirmation,
-                details = jsonObject("externalEffect" to "read", "destinationHost" to "example.com")
-            )
-        )
-        val decoded = ToolResultCodec.decode(legacy) as ToolResult.AwaitingUser
-        assertEquals(ToolUserRequestKind.ExternalReadConfirmation, decoded.kind)
-        assertFalse(decoded.details.has("externalEffect"))
-        assertEquals(decoded, ToolResultCodec.decode(ToolResultCodec.encode(decoded)))
-        val write =
-            ToolResult.AwaitingUser("", kind = ToolUserRequestKind.ExternalWriteConfirmation)
-        assertEquals(write, ToolResultCodec.decode(ToolResultCodec.encode(write)))
     }
 
     @Test

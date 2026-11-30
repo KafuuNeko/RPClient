@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
@@ -23,6 +24,8 @@ import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspectionItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
@@ -72,7 +75,12 @@ class AgentPromptComposer(
     fun inspection(conversation: ConversationRef): PromptInspection? =
         mInspections[conversation.key]
 
-    /** 检查器与 HTTP 共用最终编码计数，同时仅显示基础前缀和客户端 Schema。 */
+    /**
+     * 为检查器保存最终发送投影的计量与遗漏明细。
+     *
+     * @param plan 当前轮次的预算、来源与工具指纹。
+     * @param projection 实际发送的工具请求。
+     */
     fun recordProjection(
         plan: AgentTurnPlan,
         projection: LLMToolGenerationRequest = request(plan)
@@ -122,7 +130,7 @@ class AgentPromptComposer(
             finalTokenCount = inputTokens(plan, request).coerceAtMost(Int.MAX_VALUE.toLong())
                 .toInt(),
             items = items,
-            omittedItems = emptyList(),
+            omittedItems = plan.omittedItems,
             postProcessingMode = PromptPostProcessingMode.fromOrdinal(plan.input.provider.promptPostProcessingMode)
         )
     }
@@ -204,50 +212,104 @@ class AgentPromptComposer(
             tokenizer.countImages(request.base.messages.flatMap { it.images })
     }
 
-    /** 按发送协议的真实投影缩小本轮文本页，为收尾指令和模型输出保留空间。 */
-    fun fitResultPages(
+    /**
+     * 使用真实协议投影为下一次请求预留收尾空间。
+     *
+     * @param plan 当前工具契约及模型设置。
+     * @param history 已进入历史的完整交换。
+     * @param exchange 待追加的调用及其结果。
+     * @return 配对完整的交换。裁剪至下限后仍超额时，由运行层检查请求预算。
+     */
+    internal fun fitResultPages(
         plan: AgentTurnPlan,
         history: List<LLMToolExchange>,
         exchange: LLMToolExchange
     ): LLMToolExchange {
-        if (exchange.results.none { it.has("textOffset") }) return exchange
         val budget = plan.input.provider.contextTokens - plan.input.provider.maxTokens
         val base = request(plan)
         fun cost(candidate: LLMToolExchange): Long {
             val request = base.copy(exchanges = history + candidate)
+            val finalizeCost = inputTokens(
+                plan,
+                request.copy(
+                    choice = LLMToolChoice.None,
+                    tailInstruction = plan.finalizeInstruction
+                )
+            )
+            if (candidate.results.all { it["kind"]?.asString == "success" }) return finalizeCost
             return maxOf(
-                inputTokens(
-                    plan,
-                    request.copy(
-                        choice = LLMToolChoice.None,
-                        tailInstruction = plan.finalizeInstruction
-                    )
-                ),
-                inputTokens(plan, request.copy(tailInstruction = plan.errorInstruction))
+                finalizeCost,
+                inputTokens(plan, request.copy(tailInstruction = plan.errorInstruction)),
             )
         }
         if (cost(exchange) <= budget) return exchange
 
-        // 缩小同批所有文本页直到能完整回填，来源、调用记录和非分页结果保持原样。
-        fun limited(limit: Int) = exchange.copy(results = exchange.results.map { result ->
-            ToolResultCodec.limitTextPage(result, limit)
+        val tooLarge =
+            ToolResultCodec.encode(ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE))
+        val results = exchange.results.toMutableList()
+        fun candidate(limit: Int) = exchange.copy(results = results.map { result ->
+            val fitted = ToolResultCodec.limitTextPage(result, limit)
+            // 空页会返回当前游标，模型重试也无法推进，改用明确的超限结果。
+            if (fitted != result && fitted.getAsJsonObject("data")["text"].asString.isEmpty()) tooLarge else fitted
         })
 
-        val minimum = limited(0)
-        val fixedCost = cost(minimum)
-        if (fixedCost >= budget) return minimum
-        // 超长页占用可用空间的一部分，后续按游标读取时仍能容纳另一条调用及其结果。
+        // 先保留结构化结果。若文本缩至下限仍超额，按降序移除较大的结构化结果。
+        var fixedCost = cost(candidate(0))
+        if (fixedCost > budget) {
+            val structured = results.indices
+                .filter { index ->
+                    val result = results[index]
+                    !result.has("textOffset") && result["kind"]?.asString == "success"
+                }
+                .sortedByDescending { results[it].toString().length }
+            for (index in structured) {
+                results[index] = tooLarge
+                fixedCost = cost(candidate(0))
+                if (fixedCost <= budget) break
+            }
+        }
+        // 调用与结果始终一一配对，最小交换是否能发送由实际请求的预算决定。
+        if (fixedCost > budget) return candidate(0)
+        val full = candidate(Int.MAX_VALUE)
+        if (cost(full) <= budget) return full
+
+        // 给后续分页保留空间，同时按字符边界缩小文本页。
         val target = budget - (budget - fixedCost) / 3
         var low = 0
-        var high = exchange.results.maxOfOrNull {
-            it.getAsJsonObject("data")?.get("text")?.takeIf { it.isJsonPrimitive }?.asString?.length
-                ?: 0
+        var high = results.filter { it.has("textOffset") }.maxOfOrNull {
+            it.getAsJsonObject("data")["text"].asString.length
         } ?: 0
         while (low < high) {
             val middle = low + (high - low + 1) / 2
-            if (cost(limited(middle)) <= target) low = middle else high = middle - 1
+            if (cost(candidate(middle)) <= target) low = middle else high = middle - 1
         }
-        return limited(low)
+        return candidate(low)
+    }
+
+    /**
+     * 为缩减后的交换生成省略记录，检查器只显示本地统计信息。
+     *
+     * @param plan 当前模型设置。
+     * @param original 裁剪前的完整工具结果。
+     * @param fitted 裁剪后用于构建模型请求的交换。
+     * @return 每项被缩减的结果的 Token 差值。
+     */
+    internal fun resultOmissions(
+        plan: AgentTurnPlan,
+        original: LLMToolExchange,
+        fitted: LLMToolExchange,
+    ): List<PromptOmittedItem> {
+        val tokenizer = mTokenizers.resolve(plan.input.provider)
+        return original.results.mapIndexedNotNull { index, result ->
+            val kept = fitted.results[index]
+            if (kept == result) return@mapIndexedNotNull null
+            PromptOmittedItem(
+                source = PromptSource(PromptSourceKind.Other),
+                tokenCount = (tokenizer.countText(result.toString()) -
+                    tokenizer.countText(kept.toString())).coerceAtLeast(0),
+                reason = PromptOmissionReason.ContextBudget,
+            )
+        }
     }
 
     /** 按最新应用策略选取下次模型请求的工具，并保留本次请求的契约指纹。 */
@@ -278,7 +340,14 @@ class AgentPromptComposer(
         return histories.dropLast(2).takeWhile { it.canDrop && it.images.isEmpty() }
     }
 
-    /** 替换实际处理过的历史，不推进普通摘要边界，也不删除未处理的消息。 */
+    /**
+     * 将已处理的旧历史替换为 Agent 本轮摘要。
+     *
+     * @param plan 待压缩的运行计划。
+     * @param candidates 本次摘要实际处理的连续历史草稿。
+     * @param summary 模型生成的摘要。
+     * @return 带压缩边界和省略项的运行计划。
+     */
     fun compact(
         plan: AgentTurnPlan,
         candidates: List<PromptMessageDraft>,
@@ -313,11 +382,19 @@ class AgentPromptComposer(
             maxContextTokens = (input.provider.contextTokens - overhead).toInt(),
             maxResponseTokens = input.provider.maxTokens,
             postProcessingMode = PromptPostProcessingMode.fromOrdinal(input.provider.promptPostProcessingMode),
-            strictPromptPlaceholder = DEFAULT_STRICT_PROMPT_PLACEHOLDER
+            strictPromptPlaceholder = DEFAULT_STRICT_PROMPT_PLACEHOLDER,
+            preOmittedItems = plan.omittedItems,
         )
+        val tokenizer = mTokenizers.resolve(input.provider)
         return plan.copy(
             input = input.copy(request = input.request.copy(messages = prefix + finalized.request.messages)),
-            compactionCoveredMessageId = boundary
+            compactionCoveredMessageId = boundary,
+            omittedItems = finalized.inspection.omittedItems + candidates.flatMap { draft ->
+                val tokens = tokenizer.countText(draft.content)
+                draft.sources.map { source ->
+                    PromptOmittedItem(source, tokens, PromptOmissionReason.ContextBudget)
+                }
+            },
         )
     }
 

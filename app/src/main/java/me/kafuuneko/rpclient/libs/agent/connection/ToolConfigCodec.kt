@@ -330,7 +330,12 @@ object ToolConfigCodec {
         val value = JsonObject().apply {
             addProperty("format", "rpclient.http-tools")
             addProperty("version", 1)
-            add("connections", JsonArray().apply { connections.forEach { add(connection(it)) } })
+            add("connections", JsonArray().apply {
+                connections.forEach { row ->
+                    HttpToolConfigCodec.connection(row.configJson)
+                    add(connection(row))
+                }
+            })
             add("tools", JsonArray().apply { tools.forEach { add(tool(it)) } })
             add(
                 "overrides",

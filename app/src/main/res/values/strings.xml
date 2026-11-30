@@ -1658,7 +1658,6 @@
     <string name="agent_title">Agent</string>
     <string name="agent_enable">Enable Agent for this conversation</string>
     <string name="agent_model_capability_hint">Tool support follows model settings. Unknown models use native calls without a paid probe.</string>
-    <string name="agent_preset">Agent preset: %1$s</string>
     <string name="agent_memory_read_only">Read-only memory</string>
     <string name="agent_auto_promote">Allow automatic memory promotion</string>
     <string name="agent_select_tools">Choose tools</string>
@@ -1667,14 +1666,12 @@
     <string name="agent_limit_requests">Model requests</string>
     <string name="agent_limit_tokens">Total Token limit</string>
     <string name="agent_limit_seconds">Active time limit (seconds)</string>
-    <string name="agent_global_policy_tip">These tool permissions, memory settings, and limits apply to all Agent-enabled conversations.</string>
     <string name="agent_limit_tool_seconds">Tool timeout (seconds)</string>
     <string name="agent_limit_group_requests">Group batch model requests</string>
     <string name="agent_limit_group_tokens">Group batch Token limit</string>
     <string name="agent_limit_auto_batches">Automatic group batches</string>
     <string name="agent_limit_group_seconds">Group active time limit (seconds)</string>
     <string name="agent_limit_watermark">Compaction watermark (%)</string>
-    <string name="agent_scene">Scene state · revision %1$d</string>
     <string name="agent_undo_scene">Undo last scene change</string>
     <string name="agent_answer">Your answer</string>
     <string name="agent_resume">Answer and resume</string>
@@ -1693,7 +1690,6 @@
     <string name="agent_step_model">Model request</string>
     <string name="agent_step_tools">Tool execution</string>
     <string name="agent_step_compaction">Context compaction</string>
-    <string name="agent_failure">Agent could not continue. Review the task or start a new reply.</string>
     <string name="agent_invalid_settings">Invalid limits or settings. Check the values and retry.</string>
     <string name="agent_unsupported">This model has tool calling disabled or does not support it. Choose another model in settings.</string>
     <string name="agent_group_limit">The Agent group limit was reached. Start another batch to continue.</string>
@@ -1721,7 +1717,6 @@
     <string name="agent_tools_enabled_count">%1$d / %2$d enabled</string>
     <string name="agent_limits_title">Execution limits</string>
     <string name="agent_limits_summary">%1$d rounds · %2$d calls · %3$d%%</string>
-    <string name="agent_limits_desc">Control per-reply tool rounds, token budget, active time and context compaction.</string>
     <string name="agent_limit_watermark_desc">Trigger context compaction when input tokens reach this share of available budget.</string>
     <string name="agent_reset_defaults">Reset defaults</string>
     <string name="agent_scene_title">Scene state</string>
@@ -1882,9 +1877,12 @@
     <string name="tool_settings_test_cancelled">Test request cancelled.</string>
     <string name="tool_settings_test_rate_limited">Rate limited by remote server (429). Try again later.</string>
     <string name="tool_settings_test_remote_error">Remote API returned an error matched by errorPath.</string>
-    <string name="tool_settings_test_result_title">Mapped result preview</string>
+    <string name="tool_settings_test_title">Test · %1$s</string>
+    <string name="tool_settings_test_result_size">Mapped result size: %1$d bytes</string>
+    <string name="tool_settings_connection_credential_bound">%1$s · Credential bound</string>
+    <string name="tool_settings_connection_credential_missing">%1$s · Credential required</string>
     <string name="tool_settings_test_timeout">Request timed out. Check the host or increase the connection timeout.</string>
-    <string name="tool_settings_test_truncated">Result preview truncated to fit.</string>
+    <string name="tool_settings_test_truncated">The mapped result was truncated.</string>
     <string name="tool_settings_timeout_seconds">Timeout (seconds)</string>
     <string name="tool_settings_tools_tip">Configure web readers and custom HTTP tools here. Choose which tools Agent can use on the Agent tab.</string>
     <string name="tool_settings_unbound">Unbound</string>
@@ -1894,10 +1892,8 @@
     <string name="agent_policy_tab">Policy</string>
     <string name="agent_policy_default">Default policy</string>
     <string name="agent_policy_active">Active</string>
-    <string name="agent_policy_activate">Activate</string>
     <string name="agent_policy_create">New policy</string>
     <string name="agent_policy_name">Policy name</string>
-    <string name="agent_policy_read_only">The default policy is read-only. Make a copy from the list to customize it.</string>
     <string name="agent_policy_delete">Delete policy?</string>
     <string name="agent_policy_delete_active">Delete “%1$s” and switch to the default policy?</string>
     <string name="agent_policy_delete_message">Delete “%1$s”?</string>

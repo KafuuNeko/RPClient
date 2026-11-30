@@ -133,6 +133,7 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
 
         /** 消费一帧协议事件，未完成字段只保存在当前缓冲。 */
         override fun accept(type: String, data: JsonObject) {
+            // 工具参数增量按步骤编号归并，终态前保留步骤的开闭状态。
             data.checkError()
             when (type) {
                 "step.start" -> {

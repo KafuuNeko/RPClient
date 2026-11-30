@@ -32,6 +32,34 @@ data class AgentPolicyForm(
     val memoryReadOnly: Boolean = false,
     val autoPromoteMemory: Boolean = false,
     val limits: AgentLimitDraft = AgentLimitDraft(),
+) {
+    val enabledVisibleCount: Int = tools.count { it.id in enabledToolIds }
+    val allToolsSelected: Boolean = tools.isNotEmpty() && enabledVisibleCount == tools.size
+    val toolGroups: Map<ToolGroup, AgentPolicyToolGroup> =
+        tools.groupBy { it.group }.toSortedMap().mapValues { (_, items) ->
+            AgentPolicyToolGroup(
+                rows = items.map { item ->
+                    AgentPolicyToolRowState(
+                        item = item,
+                        selected = item.id in enabledToolIds,
+                        blockedByReadOnly = memoryReadOnly && item.writesMemory,
+                    )
+                }
+            )
+        }
+}
+
+/** 工具组的展示行及其授权统计，供批量操作使用。 */
+data class AgentPolicyToolGroup(val rows: List<AgentPolicyToolRowState>) {
+    val enabledCount: Int = rows.count { it.selected }
+    val allSelected: Boolean = rows.isNotEmpty() && enabledCount == rows.size
+}
+
+/** 一行工具的权限与只读约束。 */
+data class AgentPolicyToolRowState(
+    val item: AgentToolItem,
+    val selected: Boolean,
+    val blockedByReadOnly: Boolean,
 )
 
 /** 详情页互斥弹窗，仅保留离开前未保存更改确认。 */

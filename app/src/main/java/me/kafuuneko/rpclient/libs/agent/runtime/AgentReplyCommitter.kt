@@ -7,7 +7,6 @@ import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryOperation
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalRegistry
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
-import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
@@ -27,11 +26,16 @@ class AgentReplyCommitter(
     private val mProposals: LocalProposalRegistry,
     private val mChats: ChatRepository,
     private val mGroups: GroupChatRepository,
-    private val mDatabase: AppDatabase,
     private val mRegex: RegexMessageProcessor,
     private val mSanitizer: GroupChatOutputSanitizer,
 ) {
-    /** 使用与普通聊天一致的正文清洗和 Source Regex 顺序。 */
+    /**
+     * 使用与普通聊天一致的正文清洗和 Source Regex 顺序。
+     *
+     * @param plan 当前轮次使用的发言者及正则配置。
+     * @param content 原始正文。
+     * @return 将用于存储的正文。
+     */
     fun clean(plan: AgentTurnPlan, content: String): String {
         val input = plan.input
         val sanitized = if (input.conversation is ConversationRef.Group) mSanitizer.sanitize(
@@ -43,7 +47,14 @@ class AgentReplyCommitter(
         return mRegex.applyAiResponse(sanitized, input.scripts, input.macros)
     }
 
-    /** 发布前读取提案载荷，然后在同一授权事务提交最终正文及核验成功的变更。 */
+    /**
+     * 在同一授权事务提交最终正文及核验成功的提案。
+     *
+     * @param token 本次生成的授权令牌。
+     * @param plan 本次生成使用的冻结计划。
+     * @param content 模型生成的原始正文。
+     * @return 关联已提交正文的执行令牌。
+     */
     suspend fun commit(
         token: AgentExecutionToken,
         plan: AgentTurnPlan,
@@ -90,8 +101,7 @@ class AgentReplyCommitter(
                         ) ProposalOutcome.Applied else ProposalOutcome.Conflict
                     }
                 }
-                mDatabase.getAgentRunDao()
-                    .resolveProposals(token.runId, proposal.invocationIds, outcome.name)
+                mRuns.resolveProposals(token.runId, proposal.invocationIds, outcome)
             }
             mRuns.attachMessage(token, id)
         }
@@ -121,7 +131,9 @@ class AgentReplyCommitter(
                 val replacing = input.replacingMessageId
                 if (replacing != null) {
                     val original =
-                        requireNotNull(mDatabase.getGroupChatMessageDao().getMessageById(replacing))
+                        requireNotNull(
+                            mGroups.getMessageById(replacing)
+                                ?.takeIf { it.sessionId == conversation.id })
                     check(
                         mGroups.replaceLatestReply(
                             original,

@@ -26,7 +26,6 @@ import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigTransferRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
@@ -750,7 +749,7 @@ class ToolSettingsViewModel :
         state.copy(dialog = test.copy(arguments = intent.value.take(64 * 1024))).setup()
     }
 
-    /** 在独立可取消协程中运行真实测试请求，返回脱敏且有界的映射预览。 */
+    /** 在独立可取消协程中运行真实测试请求，更新映射状态和结果字节数。 */
     @UiIntentObserver(ToolSettingsUiIntent.RunTest::class)
     private fun onRunTest() {
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
@@ -769,7 +768,7 @@ class ToolSettingsViewModel :
                 dialog = test.copy(
                     passed = false,
                     statusRes = validationErrorResource(error),
-                    previewJson = "",
+                    resultBytes = null,
                     truncated = false,
                 ),
             ).setup()
@@ -780,7 +779,7 @@ class ToolSettingsViewModel :
                 running = true,
                 passed = null,
                 statusRes = null,
-                previewJson = "",
+                resultBytes = null,
                 truncated = false,
             ),
         ).setup()
@@ -922,21 +921,20 @@ class ToolSettingsViewModel :
         mCredentials.prune(activeRefs)
     }
 
-    /** 回填工具测试结果及脱敏 JSON 预览。 */
+    /** 回填工具测试的映射状态、结果字节数及截断标记。 */
     private fun applyTestResult(toolId: String, result: ToolResult) {
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
         val test = state.dialog as? ToolSettingsDialogState.Test ?: return
         if (test.toolId != toolId) return
-        // 成功时裁剪格式化 JSON 预览，失败时映射稳定诊断码而非展示异常原文。
+        // 只把体积和状态发布到页面，避免响应正文进入普通 UiState。
         when (result) {
             is ToolResult.Success -> {
-                val preview = ToolConfigCodec.pretty(result.data).take(MAX_TEST_PREVIEW_CHARS)
                 state.copy(
                     dialog = test.copy(
                         running = false,
                         passed = true,
                         statusRes = R.string.tool_settings_test_passed,
-                        previewJson = preview,
+                        resultBytes = result.data.toString().toByteArray(Charsets.UTF_8).size,
                         truncated = result.truncated,
                     ),
                 ).setup()
@@ -947,7 +945,7 @@ class ToolSettingsViewModel :
                     running = false,
                     passed = false,
                     statusRes = testErrorResource(result.code),
-                    previewJson = "",
+                    resultBytes = null,
                     truncated = false,
                 ),
             ).setup()
@@ -957,7 +955,7 @@ class ToolSettingsViewModel :
                     running = false,
                     passed = false,
                     statusRes = R.string.tool_settings_test_failed,
-                    previewJson = "",
+                    resultBytes = null,
                     truncated = false,
                 ),
             ).setup()
@@ -974,7 +972,7 @@ class ToolSettingsViewModel :
                 running = false,
                 passed = false,
                 statusRes = errorRes,
-                previewJson = "",
+                resultBytes = null,
                 truncated = false,
             ),
         ).setup()
@@ -1055,7 +1053,4 @@ class ToolSettingsViewModel :
         }
     }
 
-    private companion object {
-        const val MAX_TEST_PREVIEW_CHARS = 8000
-    }
 }

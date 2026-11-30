@@ -1641,7 +1641,6 @@
     <string name="agent_title">Agent</string>
     <string name="agent_enable">この会話で Agent を有効にする</string>
     <string name="agent_model_capability_hint">ツール対応はモデル設定に従います。不明なモデルは有料の事前確認なしでネイティブ呼び出しを試します。</string>
-    <string name="agent_preset">Agent プリセット：%1$s</string>
     <string name="agent_memory_read_only">メモリを読み取り専用にする</string>
     <string name="agent_auto_promote">メモリ範囲の自動昇格を許可</string>
     <string name="agent_select_tools">ツールを選択</string>
@@ -1650,14 +1649,12 @@
     <string name="agent_limit_requests">モデルリクエスト数</string>
     <string name="agent_limit_tokens">合計 Token 上限</string>
     <string name="agent_limit_seconds">実行時間上限（秒）</string>
-    <string name="agent_global_policy_tip">ツールの権限、メモリの設定、実行上限は Agent が有効なすべてのチャットに適用されます。</string>
     <string name="agent_limit_tool_seconds">ツールごとのタイムアウト（秒）</string>
     <string name="agent_limit_group_requests">グループのバッチごとのモデルリクエスト数</string>
     <string name="agent_limit_group_tokens">グループのバッチごとのトークン上限</string>
     <string name="agent_limit_auto_batches">グループの自動バッチ数</string>
     <string name="agent_limit_group_seconds">グループのアクティブ時間上限（秒）</string>
     <string name="agent_limit_watermark">コンテキスト圧縮しきい値（%）</string>
-    <string name="agent_scene">シーン状態 · リビジョン %1$d</string>
     <string name="agent_undo_scene">直前のシーン変更を元に戻す</string>
     <string name="agent_answer">回答</string>
     <string name="agent_resume">回答して再開</string>
@@ -1676,7 +1673,6 @@
     <string name="agent_step_model">モデルリクエスト</string>
     <string name="agent_step_tools">ツール実行</string>
     <string name="agent_step_compaction">コンテキスト圧縮</string>
-    <string name="agent_failure">Agent を続行できません。タスクを確認するか、新しい返信を開始してください。</string>
     <string name="agent_invalid_settings">上限または設定が無効です。値を確認して再試行してください。</string>
     <string name="agent_unsupported">このモデルはツール呼び出しが無効、または非対応です。別のモデルを選択してください。</string>
     <string name="agent_group_limit">Agent のグループ上限に達しました。新しいバッチを開始してください。</string>
@@ -1704,7 +1700,6 @@
     <string name="agent_tools_enabled_count">%1$d / %2$d 件有効</string>
     <string name="agent_limits_title">実行制限</string>
     <string name="agent_limits_summary">%1$d ラウンド · %2$d 回呼出 · %3$d%%</string>
-    <string name="agent_limits_desc">1 回の返信におけるツール回数、トークン上限、実行時間、圧縮しきい値を設定します。</string>
     <string name="agent_limit_watermark_desc">入力トークンが利用可能予算のこの割合に達するとコンテキスト圧縮を試行します。</string>
     <string name="agent_reset_defaults">初期値に戻す</string>
     <string name="agent_scene_title">シーン状態</string>
@@ -1865,9 +1860,12 @@
     <string name="tool_settings_test_cancelled">テストリクエストをキャンセルしました。</string>
     <string name="tool_settings_test_rate_limited">リクエスト制限に達しました (429)。しばらくしてから再試行してください。</string>
     <string name="tool_settings_test_remote_error">リモート API が errorPath に一致するエラーを返しました。</string>
-    <string name="tool_settings_test_result_title">マッピング結果プレビュー</string>
+    <string name="tool_settings_test_title">テスト · %1$s</string>
+    <string name="tool_settings_test_result_size">マッピング結果のサイズ：%1$d バイト</string>
+    <string name="tool_settings_connection_credential_bound">%1$s · 認証設定済み</string>
+    <string name="tool_settings_connection_credential_missing">%1$s · 認証情報が必要</string>
     <string name="tool_settings_test_timeout">タイムアウトしました。接続先を確認するかタイムアウト時間を延ばしてください。</string>
-    <string name="tool_settings_test_truncated">表示に収まるよう結果を省略しました。</string>
+    <string name="tool_settings_test_truncated">マッピング結果は切り詰められました。</string>
     <string name="tool_settings_timeout_seconds">タイムアウト (秒)</string>
     <string name="tool_settings_tools_tip">ここでウェブリーダーやカスタム HTTP ツールを設定します。使用するツールは Agent タブで選択します。</string>
     <string name="tool_settings_unbound">接続未設定</string>
@@ -1877,10 +1875,8 @@
     <string name="agent_policy_tab">ポリシー</string>
     <string name="agent_policy_default">既定のポリシー</string>
     <string name="agent_policy_active">有効</string>
-    <string name="agent_policy_activate">有効にする</string>
     <string name="agent_policy_create">新しいポリシー</string>
     <string name="agent_policy_name">ポリシー名</string>
-    <string name="agent_policy_read_only">既定のポリシーは読み取り専用です。カスタマイズするには一覧からコピーしてください。</string>
     <string name="agent_policy_delete">ポリシーを削除しますか？</string>
     <string name="agent_policy_delete_active">「%1$s」を削除して既定のポリシーに切り替えますか？</string>
     <string name="agent_policy_delete_message">「%1$s」を削除しますか？</string>

@@ -109,7 +109,12 @@ import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
 
-/** 三种记忆范围共用的编辑器 Compose 入口，只展示状态并发出意图。 */
+/**
+ * 渲染角色、单聊及群聊记忆共用的编辑器。
+ *
+ * @param state 编辑器及其弹窗的状态。
+ * @param emit 提交编辑器中的用户操作。
+ */
 @Composable
 fun MemoryEditLayout(
     state: MemoryEditUiState,

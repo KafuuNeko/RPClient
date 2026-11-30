@@ -117,6 +117,7 @@ internal class GeminiToolCodec : ToolProtocolCodec {
 
     /** 未启用参数增量模式，每个完整函数 Part 独立保留，文本可分片。 */
     override fun stream(): ToolStreamAccumulator = object : ToolStreamAccumulator {
+        // GenerateContent 的各分片共同构成一个候选内容，按到达顺序保留全部 Part。
         private val parts = mutableListOf<JsonObject>()
         private val root = JsonObject()
         private var reason = ""

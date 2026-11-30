@@ -162,6 +162,7 @@ class SceneStateRepository(
         boundary: Long,
         undoRevision: Long = current.revision
     ): SceneState {
+        // 当前快照和撤销链共享单调版本，撤销也需要分配新版本。
         val next = current.copy(
             revision = current.revision + 1,
             stateJson = json,
@@ -178,6 +179,7 @@ class SceneStateRepository(
                 undoRevision = undoRevision
             )
         )
+        // 新快照和可见修订已经写入，再裁剪超出保留窗口的记录。
         mDao.prune(next.conversationKey)
         return next
     }

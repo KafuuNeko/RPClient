@@ -12,6 +12,10 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
 import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
@@ -26,7 +30,12 @@ import me.kafuuneko.rpclient.utils.jsonObject
  * - 已最终化的前缀、正则与交换顺序在恢复时保持原值。
  */
 class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
-    /** 编码完整运行快照；工具结果独立检查点保留幂等回放。 */
+    /**
+     * 编码运行快照，工具结果仍使用独立检查点。
+     *
+     * @param checkpoint 待持久化的运行、轮次和检查信息。
+     * @return 可写入本机检查点的 JSON。
+     */
     fun encode(checkpoint: AgentRuntimeCheckpoint): JsonObject {
         val plan = checkpoint.plan
         val input = plan.input
@@ -98,6 +107,7 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
             "compaction" to plan.compactionInstruction,
             "covered" to plan.compactionCoveredMessageId,
             "prefixCount" to plan.prefixMessageCount,
+            "omittedItems" to jsonArray(plan.omittedItems.map(::omission)),
             "exchanges" to jsonArray(checkpoint.exchanges.map {
                 jsonObject(
                     "turn" to turn(it.turn),
@@ -111,7 +121,13 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
         )
     }
 
-    /** 解码只使用本机受指纹保护的快照，不从请求日志重建。 */
+    /**
+     * 从已核验指纹的本机快照恢复运行。
+     *
+     * @param value 从检查点存储读取的 JSON。
+     * @param provider 重新加载的模型供应商配置。
+     * @return 恢复后的运行及轮次状态。
+     */
     fun decode(value: JsonObject, provider: LLMProvider): AgentRuntimeCheckpoint {
         // 模板、已处理前缀和顺序交换从同一个原子快照恢复，不重新执行宏或世界书。
         require(value["version"].asInt == 1 && value["providerId"].asLong == provider.id) { "Invalid checkpoint version or provider" }
@@ -178,7 +194,8 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
             value["errorGuidance"].asString,
             value["compaction"].asString,
             value["covered"].asLong,
-            value["prefixCount"].asInt
+            value["prefixCount"].asInt,
+            value.getAsJsonArray("omittedItems").map { omission(it.asJsonObject) },
         )
         return AgentRuntimeCheckpoint(
             plan,
@@ -192,9 +209,31 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
             },
             value.getAsJsonObject("pending")?.let(::turn),
             value["pendingStep"].asLong,
-            value["pendingInstruction"].asString
+            value["pendingInstruction"].asString,
         )
     }
+
+    private fun omission(item: PromptOmittedItem): JsonObject = jsonObject(
+        "kind" to item.source.kind.name,
+        "detail" to item.source.detail,
+        "referenceId" to item.source.referenceId,
+        "memoryTable" to item.source.memoryTable,
+        "revision" to item.source.revision,
+        "tokens" to item.tokenCount,
+        "reason" to item.reason.name,
+    )
+
+    private fun omission(value: JsonObject): PromptOmittedItem = PromptOmittedItem(
+        source = PromptSource(
+            kind = PromptSourceKind.valueOf(value["kind"].asString),
+            detail = value["detail"].asString,
+            referenceId = value["referenceId"]?.asLong,
+            memoryTable = value["memoryTable"]?.asString,
+            revision = value["revision"]?.asLong,
+        ),
+        tokenCount = value["tokens"].asInt,
+        reason = PromptOmissionReason.valueOf(value["reason"].asString),
+    )
 
     private fun strings(items: List<String>) = JsonArray().apply { items.forEach(::add) }
     private fun turn(turn: LLMToolTurn) = jsonObject(
@@ -236,6 +275,7 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
             "temperature" to request.options.temperature,
             "topP" to request.options.topP,
             "stop" to strings(request.options.stop),
+            // 图文顺序需要原样恢复，图片只保存资源引用和成本元数据。
             "messages" to jsonArray(request.messages.map { message ->
                 jsonObject(
                     "role" to message.role.name,
@@ -262,6 +302,7 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
         )
 
     private fun request(value: JsonObject) = LLMGenerationRequest(
+        // 先重建图文块序列，恢复后的请求可直接交给协议适配器。
         value.getAsJsonArray("messages").map { element ->
             val message = element.asJsonObject
             LLMMessage(

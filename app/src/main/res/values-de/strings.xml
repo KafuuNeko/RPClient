@@ -1651,7 +1651,6 @@
     <string name="agent_title">Agent</string>
     <string name="agent_enable">Agent für diesen Chat aktivieren</string>
     <string name="agent_model_capability_hint">Die Modellkonfiguration bestimmt die Werkzeugunterstützung. Unbekannte Modelle werden direkt ohne kostenpflichtigen Test aufgerufen.</string>
-    <string name="agent_preset">Agent-Vorlage: %1$s</string>
     <string name="agent_memory_read_only">Erinnerungen nur lesen</string>
     <string name="agent_auto_promote">Erinnerungen automatisch hochstufen</string>
     <string name="agent_select_tools">Werkzeuge auswählen</string>
@@ -1660,14 +1659,12 @@
     <string name="agent_limit_requests">Modellanfragen</string>
     <string name="agent_limit_tokens">Token-Gesamtlimit</string>
     <string name="agent_limit_seconds">Aktive Zeit (Sekunden)</string>
-    <string name="agent_global_policy_tip">Diese Werkzeugberechtigungen, Speichereinstellungen und Grenzen gelten für alle Chats mit aktiviertem Agent.</string>
     <string name="agent_limit_tool_seconds">Zeitlimit pro Werkzeug (Sekunden)</string>
     <string name="agent_limit_group_requests">Modellanfragen pro Gruppenrunde</string>
     <string name="agent_limit_group_tokens">Token-Limit pro Gruppenrunde</string>
     <string name="agent_limit_auto_batches">Automatische Gruppenrunden</string>
     <string name="agent_limit_group_seconds">Aktive Zeit im Gruppenchat (Sekunden)</string>
     <string name="agent_limit_watermark">Komprimierungsschwelle (%)</string>
-    <string name="agent_scene">Szenenzustand · Revision %1$d</string>
     <string name="agent_undo_scene">Letzte Szenenänderung rückgängig</string>
     <string name="agent_answer">Deine Antwort</string>
     <string name="agent_resume">Antworten und fortsetzen</string>
@@ -1686,7 +1683,6 @@
     <string name="agent_step_model">Modellanfrage</string>
     <string name="agent_step_tools">Werkzeugausführung</string>
     <string name="agent_step_compaction">Kontextkomprimierung</string>
-    <string name="agent_failure">Agent konnte nicht fortfahren. Prüfe die Aufgabe oder starte eine neue Antwort.</string>
     <string name="agent_invalid_settings">Ungültige Limits oder Einstellungen. Werte prüfen und erneut versuchen.</string>
     <string name="agent_unsupported">Werkzeugaufrufe sind für dieses Modell deaktiviert oder nicht unterstützt. Wähle ein anderes Modell.</string>
     <string name="agent_group_limit">Das Agent-Gruppenlimit wurde erreicht. Starte einen neuen Durchlauf.</string>
@@ -1714,7 +1710,6 @@
     <string name="agent_tools_enabled_count">%1$d / %2$d aktiv</string>
     <string name="agent_limits_title">Ausführungsgrenzen</string>
     <string name="agent_limits_summary">%1$d Runden · %2$d Aufrufe · %3$d%%</string>
-    <string name="agent_limits_desc">Steuert Werkzeugrunden, Token-Limit, aktive Laufzeit und Kontextkomprimierung.</string>
     <string name="agent_limit_watermark_desc">Startet Kontextkomprimierung, sobald Eingabe-Tokens diesen Budgetanteil erreichen.</string>
     <string name="agent_reset_defaults">Standardwerte</string>
     <string name="agent_scene_title">Szenenstatus</string>
@@ -1875,9 +1870,12 @@
     <string name="tool_settings_test_cancelled">Testanfrage abgebrochen.</string>
     <string name="tool_settings_test_rate_limited">Rate-Limit vom Zielserver erreicht (429). Später erneut versuchen.</string>
     <string name="tool_settings_test_remote_error">Die entfernte API hat einen Fehler unter errorPath gemeldet.</string>
-    <string name="tool_settings_test_result_title">Vorschau der zugeordneten Antwort</string>
+    <string name="tool_settings_test_title">Testen · %1$s</string>
+    <string name="tool_settings_test_result_size">Größe des zugeordneten Ergebnisses: %1$d Byte</string>
+    <string name="tool_settings_connection_credential_bound">%1$s · Zugangsdaten verknüpft</string>
+    <string name="tool_settings_connection_credential_missing">%1$s · Zugangsdaten erforderlich</string>
     <string name="tool_settings_test_timeout">Zeitüberschreitung. Prüfe den Host oder erhöhe das Timeout.</string>
-    <string name="tool_settings_test_truncated">Ergebnisvorschau wurde gekürzt.</string>
+    <string name="tool_settings_test_truncated">Das zugeordnete Ergebnis wurde gekürzt.</string>
     <string name="tool_settings_timeout_seconds">Timeout (Sekunden)</string>
     <string name="tool_settings_tools_tip">Konfiguriere hier Webleser und eigene HTTP-Werkzeuge. Wähle im Tab „Agent“, welche Werkzeuge der Agent verwenden darf.</string>
     <string name="tool_settings_unbound">Nicht verknüpft</string>
@@ -1887,10 +1885,8 @@
     <string name="agent_policy_tab">Richtlinie</string>
     <string name="agent_policy_default">Standardrichtlinie</string>
     <string name="agent_policy_active">Aktiv</string>
-    <string name="agent_policy_activate">Aktivieren</string>
     <string name="agent_policy_create">Neue Richtlinie</string>
     <string name="agent_policy_name">Name der Richtlinie</string>
-    <string name="agent_policy_read_only">Die Standardrichtlinie ist schreibgeschützt. Erstelle in der Liste eine Kopie, um sie anzupassen.</string>
     <string name="agent_policy_delete">Richtlinie löschen?</string>
     <string name="agent_policy_delete_active">„%1$s“ löschen und zur Standardrichtlinie wechseln?</string>
     <string name="agent_policy_delete_message">„%1$s“ löschen?</string>

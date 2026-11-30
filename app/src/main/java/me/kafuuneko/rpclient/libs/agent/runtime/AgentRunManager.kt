@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -92,7 +94,14 @@ class AgentRunManager(
         }
     }
 
-    /** 用户回答或显式确认后读取本机快照，重新核验权限、定义和配置指纹。 */
+    /**
+     * 接受回答或确认，从已授权的本机快照继续原运行。
+     *
+     * @param conversation 等待用户的会话。
+     * @param answer 普通提问的用户答案。
+     * @param confirmed 明确授权确认类工具请求时为 true。
+     * @return 续跑完成时实际使用的计划。
+     */
     suspend fun resume(
         conversation: ConversationRef,
         answer: String,
@@ -125,8 +134,15 @@ class AgentRunManager(
                     "result",
                     ToolResultCodec.encode(ToolResult.Success(jsonObject("answer" to answer)))
                 )
-                val digest = mStore.write(key, payload)
-                mRuns.answerInput(current, invocation.id, key, digest)
+                // Room 提交新引用前，等待问题仍依赖旧文件；回答必须先写到独立键。
+                val answerKey = "answer/${invocation.id}/${UUID.randomUUID()}"
+                val digest = mStore.write(answerKey, payload)
+                mRuns.answerInput(current, invocation.id, answerKey, digest)
+                try {
+                    mStore.delete(key)
+                } catch (_: IOException) {
+                    // 清理失败时由下次冷启动回收，已经提交的回答仍可继续使用。
+                }
             } else {
                 if (!confirmed) {
                     mRuns.revoke(conversation)

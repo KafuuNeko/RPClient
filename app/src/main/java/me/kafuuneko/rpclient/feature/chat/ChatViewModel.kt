@@ -72,7 +72,6 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
-import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.appearance.PageBackgroundProvider
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
 import me.kafuuneko.rpclient.libs.chat.ImpersonationOutput
@@ -181,6 +180,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
     /** 订阅低频运行摘要，页面刷新不会丢失按运行 ID 保存的展开态。 */
     private fun observeAgent(sessionId: Long) {
+        // 旧会话的订阅必须先结束，防止过期运行事件覆盖当前页面。
         mAgentObservation?.cancel()
         mAgentObservation = viewModelScope.launch {
             launch {
@@ -1683,6 +1683,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      */
     @UiIntentObserver(ChatUiIntent.OpenChatSettings::class)
     private suspend fun onOpenChatSettings() {
+        // 生成或摘要占用会话时保留对话页，避免设置切换与正文提交并行。
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.page != ChatPage.Conversation) return
         if (mGenerationJob?.isCompleted == false || mSummaryJob?.isActive == true) return
@@ -2756,6 +2757,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         built: BuiltGenerationRequest,
         output: GenerationOutput
     ) {
+        // 生成入口冻结预设、裁剪记录和替换目标，运行层使用同一份快照。
         mAgentRuntime.run(
             AgentTurnInput(
                 conversation = ConversationRef.Single(sessionId),
@@ -2764,6 +2766,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 provider = built.provider,
                 request = built.request,
                 drafts = built.retainedDrafts,
+                omittedItems = built.inspection.omittedItems,
                 templates = built.templates,
                 scripts = built.regex.scripts,
                 macros = built.regex.macros,

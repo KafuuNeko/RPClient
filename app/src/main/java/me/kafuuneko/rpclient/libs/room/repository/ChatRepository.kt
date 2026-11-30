@@ -224,6 +224,7 @@ class ChatRepository(
      * @return 保存后的会话 id。
      */
     suspend fun saveSession(session: ChatSession): Long = mAppDatabase.withTransaction {
+        // 新会话固定显示身份，已有会话在同一事务内先核对旧绑定。
         val normalized = session.withNormalizedCreatorNotes()
         val persona = mPersonas.chatPersona(session.userPersonaId)
         if (session.id == 0L) {
@@ -1305,6 +1306,7 @@ class ChatRepository(
      */
     suspend fun updateMessage(message: ChatMessage) {
         mAppDatabase.withTransaction {
+            // 检查附件归属后才能替换整条消息，避免附件索引指向别的会话。
             val current = mChatMessageDao.getMessageById(message.id)
             val attachments =
                 mAppDatabase.getMessageImageDao().getByMessage(MessageType.Single, message.id)

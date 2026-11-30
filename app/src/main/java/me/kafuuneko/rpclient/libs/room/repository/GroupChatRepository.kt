@@ -860,6 +860,7 @@ class GroupChatRepository(
     /** 更新消息内容，并使覆盖该消息的旧摘要失效。 */
     suspend fun updateMessageContent(id: Long, content: String) {
         mAppDatabase.withTransaction {
+            // 正文、可见附件及剧情修订共享提交边界。
             val message = mMessageDao.getMessageById(id) ?: return@withTransaction
             require(
                 value = message.source != GroupChatMessage.Source.User || content.isNotBlank()

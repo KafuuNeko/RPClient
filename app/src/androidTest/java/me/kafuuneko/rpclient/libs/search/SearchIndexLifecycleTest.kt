@@ -408,7 +408,7 @@ class SearchIndexLifecycleTest {
             mRepository.search(request).hits.map { hit -> hit.kind }.toSet()
         )
         assertEquals(7L, scalar("SELECT revision FROM stories WHERE id = 1"))
-        assertEquals(6L, scalar("PRAGMA user_version"))
+        assertEquals(7L, scalar("PRAGMA user_version"))
     }
 
     private fun open() {

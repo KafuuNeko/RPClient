@@ -272,11 +272,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
 ## 10. 数据库版本与迁移
 
-1. 新增、删除、修改 Entity 字段时必须更新 `AppDatabase.version`。
-2. 开发初期可以 destructive migration，但涉及用户真实数据后必须补 migration。
-3. Room Migration 只负责数据库结构及库内数据变换，不承担 SharedPreferences、文件或跨存储迁移。
-4. 修改 Converter 会影响已存数据时，必须说明兼容策略。
-5. `exportSchema` 是否开启按发布策略决定；需要稳定迁移时建议开启并纳入版本管理。
+- 相对最近发布的数据库结构新增、删除或修改 Entity 字段时，将 `AppDatabase.version` 升级一次。同一未发布版本后续调整结构时，沿用该目标版本，同步更新从已发布版本出发的迁移、导出 Schema 和测试。
+- 开发初期可以 destructive migration，但涉及用户真实数据后必须补 migration。
+- Room Migration 只负责数据库结构及库内数据变换，不承担 SharedPreferences、文件或跨存储迁移。
+- 修改 Converter 会影响已存数据时，必须说明兼容策略。
+- `exportSchema` 是否开启按发布策略决定；需要稳定迁移时建议开启并纳入版本管理。
 
 Room 快速检查：
 

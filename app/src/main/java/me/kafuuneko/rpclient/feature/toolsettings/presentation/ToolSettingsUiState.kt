@@ -7,7 +7,6 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
 import me.kafuuneko.rpclient.libs.agent.connection.ToolBindingTarget
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
-import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 
 /** 工具管理页状态树，凭据正文与底层响应头不进入页面状态。 */
 sealed interface ToolSettingsUiState {
@@ -30,7 +29,10 @@ data class ToolSettingsContentState(
     val tools: List<HttpToolListItem> = emptyList(),
     val connections: List<ToolConnectionListItem> = emptyList(),
     val builtins: List<BuiltinToolListItem> = emptyList(),
-)
+) {
+    val builtinGroups: Map<ToolGroup, List<BuiltinToolListItem>> =
+        builtins.groupBy { it.group }.toSortedMap()
+}
 
 /** 页面分区。 */
 enum class ToolSettingsTab { Tools, Connections, Builtins, Policy }
@@ -45,9 +47,9 @@ data class AgentPolicyItem(
     val totalToolCount: Int = 0,
     val memoryReadOnly: Boolean = false,
     val autoPromoteMemory: Boolean = false,
-    val maxToolRounds: Int = AgentPolicy().maxToolRounds,
-    val maxToolCalls: Int = AgentPolicy().maxToolCalls,
-    val compactionWatermarkPercent: Int = AgentPolicy().compactionWatermarkPercent,
+    val maxToolRounds: Int,
+    val maxToolCalls: Int,
+    val compactionWatermarkPercent: Int,
 )
 
 /** 编辑器模式，用于区分新建、编辑与复制的标题及提示。 */
@@ -187,7 +189,7 @@ sealed interface ToolSettingsDialogState {
         @param:StringRes val errorRes: Int? = null,
     ) : ToolSettingsDialogState
 
-    /** 工具真机测试弹窗，支持参数提示、取消执行与脱敏结果预览。 */
+    /** 工具真机测试弹窗，保留映射状态与结果大小供诊断。 */
     data class Test(
         val toolId: String,
         val toolName: String,
@@ -198,7 +200,7 @@ sealed interface ToolSettingsDialogState {
         val running: Boolean = false,
         val passed: Boolean? = null,
         @param:StringRes val statusRes: Int? = null,
-        val previewJson: String = "",
+        val resultBytes: Int? = null,
         val truncated: Boolean = false,
     ) : ToolSettingsDialogState
 

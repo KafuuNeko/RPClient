@@ -61,6 +61,7 @@ class UnsupportedToolCalling(val models: List<String> = emptyList()) :
 
 /** 只在协议正常完成且参数完整时接受调用；本地 Schema 与授权由执行器继续校验。 */
 fun LLMToolTurn.requireValidToolTurn(): LLMToolTurn {
+    // 文本和调用都必须有供应商认可的终态，未完成参数不得进入执行器。
     if (finishReason.lowercase() !in setOf(
             "stop",
             "tool_calls",

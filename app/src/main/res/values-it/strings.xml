@@ -1637,7 +1637,6 @@ Non riusciti: %2$d</string>
     <string name="agent_title">Agent</string>
     <string name="agent_enable">Attiva Agent per questa conversazione</string>
     <string name="agent_model_capability_hint">Gli strumenti seguono le impostazioni del modello. I modelli sconosciuti usano chiamate native senza test a pagamento.</string>
-    <string name="agent_preset">Preset Agent: %1$s</string>
     <string name="agent_memory_read_only">Memoria in sola lettura</string>
     <string name="agent_auto_promote">Consenti promozione automatica della memoria</string>
     <string name="agent_select_tools">Scegli strumenti</string>
@@ -1646,14 +1645,12 @@ Non riusciti: %2$d</string>
     <string name="agent_limit_requests">Richieste al modello</string>
     <string name="agent_limit_tokens">Limite totale Token</string>
     <string name="agent_limit_seconds">Tempo attivo (secondi)</string>
-    <string name="agent_global_policy_tip">Le autorizzazioni degli strumenti, le impostazioni della memoria e i limiti si applicano a tutte le chat con Agent attivo.</string>
     <string name="agent_limit_tool_seconds">Timeout per strumento (secondi)</string>
     <string name="agent_limit_group_requests">Richieste al modello per lotto di gruppo</string>
     <string name="agent_limit_group_tokens">Limite di token per lotto di gruppo</string>
     <string name="agent_limit_auto_batches">Lotti automatici di gruppo</string>
     <string name="agent_limit_group_seconds">Limite di tempo attivo di gruppo (secondi)</string>
     <string name="agent_limit_watermark">Soglia di compressione (%)</string>
-    <string name="agent_scene">Stato scena · revisione %1$d</string>
     <string name="agent_undo_scene">Annulla ultima modifica della scena</string>
     <string name="agent_answer">La tua risposta</string>
     <string name="agent_resume">Rispondi e riprendi</string>
@@ -1672,7 +1669,6 @@ Non riusciti: %2$d</string>
     <string name="agent_step_model">Richiesta al modello</string>
     <string name="agent_step_tools">Esecuzione strumento</string>
     <string name="agent_step_compaction">Compressione contesto</string>
-    <string name="agent_failure">Agent non può continuare. Controlla l’attività o avvia una nuova risposta.</string>
     <string name="agent_invalid_settings">Limiti o impostazioni non validi. Controlla i valori e riprova.</string>
     <string name="agent_unsupported">Le chiamate agli strumenti sono disattivate o non supportate. Scegli un altro modello.</string>
     <string name="agent_group_limit">Limite di gruppo Agent raggiunto. Avvia un nuovo ciclo.</string>
@@ -1700,7 +1696,6 @@ Non riusciti: %2$d</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d attivi</string>
     <string name="agent_limits_title">Limiti di esecuzione</string>
     <string name="agent_limits_summary">%1$d turni · %2$d chiamate · %3$d%%</string>
-    <string name="agent_limits_desc">Controlla turni degli strumenti, budget token, tempo attivo e compattazione.</string>
     <string name="agent_limit_watermark_desc">Avvia la compattazione del contesto quando i token raggiungono questa soglia.</string>
     <string name="agent_reset_defaults">Ripristina predefiniti</string>
     <string name="agent_scene_title">Stato della scena</string>
@@ -1861,9 +1856,12 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_test_cancelled">Richiesta di test annullata.</string>
     <string name="tool_settings_test_rate_limited">Limite di richieste raggiunto sul server (429). Riprova più tardi.</string>
     <string name="tool_settings_test_remote_error">L\'API remota ha restituito un errore corrispondente a errorPath.</string>
-    <string name="tool_settings_test_result_title">Anteprima risultato mappato</string>
+    <string name="tool_settings_test_title">Test · %1$s</string>
+    <string name="tool_settings_test_result_size">Dimensione del risultato mappato: %1$d byte</string>
+    <string name="tool_settings_connection_credential_bound">%1$s · Credenziale associata</string>
+    <string name="tool_settings_connection_credential_missing">%1$s · Credenziale richiesta</string>
     <string name="tool_settings_test_timeout">Timeout della richiesta. Verifica l\'host o aumenta il timeout.</string>
-    <string name="tool_settings_test_truncated">Anteprima troncata per adattarsi.</string>
+    <string name="tool_settings_test_truncated">Il risultato mappato è stato troncato.</string>
     <string name="tool_settings_timeout_seconds">Timeout (secondi)</string>
     <string name="tool_settings_tools_tip">Configura qui lettori web e strumenti HTTP personalizzati. Scegli gli strumenti disponibili nella scheda Agent.</string>
     <string name="tool_settings_unbound">Non associato</string>
@@ -1873,10 +1871,8 @@ Non riusciti: %2$d</string>
     <string name="agent_policy_tab">Criteri</string>
     <string name="agent_policy_default">Criteri predefiniti</string>
     <string name="agent_policy_active">Attivi</string>
-    <string name="agent_policy_activate">Attiva</string>
     <string name="agent_policy_create">Nuovi criteri</string>
     <string name="agent_policy_name">Nome dei criteri</string>
-    <string name="agent_policy_read_only">I criteri predefiniti sono di sola lettura. Copiali dall’elenco per personalizzarli.</string>
     <string name="agent_policy_delete">Eliminare i criteri?</string>
     <string name="agent_policy_delete_active">Eliminare «%1$s» e tornare ai criteri predefiniti?</string>
     <string name="agent_policy_delete_message">Eliminare «%1$s»?</string>

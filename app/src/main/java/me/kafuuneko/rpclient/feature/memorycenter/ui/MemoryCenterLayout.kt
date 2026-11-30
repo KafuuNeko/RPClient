@@ -69,7 +69,12 @@ import me.kafuuneko.rpclient.ui.widgets.RpTagPill
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
 
-/** 角色记忆目录页 Compose 入口，展示召回额度设置与全部角色记忆入口。 */
+/**
+ * 展示角色记忆目录和召回额度。
+ *
+ * @param state 页面及其弹窗的渲染状态。
+ * @param emit 提交目录页用户操作。
+ */
 @Composable
 fun MemoryCenterLayout(
     state: MemoryCenterUiState,

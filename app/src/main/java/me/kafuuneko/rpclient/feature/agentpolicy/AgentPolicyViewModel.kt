@@ -10,7 +10,8 @@ import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyTab
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiIntent
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiState
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentToolItem
-import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsEditor
+import me.kafuuneko.rpclient.libs.agent.connection.BuiltinToolOverrideCodec
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigurationStatus
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
@@ -19,6 +20,7 @@ import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -32,7 +34,8 @@ class AgentPolicyViewModel :
     CoreViewModelWithEvent<AgentPolicyUiIntent, AgentPolicyUiState>(AgentPolicyUiState.Loading),
     KoinComponent {
     private val mRuns by inject<AgentRunRepository>()
-    private val mToolSettings by inject<ToolSettingsEditor>()
+    private val mConfigurations by inject<ToolConfigRepository>()
+    private val mToolStatus by inject<ToolConfigurationStatus>()
     private val mCatalog by inject<ToolCatalog>()
     private lateinit var mSource: AgentPolicy
     private lateinit var mInitialForm: AgentPolicyForm
@@ -149,10 +152,8 @@ class AgentPolicyViewModel :
     @UiIntentObserver(AgentPolicyUiIntent.SetGroupTools::class)
     private fun onSetGroupTools(intent: AgentPolicyUiIntent.SetGroupTools) {
         updateForm { form ->
-            val groupIds = form.tools
-                .filter { it.group == intent.group }
-                .mapTo(linkedSetOf()) { it.id }
-            if (groupIds.isEmpty()) return@updateForm form
+            val group = form.toolGroups[intent.group] ?: return@updateForm form
+            val groupIds = group.rows.map { it.item.id }
             val updated = if (intent.enabled) {
                 form.enabledToolIds + groupIds
             } else {
@@ -234,24 +235,36 @@ class AgentPolicyViewModel :
     /** 复用工具配置目录及其就绪状态，保留已授权但暂停的工具供用户撤销。 */
     private suspend fun buildForm(source: AgentPolicy, creating: Boolean): AgentPolicyForm {
         val selected = mRuns.enabledTools(source)
-        val content = mToolSettings.content()
-        // 内置工具从目录提供写记忆标记，HTTP 工具按全局配置显示就绪状态。
-        val builtins = content.builtins.map { tool ->
+        val snapshot = mConfigurations.snapshot()
+        val overrides = snapshot.overrides.associate { it.toolId to it.configJson }
+        // 目录提供内置工具的稳定标签和权限属性，用户覆盖只替换展示名。
+        val builtins = mCatalog.registrations.map { registration ->
+            val specification = registration.specification
+            val label = overrides[specification.toolId]?.let {
+                runCatching { BuiltinToolOverrideCodec.decode(it).displayName }.getOrNull()
+            }
             AgentToolItem(
-                id = tool.id,
-                labelRes = tool.defaultLabelRes,
-                group = tool.group,
-                label = tool.customDisplayName,
-                writesMemory = mCatalog.find(tool.id)?.specification?.writesMemory == true,
+                id = specification.toolId,
+                labelRes = registration.labelRes,
+                group = specification.group,
+                label = label?.takeIf(String::isNotBlank),
+                writesMemory = specification.writesMemory,
             )
         }
-        val http = content.tools.filter { it.enabled || "http.${it.id}" in selected }.map { tool ->
+        // 一份连接可供多个工具共用，凭据就绪状态每个连接只读取一次。
+        val connections = snapshot.connections.associateBy { it.id }
+        val readiness = snapshot.connections.associate { it.id to mToolStatus.connectionState(it) }
+        val http = snapshot.tools.filter { it.enabled || "http.${it.id}" in selected }.map { tool ->
             AgentToolItem(
                 id = "http.${tool.id}",
                 labelRes = R.string.tool_settings_title,
                 group = ToolGroup.Network,
                 label = tool.name,
-                needsConfiguration = tool.needsConfiguration,
+                needsConfiguration = mToolStatus.needsConfiguration(
+                    tool.kind,
+                    connections[tool.connectionId]?.enabled == true,
+                    readiness[tool.connectionId]?.needsConfiguration ?: true,
+                ),
                 globallyDisabled = !tool.enabled,
             )
         }

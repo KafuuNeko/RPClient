@@ -86,6 +86,7 @@ import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
  */
 @Composable
 fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
+    // Agent 关闭时保留设置入口，剧情操作只在启用后展开。
     SettingsSection(title = stringResource(R.string.agent_title)) {
         AgentSettingsSwitchRow(
             title = stringResource(R.string.agent_enable),
@@ -277,6 +278,7 @@ private fun AgentTaskCardHeader(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    // 先确定当前运行状态及摘要，折叠卡仍需传达等待或失败。
     val summary = agentTaskHeaderSummary(task)
     val isRunning = task.active && !task.waiting
     val titleColor = when {
@@ -345,6 +347,7 @@ private fun AgentTaskCardHeader(
 /** 计算单行折叠摘要：优先展示当前正在执行的工具名称或已完成工具次数。 */
 @Composable
 private fun agentTaskHeaderSummary(task: AgentTaskItem): String {
+    // 活动任务优先报告正在执行的工具，再回退到当前运行阶段。
     if (task.active && !task.waiting) {
         val runningTool = task.steps
             .lastOrNull { it.kind == AgentStepKind.Tools }
@@ -388,6 +391,7 @@ private fun agentTaskHeaderSummary(task: AgentTaskItem): String {
 /** 渲染展开后的用量统计、结构化步骤与工具明细，以及独立的思考过程摘要。 */
 @Composable
 private fun AgentTaskExpandedDetails(task: AgentTaskItem) {
+    // 展开后先提供本次生成的用量，再按执行顺序展示过程。
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -437,6 +441,7 @@ private fun AgentTaskExpandedDetails(task: AgentTaskItem) {
 /** 将单个运行步骤渲染为清晰的时间线项；工具步骤展开展示每个具体工具的名称与结果。 */
 @Composable
 private fun AgentStepTimelineRows(step: AgentStepItem) {
+    // 有调用明细的工具步逐条展示，避免再渲染一行重复的工具步。
     if (step.kind == AgentStepKind.Tools && step.toolCalls.isNotEmpty()) {
         step.toolCalls.forEach { call ->
             AgentToolCallRow(call = call)
@@ -483,6 +488,7 @@ private fun AgentStepTimelineRows(step: AgentStepItem) {
 /** 渲染单个工具调用的本地化名称与状态徽标。 */
 @Composable
 private fun AgentToolCallRow(call: AgentToolCallItem) {
+    // 工具执行结束后仍需区分提案是否真正落库。
     val (statusLabelRes, statusColor) = when (call.status) {
         AgentToolCallStatus.Running -> R.string.agent_tool_status_running to MaterialTheme.colorScheme.primary
         AgentToolCallStatus.Failed -> R.string.agent_tool_status_failed to MaterialTheme.colorScheme.error
@@ -747,6 +753,7 @@ private fun AgentSettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
 ) {
+    // 禁用时同步降低标题和副文案对比度，保留当前开关值。
     val titleColor = if (enabled) {
         MaterialTheme.colorScheme.onSurface
     } else {
@@ -801,6 +808,7 @@ private fun AgentSettingsEntryRow(
     AppSurface(
         modifier = Modifier
             .fillMaxWidth()
+            // 整行提供至少 48dp 的触摸区域，文本较短时也能点击。
             .defaultMinSize(minHeight = 48.dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
@@ -864,6 +872,7 @@ private fun formatCompactTokens(tokens: Long): String {
 @Preview(widthDp = 360, showBackground = true)
 @Composable
 private fun AgentTaskCardExpandedPreview() {
+    // 使用已完成多步样例核对窄屏的展开信息和工具状态。
     AppTheme(darkTheme = true, dynamicColor = false) {
         val task = AgentTaskItem(
             id = "run-1",

@@ -1647,7 +1647,6 @@ Thất bại: %2$d</string>
     <string name="agent_title">Agent</string>
     <string name="agent_enable">Bật Agent cho cuộc trò chuyện này</string>
     <string name="agent_model_capability_hint">Công cụ tuân theo cài đặt mô hình. Mô hình chưa rõ khả năng sẽ gọi trực tiếp mà không kiểm tra trả phí.</string>
-    <string name="agent_preset">Mẫu Agent: %1$s</string>
     <string name="agent_memory_read_only">Bộ nhớ chỉ đọc</string>
     <string name="agent_auto_promote">Cho phép tự động nâng phạm vi bộ nhớ</string>
     <string name="agent_select_tools">Chọn công cụ</string>
@@ -1656,14 +1655,12 @@ Thất bại: %2$d</string>
     <string name="agent_limit_requests">Yêu cầu mô hình</string>
     <string name="agent_limit_tokens">Giới hạn tổng Token</string>
     <string name="agent_limit_seconds">Giới hạn thời gian hoạt động (giây)</string>
-    <string name="agent_global_policy_tip">Quyền công cụ, cài đặt bộ nhớ và giới hạn áp dụng cho mọi cuộc trò chuyện đã bật Agent.</string>
     <string name="agent_limit_tool_seconds">Thời gian chờ mỗi công cụ (giây)</string>
     <string name="agent_limit_group_requests">Số yêu cầu mô hình mỗi lượt nhóm</string>
     <string name="agent_limit_group_tokens">Giới hạn token mỗi lượt nhóm</string>
     <string name="agent_limit_auto_batches">Số lượt nhóm tự động</string>
     <string name="agent_limit_group_seconds">Giới hạn thời gian hoạt động nhóm (giây)</string>
     <string name="agent_limit_watermark">Ngưỡng nén ngữ cảnh (%)</string>
-    <string name="agent_scene">Trạng thái cảnh · phiên bản %1$d</string>
     <string name="agent_undo_scene">Hoàn tác thay đổi cảnh cuối</string>
     <string name="agent_answer">Câu trả lời của bạn</string>
     <string name="agent_resume">Trả lời và tiếp tục</string>
@@ -1682,7 +1679,6 @@ Thất bại: %2$d</string>
     <string name="agent_step_model">Yêu cầu mô hình</string>
     <string name="agent_step_tools">Thực thi công cụ</string>
     <string name="agent_step_compaction">Nén ngữ cảnh</string>
-    <string name="agent_failure">Agent không thể tiếp tục. Xem tác vụ hoặc bắt đầu câu trả lời mới.</string>
     <string name="agent_invalid_settings">Giới hạn hoặc cài đặt không hợp lệ. Kiểm tra và thử lại.</string>
     <string name="agent_unsupported">Mô hình này đã tắt hoặc không hỗ trợ gọi công cụ. Hãy chọn mô hình khác.</string>
     <string name="agent_group_limit">Đã đạt giới hạn nhóm Agent. Hãy bắt đầu lượt mới.</string>
@@ -1710,7 +1706,6 @@ Thất bại: %2$d</string>
     <string name="agent_tools_enabled_count">Đã bật %1$d / %2$d</string>
     <string name="agent_limits_title">Giới hạn thực thi</string>
     <string name="agent_limits_summary">%1$d lượt · %2$d lần gọi · %3$d%%</string>
-    <string name="agent_limits_desc">Kiểm soát số lượt gọi công cụ, hạn mức token, thời gian chạy và nén ngữ cảnh.</string>
     <string name="agent_limit_watermark_desc">Tự động nén ngữ cảnh khi token đầu vào đạt tỷ lệ này của ngân sách khả dụng.</string>
     <string name="agent_reset_defaults">Khôi phục mặc định</string>
     <string name="agent_scene_title">Trạng thái cảnh</string>
@@ -1871,9 +1866,12 @@ Thất bại: %2$d</string>
     <string name="tool_settings_test_cancelled">Đã hủy yêu cầu thử nghiệm.</string>
     <string name="tool_settings_test_rate_limited">Bị giới hạn tần suất từ máy chủ (429). Thử lại sau.</string>
     <string name="tool_settings_test_remote_error">API từ xa trả về lỗi khớp với errorPath.</string>
-    <string name="tool_settings_test_result_title">Xem trước kết quả ánh xạ</string>
+    <string name="tool_settings_test_title">Kiểm tra · %1$s</string>
+    <string name="tool_settings_test_result_size">Kích thước kết quả ánh xạ: %1$d byte</string>
+    <string name="tool_settings_connection_credential_bound">%1$s · Đã gắn xác thực</string>
+    <string name="tool_settings_connection_credential_missing">%1$s · Cần thông tin xác thực</string>
     <string name="tool_settings_test_timeout">Hết thời gian chờ. Kiểm tra máy chủ hoặc tăng thời gian chờ.</string>
-    <string name="tool_settings_test_truncated">Kết quả xem trước đã được rút gọn.</string>
+    <string name="tool_settings_test_truncated">Kết quả ánh xạ đã bị cắt bớt.</string>
     <string name="tool_settings_timeout_seconds">Thời gian chờ (giây)</string>
     <string name="tool_settings_tools_tip">Cấu hình trình đọc web và công cụ HTTP tùy chỉnh tại đây. Chọn công cụ được phép dùng trong thẻ Agent.</string>
     <string name="tool_settings_unbound">Chưa gắn kết nối</string>
@@ -1883,10 +1881,8 @@ Thất bại: %2$d</string>
     <string name="agent_policy_tab">Chính sách</string>
     <string name="agent_policy_default">Chính sách mặc định</string>
     <string name="agent_policy_active">Đang dùng</string>
-    <string name="agent_policy_activate">Kích hoạt</string>
     <string name="agent_policy_create">Chính sách mới</string>
     <string name="agent_policy_name">Tên chính sách</string>
-    <string name="agent_policy_read_only">Chính sách mặc định chỉ có thể xem. Hãy sao chép từ danh sách để tùy chỉnh.</string>
     <string name="agent_policy_delete">Xóa chính sách?</string>
     <string name="agent_policy_delete_active">Xóa “%1$s” và chuyển sang chính sách mặc định?</string>
     <string name="agent_policy_delete_message">Xóa “%1$s”?</string>

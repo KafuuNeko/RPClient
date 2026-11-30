@@ -117,6 +117,7 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
 
         /** 消费一帧协议事件，未完成字段只保存在当前缓冲。 */
         override fun accept(type: String, data: JsonObject) {
+            // 保留内容块索引及开闭顺序，未闭合的参数不能提交给执行器。
             data.checkError()
             when (type) {
                 "message_start" -> response = data.objectOrNull("message")?.deepCopy()
