@@ -1887,4 +1887,10 @@
     <string name="agent_policy_save_failed">無法儲存策略。</string>
     <string name="agent_policy_tab_permissions">權限與工具</string>
     <string name="agent_policy_view">檢視</string>
+    <string name="agent_active_time_limit">Agent 主動執行時間已達上限</string>
+    <string name="agent_proposal_evidence">已捨棄 · 正文缺少證據</string>
+    <string name="agent_proposal_policy">已捨棄 · 策略限制</string>
+    <string name="agent_proposal_conflict">已捨棄 · 修訂衝突</string>
+    <string name="agent_proposal_historical">結果未記錄</string>
+    <string name="agent_proposal_discarded">已捨棄</string>
 </resources>

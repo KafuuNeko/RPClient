@@ -1905,4 +1905,10 @@
     <string name="agent_policy_save_failed">Impossible d’enregistrer la politique.</string>
     <string name="agent_policy_tab_permissions">Droits et outils</string>
     <string name="agent_policy_view">Voir</string>
+    <string name="agent_active_time_limit">Temps actif maximal de l’agent atteint</string>
+    <string name="agent_proposal_evidence">Écartée · preuve absente</string>
+    <string name="agent_proposal_policy">Écartée · règle en vigueur</string>
+    <string name="agent_proposal_conflict">Écartée · conflit de version</string>
+    <string name="agent_proposal_historical">Résultat non consigné</string>
+    <string name="agent_proposal_discarded">Écartée</string>
 </resources>

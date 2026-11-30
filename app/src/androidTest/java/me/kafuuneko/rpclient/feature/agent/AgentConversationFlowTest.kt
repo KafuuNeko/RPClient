@@ -1,6 +1,10 @@
 package me.kafuuneko.rpclient.feature.agent
 
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.ViewModel
+import java.io.File
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterIsInstance
@@ -21,11 +25,13 @@ import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.AgentHttpServer
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
@@ -62,6 +68,9 @@ class AgentConversationFlowTest {
     private var mPreset = 0L
     private var mOldPreset = PromptTemplateSnapshot.BUILTIN_ID
     private var mOldStreaming = false
+    private var mOldHistory = 0
+    private var mOldPolicy = 0L
+    private var mPolicy = 0L
     private var mOldSummary = false
 
     /** 仅创建本测试持有的角色，关闭自动摘要以便精确核对请求与用户消息次数。 */
@@ -71,6 +80,8 @@ class AgentConversationFlowTest {
         mOldProvider = AppModel.currentLLMProvider
         mOldPreset = mPresets.getActiveSnapshot().presetId
         mOldStreaming = AppModel.streamEnabled
+        mOldHistory = AppModel.maxPromptHistoryMessages
+        mOldPolicy = AppModel.activeAgentPolicyId
         mOldSummary = AppModel.autoSummaryEnabled
         AppModel.streamEnabled = false
         AppModel.autoSummaryEnabled = false
@@ -97,6 +108,9 @@ class AgentConversationFlowTest {
         mKoin.get<CharacterRepository>().deleteCharacter(mCharacter)
         AppModel.currentLLMProvider = mOldProvider
         AppModel.streamEnabled = mOldStreaming
+        AppModel.maxPromptHistoryMessages = mOldHistory
+        AppModel.activeAgentPolicyId = mOldPolicy
+        if (mPolicy > 0) mRuns.deletePolicy(mPolicy)
         AppModel.autoSummaryEnabled = mOldSummary
         if (mProvider > 0) mKoin.get<LLMRepository>().deleteProvider(mProvider)
         if (mPreset > 0) {
@@ -171,9 +185,17 @@ class AgentConversationFlowTest {
             mGroup = mGroups.createSession(
                 title = "Agent group flow",
                 characterIds = listOf(mCharacter, mOtherCharacter),
-                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                activationStrategy = GroupChatSession.ActivationStrategy.List,
                 allowSelfResponses = false,
                 userPersonaId = mKoin.get<UserPersonaRepository>().active().id
+            )
+            AppModel.maxPromptHistoryMessages = 1
+            mPolicy = mRuns.savePolicy(AgentPolicy(name = "Two batches", maxAutoBatches = 2))
+            mRuns.activatePolicy(mPolicy)
+            mGroups.updateSession(
+                requireNotNull(mGroups.getSessionById(mGroup)).copy(
+                    autoModeEnabled = true
+                )
             )
             val conversation = ConversationRef.Group(mGroup)
             mRuns.setEnabled(conversation = conversation, enabled = true)
@@ -182,21 +204,55 @@ class AgentConversationFlowTest {
                 val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
                 vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
                 withTimeout(15_000) { states.first() }
-                vm.emit(GroupChatUiIntent.SelectSpeaker(mCharacter))
-                vm.emit(GroupChatUiIntent.ChangeInputDraft("Continue the story."))
+                // 在只有一条历史的窗口里，恢复后的第二位成员仍应收到触发消息的原图。
+                val directory = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+                val image = File.createTempFile("agent-lantern", ".png", directory)
+                try {
+                    val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+                    image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    bitmap.recycle()
+                    vm.emit(GroupChatUiIntent.ImageAction(MessageImageAction.Choose()))
+                    vm.emit(
+                        GroupChatUiIntent.ImageAction(
+                            MessageImageAction.Picked(
+                                listOf(
+                                    Uri.fromFile(
+                                        image
+                                    )
+                                )
+                            )
+                        )
+                    )
+                    withTimeout(15_000) { states.first { it.imageState.draft.size == 1 && !it.imageState.loadState.isBusy } }
+                } finally {
+                    image.delete()
+                }
+                vm.emit(GroupChatUiIntent.ChangeInputDraft("Bring the blue lantern."))
                 vm.emit(GroupChatUiIntent.SendMessage)
                 val waiting =
                     withTimeout(15_000) { states.first { it.agentState.question != null && it.conversationState.generationState == GroupChatGenerationState.Idle } }
                 assertFalse(waiting.agentState.question!!.confirmation)
-                vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("North")))
+                vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("PRIVATE_WAYPOINT")))
                 vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.SubmitAnswer(false)))
-                withTimeout(15_000) { states.first { state -> state.agentState.answerDraft.isBlank() && state.agentState.tasks.any { it.messageId != null && !it.active } } }
+                withTimeout(30_000) {
+                    states.first { state ->
+                        state.agentState.answerDraft.isBlank() && state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            state.agentState.tasks.count { it.messageId != null && !it.active } == 4
+                    }
+                }
             }
             assertEquals(
                 "The party heads north.",
                 mKoin.get<AppDatabase>().getGroupChatMessageDao().getMessages(mGroup).last().content
             )
-            assertEquals(2, server.requests.size)
+            assertEquals(5, server.requests.size)
+            val nextSpeaker = server.requests[2].toString()
+            assertTrue(nextSpeaker.contains("Bring the blue lantern."))
+            assertTrue(nextSpeaker.contains("data:image/"))
+            assertTrue(nextSpeaker.contains("The party heads north."))
+            assertFalse(nextSpeaker.contains("PRIVATE_WAYPOINT"))
+            val runs = mRuns.observe(conversation).first()
+            assertEquals(listOf(2, 2), runs.groupBy { it.batchId }.values.map { it.size })
             assertTrue(server.requests.all { request -> instruction in request.toString() })
             mKoin.get<AgentRunManager>().stop(conversation)
         }

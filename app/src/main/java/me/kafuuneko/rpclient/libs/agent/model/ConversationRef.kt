@@ -16,6 +16,7 @@ data class AgentExecutionToken(
     val runId: String,
     val historyVersion: Long,
     val executionEpoch: Long,
+    val replacingMessageId: Long? = null,
 )
 
 /** 持久化运行状态；等待用户属于可恢复挂起，不能当作完成释放运行归属。 */

@@ -1894,4 +1894,10 @@ Gagal: %2$d</string>
     <string name="agent_policy_save_failed">Kebijakan tidak dapat disimpan.</string>
     <string name="agent_policy_tab_permissions">Izin &amp; alat</string>
     <string name="agent_policy_view">Lihat</string>
+    <string name="agent_active_time_limit">Batas waktu aktif agen tercapai</string>
+    <string name="agent_proposal_evidence">Diabaikan · bukti tidak ada</string>
+    <string name="agent_proposal_policy">Diabaikan · kebijakan</string>
+    <string name="agent_proposal_conflict">Diabaikan · konflik revisi</string>
+    <string name="agent_proposal_historical">Hasil tidak tercatat</string>
+    <string name="agent_proposal_discarded">Diabaikan</string>
 </resources>

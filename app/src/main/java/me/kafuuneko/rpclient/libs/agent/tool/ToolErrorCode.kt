@@ -55,6 +55,7 @@ object ToolErrorCode {
     const val INVALID_URL = "invalid_url"
     const val LOCAL_DATA_UNAVAILABLE_OR_CHANGED = "local_data_unavailable_or_changed"
     const val LORE_NOT_VISIBLE = "lore_not_visible"
+    const val MESSAGE_NOT_VISIBLE = "message_not_visible"
     const val MEMORY_NOT_VISIBLE = "memory_not_visible"
     const val MEMORY_PENDING_INVALIDATION = "memory_pending_invalidation"
     const val MEMORY_REVISION_CONFLICT = "memory_revision_conflict"
@@ -68,6 +69,7 @@ object ToolErrorCode {
     const val TOOL_EXECUTION_FAILED = "tool_execution_failed"
     const val TOOL_OUTCOME_UNKNOWN = "tool_outcome_unknown"
     const val TOOL_RESULT_TOO_LARGE = "tool_result_too_large"
+    const val TOOL_CALL_LIMIT = "tool_call_limit"
     const val TOOL_TIMEOUT = "tool_timeout"
     const val UNKNOWN_TOOL = "unknown_tool"
 }

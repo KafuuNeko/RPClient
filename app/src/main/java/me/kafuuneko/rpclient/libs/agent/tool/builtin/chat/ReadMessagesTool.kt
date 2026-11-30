@@ -16,7 +16,8 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
         val messages = mData.messageWindow(
             context.token.conversation,
             arguments["message_id"].asLong,
-            arguments["context"]?.asInt ?: 0
+            arguments["context"]?.asInt ?: 0,
+            excludedMessageId = context.token.replacingMessageId
         )
         val text =
             messages.joinToString("\n\n") { "[${it.id} ${if (it.user) "user" else "character"}]\n${it.content}" }

@@ -1915,4 +1915,10 @@
     <string name="agent_policy_save_failed">Не удалось сохранить политику.</string>
     <string name="agent_policy_tab_permissions">Права и инструменты</string>
     <string name="agent_policy_view">Просмотр</string>
+    <string name="agent_active_time_limit">Достигнут предел активного времени агента</string>
+    <string name="agent_proposal_evidence">Отклонено · нет подтверждения</string>
+    <string name="agent_proposal_policy">Отклонено · ограничение политики</string>
+    <string name="agent_proposal_conflict">Отклонено · конфликт версий</string>
+    <string name="agent_proposal_historical">Результат не записан</string>
+    <string name="agent_proposal_discarded">Отклонено</string>
 </resources>

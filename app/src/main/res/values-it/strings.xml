@@ -1884,4 +1884,10 @@ Non riusciti: %2$d</string>
     <string name="agent_policy_save_failed">Impossibile salvare i criteri.</string>
     <string name="agent_policy_tab_permissions">Permessi e strumenti</string>
     <string name="agent_policy_view">Visualizza</string>
+    <string name="agent_active_time_limit">Tempo attivo massimo per l’agente raggiunto</string>
+    <string name="agent_proposal_evidence">Scartata · prova assente</string>
+    <string name="agent_proposal_policy">Scartata · criterio attivo</string>
+    <string name="agent_proposal_conflict">Scartata · conflitto di versione</string>
+    <string name="agent_proposal_historical">Esito non registrato</string>
+    <string name="agent_proposal_discarded">Scartata</string>
 </resources>

@@ -1898,4 +1898,10 @@
     <string name="agent_policy_save_failed">Die Richtlinie konnte nicht gespeichert werden.</string>
     <string name="agent_policy_tab_permissions">Rechte &amp; Tools</string>
     <string name="agent_policy_view">Ansehen</string>
+    <string name="agent_active_time_limit">Zeitlimit für die aktive Agentenausführung erreicht</string>
+    <string name="agent_proposal_evidence">Verworfen · Beleg fehlt</string>
+    <string name="agent_proposal_policy">Verworfen · Richtlinie</string>
+    <string name="agent_proposal_conflict">Verworfen · Versionskonflikt</string>
+    <string name="agent_proposal_historical">Ergebnis nicht erfasst</string>
+    <string name="agent_proposal_discarded">Verworfen</string>
 </resources>

@@ -19,6 +19,8 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.room.entity.AgentRun
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 
@@ -49,7 +51,7 @@ class AgentTaskPresenter(
                     AgentStepKind.Model -> R.string.agent_step_model
                 }
                 val stepTools = invocationsByStep[step.id].orEmpty().map { invocation ->
-                    toToolCallItem(invocation, customToolLabels)
+                    toToolCallItem(invocation, customToolLabels, run.state)
                 }
                 AgentStepItem(
                     kindRes = kindRes,
@@ -74,7 +76,11 @@ class AgentTaskPresenter(
                 steps = steps,
                 liveText = if (isActive) progress?.text.orEmpty() else "",
                 reasoning = progress?.reasoning.orEmpty(),
-                reasonRes = R.string.agent_repeated_reads.takeIf { run.outcomeCode == "repeated_reads" },
+                reasonRes = when (run.outcomeCode) {
+                    AgentActiveTimeLimit.CODE -> R.string.agent_active_time_limit
+                    "repeated_reads" -> R.string.agent_repeated_reads
+                    else -> null
+                },
                 characterId = run.characterId,
                 runState = run.state,
             )
@@ -127,6 +133,7 @@ class AgentTaskPresenter(
     private fun toToolCallItem(
         invocation: ToolInvocation,
         customLabels: Map<String, String>,
+        runState: AgentRunState,
     ): AgentToolCallItem {
         // 优先从目录或当前 HTTP 配置取展示名，已删除外部工具统一回退中性标签。
         val labelRes = mCatalog.find(invocation.toolId)?.labelRes
@@ -144,7 +151,18 @@ class AgentTaskPresenter(
         }
         val disposition = when (invocation.writeDisposition) {
             ToolWriteDisposition.Committed.name -> AgentWriteDisposition.Committed
-            ToolWriteDisposition.Proposed.name -> AgentWriteDisposition.Proposed
+            ToolWriteDisposition.Proposed.name -> when (invocation.proposalOutcome) {
+                ProposalOutcome.Applied.name -> AgentWriteDisposition.Committed
+                ProposalOutcome.EvidenceRejected.name -> AgentWriteDisposition.EvidenceRejected
+                ProposalOutcome.PolicyRejected.name -> AgentWriteDisposition.PolicyRejected
+                ProposalOutcome.Conflict.name -> AgentWriteDisposition.Conflict
+                else -> when {
+                    runState == AgentRunState.Completed -> AgentWriteDisposition.Historical
+                    runState.isTerminal -> AgentWriteDisposition.Discarded
+                    else -> AgentWriteDisposition.Proposed
+                }
+            }
+
             else -> null
         }
         return AgentToolCallItem(

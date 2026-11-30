@@ -3,7 +3,7 @@ package me.kafuuneko.rpclient.libs.agent.runtime
 import com.google.gson.JsonObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
@@ -67,12 +67,17 @@ class AgentRuntime(
             val policy = mRuns.policy()
             checkpoint.pending?.let { pending ->
                 val results = executeTools(token, checkpoint, pending, policy)
+                val nextPlan = mComposer.selectTools(checkpoint.plan, token.runId, policy)
+                val exchange = mComposer.fitResultPages(
+                    nextPlan, checkpoint.exchanges,
+                    LLMToolExchange(pending, results, checkpoint.pendingInstruction)
+                )
                 checkpoint = checkpoint.copy(
-                    exchanges = checkpoint.exchanges + LLMToolExchange(
-                        pending,
-                        results,
-                        checkpoint.pendingInstruction
-                    ), pending = null, pendingStepId = 0, pendingInstruction = ""
+                    plan = nextPlan,
+                    exchanges = checkpoint.exchanges + exchange,
+                    pending = null,
+                    pendingStepId = 0,
+                    pendingInstruction = ""
                 )
                 if (repeatsWithoutProgress(checkpoint)) {
                     mustFinalize = true
@@ -80,7 +85,7 @@ class AgentRuntime(
                 }
                 save(token, checkpoint)
             }
-            checkpoint =
+            if (checkpoint.exchanges.isEmpty()) checkpoint =
                 checkpoint.copy(plan = mComposer.selectTools(checkpoint.plan, token.runId, policy))
             if (checkpoint.exchanges.isEmpty()) checkpoint = compactOnce(token, checkpoint, policy)
             val plan = checkpoint.plan
@@ -92,8 +97,11 @@ class AgentRuntime(
             val batch = mRuns.batchUsage(token)
             val groupNearLimit = token.conversation is ConversationRef.Group &&
                 (batch.first >= policy.maxGroupModelRequests - 1 || batch.second + 2 * (inputTokens + plan.input.provider.maxTokens) >= policy.maxGroupTotalTokens)
+            // 余量不足以继续容纳一次短工具交换时，直接保留正文收尾。
+            val contextNearLimit =
+                inputTokens + MIN_EXCHANGE_TOKENS >= plan.input.provider.contextTokens - plan.input.provider.maxTokens
             val nearingLimit =
-                groupNearLimit || mustFinalize || run.toolRounds >= policy.maxToolRounds || run.toolCalls >= policy.maxToolCalls || run.modelRequests >= policy.maxModelRequests - 1 ||
+                groupNearLimit || mustFinalize || contextNearLimit || run.toolRounds >= policy.maxToolRounds || run.toolCalls >= policy.maxToolCalls || run.modelRequests >= policy.maxModelRequests - 1 ||
                     run.totalTokens + 2 * (inputTokens + plan.input.provider.maxTokens) >= policy.maxTotalTokens
             val guidance =
                 if (nearingLimit) plan.finalizeInstruction else if (checkpoint.exchanges.lastOrNull()?.results?.any { it["kind"]?.asString != "success" } == true) plan.errorInstruction else ""
@@ -166,7 +174,7 @@ class AgentRuntime(
         if (request.choice == LLMToolChoice.None) mPartials[token.conversation.key] =
             AgentPartialReply(token, plan, "")
         // 在剩余主动时间预算内执行模型请求，仅对禁工具收尾请求记录可挽救正文。
-        val turn = withTimeout(activeBudget(token, policy)) {
+        val turn = withinActiveBudget(token, policy, plan.input.groupSchedule) {
             if (!plan.input.streaming) mLLM.generateToolTurn(plan.input.provider, request)
             else {
                 var finished: LLMToolTurn? = null
@@ -238,9 +246,12 @@ class AgentRuntime(
         }
         // 在剩余主动预算内执行工具批次并记录主动耗时。
         val start = System.nanoTime()
-        val remaining = activeBudget(token, policy)
         val results =
-            withTimeout(remaining) { mExecutor.executeBatch(token, calls) }
+            withinActiveBudget(
+                token,
+                policy,
+                checkpoint.plan.input.groupSchedule
+            ) { mExecutor.executeBatch(token, calls) }
         mRuns.addActiveTime(token, (System.nanoTime() - start) / 1_000_000)
         // 致命错误直接终止运行，等待用户前持久化检查点并释放执行栈。
         if (results.any { it is ToolResult.FatalError }) throw AgentRuntimeException(ToolErrorCode.TOOL_EXECUTION_FAILED)
@@ -291,7 +302,12 @@ class AgentRuntime(
         val step = mRuns.reserveRequest(token, UUID.randomUUID().toString(), estimate, true)
         val start = System.nanoTime()
         val response = try {
-            withTimeout(activeBudget(token, policy)) { mLLM.generateToolTurn(provider, request) }
+            withinActiveBudget(token, policy, plan.input.groupSchedule) {
+                mLLM.generateToolTurn(
+                    provider,
+                    request
+                )
+            }
         } catch (error: LLMToolProtocolException) {
             if (error.code != ToolErrorCode.INCOMPLETE_OR_REJECTED) throw error
             // 额度截断的摘要不替换历史，保守保留已消耗估算且只尝试一次。
@@ -325,19 +341,34 @@ class AgentRuntime(
         )
     }
 
+    /** 只有本层耗时用尽才记为预算失败，外部停止信号沿调用链传播。 */
+    private suspend fun <T : Any> withinActiveBudget(
+        token: AgentExecutionToken,
+        policy: AgentPolicy,
+        schedule: AgentGroupSchedule,
+        block: suspend () -> T,
+    ): T {
+        val remaining = activeBudget(token, policy, schedule.previousActiveMillis)
+        return withTimeoutOrNull(remaining) { block() } ?: run {
+            mRuns.addActiveTime(token, remaining)
+            throw AgentActiveTimeLimit()
+        }
+    }
+
     /** 单成员与群聊批次同时约束当前请求，等待用户不进入主动耗时。 */
     private suspend fun activeBudget(
         token: AgentExecutionToken,
-        policy: AgentPolicy
+        policy: AgentPolicy,
+        previousActiveMillis: Long,
     ): Long {
         val run = requireNotNull(mRuns.get(token.runId))
         val own = policy.maxActiveMillis - run.activeMillis
         val batch =
-            if (token.conversation is ConversationRef.Group && run.batchId != null) policy.maxGroupActiveMillis - mRuns.batchUsage(
+            if (token.conversation is ConversationRef.Group && run.batchId != null) policy.maxGroupActiveMillis - previousActiveMillis - mRuns.batchUsage(
                 token
             ).third else Long.MAX_VALUE
         return minOf(own, batch).takeIf { it > 0 }
-            ?: throw AgentRuntimeException("active_budget_exceeded")
+            ?: throw AgentActiveTimeLimit()
     }
 
     /** 确定性读取连续三轮完全相同时没有进展；随机工具永远不触发此拦截。 */
@@ -365,4 +396,9 @@ class AgentRuntime(
             })
         }.distinct().size == 1
     }
+
+    private companion object {
+        const val MIN_EXCHANGE_TOKENS = 256
+    }
+
 }

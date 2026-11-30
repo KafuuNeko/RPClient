@@ -1887,4 +1887,10 @@
     <string name="agent_policy_save_failed">정책을 저장할 수 없습니다.</string>
     <string name="agent_policy_tab_permissions">권한 및 도구</string>
     <string name="agent_policy_view">보기</string>
+    <string name="agent_active_time_limit">에이전트 실행 시간이 한도에 도달했습니다</string>
+    <string name="agent_proposal_evidence">폐기됨 · 근거 없음</string>
+    <string name="agent_proposal_policy">폐기됨 · 정책 제한</string>
+    <string name="agent_proposal_conflict">폐기됨 · 버전 충돌</string>
+    <string name="agent_proposal_historical">결과 기록 없음</string>
+    <string name="agent_proposal_discarded">폐기됨</string>
 </resources>

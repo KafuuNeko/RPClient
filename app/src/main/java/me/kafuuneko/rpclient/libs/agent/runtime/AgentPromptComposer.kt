@@ -4,12 +4,15 @@ import java.util.concurrent.ConcurrentHashMap
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.llm.RoutingSessionId
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
 import me.kafuuneko.rpclient.libs.macro.MacroScope
@@ -145,7 +148,7 @@ class AgentPromptComposer(
                 .orEmpty()
         ).map(render).filter(String::isNotBlank).joinToString("\n\n")
         // 组装固定系统前缀、当前剧情状态与去重后的可见记忆上下文。
-        val scene = mScenes.get(input.conversation)
+        val scene = mScenes.forGeneration(input.conversation, input.replacingMessageId)
         val prefix = listOfNotNull(
             input.provider.systemPrompt.takeIf(String::isNotBlank)
                 ?.let { LLMMessage(LLMMessageRole.System, it) },
@@ -199,6 +202,52 @@ class AgentPromptComposer(
                 plan.input.streaming
             ) { it.uuid }).toLong() +
             tokenizer.countImages(request.base.messages.flatMap { it.images })
+    }
+
+    /** 按发送协议的真实投影缩小本轮文本页，为收尾指令和模型输出保留空间。 */
+    fun fitResultPages(
+        plan: AgentTurnPlan,
+        history: List<LLMToolExchange>,
+        exchange: LLMToolExchange
+    ): LLMToolExchange {
+        if (exchange.results.none { it.has("textOffset") }) return exchange
+        val budget = plan.input.provider.contextTokens - plan.input.provider.maxTokens
+        val base = request(plan)
+        fun cost(candidate: LLMToolExchange): Long {
+            val request = base.copy(exchanges = history + candidate)
+            return maxOf(
+                inputTokens(
+                    plan,
+                    request.copy(
+                        choice = LLMToolChoice.None,
+                        tailInstruction = plan.finalizeInstruction
+                    )
+                ),
+                inputTokens(plan, request.copy(tailInstruction = plan.errorInstruction))
+            )
+        }
+        if (cost(exchange) <= budget) return exchange
+
+        // 缩小同批所有文本页直到能完整回填，来源、调用记录和非分页结果保持原样。
+        fun limited(limit: Int) = exchange.copy(results = exchange.results.map { result ->
+            ToolResultCodec.limitTextPage(result, limit)
+        })
+
+        val minimum = limited(0)
+        val fixedCost = cost(minimum)
+        if (fixedCost >= budget) return minimum
+        // 超长页占用可用空间的一部分，后续按游标读取时仍能容纳另一条调用及其结果。
+        val target = budget - (budget - fixedCost) / 3
+        var low = 0
+        var high = exchange.results.maxOfOrNull {
+            it.getAsJsonObject("data")?.get("text")?.takeIf { it.isJsonPrimitive }?.asString?.length
+                ?: 0
+        } ?: 0
+        while (low < high) {
+            val middle = low + (high - low + 1) / 2
+            if (cost(limited(middle)) <= target) low = middle else high = middle - 1
+        }
+        return limited(low)
     }
 
     /** 按最新应用策略选取下次模型请求的工具，并保留本次请求的契约指纹。 */

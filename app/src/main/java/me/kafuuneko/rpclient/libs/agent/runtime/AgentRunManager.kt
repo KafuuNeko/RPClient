@@ -75,6 +75,7 @@ class AgentRunManager(
             mJobs[input.conversation.key] = currentCoroutineContext().job
             val started =
                 mRuns.start(input.conversation, input.characterId, input.personaId, input.batchId)
+                    .copy(replacingMessageId = input.replacingMessageId)
             token = started
             val checkpoint =
                 AgentRuntimeCheckpoint(mComposer.prepare(input = input, token = started))
@@ -133,7 +134,10 @@ class AgentRunManager(
                 }
                 mRuns.confirmInvocation(current, invocation.id)
             }
-            mRuntime.execute(current, checkpoint)
+            mRuntime.execute(
+                current.copy(replacingMessageId = checkpoint.plan.input.replacingMessageId),
+                checkpoint
+            )
         } catch (error: Exception) {
             token?.let { finishOnFailure(it, error) }
             throw error
@@ -220,7 +224,8 @@ class AgentRunManager(
             // 旧库或旧运行的迟到收尾只能终止自身，不能撤销之后启动的新占有者。
             mRuns.abortOwned(
                 token,
-                if (error is CancellationException) AgentRunState.Cancelled else AgentRunState.Failed
+                if (error is CancellationException) AgentRunState.Cancelled else AgentRunState.Failed,
+                AgentActiveTimeLimit.CODE.takeIf { error is AgentActiveTimeLimit }
             )
             mComposer.releaseTools(token.runId)
         }

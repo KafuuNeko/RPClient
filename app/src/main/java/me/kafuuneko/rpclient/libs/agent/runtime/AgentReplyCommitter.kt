@@ -9,6 +9,7 @@ import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
+import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.repository.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
@@ -52,14 +53,6 @@ class AgentReplyCommitter(
         if (accepted.isBlank()) throw AgentRuntimeException("empty_final_content")
         val proposals = mData.proposedWrites(token.runId)
         val input = plan.input
-        // 未被清洗后正文支持的提案不进入事务，不能借工具返回伪造已发生剧情。
-        val supported = proposals.mapNotNull { proposal ->
-            val matched = AgentLocalDataRepository.matchEvidenceQuote(
-                content = accepted,
-                quote = proposal.body["evidence"].asString,
-            ) ?: return@mapNotNull null
-            proposal.copy(body = proposal.body.apply { addProperty("evidence", matched) })
-        }
         return mRuns.commitAuthorized(token) {
             val id = persistBody(input, accepted)
             val context = ToolExecutionContext(
@@ -72,23 +65,41 @@ class AgentReplyCommitter(
             // 提案可能来自挂起前的工具调用，写入时应用同一份当前全局策略。
             val policy = mRuns.policy()
             val enabledTools = mRuns.enabledTools(policy)
-            supported.forEach { proposal ->
+            proposals.forEach { proposal ->
+                val body = proposal.body
                 val promotionNeedsConsent =
-                    proposal.body["operation"].asString == MemoryOperation.Promote.id &&
+                    body["operation"].asString == MemoryOperation.Promote.id &&
                         !policy.autoPromoteMemory && !proposal.confirmationGranted
-                if (proposal.toolId in enabledTools && !(policy.memoryReadOnly && proposal.writesMemory) &&
-                    !promotionNeedsConsent
-                ) {
-                    mProposals.commit(context, proposal.body, id)
+                // 延迟提交的用户证据核对原文及指纹，新剧情则核对清洗后的正文。
+                val quote = body["evidence"].asString
+                val fromUser =
+                    (body["sourceMessageId"]?.asLong ?: 0) > 0 && body.has("sourceFingerprint")
+                val matched = if (fromUser) {
+                    quote.takeIf { mData.proposalSource(context, body, id)?.user == true }
+                } else AgentLocalDataRepository.matchEvidenceQuote(accepted, quote)
+                val outcome = when {
+                    proposal.toolId !in enabledTools || policy.memoryReadOnly && proposal.writesMemory || promotionNeedsConsent -> ProposalOutcome.PolicyRejected
+                    matched == null -> ProposalOutcome.EvidenceRejected
+                    else -> {
+                        body.addProperty("evidence", matched)
+                        if (mProposals.commit(
+                                context,
+                                body,
+                                id
+                            )
+                        ) ProposalOutcome.Applied else ProposalOutcome.Conflict
+                    }
                 }
+                mDatabase.getAgentRunDao()
+                    .resolveProposals(token.runId, proposal.invocationIds, outcome.name)
             }
             mRuns.attachMessage(token, id)
         }
     }
 
-    /** 取消时只提交已知最终阶段的正文；群聊原位重生成必须等待完整结果。 */
+    /** 取消时只提交已知最终阶段的正文；原位重生成必须等待完整结果。 */
     internal suspend fun persistPartial(plan: AgentTurnPlan, accepted: String): Long? {
-        if (accepted.isBlank() || (plan.input.conversation is ConversationRef.Group && plan.input.replacingMessageId != null)) return null
+        if (accepted.isBlank() || plan.input.replacingMessageId != null) return null
         return persistBody(plan.input, accepted)
     }
 

@@ -756,12 +756,22 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
     internal suspend fun visibleToAgent(
         target: MemoryTarget,
         speakerId: Long,
-        personaId: Long
+        personaId: Long,
+        excludedMessageId: Long = 0,
     ): List<MemoryEntry> = mDatabase.withTransaction {
         val info = targetInfo(target)
         require(info.personaId == personaId && info.characters.any { it.id == speakerId }) { "Invalid memory reader" }
-        val local = store(target).eligible(target.id, personaId, speakerId, 0, 0)
-        local + if (info.inherit) inherited(target, speakerId, personaId) else emptyList()
+        val local = store(target).eligible(
+            target.id, personaId, speakerId,
+            excludedChatId = if (target is MemoryTarget.Chat) excludedMessageId else 0,
+            excludedGroupId = if (target is MemoryTarget.Group) excludedMessageId else 0
+        )
+        local + if (info.inherit) inherited(
+            target,
+            speakerId,
+            personaId,
+            excludedMessageId
+        ) else emptyList()
     }
 
     /**

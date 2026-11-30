@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "4c4bda324d68d8efc85de51e72ff7bf0",
+    "identityHash": "0c76a5cc6fdb3d4bd740879adb35a51c",
     "entities": [
       {
         "tableName": "tool_connections",
@@ -469,7 +469,7 @@
       },
       {
         "tableName": "tool_invocations",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `runId` TEXT NOT NULL, `stepId` INTEGER NOT NULL, `ordinal` INTEGER NOT NULL, `remoteCallId` TEXT, `toolId` TEXT NOT NULL, `contractVersion` INTEGER NOT NULL, `definitionDigest` TEXT NOT NULL, `argumentsDigest` TEXT NOT NULL, `state` TEXT NOT NULL, `confirmationGranted` INTEGER NOT NULL, `awaitingKind` TEXT, `createdAt` INTEGER NOT NULL, `completedAt` INTEGER, `resultDigest` TEXT, `checkpointKey` TEXT, `writeDisposition` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`runId`) REFERENCES `agent_runs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`stepId`) REFERENCES `agent_steps`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `runId` TEXT NOT NULL, `stepId` INTEGER NOT NULL, `ordinal` INTEGER NOT NULL, `remoteCallId` TEXT, `toolId` TEXT NOT NULL, `contractVersion` INTEGER NOT NULL, `definitionDigest` TEXT NOT NULL, `argumentsDigest` TEXT NOT NULL, `state` TEXT NOT NULL, `confirmationGranted` INTEGER NOT NULL, `awaitingKind` TEXT, `createdAt` INTEGER NOT NULL, `completedAt` INTEGER, `resultDigest` TEXT, `checkpointKey` TEXT, `writeDisposition` TEXT, `proposalOutcome` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`runId`) REFERENCES `agent_runs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`stepId`) REFERENCES `agent_steps`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -565,6 +565,11 @@
           {
             "fieldPath": "writeDisposition",
             "columnName": "writeDisposition",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "proposalOutcome",
+            "columnName": "proposalOutcome",
             "affinity": "TEXT"
           }
         ],
@@ -863,7 +868,7 @@
       },
       {
         "tableName": "scene_state_revisions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `conversationKey` TEXT NOT NULL, `revision` INTEGER NOT NULL, `effectiveAfterMessageId` INTEGER NOT NULL, `stateJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`conversationKey`) REFERENCES `scene_states`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `conversationKey` TEXT NOT NULL, `revision` INTEGER NOT NULL, `effectiveAfterMessageId` INTEGER NOT NULL, `stateJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `undoRevision` INTEGER NOT NULL, FOREIGN KEY(`conversationKey`) REFERENCES `scene_states`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -898,6 +903,12 @@
           {
             "fieldPath": "createdAt",
             "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "undoRevision",
+            "columnName": "undoRevision",
             "affinity": "INTEGER",
             "notNull": true
           }
@@ -5330,7 +5341,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4c4bda324d68d8efc85de51e72ff7bf0')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0c76a5cc6fdb3d4bd740879adb35a51c')"
     ]
   }
 }

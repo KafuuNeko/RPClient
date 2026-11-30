@@ -114,6 +114,10 @@ interface AgentRunDao {
     @Insert
     suspend fun insertInvocation(value: ToolInvocation)
 
+    /** 在最终正文事务中记录同一提案的所有调用结果，包含幂等复用的调用。 */
+    @Query("UPDATE tool_invocations SET proposalOutcome = :outcome WHERE runId = :runId AND id IN (:ids)")
+    suspend fun resolveProposals(runId: String, ids: List<String>, outcome: String)
+
     /** 更新调用结果引用，不保存参数与结果正文。 */
     @Update
     suspend fun updateInvocation(value: ToolInvocation)

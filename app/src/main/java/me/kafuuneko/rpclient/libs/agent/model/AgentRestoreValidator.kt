@@ -95,6 +95,12 @@ object AgentRestoreValidator {
             OR i.writeDisposition NOT IN ('Proposed','Committed')
         """.trimIndent()
         )
+        rejectRows(
+            db, """
+            SELECT 1 FROM tool_invocations WHERE proposalOutcome IS NOT NULL AND
+            (writeDisposition IS NOT 'Proposed' OR proposalOutcome NOT IN ('Applied','EvidenceRejected','PolicyRejected','Conflict'))
+        """.trimIndent()
+        )
         // 调用主键必须能由客户端身份重建，远程 callId 不参与去重。
         db.query("SELECT id, runId, stepId, ordinal, definitionDigest, argumentsDigest FROM tool_invocations")
             .use { rows ->
@@ -123,6 +129,10 @@ object AgentRestoreValidator {
             ((p.chatId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.id = r.effectiveAfterMessageId AND m.sessionId = p.chatId))
             OR (p.groupId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM group_chat_messages m WHERE m.id = r.effectiveAfterMessageId AND m.sessionId = p.groupId))))
         """.trimIndent()
+        )
+        rejectRows(
+            db,
+            "SELECT 1 FROM scene_state_revisions WHERE undoRevision < -1 OR undoRevision >= revision"
         )
         // 核验当前剧情快照与最新修订号一致，并校验全部快照 JSON 结构合法。
         rejectRows(

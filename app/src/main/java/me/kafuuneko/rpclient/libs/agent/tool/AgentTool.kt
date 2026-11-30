@@ -46,6 +46,8 @@ sealed interface ToolResult {
         val writeDisposition: ToolWriteDisposition? = null,
         val truncated: Boolean = false,
         val nextCursor: String? = null,
+        /** 可按 UTF-16 位置继续读取的领域文本页起点。 */
+        val textOffset: Int? = null,
     ) : ToolResult
 
     data class RecoverableError(val code: String) : ToolResult

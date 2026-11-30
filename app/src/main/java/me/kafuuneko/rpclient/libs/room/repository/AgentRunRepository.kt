@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentActiveTimeLimit
 import androidx.room.withTransaction
 import java.util.UUID
 import me.kafuuneko.rpclient.libs.AppModel
@@ -10,6 +11,8 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.AgentStepType
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
+import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolUserRequestKind
@@ -306,7 +309,7 @@ class AgentRunRepository(
         }
         check(run.state != AgentRunState.WaitingForUser) { "Agent run is awaiting user" }
         // 已有调用的回放不额外计数；全新调用在派发前消耗额度。
-        check(run.toolCalls < policy.maxToolCalls) { "Tool invocation limit exceeded" }
+        if (run.toolCalls >= policy.maxToolCalls) throw ToolPreparationException(ToolErrorCode.TOOL_CALL_LIMIT)
         mDao.insertInvocation(invocation)
         mDao.updateRun(
             run.copy(
@@ -486,11 +489,15 @@ class AgentRunRepository(
         }
 
     /** 仅撤销仍归属于旧运行的执行权；历史冲突后也不能遗留锁死的占有者。 */
-    suspend fun abortOwned(token: AgentExecutionToken, state: AgentRunState) =
+    suspend fun abortOwned(
+        token: AgentExecutionToken,
+        state: AgentRunState,
+        outcome: String? = null
+    ) =
         mDatabase.withTransaction {
             val run = mDao.run(token.runId) ?: return@withTransaction
             if (run.activeConversationKey != token.conversation.key) return@withTransaction
-            interrupt(run, state)
+            interrupt(run.copy(outcomeCode = outcome ?: run.outcomeCode), state)
         }
 
     /** 等待超时独立于冷启动回收，不能误中止同进程仍在执行的网络请求。 */
@@ -565,10 +572,12 @@ class AgentRunRepository(
         // 先校验单次运行与群聊批次的剩余请求、Token 及主动耗时限额。
         val run = checkAuthorized(token)
         val policy = policy()
-        check(run.modelRequests < policy.maxModelRequests && run.totalTokens + estimate <= policy.maxTotalTokens && run.activeMillis < policy.maxActiveMillis) { "Agent cost limit reached" }
+        if (run.activeMillis >= policy.maxActiveMillis) throw AgentActiveTimeLimit()
+        check(run.modelRequests < policy.maxModelRequests && run.totalTokens + estimate <= policy.maxTotalTokens) { "Agent cost limit reached" }
         if (token.conversation is ConversationRef.Group && run.batchId != null) {
             val batch = mDao.batchRuns(run.batchId, token.conversation.key)
-            check(batch.sumOf { it.modelRequests } < policy.maxGroupModelRequests && batch.sumOf { it.totalTokens } + estimate <= policy.maxGroupTotalTokens && batch.sumOf { it.activeMillis } < policy.maxGroupActiveMillis) { "Agent group cost limit reached" }
+            if (batch.sumOf { it.activeMillis } >= policy.maxGroupActiveMillis) throw AgentActiveTimeLimit()
+            check(batch.sumOf { it.modelRequests } < policy.maxGroupModelRequests && batch.sumOf { it.totalTokens } + estimate <= policy.maxGroupTotalTokens) { "Agent group cost limit reached" }
         }
         // 写入步骤并预先累加估算成本，防止失败重试绕过限额。
         val step = appendStep(
@@ -617,6 +626,10 @@ class AgentRunRepository(
         )
     }
 
+    /** 群聊外层调度从已持久化的成员账本累加主动耗时，不计入等待回答的时间。 */
+    suspend fun groupBatchActiveMillis(conversation: ConversationRef.Group, batchId: String): Long =
+        mDao.batchRuns(batchId, conversation.key).sumOf { it.activeMillis }
+
     /** 群聊成员共用同一批次账本，收尾请求也需为其他成员已耗额度留出空间。 */
     suspend fun batchUsage(token: AgentExecutionToken): Triple<Int, Long, Long> {
         val run = requireNotNull(mDao.run(token.runId))
@@ -631,7 +644,7 @@ class AgentRunRepository(
     suspend fun beginTools(token: AgentExecutionToken): Long = mDatabase.withTransaction {
         val run = checkAuthorized(token)
         val policy = policy()
-        check(run.toolRounds < policy.maxToolRounds && run.toolCalls < policy.maxToolCalls) { "Agent tool limit reached" }
+        check(run.toolRounds < policy.maxToolRounds) { "Agent tool limit reached" }
         mDao.updateRun(
             run.copy(
                 state = AgentRunState.ExecutingTools,

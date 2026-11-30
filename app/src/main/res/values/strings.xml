@@ -1905,4 +1905,10 @@
     <string name="agent_policy_save_failed">Could not save the policy.</string>
     <string name="agent_policy_tab_permissions">Permissions &amp; tools</string>
     <string name="agent_policy_view">View</string>
+    <string name="agent_active_time_limit">Agent active time limit reached</string>
+    <string name="agent_proposal_evidence">Skipped · evidence missing</string>
+    <string name="agent_proposal_policy">Skipped · policy changed</string>
+    <string name="agent_proposal_conflict">Skipped · revision conflict</string>
+    <string name="agent_proposal_historical">Outcome unrecorded</string>
+    <string name="agent_proposal_discarded">Discarded</string>
 </resources>

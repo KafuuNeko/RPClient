@@ -90,6 +90,11 @@ enum class AgentWriteDisposition {
     Committed,
 
     Proposed,
+    EvidenceRejected,
+    PolicyRejected,
+    Conflict,
+    Historical,
+    Discarded,
 }
 
 /** 等待用户处理的具体场景类型，避免把外部联网确认误显为记忆范围变更。 */

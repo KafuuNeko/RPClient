@@ -89,6 +89,10 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
             "batchId" to input.batchId,
             "remainingSpeakers" to JsonArray().apply { input.remainingSpeakers.forEach(::add) },
             "streaming" to input.streaming,
+            "triggerUserMessageId" to input.groupSchedule.triggerUserMessageId,
+            "batchNumber" to input.groupSchedule.batchNumber,
+            "previousActiveMillis" to input.groupSchedule.previousActiveMillis,
+            "allowAuto" to input.groupSchedule.allowAuto,
             "finalize" to plan.finalizeInstruction,
             "errorGuidance" to plan.errorInstruction,
             "compaction" to plan.compactionInstruction,
@@ -158,7 +162,13 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
             value["trim"].asBoolean,
             value["batchId"]?.asString,
             value.getAsJsonArray("remainingSpeakers").map { it.asLong },
-            value["streaming"].asBoolean
+            value["streaming"].asBoolean,
+            AgentGroupSchedule(
+                triggerUserMessageId = value["triggerUserMessageId"]?.asLong,
+                batchNumber = value["batchNumber"]?.asInt ?: 1,
+                previousActiveMillis = value["previousActiveMillis"]?.asLong ?: 0,
+                allowAuto = value["allowAuto"]?.asBoolean ?: false,
+            )
         )
         val plan = AgentTurnPlan(
             input,

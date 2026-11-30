@@ -1888,4 +1888,10 @@
     <string name="agent_policy_save_failed">ポリシーを保存できませんでした。</string>
     <string name="agent_policy_tab_permissions">権限とツール</string>
     <string name="agent_policy_view">表示</string>
+    <string name="agent_active_time_limit">エージェントの実行時間が上限に達しました</string>
+    <string name="agent_proposal_evidence">破棄 · 本文に根拠なし</string>
+    <string name="agent_proposal_policy">破棄 · ポリシーによる制限</string>
+    <string name="agent_proposal_conflict">破棄 · リビジョンの競合</string>
+    <string name="agent_proposal_historical">結果の記録なし</string>
+    <string name="agent_proposal_discarded">破棄済み</string>
 </resources>

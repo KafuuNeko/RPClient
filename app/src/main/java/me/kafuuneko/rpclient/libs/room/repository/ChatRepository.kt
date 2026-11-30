@@ -1260,6 +1260,7 @@ class ChatRepository(
                 require(message.sessionId == sessionId && message.source != ChatMessage.Source.Summary) {
                     "Generation target must be a regular message in the same session"
                 }
+                mScenes.rewindForEdit(ConversationRef.Single(sessionId), messageId)
                 mMemory.chatMessageChanged(messageId)
                 mChatMessageDao.updateMessageContent(messageId, content)
                 mChatMessageDao.deleteSummariesCoveringMessage(sessionId, messageId)
@@ -1315,6 +1316,11 @@ class ChatRepository(
                 value = message.source != ChatMessage.Source.User || message.content.isNotBlank()
                     || attachments.isNotEmpty(),
             ) { "A message cannot have empty content and no images" }
+            if (current != null && current.source != ChatMessage.Source.Summary &&
+                (current.content != message.content || current.source != message.source || current.sessionId != message.sessionId)
+            ) {
+                mScenes.rewindForEdit(ConversationRef.Single(current.sessionId), current.id)
+            }
             mMemory.chatMessageChanged(message.id)
             mChatMessageDao.update(message)
             if (current != null && current.source != ChatMessage.Source.Summary) {
@@ -1339,6 +1345,9 @@ class ChatRepository(
                     .getByMessage(MessageType.Single, id)
                     .isNotEmpty(),
             ) { "A message cannot have empty content and no images" }
+            if (message.source != ChatMessage.Source.Summary && message.content != content) {
+                mScenes.rewindForEdit(ConversationRef.Single(message.sessionId), id)
+            }
             mMemory.chatMessageChanged(id)
             mChatMessageDao.updateMessageContent(id, content)
             if (message.source != ChatMessage.Source.Summary) {

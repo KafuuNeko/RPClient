@@ -61,6 +61,7 @@ import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupSchedule
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
@@ -196,7 +197,6 @@ class GroupChatViewModel :
     private val mAgentRuntime by inject<GroupChatAgentRuntime>()
     private val mToolCapabilities by inject<ToolCallingCapabilityResolver>()
     private var mAgentBatchEnabled = false
-    private var mAgentRemainingSpeakers: List<Long> = emptyList()
     private var mAgentPanelState = AgentUiState()
     private var mAgentObservation: Job? = null
 
@@ -269,7 +269,26 @@ class GroupChatViewModel :
             mGenerationJob = viewModelScope.launch {
                 var handledFailure = false
                 try {
-                    mAgentRuntime.resume(sessionId, draft, action.confirmed)
+                    val resumed = mAgentRuntime.resume(sessionId, draft, action.confirmed)
+                    val data =
+                        requireNotNull(mGroupChatRepository.getSpeakerSelectionData(sessionId))
+                    val persona = mPersonas.resolve(data.session)
+                    check(persona.id == resumed.personaId) { "Group persona changed" }
+                    val members = data.members.associateBy { it.character.id }
+                    val remaining =
+                        resumed.remainingSpeakers.map { requireNotNull(members[it]) { "Group member removed" } }
+                    driveReplyBatches(
+                        ReplyRetryContext(
+                            sessionId = sessionId,
+                            speakers = remaining,
+                            persona = persona,
+                            generationMode = GroupChatGenerationMode.Normal,
+                            triggerUserMessageId = resumed.groupSchedule.triggerUserMessageId,
+                            replacingReply = null,
+                            isPartialReplacement = false
+                        ),
+                        resumed.groupSchedule, resumed.batchId, resumed.templates
+                    )
                 } catch (_: AgentWaitingForUser) {
                     // 新提问继续挂起，不将正常等待显示成生成失败。
                 } catch (error: CancellationException) {
@@ -3032,76 +3051,25 @@ class GroupChatViewModel :
                 mAgentCoordinator.stopActive(ConversationRef.Group(sessionId))
                 mAgentBatchEnabled =
                     mGroupChatRepository.getSessionById(sessionId)?.agentEnabled == true && generationMode != GroupChatGenerationMode.Continue
-                var agentBatches = 0
-                val agentStarted = System.nanoTime()
-
-                var completedTemplates: PromptTemplateSnapshot? = null
-                var batchPersona = initialPersona ?: mPersonas.resolve(
-                    mGroupChatRepository.getSessionById(sessionId)
-                        ?: error("Group chat does not exist")
-                )
-                var pendingSpeakers = speakers
-                var nextGenerationMode = generationMode
-                var batchTriggerMessageId = triggerUserMessageId
-                var batchReplacingReply = replacingReply
-                var batchIsPartialReplacement = isPartialReplacement
-                // 循环处理待发言角色列表（支持单批次及 AutoMode 自动追加的多轮批次）
-                while (pendingSpeakers.isNotEmpty()) {
-                    if (mAgentBatchEnabled) {
-                        val policy = mAgentCoordinator.policy()
-                        if (++agentBatches > policy.maxAutoBatches || (System.nanoTime() - agentStarted) / 1_000_000 >= policy.maxGroupActiveMillis) {
-                            AppViewEvent.PopupToastMessageByResId(R.string.agent_group_limit)
-                                .tryEmit()
-                            break
-                        }
-                    }
-
-                    completedTemplates = generateReplyBatch(
-                        batch = ReplyRetryContext(
-                            sessionId = sessionId,
-                            speakers = pendingSpeakers,
-                            persona = batchPersona,
-                            generationMode = nextGenerationMode,
-                            triggerUserMessageId = batchTriggerMessageId,
-                            replacingReply = batchReplacingReply,
-                            isPartialReplacement = batchIsPartialReplacement,
-                        ),
+                val persona = initialPersona ?: mPersonas.resolve(
+                    requireNotNull(
+                        mGroupChatRepository.getSessionById(sessionId)
                     )
-                    // 用户触发批次已完成，AutoMode 下一轮恢复普通历史窗口、新建模式和生成模式。
-                    batchTriggerMessageId = null
-                    batchReplacingReply = null
-                    batchIsPartialReplacement = false
-                    nextGenerationMode = GroupChatGenerationMode.Normal
-                    // 加载最新群聊快照
-                    val nextData = withContext(Dispatchers.IO) {
-                        mGroupChatRepository.getSpeakerSelectionData(sessionId)
-                    } ?: break
-                    // 自动模式下重新选出下一轮发言角色（设置页显式重生成不延续 AutoMode，流式残缺重试保留）
-                    pendingSpeakers = if (
-                        (replacingReply == null || isPartialReplacement)
-                        && generationMode != GroupChatGenerationMode.Continue
-                        && nextData.session.autoModeEnabled
-                        && nextData.session.activationStrategy !=
-                        GroupChatSession.ActivationStrategy.Manual
-                    ) {
-                        delay(AUTO_MODE_DELAY_MS.milliseconds)
-                        batchPersona = mPersonas.resolve(nextData.session)
-                        mSpeakerSelector.select(
-                            session = nextData.session,
-                            members = nextData.members,
-                            history = nextData.toSpeakerHistory(),
-                            activationText = nextData.latestNonSystemContent,
-                            isUserInput = false,
-                            manualCharacterId = null,
-                        )
-                    } else {
-                        emptyList()
-                    }
-                }
-                // 续写仅追加一条回复，保持原入口不自动总结的语义。
-                if (generationMode != GroupChatGenerationMode.Continue) maybeAutoSummarize(
-                    sessionId,
-                    completedTemplates
+                )
+                driveReplyBatches(
+                    ReplyRetryContext(
+                        sessionId = sessionId,
+                        speakers = speakers,
+                        persona = persona,
+                        generationMode = generationMode,
+                        triggerUserMessageId = triggerUserMessageId,
+                        replacingReply = replacingReply,
+                        isPartialReplacement = isPartialReplacement
+                    ),
+                    AgentGroupSchedule(
+                        triggerUserMessageId = triggerUserMessageId,
+                        allowAuto = (replacingReply == null || isPartialReplacement) && generationMode != GroupChatGenerationMode.Continue
+                    )
                 )
                 // 恢复 UI 为空闲状态
                 refreshState(generationState = GroupChatGenerationState.Idle)
@@ -3128,10 +3096,76 @@ class GroupChatViewModel :
         }
     }
 
+    /** 首次发言与回答后的队列共用公开历史、图片保护和自动选人路径。 */
+    private suspend fun driveReplyBatches(
+        initial: ReplyRetryContext,
+        initialSchedule: AgentGroupSchedule,
+        resumedBatchId: String? = null,
+        resumedTemplates: PromptTemplateSnapshot? = null,
+    ) {
+        var batch = initial
+        var schedule = initialSchedule
+        var batchId = resumedBatchId ?: UUID.randomUUID().toString()
+        var templates = resumedTemplates ?: mPromptPresets.getActiveSnapshot()
+        while (true) {
+            if (batch.speakers.isNotEmpty()) generateReplyBatch(batch, templates, batchId, schedule)
+            else clearReplyRetry()
+            if (!schedule.allowAuto) break
+            // 每批结束重新读取玩家的自动模式开关，只给选中的下一批分配新的批次身份。
+            val data = mGroupChatRepository.getSpeakerSelectionData(initial.sessionId) ?: break
+            if (!data.session.autoModeEnabled || data.session.activationStrategy == GroupChatSession.ActivationStrategy.Manual) break
+            val active = if (mAgentBatchEnabled) {
+                schedule.previousActiveMillis + mAgentRuntime.batchActiveMillis(
+                    initial.sessionId,
+                    batchId
+                )
+            } else 0
+            if (mAgentBatchEnabled) {
+                val policy = mAgentCoordinator.policy()
+                if (schedule.batchNumber >= policy.maxAutoBatches || active >= policy.maxGroupActiveMillis) {
+                    AppViewEvent.PopupToastMessageByResId(R.string.agent_group_limit).tryEmit()
+                    break
+                }
+            }
+            delay(AUTO_MODE_DELAY_MS.milliseconds)
+            val speakers = mSpeakerSelector.select(
+                session = data.session,
+                members = data.members,
+                history = data.toSpeakerHistory(),
+                activationText = data.latestNonSystemContent,
+                isUserInput = false,
+                manualCharacterId = null
+            )
+            if (speakers.isEmpty()) break
+            schedule = schedule.copy(
+                triggerUserMessageId = null,
+                batchNumber = schedule.batchNumber + 1,
+                previousActiveMillis = active
+            )
+            batch = batch.copy(
+                speakers = speakers,
+                persona = mPersonas.resolve(data.session),
+                generationMode = GroupChatGenerationMode.Normal,
+                triggerUserMessageId = null,
+                replacingReply = null,
+                isPartialReplacement = false
+            )
+            batchId = UUID.randomUUID().toString()
+            templates = mPromptPresets.getActiveSnapshot()
+        }
+        if (initial.generationMode != GroupChatGenerationMode.Continue) maybeAutoSummarize(
+            initial.sessionId,
+            templates
+        )
+    }
+
     /** 顺序执行同一用户触发的发言批次，每完成一个角色就推进恢复快照并清空首位原位覆盖目标。 */
-    private suspend fun generateReplyBatch(batch: ReplyRetryContext): PromptTemplateSnapshot {
-        val templates = mPromptPresets.getActiveSnapshot()
-        val batchId = UUID.randomUUID().toString()
+    private suspend fun generateReplyBatch(
+        batch: ReplyRetryContext,
+        templates: PromptTemplateSnapshot,
+        batchId: String,
+        schedule: AgentGroupSchedule
+    ) {
         var mode = batch.generationMode
         mReplyRetryContext = batch
         if (mAgentBatchEnabled) {
@@ -3145,7 +3179,6 @@ class GroupChatViewModel :
         // 特殊模式与原位覆盖目标只属于当前队列首位角色，推进后续角色时必须清空。
         batch.speakers.forEachIndexed { index, speaker ->
             currentCoroutineContext().ensureActive()
-            mAgentRemainingSpeakers = batch.speakers.drop(index + 1).map { it.character.id }
             val activeReplacingReply = if (index == 0) batch.replacingReply else null
             generateSpeakerReply(
                 persona = batch.persona,
@@ -3153,6 +3186,8 @@ class GroupChatViewModel :
                 sessionId = batch.sessionId,
                 speaker = speaker,
                 batchId = batchId,
+                schedule = schedule,
+                remainingSpeakers = batch.speakers.drop(index + 1).map { it.character.id },
                 current = index + 1,
                 total = batch.speakers.size,
                 generationMode = mode,
@@ -3173,7 +3208,6 @@ class GroupChatViewModel :
         }
         // 必须在 AutoMode 选取下一批之前解除保护，不能等整个 Job 结束。
         clearReplyRetry()
-        return templates
     }
 
     /** 用户触发图片受保护，预检所有角色；普通历史由各角色裁剪后的请求执行能力检查。 */
@@ -3217,6 +3251,8 @@ class GroupChatViewModel :
         sessionId: Long,
         speaker: GroupChatMemberData,
         batchId: String,
+        schedule: AgentGroupSchedule,
+        remainingSpeakers: List<Long>,
         current: Int,
         total: Int,
         generationMode: GroupChatGenerationMode = GroupChatGenerationMode.Normal,
@@ -3257,7 +3293,8 @@ class GroupChatViewModel :
                         .filterNot { it == speaker.character.name },
                     trimOtherSpeakers = data.session.trimOtherSpeakers,
                     batchId = batchId,
-                    remainingSpeakers = mAgentRemainingSpeakers,
+                    remainingSpeakers = remainingSpeakers,
+                    groupSchedule = schedule,
                     streaming = AppModel.streamEnabled
                 )
             )

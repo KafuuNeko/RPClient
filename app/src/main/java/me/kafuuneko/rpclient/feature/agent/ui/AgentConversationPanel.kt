@@ -490,6 +490,11 @@ private fun AgentToolCallRow(call: AgentToolCallItem) {
         AgentToolCallStatus.Unknown -> R.string.agent_tool_status_unknown to MaterialTheme.colorScheme.onSurfaceVariant
         AgentToolCallStatus.Completed -> when (call.writeDisposition) {
             AgentWriteDisposition.Committed -> R.string.agent_tool_write_committed to MaterialTheme.colorScheme.primary
+            AgentWriteDisposition.EvidenceRejected -> R.string.agent_proposal_evidence to MaterialTheme.colorScheme.onSurfaceVariant
+            AgentWriteDisposition.PolicyRejected -> R.string.agent_proposal_policy to MaterialTheme.colorScheme.onSurfaceVariant
+            AgentWriteDisposition.Conflict -> R.string.agent_proposal_conflict to MaterialTheme.colorScheme.onSurfaceVariant
+            AgentWriteDisposition.Historical -> R.string.agent_proposal_historical to MaterialTheme.colorScheme.onSurfaceVariant
+            AgentWriteDisposition.Discarded -> R.string.agent_proposal_discarded to MaterialTheme.colorScheme.onSurfaceVariant
             AgentWriteDisposition.Proposed -> R.string.agent_tool_write_proposed to MaterialTheme.colorScheme.secondary
             null -> R.string.agent_tool_status_completed to MaterialTheme.colorScheme.primary
         }

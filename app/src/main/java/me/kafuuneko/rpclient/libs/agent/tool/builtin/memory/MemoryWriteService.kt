@@ -94,8 +94,10 @@ class MemoryWriteService(
             if (operation == MemoryOperation.Upsert && !hasMemoryId(proposal)) {
                 normalizeNewMemoryIdentity(context, proposal)
             }
+            val dependent = dependsOnPending(context, proposal)
+            val committedEvidence = mData.validateEvidence(context, proposal, dependent)
             val immediate =
-                mData.validateEvidence(context, proposal, dependsOnPending(context, proposal))
+                committedEvidence && !dependent && context.token.replacingMessageId == null
             proposal.addProperty("proposalId", context.invocationId)
             if (operation == MemoryOperation.Upsert && !hasMemoryId(proposal)) {
                 reuseDuplicate(context, proposal)?.let { return it }
@@ -103,7 +105,7 @@ class MemoryWriteService(
             validateMemoryWrite(
                 context,
                 proposal,
-                immediate
+                committedEvidence
             )
             val confirmation = promotionConfirmation(context, proposal, operation)
             val result = ToolResult.Success(
@@ -289,15 +291,15 @@ class MemoryWriteService(
     ): Boolean {
         val source = mData.proposalSource(context, proposal, finalMessageId) ?: return false
         val sourceId = source.id
-        val proposed = proposal["sourceMessageId"]?.asLong == 0L
         val quote = proposal["evidence"].asString
         val operation = proposal["operation"].asString
         // 引用只能来自当前可见集；写入继承条目必须显式提升授权，不能跨表偷偷改通用记忆。
         val existing = proposal["memoryId"]?.asLong?.takeIf { it > 0 }?.let { id ->
-            mData.memories(context)
+            mData.memories(context.copy(token = context.token.copy(replacingMessageId = null)))
                 .firstOrNull { it.ref.id == id && it.ref.table.name == proposal["table"]?.asString }
-                ?: error("Memory is not visible")
+                ?: return false
         }
+        if (existing != null && existing.fields.currentRevision != proposal["expectedRevision"].asLong) return false
         if (operation == MemoryOperation.Promote.id) {
             requireNotNull(existing)
             mMemories.promote(
@@ -309,7 +311,6 @@ class MemoryWriteService(
             return true
         }
         require(existing == null || existing.target == mData.target(context)) { "Inherited memory is read only" }
-        if (proposed && existing != null && existing.fields.currentRevision != proposal["expectedRevision"].asLong) return false
         val body =
             if (operation == MemoryOperation.Invalidate.id) requireNotNull(existing).fields.content.body else proposal["body"].asString
         val draft = MemoryDraft(

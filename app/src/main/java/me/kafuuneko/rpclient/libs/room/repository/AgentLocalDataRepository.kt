@@ -125,12 +125,13 @@ class AgentLocalDataRepository(
         return ToolResult.Success(
             jsonObject(
                 "items" to jsonArray(
-                    page.hits.take(20).map {
-                        jsonObject(
-                            "messageId" to it.sourceId,
-                            "excerpt" to it.snippet.take(250)
-                        )
-                    }), "complete" to page.complete
+                    page.hits.filterNot { it.sourceId == context.token.replacingMessageId }.take(20)
+                        .map {
+                            jsonObject(
+                                "messageId" to it.sourceId,
+                                "excerpt" to it.snippet.take(250)
+                            )
+                        }), "complete" to page.complete
             ), truncated = next != null, nextCursor = next
         )
     }
@@ -151,10 +152,12 @@ class AgentLocalDataRepository(
     suspend fun messageWindow(
         conversation: ConversationRef,
         id: Long,
-        context: Int
+        context: Int,
+        excludedMessageId: Long? = null,
     ): List<AgentMessage> {
         require(context in 0..5) { "Invalid message context" }
         // 先验证锚点消息归属当前会话，再按窗口范围拉取邻近消息主键。
+        if (id == excludedMessageId) throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
         val anchor = message(conversation, id)
         if (context == 0) return listOf(anchor)
         val ids = when (conversation) {
@@ -164,7 +167,7 @@ class AgentLocalDataRepository(
             is ConversationRef.Group -> mDatabase.getGroupChatMessageDao()
                 .agentWindow(conversation.id, id, context)
         }
-        return ids.mapNotNull { messageId ->
+        return ids.filterNot { it == excludedMessageId }.mapNotNull { messageId ->
             runCatching {
                 message(
                     conversation,
@@ -176,7 +179,12 @@ class AgentLocalDataRepository(
 
     /** SQL 先过滤会话、人设和当前角色，不能通过物理主键读取其他成员私有记忆。 */
     suspend fun memories(context: ToolExecutionContext): List<MemoryEntry> =
-        mMemories.visibleToAgent(target(context), context.characterId, context.personaId)
+        mMemories.visibleToAgent(
+            target(context),
+            context.characterId,
+            context.personaId,
+            context.token.replacingMessageId ?: 0
+        )
 
     /** 查询已完成调用里的未提交提案，检查点缺失必须停止，不能重算副作用。 */
     suspend fun proposals(runId: String): List<JsonObject> = proposedWrites(runId).map { it.body }
@@ -193,15 +201,20 @@ class AgentLocalDataRepository(
                 val proposal = payload.getAsJsonObject("result").getAsJsonObject("data")
                     .getAsJsonObject("proposal").deepCopy()
                 ProposedWrite(
+                    invocationIds = listOf(invocation.id),
                     toolId = invocation.toolId,
                     writesMemory = payload.getAsJsonObject("definition")["writesMemory"].asBoolean,
                     confirmationGranted = invocation.confirmationGranted,
                     body = proposal,
                 )
-            }.distinctBy { it.body["proposalId"]?.asString ?: AgentJson.canonical(it.body) }
+            }.groupBy { it.body["proposalId"]?.asString ?: AgentJson.canonical(it.body) }
+            .values.map { copies ->
+                copies.first().copy(invocationIds = copies.flatMap { it.invocationIds })
+            }
 
     /** 已完成调用暂存的写入，只有正文提交时才会生效。 */
     internal data class ProposedWrite(
+        val invocationIds: List<String>,
         val toolId: String,
         val writesMemory: Boolean,
         val confirmationGranted: Boolean,
@@ -295,15 +308,10 @@ class AgentLocalDataRepository(
         val sourceId = proposal["sourceMessageId"]?.asLong?.takeIf { it > 0 } ?: finalMessageId
         val source = message(context.token.conversation, sourceId)
         val quote = proposal["evidence"].asString
-        if (!source.content.contains(quote)) return null
+        if (!source.content.contains(quote) || (sourceId != finalMessageId && !source.user)) return null
         // 若提案已记录指纹，则拒绝在消息被编辑后提交旧提案。
-        proposal["sourceFingerprint"]?.let {
-            require(
-                it.asString == MemoryRestoreValidator.fingerprint(
-                    source.content
-                )
-            ) { "Evidence changed" }
-        }
+        val fingerprint = proposal["sourceFingerprint"]?.asString
+        if (fingerprint != null && fingerprint != MemoryRestoreValidator.fingerprint(source.content)) return null
         return source
     }
 

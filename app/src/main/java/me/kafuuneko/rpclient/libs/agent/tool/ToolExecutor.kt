@@ -53,7 +53,10 @@ class ToolExecutor(
         while (index < calls.size) {
             val first = calls[index]
             val second = calls.getOrNull(index + 1)
-            val count = if (second != null && canParallel(first) && canParallel(second)) 2 else 1
+            // 只剩一次额度时按模型顺序领取，后续调用仍可回放或返回限额结果。
+            val count = if (second != null && canParallel(first) && canParallel(second) &&
+                requireNotNull(mRuns.get(token.runId)).toolCalls + 2 <= mRuns.policy().maxToolCalls
+            ) 2 else 1
             val batch =
                 calls.subList(index, index + count).map { call -> async { execute(token, call) } }
                     .awaitAll()
@@ -90,20 +93,24 @@ class ToolExecutor(
         try {
             // 首次派发持久化客户端身份，重试始终复核同一参数与定义指纹。
             val context = mRuns.toolContext(token, call.stepId, invocationId)
-            val claim = mRuns.claimInvocation(
-                token, ToolInvocation(
-                    id = invocationId,
-                    runId = token.runId,
-                    stepId = call.stepId,
-                    ordinal = call.ordinal,
-                    remoteCallId = call.remoteCallId,
-                    toolId = call.toolId,
-                    contractVersion = call.contractVersion,
-                    definitionDigest = tool.digest,
-                    argumentsDigest = AgentJson.digest(AgentJson.canonical(arguments)),
-                    createdAt = System.currentTimeMillis(),
-                ), tool.definition
-            )
+            val claim = try {
+                mRuns.claimInvocation(
+                    token, ToolInvocation(
+                        id = invocationId,
+                        runId = token.runId,
+                        stepId = call.stepId,
+                        ordinal = call.ordinal,
+                        remoteCallId = call.remoteCallId,
+                        toolId = call.toolId,
+                        contractVersion = call.contractVersion,
+                        definitionDigest = tool.digest,
+                        argumentsDigest = AgentJson.digest(AgentJson.canonical(arguments)),
+                        createdAt = System.currentTimeMillis(),
+                    ), tool.definition
+                )
+            } catch (error: ToolPreparationException) {
+                return ToolResult.RecoverableError(error.code)
+            }
             if (claim.invocation.state != ToolInvocationState.Prepared) return replay(claim.invocation)
             val policy = mRuns.policy()
             val result = withTimeoutOrNull(policy.toolTimeoutMillis) {

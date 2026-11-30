@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.llm
 
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentActiveTimeLimit
 import kotlinx.coroutines.CancellationException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import java.io.IOException
@@ -72,6 +73,8 @@ sealed class GenerationFailure {
 
     data class EmptyResponse(val outputTokenLimitReached: Boolean = false) : GenerationFailure()
 
+    data object ActiveTimeLimit : GenerationFailure()
+
     data object Unknown : GenerationFailure()
 }
 
@@ -82,6 +85,7 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
     if (throwable is CancellationException) return null
     return when (throwable) {
         is LLMProviderRequestException -> classifyGenerationFailure(throwable.requestCause)
+        is AgentActiveTimeLimit -> GenerationFailure.ActiveTimeLimit
         is ImageRequestException -> GenerationFailure.Image(throwable.failure)
         is NoEnabledLLMProviderException -> GenerationFailure.NoProvider
         is UnavailableLLMProviderSelectionException -> when (throwable.scope) {

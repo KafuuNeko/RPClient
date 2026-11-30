@@ -9,7 +9,6 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
-import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
@@ -131,7 +130,7 @@ class AgentUiCoordinator(
             settingsLoaded = true,
             sceneFormatted = formatSceneJson(scene.stateJson),
             sceneRevision = scene.revision,
-            canUndoScene = scene.revision > 0,
+            canUndoScene = mScenes.canUndo(revisions),
             sceneHistory = history,
         )
     }
@@ -192,23 +191,7 @@ class AgentUiCoordinator(
     ): AgentUiState {
         // 先中止当前会话的活动运行，避免撤销期间并发写入冲突。
         mManager().stop(conversation)
-        val revisions = mScenes.revisions(conversation)
-        val current = mScenes.get(conversation)
-        if (revisions.isEmpty()) return state
-        // 计算回退到上一修订所需的键级差异，并以当前修订号执行乐观更新。
-        val next = AgentJson.parse(
-            revisions.getOrNull(revisions.lastIndex - 1)?.stateJson ?: "{}",
-        ).asJsonObject
-        val old = AgentJson.parse(current.stateJson).asJsonObject
-        val changes = (old.keySet() + next.keySet()).map { key ->
-            SceneStateChange(listOf(key), next[key])
-        }
-        mScenes.update(
-            conversation = conversation,
-            expectedRevision = current.revision,
-            changes = changes,
-            effectiveAfterMessageId = revisions.last().effectiveAfterMessageId,
-        )
+        mScenes.undo(conversation, state.sceneRevision)
         return load(conversation, state, settings = true)
     }
 

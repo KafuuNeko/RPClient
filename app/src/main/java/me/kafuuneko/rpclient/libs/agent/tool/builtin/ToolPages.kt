@@ -31,9 +31,11 @@ internal fun page(
 /** 按固定字符窗口分页返回单条长正文，避免单次工具返回突破结果上限。 */
 internal fun textPage(text: String, offset: Int, idName: String, id: Long): ToolResult.Success {
     require(offset in 0..text.length) { "Invalid text cursor" }
-    val end = (offset + 6000).coerceAtMost(text.length)
+    val limit = (offset + 6000).coerceAtMost(text.length)
+    val end = if (limit < text.length && text[limit].isLowSurrogate()) limit - 1 else limit
     return ToolResult.Success(
         jsonObject(idName to id, "text" to text.substring(offset, end)),
+        textOffset = offset,
         truncated = end < text.length,
         nextCursor = end.takeIf { it < text.length }?.toString()
     )

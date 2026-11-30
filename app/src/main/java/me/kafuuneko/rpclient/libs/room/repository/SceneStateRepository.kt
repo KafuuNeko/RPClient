@@ -96,20 +96,72 @@ class SceneStateRepository(
         )
     }
 
+    /** 重生成只预览替换边界之前的快照，成功提交时再持久化同一修订。 */
+    suspend fun forGeneration(conversation: ConversationRef, replacingId: Long?): SceneState =
+        mDatabase.withTransaction {
+            val current = get(conversation)
+            if (replacingId == null) return@withTransaction current
+            val history = revisions(conversation)
+            if (history.none { it.effectiveAfterMessageId >= replacingId }) return@withTransaction current
+            val retained = history.lastOrNull { it.effectiveAfterMessageId < replacingId }
+            current.copy(revision = current.revision + 1, stateJson = retained?.stateJson ?: "{}")
+        }
+
+    /** 在正文编辑事务中截断依赖旧消息的修订，同时保留独立的乐观版本时钟。 */
+    internal suspend fun rewindForEdit(conversation: ConversationRef, boundary: Long) {
+        val current = mDao.get(conversation.key) ?: return
+        val history = revisions(conversation)
+        if (history.none { it.effectiveAfterMessageId >= boundary }) return
+        val retained = history.lastOrNull { it.effectiveAfterMessageId < boundary }
+        mDao.deleteFrom(conversation.key, boundary)
+        append(
+            current,
+            retained?.stateJson ?: "{}",
+            retained?.effectiveAfterMessageId ?: 0,
+            retained?.undoRevision ?: -1
+        )
+    }
+
     /** 删除消息前在同一事务撤权并回滚到截断点之前最近有效快照。 */
     suspend fun rollbackFrom(conversation: ConversationRef, boundary: Long) =
         mDatabase.withTransaction {
-            val current = mDao.get(conversation.key) ?: return@withTransaction
+            if (mDao.get(conversation.key) == null) return@withTransaction
             require(boundary > 0) { "Invalid scene rollback boundary" }
-            val retained = mDao.revisions(conversation.key)
-                .lastOrNull { it.effectiveAfterMessageId < boundary }
-            // 删除后续修订，避免未来分支重新读到已经被截断的状态。
             mRuns.revoke(conversation)
-            mDao.deleteFrom(conversation.key, boundary)
-            append(current, retained?.stateJson ?: "{}", retained?.effectiveAfterMessageId ?: 0)
+            rewindForEdit(conversation, boundary)
         }
 
-    private suspend fun append(current: SceneState, json: String, boundary: Long): SceneState {
+    /** 保留窗口内存在撤销目标时，允许继续回到该快照或会话起点。 */
+    fun canUndo(history: List<SceneStateRevision>): Boolean {
+        val target = history.lastOrNull()?.undoRevision ?: return false
+        return target == 0L || history.any { it.revision == target }
+    }
+
+    /** 撤销也追加修订，但下一次撤销沿目标快照的历史继续向前。 */
+    suspend fun undo(conversation: ConversationRef, expectedRevision: Long) =
+        mDatabase.withTransaction {
+            val current = get(conversation)
+            check(current.revision == expectedRevision) { "Scene revision conflict" }
+            val history = revisions(conversation)
+            if (!canUndo(history)) return@withTransaction
+            val last = history.last()
+            val target = history.find { it.revision == last.undoRevision }
+            mRuns.revoke(conversation)
+            append(
+                current,
+                target?.stateJson ?: "{}",
+                last.effectiveAfterMessageId,
+                target?.undoRevision ?: -1
+            )
+            Unit
+        }
+
+    private suspend fun append(
+        current: SceneState,
+        json: String,
+        boundary: Long,
+        undoRevision: Long = current.revision
+    ): SceneState {
         val next = current.copy(
             revision = current.revision + 1,
             stateJson = json,
@@ -118,8 +170,12 @@ class SceneStateRepository(
         if (mDao.get(current.conversationKey) == null) mDao.insert(next) else mDao.update(next)
         mDao.insertRevision(
             SceneStateRevision(
-                conversationKey = next.conversationKey, revision = next.revision,
-                effectiveAfterMessageId = boundary, stateJson = json, createdAt = next.updatedAt
+                conversationKey = next.conversationKey,
+                revision = next.revision,
+                effectiveAfterMessageId = boundary,
+                stateJson = json,
+                createdAt = next.updatedAt,
+                undoRevision = undoRevision
             )
         )
         mDao.prune(next.conversationKey)

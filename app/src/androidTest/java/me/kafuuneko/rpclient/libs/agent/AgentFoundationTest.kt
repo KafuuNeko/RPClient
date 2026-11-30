@@ -393,6 +393,36 @@ class AgentFoundationTest {
         AgentRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
     }
 
+    /** 连续撤销跨过撤销产生的快照，并在到达起点后关闭入口。 */
+    @Test
+    fun undoWalksBackThroughDistinctScenes(): Unit = runBlocking {
+        enable(mGroup, "test")
+        val first = groupMessage(1)
+        val second = groupMessage(2)
+        mScenes.update(mGroup, 0, location("tower"), first)
+        mScenes.update(mGroup, 1, location("harbor"), second)
+        mScenes.undo(mGroup, 2)
+        assertEquals("tower", sceneLocation(mGroup))
+        mScenes.undo(mGroup, 3)
+        assertEquals("{}", mScenes.get(mGroup).stateJson)
+        assertFalse(mScenes.canUndo(mScenes.revisions(mGroup)))
+        mScenes.undo(mGroup, 4)
+        assertEquals(4L, mScenes.get(mGroup).revision)
+    }
+
+    /** 编辑历史消息后，群聊分支与当前状态只保留编辑边界前的事实。 */
+    @Test
+    fun editingMessageRewindsDependentSceneRevisions(): Unit = runBlocking {
+        enable(mGroup, "test")
+        val first = groupMessage(1)
+        val second = groupMessage(2)
+        mScenes.update(mGroup, 0, location("tower"), first)
+        mScenes.update(mGroup, 1, location("harbor"), second)
+        mGroups.updateMessageContent(second, "Return to the tower.")
+        assertEquals("tower", sceneLocation(mGroup))
+        assertTrue(mScenes.revisions(mGroup).none { it.effectiveAfterMessageId == second })
+    }
+
     /** 整库恢复保留配置和剧情，但不能续接没有导出的检查点。 */
     @Test
     fun restoreRevokesRuntimeReferencesAndValidatesOwners(): Unit = runBlocking {

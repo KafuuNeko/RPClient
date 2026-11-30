@@ -88,6 +88,7 @@ internal fun GenerationFailure.toFailureAction(): GenerationFailureAction = when
         ImageRequestFailure.TooMany -> GenerationFailureAction.DismissOnly
     }
 
+    GenerationFailure.ActiveTimeLimit,
     GenerationFailure.RateLimited,
     GenerationFailure.RequestFailure,
     GenerationFailure.Network,
@@ -143,6 +144,7 @@ private fun GenerationFailure.toGenerationFailureMessage(
     @StringRes fallbackMessageResId: Int,
     providerName: String?,
 ): String = when (this) {
+    GenerationFailure.ActiveTimeLimit -> context.getString(R.string.agent_active_time_limit)
     is GenerationFailure.Image -> context.getString(
         when (kind) {
             ImageRequestFailure.Unsupported -> R.string.image_error_unsupported

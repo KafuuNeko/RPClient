@@ -26,6 +26,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
@@ -33,6 +34,8 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupSchedule
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
@@ -293,6 +296,11 @@ class AgentRuntimeIntegrationTest {
             assertEquals(setOf("ask_user", "calculate"), names)
             assertEquals("none", request["tool_choice"].asString)
             assertEquals(AgentRunState.Completed, mRuns.get(waiting.id)?.state)
+            assertEquals(
+                "PolicyRejected",
+                mRuns.invocations(waiting.id)
+                    .single { it.writeDisposition == "Proposed" }.proposalOutcome
+            )
             assertEquals(evidence, mChats.getLatestMessageBySessionId(mConversation.id)?.content)
             // 即使最终正文包含原证据，当前只读策略也不会提交之前暂存的记忆。
             assertTrue(
@@ -349,6 +357,10 @@ class AgentRuntimeIntegrationTest {
                     memories.single().ref
                 ).last().fields.origin
             )
+            val completed = mRuns.observe(mConversation).first().first()
+            assertEquals(
+                listOf("Applied", "Applied"),
+                mRuns.invocations(completed.id).map { it.proposalOutcome })
             val message = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
             assertEquals(
                 message.id,
@@ -361,7 +373,138 @@ class AgentRuntimeIntegrationTest {
                     memories.single().ref
                 ).last().sources.single().chatMessageId
             )
+            // 重生成进入提问时保留原正文和全部事实，用户取消后仍可重新尝试。
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    if (index == 1) call("get_scene_state", JsonObject()) else call(
+                        "ask_user",
+                        jsonObject("question" to "Which path?")
+                    )
+                )
+            }.use { retry ->
+                val attempt = input(provider(retry)).copy(replacingMessageId = message.id)
+                assertTrue(runCatching { mManager.run(attempt) }.exceptionOrNull() is AgentWaitingForUser)
+                assertFalse(retry.requests.any {
+                    it.toString().contains("The party reached the gate.")
+                })
+                val sceneResult = retry.requests[1].getAsJsonArray("messages")
+                    .last().asJsonObject["content"].asString
+                assertEquals(
+                    2L,
+                    AgentJson.parse(sceneResult).asJsonObject.getAsJsonObject("data")["revision"].asLong
+                )
+                mManager.stop(mConversation)
+                assertEquals(
+                    evidence,
+                    mChats.getLatestMessageBySessionId(mConversation.id)?.content
+                )
+                assertEquals(1L, get<SceneStateRepository>().get(mConversation).revision)
+            }
+            // 新正文成功后原位撤回旧证据，读取工具和场景前缀均使用相同的回退视图。
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    when (index) {
+                        1 -> call("read_messages", jsonObject("message_id" to message.id))
+                        2 -> call("search_memory", jsonObject("query" to "gate"))
+                        else -> text("The party takes the ferry.")
+                    }
+                )
+            }.use { retry ->
+                mManager.run(input(provider(retry)).copy(replacingMessageId = message.id))
+                assertFalse(retry.requests.any {
+                    it.toString().contains("The party reached the gate.") || it.toString()
+                        .contains(evidence)
+                })
+                assertTrue(retry.requests[1].toString().contains("message_not_visible"))
+                assertEquals("{}", get<SceneStateRepository>().get(mConversation).stateJson)
+                assertEquals(message.id, mChats.getLatestMessageBySessionId(mConversation.id)?.id)
+                assertTrue(
+                    get<MemoryRepository>().visibleToAgent(
+                        MemoryTarget.Chat(mConversation.id),
+                        mCharacterId,
+                        1
+                    ).isEmpty()
+                )
+            }
         }
+    }
+
+    /** 重生成期间用户事实延迟提交，取消保留旧现场，回答后可用同一份证据原子替换。 */
+    @Test
+    fun regenerationDefersPlayerFactsUntilReplacementCommits(): Unit = runBlocking {
+        val source =
+            mChats.createMessage(mConversation.id, ChatMessage.Source.User, "My lantern is blue.")
+        val original =
+            mChats.createMessage(mConversation.id, ChatMessage.Source.Char, "The lantern went out.")
+        val scenes = get<SceneStateRepository>()
+        scenes.update(
+            mConversation,
+            0,
+            listOf(SceneStateChange(listOf("location"), JsonPrimitive("out"))),
+            original
+        )
+        repeat(2) { attempt ->
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    when (index) {
+                        1 -> call(
+                            "update_scene_state", jsonObject(
+                                "expectedRevision" to 2, "sourceMessageId" to source,
+                                "evidence" to "My lantern is blue.", "changes" to jsonArray(
+                                    listOf(
+                                        jsonObject(
+                                            "path" to JsonArray().apply { add("location") },
+                                            "value_json" to JsonPrimitive("blue").toString()
+                                        )
+                                    )
+                                )
+                            )
+                        )
+
+                        2 -> call(
+                            "upsert_memory", jsonObject(
+                                "body" to "The player has a blue lantern.", "kind" to "fact",
+                                "sourceMessageId" to source, "evidence" to "My lantern is blue."
+                            )
+                        )
+
+                        3 -> call("ask_user", jsonObject("question" to "Continue?"))
+                        else -> text("The keeper waves.")
+                    }
+                )
+            }.use { server ->
+                val turn = input(provider(server)).copy(replacingMessageId = original)
+                assertTrue(runCatching { mManager.run(turn) }.exceptionOrNull() is AgentWaitingForUser)
+                assertEquals(1L, scenes.get(mConversation).revision)
+                assertTrue(
+                    get<MemoryRepository>().visibleToAgent(
+                        MemoryTarget.Chat(mConversation.id),
+                        mCharacterId,
+                        1
+                    ).isEmpty()
+                )
+                if (attempt == 0) {
+                    mManager.stop(mConversation)
+                    assertEquals(
+                        "The lantern went out.",
+                        mChats.getLatestMessageBySessionId(mConversation.id)?.content
+                    )
+                } else mManager.resume(mConversation, "Yes", false)
+            }
+        }
+        assertEquals(
+            JsonPrimitive("blue"),
+            AgentJson.parse(scenes.get(mConversation).stateJson).asJsonObject["location"]
+        )
+        assertEquals(original, scenes.revisions(mConversation).last().effectiveAfterMessageId)
+        assertEquals(
+            "The player has a blue lantern.",
+            get<MemoryRepository>().visibleToAgent(
+                MemoryTarget.Chat(mConversation.id),
+                mCharacterId,
+                1
+            ).single().fields.content.body
+        )
     }
 
     @Test
@@ -431,6 +574,88 @@ class AgentRuntimeIntegrationTest {
             } catch (_: PromptBudgetExceededException) {
             }
             assertEquals(sent, server.requests.size)
+        }
+    }
+
+    /** 同批超额时保留调用顺序和协议配对，只领取可执行的额度。 */
+    @Test
+    fun excessCallsReturnResultsAndFinishTheReply(): Unit = runBlocking {
+        mRuns.updateTestPolicy { it.copy(maxToolCalls = 1) }
+        val response =
+            AgentJson.parse(call("calculate", jsonObject("expression" to "2+3"))).asJsonObject
+        val calls = response.getAsJsonArray("choices")[0].asJsonObject.getAsJsonObject("message")
+            .getAsJsonArray("tool_calls")
+        calls.add(calls[0].asJsonObject.deepCopy().apply { addProperty("id", "second") })
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) response.toString() else text(
+                    "Five."
+                )
+            )
+        }.use { server ->
+            mManager.run(input(provider(server)))
+            val request = server.requests[1]
+            val results = request.getAsJsonArray("messages").map { it.asJsonObject }
+                .filter { it["role"].asString == "tool" }
+            assertEquals(
+                listOf("same-remote-id", "second"),
+                results.map { it["tool_call_id"].asString })
+            assertTrue(results.last()["content"].asString.contains("tool_call_limit"))
+            assertEquals("none", request["tool_choice"].asString)
+            assertEquals(1, mRuns.observe(mConversation).first().first().toolCalls)
+            assertEquals("Five.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
+    /** 中文长文的实际协议页可以继续读取，且两轮后仍有空间生成正文。 */
+    @Test
+    fun longMessageFitsContextAndKeepsItsCursor(): Unit = runBlocking {
+        val content = "旅人踏过结冰的山路，遇见守夜的灰狼。".repeat(290)
+        val id = mChats.createMessage(mConversation.id, ChatMessage.Source.User, content)
+        val source = "[$id user]\n$content"
+        var offset = 0
+        AgentHttpServer { index, request ->
+            val body = when (index) {
+                1 -> call("read_messages", jsonObject("message_id" to id))
+                2 -> {
+                    val result = request.getAsJsonArray("messages")
+                        .last { it.asJsonObject["role"].asString == "tool" }.asJsonObject
+                    offset =
+                        AgentJson.parse(result["content"].asString).asJsonObject["nextCursor"].asInt
+                    call("read_messages", jsonObject("message_id" to id, "cursor" to offset))
+                }
+
+                else -> text("旅人停下了脚步。")
+            }
+            AgentHttpServer.Reply(body)
+        }.use { server ->
+            mManager.run(input(provider(server).copy(contextTokens = 8192)))
+            val pages = server.requests.last().getAsJsonArray("messages").map { it.asJsonObject }
+                .filter { it["role"].asString == "tool" }
+                .map { AgentJson.parse(it["content"].asString).asJsonObject.getAsJsonObject("data") }
+            assertTrue(offset in 1 until source.length)
+            assertEquals(source.take(offset), pages.first()["text"].asString)
+            val second = pages.last()["text"].asString
+            assertTrue(second.isNotBlank() && source.startsWith(second, offset))
+            assertEquals(id, pages.last()["messageId"].asLong)
+            assertEquals(
+                "旅人停下了脚步。",
+                mChats.getLatestMessageBySessionId(mConversation.id)?.content
+            )
+        }
+    }
+
+    /** 慢模型触发主动预算后记为失败，并留下可供任务卡展示的原因。 */
+    @Test
+    fun activeTimeoutIsDistinctFromPlayerCancellation(): Unit = runBlocking {
+        mRuns.updateTestPolicy { it.copy(maxActiveMillis = 1200) }
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply("", hold = true) }.use { server ->
+            val result = runCatching { mManager.run(input(provider(server))) }
+            assertTrue(result.exceptionOrNull() is AgentActiveTimeLimit)
+            val run = mRuns.observe(mConversation).first().first()
+            assertEquals(AgentRunState.Failed, run.state)
+            assertEquals(AgentActiveTimeLimit.CODE, run.outcomeCode)
+            assertTrue(run.activeMillis >= 1200)
         }
     }
 
@@ -505,6 +730,7 @@ class AgentRuntimeIntegrationTest {
                 speakerName = "Alice",
                 otherSpeakerNames = listOf("Bob"),
                 batchId = "batch-fixture",
+                groupSchedule = AgentGroupSchedule(19, 2, 300, true),
                 remainingSpeakers = listOf(mOtherId)
             )
             try {
@@ -513,13 +739,15 @@ class AgentRuntimeIntegrationTest {
             } catch (_: AgentWaitingForUser) {
             }
             assertEquals(1, server.requests.size)
-            get<GroupChatAgentRuntime>().resume(group.id, "PRIVATE_ANSWER_SENTINEL", false)
-            val messages = mDatabase.getGroupChatMessageDao().getMessages(group.id)
+            val resumed =
+                get<GroupChatAgentRuntime>().resume(group.id, "PRIVATE_ANSWER_SENTINEL", false)
+            assertEquals(input.remainingSpeakers, resumed.remainingSpeakers)
+            assertEquals(input.groupSchedule, resumed.groupSchedule)
+            assertEquals(input.batchId, resumed.batchId)
             assertEquals(
-                listOf(mCharacterId, mOtherId),
-                messages.mapNotNull { it.speakerCharacterId })
-            assertFalse(server.requests[2].toString().contains("PRIVATE_ANSWER_SENTINEL"))
-            assertTrue(server.requests[2].toString().contains("Alice has finished."))
+                "Alice has finished.",
+                mDatabase.getGroupChatMessageDao().getMessages(group.id).single().content
+            )
         }
     }
 
@@ -881,6 +1109,10 @@ class AgentRuntimeIntegrationTest {
                 AgentHttpServer.Reply(response)
             }.use { server ->
                 mManager.run(input(provider(server)))
+                val completed = mRuns.observe(mConversation).first().first()
+                assertEquals(
+                    listOf("EvidenceRejected", "Conflict"),
+                    mRuns.invocations(completed.id).map { it.proposalOutcome })
                 assertEquals("{}", get<SceneStateRepository>().get(mConversation).stateJson)
                 assertEquals(
                     "Reaches the gate.",

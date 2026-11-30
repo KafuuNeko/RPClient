@@ -43,4 +43,6 @@ data class SceneStateRevision(
     val effectiveAfterMessageId: Long,
     val stateJson: String,
     val createdAt: Long,
+    /** 下次撤销的目标修订号，0 表示会话起点，负数表示已到起点。 */
+    val undoRevision: Long,
 )

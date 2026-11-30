@@ -870,6 +870,10 @@ class GroupChatRepository(
             ) {
                 "A message cannot have empty content and no images"
             }
+            if (message.content != content) mScenes.rewindForEdit(
+                ConversationRef.Group(message.sessionId),
+                id
+            )
             mMemory.groupMessageChanged(id)
             mMessageDao.updateContent(id, content)
             mSummaryDao.deleteCovering(message.sessionId, message.id)
@@ -898,6 +902,10 @@ class GroupChatRepository(
         mAppDatabase.withTransaction {
             if (original.source != GroupChatMessage.Source.Character || content.isBlank()) return@withTransaction false
             if (mMessageDao.getLatestMessage(original.sessionId) != original) return@withTransaction false
+            if (content == original.content) mScenes.rewindForEdit(
+                ConversationRef.Group(original.sessionId),
+                original.id
+            )
             updateMessageContent(original.id, content)
             true
         }

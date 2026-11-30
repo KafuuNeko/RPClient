@@ -28,6 +28,15 @@ data class AgentTurnInput(
     val batchId: String? = null,
     val remainingSpeakers: List<Long> = emptyList(),
     val streaming: Boolean = true,
+    val groupSchedule: AgentGroupSchedule = AgentGroupSchedule(),
+)
+
+/** 外层群聊调度的检查点，等待玩家期间不会增加批数或主动耗时。 */
+data class AgentGroupSchedule(
+    val triggerUserMessageId: Long? = null,
+    val batchNumber: Int = 1,
+    val previousActiveMillis: Long = 0,
+    val allowAuto: Boolean = false,
 )
 
 /** 运行冻结快照不保存 Provider 密钥，恢复时以配置指纹复核模型身份。 */
@@ -56,3 +65,10 @@ class AgentWaitingForUser : IllegalStateException("Agent is waiting for user inp
 
 /** 稳定运行失败分类由页面映射为本地化提示，不展示内部错误原文。 */
 class AgentRuntimeException(val code: String) : IllegalStateException("Agent runtime: $code")
+
+/** 主动执行时间已用完，等待用户的时间不计入限额。 */
+class AgentActiveTimeLimit : IllegalStateException("Agent active time limit reached") {
+    companion object {
+        const val CODE = "active_budget_exceeded"
+    }
+}

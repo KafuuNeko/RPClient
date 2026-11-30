@@ -18,6 +18,7 @@ object ToolResultCodec {
                 add("data", result.data.deepCopy())
                 result.writeDisposition?.let { addProperty("writeDisposition", it.name) }
                 addProperty("truncated", result.truncated)
+                result.textOffset?.let { addProperty("textOffset", it) }
                 result.nextCursor?.let { addProperty("nextCursor", it) }
             }
 
@@ -48,6 +49,24 @@ object ToolResultCodec {
         require(toString().toByteArray(Charsets.UTF_8).size <= MAX_RESULT_BYTES && contentLength <= MAX_TEXT_CHARACTERS) { "Tool result is too large" }
     }
 
+    /** 仅缩小工具显式声明可续读的文本页，保留外部资料标签和对应的续读偏移。 */
+    fun limitTextPage(result: JsonObject, limit: Int): JsonObject {
+        val offset = result["textOffset"]?.asInt ?: return result
+        val data = result.getAsJsonObject("data")
+        val text = data["text"].asString
+        if (text.length <= limit) return result
+        val end = if (limit > 0 && text[limit].isLowSurrogate()) limit - 1 else limit
+        val next = offset + end
+        return result.deepCopy().apply {
+            getAsJsonObject("data").apply {
+                addProperty("text", text.take(end))
+                if (has("untrusted")) addProperty("nextPageOffset", next)
+            }
+            addProperty("nextCursor", next.toString())
+            addProperty("truncated", true)
+        }
+    }
+
     /** 解码已通过信封指纹校验的结果，未知结果类型显式失败。 */
     fun decode(value: JsonObject): ToolResult {
         // 按稳定 kind 字段还原结果，并对旧检查点的外发读取标记执行兼容剥离。
@@ -55,7 +74,9 @@ object ToolResultCodec {
             "success" -> ToolResult.Success(
                 value.getAsJsonObject("data").deepCopy(),
                 value["writeDisposition"]?.asString?.let(ToolWriteDisposition::valueOf),
-                value["truncated"].asBoolean, value["nextCursor"]?.asString,
+                value["truncated"].asBoolean,
+                value["nextCursor"]?.asString,
+                value["textOffset"]?.asInt,
             )
 
             "recoverable_error" -> ToolResult.RecoverableError(value["code"].asString)

@@ -1894,4 +1894,10 @@ Thất bại: %2$d</string>
     <string name="agent_policy_save_failed">Không thể lưu chính sách.</string>
     <string name="agent_policy_tab_permissions">Quyền &amp; công cụ</string>
     <string name="agent_policy_view">Xem</string>
+    <string name="agent_active_time_limit">Đã hết thời gian hoạt động của tác tử</string>
+    <string name="agent_proposal_evidence">Đã bỏ · thiếu bằng chứng</string>
+    <string name="agent_proposal_policy">Đã bỏ · do chính sách</string>
+    <string name="agent_proposal_conflict">Đã bỏ · xung đột phiên bản</string>
+    <string name="agent_proposal_historical">Chưa ghi nhận kết quả</string>
+    <string name="agent_proposal_discarded">Đã bỏ</string>
 </resources>

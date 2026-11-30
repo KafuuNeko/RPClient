@@ -125,4 +125,9 @@ data class ToolInvocation(
     val resultDigest: String? = null,
     val checkpointKey: String? = null,
     val writeDisposition: String? = null,
+    /** 正文事务对延后提案的最终裁决，未进入最终提交或非提案调用时为空。 */
+    val proposalOutcome: String? = null,
 )
+
+/** 正文事务中持久化的提案处置，供任务历史解释写入结果。 */
+enum class ProposalOutcome { Applied, EvidenceRejected, PolicyRejected, Conflict }

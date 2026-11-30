@@ -27,7 +27,8 @@ class SceneStateService(
 
     /** 场景读取叠加本次尚未提交的增量，并明确标记预览状态。 */
     suspend fun scene(context: ToolExecutionContext): JsonObject {
-        val state = mScenes.get(context.token.conversation)
+        val state =
+            mScenes.forGeneration(context.token.conversation, context.token.replacingMessageId)
         val proposals =
             mData.proposals(context.token.runId).filter { it["operation"].asString == OPERATION }
         var json = state.stateJson
@@ -47,8 +48,9 @@ class SceneStateService(
             addProperty("proposalId", context.invocationId)
         }
         // 先核验证据，再使用叠加视图检查依赖的修订与路径约束。
-        val immediate =
-            mData.validateEvidence(context, proposal, dependsOnPending(context, proposal))
+        val dependent = dependsOnPending(context, proposal)
+        val committedEvidence = mData.validateEvidence(context, proposal, dependent)
+        val immediate = committedEvidence && !dependent && context.token.replacingMessageId == null
         val state = scene(context)
         if (state["revision"].asLong != proposal["expectedRevision"].asLong) {
             throw ToolPreparationException(ToolErrorCode.SCENE_REVISION_CONFLICT)
@@ -89,7 +91,10 @@ class SceneStateService(
         proposal: JsonObject
     ): Boolean =
         proposal["expectedRevision"]?.takeUnless { it.isJsonNull }?.asLong?.let {
-            mScenes.get(context.token.conversation).revision != it
+            mScenes.forGeneration(
+                context.token.conversation,
+                context.token.replacingMessageId
+            ).revision != it
         } ?: false
 
     /** @return 证据及前序修订均满足时提交成功，否则跳过不受正文支持的提案。 */
@@ -98,16 +103,15 @@ class SceneStateService(
         proposal: JsonObject,
         finalMessageId: Long
     ): Boolean {
-        val source = mData.proposalSource(context, proposal, finalMessageId) ?: return false
-        val proposed = proposal["sourceMessageId"]?.asLong == 0L
+        if (mData.proposalSource(context, proposal, finalMessageId) == null) return false
         val expected = proposal["expectedRevision"].asLong
         // 前序提案被拒绝后，不能将依赖它的后续增量强行应用到旧状态。
-        if (proposed && mScenes.get(context.token.conversation).revision != expected) return false
+        if (mScenes.get(context.token.conversation).revision != expected) return false
         mScenes.applyAgentProposal(
             context.token.conversation,
             expected,
             changes(proposal),
-            source.id
+            finalMessageId
         )
         return true
     }

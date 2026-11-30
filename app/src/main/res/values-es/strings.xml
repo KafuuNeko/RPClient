@@ -1906,4 +1906,10 @@
     <string name="agent_policy_save_failed">No se pudo guardar la política.</string>
     <string name="agent_policy_tab_permissions">Permisos y herramientas</string>
     <string name="agent_policy_view">Ver</string>
+    <string name="agent_active_time_limit">Se agotó el tiempo activo del agente</string>
+    <string name="agent_proposal_evidence">Descartada · falta evidencia</string>
+    <string name="agent_proposal_policy">Descartada · política</string>
+    <string name="agent_proposal_conflict">Descartada · conflicto de versión</string>
+    <string name="agent_proposal_historical">Resultado sin registrar</string>
+    <string name="agent_proposal_discarded">Descartada</string>
 </resources>

@@ -95,6 +95,7 @@ object HttpToolResultCodec {
         }
         return ToolResult.Success(
             data,
+            textOffset = offset,
             truncated = end < text.length,
             nextCursor = end.toString().takeIf { end < text.length })
     }
