@@ -1879,7 +1879,7 @@ Gagal: %2$d</string>
     <string name="tool_settings_value_label">Nilai</string>
     <string name="tool_settings_deleted_external_tool">Alat eksternal yang dihapus</string>
     <string name="agent_policy_tab">Kebijakan</string>
-    <string name="agent_policy_default">Kebijakan bawaan</string>
+    <string name="agent_policy_default">Seimbang</string>
     <string name="agent_policy_active">Aktif</string>
     <string name="agent_policy_create">Kebijakan baru</string>
     <string name="agent_policy_name">Nama kebijakan</string>
@@ -1894,6 +1894,24 @@ Gagal: %2$d</string>
     <string name="agent_proposal_evidence">Diabaikan · bukti tidak ada</string>
     <string name="agent_proposal_policy">Diabaikan · kebijakan</string>
     <string name="agent_proposal_conflict">Diabaikan · konflik revisi</string>
-    <string name="agent_proposal_historical">Hasil tidak tercatat</string>
     <string name="agent_proposal_discarded">Diabaikan</string>
+    <string name="agent_cost_limit">Batas agen tercapai. Sesuaikan batas atau mulai giliran baru.</string>
+    <string name="agent_protocol_failure">Model mengembalikan respons alat yang tidak valid. Coba lagi.</string>
+    <string name="agent_contract_changed">Konfigurasi alat atau model berubah selama proses ini.</string>
+    <string name="agent_tool_execution_failed">Alat gagal dijalankan. Coba lagi.</string>
+    <string name="agent_policy_narrative">Narasi ringan</string>
+    <string name="agent_policy_trpg">Pemandu permainan</string>
+    <string name="agent_balanced_desc">Semua alat dengan batas standar.</string>
+    <string name="agent_narrative_desc">Alat memori dan adegan untuk giliran singkat.</string>
+    <string name="agent_trpg_desc">Semua alat dengan batas lebih tinggi untuk pertemuan panjang.</string>
+    <string name="agent_policy_global">Berlaku untuk semua obrolan agen</string>
+    <string name="agent_publish_answer">Kirim ke grup</string>
+    <string name="agent_publish_desc">Semua anggota akan melihat jawaban Anda sebagai pesan pemain.</string>
+    <string name="agent_location">Lokasi</string>
+    <string name="agent_time">Waktu</string>
+    <string name="agent_inventory">Inventaris</string>
+    <string name="agent_goals">Tujuan</string>
+    <string name="agent_attributes">Atribut</string>
+    <string name="agent_custom">Bidang khusus</string>
+    <string name="agent_raw_json">Lihat JSON mentah</string>
 </resources>

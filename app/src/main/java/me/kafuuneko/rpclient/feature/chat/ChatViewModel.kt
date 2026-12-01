@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
+import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.characteredit.CharacterEditActivity
@@ -185,12 +186,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         mAgentObservation = viewModelScope.launch {
             launch {
                 mAgentCoordinator.progress(ConversationRef.Single(sessionId)).collect {
-                    updateAgentPanel(
-                        mAgentCoordinator.withProgress(
-                            ConversationRef.Single(sessionId),
-                            mAgentPanelState
-                        )
-                    )
+                    updateAgentPanel(mAgentPanelState)
                 }
             }
             mAgentCoordinator.observe(ConversationRef.Single(sessionId)).collect {
@@ -208,7 +204,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     /** 同步根状态及页面私有快照，后台刷新时保留本地展开态、输入草稿和已打开的配置弹窗。 */
     private fun updateAgentPanel(state: AgentUiState, preserveLocalUi: Boolean = false) {
         // 后台读取期间用户可能正在切换展开态、输入回答或编辑设置弹窗，发布时必须保留最新本地状态。
-        val next = if (preserveLocalUi) {
+        val localState = if (preserveLocalUi) {
             state.copy(
                 expandedRunIds = mAgentPanelState.expandedRunIds,
                 showScene = mAgentPanelState.showScene,
@@ -217,6 +213,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         } else {
             state
         }
+        val next = mSessionId?.let {
+            mAgentCoordinator.withProgress(ConversationRef.Single(it), localState, mRegexProcessor)
+        } ?: localState
         mAgentPanelState = next
         getOrNull<ChatUiState.Normal>()?.let { it.copy(agentState = next).setup() }
     }
@@ -227,6 +226,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val ui = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
         val action = intent.action
+        if (action == AgentUiAction.ManagePolicy) {
+            AppViewEvent.StartActivity(
+                ToolSettingsActivity::class.java,
+                Bundle().apply { putBoolean(ToolSettingsActivity.OPEN_POLICY, true) }).tryEmit()
+            return
+        }
         mAgentCoordinator.local(ui.agentState, action)?.let { updateAgentPanel(it); return }
         if (action is AgentUiAction.SubmitAnswer) {
             if (mGenerationJob?.isActive == true) return
@@ -696,6 +701,17 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      */
     @UiIntentObserver(ChatUiIntent.Resume::class)
     private suspend fun onResume() {
+        val panelSessionId = mSessionId
+        if (panelSessionId != null && mAgentPanelState.settingsLoaded && mAgentPanelState.enabled) {
+            val refreshedPanel = withContext(Dispatchers.IO) {
+                mAgentCoordinator.load(
+                    ConversationRef.Single(panelSessionId),
+                    mAgentPanelState,
+                    settings = true
+                )
+            }
+            updateAgentPanel(refreshedPanel, preserveLocalUi = true)
+        }
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (mSummaryJob?.isActive == true || uiState.dialogState == ChatDialogState.Saving) return
         val sessionId = mSessionId ?: return

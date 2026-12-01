@@ -34,12 +34,17 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -109,6 +114,12 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
                 )
                 AgentSettingsEntryRow(
+                    icon = Icons.Rounded.Settings,
+                    title = state.policyNameRes?.let { stringResource(it) } ?: state.policyName,
+                    value = stringResource(R.string.agent_policy_global),
+                    onClick = { emit(AgentUiAction.ManagePolicy) },
+                )
+                AgentSettingsEntryRow(
                     icon = Icons.Rounded.AutoStories,
                     title = stringResource(R.string.agent_scene_title),
                     value = stringResource(R.string.agent_scene_revision, state.sceneRevision),
@@ -154,7 +165,11 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
  * - 已取消、失败或过期的无消息运行不常驻遮挡对话区。
  */
 @Composable
-fun AgentPendingTasks(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
+fun AgentPendingTasks(
+    state: AgentUiState,
+    allowPublishToGroup: Boolean = false,
+    emit: (AgentUiAction) -> Unit
+) {
     val waitingTask = state.tasks.firstOrNull { it.messageId == null && it.waiting } ?: return
     if (state.question?.runId != waitingTask.id) return
     Column(
@@ -166,6 +181,7 @@ fun AgentPendingTasks(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
     ) {
         AgentTaskCard(
             task = waitingTask,
+            allowPublishToGroup = allowPublishToGroup,
             state = state,
             emit = emit,
             embeddedInBubble = false,
@@ -204,6 +220,7 @@ fun AgentTaskCard(
     task: AgentTaskItem,
     state: AgentUiState,
     embeddedInBubble: Boolean = true,
+    allowPublishToGroup: Boolean = false,
     emit: (AgentUiAction) -> Unit,
 ) {
     val expanded = task.id in state.expandedRunIds
@@ -237,6 +254,7 @@ fun AgentTaskCard(
             if (question != null) {
                 AgentQuestionSection(
                     question = question,
+                    allowPublishToGroup = allowPublishToGroup,
                     answerDraft = state.answerDraft,
                     emit = emit,
                 )
@@ -347,6 +365,8 @@ private fun AgentTaskCardHeader(
 /** 计算单行折叠摘要：优先展示当前正在执行的工具名称或已完成工具次数。 */
 @Composable
 private fun agentTaskHeaderSummary(task: AgentTaskItem): String {
+    if (!task.active) task.steps.flatMap { it.toolCalls }
+        .lastOrNull { it.toolId == "roll_dice" }?.summary?.let { return it }
     // 活动任务优先报告正在执行的工具，再回退到当前运行阶段。
     if (task.active && !task.waiting) {
         val runningTool = task.steps
@@ -499,7 +519,6 @@ private fun AgentToolCallRow(call: AgentToolCallItem) {
             AgentWriteDisposition.EvidenceRejected -> R.string.agent_proposal_evidence to MaterialTheme.colorScheme.onSurfaceVariant
             AgentWriteDisposition.PolicyRejected -> R.string.agent_proposal_policy to MaterialTheme.colorScheme.onSurfaceVariant
             AgentWriteDisposition.Conflict -> R.string.agent_proposal_conflict to MaterialTheme.colorScheme.onSurfaceVariant
-            AgentWriteDisposition.Historical -> R.string.agent_proposal_historical to MaterialTheme.colorScheme.onSurfaceVariant
             AgentWriteDisposition.Discarded -> R.string.agent_proposal_discarded to MaterialTheme.colorScheme.onSurfaceVariant
             AgentWriteDisposition.Proposed -> R.string.agent_tool_write_proposed to MaterialTheme.colorScheme.secondary
             null -> R.string.agent_tool_status_completed to MaterialTheme.colorScheme.primary
@@ -561,6 +580,13 @@ private fun AgentToolCallRow(call: AgentToolCallItem) {
             )
         }
     }
+    call.summary?.let {
+        Text(
+            it,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
 
 /** 渲染等待用户提问或写入确认的快捷交互区。 */
@@ -568,6 +594,7 @@ private fun AgentToolCallRow(call: AgentToolCallItem) {
 @Composable
 private fun AgentQuestionSection(
     question: AgentQuestionItem,
+    allowPublishToGroup: Boolean,
     answerDraft: String,
     emit: (AgentUiAction) -> Unit,
 ) {
@@ -683,6 +710,14 @@ private fun AgentQuestionSection(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            var publish by remember(question) { mutableStateOf(false) }
+            if (allowPublishToGroup) {
+                AgentSettingsSwitchRow(
+                    title = stringResource(R.string.agent_publish_answer),
+                    subtitle = stringResource(R.string.agent_publish_desc),
+                    checked = publish,
+                    onCheckedChange = { publish = it })
+            }
             if (question.options.isNotEmpty()) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -729,7 +764,16 @@ private fun AgentQuestionSection(
                 }
                 PageButton(
                     enabled = answerDraft.isNotBlank(),
-                    onClick = { emit(AgentUiAction.SubmitAnswer(false)) },
+                    onClick = {
+                        val publicAnswer = allowPublishToGroup && publish
+                        publish = false
+                        emit(
+                            AgentUiAction.SubmitAnswer(
+                                confirmed = false,
+                                publishToGroup = publicAnswer
+                            )
+                        )
+                    },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
                 ) {

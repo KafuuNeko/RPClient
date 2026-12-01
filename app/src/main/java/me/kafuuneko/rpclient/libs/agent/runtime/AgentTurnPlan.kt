@@ -39,6 +39,7 @@ data class AgentGroupSchedule(
     val batchNumber: Int = 1,
     val previousActiveMillis: Long = 0,
     val allowAuto: Boolean = false,
+    val publishedMessageIds: List<Long> = emptyList(),
 )
 
 /** 运行冻结快照不保存 Provider 密钥，恢复时以配置指纹复核模型身份。 */
@@ -52,6 +53,7 @@ data class AgentTurnPlan(
     val compactionCoveredMessageId: Long = 0,
     val prefixMessageCount: Int = 0,
     val omittedItems: List<PromptOmittedItem> = input.omittedItems,
+    val toolNames: Map<String, String> = emptyMap(),
 )
 
 /** 每轮模型和工具完成后发布一次检查点，流式 Token 不写 Room。 */
@@ -68,6 +70,9 @@ class AgentWaitingForUser : IllegalStateException("Agent is waiting for user inp
 
 /** 稳定运行失败分类由页面映射为本地化提示，不展示内部错误原文。 */
 class AgentRuntimeException(val code: String) : IllegalStateException("Agent runtime: $code")
+
+/** 运行或群聊批次已用尽策略配额。 */
+class AgentCostLimitException : IllegalStateException("Agent cost limit reached")
 
 /** 主动执行时间已用完，等待用户的时间不计入限额。 */
 class AgentActiveTimeLimit : IllegalStateException("Agent active time limit reached") {

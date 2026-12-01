@@ -137,8 +137,15 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
                 "content_block_stop" -> {
                     val index = index(data)
                     if (!open.remove(index)) throw LLMToolProtocolException("block_not_open")
-                    arguments[index]?.takeIf { it.isNotEmpty() }
-                        ?.let { blocks.getValue(index).add("input", parseObject(it.toString())) }
+                    arguments[index]?.takeIf { it.isNotEmpty() }?.let { buffer ->
+                        // 原生续接要求对象；不完整参数另由原串送执行器，不能意外执行空参数调用。
+                        val input = try {
+                            parseObject(buffer.toString())
+                        } catch (_: LLMToolProtocolException) {
+                            JsonObject()
+                        }
+                        blocks.getValue(index).add("input", input)
+                    }
                 }
 
                 "message_delta" -> {
@@ -183,7 +190,12 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
         override fun finish(model: String): LLMToolTurn {
             if (!terminal || open.isNotEmpty()) throw LLMToolProtocolException("stream_interrupted")
             response.add("content", jsonArray(blocks.values))
-            return codec.decode(response, model)
+            val turn = codec.decode(response, model)
+            val buffers = blocks.keys.filter { it in arguments }.map { arguments.getValue(it) }
+            return turn.copy(calls = turn.calls.mapIndexed { index, call ->
+                buffers[index].takeIf { it.isNotEmpty() }
+                    ?.let { call.copy(arguments = it.toString()) } ?: call
+            })
         }
     }
 }

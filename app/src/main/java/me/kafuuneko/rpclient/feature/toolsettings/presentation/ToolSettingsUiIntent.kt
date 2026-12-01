@@ -4,7 +4,7 @@ import android.net.Uri
 
 /** 工具管理用户行为，按连接、工具、内置覆写、测试及导入导出清晰拆分。 */
 sealed interface ToolSettingsUiIntent {
-    data object Init : ToolSettingsUiIntent
+    data class Init(val openPolicy: Boolean = false) : ToolSettingsUiIntent
     data object Back : ToolSettingsUiIntent
     data class SelectTab(val tab: ToolSettingsTab) : ToolSettingsUiIntent
 

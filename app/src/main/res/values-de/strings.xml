@@ -1883,7 +1883,7 @@
     <string name="tool_settings_value_label">Wert</string>
     <string name="tool_settings_deleted_external_tool">Gelöschtes externes Werkzeug</string>
     <string name="agent_policy_tab">Richtlinie</string>
-    <string name="agent_policy_default">Standardrichtlinie</string>
+    <string name="agent_policy_default">Ausgewogen</string>
     <string name="agent_policy_active">Aktiv</string>
     <string name="agent_policy_create">Neue Richtlinie</string>
     <string name="agent_policy_name">Name der Richtlinie</string>
@@ -1898,6 +1898,24 @@
     <string name="agent_proposal_evidence">Verworfen · Beleg fehlt</string>
     <string name="agent_proposal_policy">Verworfen · Richtlinie</string>
     <string name="agent_proposal_conflict">Verworfen · Versionskonflikt</string>
-    <string name="agent_proposal_historical">Ergebnis nicht erfasst</string>
     <string name="agent_proposal_discarded">Verworfen</string>
+    <string name="agent_cost_limit">Agent-Limit erreicht. Passe die Limits an oder starte eine neue Runde.</string>
+    <string name="agent_protocol_failure">Das Modell hat eine ungültige Werkzeugantwort geliefert. Versuche es erneut.</string>
+    <string name="agent_contract_changed">Die Werkzeug- oder Modellkonfiguration wurde während der Ausführung geändert.</string>
+    <string name="agent_tool_execution_failed">Werkzeugausführung fehlgeschlagen. Versuche es erneut.</string>
+    <string name="agent_policy_narrative">Kurze Erzählung</string>
+    <string name="agent_policy_trpg">Spielleitung</string>
+    <string name="agent_balanced_desc">Alle Werkzeuge mit Standardlimits.</string>
+    <string name="agent_narrative_desc">Gedächtnis- und Szenenwerkzeuge für kurze Runden.</string>
+    <string name="agent_trpg_desc">Alle Werkzeuge mit höheren Limits für lange Begegnungen.</string>
+    <string name="agent_policy_global">Gilt für alle Agent-Chats</string>
+    <string name="agent_publish_answer">In der Gruppe veröffentlichen</string>
+    <string name="agent_publish_desc">Alle Mitglieder sehen deine Antwort als Spielernachricht.</string>
+    <string name="agent_location">Ort</string>
+    <string name="agent_time">Zeit</string>
+    <string name="agent_inventory">Inventar</string>
+    <string name="agent_goals">Ziele</string>
+    <string name="agent_attributes">Attribute</string>
+    <string name="agent_custom">Eigene Felder</string>
+    <string name="agent_raw_json">JSON-Quelldaten anzeigen</string>
 </resources>

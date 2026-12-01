@@ -242,7 +242,7 @@ interface CharacterMemoryDao {
      * @param excludedGroupId 重生成时排除的群聊消息 ID
      * @return 具备召回资格的角色通用记忆列表
      */
-    @Query("SELECT m.* FROM character_memories m WHERE m.characterId = :ownerId AND (m.personaId IS NULL OR m.personaId = :personaId) AND m.status = 'Active' AND m.characterId = :speakerId AND EXISTS(SELECT 1 FROM character_memory_revisions r JOIN character_memory_sources s ON s.revisionId = r.id WHERE r.entryId = m.id AND r.revision = m.currentRevision AND s.valid = 1 AND (s.chatMessageId IS NULL OR s.chatMessageId != :excludedChatId) AND (s.groupMessageId IS NULL OR s.groupMessageId != :excludedGroupId))")
+    @Query("SELECT m.* FROM character_memories m WHERE m.characterId = :ownerId AND (m.personaId IS NULL OR m.personaId = :personaId) AND m.status = 'Active' AND m.characterId = :speakerId AND EXISTS(SELECT 1 FROM character_memory_revisions r JOIN character_memory_sources s ON s.revisionId = r.id WHERE r.entryId = m.id AND r.revision = m.currentRevision AND s.valid = 1 AND (s.chatMessageId IS NULL OR s.chatMessageId != :excludedChatId) AND (s.groupMessageId IS NULL OR s.groupMessageId != :excludedGroupId)) ORDER BY m.pinned DESC, m.importance DESC, m.updatedAt DESC, m.id DESC")
     suspend fun eligible(
         ownerId: Long,
         personaId: Long,

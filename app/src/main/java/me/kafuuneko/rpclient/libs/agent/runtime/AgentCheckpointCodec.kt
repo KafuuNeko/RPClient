@@ -73,6 +73,14 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
                     )
                 }
             },
+            "toolNames" to JsonObject().apply {
+                plan.toolNames.forEach { (name, id) ->
+                    addProperty(
+                        name,
+                        id
+                    )
+                }
+            },
             "scripts" to jsonArray(input.scripts.map { script ->
                 jsonObject(
                     "scope" to script.scope.name,
@@ -101,6 +109,11 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
             "triggerUserMessageId" to input.groupSchedule.triggerUserMessageId,
             "batchNumber" to input.groupSchedule.batchNumber,
             "previousActiveMillis" to input.groupSchedule.previousActiveMillis,
+            "publishedMessageIds" to JsonArray().apply {
+                input.groupSchedule.publishedMessageIds.forEach(
+                    ::add
+                )
+            },
             "allowAuto" to input.groupSchedule.allowAuto,
             "finalize" to plan.finalizeInstruction,
             "errorGuidance" to plan.errorInstruction,
@@ -181,9 +194,10 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
             value["streaming"].asBoolean,
             AgentGroupSchedule(
                 triggerUserMessageId = value["triggerUserMessageId"]?.asLong,
-                batchNumber = value["batchNumber"]?.asInt ?: 1,
-                previousActiveMillis = value["previousActiveMillis"]?.asLong ?: 0,
-                allowAuto = value["allowAuto"]?.asBoolean ?: false,
+                batchNumber = value["batchNumber"].asInt,
+                previousActiveMillis = value["previousActiveMillis"].asLong,
+                publishedMessageIds = value.getAsJsonArray("publishedMessageIds").map { it.asLong },
+                allowAuto = value["allowAuto"].asBoolean,
             )
         )
         val plan = AgentTurnPlan(
@@ -196,6 +210,8 @@ class AgentCheckpointCodec(private val mRegexCodec: RegexScriptCodec) {
             value["covered"].asLong,
             value["prefixCount"].asInt,
             value.getAsJsonArray("omittedItems").map { omission(it.asJsonObject) },
+            toolNames = value.getAsJsonObject("toolNames").entrySet()
+                .associate { it.key to it.value.asString },
         )
         return AgentRuntimeCheckpoint(
             plan,

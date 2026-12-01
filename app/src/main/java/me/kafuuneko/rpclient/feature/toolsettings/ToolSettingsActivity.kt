@@ -17,6 +17,10 @@ import me.kafuuneko.rpclient.libs.core.IViewEvent
 
 /** 工具管理宿主，只负责系统文档选择、页面状态收集及结束动作。 */
 class ToolSettingsActivity : CoreActivityWithEvent() {
+    companion object {
+        const val OPEN_POLICY = "open_policy"
+    }
+
     private val mViewModel by viewModels<ToolSettingsViewModel>()
     private val mImporter = registerForActivityResult(GetContentWithMimeTypes()) {
         mViewModel.emit(
@@ -31,7 +35,7 @@ class ToolSettingsActivity : CoreActivityWithEvent() {
     /** 初始化页面，旋转时复用已有 ViewModel。 */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        mViewModel.emit(ToolSettingsUiIntent.Init)
+        mViewModel.emit(ToolSettingsUiIntent.Init(intent.getBooleanExtra(OPEN_POLICY, false)))
     }
 
     /** 回到工具设置时刷新策略详情中的变更。 */

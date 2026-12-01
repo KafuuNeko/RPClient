@@ -6,10 +6,18 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 
 /** 用户可见的有界预览，绝不接收工具参数、原始结果、签名或认证信息。 */
-data class AgentProgress(val runId: String, val text: String = "", val reasoning: String = "")
+data class AgentProgress(
+    val runId: String,
+    val text: String = "",
+    val reasoning: String = "",
+    val replacingMessageId: Long? = null,
+    val scripts: List<ScopedRegexScript> = emptyList(),
+    val macros: Map<String, String> = emptyMap()
+)
 
 /**
  * 流式预览与持久化账本隔离。
@@ -30,8 +38,19 @@ class AgentProgressStore {
         mValues[conversation.key]?.takeIf { it.runId == runId }
 
     /** 同轮首片清空旧请求预览，不把过程说明误拼为最终正文。 */
-    fun begin(conversation: ConversationRef, runId: String) {
-        mValues[conversation.key] = AgentProgress(runId)
+    fun begin(
+        conversation: ConversationRef,
+        runId: String,
+        replacingMessageId: Long?,
+        scripts: List<ScopedRegexScript>,
+        macros: Map<String, String>
+    ) {
+        mValues[conversation.key] = AgentProgress(
+            runId,
+            replacingMessageId = replacingMessageId,
+            scripts = scripts,
+            macros = macros
+        )
         publish(conversation, true)
     }
 
@@ -49,7 +68,10 @@ class AgentProgressStore {
     /** 在轮次结束时补上非流式响应的预览。 */
     fun complete(conversation: ConversationRef, runId: String, text: String, reasoning: String) {
         mValues[conversation.key] =
-            AgentProgress(runId, text.takeLast(6000), reasoning.takeLast(6000))
+            (mValues[conversation.key]?.takeIf { it.runId == runId } ?: AgentProgress(runId)).copy(
+                text = text.takeLast(6000),
+                reasoning = reasoning.takeLast(6000)
+            )
         publish(
             conversation,
             true

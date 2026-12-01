@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.feature.agent.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -10,8 +11,14 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -21,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRow
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
@@ -75,7 +83,7 @@ private fun AgentSceneStateDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            AgentSceneSnapshotSection(sceneFormatted = state.sceneFormatted)
+            AgentSceneSnapshotSection(state)
             if (state.sceneHistory.isNotEmpty()) {
                 AgentSceneHistorySection(sceneHistory = state.sceneHistory)
             }
@@ -85,7 +93,8 @@ private fun AgentSceneStateDialog(
 
 /** 展示当前已格式化的剧情 JSON 快照或空状态提示。 */
 @Composable
-private fun AgentSceneSnapshotSection(sceneFormatted: String) {
+private fun AgentSceneSnapshotSection(state: AgentUiState) {
+    var showRaw by remember { mutableStateOf(false) }
     // 空快照显示引导文案，有内容时允许用户选中复制。
     Text(
         text = stringResource(R.string.agent_scene_current),
@@ -93,13 +102,42 @@ private fun AgentSceneSnapshotSection(sceneFormatted: String) {
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
     )
-    if (sceneFormatted.isBlank()) {
+    if (state.sceneSections.isEmpty()) {
         Text(
             text = stringResource(R.string.agent_scene_empty),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    } else {
+    }
+    state.sceneSections.forEach { section ->
+        Text(
+            stringResource(section.titleRes),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary
+        )
+        section.rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(row.title, modifier = Modifier.weight(1f))
+                if (row.badge.isNotBlank()) Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        row.badge,
+                        Modifier.padding(horizontal = 6.dp),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+            if (row.notes.isNotBlank()) Text(row.notes, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (state.sceneFormatted.isNotBlank()) TextButton(onClick = { showRaw = !showRaw }) {
+        Text(
+            stringResource(R.string.agent_raw_json)
+        )
+    }
+    if (showRaw) {
         AppSurface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
@@ -107,7 +145,7 @@ private fun AgentSceneSnapshotSection(sceneFormatted: String) {
         ) {
             SelectionContainer {
                 Text(
-                    text = sceneFormatted,
+                    text = state.sceneFormatted,
                     modifier = Modifier.padding(12.dp),
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
@@ -152,7 +190,18 @@ private fun AgentSceneHistorySection(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = revision.difference.ifBlank { "—" },
+                    text = revision.changes.map { change ->
+                        fun describe(row: AgentSceneRow?) = row?.let {
+                            listOf(
+                                it.title,
+                                it.badge,
+                                it.notes
+                            ).filter(String::isNotBlank).joinToString(" · ")
+                        } ?: "∅"
+                        stringResource(change.domain) + " · " + describe(change.before) + " → " + describe(
+                            change.after
+                        )
+                    }.joinToString("\n").ifBlank { "—" },
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

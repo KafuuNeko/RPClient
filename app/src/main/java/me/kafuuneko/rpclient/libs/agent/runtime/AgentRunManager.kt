@@ -79,6 +79,7 @@ class AgentRunManager(
                 mRuns.start(input.conversation, input.characterId, input.personaId, input.batchId)
                     .copy(replacingMessageId = input.replacingMessageId)
             token = started
+            mRuntime.beginPreview(started, input)
             val checkpoint =
                 AgentRuntimeCheckpoint(mComposer.prepare(input = input, token = started))
             mRuntime.save(started, checkpoint)
@@ -105,7 +106,8 @@ class AgentRunManager(
     suspend fun resume(
         conversation: ConversationRef,
         answer: String,
-        confirmed: Boolean
+        confirmed: Boolean,
+        publishToGroup: Boolean = false,
     ): AgentTurnPlan = withContext(Dispatchers.IO) {
         mInitialization.await()
         val lease = mActivities.acquire(conversation)
@@ -113,14 +115,16 @@ class AgentRunManager(
         try {
             // 重建运行令牌并加载本机检查点，复核供应商能力与配置指纹未漂移。
             mJobs[conversation.key] = currentCoroutineContext().job
-            val current = mRuns.resumeToken(conversation)
+            var current = mRuns.resumeToken(conversation)
             token = current
-            val checkpoint = load(conversation)
+            var checkpoint = load(conversation)
             val provider = checkpoint.plan.input.provider.toConfig()
             mCapabilities.requireSupported(provider)
             if (AgentPromptComposer.providerDigest(checkpoint.plan.input.provider) != checkpoint.plan.providerDigest) throw AgentRuntimeException(
                 "provider_changed"
             )
+            mComposer.validatePending(checkpoint, current)
+            mRuntime.beginPreview(current, checkpoint.plan.input)
             // 区分普通提问回答与显式确认，回答仅写结果而确认重新打开待派发状态。
             val invocation = mRuns.invocations(current.runId)
                 .firstOrNull { it.state == ToolInvocationState.AwaitingUser }
@@ -132,12 +136,28 @@ class AgentRunManager(
                     ?: throw AgentRuntimeException("checkpoint_missing")
                 payload.add(
                     "result",
-                    ToolResultCodec.encode(ToolResult.Success(jsonObject("answer" to answer)))
+                    ToolResultCodec.encode(ToolResult.Success(jsonObject("answer" to answer).apply {
+                        if (publishToGroup && conversation is ConversationRef.Group) addProperty(
+                            "published",
+                            true
+                        )
+                    }))
                 )
                 // Room 提交新引用前，等待问题仍依赖旧文件；回答必须先写到独立键。
                 val answerKey = "answer/${invocation.id}/${UUID.randomUUID()}"
                 val digest = mStore.write(answerKey, payload)
-                mRuns.answerInput(current, invocation.id, answerKey, digest)
+                val (updated, publishedId) = mRuns.answerInput(
+                    current, invocation.id, answerKey, digest,
+                    publicAnswer = answer.takeIf { publishToGroup && conversation is ConversationRef.Group })
+                current = updated
+                token = updated
+                if (publishedId != null) {
+                    val input = checkpoint.plan.input
+                    val schedule =
+                        input.groupSchedule.copy(publishedMessageIds = input.groupSchedule.publishedMessageIds + publishedId)
+                    checkpoint =
+                        checkpoint.copy(plan = checkpoint.plan.copy(input = input.copy(groupSchedule = schedule)))
+                }
                 try {
                     mStore.delete(key)
                 } catch (_: IOException) {

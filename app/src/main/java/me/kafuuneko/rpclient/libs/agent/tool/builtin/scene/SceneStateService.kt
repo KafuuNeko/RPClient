@@ -72,7 +72,16 @@ class SceneStateService(
         }
         val result = ToolResult.Success(
             jsonObject("proposal" to proposal),
-            if (immediate) ToolWriteDisposition.Committed else ToolWriteDisposition.Proposed
+            if (immediate) ToolWriteDisposition.Committed else ToolWriteDisposition.Proposed,
+            displaySummary = changes(proposal).joinToString(" · ") { change ->
+                val value = change.value
+                val suffix = when {
+                    value == null -> " → ∅"
+                    value.isJsonPrimitive -> " → " + value.asString.take(48)
+                    else -> ""
+                }
+                change.path.joinToString(".") + suffix
+            }.take(240),
         )
         return LocalChangePlan(result) {
             if (immediate) check(

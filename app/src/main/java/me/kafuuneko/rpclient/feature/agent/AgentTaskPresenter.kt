@@ -74,7 +74,7 @@ class AgentTaskPresenter(
                 toolCalls = run.toolCalls,
                 tokens = run.totalTokens,
                 steps = steps,
-                liveText = if (isActive) progress?.text.orEmpty() else "",
+                replacingMessageId = progress?.replacingMessageId,
                 reasoning = progress?.reasoning.orEmpty(),
                 reasonRes = when (run.outcomeCode) {
                     AgentActiveTimeLimit.CODE -> R.string.agent_active_time_limit
@@ -157,7 +157,6 @@ class AgentTaskPresenter(
                 ProposalOutcome.PolicyRejected.name -> AgentWriteDisposition.PolicyRejected
                 ProposalOutcome.Conflict.name -> AgentWriteDisposition.Conflict
                 else -> when {
-                    runState == AgentRunState.Completed -> AgentWriteDisposition.Historical
                     runState.isTerminal -> AgentWriteDisposition.Discarded
                     else -> AgentWriteDisposition.Proposed
                 }
@@ -172,6 +171,7 @@ class AgentTaskPresenter(
             status = status,
             writeDisposition = disposition,
             label = label,
+            summary = invocation.displaySummary,
         )
     }
 

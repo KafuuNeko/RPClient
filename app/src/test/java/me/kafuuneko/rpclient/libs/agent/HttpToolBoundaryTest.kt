@@ -257,6 +257,7 @@ class HttpToolBoundaryTest {
         val connection = HttpToolConfigCodec.connection(
             """{"url":"https://example.com/search","query":{"pageToken":"p1","next_page_token":"p2"},"authMode":"Query","authHeader":"key"}"""
         )
+        HttpToolConfigCodec.connection("""{"query":{"max_tokens":"100","token_count":"3","max_completion_tokens":"20","key":"sort"}}""")
         assertEquals("Query", connection.authMode)
         assertEquals("key", connection.authHeader)
         val mapping = HttpToolConfigCodec.mapping(

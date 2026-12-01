@@ -92,7 +92,6 @@ class ToolExecutor(
         var dispatched = false
         try {
             // 首次派发持久化客户端身份，重试始终复核同一参数与定义指纹。
-            val context = mRuns.toolContext(token, call.stepId, invocationId)
             val claim = try {
                 mRuns.claimInvocation(
                     token, ToolInvocation(
@@ -112,9 +111,8 @@ class ToolExecutor(
                 return ToolResult.RecoverableError(error.code)
             }
             if (claim.invocation.state != ToolInvocationState.Prepared) return replay(claim.invocation)
-            val policy = mRuns.policy()
-            val result = withTimeoutOrNull(policy.toolTimeoutMillis) {
-                executePrepared(token, tool, claim.invocation, arguments, context) {
+            val result = withTimeoutOrNull(claim.policy.toolTimeoutMillis) {
+                executePrepared(token, tool, claim.invocation, arguments, claim.context) {
                     dispatched = true
                 }
             }
@@ -149,8 +147,10 @@ class ToolExecutor(
             tool.handler.prepare(context, arguments.deepCopy())
         } catch (error: ToolPreparationException) {
             // 准备失败也发布确定结果，恢复不能因后续状态变更把旧错误重新执行成写入。
-            mRuns.dispatchInvocation(token, invocation.id, tool.definition)
-            onDispatched()
+            if (!tool.definition.isLocalRead) {
+                mRuns.dispatchInvocation(token, invocation.id, tool.definition)
+                onDispatched()
+            }
             return saveResult(
                 token,
                 tool,
@@ -199,8 +199,10 @@ class ToolExecutor(
             arguments,
             action.result
         )
-        mRuns.dispatchInvocation(token, invocation.id, tool.definition)
-        onDispatched()
+        if (!tool.definition.isLocalRead) {
+            mRuns.dispatchInvocation(token, invocation.id, tool.definition)
+            onDispatched()
+        }
         val result = when (action) {
             is ToolAction.Read -> action.execute()
             is ToolAction.ExternalRead -> action.execute()
@@ -233,7 +235,12 @@ class ToolExecutor(
                 ?: return ToolResult.FatalError(ToolErrorCode.TOOL_CHECKPOINT_MISSING)
         val payload = mCheckpoints.read(key, digest)
             ?: return ToolResult.FatalError(ToolErrorCode.TOOL_CHECKPOINT_MISSING)
-        return runCatching { ToolResultCodec.decode(payload.getAsJsonObject("result")) }.getOrElse {
+        return runCatching {
+            when (val result = ToolResultCodec.decode(payload.getAsJsonObject("result"))) {
+                is ToolResult.Success -> result.copy(displaySummary = invocation.displaySummary)
+                else -> result
+            }
+        }.getOrElse {
             ToolResult.FatalError(
                 ToolErrorCode.TOOL_CHECKPOINT_INVALID
             )
@@ -273,6 +280,7 @@ class ToolExecutor(
             checkpointKey = key,
             state = state,
             writeDisposition = (accepted as? ToolResult.Success)?.writeDisposition?.name,
+            displaySummary = (accepted as? ToolResult.Success)?.displaySummary,
             awaitingKind = (accepted as? ToolResult.AwaitingUser)?.kind?.name,
             commit = commit,
         )

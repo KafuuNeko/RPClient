@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
+import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel.Companion.AUTO_MODE_DELAY_MS
@@ -206,12 +207,7 @@ class GroupChatViewModel :
         mAgentObservation = viewModelScope.launch {
             launch {
                 mAgentCoordinator.progress(ConversationRef.Group(sessionId)).collect {
-                    updateAgentPanel(
-                        mAgentCoordinator.withProgress(
-                            ConversationRef.Group(sessionId),
-                            mAgentPanelState
-                        )
-                    )
+                    updateAgentPanel(mAgentPanelState)
                 }
             }
             mAgentCoordinator.observe(ConversationRef.Group(sessionId)).collect {
@@ -229,7 +225,7 @@ class GroupChatViewModel :
     /** 同步根状态及页面私有快照，后台刷新时保留本地展开态、输入草稿和已打开的配置弹窗。 */
     private fun updateAgentPanel(state: AgentUiState, preserveLocalUi: Boolean = false) {
         // 后台读取期间用户可能正在切换展开态、输入回答或编辑设置弹窗，发布时必须保留最新本地状态。
-        val next = if (preserveLocalUi) {
+        val localState = if (preserveLocalUi) {
             state.copy(
                 expandedRunIds = mAgentPanelState.expandedRunIds,
                 showScene = mAgentPanelState.showScene,
@@ -238,6 +234,9 @@ class GroupChatViewModel :
         } else {
             state
         }
+        val next = mSessionId?.let {
+            mAgentCoordinator.withProgress(ConversationRef.Group(it), localState, mRegexProcessor)
+        } ?: localState
         mAgentPanelState = next
         getOrNull<GroupChatUiState.Normal>()?.let { it.copy(agentState = next).setup() }
     }
@@ -248,6 +247,12 @@ class GroupChatViewModel :
         val ui = getOrNull<GroupChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
         val action = intent.action
+        if (action == AgentUiAction.ManagePolicy) {
+            AppViewEvent.StartActivity(
+                ToolSettingsActivity::class.java,
+                Bundle().apply { putBoolean(ToolSettingsActivity.OPEN_POLICY, true) }).tryEmit()
+            return
+        }
         mAgentCoordinator.local(ui.agentState, action)?.let { updateAgentPanel(it); return }
         if (action is AgentUiAction.SubmitAnswer) {
             if (mGenerationJob?.isActive == true) return
@@ -269,7 +274,12 @@ class GroupChatViewModel :
             mGenerationJob = viewModelScope.launch {
                 var handledFailure = false
                 try {
-                    val resumed = mAgentRuntime.resume(sessionId, draft, action.confirmed)
+                    val resumed = mAgentRuntime.resume(
+                        sessionId,
+                        draft,
+                        action.confirmed,
+                        action.publishToGroup
+                    )
                     val data =
                         requireNotNull(mGroupChatRepository.getSpeakerSelectionData(sessionId))
                     val persona = mPersonas.resolve(data.session)
@@ -735,6 +745,17 @@ class GroupChatViewModel :
      */
     @UiIntentObserver(GroupChatUiIntent.Resume::class)
     private suspend fun onResume() {
+        val panelSessionId = mSessionId
+        if (panelSessionId != null && mAgentPanelState.settingsLoaded && mAgentPanelState.enabled) {
+            val refreshedPanel = withContext(Dispatchers.IO) {
+                mAgentCoordinator.load(
+                    ConversationRef.Group(panelSessionId),
+                    mAgentPanelState,
+                    settings = true
+                )
+            }
+            updateAgentPanel(refreshedPanel, preserveLocalUi = true)
+        }
         // 独立记忆页不会改动群聊表单，返回时保留全部待保存设置及成员顺序。
         if (mReturningFromMemory) {
             mReturningFromMemory = false
@@ -3140,6 +3161,7 @@ class GroupChatViewModel :
             schedule = schedule.copy(
                 triggerUserMessageId = null,
                 batchNumber = schedule.batchNumber + 1,
+                publishedMessageIds = emptyList(),
                 previousActiveMillis = active
             )
             batch = batch.copy(
@@ -3267,6 +3289,7 @@ class GroupChatViewModel :
             persona = persona,
             triggerUserMessageId = triggerUserMessageId,
             replacingReply = replacingReply,
+            publishedMessageIds = schedule.publishedMessageIds,
         ) { speaker }
         val data = prepared.data
         recordPromptInspection(prepared.result.inspection)
@@ -3390,6 +3413,7 @@ class GroupChatViewModel :
         triggerUserMessageId: Long? = null,
         replacingReply: GroupChatMessage? = null,
         userWritingDraft: String? = null,
+        publishedMessageIds: List<Long> = emptyList(),
         contextMember: (List<GroupChatMemberData>) -> GroupChatMemberData,
     ): PreparedGroupRequest = withContext(Dispatchers.IO) {
         // 普通接话和续写依赖末条原始图文，即使没有新的触发消息。
@@ -3404,6 +3428,7 @@ class GroupChatViewModel :
             sessionId = sessionId,
             maxHistoryMessages = AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
             protectedUserMessageId = triggerUserMessageId,
+            publishedMessageIds = publishedMessageIds,
             keepLatestMessage = needsLatestMessage,
         ) ?: error("Group chat no longer exists")
         val data = promptData.data
@@ -3450,6 +3475,7 @@ class GroupChatViewModel :
                     messageImages = imageReferences.references,
                     unavailableImages = imageReferences.unavailable,
                     protectedUserMessageId = triggerUserMessageId,
+                    publishedMessageIds = publishedMessageIds,
                     totalMessageCount = promptData.totalMessageCount,
                     summary = data.summary?.content.orEmpty(),
                     candidateLorebookEntries = lorebookContext.entries,

@@ -37,7 +37,7 @@ object AgentRestoreValidator {
                 AgentPolicyValidator.toolOverrides(rows.getString(1))
             }
         }
-        validateRuns(db)
+        rejectRows(db, invalidRuns)
         validateScenes(db)
         ToolConfigRestoreValidator.validate(db)
     }
@@ -46,6 +46,7 @@ object AgentRestoreValidator {
     fun prepareForRestore(db: SupportSQLiteDatabase) {
         db.beginTransaction()
         try {
+            db.execSQL("DELETE FROM agent_runs WHERE id IN ($invalidRuns)")
             validate(db)
             // 不将未备份的协议历史当作可续接状态，防止恢复后重发副作用。
             db.execSQL("UPDATE agent_runs SET state = 'Interrupted', activeConversationKey = NULL WHERE activeConversationKey IS NOT NULL")
@@ -59,19 +60,14 @@ object AgentRestoreValidator {
         }
     }
 
-    private fun validateRuns(db: SupportSQLiteDatabase) {
-        // 消息关联没有跨表外键，恢复时必须验证任务卡仍属于相同会话和助手回复。
-        rejectRows(
-            db, """
-            SELECT 1 FROM agent_runs r JOIN conversation_agent_states p USING (conversationKey)
+    /** 以运行作为清理单位，避免部分损坏的步骤或调用残留为可用的历史记录。 */
+    private val invalidRuns = """
+            SELECT r.id FROM agent_runs r JOIN conversation_agent_states p USING (conversationKey)
             WHERE r.messageId IS NOT NULL AND
             ((p.chatId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.id = r.messageId AND m.sessionId = p.chatId AND m.source = 'Char'))
             OR (p.groupId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM group_chat_messages m WHERE m.id = r.messageId AND m.sessionId = p.groupId AND m.source = 'Character')))
-        """.trimIndent()
-        )
-        rejectRows(
-            db, """
-            SELECT 1 FROM agent_runs WHERE state NOT IN
+            UNION
+            SELECT id FROM agent_runs WHERE state NOT IN
             ('Preparing','RequestingModel','ExecutingTools','WaitingForUser','Committing','Cancelling','Completed','Failed','Cancelled','Interrupted','Expired')
             OR (state IN ('Completed','Failed','Cancelled','Interrupted','Expired') AND activeConversationKey IS NOT NULL)
             OR (state NOT IN ('Completed','Failed','Cancelled','Interrupted','Expired')
@@ -79,46 +75,23 @@ object AgentRestoreValidator {
             OR historyVersion < 0 OR executionEpoch < 0 OR activeMillis < 0
             OR toolRounds < 0 OR toolCalls < 0 OR modelRequests < 0 OR totalTokens < 0
             OR untrustedExternalOutput NOT IN (0, 1)
-        """.trimIndent()
-        )
-        rejectRows(
-            db, """
-            SELECT 1 FROM agent_steps WHERE ordinal < 0 OR kind NOT IN ('Model','Tools','Compaction')
+            UNION
+            SELECT runId FROM agent_steps WHERE ordinal < 0 OR kind NOT IN ('Model','Tools','Compaction')
             OR estimatedTokens < 0 OR actualTokens < 0
-        """.trimIndent()
-        )
-        rejectRows(
-            db, """
-            SELECT 1 FROM tool_invocations i JOIN agent_steps s ON s.id = i.stepId
+            UNION
+            SELECT i.runId FROM tool_invocations i JOIN agent_steps s ON s.id = i.stepId
             WHERE i.runId != s.runId OR i.ordinal < 0 OR i.contractVersion < 1
             OR i.state NOT IN ('Prepared','Dispatching','AwaitingUser','Completed','Failed','UnknownOutcome')
             OR i.writeDisposition NOT IN ('Proposed','Committed')
-        """.trimIndent()
-        )
-        rejectRows(
-            db, """
-            SELECT 1 FROM tool_invocations WHERE proposalOutcome IS NOT NULL AND
+            UNION
+            SELECT runId FROM tool_invocations WHERE proposalOutcome IS NOT NULL AND
             (writeDisposition IS NOT 'Proposed' OR proposalOutcome NOT IN ('Applied','EvidenceRejected','PolicyRejected','Conflict'))
+            UNION
+            SELECT runId FROM tool_invocations WHERE length(id) != 64 OR id GLOB '*[^a-f0-9]*'
+            OR length(definitionDigest) != 64 OR definitionDigest GLOB '*[^a-f0-9]*'
+            OR length(argumentsDigest) != 64 OR argumentsDigest GLOB '*[^a-f0-9]*'
+            OR length(displaySummary) > 240 OR (toolId NOT IN ('roll_dice','calculate','update_scene_state') AND displaySummary IS NOT NULL)
         """.trimIndent()
-        )
-        // 调用主键必须能由客户端身份重建，远程 callId 不参与去重。
-        db.query("SELECT id, runId, stepId, ordinal, definitionDigest, argumentsDigest FROM tool_invocations")
-            .use { rows ->
-                while (rows.moveToNext()) {
-                    require(
-                        rows.getString(0) == AgentJson.digest(
-                            "${rows.getString(1)}/${rows.getLong(2)}/${
-                                rows.getInt(
-                                    3
-                                )
-                            }"
-                        ) &&
-                            rows.getString(4).matches(Regex("[0-9a-f]{64}")) && rows.getString(5)
-                            .matches(Regex("[0-9a-f]{64}"))
-                    ) { "Invalid tool invocation fingerprint" }
-                }
-            }
-    }
 
     private fun validateScenes(db: SupportSQLiteDatabase) {
         // 核验修订记录关联的生效消息仍属于同一会话，防止跨会话脏引用。

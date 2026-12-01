@@ -12,6 +12,11 @@ import me.kafuuneko.rpclient.utils.jsonObject
 class CalculateTool(config: EffectiveToolConfig) : AbstractReadTool(config) {
     /** @return 当前授权范围内的有界结果。 */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
-        return ToolResult.Success(jsonObject("value" to RestrictedCalculator.calculate(arguments["expression"].asString)))
+        val expression = arguments["expression"].asString
+        val value = RestrictedCalculator.calculate(expression)
+        return ToolResult.Success(
+            jsonObject("value" to value),
+            displaySummary = (if (expression.length <= 208) expression else expression.take(207) + "…") + " = " + value
+        )
     }
 }

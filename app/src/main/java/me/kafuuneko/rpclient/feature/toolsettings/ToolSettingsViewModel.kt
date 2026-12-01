@@ -16,6 +16,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpBindingDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolCodeEditorTarget
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsContentState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsTab
@@ -62,9 +63,10 @@ class ToolSettingsViewModel :
 
     /** 首次进入加载配置快照，屏幕旋转复用已有 ViewModel 状态。 */
     @UiIntentObserver(ToolSettingsUiIntent.Init::class)
-    private fun onInit() {
+    private fun onInit(intent: ToolSettingsUiIntent.Init) {
         if (!isStateOf<ToolSettingsUiState.None>()) return
-        ToolSettingsUiState.Normal().setup()
+        ToolSettingsUiState.Normal(content = ToolSettingsContentState(tab = if (intent.openPolicy) ToolSettingsTab.Policy else ToolSettingsTab.Tools))
+            .setup()
         perform { reload() }
     }
 
@@ -899,7 +901,7 @@ class ToolSettingsViewModel :
             AgentPolicyItem(
                 id = listing.id,
                 name = listing.name,
-                builtin = listing.id == AgentPolicy.BUILTIN_ID,
+                builtin = AgentPolicy.isBuiltin(listing.id),
                 active = listing.active,
                 enabledToolCount = enabledCount,
                 totalToolCount = builtinIds.size + visibleHttpIds.size,

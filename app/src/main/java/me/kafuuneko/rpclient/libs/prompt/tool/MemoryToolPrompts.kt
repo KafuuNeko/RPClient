@@ -7,7 +7,7 @@ import me.kafuuneko.rpclient.libs.memory.MemoryKind
 /** 记忆工具的模型说明与参数契约，文本不参与宏展开。 */
 object MemoryToolPrompts {
     val SearchMemory = ToolPromptSpec(
-        description = "Search visible character, conversation and speaker-private memories. Proposed writes are marked and have no permanent ID yet.",
+        description = "Use an empty query to browse the paged catalog, or enter multiple search terms. Search visible character, conversation and speaker-private memories. Proposed writes are marked and have no permanent ID yet.",
         parameters = searchSchema(),
     )
 

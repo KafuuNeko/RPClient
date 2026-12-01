@@ -2,6 +2,8 @@ package me.kafuuneko.rpclient.feature.agent.model
 
 import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
+import me.kafuuneko.rpclient.R
 
 /**
  * 单聊与群聊共用的 Agent 面板状态树。
@@ -10,8 +12,11 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
  */
 data class AgentUiState(
     val enabled: Boolean = false,
+    val policyName: String = "",
+    @param:StringRes val policyNameRes: Int? = null,
     val settingsLoaded: Boolean = false,
     val showScene: Boolean = false,
+    val sceneSections: List<AgentSceneSection> = emptyList(),
     val sceneFormatted: String = "",
     val sceneRevision: Long = 0,
     val sceneHistory: List<AgentSceneRevisionItem> = emptyList(),
@@ -24,7 +29,25 @@ data class AgentUiState(
 )
 
 /** 最近修订的可读差异，不把工具原始参数作为界面数据。 */
-data class AgentSceneRevisionItem(val revision: Long, val difference: String)
+data class AgentSceneRevisionItem(
+    val revision: Long,
+    val changes: List<AgentSceneChange> = emptyList()
+)
+
+/** 按玩家可识别的栏目组织剧情属性，标记保存物品数量或目标状态。 */
+data class AgentSceneSection(@param:StringRes val titleRes: Int, val rows: List<AgentSceneRow>)
+data class AgentSceneRow(
+    val key: String,
+    val title: String,
+    val badge: String = "",
+    val notes: String = ""
+)
+
+data class AgentSceneChange(
+    @param:StringRes val domain: Int,
+    val before: AgentSceneRow?,
+    val after: AgentSceneRow?
+)
 
 /** 单次 Agent 运行摘要，区分流式正文预览与可折叠思考过程。 */
 data class AgentTaskItem(
@@ -37,6 +60,7 @@ data class AgentTaskItem(
     val toolCalls: Int,
     val tokens: Long,
     val steps: List<AgentStepItem>,
+    val replacingMessageId: Long? = null,
     val liveText: String = "",
     val reasoning: String = "",
     @param:StringRes val reasonRes: Int? = null,
@@ -70,6 +94,7 @@ data class AgentToolCallItem(
     val status: AgentToolCallStatus,
     val writeDisposition: AgentWriteDisposition? = null,
     val label: String? = null,
+    val summary: String? = null,
 )
 
 /** 工具调用的可视化执行状态。 */
@@ -93,7 +118,6 @@ enum class AgentWriteDisposition {
     EvidenceRejected,
     PolicyRejected,
     Conflict,
-    Historical,
     Discarded,
 }
 
@@ -128,11 +152,27 @@ data class AgentQuestionItem(
 /** Agent 控件只发送用户行为，持久化和权限收紧由协调器完成。 */
 sealed interface AgentUiAction {
     data class ToggleEnabled(val enabled: Boolean) : AgentUiAction
+    data object ManagePolicy : AgentUiAction
     data object OpenSceneDialog : AgentUiAction
     data object UndoScene : AgentUiAction
     data object DismissSettingsDialog : AgentUiAction
     data class ToggleTask(val runId: String) : AgentUiAction
     data class ChangeAnswer(val value: String) : AgentUiAction
-    data class SubmitAnswer(val confirmed: Boolean) : AgentUiAction
+    data class SubmitAnswer(val confirmed: Boolean, val publishToGroup: Boolean = false) :
+        AgentUiAction
+
     data object Cancel : AgentUiAction
+}
+
+/** 内置策略在列表、详情与会话设置中共用同一套本地化名称和说明。 */
+internal fun builtinPolicyTitle(id: Long): Int = when (id) {
+    AgentPolicy.BUILTIN_NARRATIVE_ID -> R.string.agent_policy_narrative
+    AgentPolicy.BUILTIN_TRPG_ID -> R.string.agent_policy_trpg
+    else -> R.string.agent_policy_default
+}
+
+internal fun builtinPolicyDescription(id: Long): Int = when (id) {
+    AgentPolicy.BUILTIN_NARRATIVE_ID -> R.string.agent_narrative_desc
+    AgentPolicy.BUILTIN_TRPG_ID -> R.string.agent_trpg_desc
+    else -> R.string.agent_balanced_desc
 }

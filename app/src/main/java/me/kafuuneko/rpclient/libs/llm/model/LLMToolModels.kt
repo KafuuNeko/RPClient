@@ -2,7 +2,6 @@ package me.kafuuneko.rpclient.libs.llm.model
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 
 /** 工具选择独立于普通文本生成，收尾时强制禁用客户端及服务端工具。 */
@@ -59,18 +58,23 @@ class LLMToolProtocolException(val code: String) :
 class UnsupportedToolCalling(val models: List<String> = emptyList()) :
     IllegalStateException("Native tool calling is unavailable")
 
-/** 只在协议正常完成且参数完整时接受调用；本地 Schema 与授权由执行器继续校验。 */
+/** 长度截断仅能保留已有正文，不能用于执行工具或替换历史摘要。 */
+internal val LLMToolTurn.isTruncated: Boolean
+    get() = finishReason.lowercase() in setOf("length", "max_tokens", "incomplete")
+
+/** 协议层校验调用信封，参数错误由执行器反馈给模型修正。 */
 fun LLMToolTurn.requireValidToolTurn(): LLMToolTurn {
     // 文本和调用都必须有供应商认可的终态，未完成参数不得进入执行器。
-    if (finishReason.lowercase() !in setOf(
-            "stop",
-            "tool_calls",
-            "end_turn",
-            "tool_use",
-            "completed",
-            "requires_action"
-        )
-    ) {
+    val complete = finishReason.lowercase() in setOf(
+        "stop",
+        "tool_calls",
+        "end_turn",
+        "tool_use",
+        "completed",
+        "requires_action"
+    )
+    val partialText = calls.isEmpty() && content.isNotBlank() && isTruncated
+    if (!complete && !partialText) {
         throw LLMToolProtocolException("incomplete_or_rejected")
     }
     if (calls.size > 20 || (calls.isEmpty() && content.isBlank())) throw LLMToolProtocolException("empty_or_excessive_calls")
@@ -80,11 +84,6 @@ fun LLMToolTurn.requireValidToolTurn(): LLMToolTurn {
         if (!call.name.matches(Regex("^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$"))) throw LLMToolProtocolException(
             "invalid_name"
         )
-        try {
-            require(AgentJson.parse(call.arguments, 65_536, 16).isJsonObject)
-        } catch (_: IllegalArgumentException) {
-            throw LLMToolProtocolException("invalid_arguments")
-        }
     }
     return this
 }

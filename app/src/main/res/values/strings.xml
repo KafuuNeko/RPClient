@@ -1890,7 +1890,7 @@
     <string name="tool_settings_value_label">Value</string>
     <string name="tool_settings_deleted_external_tool">Deleted external tool</string>
     <string name="agent_policy_tab">Policy</string>
-    <string name="agent_policy_default">Default policy</string>
+    <string name="agent_policy_default">Balanced</string>
     <string name="agent_policy_active">Active</string>
     <string name="agent_policy_create">New policy</string>
     <string name="agent_policy_name">Policy name</string>
@@ -1905,6 +1905,24 @@
     <string name="agent_proposal_evidence">Skipped · evidence missing</string>
     <string name="agent_proposal_policy">Skipped · policy changed</string>
     <string name="agent_proposal_conflict">Skipped · revision conflict</string>
-    <string name="agent_proposal_historical">Outcome unrecorded</string>
     <string name="agent_proposal_discarded">Discarded</string>
+    <string name="agent_cost_limit">Agent limit reached. Adjust the policy limits or start a new turn.</string>
+    <string name="agent_protocol_failure">The model returned an invalid tool response. Try again.</string>
+    <string name="agent_contract_changed">The tool or model configuration changed during this run.</string>
+    <string name="agent_tool_execution_failed">Tool execution failed. Try again.</string>
+    <string name="agent_policy_narrative">Light narrative</string>
+    <string name="agent_policy_trpg">Game master</string>
+    <string name="agent_balanced_desc">All tools with standard limits.</string>
+    <string name="agent_narrative_desc">Memory and scene tools for shorter turns.</string>
+    <string name="agent_trpg_desc">All tools with extra room for longer encounters.</string>
+    <string name="agent_policy_global">Active in all Agent conversations</string>
+    <string name="agent_publish_answer">Publish to group</string>
+    <string name="agent_publish_desc">All members will see your answer as a player message.</string>
+    <string name="agent_location">Location</string>
+    <string name="agent_time">Time</string>
+    <string name="agent_inventory">Inventory</string>
+    <string name="agent_goals">Goals</string>
+    <string name="agent_attributes">Attributes</string>
+    <string name="agent_custom">Custom fields</string>
+    <string name="agent_raw_json">View raw JSON</string>
 </resources>

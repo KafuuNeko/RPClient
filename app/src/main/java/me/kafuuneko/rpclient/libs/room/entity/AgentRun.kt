@@ -120,6 +120,7 @@ data class ToolInvocation(
     val state: ToolInvocationState = ToolInvocationState.Prepared,
     val confirmationGranted: Boolean = false,
     val awaitingKind: String? = null,
+    val displaySummary: String? = null,
     val createdAt: Long,
     val completedAt: Long? = null,
     val resultDigest: String? = null,

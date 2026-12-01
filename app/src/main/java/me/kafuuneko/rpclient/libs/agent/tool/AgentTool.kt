@@ -48,6 +48,7 @@ sealed interface ToolResult {
         val nextCursor: String? = null,
         /** 可按 UTF-16 位置继续读取的领域文本页起点。 */
         val textOffset: Int? = null,
+        val displaySummary: String? = null,
     ) : ToolResult
 
     data class RecoverableError(val code: String) : ToolResult
@@ -106,3 +107,6 @@ interface AgentTool {
     /** 根据已校验参数准备动作；写入动作在执行器再次授权后执行。 */
     suspend fun prepare(context: ToolExecutionContext, arguments: JsonObject): ToolAction
 }
+
+/** 仅本地确定性读取可在完成前安全重试。 */
+internal val AgentToolDefinition.isLocalRead: Boolean get() = effect == ToolEffect.ReadOnly && !external

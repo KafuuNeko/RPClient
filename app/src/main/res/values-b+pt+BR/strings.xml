@@ -1894,7 +1894,7 @@ Falhas: %2$d</string>
     <string name="tool_settings_value_label">Valor</string>
     <string name="tool_settings_deleted_external_tool">Ferramenta externa excluída</string>
     <string name="agent_policy_tab">Política</string>
-    <string name="agent_policy_default">Política padrão</string>
+    <string name="agent_policy_default">Equilibrado</string>
     <string name="agent_policy_active">Ativa</string>
     <string name="agent_policy_create">Nova política</string>
     <string name="agent_policy_name">Nome da política</string>
@@ -1909,6 +1909,24 @@ Falhas: %2$d</string>
     <string name="agent_proposal_evidence">Descartada · sem evidência</string>
     <string name="agent_proposal_policy">Descartada · política</string>
     <string name="agent_proposal_conflict">Descartada · conflito de revisão</string>
-    <string name="agent_proposal_historical">Resultado não registrado</string>
     <string name="agent_proposal_discarded">Descartada</string>
+    <string name="agent_cost_limit">Limite atingido. Ajuste os limites ou inicie um novo turno.</string>
+    <string name="agent_protocol_failure">O modelo retornou uma resposta de ferramenta inválida. Tente novamente.</string>
+    <string name="agent_contract_changed">A configuração da ferramenta ou do modelo mudou durante o turno.</string>
+    <string name="agent_tool_execution_failed">Falha na execução da ferramenta. Tente novamente.</string>
+    <string name="agent_policy_narrative">Narrativa leve</string>
+    <string name="agent_policy_trpg">Mestre de jogo</string>
+    <string name="agent_balanced_desc">Todas as ferramentas com limites padrão.</string>
+    <string name="agent_narrative_desc">Ferramentas de memória e cena para turnos curtos.</string>
+    <string name="agent_trpg_desc">Todas as ferramentas com limites maiores para encontros longos.</string>
+    <string name="agent_policy_global">Vale para todas as conversas com agente</string>
+    <string name="agent_publish_answer">Publicar no grupo</string>
+    <string name="agent_publish_desc">Todos os membros verão sua resposta como mensagem de jogador.</string>
+    <string name="agent_location">Local</string>
+    <string name="agent_time">Tempo</string>
+    <string name="agent_inventory">Inventário</string>
+    <string name="agent_goals">Objetivos</string>
+    <string name="agent_attributes">Atributos</string>
+    <string name="agent_custom">Campos personalizados</string>
+    <string name="agent_raw_json">Ver JSON original</string>
 </resources>

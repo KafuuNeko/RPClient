@@ -1,11 +1,19 @@
 package me.kafuuneko.rpclient.feature.agent
 
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonElement
 import kotlinx.coroutines.flow.first
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneChange
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRow
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneSection
+import me.kafuuneko.rpclient.feature.agent.model.builtinPolicyTitle
+import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
+import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
+import me.kafuuneko.rpclient.libs.regex.RegexMessageSource
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
@@ -48,12 +56,27 @@ class AgentUiCoordinator(
     fun progress(conversation: ConversationRef) = mProgress.observe(conversation)
 
     /** 只合并当前任务的实时正文与思考摘要，已完成任务不回填重复正文。 */
-    fun withProgress(conversation: ConversationRef, state: AgentUiState): AgentUiState {
+    fun withProgress(
+        conversation: ConversationRef,
+        state: AgentUiState,
+        processor: RegexMessageProcessor
+    ): AgentUiState {
         return state.copy(
             tasks = state.tasks.map { task ->
                 val progress = mProgress.get(conversation, task.id) ?: return@map task
                 task.copy(
-                    liveText = if (task.active) progress.text else "",
+                    replacingMessageId = progress.replacingMessageId,
+                    liveText = when {
+                        !task.active -> ""
+                        progress.text.isEmpty() || progress.scripts.isEmpty() -> progress.text
+                        else -> processor.applyDisplay(
+                            progress.text,
+                            RegexMessageSource.Character,
+                            progress.scripts,
+                            progress.macros,
+                            depth = 0
+                        )
+                    },
                     reasoning = progress.reasoning,
                 )
             },
@@ -116,6 +139,7 @@ class AgentUiCoordinator(
         base: AgentUiState
     ): AgentUiState {
         // 每项差异以同一会话的前一份完整快照为基线。
+        val policy = mRuns.policy()
         val scene = mScenes.get(conversation)
         val revisions = mScenes.revisions(conversation)
         val history = revisions.takeLast(5).map { revision ->
@@ -123,11 +147,14 @@ class AgentUiCoordinator(
                 revisions.lastOrNull { it.revision < revision.revision }?.stateJson ?: "{}"
             AgentSceneRevisionItem(
                 revision = revision.revision,
-                difference = sceneDifference(previousJson, revision.stateJson),
+                changes = sceneDifference(previousJson, revision.stateJson),
             )
         }.reversed()
         return base.copy(
             settingsLoaded = true,
+            policyName = policy.name,
+            policyNameRes = builtinPolicyTitle(policy.id).takeIf { policy.id < 0 },
+            sceneSections = sceneSections(scene.stateJson),
             sceneFormatted = formatSceneJson(scene.stateJson),
             sceneRevision = scene.revision,
             canUndoScene = mScenes.canUndo(revisions),
@@ -212,15 +239,61 @@ class AgentUiCoordinator(
         return mPrettyGson.toJson(parsed)
     }
 
-    /** 快照按核心域显示前后差异，保留自定义键及 JSON 值的实际类型。 */
-    private fun sceneDifference(previous: String, current: String): String {
-        val before = AgentJson.parse(previous).asJsonObject
-        val after = AgentJson.parse(current).asJsonObject
-        return (before.keySet() + after.keySet())
-            .filter { before[it] != after[it] }
-            .joinToString("\n") { key ->
-                "$key: ${before[key] ?: "∅"} → ${after[key] ?: "∅"}"
+    /** 固定栏目顺序与条目身份，修订对比可沿用相同的展示结构。 */
+    private fun sceneSections(raw: String): List<AgentSceneSection> {
+        val state = AgentJson.parse(raw).asJsonObject
+        val domains = mapOf(
+            "location" to R.string.agent_location, "time" to R.string.agent_time,
+            "inventory" to R.string.agent_inventory, "goals" to R.string.agent_goals,
+            "attributes" to R.string.agent_attributes, "custom" to R.string.agent_custom
+        )
+        return domains.mapNotNull { (key, title) ->
+            val value = state[key] ?: return@mapNotNull null
+            val rows = when (key) {
+                "location", "time" -> listOf(
+                    AgentSceneRow(
+                        key,
+                        value.asString
+                    )
+                ).filter { it.title.isNotBlank() }
+
+                "inventory", "goals" -> value.asJsonObject.entrySet().map { (id, item) ->
+                    val record = item.asJsonObject
+                    AgentSceneRow(
+                        id,
+                        (record["name"] ?: record["title"]).asString,
+                        record["quantity"]?.let { "×" + it.asString }
+                            ?: record["status"]?.asString.orEmpty(),
+                        record["notes"]?.asString.orEmpty())
+                }
+
+                else -> sceneFields(value, emptyList())
             }
+            rows.takeIf { it.isNotEmpty() }?.let { AgentSceneSection(title, it) }
+        }
+    }
+
+    private fun sceneFields(value: JsonElement, path: List<String>): List<AgentSceneRow> {
+        if (value.isJsonObject) return value.asJsonObject.entrySet()
+            .flatMap { (name, child) -> sceneFields(child, path + name) }
+        val text =
+            if (value.isJsonArray) value.asJsonArray.joinToString(" · ") { it.asString } else value.asString
+        return listOf(AgentSceneRow(path.joinToString("/") {
+            it.replace("~", "~0").replace("/", "~1")
+        }, path.joinToString(" › "), text))
+    }
+
+    /** 逐条比较领域记录，避免背包单项变更淹没在整份快照中。 */
+    private fun sceneDifference(previous: String, current: String): List<AgentSceneChange> {
+        fun rows(raw: String) = sceneSections(raw).flatMap { section ->
+            section.rows.map { (section.titleRes to it.key) to it }
+        }.toMap()
+
+        val before = rows(previous)
+        val after = rows(current)
+        return (before.keys + after.keys).filter { before[it] != after[it] }.map {
+            AgentSceneChange(it.first, before[it], after[it])
+        }
     }
 
 }

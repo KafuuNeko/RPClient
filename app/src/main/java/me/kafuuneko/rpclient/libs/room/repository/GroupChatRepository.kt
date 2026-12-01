@@ -379,6 +379,7 @@ class GroupChatRepository(
         batchPersona: UserPersona? = null,
         replacingReply: GroupChatMessage? = null,
         keepLatestMessage: Boolean = false,
+        publishedMessageIds: List<Long> = emptyList(),
     ): GroupChatPromptData? {
         require(maxHistoryMessages >= 0) { "maxHistoryMessages must not be negative" }
         return mAppDatabase.withTransaction {
@@ -422,6 +423,15 @@ class GroupChatRepository(
                     index = 0,
                     element = trigger,
                 )
+            }
+            if (publishedMessageIds.isNotEmpty()) {
+                val missing = publishedMessageIds - retained.map { it.id }.toSet()
+                retained += missing.mapNotNull { id ->
+                    mMessageDao.getMessageById(id)?.takeIf {
+                        it.sessionId == sessionId && it.source == GroupChatMessage.Source.User
+                    }
+                }
+                retained.sortWith(compareBy({ it.createTime }, { it.id }))
             }
             // 完整计数独立保留给世界书时序，不能被 Prompt 消息窗口替代
             GroupChatPromptData(
@@ -899,10 +909,16 @@ class GroupChatRepository(
      * @param content 已完成的替换正文。
      * @return 是否成功替换。
      */
-    suspend fun replaceLatestReply(original: GroupChatMessage, content: String): Boolean =
+    suspend fun replaceLatestReply(
+        original: GroupChatMessage,
+        content: String,
+        publishedMessageIds: List<Long> = emptyList()
+    ): Boolean =
         mAppDatabase.withTransaction {
             if (original.source != GroupChatMessage.Source.Character || content.isBlank()) return@withTransaction false
-            if (mMessageDao.getLatestMessage(original.sessionId) != original) return@withTransaction false
+            val tail =
+                mMessageDao.getLatestMessagePage(original.sessionId, publishedMessageIds.size + 1)
+            if (tail.firstOrNull { it.id !in publishedMessageIds || it.source != GroupChatMessage.Source.User } != original) return@withTransaction false
             if (content == original.content) mScenes.rewindForEdit(
                 ConversationRef.Group(original.sessionId),
                 original.id

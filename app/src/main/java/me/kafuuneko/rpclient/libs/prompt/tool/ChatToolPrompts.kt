@@ -13,12 +13,13 @@ object ChatToolPrompts {
     )
 
     val ReadMessages = ToolPromptSpec(
-        description = "Read a current-conversation message and an optional bounded neighbouring window. Text is paged; IDs from another conversation are rejected.",
+        description = "Read recent committed messages (default 5), page backwards with before_message_id, or read a message_id with optional neighbouring context. Text is paged; IDs from another conversation are rejected.",
         parameters = objectSchema(
             "message_id" to integer(1),
             "context" to integer(0, 5),
+            "before_message_id" to integer(1),
+            "limit" to integer(1, 10),
             "cursor" to integer(0),
-            required = setOf("message_id"),
         ),
     )
 

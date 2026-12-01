@@ -34,7 +34,7 @@ class FileAgentCheckpointStore(private val mRoot: File) : AgentCheckpointStore {
                 addProperty("version", 1)
                 addProperty("key", key)
                 addProperty("digest", digest)
-                add("payload", payload.deepCopy())
+                add("payload", payload)
             }.toString().toByteArray(Charsets.UTF_8)
             require(envelope.size <= MAX_BYTES) { "Checkpoint payload is too large" }
             // 同一实例串行发布，临时文件在任何失败下均可清理。

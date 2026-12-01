@@ -1900,7 +1900,7 @@
     <string name="tool_settings_value_label">Значение</string>
     <string name="tool_settings_deleted_external_tool">Удалённый внешний инструмент</string>
     <string name="agent_policy_tab">Политика</string>
-    <string name="agent_policy_default">Политика по умолчанию</string>
+    <string name="agent_policy_default">Баланс</string>
     <string name="agent_policy_active">Активна</string>
     <string name="agent_policy_create">Новая политика</string>
     <string name="agent_policy_name">Название политики</string>
@@ -1915,6 +1915,24 @@
     <string name="agent_proposal_evidence">Отклонено · нет подтверждения</string>
     <string name="agent_proposal_policy">Отклонено · ограничение политики</string>
     <string name="agent_proposal_conflict">Отклонено · конфликт версий</string>
-    <string name="agent_proposal_historical">Результат не записан</string>
     <string name="agent_proposal_discarded">Отклонено</string>
+    <string name="agent_cost_limit">Достигнут лимит агента. Измените лимиты или начните новый ход.</string>
+    <string name="agent_protocol_failure">Модель вернула некорректный ответ инструмента. Повторите попытку.</string>
+    <string name="agent_contract_changed">Во время работы изменилась конфигурация инструмента или модели.</string>
+    <string name="agent_tool_execution_failed">Не удалось выполнить инструмент. Повторите попытку.</string>
+    <string name="agent_policy_narrative">Лёгкое повествование</string>
+    <string name="agent_policy_trpg">Ведущий игры</string>
+    <string name="agent_balanced_desc">Все инструменты со стандартными лимитами.</string>
+    <string name="agent_narrative_desc">Инструменты памяти и сцены для коротких ходов.</string>
+    <string name="agent_trpg_desc">Все инструменты с повышенными лимитами для долгих сцен.</string>
+    <string name="agent_policy_global">Действует во всех чатах с агентом</string>
+    <string name="agent_publish_answer">Опубликовать в группе</string>
+    <string name="agent_publish_desc">Все участники увидят ваш ответ как сообщение игрока.</string>
+    <string name="agent_location">Место</string>
+    <string name="agent_time">Время</string>
+    <string name="agent_inventory">Инвентарь</string>
+    <string name="agent_goals">Цели</string>
+    <string name="agent_attributes">Характеристики</string>
+    <string name="agent_custom">Свои поля</string>
+    <string name="agent_raw_json">Показать исходный JSON</string>
 </resources>

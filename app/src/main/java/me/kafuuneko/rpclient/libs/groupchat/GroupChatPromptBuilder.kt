@@ -86,6 +86,7 @@ data class GroupChatPromptContext(
     val messageImages: Map<Long, List<LLMImageReference>> = emptyMap(),
     val unavailableImages: Map<Long, List<UnavailablePromptImage>> = emptyMap(),
     val protectedUserMessageId: Long? = null,
+    val publishedMessageIds: List<Long> = emptyList(),
     /** Classic 摘要复用普通上下文，末尾任务取代群聊发言引导。 */
     val summaryInstruction: String? = null,
     val persona: UserPersona = UserPersona().withOverrides(
@@ -296,12 +297,12 @@ private class GroupChatPromptBuildSession(
             val hasImages = !context.messageImages[message.id].isNullOrEmpty()
                 || !context.unavailableImages[message.id].isNullOrEmpty()
             // 只保护明确触发本批次的用户图文，旧批次图片恢复普通历史裁剪规则。
-            val protectsUserImages = hasImages && message.source == GroupChatMessage.Source.User
-                && message.id == context.protectedUserMessageId
+            val protectedUserInput = message.source == GroupChatMessage.Source.User &&
+                ((hasImages && message.id == context.protectedUserMessageId) || message.id in context.publishedMessageIds)
             message.toPromptDraft(
                 userName = context.persona.name,
                 retentionPriority = PromptRetentionPolicy.HISTORY,
-                canDrop = index != history.lastIndex && !protectsUserImages,
+                canDrop = index != history.lastIndex && !protectedUserInput,
             ).copy(
                 images = context.messageImages[message.id].orEmpty(),
                 unavailableImages = context.unavailableImages[message.id].orEmpty(),

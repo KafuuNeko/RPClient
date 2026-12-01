@@ -146,7 +146,8 @@ class AgentLocalDataRepository(
             is ConversationRef.Group -> mDatabase.getGroupChatMessageDao().getMessageById(id)
                 ?.takeIf { it.sessionId == conversation.id }
                 ?.let { AgentMessage(it.id, it.source.name == "User", it.content) }
-        }?.takeIf { it.content.isNotBlank() } ?: error("Message is not visible")
+        }?.takeIf { it.content.isNotBlank() }
+            ?: throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
 
     /** 以锚点时间读取有限上下文，禁止把整段历史载入内存。 */
     suspend fun messageWindow(
@@ -175,6 +176,29 @@ class AgentLocalDataRepository(
                 )
             }.getOrNull()
         }
+    }
+
+    /** 读取最近窗口，指定向前翻页的锚点必须属于当前会话。 */
+    suspend fun recentMessages(
+        context: ToolExecutionContext,
+        before: Long?,
+        limit: Int
+    ): List<AgentMessage> {
+        val conversation = context.token.conversation
+        val excluded = context.token.replacingMessageId ?: 0L
+        if (before != null) {
+            if (before == excluded) throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
+            message(conversation, before)
+        }
+        return when (conversation) {
+            is ConversationRef.Single -> mDatabase.getChatMessageDao()
+                .agentRecent(conversation.id, before, excluded, limit)
+                .map { AgentMessage(it.id, it.source.name == "User", it.content) }
+
+            is ConversationRef.Group -> mDatabase.getGroupChatMessageDao()
+                .agentRecent(conversation.id, before, excluded, limit)
+                .map { AgentMessage(it.id, it.source.name == "User", it.content) }
+        }.asReversed()
     }
 
     /** SQL 先过滤会话、人设和当前角色，不能通过物理主键读取其他成员私有记忆。 */

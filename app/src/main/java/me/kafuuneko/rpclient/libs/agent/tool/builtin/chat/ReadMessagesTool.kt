@@ -13,9 +13,14 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
     AbstractReadTool(config) {
     /** @return 当前授权范围内的有界结果。 */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
-        val messages = mData.messageWindow(
+        val id = arguments["message_id"]?.asLong
+        val messages = if (id == null) mData.recentMessages(
+            context,
+            arguments["before_message_id"]?.asLong,
+            arguments["limit"]?.asInt ?: 5
+        ) else mData.messageWindow(
             context.token.conversation,
-            arguments["message_id"].asLong,
+            id,
             arguments["context"]?.asInt ?: 0,
             excludedMessageId = context.token.replacingMessageId
         )
@@ -25,7 +30,7 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
             text,
             arguments["cursor"]?.asInt ?: 0,
             "messageId",
-            arguments["message_id"].asLong
+            id ?: messages.lastOrNull()?.id ?: 0L
         )
     }
 }

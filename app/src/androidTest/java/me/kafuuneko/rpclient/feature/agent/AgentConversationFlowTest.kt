@@ -170,7 +170,13 @@ class AgentConversationFlowTest {
 
     /** 群聊使用全局活动预设的群聊 Agent 指令，并通过共用面板恢复。 */
     @Test
-    fun groupChatRoutesQuestionAndAnswerThroughTheSharedPanel(): Unit = runBlocking {
+    fun groupChatRoutesQuestionAndAnswerThroughTheSharedPanel() = groupAnswerFlow(publish = false)
+
+    @Test
+    fun publishedGroupAnswerSurvivesTheHistoryWindowAndPreservesTriggerImage() =
+        groupAnswerFlow(publish = true)
+
+    private fun groupAnswerFlow(publish: Boolean): Unit = runBlocking {
         server().use { server ->
             configure(server)
             val instruction = "Group Agent instruction from the active preset."
@@ -233,7 +239,14 @@ class AgentConversationFlowTest {
                     withTimeout(15_000) { states.first { it.agentState.question != null && it.conversationState.generationState == GroupChatGenerationState.Idle } }
                 assertFalse(waiting.agentState.question!!.confirmation)
                 vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("PRIVATE_WAYPOINT")))
-                vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.SubmitAnswer(false)))
+                vm.emit(
+                    GroupChatUiIntent.AgentAction(
+                        AgentUiAction.SubmitAnswer(
+                            false,
+                            publishToGroup = publish
+                        )
+                    )
+                )
                 withTimeout(30_000) {
                     states.first { state ->
                         state.agentState.answerDraft.isBlank() && state.conversationState.generationState == GroupChatGenerationState.Idle &&
@@ -250,7 +263,9 @@ class AgentConversationFlowTest {
             assertTrue(nextSpeaker.contains("Bring the blue lantern."))
             assertTrue(nextSpeaker.contains("data:image/"))
             assertTrue(nextSpeaker.contains("The party heads north."))
-            assertFalse(nextSpeaker.contains("PRIVATE_WAYPOINT"))
+            assertEquals(publish, nextSpeaker.contains("PRIVATE_WAYPOINT"))
+            val messages = mKoin.get<AppDatabase>().getGroupChatMessageDao().getMessages(mGroup)
+            assertEquals(if (publish) 1 else 0, messages.count { it.content == "PRIVATE_WAYPOINT" })
             val runs = mRuns.observe(conversation).first()
             assertEquals(listOf(2, 2), runs.groupBy { it.batchId }.values.map { it.size })
             assertTrue(server.requests.all { request -> instruction in request.toString() })

@@ -412,19 +412,17 @@ object HttpToolConfigCodec {
         val normalized = name.lowercase().replace(Regex("[^a-z0-9]"), "")
         return name.lowercase() in TRANSPORT_HEADERS ||
             sensitiveNormalized(normalized) ||
-            name.contains("cookie", ignoreCase = true)
+            normalized.endsWith("token")
     }
 
     private fun sensitiveNormalized(normalized: String): Boolean =
-        normalized.contains("token") ||
-            normalized.contains("secret") ||
-            normalized.contains("password") ||
-            normalized.contains("apikey") ||
-            normalized.contains("authorization") ||
-            normalized.contains("credential") ||
-            normalized.endsWith("auth") ||
-            normalized == "authentication" ||
-            normalized == "key"
+        normalized == "token" || CREDENTIAL_PARTS.any(normalized::contains) ||
+            normalized.endsWith("auth") || normalized == "authentication"
+
+    private val CREDENTIAL_PARTS = setOf(
+        "accesstoken", "refreshtoken", "idtoken", "authtoken", "apikey", "bearer", "secret",
+        "password", "passwd", "credential", "privatekey", "authorization", "cookie",
+    )
 
     private val PAGINATION_QUERY_TOKENS = setOf(
         "pagetoken",

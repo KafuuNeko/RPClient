@@ -15,8 +15,13 @@ class GroupChatAgentRuntime(
     }
 
     /** 恢复等待成员并返回已完成的批次快照，供调度器继续处理剩余队列。 */
-    suspend fun resume(groupId: Long, answer: String, confirmed: Boolean): AgentTurnInput =
-        mManager.resume(ConversationRef.Group(groupId), answer, confirmed).input
+    suspend fun resume(
+        groupId: Long,
+        answer: String,
+        confirmed: Boolean,
+        publishToGroup: Boolean = false
+    ): AgentTurnInput =
+        mManager.resume(ConversationRef.Group(groupId), answer, confirmed, publishToGroup).input
 
     /** 统计同一批次各成员实际主动耗时，跨等待和页面重建保留原配额。 */
     suspend fun batchActiveMillis(groupId: Long, batchId: String): Long =

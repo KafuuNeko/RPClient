@@ -1890,7 +1890,7 @@
     <string name="tool_settings_value_label">Valeur</string>
     <string name="tool_settings_deleted_external_tool">Outil externe supprimé</string>
     <string name="agent_policy_tab">Politique</string>
-    <string name="agent_policy_default">Politique par défaut</string>
+    <string name="agent_policy_default">Équilibré</string>
     <string name="agent_policy_active">Active</string>
     <string name="agent_policy_create">Nouvelle politique</string>
     <string name="agent_policy_name">Nom de la politique</string>
@@ -1905,6 +1905,24 @@
     <string name="agent_proposal_evidence">Écartée · preuve absente</string>
     <string name="agent_proposal_policy">Écartée · règle en vigueur</string>
     <string name="agent_proposal_conflict">Écartée · conflit de version</string>
-    <string name="agent_proposal_historical">Résultat non consigné</string>
     <string name="agent_proposal_discarded">Écartée</string>
+    <string name="agent_cost_limit">Limite atteinte. Ajustez les limites ou commencez un nouveau tour.</string>
+    <string name="agent_protocol_failure">Le modèle a renvoyé une réponse d’outil invalide. Réessayez.</string>
+    <string name="agent_contract_changed">La configuration du modèle ou de l’outil a changé pendant ce tour.</string>
+    <string name="agent_tool_execution_failed">L’exécution de l’outil a échoué. Réessayez.</string>
+    <string name="agent_policy_narrative">Récit léger</string>
+    <string name="agent_policy_trpg">Maître du jeu</string>
+    <string name="agent_balanced_desc">Tous les outils avec les limites standard.</string>
+    <string name="agent_narrative_desc">Outils de mémoire et de scène pour des tours courts.</string>
+    <string name="agent_trpg_desc">Tous les outils avec des limites adaptées aux longues rencontres.</string>
+    <string name="agent_policy_global">Actif dans toutes les conversations Agent</string>
+    <string name="agent_publish_answer">Publier dans le groupe</string>
+    <string name="agent_publish_desc">Tous les membres verront votre réponse comme un message de joueur.</string>
+    <string name="agent_location">Lieu</string>
+    <string name="agent_time">Temps</string>
+    <string name="agent_inventory">Inventaire</string>
+    <string name="agent_goals">Objectifs</string>
+    <string name="agent_attributes">Attributs</string>
+    <string name="agent_custom">Champs personnalisés</string>
+    <string name="agent_raw_json">Voir le JSON brut</string>
 </resources>

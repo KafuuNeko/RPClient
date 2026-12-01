@@ -147,7 +147,16 @@ internal fun GroupChatNormalPage(
             } else {
                 emptyList()
             }
-            base + GroupChatMessageItem(
+            val replacing = activeLiveAgentTask.replacingMessageId
+            if (replacing != null && base.any { it.id == replacing }) {
+                base.map {
+                    if (it.id == replacing) it.copy(
+                        content = activeLiveAgentTask.liveText,
+                        parts = liveParts,
+                        isStreaming = true
+                    ) else it
+                }
+            } else base + GroupChatMessageItem(
                 id = AGENT_LIVE_GROUP_MESSAGE_ID,
                 source = GroupChatMessageSource.Character,
                 speakerName = speaker?.name ?: fallbackName,
@@ -186,7 +195,11 @@ internal fun GroupChatNormalPage(
                     emitIntent(GroupChatUiIntent.ImageAction(action = action))
                 },
             )
-            AgentPendingTasks(state.agentState) { emitIntent(GroupChatUiIntent.AgentAction(it)) }
+            AgentPendingTasks(state.agentState, allowPublishToGroup = true) {
+                emitIntent(
+                    GroupChatUiIntent.AgentAction(it)
+                )
+            }
             Composer(
                 draft = conversation.inputDraft,
                 generating = generating,
@@ -236,7 +249,7 @@ internal fun GroupChatNormalPage(
                     },
                     itemContentType = { message -> message.source },
                     itemContentKey = { message ->
-                        if (message.id == AGENT_LIVE_GROUP_MESSAGE_ID && activeLiveAgentTask != null) {
+                        if (activeLiveAgentTask != null && (message.id == AGENT_LIVE_GROUP_MESSAGE_ID || message.id == activeLiveAgentTask.replacingMessageId)) {
                             listOf(
                                 message.content,
                                 activeLiveAgentTask.steps.size,
@@ -268,7 +281,7 @@ internal fun GroupChatNormalPage(
                     messageContent = { _, message ->
                         val isEditing = conversation.editingMessageId == message.id
                         val liveTask = activeLiveAgentTask?.takeIf {
-                            message.id == AGENT_LIVE_GROUP_MESSAGE_ID
+                            message.id == AGENT_LIVE_GROUP_MESSAGE_ID || message.id == it.replacingMessageId
                         }
                         GroupChatMessageBubble(
                             agentState = state.agentState,

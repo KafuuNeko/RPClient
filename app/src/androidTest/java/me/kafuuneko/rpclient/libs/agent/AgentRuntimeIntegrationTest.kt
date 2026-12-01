@@ -16,6 +16,8 @@ import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.createAppModules
 import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsEditor
+import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
+import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
@@ -67,6 +69,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
+import me.kafuuneko.rpclient.libs.memory.MemoryDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
@@ -375,6 +378,16 @@ class AgentRuntimeIntegrationTest {
                 "gate",
                 AgentJson.parse(get<SceneStateRepository>().get(mConversation).stateJson).asJsonObject["location"].asString
             )
+            val panel =
+                get<AgentUiCoordinator>().load(mConversation, AgentUiState(), settings = true)
+            assertEquals(
+                "gate",
+                panel.sceneSections.single { it.titleRes == R.string.agent_location }.rows.single().title
+            )
+            val locationChange =
+                panel.sceneHistory.first().changes.single { it.domain == R.string.agent_location }
+            assertEquals(null, locationChange.before)
+            assertEquals("gate", locationChange.after?.title)
             val memories =
                 get<MemoryRepository>().observeEntries(MemoryTarget.Chat(mConversation.id)).first()
             assertEquals(1, memories.size)
@@ -680,6 +693,27 @@ class AgentRuntimeIntegrationTest {
     }
 
     /** 同批超额时保留调用顺序和协议配对，只领取可执行的额度。 */
+    /** 协议终态先保留原始坏参数，执行器反馈后允许模型修正并提交截断正文。 */
+    @Test
+    fun invalidArgumentsCanBeCorrectedBeforeATruncatedFinalReply(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            val response = when (index) {
+                1 -> call("calculate", JsonObject()).replace(
+                    "\"arguments\":\"{}\"",
+                    "\"arguments\":\"{\""
+                )
+
+                2 -> call("calculate", jsonObject("expression" to "3+4"))
+                else -> text("Seven").replace("\"stop\"", "\"length\"")
+            }
+            AgentHttpServer.Reply(response)
+        }.use { server ->
+            mManager.run(input(provider(server)))
+            assertTrue(server.requests[1].toString().contains(ToolErrorCode.INVALID_TOOL_ARGUMENTS))
+            assertEquals("Seven", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
     @Test
     fun excessCallsReturnResultsAndFinishTheReply(): Unit = runBlocking {
         mRuns.updateTestPolicy { it.copy(maxToolCalls = 1) }
@@ -802,6 +836,36 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 紧上下文首轮必须保留触发消息和工具，同时在检查器记录被裁剪的冻结草稿。 */
+    @Test
+    fun firstRequestReservesToolSpaceAndRetainsLatestInput(): Unit = runBlocking {
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("The gate opens.")) }.use { server ->
+            val base = input(provider(server).copy(contextTokens = 8192))
+            val history = (1L..40L).map { id ->
+                PromptMessageDraft(
+                    LLMMessageRole.User, "The traveller crosses a bridge. ".repeat(80) + id,
+                    PromptSource(PromptSourceKind.ChatHistory, referenceId = id), 100, true,
+                )
+            } + PromptMessageDraft(
+                LLMMessageRole.User,
+                "Latest gate question",
+                PromptSource(PromptSourceKind.ChatHistory, referenceId = 41),
+                100,
+                false
+            )
+            // 超出硬预算时就地裁剪，模型只接收一次带有工具定义的请求。
+            val plan = mManager.run(
+                base.copy(
+                    drafts = history, request = base.request.copy(
+                        messages = history.map { LLMMessage(it.role, it.content) }
+                    )))
+            val sent = server.requests.single()
+            assertTrue(sent.toString().contains("Latest gate question"))
+            assertEquals(15, sent.getAsJsonArray("tools").size())
+            assertTrue(plan.omittedItems.any { it.source.referenceId in 1L..40L })
+        }
+    }
+
     @Test
     fun watermarkCompactsOnlyOldHistoryAndCountsTheSummaryRequest(): Unit = runBlocking {
         mRuns.updateTestPolicy {
@@ -840,6 +904,49 @@ class AgentRuntimeIntegrationTest {
             assertTrue(server.requests[1].toString().contains("Old events summarized."))
             assertTrue(server.requests[1].toString().contains("Historical event 6."))
             assertEquals(2, mRuns.observe(mConversation).first().first().modelRequests)
+        }
+    }
+
+    @Test
+    fun firstGroupRequestRecallsOlderRelevantMemoryOnlyFromVisibleScope(): Unit = runBlocking {
+        val group = ConversationRef.Group(
+            mGroups.createSession(
+                title = "Group", characterIds = listOf(mCharacterId, mOtherId),
+                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                allowSelfResponses = false, userPersonaId = 1
+            )
+        )
+        mRuns.setEnabled(group, true)
+        val repository = get<MemoryRepository>()
+        val target = MemoryTarget.Group(group.id)
+        val fact = "The obsidian key is held by the innkeeper."
+        val privateFact = "The obsidian key is a decoy."
+        repository.save(target, MemoryDraft(fact))
+        repeat(12) {
+            repository.save(
+                target,
+                MemoryDraft("A wagon passed the village at noon " + it)
+            )
+        }
+        repository.save(target, MemoryDraft(privateFact, privateCharacterId = mOtherId))
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("The innkeeper answers.")) }.use { server ->
+            val base = input(provider(server))
+            mManager.run(
+                base.copy(
+                    conversation = group, speakerName = "Alice",
+                    request = base.request.copy(
+                        messages = listOf(
+                            LLMMessage(
+                                LLMMessageRole.User,
+                                "Who has the obsidian key?"
+                            )
+                        )
+                    )
+                )
+            )
+            val request = server.requests.single().toString()
+            assertTrue(request.contains(fact))
+            assertFalse(request.contains(privateFact))
         }
     }
 
@@ -946,7 +1053,17 @@ class AgentRuntimeIntegrationTest {
                 )
             )
         }
-        assertTrue(execute("search_lore", jsonObject("query" to "gate")) is ToolResult.Success)
+
+        val matches =
+            execute("search_lore", jsonObject("query" to "castle gate 城门")) as ToolResult.Success
+        assertTrue(matches.data.toString().contains("Visible gate"))
+        val window = execute("read_messages", JsonObject()) as ToolResult.Success
+        assertTrue(window.data["text"].asString.contains("[$source user]"))
+        val older = execute(
+            "read_messages",
+            jsonObject("before_message_id" to source)
+        ) as ToolResult.Success
+        assertFalse(older.data["text"].asString.contains("[$source user]"))
         assertTrue(execute("read_lore_entry", jsonObject("id" to allowed)) is ToolResult.Success)
         assertTrue(
             execute(
@@ -975,7 +1092,11 @@ class AgentRuntimeIntegrationTest {
         val memories =
             get<MemoryRepository>().observeEntries(MemoryTarget.Chat(mConversation.id)).first()
         assertEquals(1, memories.size)
-        assertTrue(execute("search_memory", jsonObject("query" to "tea")) is ToolResult.Success)
+        val memorySearch = execute(
+            "search_memory",
+            jsonObject("query" to "tea 偏好 preference")
+        ) as ToolResult.Success
+        assertTrue(memorySearch.data.toString().contains("Likes tea"))
         val memory = memories.single()
         assertTrue(
             execute(
@@ -1042,6 +1163,10 @@ class AgentRuntimeIntegrationTest {
         assertEquals(
             get<ToolExecutor>().execute(token, call),
             get<ToolExecutor>().execute(token, call)
+        )
+        assertTrue(
+            mRuns.invocations(token.runId)
+                .single { it.toolId == "roll_dice" }.displaySummary.orEmpty().contains("4d6kh3+2")
         )
         assertTrue(
             execute(
@@ -1693,6 +1818,7 @@ class AgentRuntimeIntegrationTest {
                 val llm = provider(server)
                 assertTrue(runCatching { mManager.run(input(llm)) }.exceptionOrNull() is AgentWaitingForUser)
                 configurations.saveOverride("ask_user", """{"displayName":"Ask Prompt"}""")
+                configurations.saveOverride("search_memory", """{"defaults":{"limit":5}}""")
                 val coldRenameApp = koinApplication {
                     androidContext(mContext)
                     modules(
@@ -1730,7 +1856,10 @@ class AgentRuntimeIntegrationTest {
             }.use { server ->
                 val llm = provider(server)
                 assertTrue(runCatching { mManager.run(input(llm)) }.exceptionOrNull() is AgentWaitingForUser)
-                configurations.saveOverride("search_memory", """{"defaults":{"limit":5}}""")
+                configurations.saveOverride(
+                    "ask_user",
+                    """{"description":"Updated question contract"}"""
+                )
                 val coldContractApp = koinApplication {
                     androidContext(mContext)
                     modules(

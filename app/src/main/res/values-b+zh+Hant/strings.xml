@@ -1872,7 +1872,7 @@
     <string name="tool_settings_value_label">值</string>
     <string name="tool_settings_deleted_external_tool">已刪除的外部工具</string>
     <string name="agent_policy_tab">策略</string>
-    <string name="agent_policy_default">預設策略</string>
+    <string name="agent_policy_default">預設平衡</string>
     <string name="agent_policy_active">目前啟用</string>
     <string name="agent_policy_create">新增策略</string>
     <string name="agent_policy_name">策略名稱</string>
@@ -1887,6 +1887,24 @@
     <string name="agent_proposal_evidence">已捨棄 · 正文缺少證據</string>
     <string name="agent_proposal_policy">已捨棄 · 策略限制</string>
     <string name="agent_proposal_conflict">已捨棄 · 修訂衝突</string>
-    <string name="agent_proposal_historical">結果未記錄</string>
     <string name="agent_proposal_discarded">已捨棄</string>
+    <string name="agent_cost_limit">已達 Agent 執行限額。可調整策略限額或開始新回合。</string>
+    <string name="agent_protocol_failure">模型傳回的工具回應無效，請重試。</string>
+    <string name="agent_contract_changed">執行期間工具或模型設定已變更。</string>
+    <string name="agent_tool_execution_failed">工具執行失敗，請重試。</string>
+    <string name="agent_policy_narrative">輕量敘事</string>
+    <string name="agent_policy_trpg">跑團主持</string>
+    <string name="agent_balanced_desc">啟用所有工具，採用標準限額。</string>
+    <string name="agent_narrative_desc">僅使用記憶和劇情工具，縮短回合。</string>
+    <string name="agent_trpg_desc">啟用所有工具，為較長的遭遇保留更多額度。</string>
+    <string name="agent_policy_global">對所有 Agent 對話生效</string>
+    <string name="agent_publish_answer">公開為群組訊息</string>
+    <string name="agent_publish_desc">所有成員都能看到這則玩家回答。</string>
+    <string name="agent_location">地點</string>
+    <string name="agent_time">時間</string>
+    <string name="agent_inventory">隨身物品</string>
+    <string name="agent_goals">目前目標</string>
+    <string name="agent_attributes">屬性</string>
+    <string name="agent_custom">自訂欄位</string>
+    <string name="agent_raw_json">查看原始 JSON</string>
 </resources>

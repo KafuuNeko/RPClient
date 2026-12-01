@@ -88,6 +88,10 @@ internal fun GenerationFailure.toFailureAction(): GenerationFailureAction = when
         ImageRequestFailure.TooMany -> GenerationFailureAction.DismissOnly
     }
 
+    GenerationFailure.AgentCostLimit, GenerationFailure.AgentContractChanged -> GenerationFailureAction.DismissOnly
+
+    GenerationFailure.AgentProtocolFailure,
+    GenerationFailure.AgentToolExecutionFailed,
     GenerationFailure.ActiveTimeLimit,
     GenerationFailure.RateLimited,
     GenerationFailure.RequestFailure,
@@ -144,6 +148,10 @@ private fun GenerationFailure.toGenerationFailureMessage(
     @StringRes fallbackMessageResId: Int,
     providerName: String?,
 ): String = when (this) {
+    GenerationFailure.AgentCostLimit -> context.getString(R.string.agent_cost_limit)
+    GenerationFailure.AgentProtocolFailure -> context.getString(R.string.agent_protocol_failure)
+    GenerationFailure.AgentContractChanged -> context.getString(R.string.agent_contract_changed)
+    GenerationFailure.AgentToolExecutionFailed -> context.getString(R.string.agent_tool_execution_failed)
     GenerationFailure.ActiveTimeLimit -> context.getString(R.string.agent_active_time_limit)
     is GenerationFailure.Image -> context.getString(
         when (kind) {

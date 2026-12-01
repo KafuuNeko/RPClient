@@ -24,6 +24,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
+import me.kafuuneko.rpclient.libs.llm.model.isTruncated
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
@@ -49,6 +50,17 @@ class AgentRuntime(
     private val mProgress: AgentProgressStore,
 ) {
     private val mPartials = ConcurrentHashMap<String, AgentPartialReply>()
+
+    /** 在准备阶段即可把流式过程关联到原位重生成目标。 */
+    internal fun beginPreview(token: AgentExecutionToken, input: AgentTurnInput) {
+        mProgress.begin(
+            token.conversation,
+            token.runId,
+            input.replacingMessageId,
+            input.scripts,
+            input.macros
+        )
+    }
 
     /** 停止命令只可挽救已经强制禁用工具的正文，普通工具轮次预览不能落库。 */
     internal fun partial(conversation: ConversationRef): AgentPartialReply? =
@@ -95,7 +107,20 @@ class AgentRuntime(
             if (checkpoint.exchanges.isEmpty()) checkpoint =
                 checkpoint.copy(plan = mComposer.selectTools(checkpoint.plan, token.runId, policy))
             if (checkpoint.exchanges.isEmpty()) {
-                checkpoint = compactOnce(token, checkpoint, policy)
+                val input = checkpoint.plan.input
+                if (mComposer.inputTokens(
+                        checkpoint.plan,
+                        mComposer.request(checkpoint.plan)
+                    ) <= input.provider.contextTokens - input.provider.maxTokens
+                ) {
+                    checkpoint = compactOnce(token, checkpoint, policy)
+                }
+                checkpoint = checkpoint.copy(
+                    plan = mComposer.reserveExchange(
+                        checkpoint.plan,
+                        MIN_EXCHANGE_TOKENS
+                    )
+                )
             }
             val plan = checkpoint.plan
             val run = requireNotNull(mRuns.get(token.runId))
@@ -183,7 +208,13 @@ class AgentRuntime(
             false
         )
         val start = System.nanoTime()
-        mProgress.begin(token.conversation, token.runId)
+        mProgress.begin(
+            token.conversation,
+            token.runId,
+            plan.input.replacingMessageId,
+            plan.input.scripts,
+            plan.input.macros
+        )
         if (request.choice == LLMToolChoice.None) mPartials[token.conversation.key] =
             AgentPartialReply(token, plan, "")
         // 在剩余主动时间预算内执行模型请求，仅对禁工具收尾请求记录可挽救正文。
@@ -238,15 +269,14 @@ class AgentRuntime(
     ): List<JsonObject> {
         mRuns.transition(token, AgentRunState.ExecutingTools)
         // 按本轮冻结指纹查找每个工具定义，运行中改配置不能悄悄改变并发判定或契约。
-        val definitions = mComposer.request(checkpoint.plan).tools.associateBy { it.name }
+        val plan = checkpoint.plan
         val calls = pending.calls.mapIndexed { index, call ->
-            val definition = definitions[call.name]
-            val registered = definition?.let {
-                mRegistry.find(
-                    it.toolId,
-                    checkpoint.plan.toolDigests[it.toolId]
-                )
+            val toolId = plan.toolNames[call.name]
+            val registered = toolId?.let {
+                mRegistry.find(it, plan.toolDigests.getValue(it))
+                    ?: throw AgentRuntimeException(ToolErrorCode.TOOL_CONTRACT_CHANGED)
             }
+            val definition = registered?.definition
             ToolCallRequest(
                 checkpoint.pendingStepId,
                 index,
@@ -267,7 +297,8 @@ class AgentRuntime(
             ) { mExecutor.executeBatch(token, calls) }
         mRuns.addActiveTime(token, (System.nanoTime() - start) / 1_000_000)
         // 致命错误直接终止运行，等待用户前持久化检查点并释放执行栈。
-        if (results.any { it is ToolResult.FatalError }) throw AgentRuntimeException(ToolErrorCode.TOOL_EXECUTION_FAILED)
+        results.filterIsInstance<ToolResult.FatalError>().firstOrNull()
+            ?.let { throw AgentRuntimeException(it.code) }
         if (results.any { it is ToolResult.AwaitingUser }) {
             save(token, checkpoint)
             throw AgentWaitingForUser()
@@ -339,6 +370,16 @@ class AgentRuntime(
         val actual =
             (usage?.promptTokens?.toLong() ?: inputTokens) + (usage?.completionTokens?.toLong()
                 ?: tokenizer.countText(response.continuation.toString()).toLong())
+        if (response.isTruncated) {
+            mRuns.completeRequest(
+                token,
+                step,
+                actual,
+                (System.nanoTime() - start) / 1_000_000,
+                "discarded_incomplete"
+            )
+            return initial
+        }
         mRuns.completeRequest(token, step, actual, (System.nanoTime() - start) / 1_000_000)
         val compacted = mComposer.compact(plan, candidates, response.content)
         val checkpoint = initial.copy(plan = compacted)

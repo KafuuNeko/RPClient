@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.page
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.rankToolResults
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 import me.kafuuneko.rpclient.libs.memory.MemoryStatus
 
@@ -15,14 +16,18 @@ class SearchMemoryTool(config: EffectiveToolConfig, private val mMemory: MemoryW
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
         val query = arguments["query"].asString
         val items = mMemory.memoryView(context).filter {
-            it["status"].asString == MemoryStatus.Active.name && it["body"].asString.contains(
-                query,
-                true
-            )
-        }.map { entry ->
-            entry.deepCopy()
-                .apply { addProperty("excerpt", remove("body").asString.take(180)) }
-        }
+            it["status"].asString == MemoryStatus.Active.name
+        }.sortedWith(
+            compareBy(
+                { it["memoryId"]?.asLong ?: Long.MAX_VALUE },
+                { it["table"]?.asString },
+                { it["proposalId"]?.asString })
+        )
+            .rankToolResults(query) { listOf(it["kind"].asString, it["body"].asString) }
+            .map { entry ->
+                entry.deepCopy()
+                    .apply { addProperty("excerpt", remove("body").asString.take(180)) }
+            }
         return page(items, arguments, context)
     }
 }

@@ -1872,7 +1872,7 @@
     <string name="tool_settings_value_label">값</string>
     <string name="tool_settings_deleted_external_tool">삭제된 외부 도구</string>
     <string name="agent_policy_tab">정책</string>
-    <string name="agent_policy_default">기본 정책</string>
+    <string name="agent_policy_default">균형</string>
     <string name="agent_policy_active">활성</string>
     <string name="agent_policy_create">새 정책</string>
     <string name="agent_policy_name">정책 이름</string>
@@ -1887,6 +1887,24 @@
     <string name="agent_proposal_evidence">폐기됨 · 근거 없음</string>
     <string name="agent_proposal_policy">폐기됨 · 정책 제한</string>
     <string name="agent_proposal_conflict">폐기됨 · 버전 충돌</string>
-    <string name="agent_proposal_historical">결과 기록 없음</string>
     <string name="agent_proposal_discarded">폐기됨</string>
+    <string name="agent_cost_limit">에이전트 한도에 도달했습니다. 정책 한도를 조정하거나 새 턴을 시작하세요.</string>
+    <string name="agent_protocol_failure">모델이 잘못된 도구 응답을 반환했습니다. 다시 시도하세요.</string>
+    <string name="agent_contract_changed">실행 중에 도구 또는 모델 설정이 변경되었습니다.</string>
+    <string name="agent_tool_execution_failed">도구 실행에 실패했습니다. 다시 시도하세요.</string>
+    <string name="agent_policy_narrative">가벼운 서사</string>
+    <string name="agent_policy_trpg">게임 마스터</string>
+    <string name="agent_balanced_desc">표준 한도로 모든 도구를 사용합니다.</string>
+    <string name="agent_narrative_desc">짧은 턴을 위해 기억 및 장면 도구만 사용합니다.</string>
+    <string name="agent_trpg_desc">긴 장면을 위해 높아진 한도로 모든 도구를 사용합니다.</string>
+    <string name="agent_policy_global">모든 에이전트 대화에 적용</string>
+    <string name="agent_publish_answer">그룹에 공개</string>
+    <string name="agent_publish_desc">모든 구성원이 플레이어 메시지로 답변을 볼 수 있습니다.</string>
+    <string name="agent_location">장소</string>
+    <string name="agent_time">시간</string>
+    <string name="agent_inventory">소지품</string>
+    <string name="agent_goals">목표</string>
+    <string name="agent_attributes">속성</string>
+    <string name="agent_custom">사용자 지정 항목</string>
+    <string name="agent_raw_json">원본 JSON 보기</string>
 </resources>

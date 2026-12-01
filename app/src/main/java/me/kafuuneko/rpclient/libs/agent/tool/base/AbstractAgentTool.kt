@@ -7,7 +7,6 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
 import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
-import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 
 /**
@@ -19,11 +18,7 @@ abstract class AbstractAgentTool(
     config: EffectiveToolConfig,
     private val mAvailability: ToolAvailability = ToolAvailability.Always,
 ) : AgentTool {
-    final override val definition: AgentToolDefinition = config.definition.copy(
-        parameters = ToolSchemaCodec.decode(
-            ToolSchemaCodec.encode(config.definition.parameters).toString()
-        ),
-    )
+    final override val definition: AgentToolDefinition = config.definition
     private val mDefaults = config.defaults.deepCopy()
 
     /** 缺配置保留可恢复语义，只有撤权阻止旧结果回放。 */

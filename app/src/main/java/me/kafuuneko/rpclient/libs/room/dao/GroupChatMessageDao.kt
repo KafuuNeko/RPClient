@@ -17,6 +17,16 @@ interface GroupChatMessageDao : MutableDao<GroupChatMessage> {
     )
     suspend fun agentWindow(sessionId: Long, anchor: Long, radius: Int): List<Long>
 
+    /** 先限制会话与重生成边界，再按消息主键向前分页。 */
+    @Query("SELECT * FROM group_chat_messages WHERE sessionId = :sessionId AND (:before IS NULL OR (createTime, id) < (SELECT createTime, id FROM group_chat_messages WHERE sessionId = :sessionId AND id = :before)) AND id != :excluded AND trim(content) != '' ORDER BY createTime DESC, id DESC LIMIT :limit")
+    suspend fun agentRecent(
+        sessionId: Long,
+        before: Long?,
+        excluded: Long,
+        limit: Int
+    ): List<GroupChatMessage>
+
+
     /** 统计定位窗口之后的消息数，保持 Display Regex 的全历史深度语义。 */
     @Query(
         """SELECT COUNT(*) FROM group_chat_messages WHERE sessionId = :sessionId

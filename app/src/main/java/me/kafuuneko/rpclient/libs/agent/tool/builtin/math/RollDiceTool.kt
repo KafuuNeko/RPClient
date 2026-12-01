@@ -13,14 +13,27 @@ import me.kafuuneko.rpclient.utils.jsonObject
 class RollDiceTool(config: EffectiveToolConfig) : AbstractReadTool(config) {
     /** @return 当前授权范围内的有界结果。 */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
-        val result = DiceNotation.roll(arguments["notation"].asString)
+        val notation = arguments["notation"].asString.filterNot(Char::isWhitespace)
+        val result = DiceNotation.roll(notation)
+        // 大骰池缩短点数清单，保留骰式、修正值和总计。
+        val limit =
+            if (result.rolls.toString().length + result.kept.toString().length > 195) 12 else Int.MAX_VALUE
+
+        fun points(values: List<Int>) =
+            values.joinToString(prefix = "[", postfix = "]", limit = limit, truncated = "…")
         return ToolResult.Success(
             jsonObject(
                 "rolls" to JsonArray().apply { result.rolls.forEach(::add) },
                 "kept" to JsonArray().apply { result.kept.forEach(::add) },
                 "modifier" to result.modifier,
                 "total" to result.total
-            )
+            ),
+            displaySummary = buildString {
+                append(notation).append(" → ").append(points(result.rolls))
+                if (result.kept != result.rolls) append(" → ").append(points(result.kept))
+                if (result.modifier != 0) append(" + (").append(result.modifier).append(")")
+                append(" = ").append(result.total)
+            }
         )
     }
 }

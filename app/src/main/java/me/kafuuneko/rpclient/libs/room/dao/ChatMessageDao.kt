@@ -21,6 +21,16 @@ interface ChatMessageDao : MutableDao<ChatMessage> {
     )
     suspend fun agentWindow(sessionId: Long, anchor: Long, radius: Int): List<Long>
 
+    /** 先限制会话与重生成边界，再按消息主键向前分页。 */
+    @Query("SELECT * FROM chat_messages WHERE sessionId = :sessionId AND (:before IS NULL OR (createTime, id) < (SELECT createTime, id FROM chat_messages WHERE sessionId = :sessionId AND id = :before)) AND id != :excluded AND trim(content) != '' AND source != 'Summary' ORDER BY createTime DESC, id DESC LIMIT :limit")
+    suspend fun agentRecent(
+        sessionId: Long,
+        before: Long?,
+        excluded: Long,
+        limit: Int
+    ): List<ChatMessage>
+
+
     /** 记忆来源清理使用完整 ID 集合，包含摘要。 */
     @Query("SELECT id FROM chat_messages WHERE sessionId = :sessionId")
     suspend fun memoryAllIds(sessionId: Long): List<Long>

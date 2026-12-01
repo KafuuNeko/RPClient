@@ -144,7 +144,13 @@ class AgentFoundationTest {
         mRuns.deletePolicy(second)
         assertEquals(AgentPolicy.BUILTIN_ID, AppModel.activeAgentPolicyId)
         assertEquals(builtin, mRuns.policy())
-        assertEquals(listOf(AgentPolicy.BUILTIN_ID, first), mRuns.policies().map { it.id })
+        assertEquals(
+            listOf(
+                AgentPolicy.BUILTIN_ID,
+                AgentPolicy.BUILTIN_NARRATIVE_ID,
+                AgentPolicy.BUILTIN_TRPG_ID,
+                first
+            ), mRuns.policies().map { it.id })
     }
 
     /** 旧设置草稿不能覆盖 Agent 开关，单聊开关与群聊独立。 */
@@ -431,7 +437,14 @@ class AgentFoundationTest {
         mScenes.update(mSingle, 0, location("tower"), 0)
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val db = mDatabase.openHelper.writableDatabase
+        enable(mGroup, "test")
+        val damaged = mRuns.start(mGroup, mCharacterId, 1)
+        db.execSQL(
+            "UPDATE agent_runs SET messageId = 987654321 WHERE id = ?",
+            arrayOf(damaged.runId)
+        )
         AgentRestoreValidator.prepareForRestore(db)
+        assertNull(mRuns.get(damaged.runId))
         assertEquals(AgentRunState.Interrupted, mDatabase.getAgentRunDao().run(token.runId)?.state)
         assertNull(mDatabase.getAgentRunDao().activeRun(mSingle.key))
         assertEquals("tower", sceneLocation(mSingle))

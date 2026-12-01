@@ -137,7 +137,8 @@ class AgentReplyCommitter(
                     check(
                         mGroups.replaceLatestReply(
                             original,
-                            accepted
+                            accepted,
+                            input.groupSchedule.publishedMessageIds,
                         )
                     ) { "Group reply changed before commit" }
                     mGroups.updateWorldInfoState(conversation.id, input.worldInfoStateJson)

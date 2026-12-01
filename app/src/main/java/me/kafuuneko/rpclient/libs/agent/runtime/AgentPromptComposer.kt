@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.agent.runtime
 
 import java.util.concurrent.ConcurrentHashMap
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
@@ -19,6 +20,7 @@ import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
 import me.kafuuneko.rpclient.libs.macro.MacroScope
 import me.kafuuneko.rpclient.libs.macro.MacroValue
 import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
+import me.kafuuneko.rpclient.libs.memory.MemoryRetriever
 import me.kafuuneko.rpclient.libs.memory.MemoryTable
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
@@ -30,6 +32,9 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.request.DEFAULT_STRICT_PROMPT_PLACEHOLDER
+import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
+import me.kafuuneko.rpclient.libs.prompt.request.PromptFinalizationResult
+import me.kafuuneko.rpclient.libs.prompt.request.PromptPostProcessingNames
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
@@ -61,6 +66,20 @@ class AgentPromptComposer(
 
     /** 等待恢复及新运行开始前重新读取配置，用冻结指纹定位对应版本。 */
     suspend fun refreshTools() = mRegistry.refresh()
+
+    /** 回答或确认之前核对实际调用的现行契约，避免内存中保留的旧处理器越过配置变更。 */
+    suspend fun validatePending(checkpoint: AgentRuntimeCheckpoint, token: AgentExecutionToken) {
+        val plan = checkpoint.plan
+        checkpoint.pending?.calls.orEmpty().mapNotNull { plan.toolNames[it.name] }.distinct()
+            .forEach { id ->
+                val current = mRegistry.find(id)
+                    ?: throw AgentRuntimeException(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)
+                if (current.digest != plan.toolDigests[id]) throw AgentRuntimeException(
+                    ToolErrorCode.TOOL_CONTRACT_CHANGED
+                )
+                mRuns.authorizeTool(token, current.definition)
+            }
+    }
 
     /** 恢复前保护检查点引用的工具版本，缺失旧版本仍明确拒绝续跑。 */
     fun retainTools(runId: String, digests: Collection<String>) = mRegistry.retain(runId, digests)
@@ -163,22 +182,7 @@ class AgentPromptComposer(
             instruction.takeIf(String::isNotBlank)?.let { LLMMessage(LLMMessageRole.System, it) },
             scene.stateJson.takeIf { it != "{}" }
                 ?.let { LLMMessage(LLMMessageRole.System, "[Scene state]\n$it") })
-        val hasMemory =
-            input.drafts.any { draft -> draft.sources.any { it.kind == PromptSourceKind.Memory } }
-        val memories = mData.memories(
-            ToolExecutionContext(
-                token,
-                0,
-                "prepare",
-                input.characterId,
-                input.personaId
-            )
-        ).filterNot { hasMemory && it.ref.table == MemoryTable.Character }.take(6)
-        val memoryText = MemoryPromptRenderer.renderContext(memories.map {
-            MemoryPromptRenderer.renderItem(
-                it.fields.content.body.take(300), templates, scope
-            )
-        }, templates, scope)
+        val memoryText = recallMemory(input, token, scope)
         val fixedPrefix = prefix + listOfNotNull(
             memoryText.takeIf(String::isNotBlank)?.let { LLMMessage(LLMMessageRole.System, it) })
         val request = input.request.copy(
@@ -198,6 +202,58 @@ class AgentPromptComposer(
             ),
             prefixMessageCount = fixedPrefix.size
         )
+    }
+
+    /** 先按授权和相关性召回，再以最终模板计量独立记忆预算。 */
+    private suspend fun recallMemory(
+        input: AgentTurnInput,
+        token: AgentExecutionToken,
+        scope: MacroScope
+    ): String {
+        val templates = input.templates
+        // 普通召回已注入角色记忆时，只补本会话的数据。
+        val hasMemory =
+            input.drafts.any { draft -> draft.sources.any { it.kind == PromptSourceKind.Memory } }
+        val memories = mData.memories(
+            ToolExecutionContext(
+                token,
+                0,
+                "prepare",
+                input.characterId,
+                input.personaId
+            )
+        ).filterNot { hasMemory && it.ref.table == MemoryTable.Character }
+        val recentTexts = input.drafts.filter { draft ->
+            draft.sources.any { it.kind == PromptSourceKind.ChatHistory }
+        }.takeLast(3).map { it.content }.ifEmpty {
+            input.request.messages.filter { it.role == LLMMessageRole.User || it.role == LLMMessageRole.Assistant }
+                .takeLast(3).map { it.content }
+        }
+        val ranked = MemoryRetriever.rank(memories, recentTexts)
+        val candidates =
+            (ranked + memories.filter { it.ref.table != MemoryTable.Character }).distinctBy { it.ref }
+        val items = mutableListOf<String>()
+        val tokenizer = mTokenizers.resolve(input.provider)
+        val maxItems = AppModel.normalMemoryMaxItems.coerceIn(1, 20)
+        val maxTokens = AppModel.normalMemoryMaxTokens.coerceIn(128, 4096)
+        // 用最终模板计量，过长条目可跳过，后面的短条目仍有机会装入。
+        for (entry in candidates) {
+            val item = MemoryPromptRenderer.renderItem(
+                entry.fields.content.body.take(400),
+                templates,
+                scope
+            )
+            if (item.isNotBlank() && tokenizer.countText(
+                    MemoryPromptRenderer.renderContext(
+                        items + item,
+                        templates,
+                        scope
+                    )
+                ) <= maxTokens
+            ) items += item
+            if (items.size == maxItems) break
+        }
+        return MemoryPromptRenderer.renderContext(items, templates, scope)
     }
 
     /** 输入和输出预留使用与 HTTP 相同的编码投影；图片只计资源 Token，不计 Base64。 */
@@ -242,48 +298,12 @@ class AgentPromptComposer(
                 inputTokens(plan, request.copy(tailInstruction = plan.errorInstruction)),
             )
         }
-        if (cost(exchange) <= budget) return exchange
-
-        val tooLarge =
-            ToolResultCodec.encode(ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE))
-        val results = exchange.results.toMutableList()
-        fun candidate(limit: Int) = exchange.copy(results = results.map { result ->
-            val fitted = ToolResultCodec.limitTextPage(result, limit)
-            // 空页会返回当前游标，模型重试也无法推进，改用明确的超限结果。
-            if (fitted != result && fitted.getAsJsonObject("data")["text"].asString.isEmpty()) tooLarge else fitted
-        })
-
-        // 先保留结构化结果。若文本缩至下限仍超额，按降序移除较大的结构化结果。
-        var fixedCost = cost(candidate(0))
-        if (fixedCost > budget) {
-            val structured = results.indices
-                .filter { index ->
-                    val result = results[index]
-                    !result.has("textOffset") && result["kind"]?.asString == "success"
-                }
-                .sortedByDescending { results[it].toString().length }
-            for (index in structured) {
-                results[index] = tooLarge
-                fixedCost = cost(candidate(0))
-                if (fixedCost <= budget) break
-            }
-        }
-        // 调用与结果始终一一配对，最小交换是否能发送由实际请求的预算决定。
-        if (fixedCost > budget) return candidate(0)
-        val full = candidate(Int.MAX_VALUE)
-        if (cost(full) <= budget) return full
-
-        // 给后续分页保留空间，同时按字符边界缩小文本页。
-        val target = budget - (budget - fixedCost) / 3
-        var low = 0
-        var high = results.filter { it.has("textOffset") }.maxOfOrNull {
-            it.getAsJsonObject("data")["text"].asString.length
-        } ?: 0
-        while (low < high) {
-            val middle = low + (high - low + 1) / 2
-            if (cost(candidate(middle)) <= target) low = middle else high = middle - 1
-        }
-        return candidate(low)
+        return fitToolExchange(
+            exchange,
+            budget,
+            mTokenizers.resolve(plan.input.provider)::countText,
+            ::cost
+        )
     }
 
     /**
@@ -321,7 +341,9 @@ class AgentPromptComposer(
         mRegistry.refresh()
         val tools = mRegistry.retainAvailable(runId, mRuns.enabledTools(policy))
             .filterNot { policy.memoryReadOnly && it.definition.writesMemory }
-        return plan.copy(toolDigests = tools.associate { it.definition.toolId to it.digest })
+        return plan.copy(
+            toolDigests = tools.associate { it.definition.toolId to it.digest },
+            toolNames = tools.associate { it.definition.name to it.definition.toolId })
     }
 
     /** 用请求发出时的指纹定位处理器，保证已返回的工具调用使用原契约。 */
@@ -370,24 +392,13 @@ class AgentPromptComposer(
         drafts.add(first.coerceAtMost(drafts.size), summaryDraft)
         // 重新最终化只处理已冻结草稿，不重新扫描世界书或运行 Prompt Regex。
         val prefix = input.request.messages.take(plan.prefixMessageCount)
-        val overhead =
-            inputTokens(plan, request(plan).copy(base = input.request.copy(messages = prefix)))
-        val finalized = mFinalizer.finalize(
-            drafts = drafts,
-            provider = input.provider,
-            model = input.provider.model,
-            options = input.request.options,
-            includeReasoningInContent = false,
-            captureReasoning = true,
-            maxContextTokens = (input.provider.contextTokens - overhead).toInt(),
-            maxResponseTokens = input.provider.maxTokens,
-            postProcessingMode = PromptPostProcessingMode.fromOrdinal(input.provider.promptPostProcessingMode),
-            strictPromptPlaceholder = DEFAULT_STRICT_PROMPT_PLACEHOLDER,
-            preOmittedItems = plan.omittedItems,
-        )
+        val finalized = finalizeDrafts(plan, drafts, 0)
         val tokenizer = mTokenizers.resolve(input.provider)
         return plan.copy(
-            input = input.copy(request = input.request.copy(messages = prefix + finalized.request.messages)),
+            input = input.copy(
+                request = input.request.copy(messages = prefix + finalized.request.messages),
+                drafts = finalized.retainedDrafts
+            ),
             compactionCoveredMessageId = boundary,
             omittedItems = finalized.inspection.omittedItems + candidates.flatMap { draft ->
                 val tokens = tokenizer.countText(draft.content)
@@ -398,8 +409,141 @@ class AgentPromptComposer(
         )
     }
 
+    /** 按真实协议开销重排冻结草稿，保护最新输入和首轮工具交换余量。 */
+    fun reserveExchange(plan: AgentTurnPlan, reserve: Int): AgentTurnPlan {
+        val input = plan.input
+        val budget = input.provider.contextTokens - input.provider.maxTokens
+        if (input.drafts.none { it.canDrop } || inputTokens(
+                plan,
+                request(plan)
+            ) + reserve < budget) return plan
+        val prefix = input.request.messages.take(plan.prefixMessageCount)
+        var allowance = reserve + 1
+        // 最终化器按消息计量，实际协议包装较大时使用实测差额再裁剪。
+        while (true) {
+            var requiredOnly = false
+            val finalized = try {
+                finalizeDrafts(plan, input.drafts, allowance)
+            } catch (error: PromptBudgetExceededException) {
+                // 必留草稿超过软预留时保留正文收尾机会，硬预算仍由真实协议投影检查。
+                requiredOnly = true
+                finalizeDrafts(
+                    plan,
+                    input.drafts,
+                    allowance,
+                    minimumInputBudget = error.requiredTokens
+                )
+            }
+            val fitted = plan.copy(
+                input = input.copy(
+                    request = input.request.copy(messages = prefix + finalized.request.messages),
+                    drafts = finalized.retainedDrafts,
+                ), omittedItems = finalized.inspection.omittedItems
+            )
+            val excess = inputTokens(fitted, request(fitted)) + reserve + 1 - budget
+            if (requiredOnly || excess <= 0 || finalized.retainedDrafts.none { it.canDrop }) return fitted
+            allowance += excess.toInt()
+        }
+    }
+
+    private fun finalizeDrafts(
+        plan: AgentTurnPlan,
+        drafts: List<PromptMessageDraft>,
+        reserve: Int,
+        minimumInputBudget: Int = 1,
+    ): PromptFinalizationResult {
+        val input = plan.input
+        val prefix = input.request.messages.take(plan.prefixMessageCount)
+        val overhead =
+            inputTokens(plan, request(plan).copy(base = input.request.copy(messages = prefix)))
+        return mFinalizer.finalize(
+            drafts = drafts,
+            provider = input.provider,
+            model = input.provider.model,
+            options = input.request.options,
+            includeReasoningInContent = false,
+            captureReasoning = true,
+            maxContextTokens = (input.provider.contextTokens - overhead - reserve).toInt()
+                .coerceAtLeast(input.provider.maxTokens + minimumInputBudget),
+            maxResponseTokens = input.provider.maxTokens,
+            postProcessingMode = PromptPostProcessingMode.fromOrdinal(input.provider.promptPostProcessingMode),
+            strictPromptPlaceholder = DEFAULT_STRICT_PROMPT_PLACEHOLDER,
+            postProcessingNames = PromptPostProcessingNames(
+                userName = input.macros["user"].orEmpty(),
+                characterName = input.macros["char"].orEmpty(),
+                groupNames = if (input.conversation is ConversationRef.Group) input.otherSpeakerNames + input.speakerName else emptyList(),
+            ),
+            preOmittedItems = plan.omittedItems,
+        )
+    }
+
     companion object {
         /** 密钥仅参与不可逆指纹，检查点不会存储可重用的认证信息。 */
         fun providerDigest(provider: LLMProvider): String = AgentJson.digest(provider.toString())
     }
+}
+
+/** 估算页长后用真实投影校核，完整编码次数不随页长增长。 */
+internal fun fitToolExchange(
+    exchange: LLMToolExchange,
+    budget: Int,
+    countText: (String) -> Int,
+    cost: (LLMToolExchange) -> Long,
+): LLMToolExchange {
+    if (cost(exchange) <= budget) return exchange
+
+    val tooLarge =
+        ToolResultCodec.encode(ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE))
+    val results = exchange.results.toMutableList()
+    fun candidate(limit: Int) = exchange.copy(results = results.map { result ->
+        val fitted = ToolResultCodec.limitTextPage(result, limit)
+        // 空页会返回当前游标，模型重试也无法推进，改用明确的超限结果。
+        if (fitted != result && fitted.getAsJsonObject("data")["text"].asString.isEmpty()) tooLarge else fitted
+    })
+
+    // 先保留结构化结果。若文本缩至下限仍超额，按降序移除较大的结构化结果。
+    var fixedCost = cost(candidate(0))
+    if (fixedCost > budget) {
+        val structured = results.indices
+            .filter { index ->
+                val result = results[index]
+                !result.has("textOffset") && result["kind"]?.asString == "success"
+            }
+            .sortedByDescending { results[it].toString().length }
+        // 先在单个结果上估算所需回收量，仅对选定集合进行整包复核。
+        var needed = fixedCost - budget
+        for (index in structured) {
+            needed -= countText(results[index].toString()) - countText(tooLarge.toString())
+            results[index] = tooLarge
+            if (needed <= 0) break
+        }
+        fixedCost = cost(candidate(0))
+        if (fixedCost > budget) {
+            structured.forEach { results[it] = tooLarge }
+            fixedCost = cost(candidate(0))
+        }
+    }
+    // 调用与结果始终一一配对，最小交换是否能发送由实际请求的预算决定。
+    if (fixedCost > budget) throw PromptBudgetExceededException(
+        fixedCost.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), budget
+    )
+    val texts = results.filter { it.has("textOffset") }
+        .map { it.getAsJsonObject("data")["text"].asString }
+    val available = (budget - fixedCost).coerceAtLeast(0)
+    var low = 0
+    var high = texts.maxOfOrNull { it.length } ?: 0
+    // 二分只估算文本增量，原生 JSON 的转义和游标开销在最终投影中核验。
+    while (low < high) {
+        val middle = low + (high - low + 1) / 2
+        val estimate = texts.sumOf { countText(it.take(middle)).toLong() + 16 }
+        if (estimate <= available * 2 / 3) low = middle else high = middle - 1
+    }
+    repeat(2) {
+        if (low <= 0) return candidate(0)
+        val fitted = candidate(low)
+        val actual = cost(fitted)
+        if (actual <= budget) return fitted
+        low = (low * available / (actual - fixedCost) * 9 / 10).toInt()
+    }
+    return candidate(0)
 }

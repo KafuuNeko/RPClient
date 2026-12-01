@@ -1879,7 +1879,7 @@ Thất bại: %2$d</string>
     <string name="tool_settings_value_label">Giá trị</string>
     <string name="tool_settings_deleted_external_tool">Công cụ bên ngoài đã xóa</string>
     <string name="agent_policy_tab">Chính sách</string>
-    <string name="agent_policy_default">Chính sách mặc định</string>
+    <string name="agent_policy_default">Cân bằng</string>
     <string name="agent_policy_active">Đang dùng</string>
     <string name="agent_policy_create">Chính sách mới</string>
     <string name="agent_policy_name">Tên chính sách</string>
@@ -1894,6 +1894,24 @@ Thất bại: %2$d</string>
     <string name="agent_proposal_evidence">Đã bỏ · thiếu bằng chứng</string>
     <string name="agent_proposal_policy">Đã bỏ · do chính sách</string>
     <string name="agent_proposal_conflict">Đã bỏ · xung đột phiên bản</string>
-    <string name="agent_proposal_historical">Chưa ghi nhận kết quả</string>
     <string name="agent_proposal_discarded">Đã bỏ</string>
+    <string name="agent_cost_limit">Đã đạt giới hạn tác nhân. Hãy chỉnh giới hạn hoặc bắt đầu lượt mới.</string>
+    <string name="agent_protocol_failure">Mô hình trả về phản hồi công cụ không hợp lệ. Hãy thử lại.</string>
+    <string name="agent_contract_changed">Cấu hình công cụ hoặc mô hình đã thay đổi trong lượt này.</string>
+    <string name="agent_tool_execution_failed">Chạy công cụ thất bại. Hãy thử lại.</string>
+    <string name="agent_policy_narrative">Kể chuyện nhẹ</string>
+    <string name="agent_policy_trpg">Quản trò</string>
+    <string name="agent_balanced_desc">Mọi công cụ với giới hạn tiêu chuẩn.</string>
+    <string name="agent_narrative_desc">Công cụ ký ức và bối cảnh cho lượt ngắn.</string>
+    <string name="agent_trpg_desc">Mọi công cụ với giới hạn cao hơn cho các cuộc chạm trán dài.</string>
+    <string name="agent_policy_global">Áp dụng cho mọi cuộc trò chuyện dùng tác nhân</string>
+    <string name="agent_publish_answer">Đăng vào nhóm</string>
+    <string name="agent_publish_desc">Mọi thành viên sẽ thấy câu trả lời dưới dạng tin nhắn của người chơi.</string>
+    <string name="agent_location">Địa điểm</string>
+    <string name="agent_time">Thời gian</string>
+    <string name="agent_inventory">Hành trang</string>
+    <string name="agent_goals">Mục tiêu</string>
+    <string name="agent_attributes">Thuộc tính</string>
+    <string name="agent_custom">Trường tùy chỉnh</string>
+    <string name="agent_raw_json">Xem JSON gốc</string>
 </resources>

@@ -5,9 +5,15 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
-
 import com.google.gson.JsonObject
+import com.google.gson.JsonArray
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
+import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
+import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.runtime.fitToolExchange
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
@@ -121,6 +127,76 @@ class ToolProtocolContractTest {
             assertThrows(protocol.name, LLMToolProtocolException::class.java) {
                 codec.stream().finish("model")
             }
+        }
+    }
+
+    @Test
+    fun truncatedTextSurvivesWhileMalformedArgumentsRemainAvailableForCorrection() {
+        val text = LLMToolTurn("Partial reply", emptyList(), JsonArray(), "length", "model")
+        for (reason in listOf("length", "max_tokens", "incomplete")) {
+            assertEquals(
+                "Partial reply",
+                text.copy(finishReason = reason).requireValidToolTurn().content
+            )
+            assertThrows(LLMToolProtocolException::class.java) {
+                text.copy(
+                    finishReason = reason,
+                    content = ""
+                ).requireValidToolTurn()
+            }
+        }
+        for (bad in listOf("""{"query":""", "[1,2]")) {
+            val turn = text.copy(
+                calls = listOf(LLMToolCall("lookup", bad, "c")),
+                finishReason = "tool_calls"
+            )
+            val arguments = turn.requireValidToolTurn().calls.single().arguments
+            val error = assertThrows(ToolPreparationException::class.java) {
+                ToolInputParser.parse(
+                    arguments,
+                    mDefinition.parameters
+                )
+            }
+            assertEquals(ToolErrorCode.INVALID_TOOL_ARGUMENTS, error.code)
+        }
+    }
+
+    @Test
+    fun multipleLongTextPagesFitTheWireBudgetWithContinuousCursors() {
+        val original = "ab\\\"雪🐾\n".repeat(650)
+        val starts = listOf(15, 37)
+        val calls = starts.map { LLMToolCall("lookup", "{}", "c" + it) }
+        val turn = LLMToolTurn("", calls, JsonArray(), "tool_calls", "model")
+        val exchange = LLMToolExchange(turn, starts.map {
+            ToolResultCodec.encode(
+                ToolResult.Success(
+                    jsonObject("text" to original),
+                    textOffset = it
+                )
+            )
+        })
+        val config = provider(LLMProviderProtocol.OpenAICompatible)
+        fun wireLength(value: LLMToolExchange) =
+            ToolWireRequest.encode(
+                config,
+                mRequest.copy(exchanges = listOf(value)),
+                false
+            ) { it.uuid }.length.toLong()
+
+        var encodes = 0
+        val budget = 3800
+        val fitted = fitToolExchange(exchange, budget, String::length) {
+            encodes++
+            wireLength(it)
+        }
+        assertTrue(wireLength(fitted) <= budget)
+        assertTrue(encodes in 2..4)
+        fitted.results.forEachIndexed { index, result ->
+            val kept = result.getAsJsonObject("data")["text"].asString
+            assertTrue(kept.isNotEmpty() && kept.length < original.length)
+            assertFalse(kept.last().isHighSurrogate())
+            val nextOffset = result["nextCursor"].asInt - starts[index]
+            assertEquals(original, kept + original.substring(nextOffset))
         }
     }
 

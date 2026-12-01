@@ -1873,7 +1873,7 @@
     <string name="tool_settings_value_label">値</string>
     <string name="tool_settings_deleted_external_tool">削除された外部ツール</string>
     <string name="agent_policy_tab">ポリシー</string>
-    <string name="agent_policy_default">既定のポリシー</string>
+    <string name="agent_policy_default">バランス</string>
     <string name="agent_policy_active">有効</string>
     <string name="agent_policy_create">新しいポリシー</string>
     <string name="agent_policy_name">ポリシー名</string>
@@ -1888,6 +1888,24 @@
     <string name="agent_proposal_evidence">破棄 · 本文に根拠なし</string>
     <string name="agent_proposal_policy">破棄 · ポリシーによる制限</string>
     <string name="agent_proposal_conflict">破棄 · リビジョンの競合</string>
-    <string name="agent_proposal_historical">結果の記録なし</string>
     <string name="agent_proposal_discarded">破棄済み</string>
+    <string name="agent_cost_limit">エージェントの上限に達しました。ポリシーの上限を調整するか、新しいターンを開始してください。</string>
+    <string name="agent_protocol_failure">モデルのツール応答が無効です。もう一度お試しください。</string>
+    <string name="agent_contract_changed">実行中にツールまたはモデルの設定が変更されました。</string>
+    <string name="agent_tool_execution_failed">ツールの実行に失敗しました。もう一度お試しください。</string>
+    <string name="agent_policy_narrative">軽量ナラティブ</string>
+    <string name="agent_policy_trpg">ゲームマスター</string>
+    <string name="agent_balanced_desc">標準の上限ですべてのツールを使用します。</string>
+    <string name="agent_narrative_desc">記憶とシーンのツールに絞り、ターンを短くします。</string>
+    <string name="agent_trpg_desc">長いセッション向けに上限を広げ、すべてのツールを使用します。</string>
+    <string name="agent_policy_global">すべてのエージェント会話に適用</string>
+    <string name="agent_publish_answer">グループに公開</string>
+    <string name="agent_publish_desc">全員にプレイヤーのメッセージとして回答が表示されます。</string>
+    <string name="agent_location">場所</string>
+    <string name="agent_time">時間</string>
+    <string name="agent_inventory">所持品</string>
+    <string name="agent_goals">目標</string>
+    <string name="agent_attributes">能力値</string>
+    <string name="agent_custom">カスタム項目</string>
+    <string name="agent_raw_json">元の JSON を表示</string>
 </resources>

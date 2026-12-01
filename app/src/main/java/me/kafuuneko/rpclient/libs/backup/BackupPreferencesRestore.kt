@@ -79,7 +79,7 @@ internal object BackupPreferencesRestore {
         val file = preferences?.let { File(it, AppModel.kotprefName + ".xml") } ?: return
         val value = readPreferences(file)[AGENT_ID_KEY] ?: return
         val id = requireNotNull(value as? Long) { "Invalid active agent policy preference" }
-        if (id == AgentPolicy.BUILTIN_ID) return
+        if (AgentPolicy.builtins.any { it.id == id }) return
         val exists = id > 0 && db.query("SELECT id FROM agent_policy WHERE id = ?", arrayOf(id))
             .use { it.moveToFirst() }
         if (!exists) writeSelection(file, AGENT_ID_KEY, AgentPolicy.BUILTIN_ID)

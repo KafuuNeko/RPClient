@@ -44,6 +44,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyDialogState
+import me.kafuuneko.rpclient.feature.agent.model.builtinPolicyDescription
+import me.kafuuneko.rpclient.feature.agent.model.builtinPolicyTitle
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyForm
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyTab
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiIntent
@@ -132,7 +134,7 @@ private fun AgentPolicyTopBar(
     // 新建页标题保持稳定，已有策略以名称标识当前编辑目标。
     val title = when {
         state !is AgentPolicyUiState.Normal -> stringResource(R.string.agent_policy_tab)
-        state.builtin -> stringResource(R.string.agent_policy_default)
+        state.builtin -> stringResource(builtinPolicyTitle(state.sourceId))
         state.creating -> stringResource(R.string.agent_policy_create)
         else -> state.form.name.ifBlank { stringResource(R.string.agent_policy_tab) }
     }
@@ -204,6 +206,7 @@ private fun AgentPolicyContent(
         item(key = "policy-identity") {
             if (state.builtin) {
                 BuiltinReadOnlyCard(
+                    description = stringResource(builtinPolicyDescription(state.sourceId)),
                     enabled = enabled,
                     onDuplicate = { AgentPolicyUiIntent.DuplicateToCustom.emit() },
                 )
@@ -290,6 +293,7 @@ private fun PolicyNameCard(
 /** 内置默认策略的紧凑只读状态栏，直接提供原地复制编辑入口。 */
 @Composable
 private fun BuiltinReadOnlyCard(
+    description: String,
     enabled: Boolean,
     onDuplicate: () -> Unit,
 ) {
@@ -317,7 +321,7 @@ private fun BuiltinReadOnlyCard(
                 size = 36.dp,
             )
             Text(
-                text = stringResource(R.string.prompt_template_builtin_badge),
+                text = description,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,

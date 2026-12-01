@@ -128,7 +128,16 @@ internal fun ChatNormalPage(
                 } else {
                     emptyList()
                 }
-                conversation.messages + ChatMessageUiModel(
+                val replacing = activeLiveAgentTask.replacingMessageId
+                if (replacing != null && conversation.messages.any { it.id.toLongOrNull() == replacing }) {
+                    conversation.messages.map {
+                        if (it.id.toLongOrNull() == replacing) it.copy(
+                            content = activeLiveAgentTask.liveText,
+                            parts = liveParts,
+                            isStreaming = true
+                        ) else it
+                    }
+                } else conversation.messages + ChatMessageUiModel(
                     id = "$AGENT_LIVE_MESSAGE_PREFIX${activeLiveAgentTask.id}",
                     role = MessageRole.Assistant,
                     speaker = state.character.name,
@@ -171,7 +180,7 @@ internal fun ChatNormalPage(
             itemId = { message -> message.id },
             itemContentType = { message -> message.role },
             itemContentKey = { message ->
-                if (activeLiveAgentTask != null && message.id == "$AGENT_LIVE_MESSAGE_PREFIX${activeLiveAgentTask.id}") {
+                if (activeLiveAgentTask != null && (message.id == "$AGENT_LIVE_MESSAGE_PREFIX${activeLiveAgentTask.id}" || message.id == activeLiveAgentTask.replacingMessageId?.toString())) {
                     listOf(
                         message.content,
                         activeLiveAgentTask.steps.size,
@@ -208,7 +217,7 @@ internal fun ChatNormalPage(
             },
             messageContent = { index, message ->
                 val liveTask = activeLiveAgentTask?.takeIf {
-                    message.id == "$AGENT_LIVE_MESSAGE_PREFIX${it.id}"
+                    message.id == "$AGENT_LIVE_MESSAGE_PREFIX${it.id}" || message.id == it.replacingMessageId?.toString()
                 }
                 ChatMessageBubble(
                     agentState = state.agentState,

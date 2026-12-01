@@ -54,8 +54,9 @@ class AgentPolicyViewModel :
             mInitialForm = form
             AgentPolicyUiState.Normal(
                 form = form,
-                builtin = source.id == AgentPolicy.BUILTIN_ID && !intent.createCopy,
+                builtin = AgentPolicy.isBuiltin(source.id) && !intent.createCopy,
                 creating = intent.createCopy,
+                sourceId = source.id,
             ).setup()
         } catch (error: CancellationException) {
             throw error
