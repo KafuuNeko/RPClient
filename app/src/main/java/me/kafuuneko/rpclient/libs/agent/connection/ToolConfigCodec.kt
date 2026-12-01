@@ -91,7 +91,7 @@ object ToolConfigCodec {
                 id,
                 value["name"]?.asString.orEmpty(),
                 configObject.toString(),
-                enabled(value)
+                value["enabled"]?.asBoolean ?: true
             )
         }
 
@@ -161,7 +161,7 @@ object ToolConfigCodec {
                 connectionId = value["connectionId"]?.takeUnless { it.isJsonNull }?.asString,
                 parametersJson = value["parameters"]?.toString().orEmpty(),
                 mappingJson = value["mapping"]?.toString() ?: "{}",
-                enabled = enabled(value)
+                enabled = value["enabled"]?.asBoolean ?: true
             )
         }
 
@@ -415,16 +415,6 @@ object ToolConfigCodec {
         val json = mPretty.toJson(value)
         require(json.toByteArray(Charsets.UTF_8).size <= MAX_PACKAGE_BYTES) { "Tool package is too large" }
         return json
-    }
-
-    private fun enabled(value: JsonObject): Boolean {
-        val field = value["enabled"] ?: return true
-        requireConfig(
-            field.isJsonPrimitive && field.asJsonPrimitive.isBoolean,
-            ToolErrorCode.INVALID_JSON,
-            "Invalid tool enabled setting"
-        )
-        return field.asBoolean
     }
 
     private val TOOL_FIELDS = setOf(

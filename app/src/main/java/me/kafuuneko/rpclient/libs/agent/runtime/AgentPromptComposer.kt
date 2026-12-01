@@ -69,7 +69,7 @@ class AgentPromptComposer(
     /** 等待恢复及新运行开始前重新读取配置，用冻结指纹定位对应版本。 */
     suspend fun refreshTools() = mRegistry.refresh()
 
-    /** 回答或确认之前核对实际调用的现行契约，避免内存中保留的旧处理器越过配置变更。 */
+    /** 回答或确认之前核对待执行工具的现行契约和授权。 */
     suspend fun validatePending(checkpoint: AgentRuntimeCheckpoint, token: AgentExecutionToken) {
         val plan = checkpoint.plan
         checkpoint.pending?.calls.orEmpty().mapNotNull { plan.toolNames[it.name] }.distinct()
@@ -82,12 +82,6 @@ class AgentPromptComposer(
                 mRuns.authorizeTool(token, current.definition)
             }
     }
-
-    /** 恢复前保护检查点引用的工具版本，缺失旧版本仍明确拒绝续跑。 */
-    fun retainTools(runId: String, digests: Collection<String>) = mRegistry.retain(runId, digests)
-
-    /** 运行终止后释放内存中的指纹保留记录。 */
-    fun releaseTools(runId: String) = mRegistry.release(runId)
 
     /** 整库替换后丢弃旧工具处理器及检查器引用。 */
     suspend fun clearTools() = mRegistry.clear()
@@ -342,11 +336,10 @@ class AgentPromptComposer(
     /** 按最新应用策略选取下次模型请求的工具，并保留本次请求的契约指纹。 */
     suspend fun selectTools(
         plan: AgentTurnPlan,
-        runId: String,
         policy: AgentPolicy
     ): AgentTurnPlan {
         mRegistry.refresh()
-        val tools = mRegistry.retainAvailable(runId, mRuns.enabledTools(policy))
+        val tools = mRegistry.available(mRuns.enabledTools(policy))
             .filterNot { policy.memoryReadOnly && it.definition.writesMemory }
         return plan.copy(
             toolDigests = tools.associate { it.definition.toolId to it.digest },

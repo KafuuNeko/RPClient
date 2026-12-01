@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 
 /**
  * 会话运行归属与提交时钟。
- * - 恰好一个所有者由数据库触发器保障，删除会话级联清理运行及剧情状态。
+ * - 运行仓库与恢复校验器保障每条记录恰有一个所有者，删除会话级联清理运行及剧情状态。
  */
 @Entity(
     tableName = "conversation_agent_states",

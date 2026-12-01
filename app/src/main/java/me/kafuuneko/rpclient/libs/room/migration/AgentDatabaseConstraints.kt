@@ -4,64 +4,27 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Room 注解之外的 Agent 跨字段约束与历史变更时钟。
- * - 单聊和群聊所有者互斥，物理外键负责删除生命周期。
+ * Agent 消息删除同步清理与历史变更时钟。
+ * - 删除单聊或群聊消息时同步清理其关联运行。
  * - 普通消息编辑同样推进历史版本，避免 Agent 使用过期上下文提交。
  */
 object AgentDatabaseConstraints : RoomDatabase.Callback() {
-    /** 新建数据库在任何 Agent 写入前安装约束。 */
+    /** 新建数据库时安装消息触发器。 */
     override fun onCreate(db: SupportSQLiteDatabase) = install(db)
 
-    /** 恢复后的库同样必须具备约束。 */
+    /** 打开已有库时同步消息触发器。 */
     override fun onOpen(db: SupportSQLiteDatabase) = install(db)
 
     /** 安装固定表名的幂等触发器，不接收用户可控 SQL 标识符。 */
     fun install(db: SupportSQLiteDatabase) {
-        // 所有者约束及运行归属校验同时保护 Repository 之外的导入和迁移写入。
-        listOf("INSERT", "UPDATE").forEach { action ->
-            trigger(
-                db, "policy", action, "conversation_agent_states", """
-                NOT ((NEW.chatId IS NOT NULL AND NEW.groupId IS NULL AND NEW.conversationKey = 'single/' || NEW.chatId)
-                OR (NEW.groupId IS NOT NULL AND NEW.chatId IS NULL AND NEW.conversationKey = 'group/' || NEW.groupId))
-                OR NEW.historyVersion < 0 OR NEW.executionEpoch < 0
-            """.trimIndent()
-            )
-            trigger(
-                db, "run", action, "agent_runs", """
-                NEW.historyVersion < 0 OR NEW.executionEpoch < 0
-                OR NEW.state NOT IN ('Preparing','RequestingModel','ExecutingTools','WaitingForUser','Committing','Cancelling','Completed','Failed','Cancelled','Interrupted','Expired')
-                OR (NEW.state IN ('Completed','Failed','Cancelled','Interrupted','Expired') AND NEW.activeConversationKey IS NOT NULL)
-                OR (NEW.state NOT IN ('Completed','Failed','Cancelled','Interrupted','Expired')
-                    AND (NEW.activeConversationKey IS NULL OR NEW.activeConversationKey != NEW.conversationKey))
-            """.trimIndent()
-            )
-            trigger(
-                db, "invocation", action, "tool_invocations", """
-                NEW.runId != (SELECT runId FROM agent_steps WHERE id = NEW.stepId)
-                OR NEW.ordinal < 0 OR NEW.contractVersion < 1
-                OR NEW.state NOT IN ('Prepared','Dispatching','AwaitingUser','Completed','Failed','UnknownOutcome')
-                OR NEW.writeDisposition NOT IN ('Proposed','Committed')
-            """.trimIndent()
-            )
+        // 旧开发库沿用同一版本，打开时卸载已由运行仓库和恢复入口承担的写入校验。
+        listOf("policy", "run", "invocation").forEach { name ->
+            listOf("insert", "update").forEach { action ->
+                db.execSQL("DROP TRIGGER IF EXISTS agent_${name}_$action")
+            }
         }
         installHistoryClock(db, "chat", "single/")
         installHistoryClock(db, "group_chat", "group/")
-    }
-
-    private fun trigger(
-        db: SupportSQLiteDatabase,
-        name: String,
-        action: String,
-        table: String,
-        invalid: String
-    ) {
-        db.execSQL(
-            """
-            CREATE TRIGGER IF NOT EXISTS agent_${name}_${action.lowercase()}
-            BEFORE $action ON $table WHEN $invalid
-            BEGIN SELECT RAISE(ABORT, 'Invalid agent identity'); END
-        """.trimIndent()
-        )
     }
 
     private fun installHistoryClock(db: SupportSQLiteDatabase, family: String, prefix: String) {

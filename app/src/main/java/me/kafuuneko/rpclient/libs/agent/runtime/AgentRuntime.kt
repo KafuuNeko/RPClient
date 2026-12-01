@@ -86,7 +86,7 @@ class AgentRuntime(
             val policy = mRuns.policy()
             checkpoint.pending?.let { pending ->
                 val results = executeTools(token, checkpoint, pending, policy)
-                val nextPlan = mComposer.selectTools(checkpoint.plan, token.runId, policy)
+                val nextPlan = mComposer.selectTools(checkpoint.plan, policy)
                 val original = LLMToolExchange(pending, results, checkpoint.pendingInstruction)
                 val exchange = mComposer.fitResultPages(nextPlan, checkpoint.exchanges, original)
                 val omissions = mComposer.resultOmissions(nextPlan, original, exchange)
@@ -105,7 +105,7 @@ class AgentRuntime(
                 save(token, checkpoint)
             }
             if (checkpoint.exchanges.isEmpty()) checkpoint =
-                checkpoint.copy(plan = mComposer.selectTools(checkpoint.plan, token.runId, policy))
+                checkpoint.copy(plan = mComposer.selectTools(checkpoint.plan, policy))
             if (checkpoint.exchanges.isEmpty()) {
                 val input = checkpoint.plan.input
                 if (mComposer.inputTokens(
@@ -165,7 +165,6 @@ class AgentRuntime(
                 mRuns.transition(token, AgentRunState.Committing)
                 val committed = mCommitter.commit(token, plan, turn.content)
                 mRuns.finish(committed, AgentRunState.Completed)
-                mRegistry.release(token.runId)
                 mCheckpoints.delete("run/${token.runId}")
                 mRuns.invocations(token.runId).mapNotNull { it.checkpointKey }
                     .forEach { mCheckpoints.delete(it) }

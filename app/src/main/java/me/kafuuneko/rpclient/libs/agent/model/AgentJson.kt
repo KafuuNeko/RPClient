@@ -86,6 +86,9 @@ object AgentJson {
     }
 
     /** 生成不可逆内容标识，日志及数据库无需保存原始参数。 */
-    fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    fun digest(value: String): String = digest(value.toByteArray(Charsets.UTF_8))
+
+    /** @return 原始字节的 SHA-256 指纹，供检查点与 Room 中的引用比对。 */
+    fun digest(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
+        .digest(bytes).joinToString("") { "%02x".format(it) }
 }

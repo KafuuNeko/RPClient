@@ -1,9 +1,9 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.google.gson.JsonObject
-import java.util.UUID
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
+import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 
 /**
  * 整库替换前的 HTTP 配置校验边界。
@@ -21,43 +21,44 @@ object ToolConfigRestoreValidator {
         val connectionMethods = mutableMapOf<String, String>()
         db.query("SELECT id, name, enabled, configJson FROM tool_connections").use { rows ->
             while (rows.moveToNext()) {
-                val id = rows.getString(0)
-                require(
-                    UUID.fromString(id).toString() == id && rows.getInt(2) in 0..1,
-                ) { "Invalid HTTP connection metadata" }
-                val value = JsonObject().apply {
-                    addProperty("name", rows.getString(1))
-                    add("config", ToolConfigCodec.parse(rows.getString(3)))
-                }
-                val connection = ToolConfigCodec.readConnection(value, id)
-                connectionMethods[id] = HttpToolConfigCodec.connection(connection.configJson).method
+                val enabled = rows.getInt(2)
+                require(enabled in 0..1) { "Invalid HTTP connection metadata" }
+                val row = ToolConnection(
+                    id = rows.getString(0),
+                    name = rows.getString(1),
+                    configJson = rows.getString(3),
+                    enabled = enabled == 1,
+                )
+                val (_, config) = ToolConfigCodec.checkedConnection(row)
+                connectionMethods[row.id] = config.method
             }
         }
         // 外键由 Room 和 foreign_key_check 校验；这里验证可执行契约、内置名称冲突与参数绑定兼容性。
+        val catalog = BuiltinToolRegistrations.catalog
         db.query("SELECT id, name, description, parametersJson, mappingJson, connectionId, kind, enabled FROM tool_definitions")
             .use { rows ->
                 while (rows.moveToNext()) {
-                    val id = rows.getString(0)
-                    require(
-                        UUID.fromString(id).toString() == id && rows.getInt(7) in 0..1,
-                    ) { "Invalid HTTP tool metadata" }
-                    val value = JsonObject().apply {
-                        addProperty("name", rows.getString(1))
-                        addProperty("description", rows.getString(2))
-                        add("parameters", ToolConfigCodec.parse(rows.getString(3)))
-                        add("mapping", ToolConfigCodec.parse(rows.getString(4)))
-                        if (!rows.isNull(5)) addProperty("connectionId", rows.getString(5))
-                        addProperty("kind", rows.getString(6))
-                    }
-                    val tool = ToolConfigCodec.readTool(value, id)
+                    val enabled = rows.getInt(7)
+                    require(enabled in 0..1) { "Invalid HTTP tool metadata" }
+                    val row = ToolDefinition(
+                        id = rows.getString(0),
+                        name = rows.getString(1),
+                        description = rows.getString(2),
+                        parametersJson = rows.getString(3),
+                        mappingJson = rows.getString(4),
+                        connectionId = if (rows.isNull(5)) null else rows.getString(5),
+                        kind = rows.getString(6),
+                        enabled = enabled == 1,
+                    )
+                    val checked = ToolConfigCodec.checkedTool(row, catalog.reservedNames)
                     ToolConfigCodec.validateBindings(
-                        tool,
-                        tool.connectionId?.let(connectionMethods::get)
+                        checked.schema,
+                        checked.mapping,
+                        row.connectionId?.let(connectionMethods::get)
                     )
                 }
             }
         // 按内置工具真实参数 Schema 完整校验稀疏覆盖，防止恢复后运行期加载崩溃。
-        val catalog = BuiltinToolRegistrations.catalog
         db.query("SELECT toolId, configJson FROM builtin_tool_overrides").use { rows ->
             while (rows.moveToNext()) {
                 val toolId = rows.getString(0)

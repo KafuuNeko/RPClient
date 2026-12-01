@@ -236,7 +236,6 @@ internal fun createAppModules() = module {
         val catalog = get<ToolCatalog>()
         val services = get<ToolServices>()
         val external = get<HttpAgentTools>()
-        val runs = get<AgentRunRepository>()
         ToolRegistry(
             mBase = getAll<AgentTool>(),
             mSource = {
@@ -248,7 +247,6 @@ internal fun createAppModules() = module {
                     external.create(snapshot.tools, snapshot.connections)
             },
             mConfigurationVersion = { configurations.version },
-            mActiveRunIds = { runs.activeRunIds() },
         )
     }
     singleOf(::ToolCallingCapabilityResolver)

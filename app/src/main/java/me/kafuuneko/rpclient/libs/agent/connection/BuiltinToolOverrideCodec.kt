@@ -54,7 +54,7 @@ object BuiltinToolOverrideCodec {
         // 展示元数据不参与兼容性判断，空白覆盖仍回退原始模型说明。
         val execution = value.deepCopy().apply { remove("displayName") }
         if (isEmpty(execution)) return EffectiveToolConfig(original)
-        val data = decode(raw)
+        val data = decodeObject(value)
         val description =
             listOf(data.description.takeIf { it.isNotBlank() } ?: original.description,
                 data.usageHint).filter { it.isNotBlank() }.joinToString("\n")
@@ -79,9 +79,11 @@ object BuiltinToolOverrideCodec {
      * @return 供编辑器展示与修改的稀疏覆写数据。
      */
     fun decode(raw: String?): BuiltinToolOverrideData {
-        // 空内容直接返回空覆盖，表示沿用全部内置默认配置。
         if (raw.isNullOrBlank()) return BuiltinToolOverrideData()
-        val value = ToolConfigCodec.parse(raw)
+        return decodeObject(ToolConfigCodec.parse(raw))
+    }
+
+    private fun decodeObject(value: JsonObject): BuiltinToolOverrideData {
         val paramDescriptions = value.getAsJsonObject("parameterDescriptions")?.entrySet()
             ?.associate { (key, item) -> key to item.asString }
             .orEmpty()

@@ -22,73 +22,29 @@ class ToolRegistry(
     private val mBase: List<AgentTool>,
     private val mSource: (suspend () -> List<AgentTool>)? = null,
     private val mConfigurationVersion: (() -> Long)? = null,
-    private val mActiveRunIds: (suspend () -> Set<String>)? = null,
-    private val mCacheLimit: Int = MAX_CACHED_VERSIONS,
 ) {
     private val mMutex = Mutex()
-    private val mStateLock = Any()
-    private val mVersions = linkedMapOf<String, RegisteredAgentTool>()
-    private val mRetained = mutableMapOf<String, Set<String>>()
     private var mPublishedVersion: Long? = null
 
     @Volatile
-    private var mTools = register(mBase)
+    private var mTools: List<RegisteredAgentTool> = register(mBase)
 
-    /** 新运行读取配置快照；旧运行继续按已冻结指纹定位原处理器。 */
+    /** 配置版本变化时发布新的工具目录。 */
     suspend fun refresh() {
         val source = mSource ?: return
         mMutex.withLock {
             val version = mConfigurationVersion?.invoke()
             if (version != null && version == mPublishedVersion) return@withLock
             // 先完整编译，再原子发布；ID 或模型函数名冲突不会静默替换已授权工具。
-            val next = register(mBase + source())
-            val retainedBeforeQuery = synchronized(mStateLock) { mRetained.keys.toSet() }
-            val active = mActiveRunIds?.invoke()
-            synchronized(mStateLock) {
-                if (active != null) (retainedBeforeQuery - active).forEach(mRetained::remove)
-                mTools.forEach { mVersions[it.digest] = it }
-                next.forEach { mVersions[it.digest] = it }
-                mTools = next
-                mPublishedVersion = version
-                evictUnused()
-            }
+            mTools = register(mBase + source())
+            mPublishedVersion = version
         }
     }
 
-    /** 整库替换时清理旧库处理器与运行引用，版本时钟下一次强制刷新。 */
+    /** 整库替换时丢弃动态工具，下次刷新重新读取配置。 */
     suspend fun clear() = mMutex.withLock {
-        synchronized(mStateLock) {
-            mVersions.clear()
-            mRetained.clear()
-            mPublishedVersion = null
-            mTools = register(mBase)
-        }
-    }
-
-    /** @return 选择并原子保留本轮全部工具，后续等待也不会被缓存淘汰。 */
-    fun retainAvailable(runId: String, enabledIds: Set<String>): List<RegisteredAgentTool> =
-        synchronized(mStateLock) {
-            available(enabledIds).also {
-                mRetained[runId] = it.mapTo(linkedSetOf()) { tool -> tool.digest }
-            }
-        }
-
-    /** 恢复检查点前保留其中的执行指纹，不能从类名重建历史配置。 */
-    fun retain(runId: String, digests: Collection<String>) = synchronized(mStateLock) {
-        mRetained[runId] = digests.toSet()
-    }
-
-    /** 运行进入终态后释放指纹引用，避免无配置变更期间长期累积已结束运行记录。 */
-    fun release(runId: String) = synchronized(mStateLock) {
-        if (mRetained.remove(runId) != null) evictUnused()
-    }
-
-    /** 仅按入队顺序回收无当前目录及活动运行引用的版本，活动版本可暂时超过缓存上限。 */
-    private fun evictUnused() {
-        val retained = mTools.mapTo(hashSetOf()) { it.digest }
-        mRetained.values.forEach { retained.addAll(it) }
-        val candidates = mVersions.keys.filterNot { it in retained }
-        candidates.take((mVersions.size - mCacheLimit).coerceAtLeast(0)).forEach(mVersions::remove)
+        mPublishedVersion = null
+        mTools = register(mBase)
     }
 
     private fun register(tools: List<AgentTool>): List<RegisteredAgentTool> {
@@ -107,8 +63,6 @@ class ToolRegistry(
     }
 
     companion object {
-        private const val MAX_CACHED_VERSIONS = 256
-
         /** 保存配置与注册共用完整快照边界，防止合法草稿在补入运行字段后使目录失效。 */
         internal fun snapshot(definition: AgentToolDefinition): String {
             // 冻结参数之前的校验仍保留，此入口也独立保护配置保存和恢复路径。
@@ -142,11 +96,7 @@ class ToolRegistry(
 
     /** 根据客户端稳定 ID 查找已发布工具；动态目录来源需先经 [refresh] 发布。 */
     fun find(toolId: String, digest: String? = null): RegisteredAgentTool? =
-        synchronized(mStateLock) {
-            mTools.firstOrNull { it.definition.toolId == toolId && (digest == null || it.digest == digest) }
-                ?: digest?.let { mVersions[it]?.takeIf { tool -> tool.definition.toolId == toolId } }
-
-        }
+        mTools.firstOrNull { it.definition.toolId == toolId && (digest == null || it.digest == digest) }
 
     /** 保持注册顺序并按会话白名单选择，用于冻结模型请求前缀。 */
     fun available(enabledIds: Set<String>): List<RegisteredAgentTool> =

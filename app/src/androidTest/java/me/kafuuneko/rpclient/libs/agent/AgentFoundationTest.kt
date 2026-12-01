@@ -472,12 +472,12 @@ class AgentFoundationTest {
         assertNull(mDatabase.getAgentRunDao().activeRun(mSingle.key))
         assertEquals("tower", sceneLocation(mSingle))
         assertEquals(setOf("test"), mRuns.enabledTools(mRuns.policy()))
-        assertThrows(Exception::class.java) {
-            db.execSQL(
-                "UPDATE conversation_agent_states SET conversationKey = 'group/999' WHERE conversationKey = ?",
-                arrayOf(mSingle.key)
-            )
-        }
+        // 模拟恢复库中的孤立归属记录，验证替换在线库前就会被拒绝。
+        db.execSQL(
+            "INSERT INTO conversation_agent_states (conversationKey, chatId, groupId, historyVersion, executionEpoch) " +
+                "VALUES ('group/999', NULL, NULL, 0, 0)"
+        )
+        assertThrows(IllegalArgumentException::class.java) { AgentRestoreValidator.validate(db) }
     }
 
     @Test

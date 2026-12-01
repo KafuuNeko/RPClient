@@ -45,7 +45,6 @@ import me.kafuuneko.rpclient.utils.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -185,37 +184,33 @@ class ToolArchitectureTest {
     }
 
     @Test
-    fun registryRefreshesOnlyOnVersionChangesAndProtectsWaitingDigests() = runBlocking {
+    fun registryRefreshesOnlyOnVersionChangesAndRejectsStaleDigests() = runBlocking {
         var version = 0L
         var loads = 0
-        var activeRuns = setOf("waiting")
         val registry = ToolRegistry(emptyList(), mSource = {
             loads++
             listOf(readTool(definition().copy(description = "version/$version")))
-        }, mConfigurationVersion = { version }, mActiveRunIds = { activeRuns }, mCacheLimit = 2)
+        }, mConfigurationVersion = { version })
         registry.refresh()
-        val oldest = registry.retainAvailable("waiting", setOf("test")).single()
+        val old = registry.available(setOf("test")).single()
         repeat(10) { registry.refresh() }
         assertEquals(1, loads)
-        repeat(8) { version++; registry.refresh() }
-        assertNotNull(registry.find("test", oldest.digest))
-        assertNotEquals(oldest.digest, registry.find("test")?.digest)
-        // 运行主动释放引用后不再保护旧指纹，即使活动集合尚未同步，下一次版本刷新超出缓存上限即回收。
-        registry.release("waiting")
-        version++; registry.refresh()
-        assertNull(registry.find("test", oldest.digest))
-        val retainedAgain = registry.retainAvailable("waiting", setOf("test")).single()
-        repeat(4) { version++; registry.refresh() }
-        assertNotNull(registry.find("test", retainedAgain.digest))
-        // 运行终止后才允许回收，整库替换清除所有旧引用并强制重编译。
-        activeRuns = emptySet()
-        version++; registry.refresh()
-        assertNull(registry.find("test", retainedAgain.digest))
-        val current = requireNotNull(registry.find("test"))
-        registry.clear()
-        assertNull(registry.find("test", current.digest))
+
+        // 契约变化后只能按新指纹取得已发布的处理器。
+        version++
         registry.refresh()
-        assertEquals(current.digest, registry.find("test")?.digest)
+        val latest = requireNotNull(registry.find("test"))
+        assertEquals(2, loads)
+        assertNotEquals(old.digest, latest.digest)
+        assertNull(registry.find("test", old.digest))
+        assertEquals(latest, registry.find("test", latest.digest))
+
+        // 整库替换后，即使版本号相同也要重新加载动态工具。
+        registry.clear()
+        assertNull(registry.find("test"))
+        registry.refresh()
+        assertEquals(3, loads)
+        assertEquals(latest.digest, registry.find("test")?.digest)
     }
 
     @Test

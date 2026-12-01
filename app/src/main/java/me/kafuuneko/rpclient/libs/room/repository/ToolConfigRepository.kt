@@ -132,13 +132,28 @@ class ToolConfigRepository(
 
     /** 保存已由内置契约校验过的稀疏覆盖；空覆盖自动删除以恢复默认状态。 */
     suspend fun saveOverride(id: String, raw: String) = mutate {
-        mCatalog.resolve(id, raw)
-        persistOverride(id, raw)
+        persistOverride(id, validateOverride(id, raw))
     }
 
-    /** 已通过目录规格校验的覆盖直接落库，导入不再重复创建或校验工具。 */
-    private suspend fun persistOverride(id: String, raw: String) {
+    /** 按工具规格校验覆盖，返回同一对象供保存或导入复用。 */
+    private fun validateOverride(id: String, raw: String): JsonObject {
+        val spec = mCatalog.find(id)?.specification
+            ?: throw ToolConfigValidationException(
+                ToolErrorCode.INVALID_OVERRIDE,
+                "Unknown built-in tool"
+            )
         val parsed = ToolConfigCodec.parse(raw)
+        BuiltinToolOverrideCodec.validateForSchema(
+            id,
+            spec.prompt.parameters,
+            parsed,
+            spec.editableDefaults
+        )
+        return parsed
+    }
+
+    /** 空覆盖恢复默认，其余覆盖按规范字段顺序保存。 */
+    private suspend fun persistOverride(id: String, parsed: JsonObject) {
         if (BuiltinToolOverrideCodec.isEmpty(parsed)) mDao.deleteOverride(id)
         else mDao.saveOverride(BuiltinToolOverride(id, AgentJson.canonical(parsed)))
     }
@@ -174,10 +189,9 @@ class ToolConfigRepository(
             // 所有导入覆写先全部校验，仅补齐本地尚未自定义的内置工具，不静默覆盖用户既有覆写。
             val existingOverrides = mDao.overrides().mapTo(mutableSetOf()) { it.toolId }
             root.getAsJsonObject("overrides")?.entrySet()?.forEach { (id, value) ->
-                val overrideJson = value.toString()
-                mCatalog.resolve(id, overrideJson)
+                val parsed = validateOverride(id, value.toString())
                 if (id !in existingOverrides) {
-                    persistOverride(id, overrideJson)
+                    persistOverride(id, parsed)
                 }
             }
         }

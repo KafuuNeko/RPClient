@@ -79,7 +79,7 @@ class ToolExecutor(
             }
         }
         if (!tool.handler.isEnabled()) return ToolResult.FatalError(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)
-        if (tool.definition.contractVersion != call.contractVersion || tool.digest != call.definitionDigest) return ToolResult.FatalError(
+        if (tool.definition.contractVersion != call.contractVersion) return ToolResult.FatalError(
             ToolErrorCode.TOOL_CONTRACT_CHANGED
         )
         if (call.ordinal < 0) return ToolResult.FatalError(ToolErrorCode.INVALID_INVOCATION_ORDINAL)
@@ -144,7 +144,7 @@ class ToolExecutor(
         onDispatched: () -> Unit,
     ): ToolResult {
         val action = try {
-            tool.handler.prepare(context, arguments.deepCopy())
+            tool.handler.prepare(context, arguments)
         } catch (error: ToolPreparationException) {
             // 准备失败也发布确定结果，恢复不能因后续状态变更把旧错误重新执行成写入。
             if (!tool.definition.isLocalRead) {
@@ -155,7 +155,6 @@ class ToolExecutor(
                 token,
                 tool,
                 invocation,
-                arguments,
                 ToolResult.RecoverableError(error.code, error.hint)
             )
         }
@@ -187,16 +186,15 @@ class ToolExecutor(
                     add("parameters", confirmationSummary(externalConfirmation.second))
                 },
             )
-            return saveResult(token, tool, invocation, arguments, request)
+            return saveResult(token, tool, invocation, request)
         }
         if (action is ToolAction.LocalWrite && action.confirmation != null && !invocation.confirmationGranted) {
-            return saveResult(token, tool, invocation, arguments, action.confirmation)
+            return saveResult(token, tool, invocation, action.confirmation)
         }
         if (action is ToolAction.AwaitingUser) return saveResult(
             token,
             tool,
             invocation,
-            arguments,
             action.result
         )
         if (!tool.definition.isLocalRead) {
@@ -216,7 +214,7 @@ class ToolExecutor(
             return ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)
         }
         val commit = (action as? ToolAction.LocalWrite)?.commit ?: {}
-        return saveResult(token, tool, invocation, arguments, result, commit)
+        return saveResult(token, tool, invocation, result, commit)
     }
 
     private suspend fun replay(invocation: ToolInvocation): ToolResult {
@@ -251,7 +249,6 @@ class ToolExecutor(
         token: AgentExecutionToken,
         tool: RegisteredAgentTool,
         invocation: ToolInvocation,
-        arguments: JsonObject,
         result: ToolResult,
         commit: suspend () -> Unit = {},
     ): ToolResult {
@@ -262,7 +259,6 @@ class ToolExecutor(
             if (encoded == null) ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE) else result
         val payload = JsonObject().apply {
             addProperty("writesMemory", tool.definition.writesMemory)
-            add("arguments", arguments.deepCopy())
             add("result", encoded ?: ToolResultCodec.encode(accepted))
         }
         val key = "invocation/${invocation.id}"
@@ -303,7 +299,7 @@ class ToolExecutor(
         check(valid) { "Tool action does not match declared effect" }
     }
 
-    /** 确认卡只显示有界摘要，字符串参数保持原文避免二次引号转义，完整参数仍仅存放本机检查点。 */
+    /** 确认卡只显示有界摘要，字符串参数保持原文避免二次引号转义。 */
     private fun confirmationSummary(arguments: JsonObject): JsonObject = JsonObject().apply {
         arguments.entrySet().take(20).forEach { (name, value) ->
             val preview = if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {

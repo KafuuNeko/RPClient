@@ -19,13 +19,13 @@ class HttpToolInvoker(
     private val mHttp: ToolHttpEngine,
     private val mHtml: HtmlTextExtractor,
 ) {
-    /** @return 固定目标与独立参数快照，规划本身不产生网络 IO。 */
+    /** @return 固定目标与本次调用的参数摘要，规划本身不产生网络 IO。 */
     fun plan(
         tool: ToolDefinition,
         connection: ToolConnection?,
         arguments: JsonObject
     ): ExternalRequestPlan {
-        // 先解析并验证目标主机，再深拷贝入参构造延后执行闭包。
+        // 确认卡从本次调用的参数读取目标，执行闭包复用同一组参数。
         val config = connection?.let { HttpToolConfigCodec.connection(it.configJson) }
         val url =
             if (tool.kind == HttpToolKind.ReadUrl) arguments["url"].asString else config?.url.orEmpty()
@@ -35,8 +35,7 @@ class HttpToolInvoker(
         } catch (error: ToolHttpException) {
             throw ToolPreparationException(error.code)
         }
-        val frozen = arguments.deepCopy()
-        return ExternalRequestPlan(host, frozen.deepCopy()) { execute(tool, connection, frozen) }
+        return ExternalRequestPlan(host, arguments) { execute(tool, connection, arguments) }
     }
 
     private suspend fun execute(

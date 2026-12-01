@@ -269,7 +269,6 @@ class AgentRunManager(
                 "provider_missing"
             )
         val checkpoint = mCodec.decode(payload, provider)
-        mComposer.retainTools(run.id, checkpoint.plan.toolDigests.values)
         mComposer.refreshTools()
         if (checkpoint.plan.input.conversation != conversation) throw AgentRuntimeException("checkpoint_owner_mismatch")
         return checkpoint
@@ -284,6 +283,5 @@ class AgentRunManager(
                 if (error is CancellationException) AgentRunState.Cancelled else AgentRunState.Failed,
                 AgentActiveTimeLimit.CODE.takeIf { error is AgentActiveTimeLimit }
             )
-            mComposer.releaseTools(token.runId)
         }
 }

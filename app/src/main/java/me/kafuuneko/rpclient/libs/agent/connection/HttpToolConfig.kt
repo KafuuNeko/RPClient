@@ -103,14 +103,7 @@ object HttpToolConfigCodec {
                 timeoutMillis = value["timeoutMillis"]?.asBigDecimal?.longValueExact() ?: 30_000,
                 maxResponseBytes = value["maxResponseBytes"]?.asBigDecimal?.intValueExact()
                     ?: HttpToolConnection.MAX_RESPONSE_BYTES,
-                allowPrivateAddresses = value["allowPrivateAddresses"]?.let {
-                    requireConfig(
-                        it.isJsonPrimitive && it.asJsonPrimitive.isBoolean,
-                        ToolErrorCode.INVALID_LIMITS,
-                        "Invalid private address setting",
-                    )
-                    it.asBoolean
-                } ?: false,
+                allowPrivateAddresses = value["allowPrivateAddresses"]?.asBoolean ?: false,
             )
             validateConnection(result)
             result
