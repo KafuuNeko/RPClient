@@ -18,26 +18,52 @@ data class DiceResult(val rolls: List<Int>, val kept: List<Int>, val modifier: I
 
 /** 有界骰子语法，不接受代码或额外的任意修饰词。 */
 object DiceNotation {
-    private val mPattern =
-        Regex("^([1-9][0-9]{0,2})[dD]([1-9][0-9]{0,4})(?:k([hl])([1-9][0-9]{0,2}))?([+-][0-9]{1,6})?$")
+    private val mTermBoundary = Regex("(?=[+-])")
+    private val mPool =
+        Regex("([1-9][0-9]{0,2})?[dD]([1-9][0-9]{0,4})(?:k([hl])([1-9][0-9]{0,2}))?")
+    private val mModifier = Regex("[+-]?[0-9]{1,6}")
 
-    /** 支持 NdM、kh/kl 与正负修正，骰数最多 100、面数最多 10,000。 */
+    private data class Pool(val count: Int, val sides: Int, val keep: Int, val order: String)
+
+    /**
+     * 解析相加的骰池与带符号的整数修正，校验通过后按原顺序掷骰。
+     * @param notation 支持省略骰数、保留最高或最低点数的表达式。
+     * @param random 本次调用的随机源。
+     * @return 各骰池汇总后的原始点数、保留点数及修正总计。
+     */
     fun roll(notation: String, random: Random = Random.Default): DiceResult {
-        // 先完成语法和体积校验，只有合法调用才能消耗随机状态。
-        val match =
-            requireNotNull(mPattern.matchEntire(notation.filterNot(Char::isWhitespace))) { "Invalid dice notation" }
-        val count = match.groupValues[1].toInt()
-        val sides = match.groupValues[2].toInt()
-        val keep = match.groupValues[4].toIntOrNull() ?: count
-        require(count <= 100 && sides <= 10_000 && keep <= count) { "Dice bounds exceeded" }
-        val modifier = match.groupValues[5].toIntOrNull() ?: 0
-        val rolls = List(count) { random.nextInt(1, sides + 1) }
-        val kept = when (match.groupValues[3]) {
-            "h" -> rolls.sortedDescending().take(keep)
-            "l" -> rolls.sorted()
-                .take(keep)
+        val expression = notation.filterNot(Char::isWhitespace)
+        val terms = expression.split(mTermBoundary, limit = 12).dropWhile(String::isEmpty)
+        require(terms.size in 1..10) { "Invalid dice term count" }
+        val pools = mutableListOf<Pool>()
+        var modifier = 0
+        // 先完整验证每一项及累计骰数，非法表达式不会消耗随机状态。
+        for (term in terms) {
+            if (mModifier.matches(term)) {
+                modifier += term.toInt()
+                continue
+            }
+            val match =
+                requireNotNull(mPool.matchEntire(term.removePrefix("+"))) { "Invalid dice notation" }
+            val count = match.groupValues[1].toIntOrNull() ?: 1
+            val sides = match.groupValues[2].toInt()
+            val keep = match.groupValues[4].toIntOrNull() ?: count
+            require(sides <= 10_000 && keep <= count) { "Dice bounds exceeded" }
+            pools += Pool(count, sides, keep, match.groupValues[3])
+        }
+        require(pools.sumOf { it.count } in 1..100) { "Dice count out of bounds" }
 
-            else -> rolls
+        // kh/kl 在各自骰池内独立选择，随后按表达式顺序汇总。
+        val rolls = mutableListOf<Int>()
+        val kept = mutableListOf<Int>()
+        for (pool in pools) {
+            val points = List(pool.count) { random.nextInt(1, pool.sides + 1) }
+            rolls += points
+            kept += when (pool.order) {
+                "h" -> points.sortedDescending().take(pool.keep)
+                "l" -> points.sorted().take(pool.keep)
+                else -> points
+            }
         }
         return DiceResult(rolls, kept, modifier, kept.sum() + modifier)
     }

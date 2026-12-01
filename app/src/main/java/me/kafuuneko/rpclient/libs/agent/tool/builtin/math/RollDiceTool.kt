@@ -31,7 +31,8 @@ class RollDiceTool(config: EffectiveToolConfig) : AbstractReadTool(config) {
             displaySummary = buildString {
                 append(notation).append(" → ").append(points(result.rolls))
                 if (result.kept != result.rolls) append(" → ").append(points(result.kept))
-                if (result.modifier != 0) append(" + (").append(result.modifier).append(")")
+                if (result.modifier > 0) append(" + ").append(result.modifier)
+                else if (result.modifier < 0) append(" - ").append(-result.modifier)
                 append(" = ").append(result.total)
             }
         )

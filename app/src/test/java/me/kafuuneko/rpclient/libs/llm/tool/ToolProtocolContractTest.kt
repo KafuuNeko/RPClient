@@ -13,6 +13,10 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
 import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.runtime.applyPrefixPostProcessing
+import me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
+import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.agent.runtime.fitToolExchange
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
@@ -502,6 +506,21 @@ class ToolProtocolContractTest {
                 LLMProviderProtocol.Gemini -> "contents"
                 else -> "input"
             }
+            // 首轮引导和工具后的引导必须留在已有用户轮，避免端点拒绝连续 user。
+            if (protocol == LLMProviderProtocol.Gemini || protocol == LLMProviderProtocol.AnthropicMessages) {
+                val initial = parseObject(
+                    ToolWireRequest.encode(
+                        provider(protocol),
+                        mRequest.copy(tailInstruction = guidance),
+                        false
+                    ) { it.uuid })
+                assertEquals(1, initial.getAsJsonArray(key).size())
+                for (payload in listOf(initial, before, after)) {
+                    val roles = payload.getAsJsonArray(key).map { it.asJsonObject["role"].asString }
+                    assertFalse(roles.zipWithNext().any { (a, b) -> a == "user" && b == "user" })
+                    assertTrue(payload.getAsJsonArray(key).toString().contains(guidance))
+                }
+            }
             val prefix = before.getAsJsonArray(key)
             assertEquals(
                 protocol.name,
@@ -511,6 +530,48 @@ class ToolProtocolContractTest {
             if (protocol == LLMProviderProtocol.AnthropicMessages) {
                 assertTrue(after.getAsJsonArray(key)[2].asJsonObject.getAsJsonArray("content")[0].asJsonObject["is_error"].asBoolean)
             }
+        }
+    }
+
+    /** 直接核对兼容协议实际发送的角色、正文与图片块顺序。 */
+    @Test
+    fun openAiPrefixRespectsPostProcessingAndPreservesImageOrder() {
+        val image = LLMContentBlock.Image(LLMImageReference("image", "image/png", 16, 16, 32))
+        val user =
+            LLMMessage(LLMMessageRole.User, "look", listOf(image, LLMContentBlock.Text("look")))
+        val messages = listOf(
+            LLMMessage(LLMMessageRole.System, "rules"),
+            LLMMessage(LLMMessageRole.System, "scene"),
+            user
+        )
+        for (mode in PromptPostProcessingMode.entries) {
+            val projected = applyPrefixPostProcessing(messages, 2, mode)
+            val request = mRequest.copy(base = mRequest.base.copy(messages = projected))
+            val wire = parseObject(
+                ToolWireRequest.encode(
+                    provider(LLMProviderProtocol.OpenAICompatible),
+                    request,
+                    false
+                ) { "data:image/png;base64,eA==" }).getAsJsonArray("messages")
+            // 合并系统消息时不移动图片，单用户模式下只在图片前增加指令。
+            val roles = wire.map { it.asJsonObject["role"].asString }
+            val expected = when (mode) {
+                PromptPostProcessingMode.None -> listOf("system", "system", "user")
+                PromptPostProcessingMode.SingleUserMessage -> listOf("user")
+                else -> listOf("system", "user")
+            }
+            assertEquals(expected, roles)
+            val blocks = wire.last().asJsonObject.getAsJsonArray("content")
+            assertEquals("image_url", blocks[blocks.size() - 2].asJsonObject["type"].asString)
+            assertEquals("look", blocks.last().asJsonObject["text"].asString)
+            if (mode == PromptPostProcessingMode.SingleUserMessage) assertEquals(
+                "rules\n\nscene",
+                blocks.first().asJsonObject["text"].asString
+            )
+            else if (mode != PromptPostProcessingMode.None) assertEquals(
+                "rules\n\nscene",
+                wire.first().asJsonObject["content"].asString
+            )
         }
     }
 

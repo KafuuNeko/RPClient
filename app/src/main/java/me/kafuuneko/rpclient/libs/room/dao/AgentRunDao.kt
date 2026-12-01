@@ -86,6 +86,10 @@ interface AgentRunDao {
     @Query("SELECT * FROM agent_steps WHERE runId = :runId ORDER BY ordinal")
     suspend fun steps(runId: String): List<AgentStep>
 
+    /** 批量读取运行明细，保留运行内的展示顺序。 */
+    @Query("SELECT * FROM agent_steps WHERE runId IN (:runIds) ORDER BY runId, ordinal")
+    suspend fun stepsForRuns(runIds: List<String>): List<AgentStep>
+
     /** 分配运行内单调步骤序号。 */
     @Query("SELECT COALESCE(MAX(ordinal), -1) + 1 FROM agent_steps WHERE runId = :runId")
     suspend fun nextStepOrdinal(runId: String): Int
@@ -101,6 +105,10 @@ interface AgentRunDao {
     /** 读取运行的全部有序调用，用于恢复和提案投影。 */
     @Query("SELECT * FROM tool_invocations WHERE runId = :runId ORDER BY stepId, ordinal")
     suspend fun invocations(runId: String): List<ToolInvocation>
+
+    /** 批量读取运行明细，保留运行内的展示顺序。 */
+    @Query("SELECT * FROM tool_invocations WHERE runId IN (:runIds) ORDER BY runId, stepId, ordinal")
+    suspend fun invocationsForRuns(runIds: List<String>): List<ToolInvocation>
 
     /** 读取幂等调用元数据。 */
     @Query("SELECT * FROM tool_invocations WHERE id = :id")

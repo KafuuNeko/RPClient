@@ -83,8 +83,7 @@ class ToolConfigRepository(
 
     /** 在调用方事务内验证连接与既有绑定的兼容性。 */
     private suspend fun saveConnection(value: ToolConnection) {
-        val checked = ToolConfigCodec.readConnection(ToolConfigCodec.connection(value), value.id)
-        val config = HttpToolConfigCodec.connection(checked.configJson)
+        val (checked, config) = ToolConfigCodec.checkedConnection(value)
         // 若将连接方法改为无请求体的 GET/HEAD，需拒绝存在 body 绑定的已关联工具，防止库内产生脏配置。
         if (config.method in ToolHttpMethod.reads) {
             val incompatible = mDao.tools().any { tool ->
@@ -106,9 +105,8 @@ class ToolConfigRepository(
     /** 在调用方事务内验证工具身份及参数映射。 */
     private suspend fun saveTool(value: ToolDefinition) {
         // 先校验基础契约与保留名，再检查绑定连接存在性与全局唯一函数名。
-        val checked =
-            ToolConfigCodec.readTool(ToolConfigCodec.tool(value), value.id, mCatalog.reservedNames)
-        val bound = checked.connectionId?.let { connectionId ->
+        val checked = ToolConfigCodec.checkedTool(value, mCatalog.reservedNames)
+        val bound = checked.row.connectionId?.let { connectionId ->
             mDao.connection(connectionId)
                 ?: throw ToolConfigValidationException(
                     ToolErrorCode.MISSING_CONNECTION,
@@ -122,8 +120,8 @@ class ToolConfigRepository(
         )
         // 核验参数映射与连接 HTTP 方法兼容后再写入数据库。
         val method = bound?.let { HttpToolConfigCodec.connection(it.configJson).method }
-        ToolConfigCodec.validateBindings(checked, method)
-        mDao.saveTool(checked)
+        ToolConfigCodec.validateBindings(checked.schema, checked.mapping, method)
+        mDao.saveTool(checked.row)
     }
 
     /** 删除连接；旧处理器派发前仍会核验该连接是否存在。 */
@@ -253,7 +251,7 @@ class ToolConfigRepository(
             )
             val id = UUID.randomUUID().toString()
             ids[old] = id
-            saveConnection(ToolConfigCodec.readConnection(value, id))
+            saveConnection(ToolConfigCodec.connectionDraft(value, id))
         }
         return ids
     }
@@ -283,13 +281,7 @@ class ToolConfigRepository(
             }
             used += name
             value.addProperty("name", name)
-            saveTool(
-                ToolConfigCodec.readTool(
-                    value,
-                    UUID.randomUUID().toString(),
-                    mCatalog.reservedNames
-                )
-            )
+            saveTool(ToolConfigCodec.toolDraft(value, UUID.randomUUID().toString()))
         }
     }
 

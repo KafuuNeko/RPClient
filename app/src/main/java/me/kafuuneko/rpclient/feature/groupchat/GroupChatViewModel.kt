@@ -210,11 +210,12 @@ class GroupChatViewModel :
                     updateAgentPanel(mAgentPanelState)
                 }
             }
-            mAgentCoordinator.observe(ConversationRef.Group(sessionId)).collect {
+            mAgentCoordinator.observe(ConversationRef.Group(sessionId)).collect { runs ->
                 val next = withContext(Dispatchers.IO) {
                     mAgentCoordinator.load(
                         ConversationRef.Group(sessionId),
                         mAgentPanelState,
+                        runs = runs,
                     )
                 }
                 updateAgentPanel(next, preserveLocalUi = true)
@@ -3625,10 +3626,10 @@ class GroupChatViewModel :
      * @param sessionId 会话 ID
      */
     private suspend fun maybeAutoSummarize(sessionId: Long, templates: PromptTemplateSnapshot?) {
-        if (mAgentBatchEnabled) return
-
         if (!AppModel.autoSummaryEnabled) return
         val shouldSummarize = withContext(Dispatchers.IO) {
+            // 等待回答的运行仍持有历史版本，此时写入摘要会使恢复失效。
+            if (mAgentCoordinator.hasActiveRun(ConversationRef.Group(sessionId))) return@withContext false
             val session = mGroupChatRepository.getSessionById(sessionId) ?: return@withContext false
             if (session.autoSummaryPaused) return@withContext false
             mGroupChatRepository.getUnsummarizedMessageCount(sessionId) >=

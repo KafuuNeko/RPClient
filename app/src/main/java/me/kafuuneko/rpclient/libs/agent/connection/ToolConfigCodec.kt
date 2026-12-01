@@ -10,6 +10,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
@@ -63,8 +64,12 @@ object ToolConfigCodec {
      * @return 通过校验的连接配置。
      */
     fun readConnection(value: JsonObject, id: String): ToolConnection =
+        checkedConnection(connectionDraft(value, id)).first
+
+    /** 校验导入记录的外层类型，只提取一次待保存的强类型字段。 */
+    internal fun connectionDraft(value: JsonObject, id: String): ToolConnection =
         validateConfig(ToolErrorCode.INVALID_JSON) {
-            // 先校验字段类型、UUID 身份与白名单键，避免未知字段透传落库。
+            // 导入时拒绝未知字段和隐式类型转换。
             ToolConfigValues.validate(
                 value,
                 strings = setOf("id", "name"),
@@ -72,31 +77,52 @@ object ToolConfigCodec {
                 objects = setOf("config")
             )
             requireConfig(
-                UUID.fromString(id).toString() == id,
-                ToolErrorCode.INVALID_JSON,
-                "Invalid connection identity"
-            )
-            requireConfig(
                 value.keySet().all { it in setOf("id", "name", "enabled", "config") },
                 ToolErrorCode.INVALID_JSON,
                 "Unknown connection field",
             )
-            // 委托连接编解码器验证 URL、认证边界与限额，再校验连接展示名。
+            // URL、认证边界与传输限额在共用的保存校验中处理。
             val configObject = value["config"]?.takeIf { it.isJsonObject }?.asJsonObject
                 ?: throw ToolConfigValidationException(
                     ToolErrorCode.INVALID_JSON,
                     "Missing connection config"
                 )
-            val config = HttpToolConfigCodec.connection(configObject.toString())
-            val name = value["name"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
-                ?.asString?.trim().orEmpty()
+            ToolConnection(
+                id,
+                value["name"]?.asString.orEmpty(),
+                configObject.toString(),
+                enabled(value)
+            )
+        }
+
+    /** @return 名称与配置规范化后的连接，以及供跨表校验复用的传输配置。 */
+    internal fun checkedConnection(row: ToolConnection): Pair<ToolConnection, HttpToolConnection> =
+        validateConfig(ToolErrorCode.INVALID_JSON) {
+            requireIdentity(row.id)
+            val config = HttpToolConfigCodec.connection(row.configJson)
+            val name = row.name.trim()
             requireConfig(
                 name.isNotEmpty() && name.length <= 120,
                 ToolErrorCode.INVALID_NAME,
                 "Invalid connection name"
             )
-            ToolConnection(id, name, HttpToolConfigCodec.encode(config), enabled(value))
+            // 补齐默认值后的记录仍需满足后续读取时的配置体积边界。
+            val encoded = HttpToolConfigCodec.encode(config)
+            requireConfig(
+                encoded.toByteArray().size <= ToolSchemaValidator.MAX_ARGUMENT_BYTES,
+                ToolErrorCode.INVALID_JSON,
+                "Connection configuration is too large"
+            )
+            row.copy(name = name, configJson = encoded) to config
         }
+
+    private fun requireIdentity(id: String) {
+        requireConfig(
+            UUID.fromString(id).toString() == id,
+            ToolErrorCode.INVALID_JSON,
+            "Invalid configuration identity"
+        )
+    }
 
     /**
      * 严格校验跨协议名字及 Schema；分页参数由运行时补充，禁止配置抢占。
@@ -109,82 +135,100 @@ object ToolConfigCodec {
         value: JsonObject,
         id: String,
         reservedNames: Set<String> = BuiltinToolRegistrations.catalog.reservedNames
-    ): ToolDefinition = validateConfig(ToolErrorCode.INVALID_JSON) {
-        // 先校验顶层字段类型、身份 UUID、白名单键及保留函数名。
-        ToolConfigValues.validate(
-            value,
-            strings = setOf("id", "name", "kind", "description"),
-            nullableStrings = setOf("connectionId"),
-            booleans = setOf("enabled"),
-            objects = setOf("parameters", "mapping")
-        )
-        requireConfig(
-            UUID.fromString(id).toString() == id,
-            ToolErrorCode.INVALID_JSON,
-            "Invalid tool identity"
-        )
-        requireConfig(
-            value.keySet().all { it in TOOL_FIELDS },
-            ToolErrorCode.INVALID_JSON,
-            "Unknown tool field",
-        )
-        val name = value["name"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
-            ?.asString.orEmpty()
-        requireConfig(
-            name.matches(Regex("^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$")) && name !in reservedNames,
-            ToolErrorCode.INVALID_NAME,
-            "Invalid tool name",
-        )
-        // 解码并校验参数 Schema、类型专属约束及结构化映射。
-        val schema = parseToolSchema(value)
-        val kind = value["kind"]?.asString ?: HttpToolKind.Http
-        requireConfig(
-            kind in setOf(HttpToolKind.Http, HttpToolKind.ReadUrl),
-            ToolErrorCode.INVALID_JSON,
-            "Invalid HTTP tool kind"
-        )
-        val description = value["description"]?.asString.orEmpty()
-        requireConfig(
-            description.length <= 8000,
-            ToolErrorCode.INVALID_DESCRIPTION,
-            "Tool description is too long"
-        )
-        val mappingRaw =
-            value["mapping"]?.takeIf { it.isJsonObject }?.asJsonObject?.toString() ?: "{}"
-        val mapping = HttpToolConfigCodec.mapping(mappingRaw)
-        val connection = value["connectionId"]?.takeUnless { it.isJsonNull }?.asString
-        if (kind == HttpToolKind.ReadUrl) {
+    ): ToolDefinition = checkedTool(toolDraft(value, id), reservedNames).row
+
+    /** 从便携包提取工具字段，名称与契约按编辑器保存路径统一校验。 */
+    internal fun toolDraft(value: JsonObject, id: String): ToolDefinition =
+        validateConfig(ToolErrorCode.INVALID_JSON) {
+            // 顶层类型和白名单只在 JSON 导入边界检查。
+            ToolConfigValues.validate(
+                value,
+                strings = setOf("id", "name", "kind", "description"),
+                nullableStrings = setOf("connectionId"),
+                booleans = setOf("enabled"),
+                objects = setOf("parameters", "mapping")
+            )
             requireConfig(
-                connection == null &&
-                    schema.properties["url"]?.type == ToolSchema.Type.String &&
-                    "url" in schema.required,
-                ToolErrorCode.INVALID_SCHEMA,
-                "Invalid read URL template",
+                value.keySet().all { it in TOOL_FIELDS },
+                ToolErrorCode.INVALID_JSON,
+                "Unknown tool field",
+            )
+            ToolDefinition(
+                id = id,
+                name = value["name"]?.asString.orEmpty(),
+                description = value["description"]?.asString.orEmpty(),
+                kind = value["kind"]?.asString ?: HttpToolKind.Http,
+                connectionId = value["connectionId"]?.takeUnless { it.isJsonNull }?.asString,
+                parametersJson = value["parameters"]?.toString().orEmpty(),
+                mappingJson = value["mapping"]?.toString() ?: "{}",
+                enabled = enabled(value)
             )
         }
-        // 生成规范实体后按最大运行快照计量，防止补入分页字段后超预算。
-        ToolDefinition(
-            id = id,
-            name = name,
-            description = description,
-            parametersJson = ToolSchemaCodec.encode(schema).toString(),
-            mappingJson = HttpToolConfigCodec.encode(mapping),
-            connectionId = connection,
-            kind = kind,
-            enabled = enabled(value),
-        ).also(::validateToolSnapshot)
-    }
+
+    /** 保存及跨表绑定共用解析后的 Schema 和映射。 */
+    internal data class CheckedTool(
+        val row: ToolDefinition,
+        val schema: ToolSchema,
+        val mapping: HttpToolMapping
+    )
+
+    /** @return 已校验的规范实体及本次保存使用的参数结构。 */
+    internal fun checkedTool(row: ToolDefinition, reservedNames: Set<String>): CheckedTool =
+        validateConfig(ToolErrorCode.INVALID_JSON) {
+            requireIdentity(row.id)
+            val name = row.name
+            requireConfig(
+                name.matches(Regex("^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$")) && name !in reservedNames,
+                ToolErrorCode.INVALID_NAME,
+                "Invalid tool name",
+            )
+            // 解码并校验参数 Schema、类型专属约束及结构化映射。
+            val schema = parseToolSchema(row.parametersJson)
+            val kind = row.kind
+            requireConfig(
+                kind in setOf(HttpToolKind.Http, HttpToolKind.ReadUrl),
+                ToolErrorCode.INVALID_JSON,
+                "Invalid HTTP tool kind"
+            )
+            val description = row.description
+            requireConfig(
+                description.length <= 8000,
+                ToolErrorCode.INVALID_DESCRIPTION,
+                "Tool description is too long"
+            )
+            val mapping = HttpToolConfigCodec.mapping(row.mappingJson)
+            val connection = row.connectionId
+            if (kind == HttpToolKind.ReadUrl) {
+                requireConfig(
+                    connection == null &&
+                        schema.properties["url"]?.type == ToolSchema.Type.String &&
+                        "url" in schema.required,
+                    ToolErrorCode.INVALID_SCHEMA,
+                    "Invalid read URL template",
+                )
+            }
+            // 生成规范实体后按最大运行快照计量，防止补入分页字段后超预算。
+            val normalized = row.copy(
+                parametersJson = ToolSchemaCodec.encode(schema).toString(),
+                mappingJson = HttpToolConfigCodec.encode(mapping)
+            )
+            // 规范映射可能因补入默认字段而增大，仍须可被运行时的有界解码器读取。
+            requireConfig(
+                normalized.mappingJson.toByteArray().size <= ToolSchemaValidator.MAX_ARGUMENT_BYTES,
+                ToolErrorCode.INVALID_SCHEMA,
+                "Tool mapping is too large"
+            )
+            validateToolSnapshot(normalized, schema)
+            CheckedTool(normalized, schema, mapping)
+        }
 
     /** 解析并校验工具参数 Schema，保留 page_offset 给客户端分页机制。 */
-    private fun parseToolSchema(value: JsonObject): ToolSchema {
-        // 先确保参数节点为 JSON 对象，再委托 Schema 编解码器做完整结构验证。
-        val parametersObject = value["parameters"]?.takeIf { it.isJsonObject }?.asJsonObject
-            ?: throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_SCHEMA,
-                "Missing parameter schema"
-            )
+    private fun parseToolSchema(raw: String): ToolSchema {
+        val parameters =
+            validateConfig(ToolErrorCode.INVALID_SCHEMA) { AgentJson.parse(raw, maxDepth = 32) }
+        requireConfig(parameters.isJsonObject, ToolErrorCode.INVALID_JSON, "Expected schema object")
         val schema = try {
-            ToolSchemaCodec.decode(parametersObject.toString())
+            ToolSchemaCodec.decode(parameters.asJsonObject)
         } catch (error: Exception) {
             throw ToolConfigValidationException(
                 ToolErrorCode.INVALID_SCHEMA,
@@ -201,9 +245,17 @@ object ToolConfigCodec {
     }
 
     /** 按最保守运行快照计量完整契约体积，避免后续切换写方法导致注册失败。 */
-    private fun validateToolSnapshot(tool: ToolDefinition) {
+    private fun validateToolSnapshot(tool: ToolDefinition, schema: ToolSchema) {
         try {
-            ToolRegistry.snapshot(definition(tool, null).copy(effect = ToolEffect.ExternalWrite))
+            // SHA-256 指纹固定为等长十六进制文本，大小校验可直接复用已解析的参数。
+            ToolRegistry.snapshot(
+                definition(
+                    tool,
+                    schema,
+                    ToolEffect.ExternalWrite,
+                    "0".repeat(64)
+                )
+            )
         } catch (error: Exception) {
             throw ToolConfigValidationException(
                 ToolErrorCode.INVALID_SCHEMA,
@@ -229,6 +281,15 @@ object ToolConfigCodec {
                 error.message ?: "Invalid parameter schema"
             )
         }
+        validateBindings(schema, mapping, connectionMethod)
+    }
+
+    /** 对本次保存已解码的契约执行参数引用与请求方法检查。 */
+    internal fun validateBindings(
+        schema: ToolSchema,
+        mapping: HttpToolMapping,
+        connectionMethod: String?
+    ) {
         // 确保每个绑定引用的根参数均存在于 Schema properties 中。
         requireConfig(
             mapping.bindings.all { binding ->
@@ -259,6 +320,24 @@ object ToolConfigCodec {
     fun definition(tool: ToolDefinition, connection: ToolConnection?): AgentToolDefinition {
         val config = connection?.let { HttpToolConfigCodec.connection(it.configJson) }
         val schema = ToolSchemaCodec.decode(tool.parametersJson)
+        val effect = if (config?.method in setOf(
+                ToolHttpMethod.Post,
+                ToolHttpMethod.Put,
+                ToolHttpMethod.Patch,
+                ToolHttpMethod.Delete
+            )
+        ) ToolEffect.ExternalWrite else ToolEffect.ReadOnly
+        val digest = AgentJson.digest(tool(tool).toString() + connection?.configJson.orEmpty())
+        return definition(tool, schema, effect, digest)
+    }
+
+    /** 将分页能力及绑定指纹加入跨协议工具契约，运行和体积检查共用此处。 */
+    private fun definition(
+        tool: ToolDefinition,
+        schema: ToolSchema,
+        effect: ToolEffect,
+        digest: String
+    ): AgentToolDefinition {
         // 本地页偏移由程序补入契约，连接和映射只通过不可逆指纹进入模型目录。
         val pagedSchema = schema.copy(
             properties = schema.properties + ("page_offset" to ToolSchema(
@@ -269,17 +348,9 @@ object ToolConfigCodec {
         return AgentToolDefinition(
             toolId = "http.${tool.id}", name = tool.name, contractVersion = 1,
             description = tool.description, parameters = pagedSchema,
-            effect = if (config?.method in setOf(
-                    ToolHttpMethod.Post,
-                    ToolHttpMethod.Put,
-                    ToolHttpMethod.Patch,
-                    ToolHttpMethod.Delete
-                )
-            ) ToolEffect.ExternalWrite else ToolEffect.ReadOnly,
+            effect = effect,
             external = true,
-            configurationDigest = AgentJson.digest(
-                ToolConfigCodec.tool(tool).toString() + (connection?.configJson ?: "")
-            ),
+            configurationDigest = digest,
         )
     }
 

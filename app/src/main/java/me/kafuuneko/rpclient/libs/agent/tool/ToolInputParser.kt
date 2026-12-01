@@ -10,10 +10,16 @@ object ToolInputParser {
         val value = try {
             AgentJson.parse(raw).asJsonObject
         } catch (_: Exception) {
-            throw ToolPreparationException(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
+            throw ToolPreparationException(
+                ToolErrorCode.INVALID_TOOL_ARGUMENTS,
+                "Expected valid JSON object"
+            )
         }
-        if (ToolSchemaValidator.validate(schema, value).isNotEmpty()) {
-            throw ToolPreparationException(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
+        val violations = ToolSchemaValidator.validate(schema, value)
+        if (violations.isNotEmpty()) {
+            // 路径由契约提供，未知参数只报告父级路径。
+            val hint = violations.take(5).joinToString("; ") { "${it.path}:${it.code}" }
+            throw ToolPreparationException(ToolErrorCode.INVALID_TOOL_ARGUMENTS, hint)
         }
         return value
     }

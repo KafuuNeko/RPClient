@@ -14,12 +14,12 @@ data class AgentPolicy(
     val maxToolRounds: Int = 5,
     val maxToolCalls: Int = 20,
     val maxModelRequests: Int = 8,
-    val maxTotalTokens: Long = 64_000,
+    val maxTotalTokens: Long = 256_000L,
     val toolTimeoutMillis: Long = 30_000,
     val maxActiveMillis: Long = 180_000,
     val compactionWatermarkPercent: Int = 80,
     val maxGroupModelRequests: Int = 32,
-    val maxGroupTotalTokens: Long = 256_000,
+    val maxGroupTotalTokens: Long = 1_024_000L,
     val maxAutoBatches: Int = 3,
     val maxGroupActiveMillis: Long = 900_000,
 ) {
@@ -36,11 +36,17 @@ data class AgentPolicy(
             AgentPolicy(
                 id = BUILTIN_NARRATIVE_ID,
                 toolOverridesJson = """{"search_lore":false,"read_lore_entry":false,"search_chat":false,"read_messages":false,"promote_memory_scope":false,"roll_dice":false,"calculate":false,"ask_user":false}""",
-                maxToolRounds = 3, maxToolCalls = 8, maxModelRequests = 5
+                maxToolRounds = 3, maxToolCalls = 8, maxModelRequests = 5,
+                maxTotalTokens = 192_000L, maxGroupTotalTokens = 768_000L
             ),
             AgentPolicy(
-                id = BUILTIN_TRPG_ID, maxToolRounds = 6, maxToolCalls = 24, maxModelRequests = 10,
-                maxTotalTokens = 96_000, maxActiveMillis = 240_000
+                id = BUILTIN_TRPG_ID,
+                maxToolRounds = 6,
+                maxToolCalls = 24,
+                maxModelRequests = 10,
+                maxTotalTokens = 384_000L,
+                maxGroupTotalTokens = 1_536_000L,
+                maxActiveMillis = 240_000
             ),
         )
         const val MAX_NAME_LENGTH = 100

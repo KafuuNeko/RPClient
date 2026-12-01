@@ -46,13 +46,15 @@ class LocalMathTest {
         assertEquals(result.kept.sum() - 2, result.total)
         assertTrue(result.rolls.all { it in 1..6 })
         assertEquals(2, DiceNotation.roll("4d6kl2", Random(11)).kept.size)
+        // 总骰数、保留数和各项语法在取随机数前一并检查。
         listOf(
             "101d6",
             "1d10001",
             "3d6kh4",
             "0d6",
             "1d0",
-            "2d6+1+1",
+            "2d6++1", "1d20-1d4", "+", "123", "70d6+31d4", "d20+1000000",
+            "d6" + "+1".repeat(10),
             "1d6kh0"
         ).forEach { expression ->
             assertThrows(IllegalArgumentException::class.java) {
@@ -61,5 +63,18 @@ class LocalMathTest {
                 )
             }
         }
+    }
+
+    /** 多骰池分别保留点数，修正项在最后统一计入。 */
+    @Test
+    fun combinedDiceKeepEachPoolInOrder() {
+        assertTrue(DiceNotation.roll("d20").total in 1..20)
+        val mixed = DiceNotation.roll("1d8+1d6+2-1", Random(8))
+        assertEquals(2, mixed.rolls.size)
+        assertEquals(mixed.rolls.sum() + 1, mixed.total)
+        val kept = DiceNotation.roll("4d6kh3+1d4-2", Random(11))
+        assertEquals(kept.rolls.take(4).sortedDescending().take(3) + kept.rolls.last(), kept.kept)
+        assertEquals(-2, kept.modifier)
+        assertEquals(kept.kept.sum() - 2, kept.total)
     }
 }

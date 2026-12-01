@@ -14,6 +14,7 @@ import me.kafuuneko.rpclient.libs.memory.MemoryEntry
 import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.search.SearchCursor
 import me.kafuuneko.rpclient.libs.search.SearchEngineKind
@@ -145,7 +146,7 @@ class AgentLocalDataRepository(
 
             is ConversationRef.Group -> mDatabase.getGroupChatMessageDao().getMessageById(id)
                 ?.takeIf { it.sessionId == conversation.id }
-                ?.let { AgentMessage(it.id, it.source.name == "User", it.content) }
+                ?.toAgentMessage()
         }?.takeIf { it.content.isNotBlank() }
             ?: throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
 
@@ -186,6 +187,7 @@ class AgentLocalDataRepository(
     ): List<AgentMessage> {
         val conversation = context.token.conversation
         val excluded = context.token.replacingMessageId ?: 0L
+        // 先核实翻页锚点归属，避免其他会话或被替换消息影响当前窗口。
         if (before != null) {
             if (before == excluded) throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
             message(conversation, before)
@@ -197,7 +199,7 @@ class AgentLocalDataRepository(
 
             is ConversationRef.Group -> mDatabase.getGroupChatMessageDao()
                 .agentRecent(conversation.id, before, excluded, limit)
-                .map { AgentMessage(it.id, it.source.name == "User", it.content) }
+                .map { it.toAgentMessage() }
         }.asReversed()
     }
 
@@ -228,7 +230,7 @@ class AgentLocalDataRepository(
                 ProposedWrite(
                     invocationIds = listOf(invocation.id),
                     toolId = invocation.toolId,
-                    writesMemory = payload.getAsJsonObject("definition")["writesMemory"].asBoolean,
+                    writesMemory = payload["writesMemory"].asBoolean,
                     confirmationGranted = invocation.confirmationGranted,
                     body = proposal,
                 )
@@ -396,4 +398,14 @@ class AgentLocalDataRepository(
 }
 
 /** 证据校验使用原文，不将处理后的展示正则文本当作已提交事实。 */
-data class AgentMessage(val id: Long, val user: Boolean, val content: String)
+data class AgentMessage(
+    val id: Long,
+    val user: Boolean,
+    val content: String,
+    val speaker: String? = null
+)
+
+private fun GroupChatMessage.toAgentMessage(): AgentMessage {
+    val user = source == GroupChatMessage.Source.User
+    return AgentMessage(id, user, content, speakerNameSnapshot.takeIf { !user && it.isNotBlank() })
+}

@@ -22,12 +22,7 @@ internal class GeminiToolCodec : ToolProtocolCodec {
         request.checkExchanges()
         val contents = payload.history("contents")
         request.exchanges.forEach { exchange ->
-            if (exchange.instructionBefore.isNotEmpty()) contents.add(
-                jsonObject(
-                    "role" to "user",
-                    "parts" to jsonArray(listOf(jsonObject("text" to exchange.instructionBefore)))
-                )
-            )
+            appendUserText(contents, exchange.instructionBefore)
             contents.add(jsonObject("role" to "model", "parts" to exchange.turn.continuation))
             contents.add(
                 jsonObject(
@@ -45,12 +40,7 @@ internal class GeminiToolCodec : ToolProtocolCodec {
                 )
             )
         }
-        if (request.tailInstruction.isNotEmpty()) contents.add(
-            jsonObject(
-                "role" to "user",
-                "parts" to jsonArray(listOf(jsonObject("text" to request.tailInstruction)))
-            )
-        )
+        appendUserText(contents, request.tailInstruction)
         payload.add(
             "tools",
             jsonArray(listOf(jsonObject("functionDeclarations" to jsonArray(request.tools.map {
@@ -69,6 +59,15 @@ internal class GeminiToolCodec : ToolProtocolCodec {
                 "allowedFunctionNames" to JsonArray().apply { add(choice.name) })
         }
         payload.add("toolConfig", jsonObject("functionCallingConfig" to config))
+    }
+
+    /** 同一用户轮内追加引导，保留工具响应块在前的顺序。 */
+    private fun appendUserText(contents: JsonArray, text: String) {
+        if (text.isEmpty()) return
+        val part = jsonObject("text" to text)
+        val last = contents.lastOrNull()?.asJsonObject
+        if (last?.cleanString("role") == "user") last.getAsJsonArray("parts").add(part)
+        else contents.add(jsonObject("role" to "user", "parts" to jsonArray(listOf(part))))
     }
 
     /** 解析完整响应并保留原生续接载荷，终态由公共校验器复核。 */

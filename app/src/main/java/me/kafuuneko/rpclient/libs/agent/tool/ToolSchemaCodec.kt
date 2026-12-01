@@ -9,8 +9,12 @@ object ToolSchemaCodec {
     /** 严格读取用户导入的公共子集，未知关键字不能被静默丢弃。 */
     fun decode(raw: String): ToolSchema {
         val value = AgentJson.parse(raw, maxDepth = 32).asJsonObject
-        return decodeNode(value, 1).also(ToolSchemaValidator::validateDefinition)
+        return decode(value)
     }
+
+    /** 解码已通过有界解析的参数对象，保留相同的契约校验。 */
+    internal fun decode(value: JsonObject): ToolSchema =
+        decodeNode(value, 1).also(ToolSchemaValidator::validateDefinition)
 
     private fun decodeNode(value: JsonObject, depth: Int): ToolSchema {
         require(depth <= ToolSchemaValidator.MAX_DEPTH) { "Tool schema is too complex" }

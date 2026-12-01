@@ -153,6 +153,29 @@ class AgentFoundationTest {
             ), mRuns.policies().map { it.id })
     }
 
+    /** 批量查询跨越绑定参数分块后，仍按运行和运行内序号稳定展示。 */
+    @Test
+    fun taskDetailsKeepOrderAcrossRunBatches(): Unit = runBlocking {
+        assertTrue(mRuns.stepsForRuns(emptyList()).isEmpty())
+        assertTrue(mRuns.invocationsForRuns(emptyList()).isEmpty())
+        val registry =
+            ToolRegistry(listOf(tool(ToolEffect.ReadOnly) { ToolAction.Read { success() } }))
+        val executor = ToolExecutor(registry, mRuns, mStore)
+        enable(mSingle, "test")
+        val ids = List(2) {
+            val token = mRuns.start(mSingle, mCharacterId, 1)
+            mRuns.appendStep(token, "Model")
+            val step = mRuns.appendStep(token, "Tools")
+            for (ordinal in listOf(1, 0)) executor.execute(token, call(registry, step, ordinal))
+            mRuns.finish(token, AgentRunState.Completed)
+            token.runId
+        }.sorted()
+        // 让重复的真实运行分布在不同输入位置，并混入不存在的身份。
+        val requested = listOf(ids.last()) + (1..505).map { "absent-$it" } + ids
+        assertEquals(ids.flatMap { mRuns.steps(it) }, mRuns.stepsForRuns(requested))
+        assertEquals(ids.flatMap { mRuns.invocations(it) }, mRuns.invocationsForRuns(requested))
+    }
+
     /** 旧设置草稿不能覆盖 Agent 开关，单聊开关与群聊独立。 */
     @Test
     fun settingsAreIndependentAndStaleFormsCannotOverwriteAgentFields(): Unit = runBlocking {
@@ -375,7 +398,7 @@ class AgentFoundationTest {
             executor.execute(token, call)
         )
         assertEquals(
-            ToolResult.RecoverableError("invalid_tool_arguments"),
+            ToolResult.RecoverableError("invalid_tool_arguments", "$:additional_property"),
             executor.execute(token, call.copy(argumentsJson = "{\"extra\":1}"))
         )
         assertEquals(0, preparations)

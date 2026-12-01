@@ -15,7 +15,7 @@ object ToolErrorMapper {
     } catch (error: ToolAuthorizationRevokedException) {
         throw error
     } catch (error: ToolPreparationException) {
-        ToolResult.RecoverableError(error.code)
+        ToolResult.RecoverableError(error.code, error.hint)
     } catch (_: IllegalArgumentException) {
         ToolResult.RecoverableError(ToolErrorCode.INVALID_LOCAL_TOOL_REQUEST)
     } catch (_: IllegalStateException) {

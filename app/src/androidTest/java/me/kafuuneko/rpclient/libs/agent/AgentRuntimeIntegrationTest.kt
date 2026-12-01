@@ -65,6 +65,7 @@ import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
@@ -74,6 +75,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
+import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
@@ -82,6 +84,7 @@ import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
+import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
@@ -584,6 +587,99 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 同一长输入先验证默认配额允许调用，再用仅够正文的自定义配额验证降级。 */
+    @Test
+    fun longInputCanUseToolsAndLowTokenQuotaStillFinishes(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call(
+                    "calculate",
+                    jsonObject("expression" to "2+2")
+                ) else text("Four.")
+            )
+        }.use { server ->
+            val provider = provider(server).copy(contextTokens = 65_536, maxTokens = 8192)
+            val base = input(provider)
+            val body = "The party visits the gate. ".repeat(4200)
+            val turn = base.copy(
+                request = base.request.copy(
+                    messages = listOf(LLMMessage(LLMMessageRole.User, body)),
+                    options = LLMGenerationOptions(maxTokens = provider.maxTokens)
+                )
+            )
+            val plan = mManager.run(turn)
+            assertEquals("auto", server.requests.first()["tool_choice"].asString)
+            assertEquals(
+                "tool",
+                server.requests[1].getAsJsonArray("messages").last().asJsonObject["role"].asString
+            )
+            // 从同一协议投影计算自定义单轮上限，使预算独立于分词器。
+            val composer = get<AgentPromptComposer>()
+            val inputTokens = composer.inputTokens(plan, composer.request(plan))
+            assertTrue(2 * (inputTokens + provider.maxTokens) >= 64_000L)
+            mRuns.updateTestPolicy { it.copy(maxTotalTokens = 2 * inputTokens + provider.maxTokens + 2048) }
+            mManager.run(turn)
+            assertEquals("auto", server.requests.last()["tool_choice"].asString)
+            val finalBase = composer.request(plan).copy(choice = LLMToolChoice.None)
+            mRuns.updateTestPolicy {
+                it.copy(
+                    maxTotalTokens = composer.inputTokens(
+                        plan,
+                        finalBase
+                    ) + provider.maxTokens
+                )
+            }
+            mManager.run(turn)
+            assertEquals("none", server.requests.last()["tool_choice"].asString)
+            assertEquals("Four.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
+    /** 根据首轮剧情修订直接修改，结构错误可在同一运行中修正。 */
+    @Test
+    fun scenePrefixSupportsDirectRevisionAndInvalidInventoryCanBeCorrected(): Unit = runBlocking {
+        val scenes = get<SceneStateRepository>()
+        val state = scenes.update(
+            mConversation,
+            0,
+            listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
+            0
+        )
+        val evidence = "The lantern glows."
+        AgentHttpServer { index, _ ->
+            // 两次提案使用同一份可见证据和修订，仅修正物品结构。
+            val value =
+                if (index == 1) """{"quantity":3}""" else """{"name":"Lantern","quantity":3}"""
+            val path = JsonArray().apply {
+                add("inventory")
+                add("lamp")
+            }
+            val change = jsonObject("path" to path, "value_json" to value)
+            val args = jsonObject(
+                "expectedRevision" to state.revision,
+                "sourceMessageId" to 0,
+                "evidence" to evidence,
+                "changes" to jsonArray(listOf(change))
+            )
+            AgentHttpServer.Reply(
+                if (index <= 2) call("update_scene_state", args) else text(
+                    evidence
+                )
+            )
+        }.use { server ->
+            mManager.run(input(provider(server)))
+            val first = server.requests.first().getAsJsonArray("messages")
+            assertTrue(first.toString().contains("[Scene state (revision=${state.revision})]"))
+            val toolResult = server.requests[1].getAsJsonArray("messages")
+                .first { it.asJsonObject["role"].asString == "tool" }.asJsonObject
+            val error = AgentJson.parse(toolResult["content"].asString).asJsonObject
+            assertEquals(ToolErrorCode.INVALID_SCENE_CHANGE, error["code"].asString)
+            assertTrue(error["hint"].asString.contains("inventory"))
+            assertTrue(scenes.get(mConversation).stateJson.contains("Lantern"))
+            assertEquals(state.revision + 1, scenes.get(mConversation).revision)
+        }
+    }
+
     @Test
     fun limitsReserveAToolFreeFinalRequestAndFreezePrefix(): Unit = runBlocking {
         mRuns.updateTestPolicy {
@@ -876,7 +972,12 @@ class AgentRuntimeIntegrationTest {
     @Test
     fun firstRequestReservesToolSpaceAndRetainsLatestInput(): Unit = runBlocking {
         AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("The gate opens.")) }.use { server ->
-            val base = input(provider(server).copy(contextTokens = 8192))
+            val base = input(
+                provider(server).copy(
+                    contextTokens = 8192,
+                    promptPostProcessingMode = PromptPostProcessingMode.SingleUserMessage.ordinal
+                )
+            )
             val history = (1L..40L).map { id ->
                 PromptMessageDraft(
                     LLMMessageRole.User, "The traveller crosses a bridge. ".repeat(80) + id,
@@ -896,6 +997,9 @@ class AgentRuntimeIntegrationTest {
                         messages = history.map { LLMMessage(it.role, it.content) }
                     )))
             val sent = server.requests.single()
+            assertEquals("auto", sent["tool_choice"].asString)
+            assertTrue(
+                sent.getAsJsonArray("messages").all { it.asJsonObject["role"].asString == "user" })
             assertTrue(sent.toString().contains("Latest gate question"))
             assertEquals(15, sent.getAsJsonArray("tools").size())
             assertTrue(plan.omittedItems.any { it.source.referenceId in 1L..40L })
@@ -983,6 +1087,44 @@ class AgentRuntimeIntegrationTest {
             val request = server.requests.single().toString()
             assertTrue(request.contains(fact))
             assertFalse(request.contains(privateFact))
+        }
+    }
+
+    /** 单条定位与最近窗口都必须显示消息生成时的群成员姓名。 */
+    @Test
+    fun groupReadMessagesKeepsSnapshotSpeakerName(): Unit = runBlocking {
+        val group = ConversationRef.Group(
+            mGroups.createSession(
+                title = "Group",
+                characterIds = listOf(mCharacterId, mOtherId),
+                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                allowSelfResponses = false,
+                userPersonaId = 1
+            )
+        )
+        mRuns.setEnabled(group, true)
+        val id = mGroups.createMessage(
+            group.id,
+            GroupChatMessage.Source.Character,
+            "Here.",
+            mOtherId,
+            "Old guide"
+        )
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                when (index) {
+                    1 -> call("read_messages", jsonObject("message_id" to id))
+                    2 -> call("read_messages", jsonObject("limit" to 1))
+                    else -> text("Welcome.")
+                }
+            )
+        }.use { server ->
+            // 最后的真实协议投影包含两次查询各自的回包。
+            mManager.run(input(provider(server)).copy(conversation = group, speakerName = "Alice"))
+            val results = server.requests.last().getAsJsonArray("messages")
+                .filter { it.asJsonObject["role"].asString == "tool" }
+            assertEquals(2, results.size)
+            assertTrue(results.all { it.asJsonObject["content"].asString.contains("[$id Old guide]") })
         }
     }
 
@@ -1194,16 +1336,15 @@ class AgentRuntimeIntegrationTest {
             "roll_dice",
             1,
             dice.digest,
-            "{\"notation\":\"4d6kh3+2\"}"
+            "{\"notation\":\"1d20-2\"}"
         )
         assertEquals(
             get<ToolExecutor>().execute(token, call),
             get<ToolExecutor>().execute(token, call)
         )
-        assertTrue(
-            mRuns.invocations(token.runId)
-                .single { it.toolId == "roll_dice" }.displaySummary.orEmpty().contains("4d6kh3+2")
-        )
+        val summary = mRuns.invocations(token.runId)
+            .single { it.toolId == "roll_dice" }.displaySummary.orEmpty()
+        assertTrue(summary, Regex("""1d20-2 → \[\d+] - 2 = -?\d+""").matches(summary))
         assertTrue(
             execute(
                 "calculate",

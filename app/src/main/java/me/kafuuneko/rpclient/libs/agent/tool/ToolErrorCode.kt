@@ -36,6 +36,7 @@ object ToolErrorCode {
     const val INVALID_AUTH = "invalid_auth"
     const val INVALID_CREDENTIAL = "invalid_credential"
     const val INVALID_DESCRIPTION = "invalid_description"
+    const val INVALID_SCENE_CHANGE = "invalid_scene_change"
     const val INVALID_EVIDENCE_OR_REVISION = "invalid_evidence_or_revision"
     const val INVALID_HEADERS = "invalid_headers"
     const val INVALID_INVOCATION_ORDINAL = "invalid_invocation_ordinal"

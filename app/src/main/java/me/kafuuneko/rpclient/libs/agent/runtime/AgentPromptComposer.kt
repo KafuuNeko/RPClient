@@ -11,7 +11,9 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.llm.RoutingSessionId
+import me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.model.messageWithBlocks
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
@@ -108,10 +110,10 @@ class AgentPromptComposer(
         val tokenizer = mTokenizers.resolve(plan.input.provider)
         // 按消息粒度计量基础前缀，标注剧情状态来源供检查器区分。
         val items = request.base.messages.mapIndexed { index, message ->
+            val hasScene =
+                message.content.startsWith("[Scene state") || message.content.contains("\n\n[Scene state (revision=")
             val source =
-                if (message.content.startsWith("[Scene state]")) PromptSource(PromptSourceKind.SceneState) else PromptSource(
-                    PromptSourceKind.Other
-                )
+                PromptSource(if (hasScene) PromptSourceKind.SceneState else PromptSourceKind.Other)
             PromptInspectionItem(
                 index,
                 message.role,
@@ -181,7 +183,12 @@ class AgentPromptComposer(
                 ?.let { LLMMessage(LLMMessageRole.System, it) },
             instruction.takeIf(String::isNotBlank)?.let { LLMMessage(LLMMessageRole.System, it) },
             scene.stateJson.takeIf { it != "{}" }
-                ?.let { LLMMessage(LLMMessageRole.System, "[Scene state]\n$it") })
+                ?.let {
+                    LLMMessage(
+                        LLMMessageRole.System,
+                        "[Scene state (revision=${scene.revision})]\n$it"
+                    )
+                })
         val memoryText = recallMemory(input, token, scope)
         val fixedPrefix = prefix + listOfNotNull(
             memoryText.takeIf(String::isNotBlank)?.let { LLMMessage(LLMMessageRole.System, it) })
@@ -352,7 +359,17 @@ class AgentPromptComposer(
             mRegistry.find(id, digest)?.definition
                 ?: throw AgentRuntimeException(ToolErrorCode.TOOL_CONTRACT_CHANGED)
         }
-        return LLMToolGenerationRequest(plan.input.request, tools, systemPromptApplied = true)
+        // 仅在发送投影合并前缀，检查点中的分段索引继续用于压缩与恢复。
+        val base = plan.input.request
+        val messages = applyPrefixPostProcessing(
+            base.messages, plan.prefixMessageCount,
+            PromptPostProcessingMode.fromOrdinal(plan.input.provider.promptPostProcessingMode)
+        )
+        return LLMToolGenerationRequest(
+            base.copy(messages = messages),
+            tools,
+            systemPromptApplied = true
+        )
     }
 
     /** 只压缩来源明确的旧聊天历史，活动工具交换和最新用户输入始终保留。 */
@@ -453,9 +470,11 @@ class AgentPromptComposer(
         minimumInputBudget: Int = 1,
     ): PromptFinalizationResult {
         val input = plan.input
+        // 前缀单独投影也使用同一后处理模式，保留实际角色包装开销。
         val prefix = input.request.messages.take(plan.prefixMessageCount)
-        val overhead =
-            inputTokens(plan, request(plan).copy(base = input.request.copy(messages = prefix)))
+        val prefixPlan =
+            plan.copy(input = input.copy(request = input.request.copy(messages = prefix)))
+        val overhead = inputTokens(prefixPlan, request(prefixPlan))
         return mFinalizer.finalize(
             drafts = drafts,
             provider = input.provider,
@@ -481,6 +500,45 @@ class AgentPromptComposer(
         /** 密钥仅参与不可逆指纹，检查点不会存储可重用的认证信息。 */
         fun providerDigest(provider: LLMProvider): String = AgentJson.digest(provider.toString())
     }
+}
+
+/**
+ * 在协议投影时合并冻结的系统前缀，压缩和恢复继续使用原分段索引。
+ * @param messages 已拼入 Agent 前缀的最终化历史。
+ * @param prefixCount 独立注入的系统消息条数。
+ * @param mode 当前模型的消息后处理模式。
+ * @return 同时供计量、检查器与发送使用的消息。
+ */
+internal fun applyPrefixPostProcessing(
+    messages: List<LLMMessage>,
+    prefixCount: Int,
+    mode: PromptPostProcessingMode,
+): List<LLMMessage> {
+    if (mode == PromptPostProcessingMode.None) return messages
+    if (mode != PromptPostProcessingMode.SingleUserMessage) {
+        val leading = messages.takeWhile { it.role == LLMMessageRole.System && it.images.isEmpty() }
+        if (leading.size < 2) return messages
+        val system =
+            LLMMessage(LLMMessageRole.System, leading.joinToString("\n\n") { it.content })
+        return listOf(system) + messages.drop(leading.size)
+    }
+    if (prefixCount == 0) return messages
+    val prefix = messages.take(prefixCount).joinToString("\n\n") { it.content }
+    val rest = messages.drop(prefixCount)
+    val first = rest.firstOrNull()
+    if (first?.role != LLMMessageRole.User) return listOf(
+        LLMMessage(
+            LLMMessageRole.User,
+            prefix
+        )
+    ) + rest
+
+    // 图文混排必须沿用原块次序，纯文本同时更新可读正文。
+    val combined = messageWithBlocks(
+        LLMMessageRole.User,
+        listOf(LLMContentBlock.Text(prefix)) + first.contentBlocks
+    )
+    return listOf(combined) + rest.drop(1)
 }
 
 /** 正常上下文为下一次工具交换保留的输入空间。 */

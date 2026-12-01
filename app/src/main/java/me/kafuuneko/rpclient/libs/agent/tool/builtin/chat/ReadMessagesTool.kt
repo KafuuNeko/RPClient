@@ -13,6 +13,7 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
     AbstractReadTool(config) {
     /** @return 当前授权范围内的有界结果。 */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
+        // 定位窗口和最近窗口共用历史快照里的发言者名。
         val id = arguments["message_id"]?.asLong
         val messages = if (id == null) mData.recentMessages(
             context,
@@ -25,7 +26,7 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
             excludedMessageId = context.token.replacingMessageId
         )
         val text =
-            messages.joinToString("\n\n") { "[${it.id} ${if (it.user) "user" else "character"}]\n${it.content}" }
+            messages.joinToString("\n\n") { "[${it.id} ${if (it.user) "user" else it.speaker ?: "character"}]\n${it.content}" }
         return textPage(
             text,
             arguments["cursor"]?.asInt ?: 0,

@@ -26,6 +26,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
 import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractAgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
@@ -59,6 +60,17 @@ class ToolArchitectureTest {
         1,
         1
     )
+
+    /** 旧错误信封保持紧凑，带修正提示的结果在发送与回放时使用同一长度界限。 */
+    @Test
+    fun recoverableHintsAreOptionalAndBoundedOnReplay() {
+        val error = ToolResult.RecoverableError("invalid_tool_arguments")
+        assertFalse(ToolResultCodec.encode(error).has("hint"))
+        assertFalse(ToolResultCodec.encode(error.copy(hint = "  ")).has("hint"))
+        val hint = "$.query:type; ".repeat(30)
+        val wire = ToolResultCodec.encode(error.copy(hint = "  $hint  "))
+        assertEquals(error.copy(hint = hint.take(240)), ToolResultCodec.decode(wire))
+    }
 
     @Test
     fun builtinsPreserveBaselineSchemasDescriptionsOrderAndFingerprints() {

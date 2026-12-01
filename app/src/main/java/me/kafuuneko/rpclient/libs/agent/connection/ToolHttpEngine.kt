@@ -15,6 +15,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -37,6 +38,14 @@ class ToolHttpEngine(
     private val mDns: Dns = Dns.SYSTEM,
     private val mSocketFactory: SocketFactory = SocketFactory.getDefault(),
 ) {
+    private val mBaseClient = OkHttpClient.Builder()
+        .socketFactory(mSocketFactory)
+        .proxy(Proxy.NO_PROXY)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        .build()
+
     /**
      * 派发已冻结的请求；secret 仅在构造认证头和响应脱敏时使用。
      *
@@ -94,13 +103,9 @@ class ToolHttpEngine(
             },
         ).build()
         // 不复用模型网络栈或系统代理，DNS 校验结果直接用于本次真实连接。
-        val client = OkHttpClient.Builder()
+        val client = mBaseClient.newBuilder()
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
             .dns(ToolSafeDns(config.allowPrivateAddresses && !readUrl, mDns))
-            .socketFactory(mSocketFactory)
-            .proxy(Proxy.NO_PROXY)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
             .callTimeout(config.timeoutMillis, TimeUnit.MILLISECONDS)
             .connectTimeout(config.timeoutMillis, TimeUnit.MILLISECONDS)
             .readTimeout(config.timeoutMillis, TimeUnit.MILLISECONDS)
@@ -109,7 +114,6 @@ class ToolHttpEngine(
             return redirects(client, request, config, secret, readUrl)
         } finally {
             client.connectionPool.evictAll()
-            client.dispatcher.executorService.shutdown()
         }
     }
 

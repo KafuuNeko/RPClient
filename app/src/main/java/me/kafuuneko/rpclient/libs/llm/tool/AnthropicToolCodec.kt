@@ -65,10 +65,17 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
     private fun appendInstruction(messages: JsonArray, text: String) {
         if (text.isEmpty()) return
         val last = messages.lastOrNull()?.asJsonObject
-        if (last?.cleanString("role") == "user" && last.get("content").isJsonArray) last.getAsJsonArray(
-            "content"
-        ).add(jsonObject("type" to "text", "text" to text))
-        else messages.add(jsonObject("role" to "user", "content" to text))
+        if (last?.cleanString("role") != "user") {
+            messages.add(jsonObject("role" to "user", "content" to text))
+            return
+        }
+        val content = last["content"]
+        val blocks = if (content.isJsonArray) content.asJsonArray else {
+            jsonArray(listOf(jsonObject("type" to "text", "text" to content.asString))).also {
+                last.add("content", it)
+            }
+        }
+        blocks.add(jsonObject("type" to "text", "text" to text))
     }
 
     /** 解析完整响应并保留原生续接载荷，终态由公共校验器复核。 */

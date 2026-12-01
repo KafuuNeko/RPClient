@@ -548,8 +548,16 @@ class AgentRunRepository(
     /** 获取当前运行的步骤摘要。 */
     suspend fun steps(runId: String): List<AgentStep> = mDao.steps(runId)
 
+    /** 按运行身份有序分批读取明细，避免超过 SQLite 绑定参数上限。 */
+    suspend fun stepsForRuns(runIds: List<String>): List<AgentStep> =
+        runIds.toSortedSet().chunked(500).flatMap { mDao.stepsForRuns(it) }
+
     /** 获取用于恢复的有序调用索引，不返回原始参数。 */
     suspend fun invocations(runId: String): List<ToolInvocation> = mDao.invocations(runId)
+
+    /** 按运行身份有序分批读取明细，避免超过 SQLite 绑定参数上限。 */
+    suspend fun invocationsForRuns(runIds: List<String>): List<ToolInvocation> =
+        runIds.toSortedSet().chunked(500).flatMap { mDao.invocationsForRuns(it) }
 
     /** 复核资格后更新低频阶段。 */
     suspend fun transition(token: AgentExecutionToken, state: AgentRunState) =

@@ -21,6 +21,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
+import me.kafuuneko.rpclient.libs.room.entity.AgentRun
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
@@ -51,6 +52,10 @@ class AgentUiCoordinator(
 
     /** 观察独立于日志的运行元数据，界面只订阅低频步骤和成本变化。 */
     fun observe(conversation: ConversationRef) = mRuns.observe(conversation)
+
+    /** @return 当前会话是否仍有运行占用历史，包括等待玩家回答的运行。 */
+    suspend fun hasActiveRun(conversation: ConversationRef): Boolean =
+        mRuns.active(conversation) != null
 
     /** 流式预览只更新内存模型，不为每片正文重新读取 Room。 */
     fun progress(conversation: ConversationRef) = mProgress.observe(conversation)
@@ -88,6 +93,7 @@ class AgentUiCoordinator(
      *
      * @param conversation 当前单聊或群聊身份引用。
      * @param previous 页面已持有的 Agent 状态快照。
+     * @param runs 观察回调已取得的运行列表，独立刷新时再读取。
      * @param settings 是否一并加载设置页所需的剧情状态。
      * @return 更新后的完整 Agent 状态树。
      */
@@ -95,6 +101,7 @@ class AgentUiCoordinator(
         conversation: ConversationRef,
         previous: AgentUiState,
         settings: Boolean = previous.settingsLoaded,
+        runs: List<AgentRun>? = null,
     ): AgentUiState {
         val enabled = when (conversation) {
             is ConversationRef.Single -> mChats.getSessionById(conversation.id)?.agentEnabled
@@ -112,10 +119,10 @@ class AgentUiCoordinator(
             "http.${tool.id}" to tool.name
         }
         // 读取运行摘要，并将每个步骤关联到具体工具调用状态。
-        val runs = mRuns.observe(conversation).first()
-        val tasks = mPresenter.tasks(conversation, runs, customToolLabels)
+        val currentRuns = runs ?: mRuns.observe(conversation).first()
+        val tasks = mPresenter.tasks(conversation, currentRuns, customToolLabels)
         // 仅当存在等待态运行时读取本机挂起问题或确认摘要，并区分记忆提升与外部联网确认。
-        val waiting = if (runs.any { it.state == AgentRunState.WaitingForUser }) {
+        val waiting = if (currentRuns.any { it.state == AgentRunState.WaitingForUser }) {
             mManager().waiting(conversation)
         } else {
             null

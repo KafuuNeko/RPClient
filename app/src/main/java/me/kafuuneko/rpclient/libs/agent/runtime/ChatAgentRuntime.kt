@@ -11,7 +11,6 @@ class ChatAgentRuntime(private val mManager: AgentRunManager) {
     }
 
     /** 恢复同一个角色运行，不重新发送用户消息。 */
-    suspend fun resume(chatId: Long, answer: String, confirmed: Boolean) {
-        mManager.resume(ConversationRef.Single(chatId), answer, confirmed)
-    }
+    suspend fun resume(chatId: Long, answer: String, confirmed: Boolean): AgentTurnInput =
+        mManager.resume(ConversationRef.Single(chatId), answer, confirmed).input
 }

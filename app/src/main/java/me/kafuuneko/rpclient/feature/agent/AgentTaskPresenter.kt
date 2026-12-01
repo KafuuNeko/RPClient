@@ -36,10 +36,12 @@ class AgentTaskPresenter(
         runs: List<AgentRun>,
         customToolLabels: Map<String, String>
     ): List<AgentTaskItem> {
+        // 步骤主键跨运行唯一，批量读取后可直接关联调用。
+        val runIds = runs.map { it.id }
+        val stepsByRun = mRuns.stepsForRuns(runIds).groupBy { it.runId }
+        val invocationsByStep = mRuns.invocationsForRuns(runIds).groupBy { it.stepId }
         return runs.map { run ->
-            // 按步骤归组持久化工具调用，保持执行顺序并仅展示脱敏状态。
-            val invocationsByStep = mRuns.invocations(run.id).groupBy { it.stepId }
-            val steps = mRuns.steps(run.id).map { step ->
+            val steps = stepsByRun[run.id].orEmpty().map { step ->
                 val kind = when (step.kind) {
                     AgentStepType.Tools -> AgentStepKind.Tools
                     AgentStepType.Compaction -> AgentStepKind.Compaction

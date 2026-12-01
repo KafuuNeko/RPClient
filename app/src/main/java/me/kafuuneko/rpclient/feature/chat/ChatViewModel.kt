@@ -189,11 +189,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     updateAgentPanel(mAgentPanelState)
                 }
             }
-            mAgentCoordinator.observe(ConversationRef.Single(sessionId)).collect {
+            mAgentCoordinator.observe(ConversationRef.Single(sessionId)).collect { runs ->
                 val next = withContext(Dispatchers.IO) {
                     mAgentCoordinator.load(
                         ConversationRef.Single(sessionId),
                         mAgentPanelState,
+                        runs = runs,
                     )
                 }
                 updateAgentPanel(next, preserveLocalUi = true)
@@ -247,7 +248,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             mGenerationJob = viewModelScope.launch {
                 var handledFailure = false
                 try {
-                    mAgentRuntime.resume(sessionId, draft, action.confirmed)
+                    val resumed = mAgentRuntime.resume(sessionId, draft, action.confirmed)
+                    mPersonas.resolveChat(sessionId)?.let { persona ->
+                        maybeAutoSummarize(sessionId, resumed.templates, persona)
+                    }
                 } catch (_: AgentWaitingForUser) {
                     // 新提问继续挂起，不将正常等待显示成生成失败。
                 } catch (error: CancellationException) {
@@ -3065,11 +3069,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         templates: PromptTemplateSnapshot,
         persona: UserPersona,
     ) {
-        if (mLastGenerationUsedAgent) return
-
         // 只重新检查摘要触发条件，人设沿用已完成回复的快照。
         if (!AppModel.autoSummaryEnabled) return
         val shouldSummarize = withContext(Dispatchers.IO) {
+            // 等待回答的运行仍持有历史版本，此时写入摘要会使恢复失效。
+            if (mAgentCoordinator.hasActiveRun(ConversationRef.Single(sessionId))) return@withContext false
             val session = mChatRepository.getSessionById(sessionId)
             if (session?.autoSummaryPaused != false) return@withContext false
             val messageCount = mChatRepository.getUnsummarizedMessageCount(sessionId)

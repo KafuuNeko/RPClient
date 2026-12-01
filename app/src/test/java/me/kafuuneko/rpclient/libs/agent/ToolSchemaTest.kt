@@ -3,6 +3,8 @@ package me.kafuuneko.rpclient.libs.agent
 import com.google.gson.JsonNull
 import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
+import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
 import org.junit.Assert.assertEquals
@@ -39,6 +41,32 @@ class ToolSchemaTest {
             violations("""{"query":"ok","secret":"ignored"}""").single().code
         )
         assertEquals("string_length", violations("""{"query":"x"}""").single().code)
+    }
+
+    /** 模型收到的诊断只包含契约路径与规则码，未知键和值均不可回显。 */
+    @Test
+    fun argumentHintsUseOnlySchemaPaths() {
+        // 混入多个未知键，超过五条时保留最先出现的诊断。
+        val raw = """{"count":"private value","private key":1,"other":2,"extra":3,"excess":4}"""
+        val error = assertThrows(ToolPreparationException::class.java) {
+            ToolInputParser.parse(
+                raw,
+                mSchema
+            )
+        }
+        assertEquals(
+            "$.query:required; $.count:type; $:additional_property; $:additional_property; $:additional_property",
+            error.hint
+        )
+        for (invalid in listOf("[1]", "{broken")) {
+            val syntax = assertThrows(ToolPreparationException::class.java) {
+                ToolInputParser.parse(
+                    invalid,
+                    mSchema
+                )
+            }
+            assertEquals("Expected valid JSON object", syntax.hint)
+        }
     }
 
     /** 大整数不经 Double 舍入，小数、越界数和不合法枚举定义必须被拒绝。 */

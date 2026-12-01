@@ -57,7 +57,7 @@ class HttpAgentTools(
             ToolAvailabilityState.Ready -> try {
                 mInvoker.plan(tool, connection, parsed).execute()
             } catch (error: ToolPreparationException) {
-                ToolResult.RecoverableError(error.code)
+                ToolResult.RecoverableError(error.code, error.hint)
             }
         }
     }

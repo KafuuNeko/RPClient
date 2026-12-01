@@ -51,7 +51,7 @@ sealed interface ToolResult {
         val displaySummary: String? = null,
     ) : ToolResult
 
-    data class RecoverableError(val code: String) : ToolResult
+    data class RecoverableError(val code: String, val hint: String? = null) : ToolResult
     data class FatalError(val code: String) : ToolResult
     data class AwaitingUser(
         val question: String,
@@ -90,7 +90,7 @@ sealed interface ToolAction {
 }
 
 /** 参数或领域版本变化属于可恢复错误，不应把运行标记为未知副作用。 */
-class ToolPreparationException(val code: String) :
+class ToolPreparationException(val code: String, val hint: String? = null) :
     IllegalArgumentException("Tool preparation failed: $code")
 
 /**

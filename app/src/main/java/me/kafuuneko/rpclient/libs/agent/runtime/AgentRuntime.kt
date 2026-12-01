@@ -129,21 +129,31 @@ class AgentRuntime(
             val inputTokens = mComposer.inputTokens(plan, requestBase)
             requireInputBudget(plan, inputTokens)
             val batch = mRuns.batchUsage(token)
+            // 工具轮通常只输出短参数，完整正文额度留给下一轮收尾。
+            val maxOutput = plan.input.provider.maxTokens
+            val twoTurnEstimate =
+                2L * inputTokens + maxOutput + minOf(maxOutput, TOOL_CALL_OUTPUT_RESERVE)
             val groupNearLimit = token.conversation is ConversationRef.Group &&
-                (batch.first >= policy.maxGroupModelRequests - 1 || batch.second + 2 * (inputTokens + plan.input.provider.maxTokens) >= policy.maxGroupTotalTokens)
+                (batch.first >= policy.maxGroupModelRequests - 1 || batch.second + twoTurnEstimate >= policy.maxGroupTotalTokens)
             // 余量不足以继续容纳一次短工具交换时，直接保留正文收尾。
             val inputBudget = plan.input.provider.contextTokens - plan.input.provider.maxTokens
             val contextNearLimit = inputTokens + MIN_EXCHANGE_TOKENS >= inputBudget
             val nearingLimit =
                 groupNearLimit || mustFinalize || contextNearLimit || run.toolRounds >= policy.maxToolRounds || run.toolCalls >= policy.maxToolCalls || run.modelRequests >= policy.maxModelRequests - 1 ||
-                    run.totalTokens + 2 * (inputTokens + plan.input.provider.maxTokens) >= policy.maxTotalTokens
+                    run.totalTokens + twoTurnEstimate >= policy.maxTotalTokens
             val guidance =
                 if (nearingLimit) plan.finalizeInstruction else if (checkpoint.exchanges.lastOrNull()?.results?.any { it["kind"]?.asString != "success" } == true) plan.errorInstruction else ""
             val choice = if (nearingLimit) LLMToolChoice.None else LLMToolChoice.Auto
             val withGuidance = requestBase.copy(choice = choice, tailInstruction = guidance)
             val guidedTokens = mComposer.inputTokens(plan, withGuidance)
-            // 可选引导放不下时只省略引导，保留当前工具选择和完整交换。
-            val omitGuidance = guidance.isNotEmpty() && guidedTokens > inputBudget
+            // 可选引导也计入单次预占。仅够正文时省去引导，让仓库按实际请求复核硬限额。
+            val guidedCost = guidedTokens + maxOutput
+            val exceedsRunQuota = guidedCost > policy.maxTotalTokens - run.totalTokens
+            val exceedsBatchQuota =
+                token.conversation is ConversationRef.Group && run.batchId != null &&
+                    guidedCost > policy.maxGroupTotalTokens - batch.second
+            val omitGuidance =
+                guidance.isNotEmpty() && (guidedTokens > inputBudget || exceedsRunQuota || exceedsBatchQuota)
             val request =
                 if (omitGuidance) withGuidance.copy(tailInstruction = "") else withGuidance
             val projectedInput =
@@ -164,7 +174,11 @@ class AgentRuntime(
             if (nearingLimit) throw AgentRuntimeException("tools_returned_after_finalize")
             val step = mRuns.beginTools(token)
             checkpoint =
-                checkpoint.copy(pending = turn, pendingStepId = step, pendingInstruction = guidance)
+                checkpoint.copy(
+                    pending = turn,
+                    pendingStepId = step,
+                    pendingInstruction = request.tailInstruction
+                )
             save(token, checkpoint)
         }
     }
@@ -452,3 +466,5 @@ class AgentRuntime(
     }
 
 }
+
+private const val TOOL_CALL_OUTPUT_RESERVE = 1024

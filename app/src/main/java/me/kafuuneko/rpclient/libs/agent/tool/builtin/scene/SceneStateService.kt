@@ -62,13 +62,13 @@ class SceneStateService(
         } catch (error: ToolPreparationException) {
             throw error
         } catch (_: JsonParseException) {
-            throw ToolPreparationException(ToolErrorCode.INVALID_EVIDENCE_OR_REVISION)
+            throw ToolPreparationException(ToolErrorCode.INVALID_SCENE_CHANGE, SCENE_CHANGE_HINT)
         } catch (_: IOException) {
-            throw ToolPreparationException(ToolErrorCode.INVALID_EVIDENCE_OR_REVISION)
+            throw ToolPreparationException(ToolErrorCode.INVALID_SCENE_CHANGE, SCENE_CHANGE_HINT)
         } catch (_: IllegalArgumentException) {
-            throw ToolPreparationException(ToolErrorCode.INVALID_EVIDENCE_OR_REVISION)
+            throw ToolPreparationException(ToolErrorCode.INVALID_SCENE_CHANGE, SCENE_CHANGE_HINT)
         } catch (_: IllegalStateException) {
-            throw ToolPreparationException(ToolErrorCode.INVALID_EVIDENCE_OR_REVISION)
+            throw ToolPreparationException(ToolErrorCode.INVALID_SCENE_CHANGE, SCENE_CHANGE_HINT)
         }
         val result = ToolResult.Success(
             jsonObject("proposal" to proposal),
@@ -138,6 +138,8 @@ class SceneStateService(
 
 
     companion object {
+        private const val SCENE_CHANGE_HINT =
+            "Check domain schema: location/time=string, inventory.<id>={name,quantity?,notes?}, goals.<id>={title,status?,notes?}, attributes/custom nesting limits."
         const val OPERATION = "update_scene_state"
     }
 }

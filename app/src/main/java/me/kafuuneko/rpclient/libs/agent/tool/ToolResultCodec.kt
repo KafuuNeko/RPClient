@@ -23,7 +23,10 @@ object ToolResultCodec {
             }
 
             is ToolResult.RecoverableError -> {
-                addProperty("kind", "recoverable_error"); addProperty("code", result.code)
+                addProperty("kind", "recoverable_error")
+                addProperty("code", result.code)
+                result.hint?.trim()?.takeIf(String::isNotEmpty)
+                    ?.let { addProperty("hint", it.take(240)) }
             }
 
             is ToolResult.FatalError -> {
@@ -79,7 +82,11 @@ object ToolResultCodec {
                 value["textOffset"]?.asInt,
             )
 
-            "recoverable_error" -> ToolResult.RecoverableError(value["code"].asString)
+            "recoverable_error" -> ToolResult.RecoverableError(
+                value["code"].asString,
+                value["hint"]?.asString
+            )
+
             "fatal_error" -> ToolResult.FatalError(value["code"].asString)
             "awaiting_user" -> ToolResult.AwaitingUser(
                 value["question"].asString,

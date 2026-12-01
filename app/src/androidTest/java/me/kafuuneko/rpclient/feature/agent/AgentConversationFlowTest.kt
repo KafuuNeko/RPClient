@@ -75,6 +75,8 @@ class AgentConversationFlowTest {
     private var mOldPolicy = 0L
     private var mPolicy = 0L
     private var mOldSummary = false
+    private var mOldSummaryThreshold = 0
+    private var mOldSummaryProvider = 0L
 
     /** 仅创建本测试持有的角色，关闭自动摘要以便精确核对请求与用户消息次数。 */
     @Before
@@ -86,6 +88,8 @@ class AgentConversationFlowTest {
         mOldHistory = AppModel.maxPromptHistoryMessages
         mOldPolicy = AppModel.activeAgentPolicyId
         mOldSummary = AppModel.autoSummaryEnabled
+        mOldSummaryThreshold = AppModel.summaryTriggerMessageCount
+        mOldSummaryProvider = AppModel.summaryLLMProvider
         AppModel.streamEnabled = false
         AppModel.autoSummaryEnabled = false
         mCharacter = mKoin.get<AppDatabase>().getCharacterDao().insertOrReplace(
@@ -106,6 +110,7 @@ class AgentConversationFlowTest {
     /** 删除测试创建的实体并恢复模型、提示词预设与生成偏好。 */
     @After
     fun close(): Unit = runBlocking {
+        // 先移除测试会话，释放其关联的成员和摘要。
         if (mGroup > 0) mGroups.deleteSession(mGroup)
         if (mOtherCharacter > 0) mKoin.get<CharacterRepository>().deleteCharacter(mOtherCharacter)
         mKoin.get<CharacterRepository>().deleteCharacter(mCharacter)
@@ -115,6 +120,8 @@ class AgentConversationFlowTest {
         AppModel.activeAgentPolicyId = mOldPolicy
         if (mPolicy > 0) mRuns.deletePolicy(mPolicy)
         AppModel.autoSummaryEnabled = mOldSummary
+        AppModel.summaryTriggerMessageCount = mOldSummaryThreshold
+        AppModel.summaryLLMProvider = mOldSummaryProvider
         if (mProvider > 0) mKoin.get<LLMRepository>().deleteProvider(mProvider)
         if (mPreset > 0) {
             mPresets.activate(mOldPreset)
@@ -127,6 +134,7 @@ class AgentConversationFlowTest {
     fun singleChatReentryResumesQuestionWithoutResendingTheUserMessage(): Unit = runBlocking {
         server().use { server ->
             configure(server)
+            enableAutoSummary()
             val instruction = "Single Agent instruction from the active preset."
             activatePreset(type = PromptType.AgentInstruction, instruction = instruction)
             val persona = mKoin.get<UserPersonaRepository>().active().id
@@ -147,6 +155,8 @@ class AgentConversationFlowTest {
                 vm.emit(ChatUiIntent.SendMessage)
                 withTimeout(15_000) { states.first { it.agentState.question != null && it.conversationState.generationState == ChatGenerationState.Idle } }
             }
+            assertWaitingHistory(conversation)
+            assertEquals(null, mChats.getLatestSummary(id))
             // 切换全局预设后重进聊天，续接继续使用挂起时的请求前缀与原用户消息。
             mPresets.activate(PromptTemplateSnapshot.BUILTIN_ID)
             withModel(::ChatViewModel) { vm ->
@@ -164,10 +174,31 @@ class AgentConversationFlowTest {
             }
             val messages = mKoin.get<AppDatabase>().getChatMessageDao().getMessagesBySessionId(id)
             assertEquals(1, messages.count { it.source == ChatMessage.Source.User })
-            assertEquals("The party heads north.", messages.last().content)
-            assertEquals(2, server.requests.size)
-            assertTrue(server.requests.all { request -> instruction in request.toString() })
-            assertTrue(server.requests.last().toString().contains("North"))
+            assertEquals(
+                "The party heads north.",
+                messages.last { it.source == ChatMessage.Source.Char }.content
+            )
+            val summary = requireNotNull(mChats.getLatestSummary(id))
+            assertEquals("Summary fixture 3.", summary.content)
+            assertTrue(server.requests.take(2).all { request -> instruction in request.toString() })
+            assertTrue(server.requests[1].toString().contains("North"))
+
+            // 下一次正常回复必须读到已落库摘要，并在完成后推进覆盖边界。
+            withModel(::ChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                vm.emit(ChatUiIntent.Init(id.toString()))
+                withTimeout(15_000) { states.first() }
+                vm.emit(ChatUiIntent.ChangeInputDraft("Beyond the gate."))
+                vm.emit(ChatUiIntent.SendMessage)
+                withTimeout(20_000) {
+                    states.first {
+                        server.requests.size >= 5 && it.conversationState.generationState == ChatGenerationState.Idle && mChats.getLatestSummary(
+                            id
+                        )?.content == "Summary fixture 5."
+                    }
+                }
+            }
+            assertTrue(server.requests[3].toString().contains(summary.content))
         }
     }
 
@@ -254,6 +285,7 @@ class AgentConversationFlowTest {
     private fun groupAnswerFlow(publish: Boolean): Unit = runBlocking {
         server().use { server ->
             configure(server)
+            if (!publish) enableAutoSummary()
             val instruction = "Group Agent instruction from the active preset."
             activatePreset(type = PromptType.AgentGroupInstruction, instruction = instruction)
             val characters = mKoin.get<AppDatabase>().getCharacterDao()
@@ -312,6 +344,11 @@ class AgentConversationFlowTest {
                 vm.emit(GroupChatUiIntent.SendMessage)
                 val waiting =
                     withTimeout(15_000) { states.first { it.agentState.question != null && it.conversationState.generationState == GroupChatGenerationState.Idle } }
+                assertWaitingHistory(conversation)
+                assertEquals(
+                    null,
+                    mKoin.get<AppDatabase>().getGroupChatSummaryDao().getLatest(mGroup)
+                )
                 assertTrue(waiting.agentState.question!!.allowPublishToGroup)
                 assertFalse(waiting.agentState.question!!.confirmation)
                 vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("PRIVATE_WAYPOINT")))
@@ -334,7 +371,7 @@ class AgentConversationFlowTest {
                 "The party heads north.",
                 mKoin.get<AppDatabase>().getGroupChatMessageDao().getMessages(mGroup).last().content
             )
-            assertEquals(5, server.requests.size)
+            assertEquals(if (publish) 5 else 6, server.requests.size)
             val nextSpeaker = server.requests[2].toString()
             assertTrue(nextSpeaker.contains("Bring the blue lantern."))
             assertTrue(nextSpeaker.contains("data:image/"))
@@ -344,9 +381,50 @@ class AgentConversationFlowTest {
             assertEquals(if (publish) 1 else 0, messages.count { it.content == "PRIVATE_WAYPOINT" })
             val runs = mRuns.observe(conversation).first()
             assertEquals(listOf(2, 2), runs.groupBy { it.batchId }.values.map { it.size })
-            assertTrue(server.requests.all { request -> instruction in request.toString() })
+            assertTrue(server.requests.take(5).all { request -> instruction in request.toString() })
+            if (!publish) verifyNextGroupReplyUsesSummary(server)
             mKoin.get<AgentRunManager>().stop(conversation)
         }
+    }
+
+    /** 消息数在等待时已达到阈值，只有正文提交后才允许持久化摘要。 */
+    private fun enableAutoSummary() {
+        AppModel.summaryLLMProvider = mProvider
+        AppModel.summaryTriggerMessageCount = 1
+        AppModel.autoSummaryEnabled = true
+    }
+
+    /** 挂起令牌的历史时钟必须与数据库吻合。 */
+    private suspend fun assertWaitingHistory(conversation: ConversationRef) {
+        val run = requireNotNull(mRuns.active(conversation))
+        val state = requireNotNull(
+            mKoin.get<AppDatabase>().getAgentRunDao().conversationState(conversation.key)
+        )
+        assertEquals(run.historyVersion, state.historyVersion)
+    }
+
+    /** 用新一轮普通群聊验证恢复批次写入的摘要进入请求，并由新回复推进摘要。 */
+    private suspend fun verifyNextGroupReplyUsesSummary(server: AgentHttpServer) {
+        val summaries = mKoin.get<AppDatabase>().getGroupChatSummaryDao()
+        val summary = requireNotNull(summaries.getLatest(mGroup))
+        assertEquals("Summary fixture 6.", summary.content)
+        mGroups.updateSession(requireNotNull(mGroups.getSessionById(mGroup)).copy(autoModeEnabled = false))
+        // 重进页面后读取持久化历史，排除沿用上次运行内存前缀的可能。
+        withModel(::GroupChatViewModel) { vm ->
+            val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+            vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+            withTimeout(15_000) { states.first() }
+            vm.emit(GroupChatUiIntent.ChangeInputDraft("Beyond the gate."))
+            vm.emit(GroupChatUiIntent.SendMessage)
+            withTimeout(30_000) {
+                states.first {
+                    it.conversationState.generationState == GroupChatGenerationState.Idle &&
+                        (summaries.getLatest(mGroup)?.coveredMessageId
+                            ?: 0) > summary.coveredMessageId
+                }
+            }
+        }
+        assertTrue(server.requests[6].toString().contains(summary.content))
     }
 
     /** 创建并启用当前用例的预设覆盖，供真实生成入口读取。 */
@@ -377,7 +455,8 @@ class AgentConversationFlowTest {
         AppModel.currentLLMProvider = mProvider
     }
 
-    private fun server() = AgentHttpServer { index, _ ->
+    private fun server() = AgentHttpServer { index, request ->
+        // 摘要请求沿用普通协议，使用独立标记才能验证下一轮实际读到落库内容。
         val message = if (index == 1) jsonObject(
             "role" to "assistant",
             "tool_calls" to jsonArray(
@@ -392,7 +471,10 @@ class AgentConversationFlowTest {
                     )
                 )
             )
-        ) else jsonObject("role" to "assistant", "content" to "The party heads north.")
+        ) else jsonObject(
+            "role" to "assistant",
+            "content" to if (request.has("tools")) "The party heads north." else "Summary fixture $index."
+        )
         AgentHttpServer.Reply(
             jsonObject(
                 "choices" to jsonArray(

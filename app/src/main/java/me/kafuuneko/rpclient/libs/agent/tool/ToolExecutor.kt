@@ -86,7 +86,7 @@ class ToolExecutor(
         val arguments = try {
             ToolInputParser.parse(call.argumentsJson, tool.definition.parameters)
         } catch (error: ToolPreparationException) {
-            return ToolResult.RecoverableError(error.code)
+            return ToolResult.RecoverableError(error.code, error.hint)
         }
         val invocationId = AgentJson.digest("${token.runId}/${call.stepId}/${call.ordinal}")
         var dispatched = false
@@ -108,7 +108,7 @@ class ToolExecutor(
                     ), tool.definition
                 )
             } catch (error: ToolPreparationException) {
-                return ToolResult.RecoverableError(error.code)
+                return ToolResult.RecoverableError(error.code, error.hint)
             }
             if (claim.invocation.state != ToolInvocationState.Prepared) return replay(claim.invocation)
             val result = withTimeoutOrNull(claim.policy.toolTimeoutMillis) {
@@ -156,7 +156,7 @@ class ToolExecutor(
                 tool,
                 invocation,
                 arguments,
-                ToolResult.RecoverableError(error.code)
+                ToolResult.RecoverableError(error.code, error.hint)
             )
         }
         validateAction(tool.definition, action)
@@ -261,7 +261,7 @@ class ToolExecutor(
         val accepted =
             if (encoded == null) ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE) else result
         val payload = JsonObject().apply {
-            add("definition", AgentJson.parse(tool.snapshotJson, maxDepth = 32))
+            addProperty("writesMemory", tool.definition.writesMemory)
             add("arguments", arguments.deepCopy())
             add("result", encoded ?: ToolResultCodec.encode(accepted))
         }
