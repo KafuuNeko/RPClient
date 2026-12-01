@@ -19,11 +19,13 @@ import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatGenerationState
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiIntent
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel
+import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.AgentHttpServer
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
@@ -34,6 +36,7 @@ import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
+import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
@@ -176,6 +179,78 @@ class AgentConversationFlowTest {
     fun publishedGroupAnswerSurvivesTheHistoryWindowAndPreservesTriggerImage() =
         groupAnswerFlow(publish = true)
 
+    @Test
+    fun regeneratedGroupReplyKeepsItsQuestionPrivateAfterReentry(): Unit = runBlocking {
+        server().use { server ->
+            configure(server)
+            val characters = mKoin.get<AppDatabase>().getCharacterDao()
+            mOtherCharacter = characters.insertOrReplace(
+                requireNotNull(characters.getCharacterById(mCharacter)).copy(
+                    id = 0,
+                    name = "Other guide"
+                )
+            )
+            mGroup = mGroups.createSession(
+                title = "Group",
+                characterIds = listOf(mCharacter, mOtherCharacter),
+                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                allowSelfResponses = false,
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id
+            )
+            val conversation = ConversationRef.Group(mGroup)
+            mRuns.setEnabled(conversation, true)
+            mGroups.createMessage(mGroup, GroupChatMessage.Source.User, "Which way?", null, "User")
+            val original = mGroups.createMessage(
+                mGroup,
+                GroupChatMessage.Source.Character,
+                "East.",
+                mCharacter,
+                "Guide"
+            )
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                withTimeout(15_000) { states.first() }
+                vm.emit(GroupChatUiIntent.OpenSettings)
+                withTimeout(15_000) { states.first { it.page == GroupChatPage.Settings } }
+                vm.emit(GroupChatUiIntent.RegenerateLast)
+                val waiting =
+                    withTimeout(30_000) { states.first { it.agentState.question != null } }
+                assertFalse(waiting.agentState.question!!.allowPublishToGroup)
+            }
+
+            // 清空流式预览并重建页面，等待问题仅靠本机检查点恢复权限。
+            mKoin.get<AgentProgressStore>().clear()
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                val waiting =
+                    withTimeout(15_000) { states.first { it.agentState.question != null } }
+                assertFalse(waiting.agentState.question!!.allowPublishToGroup)
+                vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("Private road")))
+                vm.emit(
+                    GroupChatUiIntent.AgentAction(
+                        AgentUiAction.SubmitAnswer(
+                            false,
+                            publishToGroup = true
+                        )
+                    )
+                )
+                withTimeout(30_000) { states.first { state -> state.agentState.tasks.any { it.messageId == original && !it.active } } }
+            }
+            val messages = mKoin.get<AppDatabase>().getGroupChatMessageDao().getMessages(mGroup)
+            assertEquals(
+                listOf("Which way?", "The party heads north."),
+                messages.map { it.content })
+            assertEquals(original, messages.last().id)
+            val tool = server.requests.last().getAsJsonArray("messages")
+                .single { it.asJsonObject["role"].asString == "tool" }
+            val result = tool.asJsonObject["content"].asString
+            assertTrue(result.contains("Private road"))
+            assertFalse(result.contains("published"))
+        }
+    }
+
     private fun groupAnswerFlow(publish: Boolean): Unit = runBlocking {
         server().use { server ->
             configure(server)
@@ -237,6 +312,7 @@ class AgentConversationFlowTest {
                 vm.emit(GroupChatUiIntent.SendMessage)
                 val waiting =
                     withTimeout(15_000) { states.first { it.agentState.question != null && it.conversationState.generationState == GroupChatGenerationState.Idle } }
+                assertTrue(waiting.agentState.question!!.allowPublishToGroup)
                 assertFalse(waiting.agentState.question!!.confirmation)
                 vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("PRIVATE_WAYPOINT")))
                 vm.emit(

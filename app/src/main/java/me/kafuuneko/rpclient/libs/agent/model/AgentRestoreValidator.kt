@@ -37,7 +37,7 @@ object AgentRestoreValidator {
                 AgentPolicyValidator.toolOverrides(rows.getString(1))
             }
         }
-        rejectRows(db, invalidRuns)
+        rejectRows(db, mInvalidRuns)
         validateScenes(db)
         ToolConfigRestoreValidator.validate(db)
     }
@@ -46,7 +46,7 @@ object AgentRestoreValidator {
     fun prepareForRestore(db: SupportSQLiteDatabase) {
         db.beginTransaction()
         try {
-            db.execSQL("DELETE FROM agent_runs WHERE id IN ($invalidRuns)")
+            db.execSQL("DELETE FROM agent_runs WHERE id IN ($mInvalidRuns)")
             validate(db)
             // 不将未备份的协议历史当作可续接状态，防止恢复后重发副作用。
             db.execSQL("UPDATE agent_runs SET state = 'Interrupted', activeConversationKey = NULL WHERE activeConversationKey IS NOT NULL")
@@ -61,7 +61,7 @@ object AgentRestoreValidator {
     }
 
     /** 以运行作为清理单位，避免部分损坏的步骤或调用残留为可用的历史记录。 */
-    private val invalidRuns = """
+    private val mInvalidRuns = """
             SELECT r.id FROM agent_runs r JOIN conversation_agent_states p USING (conversationKey)
             WHERE r.messageId IS NOT NULL AND
             ((p.chatId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.id = r.messageId AND m.sessionId = p.chatId AND m.source = 'Char'))
@@ -90,7 +90,7 @@ object AgentRestoreValidator {
             SELECT runId FROM tool_invocations WHERE length(id) != 64 OR id GLOB '*[^a-f0-9]*'
             OR length(definitionDigest) != 64 OR definitionDigest GLOB '*[^a-f0-9]*'
             OR length(argumentsDigest) != 64 OR argumentsDigest GLOB '*[^a-f0-9]*'
-            OR length(displaySummary) > 240 OR (toolId NOT IN ('roll_dice','calculate','update_scene_state') AND displaySummary IS NOT NULL)
+            OR length(displaySummary) > 240 OR (toolId LIKE 'http.%' AND displaySummary IS NOT NULL)
         """.trimIndent()
 
     private fun validateScenes(db: SupportSQLiteDatabase) {

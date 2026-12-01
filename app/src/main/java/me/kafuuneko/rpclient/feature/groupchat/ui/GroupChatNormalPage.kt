@@ -195,7 +195,7 @@ internal fun GroupChatNormalPage(
                     emitIntent(GroupChatUiIntent.ImageAction(action = action))
                 },
             )
-            AgentPendingTasks(state.agentState, allowPublishToGroup = true) {
+            AgentPendingTasks(state.agentState) {
                 emitIntent(
                     GroupChatUiIntent.AgentAction(it)
                 )

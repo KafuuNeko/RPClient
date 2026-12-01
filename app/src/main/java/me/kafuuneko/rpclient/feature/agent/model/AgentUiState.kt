@@ -2,8 +2,6 @@ package me.kafuuneko.rpclient.feature.agent.model
 
 import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
-import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
-import me.kafuuneko.rpclient.R
 
 /**
  * 单聊与群聊共用的 Agent 面板状态树。
@@ -147,6 +145,7 @@ data class AgentQuestionItem(
     val toolName: String? = null,
     val destinationHost: String? = null,
     val parameterLines: List<Pair<String, String>> = emptyList(),
+    val allowPublishToGroup: Boolean = false,
 )
 
 /** Agent 控件只发送用户行为，持久化和权限收紧由协调器完成。 */
@@ -162,17 +161,4 @@ sealed interface AgentUiAction {
         AgentUiAction
 
     data object Cancel : AgentUiAction
-}
-
-/** 内置策略在列表、详情与会话设置中共用同一套本地化名称和说明。 */
-internal fun builtinPolicyTitle(id: Long): Int = when (id) {
-    AgentPolicy.BUILTIN_NARRATIVE_ID -> R.string.agent_policy_narrative
-    AgentPolicy.BUILTIN_TRPG_ID -> R.string.agent_policy_trpg
-    else -> R.string.agent_policy_default
-}
-
-internal fun builtinPolicyDescription(id: Long): Int = when (id) {
-    AgentPolicy.BUILTIN_NARRATIVE_ID -> R.string.agent_narrative_desc
-    AgentPolicy.BUILTIN_TRPG_ID -> R.string.agent_trpg_desc
-    else -> R.string.agent_balanced_desc
 }

@@ -91,6 +91,7 @@ class AgentTaskPresenter(
     fun toQuestionItem(
         runId: String,
         result: ToolResult.AwaitingUser,
+        allowPublishToGroup: Boolean,
     ): AgentQuestionItem {
         val kind = when (result.kind) {
             ToolUserRequestKind.Input -> AgentQuestionKind.Input
@@ -126,6 +127,7 @@ class AgentTaskPresenter(
             toolName = toolName,
             destinationHost = host,
             parameterLines = parameters,
+            allowPublishToGroup = allowPublishToGroup,
         )
     }
 

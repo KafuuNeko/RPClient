@@ -457,6 +457,43 @@ class AgentFoundationTest {
         }
     }
 
+    @Test
+    fun restoreKeepsLocalSummariesAndPrunesExternalOrOversizedOnes(): Unit = runBlocking {
+        val registry = ToolRegistry(listOf(tool(ToolEffect.ReadOnly) {
+            ToolAction.Read {
+                success().copy(displaySummary = "Short local summary")
+            }
+        }))
+        val executor = ToolExecutor(registry, mRuns, mStore)
+        enable(mSingle, "test")
+        suspend fun completedRun(): String {
+            val token = mRuns.start(mSingle, mCharacterId, 1)
+            val request = call(registry, mRuns.appendStep(token, "Tools"), 0)
+            assertTrue(executor.execute(token, request) is ToolResult.Success)
+            mRuns.finish(token, AgentRunState.Completed)
+            return token.runId
+        }
+
+        val db = mDatabase.openHelper.writableDatabase
+        val valid = completedRun()
+        AgentRestoreValidator.validate(db)
+        AgentRestoreValidator.prepareForRestore(db)
+        assertEquals("Short local summary", mRuns.invocations(valid).single().displaySummary)
+
+        // 模拟归档中混入外部响应或超过长度上限的本地摘要，其他运行仍然可读。
+        for ((id, summary) in listOf("http.fixture" to "external", "test" to "x".repeat(241))) {
+            val damaged = completedRun()
+            db.execSQL(
+                "UPDATE tool_invocations SET toolId = ?, displaySummary = ? WHERE runId = ?",
+                arrayOf(id, summary, damaged)
+            )
+            assertThrows(IllegalArgumentException::class.java) { AgentRestoreValidator.validate(db) }
+            AgentRestoreValidator.prepareForRestore(db)
+            assertNull(mRuns.get(damaged))
+            assertEquals("Short local summary", mRuns.invocations(valid).single().displaySummary)
+        }
+    }
+
     /** 普通提问可回放，但不能借“确认”入口授权外部写入，过期后必须释放归属。 */
     @Test
     fun inputWaitingReplaysWithoutBecomingWriteAuthorization(): Unit = runBlocking {

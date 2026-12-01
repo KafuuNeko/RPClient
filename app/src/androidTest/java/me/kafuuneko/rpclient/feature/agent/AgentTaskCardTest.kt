@@ -26,6 +26,10 @@ import java.io.File
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionKind
+import me.kafuuneko.rpclient.feature.agent.model.AgentStepItem
+import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallItem
+import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallStatus
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.feature.agent.model.AgentTaskItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
@@ -83,6 +87,46 @@ class AgentTaskCardTest {
         }
         rule.onNodeWithText(mContext.getString(R.string.agent_usage, 2, 1, 2048L))
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun failedRunShowsItsStatusEvenAfterASuccessfulRoll() {
+        val dice = "1d6 → [5] = 5"
+        val roll = AgentToolCallItem(
+            "call",
+            "roll_dice",
+            R.string.agent_step_tools,
+            AgentToolCallStatus.Completed,
+            summary = dice
+        )
+        val state = mutableStateOf(
+            task().copy(
+                active = false, waiting = false, runState = AgentRunState.Completed,
+                steps = listOf(
+                    AgentStepItem(
+                        R.string.agent_step_tools,
+                        true,
+                        toolCalls = listOf(roll)
+                    )
+                )
+            )
+        )
+        rule.setContent { AppTheme { AgentTaskCard(state.value, AgentUiState()) {} } }
+        rule.onNodeWithText(dice).assertIsDisplayed()
+        rule.runOnIdle {
+            state.value = state.value.copy(
+                runState = AgentRunState.Failed,
+                statusRes = R.string.agent_state_failed
+            )
+        }
+        rule.onNodeWithText(
+            mContext.getString(
+                R.string.agent_task_status,
+                mContext.getString(R.string.agent_state_failed),
+                1
+            )
+        ).assertIsDisplayed()
+        rule.onNodeWithText(dice).assertDoesNotExist()
     }
 
     @Test

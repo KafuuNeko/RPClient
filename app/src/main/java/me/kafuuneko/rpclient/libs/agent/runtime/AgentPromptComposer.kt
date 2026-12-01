@@ -483,6 +483,9 @@ class AgentPromptComposer(
     }
 }
 
+/** 正常上下文为下一次工具交换保留的输入空间。 */
+internal const val MIN_EXCHANGE_TOKENS = 256
+
 /** 估算页长后用真实投影校核，完整编码次数不随页长增长。 */
 internal fun fitToolExchange(
     exchange: LLMToolExchange,
@@ -496,54 +499,75 @@ internal fun fitToolExchange(
         ToolResultCodec.encode(ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE))
     val results = exchange.results.toMutableList()
     fun candidate(limit: Int) = exchange.copy(results = results.map { result ->
-        val fitted = ToolResultCodec.limitTextPage(result, limit)
-        // 空页会返回当前游标，模型重试也无法推进，改用明确的超限结果。
-        if (fitted != result && fitted.getAsJsonObject("data")["text"].asString.isEmpty()) tooLarge else fitted
+        val text = result.get("textOffset")?.let { result.getAsJsonObject("data")["text"].asString }
+        if (text.isNullOrEmpty() || text.length <= limit) result
+        else if (limit == 0) tooLarge
+        else ToolResultCodec.limitTextPage(
+            result,
+            limit.coerceAtLeast(Character.charCount(text.codePointAt(0)))
+        )
     })
 
-    // 先保留结构化结果。若文本缩至下限仍超额，按降序移除较大的结构化结果。
-    var fixedCost = cost(candidate(0))
+    // 文本页先缩至下限；结构化结果仍超额时才用明确的错误替代。
+    var minimum = candidate(0)
+    var fixedCost = cost(minimum)
     if (fixedCost > budget) {
-        val structured = results.indices
-            .filter { index ->
-                val result = results[index]
-                !result.has("textOffset") && result["kind"]?.asString == "success"
-            }
-            .sortedByDescending { results[it].toString().length }
-        // 先在单个结果上估算所需回收量，仅对选定集合进行整包复核。
+        val structured = results.indices.filter {
+            !results[it].has("textOffset") && results[it]["kind"]?.asString == "success"
+        }.sortedByDescending { results[it].toString().length }
         var needed = fixedCost - budget
         for (index in structured) {
             needed -= countText(results[index].toString()) - countText(tooLarge.toString())
             results[index] = tooLarge
             if (needed <= 0) break
         }
-        fixedCost = cost(candidate(0))
+        if (structured.isEmpty()) return minimum
+        minimum = candidate(0)
+        fixedCost = cost(minimum)
         if (fixedCost > budget) {
             structured.forEach { results[it] = tooLarge }
-            fixedCost = cost(candidate(0))
+            // 运行层用不带引导的真实交换判定硬预算，必要时省略过长的收尾指令。
+            return candidate(0)
         }
     }
-    // 调用与结果始终一一配对，最小交换是否能发送由实际请求的预算决定。
-    if (fixedCost > budget) throw PromptBudgetExceededException(
-        fixedCost.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), budget
-    )
-    val texts = results.filter { it.has("textOffset") }
-        .map { it.getAsJsonObject("data")["text"].asString }
-    val available = (budget - fixedCost).coerceAtLeast(0)
-    var low = 0
-    var high = texts.maxOfOrNull { it.length } ?: 0
-    // 二分只估算文本增量，原生 JSON 的转义和游标开销在最终投影中核验。
+    val texts =
+        results.filter { it.has("textOffset") }.map { it.getAsJsonObject("data")["text"].asString }
+    val maxLength = texts.maxOfOrNull { it.length } ?: return minimum
+    if (maxLength == 0) return minimum
+
+    // 首个完整字符对应的结果包含真实游标和包装，可据此估算每页固定增量。
+    val first = candidate(1)
+    val pageOverhead = first.results.zip(minimum.results).sumOf { (page, empty) ->
+        if (page == empty) 0L else (countText(page.toString()) - countText(empty.toString())).toLong()
+    }
+    val available = budget - fixedCost
+    // 宽裕时留出下一次续页调用的空间；紧预算优先保住当前各页的有效前缀。
+    val pageBudget = maxOf(available * 2 / 3, minOf(available, MIN_EXCHANGE_TOKENS.toLong()))
+    var low = 1
+    var high = maxLength
     while (low < high) {
         val middle = low + (high - low + 1) / 2
-        val estimate = texts.sumOf { countText(it.take(middle)).toLong() + 16 }
-        if (estimate <= available * 2 / 3) low = middle else high = middle - 1
+        val estimate = pageOverhead + texts.sumOf { countText(it.take(middle)).toLong() }
+        if (estimate <= pageBudget) low = middle else high = middle - 1
     }
-    repeat(2) {
-        if (low <= 0) return candidate(0)
-        val fitted = candidate(low)
+
+    // 比例回缩严格递减，最后一次实测最小正页，避免舍弃仍能推进的游标。
+    repeat(4) { attempt ->
+        val fitted = if (low == 1) first else candidate(low)
         val actual = cost(fitted)
-        if (actual <= budget) return fitted
-        low = (low * available / (actual - fixedCost) * 9 / 10).toInt()
+        if (actual <= fixedCost + pageBudget || (low == 1 && actual <= budget)) return fitted
+        if (low == 1) {
+            // 多页的包装可能无法同时容纳，尽量保留开销最小的一页。
+            val index = first.results.indices.filter { first.results[it] != minimum.results[it] }
+                .minByOrNull { countText(first.results[it].toString()) - countText(minimum.results[it].toString()) }
+                ?: return minimum
+            val single = minimum.copy(
+                results = minimum.results.toMutableList()
+                    .apply { this[index] = first.results[index] })
+            return if (single != first && cost(single) <= budget) single else minimum
+        }
+        low = if (attempt >= 2) 1 else (low * pageBudget / (actual - fixedCost) * 9 / 10).toInt()
+            .coerceIn(1, low - 1)
     }
-    return candidate(0)
+    return minimum
 }

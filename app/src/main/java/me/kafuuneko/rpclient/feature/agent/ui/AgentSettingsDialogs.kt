@@ -17,7 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -94,7 +94,7 @@ private fun AgentSceneStateDialog(
 /** 展示当前已格式化的剧情 JSON 快照或空状态提示。 */
 @Composable
 private fun AgentSceneSnapshotSection(state: AgentUiState) {
-    var showRaw by remember { mutableStateOf(false) }
+    var showRaw by rememberSaveable { mutableStateOf(false) }
     // 空快照显示引导文案，有内容时允许用户选中复制。
     Text(
         text = stringResource(R.string.agent_scene_current),
@@ -110,28 +110,44 @@ private fun AgentSceneSnapshotSection(state: AgentUiState) {
         )
     }
     state.sceneSections.forEach { section ->
-        Text(
-            stringResource(section.titleRes),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
-        )
-        section.rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(row.title, modifier = Modifier.weight(1f))
-                if (row.badge.isNotBlank()) Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        row.badge,
-                        Modifier.padding(horizontal = 6.dp),
-                        style = MaterialTheme.typography.labelMedium
+        // 每个领域使用独立容器，长清单也能与下方的修订记录区分。
+        AppSurface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.26f),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    stringResource(section.titleRes),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                section.rows.forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(row.title, modifier = Modifier.weight(1f))
+                        if (row.badge.isNotBlank()) Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                row.badge,
+                                Modifier.padding(horizontal = 6.dp),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                    if (row.notes.isNotBlank()) Text(
+                        row.notes,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
-            if (row.notes.isNotBlank()) Text(row.notes, style = MaterialTheme.typography.bodySmall)
         }
     }
+    // 原始快照仅在玩家主动展开后展示，允许选中复制。
     if (state.sceneFormatted.isNotBlank()) TextButton(onClick = { showRaw = !showRaw }) {
         Text(
             stringResource(R.string.agent_raw_json)

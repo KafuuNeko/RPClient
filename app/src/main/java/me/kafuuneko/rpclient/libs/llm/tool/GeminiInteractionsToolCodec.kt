@@ -103,7 +103,11 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
             LLMToolCall(it.required("name"), it.callArguments("arguments"), it.required("id"))
         }
         val status = response.required("status")
-        if ((calls.isNotEmpty() && status != "requires_action") || (calls.isEmpty() && status != "completed")) throw LLMToolProtocolException(
+        if ((calls.isNotEmpty() && status != "requires_action") || (calls.isEmpty() && status !in setOf(
+                "completed",
+                "incomplete"
+            ))
+        ) throw LLMToolProtocolException(
             "invalid_interaction_status"
         )
         return LLMToolTurn(
@@ -125,11 +129,11 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
     /** 为本次响应创建隔离的增量聚合器。 */
     override fun stream(): ToolStreamAccumulator = Stream(this)
 
-    private class Stream(private val codec: GeminiInteractionsToolCodec) : ToolStreamAccumulator {
-        private val steps = sortedMapOf<Int, JsonObject>()
-        private val open = mutableSetOf<Int>()
-        private val arguments = mutableMapOf<Int, StringBuilder>()
-        private var terminal: JsonObject? = null
+    private class Stream(private val mCodec: GeminiInteractionsToolCodec) : ToolStreamAccumulator {
+        private val mSteps = sortedMapOf<Int, JsonObject>()
+        private val mOpen = mutableSetOf<Int>()
+        private val mArguments = mutableMapOf<Int, StringBuilder>()
+        private var mTerminal: JsonObject? = null
 
         /** 消费一帧协议事件，未完成字段只保存在当前缓冲。 */
         override fun accept(type: String, data: JsonObject) {
@@ -138,33 +142,35 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
             when (type) {
                 "step.start" -> {
                     val index = index(data)
-                    if (steps.containsKey(index)) throw LLMToolProtocolException("duplicate_step")
+                    if (mSteps.containsKey(index)) throw LLMToolProtocolException("duplicate_step")
                     val step = data.objectOrNull("step")?.deepCopy()
                         ?: throw LLMToolProtocolException("missing_step")
-                    steps[index] = step
-                    open.add(index)
-                    if (step.cleanString("type") == "function_call") arguments[index] =
+                    mSteps[index] = step
+                    mOpen.add(index)
+                    if (step.cleanString("type") == "function_call") mArguments[index] =
                         StringBuilder()
                 }
 
                 "step.delta" -> delta(data)
                 "step.stop" -> {
                     val index = index(data)
-                    if (!open.remove(index)) throw LLMToolProtocolException("step_not_open")
-                    data.objectOrNull("step")?.let { steps[index] = it.deepCopy() }
-                    arguments[index]?.takeIf { it.isNotEmpty() }
-                        ?.let { steps.getValue(index).add("arguments", parseObject(it.toString())) }
+                    if (!mOpen.remove(index)) throw LLMToolProtocolException("step_not_open")
+                    val stopped = data.objectOrNull("step")
+                    val step = mSteps.getValue(index)
+                    stopped?.entrySet()?.forEach { (key, value) -> step.add(key, value.deepCopy()) }
+                    if (stopped?.objectOrNull("arguments") != null) mArguments.remove(index)
                 }
 
-                "interaction.completed", "interaction.requires_action" -> terminal =
+                "interaction.completed", "interaction.requires_action", "interaction.incomplete" -> mTerminal =
                     data.objectOrNull("interaction")?.deepCopy()
                         ?: throw LLMToolProtocolException("missing_interaction")
 
                 "interaction.status_update" -> if (data.cleanString("status") in setOf(
                         "requires_action",
-                        "completed"
+                        "completed",
+                        "incomplete"
                     )
-                ) terminal = data.deepCopy()
+                ) mTerminal = data.deepCopy()
 
                 "error", "interaction.failed", "interaction.cancelled" -> throw LLMToolProtocolException(
                     "provider_error"
@@ -177,8 +183,8 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
 
         private fun delta(data: JsonObject) {
             val index = index(data)
-            if (index !in open) throw LLMToolProtocolException("step_not_open")
-            val step = steps.getValue(index)
+            if (index !in mOpen) throw LLMToolProtocolException("step_not_open")
+            val step = mSteps.getValue(index)
             val delta =
                 data.objectOrNull("delta") ?: throw LLMToolProtocolException("missing_delta")
             // 签名属于步骤自身，不能合并到别的步骤或展示文本中。
@@ -186,14 +192,14 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
             when (delta.cleanString("type")) {
                 "function_call", "function_call_arguments", "arguments_delta" -> {
                     val buffer =
-                        arguments[index] ?: throw LLMToolProtocolException("unexpected_arguments")
-                    if (delta.get("arguments")?.isJsonObject == true) step.add(
-                        "arguments",
-                        delta.getAsJsonObject("arguments").deepCopy()
-                    )
-                    else buffer.append(
-                        delta.cleanString("arguments_delta")
-                            .ifEmpty { delta.cleanString("arguments") })
+                        mArguments[index] ?: throw LLMToolProtocolException("unexpected_arguments")
+                    if (delta.get("arguments")?.isJsonObject == true) {
+                        step.add("arguments", delta.getAsJsonObject("arguments").deepCopy())
+                        buffer.clear()
+                    } else {
+                        val fragment = delta.get("arguments_delta") ?: delta.get("arguments")
+                        if (fragment?.isJsonPrimitive == true) buffer.append(fragment.asString)
+                    }
                     if (buffer.length > 65_536) throw LLMToolProtocolException("arguments_too_large")
                     delta.cleanString("name").takeIf { it.isNotEmpty() }
                         ?.let { step.addProperty("name", it) }
@@ -216,10 +222,44 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
 
         /** 校验终态及未闭合块后生成可执行轮次。 */
         override fun finish(model: String): LLMToolTurn {
-            val response = terminal ?: throw LLMToolProtocolException("stream_interrupted")
-            if (open.isNotEmpty()) throw LLMToolProtocolException("unfinished_step")
-            if (!response.has("steps")) response.add("steps", jsonArray(steps.values))
-            return codec.decode(response, model)
+            val response = mTerminal ?: throw LLMToolProtocolException("stream_interrupted")
+            if (mOpen.isNotEmpty()) throw LLMToolProtocolException("unfinished_step")
+            // 没有完整终帧时使用本轮有序步骤；完整终帧的原生对象始终优先。
+            val nativeSteps = response.has("steps")
+            if (!nativeSteps) response.add("steps", jsonArray(mSteps.values))
+            val byId = mSteps.entries.associateBy { it.value.cleanString("id") }
+            val rawById = mutableMapOf<String, String>()
+            response.objects("steps").forEachIndexed { position, step ->
+                if (step.cleanString("type") != "function_call" || (nativeSteps && step.has("arguments"))) return@forEachIndexed
+                val id = step.required("id")
+                // 完整终帧可重排调用，只有增量从未提供 ID 时才按同一位置匹配。
+                val index = byId[id]?.key ?: position
+                val source = mSteps[index] ?: return@forEachIndexed
+                val sourceId = source.cleanString("id")
+                if (source.cleanString("type") != "function_call" || source.cleanString("name") != step.required(
+                        "name"
+                    ) ||
+                    (sourceId.isNotEmpty() && sourceId != id)
+                ) return@forEachIndexed
+                val raw = mArguments[index]?.toString().orEmpty()
+                if (raw.isEmpty()) {
+                    source.get("arguments")?.let { step.add("arguments", it.deepCopy()) }
+                } else {
+                    // 续接保存合法对象，独立保留原串让统一参数解析器处理坏 JSON。
+                    rawById[id] = raw
+                    step.add(
+                        "arguments", try {
+                            parseObject(raw)
+                        } catch (_: LLMToolProtocolException) {
+                            JsonObject()
+                        }
+                    )
+                }
+            }
+            val turn = mCodec.decode(response, model)
+            return turn.copy(calls = turn.calls.map { call ->
+                rawById[call.remoteId]?.let { call.copy(arguments = it) } ?: call
+            })
         }
     }
 }

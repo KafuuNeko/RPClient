@@ -27,6 +27,13 @@ import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.utils.jsonObject
 
+/** 等待卡的调用身份与可见选项来自同一运行的本机检查点。 */
+data class AgentWaitingQuestion(
+    val runId: String,
+    val result: ToolResult.AwaitingUser,
+    val allowPublishToGroup: Boolean,
+)
+
 /** 进程内后台初始化作用域；单次运行仍属于发起页面的结构化任务。 */
 class AgentApplicationScope {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -131,13 +138,15 @@ class AgentRunManager(
                 ?: throw AgentRuntimeException("waiting_call_missing")
             if (invocation.awaitingKind == ToolUserRequestKind.Input.name) {
                 require(answer.isNotBlank() && answer.length <= 4000) { "Invalid user answer" }
+                val canPublish =
+                    publishToGroup && conversation is ConversationRef.Group && checkpoint.plan.input.replacingMessageId == null
                 val key = requireNotNull(invocation.checkpointKey)
                 val payload = mStore.read(key, requireNotNull(invocation.resultDigest))
                     ?: throw AgentRuntimeException("checkpoint_missing")
                 payload.add(
                     "result",
                     ToolResultCodec.encode(ToolResult.Success(jsonObject("answer" to answer).apply {
-                        if (publishToGroup && conversation is ConversationRef.Group) addProperty(
+                        if (canPublish) addProperty(
                             "published",
                             true
                         )
@@ -148,7 +157,7 @@ class AgentRunManager(
                 val digest = mStore.write(answerKey, payload)
                 val (updated, publishedId) = mRuns.answerInput(
                     current, invocation.id, answerKey, digest,
-                    publicAnswer = answer.takeIf { publishToGroup && conversation is ConversationRef.Group })
+                    publicAnswer = answer.takeIf { canPublish })
                 current = updated
                 token = updated
                 if (publishedId != null) {
@@ -221,7 +230,7 @@ class AgentRunManager(
     }
 
     /** 读取等待问题的可展示投影，不把原始参数与协议续接放入 UI。 */
-    suspend fun waiting(conversation: ConversationRef): ToolResult.AwaitingUser? {
+    suspend fun waiting(conversation: ConversationRef): AgentWaitingQuestion? {
         mInitialization.await()
         mRuns.expireWaiting()
         val run = mRuns.active(conversation)?.takeIf { it.state == AgentRunState.WaitingForUser }
@@ -233,7 +242,19 @@ class AgentRunManager(
             invocation.checkpointKey ?: return null,
             invocation.resultDigest ?: return null
         ) ?: return null
-        return ToolResultCodec.decode(payload.getAsJsonObject("result")) as? ToolResult.AwaitingUser
+        val result =
+            ToolResultCodec.decode(payload.getAsJsonObject("result")) as? ToolResult.AwaitingUser
+                ?: return null
+        // 群聊普通提问才读取运行快照，冷启动后仍按原轮次判断能否追加公开消息。
+        val canPublish =
+            if (conversation is ConversationRef.Group && result.kind == ToolUserRequestKind.Input) {
+                val checkpoint = mStore.read(
+                    run.checkpointKey ?: return null,
+                    run.checkpointDigest ?: return null
+                ) ?: return null
+                !checkpoint.has("replacingId")
+            } else false
+        return AgentWaitingQuestion(run.id, result, canPublish)
     }
 
     /** 获取冻结队列和模板，群聊在恢复当前成员后继续原批次剩余成员。 */

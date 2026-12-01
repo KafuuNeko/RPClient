@@ -201,6 +201,195 @@ class ToolProtocolContractTest {
     }
 
     @Test
+    fun minimumExchangeRemainsPairedWhenGuidanceAloneExceedsTheBudget() {
+        val turn = LLMToolTurn(
+            "",
+            listOf(LLMToolCall("lookup", "{}", "c")),
+            JsonArray(),
+            "tool_calls",
+            "model"
+        )
+        val exchange = LLMToolExchange(
+            turn, listOf(
+                ToolResultCodec.encode(
+                    ToolResult.Success(jsonObject("record" to "x".repeat(3000)))
+                )
+            )
+        )
+        val fitted =
+            fitToolExchange(exchange, 100, String::length) { 500L + it.results.toString().length }
+        assertEquals(turn, fitted.turn)
+        assertEquals(
+            ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE),
+            ToolResultCodec.decode(fitted.results.single())
+        )
+    }
+
+    @Test
+    fun tightBudgetKeepsAllFiveTextPagesReadable() {
+        val text = "🐾旅人翻开笔记。".repeat(150)
+        val starts = listOf(0, 10, 20, 30, 40)
+        val calls = starts.map { LLMToolCall("lookup", "{}", "c" + it) }
+        val exchange =
+            LLMToolExchange(LLMToolTurn("", calls, JsonArray(), "tool_calls", "model"), starts.map {
+                ToolResultCodec.encode(
+                    ToolResult.Success(
+                        jsonObject("text" to text),
+                        textOffset = it
+                    )
+                )
+            })
+
+        fun units(s: String) = (s.length + 3) / 4
+        fun cost(value: LLMToolExchange) = units(
+            ToolWireRequest.encode(
+                provider(LLMProviderProtocol.OpenAICompatible),
+                mRequest.copy(exchanges = listOf(value)), false
+            ) { it.uuid }).toLong()
+
+        val empty =
+            ToolResultCodec.encode(ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE))
+        val budget = cost(exchange.copy(results = starts.map { empty })).toInt() + 100
+        var encodes = 0
+        val fitted = fitToolExchange(exchange, budget, ::units) { encodes++; cost(it) }
+
+        // 按各页的真实游标拼回源文本，包括开头的代理对。
+        assertTrue(cost(fitted) <= budget)
+        assertTrue(encodes <= 6)
+        fitted.results.forEachIndexed { index, result ->
+            val kept = result.getAsJsonObject("data")["text"].asString
+            assertTrue(kept.startsWith("🐾"))
+            assertEquals(text, kept + text.substring(result["nextCursor"].asInt - starts[index]))
+        }
+    }
+
+    @Test
+    fun malformedStreamArgumentsReachTheParserWithoutCorruptingNativeContinuation() {
+        val raw = """{"query":"""
+        val gemini = GeminiInteractionsToolCodec().stream()
+        fun step(id: String) = jsonObject("type" to "function_call", "id" to id, "name" to "lookup")
+        fun frame(index: Int, id: String) {
+            gemini.accept("step.start", jsonObject("index" to index, "step" to step(id)))
+            gemini.accept(
+                "step.delta", jsonObject(
+                    "index" to index, "delta" to
+                        jsonObject("type" to "arguments_delta", "arguments_delta" to raw)
+                )
+            )
+        }
+        // 终帧重排步骤，完整的停止帧或终帧对象各自优先于旧增量。
+        val valid = jsonObject("query" to "complete")
+        frame(3, "broken")
+        gemini.accept("step.stop", jsonObject("index" to 3))
+        frame(5, "stopped")
+        gemini.accept(
+            "step.stop",
+            jsonObject("index" to 5, "step" to step("stopped").apply { add("arguments", valid) })
+        )
+        frame(8, "terminal")
+        gemini.accept("step.stop", jsonObject("index" to 8))
+        gemini.accept(
+            "interaction.requires_action", jsonObject(
+                "interaction" to jsonObject(
+                    "status" to "requires_action",
+                    "steps" to jsonArray(
+                        listOf(
+                            step("stopped"),
+                            step("terminal").apply { add("arguments", valid) },
+                            step("broken")
+                        )
+                    )
+                )
+            )
+        )
+        val interactions = gemini.finish("model").requireValidToolTurn()
+        assertEquals(
+            listOf(valid.toString(), valid.toString(), raw),
+            interactions.calls.map { it.arguments })
+        assertEquals(JsonObject(), interactions.continuation.last().asJsonObject["arguments"])
+
+        val anthropic = AnthropicToolCodec().stream()
+        anthropic.accept(
+            "content_block_start", jsonObject(
+                "index" to 0, "content_block" to
+                    jsonObject(
+                        "type" to "tool_use",
+                        "id" to "broken",
+                        "name" to "lookup",
+                        "input" to JsonObject()
+                    )
+            )
+        )
+        anthropic.accept(
+            "content_block_delta",
+            jsonObject(
+                "index" to 0,
+                "delta" to jsonObject("type" to "input_json_delta", "partial_json" to raw)
+            )
+        )
+        anthropic.accept("content_block_stop", jsonObject("index" to 0))
+        anthropic.accept(
+            "message_delta",
+            jsonObject("delta" to jsonObject("stop_reason" to "tool_use"))
+        )
+        anthropic.accept("message_stop", JsonObject())
+        val messages = anthropic.finish("model").requireValidToolTurn()
+        assertEquals(JsonObject(), messages.continuation.single().asJsonObject["input"])
+
+        // 两种协议都只把坏参数交给统一解析器，不能用占位对象执行调用。
+        for (call in listOf(interactions.calls.last(), messages.calls.single())) {
+            assertEquals(raw, call.arguments)
+            val error = assertThrows(ToolPreparationException::class.java) {
+                ToolInputParser.parse(
+                    call.arguments,
+                    mDefinition.parameters
+                )
+            }
+            assertEquals(ToolErrorCode.INVALID_TOOL_ARGUMENTS, error.code)
+        }
+    }
+
+    @Test
+    fun incompleteInteractionKeepsOnlyNonEmptyTextAcrossTerminalEvents() {
+        val codec = GeminiInteractionsToolCodec()
+        val output = jsonObject(
+            "type" to "model_output",
+            "content" to jsonArray(listOf(jsonObject("type" to "text", "text" to "Partial")))
+        )
+        val call = jsonObject(
+            "type" to "function_call",
+            "name" to "lookup",
+            "id" to "c",
+            "arguments" to JsonObject()
+        )
+        for (steps in listOf(listOf(output), emptyList(), listOf(output, call))) {
+            val response = jsonObject("status" to "incomplete", "steps" to jsonArray(steps))
+            val decoders: List<() -> LLMToolTurn> = listOf(
+                { codec.decode(response, "model") },
+                {
+                    codec.stream().apply {
+                        accept(
+                            "interaction.incomplete",
+                            jsonObject("interaction" to response)
+                        )
+                    }.finish("model")
+                },
+                {
+                    codec.stream().apply { accept("interaction.status_update", response) }
+                        .finish("model")
+                }
+            )
+            for (decode in decoders) {
+                if (steps == listOf(output)) assertEquals(
+                    "Partial",
+                    decode().requireValidToolTurn().content
+                )
+                else assertThrows(LLMToolProtocolException::class.java) { decode().requireValidToolTurn() }
+            }
+        }
+    }
+
+    @Test
     fun fragmentedCompatibleCallsUseIndexAndRepeatedIdsWithoutDuplication() {
         val stream = OpenAICompatibleToolCodec().stream()
         val frames = listOf(

@@ -142,8 +142,8 @@ class AgentRuntime(
             val choice = if (nearingLimit) LLMToolChoice.None else LLMToolChoice.Auto
             val withGuidance = requestBase.copy(choice = choice, tailInstruction = guidance)
             val guidedTokens = mComposer.inputTokens(plan, withGuidance)
-            // 收尾指令放不下时仍禁用工具，只省略指令并保留完整交换。
-            val omitGuidance = nearingLimit && guidedTokens > inputBudget
+            // 可选引导放不下时只省略引导，保留当前工具选择和完整交换。
+            val omitGuidance = guidance.isNotEmpty() && guidedTokens > inputBudget
             val request =
                 if (omitGuidance) withGuidance.copy(tailInstruction = "") else withGuidance
             val projectedInput =
@@ -449,10 +449,6 @@ class AgentRuntime(
                 )
             })
         }.distinct().size == 1
-    }
-
-    private companion object {
-        const val MIN_EXCHANGE_TOKENS = 256
     }
 
 }

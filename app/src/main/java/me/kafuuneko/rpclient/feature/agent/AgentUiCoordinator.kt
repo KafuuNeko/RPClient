@@ -7,7 +7,7 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneChange
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRow
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneSection
-import me.kafuuneko.rpclient.feature.agent.model.builtinPolicyTitle
+import me.kafuuneko.rpclient.model.builtinPolicyTitle
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
@@ -120,10 +120,8 @@ class AgentUiCoordinator(
         } else {
             null
         }
-        val activeRunId = runs.firstOrNull { !it.state.isTerminal }?.id
-        val question = waiting?.takeIf { activeRunId != null }?.let { result ->
-            mPresenter.toQuestionItem(requireNotNull(activeRunId), result)
-        }
+        val question =
+            waiting?.let { mPresenter.toQuestionItem(it.runId, it.result, it.allowPublishToGroup) }
         val base = previous.copy(
             enabled = enabled,
             tasks = tasks,
@@ -240,14 +238,16 @@ class AgentUiCoordinator(
     }
 
     /** 固定栏目顺序与条目身份，修订对比可沿用相同的展示结构。 */
-    private fun sceneSections(raw: String): List<AgentSceneSection> {
+    private fun sceneSections(raw: String): List<AgentSceneSection> = runCatching {
+        // 剧情展示只读取快照，损坏的快照按空栏目处理。
         val state = AgentJson.parse(raw).asJsonObject
         val domains = mapOf(
             "location" to R.string.agent_location, "time" to R.string.agent_time,
             "inventory" to R.string.agent_inventory, "goals" to R.string.agent_goals,
             "attributes" to R.string.agent_attributes, "custom" to R.string.agent_custom
         )
-        return domains.mapNotNull { (key, title) ->
+        // 地点与时间置顶，物品和目标保留各自的名称、数量或状态。
+        domains.mapNotNull { (key, title) ->
             val value = state[key] ?: return@mapNotNull null
             val rows = when (key) {
                 "location", "time" -> listOf(
@@ -271,7 +271,7 @@ class AgentUiCoordinator(
             }
             rows.takeIf { it.isNotEmpty() }?.let { AgentSceneSection(title, it) }
         }
-    }
+    }.getOrDefault(emptyList())
 
     private fun sceneFields(value: JsonElement, path: List<String>): List<AgentSceneRow> {
         if (value.isJsonObject) return value.asJsonObject.entrySet()

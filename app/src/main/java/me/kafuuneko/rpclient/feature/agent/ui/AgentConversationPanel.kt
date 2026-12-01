@@ -43,7 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,7 +115,8 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
                 )
                 AgentSettingsEntryRow(
                     icon = Icons.Rounded.Settings,
-                    title = state.policyNameRes?.let { stringResource(it) } ?: state.policyName,
+                    title = state.policyNameRes?.let { stringResource(it) }
+                        ?: state.policyName.ifBlank { stringResource(R.string.agent_policy_default) },
                     value = stringResource(R.string.agent_policy_global),
                     onClick = { emit(AgentUiAction.ManagePolicy) },
                 )
@@ -167,7 +168,6 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
 @Composable
 fun AgentPendingTasks(
     state: AgentUiState,
-    allowPublishToGroup: Boolean = false,
     emit: (AgentUiAction) -> Unit
 ) {
     val waitingTask = state.tasks.firstOrNull { it.messageId == null && it.waiting } ?: return
@@ -181,7 +181,6 @@ fun AgentPendingTasks(
     ) {
         AgentTaskCard(
             task = waitingTask,
-            allowPublishToGroup = allowPublishToGroup,
             state = state,
             emit = emit,
             embeddedInBubble = false,
@@ -220,7 +219,6 @@ fun AgentTaskCard(
     task: AgentTaskItem,
     state: AgentUiState,
     embeddedInBubble: Boolean = true,
-    allowPublishToGroup: Boolean = false,
     emit: (AgentUiAction) -> Unit,
 ) {
     val expanded = task.id in state.expandedRunIds
@@ -254,7 +252,6 @@ fun AgentTaskCard(
             if (question != null) {
                 AgentQuestionSection(
                     question = question,
-                    allowPublishToGroup = allowPublishToGroup,
                     answerDraft = state.answerDraft,
                     emit = emit,
                 )
@@ -365,7 +362,7 @@ private fun AgentTaskCardHeader(
 /** 计算单行折叠摘要：优先展示当前正在执行的工具名称或已完成工具次数。 */
 @Composable
 private fun agentTaskHeaderSummary(task: AgentTaskItem): String {
-    if (!task.active) task.steps.flatMap { it.toolCalls }
+    if (task.runState == AgentRunState.Completed) task.steps.flatMap { it.toolCalls }
         .lastOrNull { it.toolId == "roll_dice" }?.summary?.let { return it }
     // 活动任务优先报告正在执行的工具，再回退到当前运行阶段。
     if (task.active && !task.waiting) {
@@ -594,7 +591,6 @@ private fun AgentToolCallRow(call: AgentToolCallItem) {
 @Composable
 private fun AgentQuestionSection(
     question: AgentQuestionItem,
-    allowPublishToGroup: Boolean,
     answerDraft: String,
     emit: (AgentUiAction) -> Unit,
 ) {
@@ -710,8 +706,12 @@ private fun AgentQuestionSection(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            var publish by remember(question) { mutableStateOf(false) }
-            if (allowPublishToGroup) {
+            var publish by rememberSaveable(question.runId, question.question) {
+                mutableStateOf(
+                    false
+                )
+            }
+            if (question.allowPublishToGroup) {
                 AgentSettingsSwitchRow(
                     title = stringResource(R.string.agent_publish_answer),
                     subtitle = stringResource(R.string.agent_publish_desc),
@@ -765,7 +765,7 @@ private fun AgentQuestionSection(
                 PageButton(
                     enabled = answerDraft.isNotBlank(),
                     onClick = {
-                        val publicAnswer = allowPublishToGroup && publish
+                        val publicAnswer = question.allowPublishToGroup && publish
                         publish = false
                         emit(
                             AgentUiAction.SubmitAnswer(

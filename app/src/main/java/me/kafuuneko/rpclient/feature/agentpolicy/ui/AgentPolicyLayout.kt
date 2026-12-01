@@ -44,8 +44,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyDialogState
-import me.kafuuneko.rpclient.feature.agent.model.builtinPolicyDescription
-import me.kafuuneko.rpclient.feature.agent.model.builtinPolicyTitle
+import me.kafuuneko.rpclient.model.builtinPolicyDescription
+import me.kafuuneko.rpclient.model.builtinPolicyTitle
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyForm
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyTab
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiIntent

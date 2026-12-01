@@ -215,7 +215,7 @@ class AgentRuntimeIntegrationTest {
             }
             val waiting = requireNotNull(mRuns.active(mConversation))
             assertEquals(AgentRunState.WaitingForUser, waiting.state)
-            assertEquals("Which road?", mManager.waiting(mConversation)?.question)
+            assertEquals("Which road?", mManager.waiting(mConversation)?.result?.question)
             assertFalse(get<ConversationGenerationActivityRegistry>().isBusy(mConversation))
             val previous = mRuns.invocations(waiting.id).single()
             val store = get<AgentCheckpointStore>()
@@ -228,7 +228,7 @@ class AgentRuntimeIntegrationTest {
                         previous.checkpointKey,
                         mRuns.invocations(waiting.id).single().checkpointKey
                     )
-                    assertEquals("Which road?", mManager.waiting(mConversation)?.question)
+                    assertEquals("Which road?", mManager.waiting(mConversation)?.result?.question)
                     verifiedBeforeCommit = true
                     return digest
                 }
@@ -637,6 +637,42 @@ class AgentRuntimeIntegrationTest {
             assertEquals("none", request["tool_choice"].asString)
             assertFalse(request.toString().contains("Finish marker"))
             assertEquals("Done.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
+    @Test
+    fun oversizedGuidanceAfterAToolCallStillAllowsAReply(): Unit = runBlocking {
+        for (guidanceType in listOf(PromptType.AgentFinalize, PromptType.AgentToolErrorGuidance)) {
+            val finalizing = guidanceType == PromptType.AgentFinalize
+            mRuns.updateTestPolicy {
+                it.copy(
+                    maxModelRequests = if (finalizing) 2 else 5,
+                    toolOverridesJson = mRuns.onlyTestTools("calculate")
+                )
+            }
+            AgentHttpServer { index, _ ->
+                val body = if (index == 1) call(
+                    "calculate",
+                    jsonObject("expression" to if (finalizing) "1+2" else "invalid")
+                ) else text("Done.")
+                AgentHttpServer.Reply(body)
+            }.use { server ->
+                val turn = input(provider(server).copy(contextTokens = 4096))
+                val templates = turn.templates.copy(
+                    values = turn.templates.values +
+                        (guidanceType to "Oversized marker " + "detail ".repeat(4000))
+                )
+                mManager.run(turn.copy(templates = templates))
+                // 两个请求须维持原调用与结果的配对，超限的可选指令未被发送。
+                assertEquals(2, server.requests.size)
+                val request = server.requests.last()
+                assertEquals(if (finalizing) "none" else "auto", request["tool_choice"].asString)
+                assertTrue(
+                    request.getAsJsonArray("messages")
+                        .any { it.asJsonObject["role"].asString == "tool" })
+                assertFalse(request.toString().contains("Oversized marker"))
+                assertEquals("Done.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+            }
         }
     }
 
@@ -1235,7 +1271,7 @@ class AgentRuntimeIntegrationTest {
                     error("Expected confirmation")
                 } catch (_: AgentWaitingForUser) {
                 }
-                assertTrue(mManager.waiting(mConversation)?.kind == ToolUserRequestKind.LocalWriteConfirmation)
+                assertTrue(mManager.waiting(mConversation)?.result?.kind == ToolUserRequestKind.LocalWriteConfirmation)
                 assertTrue(
                     memories.observeEntries(MemoryTarget.Character(mCharacterId)).first().isEmpty()
                 )
@@ -1505,7 +1541,7 @@ class AgentRuntimeIntegrationTest {
                 val result = runCatching { mManager.run(input(provider(model))) }
                 assertTrue(result.exceptionOrNull() is AgentWaitingForUser)
                 assertEquals(1, external.requests.size)
-                val waiting = requireNotNull(mManager.waiting(mConversation))
+                val waiting = requireNotNull(mManager.waiting(mConversation)).result
                 assertEquals(ToolUserRequestKind.ExternalReadConfirmation, waiting.kind)
                 assertEquals("tool.fixture", waiting.details["destinationHost"].asString)
                 // 确认窗口打开后收紧全局权限，旧检查点不能绕开新的启停设置。
@@ -1551,7 +1587,7 @@ class AgentRuntimeIntegrationTest {
                 // ask_user 未授权也不会撤销应用级外部写入确认，确认结果不作为普通回答。
                 assertEquals(
                     ToolUserRequestKind.ExternalWriteConfirmation,
-                    mManager.waiting(mConversation)?.kind
+                    mManager.waiting(mConversation)?.result?.kind
                 )
                 mManager.resume(mConversation, "", true)
                 assertEquals(1, external.requests.size)

@@ -912,13 +912,10 @@ class GroupChatRepository(
     suspend fun replaceLatestReply(
         original: GroupChatMessage,
         content: String,
-        publishedMessageIds: List<Long> = emptyList()
     ): Boolean =
         mAppDatabase.withTransaction {
             if (original.source != GroupChatMessage.Source.Character || content.isBlank()) return@withTransaction false
-            val tail =
-                mMessageDao.getLatestMessagePage(original.sessionId, publishedMessageIds.size + 1)
-            if (tail.firstOrNull { it.id !in publishedMessageIds || it.source != GroupChatMessage.Source.User } != original) return@withTransaction false
+            if (mMessageDao.getLatestMessage(original.sessionId) != original) return@withTransaction false
             if (content == original.content) mScenes.rewindForEdit(
                 ConversationRef.Group(original.sessionId),
                 original.id

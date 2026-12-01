@@ -403,7 +403,6 @@ object HttpToolConfigCodec {
     /** 校验查询参数名是否属于敏感凭据字段，但对常见分页游标参数放行。 */
     private fun sensitiveQueryName(name: String): Boolean {
         val normalized = name.lowercase().replace(Regex("[^a-z0-9]"), "")
-        if (normalized in PAGINATION_QUERY_TOKENS) return false
         return sensitiveNormalized(normalized)
     }
 
@@ -422,17 +421,6 @@ object HttpToolConfigCodec {
     private val CREDENTIAL_PARTS = setOf(
         "accesstoken", "refreshtoken", "idtoken", "authtoken", "apikey", "bearer", "secret",
         "password", "passwd", "credential", "privatekey", "authorization", "cookie",
-    )
-
-    private val PAGINATION_QUERY_TOKENS = setOf(
-        "pagetoken",
-        "nextpagetoken",
-        "prevpagetoken",
-        "previouspagetoken",
-        "cursortoken",
-        "continuationtoken",
-        "nexttoken",
-        "scrolltoken",
     )
 
     private val TRANSPORT_HEADERS = setOf(
