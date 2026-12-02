@@ -54,11 +54,18 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
+import androidx.compose.ui.autofill.FillableData
+import androidx.compose.ui.autofill.createFromText
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDataType
+import androidx.compose.ui.semantics.fillableData
+import androidx.compose.ui.semantics.onFillData
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
@@ -368,6 +375,7 @@ internal fun StoryTextEditor(
         }
     }
 
+    val emptyAutofillData = remember { FillableData.createFromText(textValue = "") }
     PageSurface(
         kind = PageSurfaceKind.Content,
         modifier = modifier.fillMaxWidth(),
@@ -400,7 +408,13 @@ internal fun StoryTextEditor(
             },
             modifier = Modifier
                 .fillMaxSize()
-                .draggableScrollIndicator(editorScrollState),
+                .draggableScrollIndicator(editorScrollState)
+                .semantics {
+                    // Compose 1.11 分别上报输入文本和填充值，复用空填充值可避免整章进入 Binder。
+                    contentDataType = ContentDataType.None
+                    emptyAutofillData?.let { fillableData = it }
+                    onFillData { false }
+                },
             enabled = editable && (!markdownEnabled || !markdownPreview),
             textStyle = MaterialTheme.typography.bodyLarge.merge(
                 other = TextStyle(
