@@ -1,11 +1,9 @@
 package me.kafuuneko.rpclient.ui.message
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.ClipboardManager
 import android.content.Intent
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
@@ -19,11 +17,11 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.testing.clickSelectionMenuItem
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.MarkdownMessageText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.util.concurrent.LinkedBlockingQueue
@@ -51,12 +49,9 @@ class MessageTextSelectionTest {
         instrumentation.addMonitor(monitor)
         try {
             selectRenderedWord()
-            var originalClipboard: CharSequence? = null
-            compose.runOnIdle {
-                originalClipboard = clipboard.primaryClip?.getItemAt(0)?.text
-            }
+            val originalClipboard = compose.runOnIdle { clipboard.primaryClip }
             // 从系统浮动菜单进入，覆盖 Compose 截取文本和内部 Activity 的完整调用路径。
-            clickMenuItem(context.getString(R.string.text_selection_share))
+            compose.clickSelectionMenuItem(context.getString(R.string.text_selection_share))
             val chooser = outgoing.poll(5, TimeUnit.SECONDS)
             assertNotNull("The selection menu should open the Android sharesheet", chooser)
             @Suppress("DEPRECATION")
@@ -66,7 +61,15 @@ class MessageTextSelectionTest {
             assertEquals("selected", sendIntent.getStringExtra(Intent.EXTRA_TEXT))
             compose.waitForIdle()
             compose.runOnIdle {
-                assertEquals(originalClipboard, clipboard.primaryClip?.getItemAt(0)?.text)
+                val currentClipboard = clipboard.primaryClip
+                assertEquals(
+                    originalClipboard?.description?.timestamp,
+                    currentClipboard?.description?.timestamp
+                )
+                assertEquals(
+                    originalClipboard?.getItemAt(0)?.text?.toString(),
+                    currentClipboard?.getItemAt(0)?.text?.toString(),
+                )
             }
         } finally {
             instrumentation.removeMonitor(monitor)
@@ -77,19 +80,20 @@ class MessageTextSelectionTest {
     @Test
     fun externalTextProcessorReceivesSelectedText() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val processorPackage = instrumentation.context.packageName
         val outgoing = LinkedBlockingQueue<Intent>()
         val monitor = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
-                if (intent.component?.packageName != instrumentation.context.packageName) return null
+                if (intent.component?.packageName != processorPackage) return null
                 outgoing.offer(intent)
                 return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
             }
         }
         instrumentation.addMonitor(monitor)
         try {
-            // 测试 APK 中的处理入口属于另一个包，模拟设备上安装的翻译、朗读应用。
+            // 测试清单用 APK 包名作为菜单标签，区分设备上并存的文本处理入口。
             selectRenderedWord()
-            clickMenuItem("RPClient test text processor")
+            compose.clickSelectionMenuItem(processorPackage)
             val request = outgoing.poll(5, TimeUnit.SECONDS)
             assertNotNull("The menu should discover external text processors", request)
             assertEquals(Intent.ACTION_PROCESS_TEXT, request!!.action)
@@ -119,50 +123,5 @@ class MessageTextSelectionTest {
         text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         text.performTouchInput { longClick(layouts.single().getBoundingBox(offset = 9).center) }
         compose.waitForIdle()
-    }
-
-    private fun clickMenuItem(label: String) {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val serviceInfo = automation.serviceInfo
-        serviceInfo.flags =
-            serviceInfo.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        automation.serviceInfo = serviceInfo
-        // 系统浮动工具栏可能属于独立窗口，使用无障碍树而非应用内 View 查找。
-        var target: AccessibilityNodeInfo? = null
-        var expanded = false
-        compose.waitUntil(timeoutMillis = 5_000) {
-            val roots =
-                automation.windows.mapNotNull { accessibilityWindowInfo -> accessibilityWindowInfo.root }
-            target = roots.firstNotNullOfOrNull { accessibilityNodeInfo ->
-                findMenuNode(
-                    accessibilityNodeInfo,
-                    label
-                )
-            }
-            if (target == null && !expanded) {
-                val more = roots.firstNotNullOfOrNull { accessibilityNodeInfo ->
-                    findMenuNode(
-                        node = accessibilityNodeInfo,
-                        label = "More options",
-                    )
-                }
-                if (more != null) {
-                    more.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                    expanded = true
-                }
-            }
-            target != null
-        }
-        assertTrue(target!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-    }
-
-    private fun findMenuNode(node: AccessibilityNodeInfo, label: String): AccessibilityNodeInfo? {
-        if (node.text?.toString() == label || node.contentDescription?.toString() == label) {
-            return if (node.isClickable) node else node.parent
-        }
-        return (0 until node.childCount).firstNotNullOfOrNull { index ->
-            node.getChild(index)
-                ?.let { accessibilityNodeInfo -> findMenuNode(accessibilityNodeInfo, label) }
-        }
     }
 }

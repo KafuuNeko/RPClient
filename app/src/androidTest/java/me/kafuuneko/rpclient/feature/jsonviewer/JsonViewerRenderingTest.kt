@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.feature.jsonviewer
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -8,7 +7,6 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.os.SystemClock
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,13 +42,13 @@ import me.kafuuneko.rpclient.libs.appearance.PageBackground
 import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
 import me.kafuuneko.rpclient.libs.appearance.RenderedPageBackground
 import me.kafuuneko.rpclient.libs.llm.adapter.LLMStreamLog
+import me.kafuuneko.rpclient.testing.clickSelectionMenuItem
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.PageBackdrop
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -216,9 +214,13 @@ class JsonViewerRenderingTest {
     @Test
     fun jsonText_longPressCopiesVisualAndLazySourceBlocks() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val padding = JSONArray().apply { repeat(260) { put("padding") } }
-        val source = JSONObject().put("start", "visiblecopy").put("padding", padding)
-            .put("end", "latercopy").toString()
+        // 目标词后保留源码，让滚动后弹出的菜单避开上一次复制留下的剪贴板预览。
+        val padding = JSONArray().apply {
+            repeat(200) { put("padding") }
+            put("latercopy")
+            repeat(59) { put("padding") }
+        }
+        val source = JSONObject().put("start", "visiblecopy").put("padding", padding).toString()
         ActivityScenario.launch<JsonViewerActivity>(
             JsonViewerActivity.newIntent(context, "Selection probe", source)
         ).use {
@@ -231,7 +233,7 @@ class JsonViewerRenderingTest {
                 compose.onAllNodes(hasText("\"start\"", substring = true)).fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            // 复制首屏后再滚动至未组合的末块，覆盖大文档的选择能力。
+            // 复制首屏后再滚动至后续源码块，覆盖大文档的惰性布局与选择能力。
             copyWord(word = "visiblecopy", screenshotName = "issue23-json-source-selection")
             compose.onNode(mVerticalList)
                 .performScrollToNode(hasText("latercopy", substring = true))
@@ -273,7 +275,7 @@ class JsonViewerRenderingTest {
         text.performTouchInput { longClick(layout.getBoundingBox(offset).center) }
         if (screenshotName != null) screenshot(screenshotName)
         // 浮动工具栏属于原生窗口，通过无障碍操作验证真实复制路径。
-        clickCopyMenu()
+        compose.clickSelectionMenuItem(context.getString(android.R.string.copy))
         compose.waitUntil(timeoutMillis = 5_000) {
             clipboard.primaryClip?.getItemAt(0)?.text?.toString() == word
         }
@@ -283,28 +285,6 @@ class JsonViewerRenderingTest {
                 clipboard.primaryClip?.getItemAt(0)?.text?.toString()
             )
         }
-    }
-
-    /** 查询系统浮动菜单，避免依赖具体设备分辨率或复制按钮位置。 */
-    private fun clickCopyMenu() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val automation = instrumentation.uiAutomation
-        val label = instrumentation.targetContext.getString(android.R.string.copy)
-        val serviceInfo = automation.serviceInfo
-        serviceInfo.flags =
-            serviceInfo.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        automation.serviceInfo = serviceInfo
-        var target: AccessibilityNodeInfo? = null
-        // 部分系统会将菜单放在独立窗口，遍历当前交互窗口查找可点击父节点。
-        compose.waitUntil(timeoutMillis = 5_000) {
-            target = automation.windows.asSequence().mapNotNull { it.root }
-                .flatMap { it.findAccessibilityNodeInfosByText(label).asSequence() }
-                .firstOrNull { it.text?.toString() == label }
-            target != null
-        }
-        val node = requireNotNull(target)
-        val clickable = if (node.isClickable) node else requireNotNull(node.parent)
-        assertTrue(clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK))
     }
 
     /** 用合成日志核查导出图标与无描边操作行，不启动系统导出或写入日志。 */
