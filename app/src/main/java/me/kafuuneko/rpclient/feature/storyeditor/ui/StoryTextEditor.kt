@@ -424,6 +424,9 @@ internal fun StoryTextEditor(
                             editedRange = displayedEditedRange,
                             scrollState = markdownPreviewScrollState,
                             onEditClick = { markdownController.preview = false },
+                            onCopyCodeBlock = { code ->
+                                StoryEditorUiIntent.CopyCodeBlock(code).emit()
+                            },
                             onHighlightedPosition = { position ->
                                 // 只接受当前修订的布局，避免生成结果跳到旧坐标。
                                 if (sourceText == document.content) {
@@ -548,6 +551,7 @@ private fun SynchronizeMarkdownViewport(
  * @param editedRange 本次待高亮的生成范围。
  * @param scrollState 预览视口滚动状态。
  * @param onEditClick 切换至原文编辑模式的回调。
+ * @param onCopyCodeBlock 点击预览区代码块复制图标的回调。
  * @param onHighlightedPosition 高亮文字的绝对坐标回调。
  */
 @Composable
@@ -556,6 +560,7 @@ private fun StoryMarkdownPreview(
     editedRange: StoryEditedTextRange?,
     scrollState: ScrollState,
     onEditClick: () -> Unit,
+    onCopyCodeBlock: (String) -> Unit,
     onHighlightedPosition: (Float?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -590,6 +595,7 @@ private fun StoryMarkdownPreview(
                 highlightedText = highlightedText,
                 highlightedOccurrenceIndex = occurrence,
                 onHighlightedPosition = onHighlightedPosition,
+                onCopyCodeBlock = onCopyCodeBlock,
             )
         }
         // 右侧浮动操作组，整合进入编辑与首尾跳转图标

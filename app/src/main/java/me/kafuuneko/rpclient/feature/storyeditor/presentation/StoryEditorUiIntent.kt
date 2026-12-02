@@ -139,6 +139,9 @@ sealed class StoryEditorUiIntent {
 
     data class CopyPromptItem(val text: String) : StoryEditorUiIntent()
 
+    /** 复制 Markdown 预览中单个代码块的纯文本内容。 */
+    data class CopyCodeBlock(val content: String) : StoryEditorUiIntent()
+
     data object OpenFileActions : StoryEditorUiIntent()
 
     data object ImportTextClick : StoryEditorUiIntent()

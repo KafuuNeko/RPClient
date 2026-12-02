@@ -2378,6 +2378,18 @@ class GroupChatViewModel :
     }
 
     /**
+     * 复制群聊消息中单个 Markdown 代码块的纯文本内容到剪贴板。
+     *
+     * @param intent 包含代码块纯文本内容的意图
+     */
+    @UiIntentObserver(GroupChatUiIntent.CopyCodeBlock::class)
+    private suspend fun onCopyCodeBlock(intent: GroupChatUiIntent.CopyCodeBlock) {
+        if (!isStateOf<GroupChatUiState.Normal>()) return
+        if (intent.content.isBlank()) return
+        GroupChatViewEvent.CopyText(intent.content).emit()
+    }
+
+    /**
      * 从已保存消息创建独立群聊，成功后打开分支并结束当前页面。
      *
      * - 回复、摘要和代写共用生成任务，执行期间不允许复制占位内容。

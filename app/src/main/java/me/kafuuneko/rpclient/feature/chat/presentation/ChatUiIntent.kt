@@ -126,6 +126,9 @@ sealed class ChatUiIntent {
 
     data class CopyMessage(val messageId: String) : ChatUiIntent()
 
+    /** 复制消息中单个 Markdown 代码块的纯文本内容。 */
+    data class CopyCodeBlock(val content: String) : ChatUiIntent()
+
     data class StartEditMessage(val messageId: String) : ChatUiIntent()
 
     data class ChangeEditingMessageDraft(val value: String) : ChatUiIntent()

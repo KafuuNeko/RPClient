@@ -10,6 +10,8 @@ sealed class StoryEditorViewEvent : IViewEvent {
 
     data class CopyPromptText(val content: String) : StoryEditorViewEvent()
 
+    data class CopyCodeBlock(val content: String) : StoryEditorViewEvent()
+
     data object OpenTextImporter : StoryEditorViewEvent()
 
     data object OpenStoryImporter : StoryEditorViewEvent()

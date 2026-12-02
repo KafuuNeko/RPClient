@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
@@ -118,6 +119,17 @@ class StoryEditorActivity : CoreActivityWithEvent() {
                         viewEvent.content,
                     ),
                 )
+            }
+
+            is StoryEditorViewEvent.CopyCodeBlock -> {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText(
+                        getString(R.string.story_draft_clip_label),
+                        viewEvent.content,
+                    ),
+                )
+                Toast.makeText(this, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
             }
 
             StoryEditorViewEvent.OpenTextImporter -> mTextImporter.launch(

@@ -159,6 +159,9 @@ sealed class GroupChatUiIntent {
 
     data class CopyMessage(val messageId: Long) : GroupChatUiIntent()
 
+    /** 复制群聊消息中单个 Markdown 代码块的纯文本内容。 */
+    data class CopyCodeBlock(val content: String) : GroupChatUiIntent()
+
     /** 复制截至所选消息的历史，创建独立群聊。 */
     data class BranchFromMessage(val messageId: Long) : GroupChatUiIntent()
 

@@ -1526,6 +1526,18 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     }
 
     /**
+     * 复制预览模式下单个 Markdown 代码块的纯文本内容到剪贴板。
+     *
+     * @param intent 包含代码块纯文本内容的意图
+     */
+    @UiIntentObserver(StoryEditorUiIntent.CopyCodeBlock::class)
+    private fun onCopyCodeBlock(intent: StoryEditorUiIntent.CopyCodeBlock) {
+        if (!isStateOf<StoryEditorUiState.Normal>()) return
+        if (intent.content.isBlank()) return
+        StoryEditorViewEvent.CopyCodeBlock(intent.content).tryEmit()
+    }
+
+    /**
      * 打开文件操作对话框（导入/导出菜单）。
      */
     @UiIntentObserver(StoryEditorUiIntent.OpenFileActions::class)

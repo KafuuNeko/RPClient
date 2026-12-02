@@ -415,6 +415,7 @@ private fun ChatMessageBubble(
         editing = editing,
         editingDraft = editingDraft,
         onToggleThinkBlock = { blockId -> ChatUiIntent.ToggleThinkBlock(blockId).emit() },
+        onCopyCodeBlock = { code -> ChatUiIntent.CopyCodeBlock(code).emit() },
         onEditingDraftChange = { text -> ChatUiIntent.ChangeEditingMessageDraft(text).emit() },
         onSaveEdit = { ChatUiIntent.SaveEditingMessage.emit() },
         onCancelEdit = { ChatUiIntent.CancelEditingMessage.emit() },

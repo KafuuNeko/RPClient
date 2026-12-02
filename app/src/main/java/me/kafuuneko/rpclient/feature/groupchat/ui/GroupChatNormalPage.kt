@@ -564,6 +564,9 @@ private fun GroupChatMessageBubble(
         onToggleThinkBlock = { blockId ->
             emitIntent(GroupChatUiIntent.ToggleThinkBlock(blockId))
         },
+        onCopyCodeBlock = { code ->
+            emitIntent(GroupChatUiIntent.CopyCodeBlock(code))
+        },
         onEditingDraftChange = { text ->
             emitIntent(GroupChatUiIntent.ChangeEditingMessageDraft(text))
         },

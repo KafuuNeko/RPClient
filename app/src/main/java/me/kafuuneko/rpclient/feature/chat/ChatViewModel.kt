@@ -2113,6 +2113,18 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     }
 
     /**
+     * 复制消息中单个 Markdown 代码块的纯文本内容到剪贴板。
+     *
+     * @param intent 包含代码块纯文本内容的意图
+     */
+    @UiIntentObserver(ChatUiIntent.CopyCodeBlock::class)
+    private suspend fun onCopyCodeBlock(intent: ChatUiIntent.CopyCodeBlock) {
+        if (!isStateOf<ChatUiState.Normal>()) return
+        if (intent.content.isBlank()) return
+        ChatViewEvent.CopyText(intent.content).emit()
+    }
+
+    /**
      * 进入单条消息的编辑模式。
      *
      * 会从数据库拉取该消息未经 Display Regex 替换的原始正文，填入编辑草稿框中。
