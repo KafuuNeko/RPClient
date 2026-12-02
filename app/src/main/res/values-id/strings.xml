@@ -1555,4 +1555,5 @@ Gagal: %2$d</string>
     <string name="about_privacy_notice">Pemberitahuan Privasi &amp; Data</string>
     <string name="about_privacy_notice_desc">Penyimpanan lokal, tanpa telemetri, dan alur data</string>
     <string name="about_privacy_notice_action">Lihat</string>
+    <string name="story_clipboard_too_large">Teks terlalu panjang untuk disalin.</string>
 </resources>

@@ -1566,4 +1566,5 @@
     <string name="about_privacy_notice">Avis de confidentialité et données</string>
     <string name="about_privacy_notice_desc">Stockage local, zéro télémétrie et flux de données</string>
     <string name="about_privacy_notice_action">Voir</string>
+    <string name="story_clipboard_too_large">Le texte est trop long pour être copié.</string>
 </resources>

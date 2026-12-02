@@ -1549,4 +1549,5 @@
     <string name="about_privacy_notice">プライバシーとデータに関する声明</string>
     <string name="about_privacy_notice_desc">ローカル保存・ゼロテレメトリ・データ送信経路</string>
     <string name="about_privacy_notice_action">表示</string>
+    <string name="story_clipboard_too_large">テキストが長すぎるため、コピーできません。</string>
 </resources>

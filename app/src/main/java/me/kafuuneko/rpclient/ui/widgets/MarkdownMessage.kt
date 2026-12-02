@@ -97,18 +97,6 @@ fun MarkdownMessageText(
     onCopyCodeBlock: ((String) -> Unit)? = null,
 ) {
     val blocks = remember(content) { MarkdownParser.parseBlocks(content) }
-    val textColor =
-        if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.onSurface
-    val linkColor = if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.primary
-    val strongColor =
-        if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.onSurface
-    val subtleColor = textColor.copy(alpha = if (isUser) 0.78f else 0.65f)
-    val narrationColor = textColor.copy(alpha = if (isUser) 0.85f else 0.75f)
-    val blockColor = if (isUser) {
-        textColor.copy(alpha = 0.12f * LocalPageBubbleOpacity.current)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f * LocalPageBubbleOpacity.current)
-    }
     val selectionColor = if (isUser) {
         pageUserBubbleContentColor()
     } else {
@@ -165,73 +153,118 @@ fun MarkdownMessageText(
                                     },
                                 ),
                         ) {
-                            when (block) {
-                                is MarkdownBlock.Paragraph -> MarkdownInlineText(
-                                    content = block.content,
-                                    color = textColor,
-                                    narrationColor = narrationColor,
-                                    linkColor = linkColor,
-                                    strongColor = strongColor,
-                                    highlightedRanges = blockRanges,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-
-                                is MarkdownBlock.Heading -> MarkdownInlineText(
-                                    content = block.content,
-                                    color = textColor,
-                                    narrationColor = narrationColor,
-                                    linkColor = linkColor,
-                                    strongColor = strongColor,
-                                    highlightedRanges = blockRanges,
-                                    style = block.headingStyle(),
-                                )
-
-                                is MarkdownBlock.Code -> MarkdownCodeBlock(
-                                    content = block.content,
-                                    language = block.language,
-                                    color = textColor,
-                                    copiedColor = linkColor,
-                                    backgroundColor = blockColor,
-                                    highlightedRanges = blockRanges,
-                                    onCopyCode = onCopyCodeBlock,
-                                )
-
-                                is MarkdownBlock.Quote -> MarkdownQuoteBlock(
-                                    content = block.content,
-                                    color = textColor,
-                                    narrationColor = narrationColor,
-                                    linkColor = linkColor,
-                                    strongColor = strongColor,
-                                    highlightedRanges = blockRanges,
-                                    backgroundColor = blockColor,
-                                )
-
-                                is MarkdownBlock.ListBlock -> MarkdownListBlock(
-                                    block = block,
-                                    color = textColor,
-                                    narrationColor = narrationColor,
-                                    linkColor = linkColor,
-                                    strongColor = strongColor,
-                                    highlightedRangesByItem = List(block.items.size) { itemIndex ->
-                                        rangesByBlock[blockIndex].orEmpty()
-                                            .filter { markdownHighlightRange -> markdownHighlightRange.listItemIndex == itemIndex }
-                                            .map { markdownHighlightRange -> markdownHighlightRange.start until markdownHighlightRange.endExclusive }
-                                    },
-                                    markerColor = subtleColor,
-                                )
-
-                                MarkdownBlock.Divider -> Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(1.dp)
-                                        .background(subtleColor.copy(alpha = 0.25f)),
-                                )
-                            }
+                            MarkdownBlockContent(
+                                block = block,
+                                isUser = isUser,
+                                highlightedRanges = blockRanges,
+                                highlightedRangesByItem = rangesByBlock[blockIndex].orEmpty()
+                                    .filter { it.listItemIndex != null }
+                                    .groupBy { requireNotNull(it.listItemIndex) }
+                                    .mapValues { (_, ranges) -> ranges.map { it.start until it.endExclusive } },
+                                onCopyCodeBlock = onCopyCodeBlock,
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** 渲染一个 Markdown 块，由消息列和故事惰性列表共用。 */
+@Composable
+internal fun MarkdownBlockContent(
+    block: MarkdownBlock,
+    isUser: Boolean,
+    highlightedRanges: List<IntRange> = emptyList(),
+    highlightedRangesByItem: Map<Int, List<IntRange>> = emptyMap(),
+    highlightedSourceRanges: List<IntRange> = emptyList(),
+    inlineContent: List<MarkdownInline>? = null,
+    fullCodeText: String? = null,
+    showCodeHeader: Boolean = true,
+    onCopyCodeBlock: ((String) -> Unit)? = null,
+) {
+    val textColor =
+        if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.onSurface
+    val linkColor = if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.primary
+    val strongColor =
+        if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.onSurface
+    val subtleColor = textColor.copy(alpha = if (isUser) 0.78f else 0.65f)
+    val narrationColor = textColor.copy(alpha = if (isUser) 0.85f else 0.75f)
+    val blockColor = if (isUser) {
+        textColor.copy(alpha = 0.12f * LocalPageBubbleOpacity.current)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f * LocalPageBubbleOpacity.current)
+    }
+    when (block) {
+        is MarkdownBlock.Paragraph -> MarkdownInlineText(
+            content = block.content,
+            color = textColor,
+            narrationColor = narrationColor,
+            linkColor = linkColor,
+            strongColor = strongColor,
+            highlightedRanges = highlightedRanges,
+            highlightedSourceRanges = highlightedSourceRanges,
+            inlineContent = inlineContent,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+
+        is MarkdownBlock.Heading -> MarkdownInlineText(
+            content = block.content,
+            color = textColor,
+            narrationColor = narrationColor,
+            linkColor = linkColor,
+            strongColor = strongColor,
+            highlightedRanges = highlightedRanges,
+            highlightedSourceRanges = highlightedSourceRanges,
+            inlineContent = inlineContent,
+            style = block.headingStyle(),
+        )
+
+        is MarkdownBlock.Code -> MarkdownCodeBlock(
+            content = block.content,
+            language = block.language,
+            color = textColor,
+            copiedColor = linkColor,
+            backgroundColor = blockColor,
+            highlightedRanges = highlightedRanges + highlightedSourceRanges,
+            onCopyCode = onCopyCodeBlock,
+            copyText = fullCodeText ?: block.content,
+            showCodeHeader = showCodeHeader,
+        )
+
+        is MarkdownBlock.Quote -> MarkdownQuoteBlock(
+            content = block.content,
+            color = textColor,
+            narrationColor = narrationColor,
+            linkColor = linkColor,
+            strongColor = strongColor,
+            highlightedRanges = highlightedRanges,
+            highlightedSourceRanges = highlightedSourceRanges,
+            inlineContent = inlineContent,
+            backgroundColor = blockColor,
+        )
+
+        is MarkdownBlock.ListBlock -> MarkdownListBlock(
+            block = block,
+            color = textColor,
+            narrationColor = narrationColor,
+            linkColor = linkColor,
+            strongColor = strongColor,
+            highlightedRangesByItem = if (inlineContent == null) highlightedRangesByItem else mapOf(
+                0 to highlightedRanges
+            ),
+            firstItemContent = inlineContent,
+            firstItemSourceRanges = highlightedSourceRanges,
+            markerColor = subtleColor,
+        )
+
+        MarkdownBlock.Divider -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(subtleColor.copy(alpha = 0.25f)),
+        )
     }
 }
 
@@ -252,6 +285,8 @@ private fun MarkdownInlineText(
     linkColor: Color,
     strongColor: Color,
     highlightedRanges: List<IntRange> = emptyList(),
+    highlightedSourceRanges: List<IntRange> = emptyList(),
+    inlineContent: List<MarkdownInline>? = null,
     style: TextStyle,
     modifier: Modifier = Modifier,
 ) {
@@ -264,12 +299,19 @@ private fun MarkdownInlineText(
         linkColor,
         strongColor,
         highlightedRanges,
+        highlightedSourceRanges,
+        inlineContent,
         highlightBackground,
         highlightForeground,
     ) {
+        val (parts, locatedRanges) = if (inlineContent == null) {
+            MarkdownParser.parseInlineWithHighlight(content, highlightedSourceRanges)
+        } else {
+            inlineContent to emptyList()
+        }
         val rendered = buildAnnotatedString {
             appendMarkdownInline(
-                parts = MarkdownParser.parseInline(content),
+                parts = parts,
                 textColor = color,
                 narrationColor = narrationColor,
                 linkColor = linkColor,
@@ -277,7 +319,11 @@ private fun MarkdownInlineText(
             )
         }
         // 高亮作用于渲染后的可见范围，不能直接套用 Markdown 原文下标。
-        rendered.withHighlightRanges(highlightedRanges, highlightForeground, highlightBackground)
+        rendered.withHighlightRanges(
+            highlightedRanges + locatedRanges,
+            highlightForeground,
+            highlightBackground
+        )
     }
     Text(
         modifier = modifier,
@@ -311,12 +357,15 @@ private fun MarkdownCodeBlock(
     backgroundColor: Color,
     highlightedRanges: List<IntRange> = emptyList(),
     onCopyCode: ((String) -> Unit)? = null,
+    copyText: String = content,
+    showCodeHeader: Boolean = true,
 ) {
     val highlightBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     val highlightForeground = MaterialTheme.colorScheme.primary
     val hasLanguage = !language.isNullOrBlank()
-    val canCopy = onCopyCode != null && content.isNotBlank()
-    val showHeader = hasLanguage || canCopy
+    val canCopy =
+        onCopyCode != null && showCodeHeader && remember(copyText) { copyText.isNotBlank() }
+    val showHeader = showCodeHeader && (hasLanguage || canCopy)
     val highlightedCode =
         remember(content, highlightedRanges, highlightBackground, highlightForeground) {
             // 代码块不解析行内语法，空内容仍保留占位高度。
@@ -339,7 +388,7 @@ private fun MarkdownCodeBlock(
                         language = language,
                         color = color,
                         copiedColor = copiedColor,
-                        content = content,
+                        content = copyText,
                         onCopyCode = if (canCopy) onCopyCode else null,
                     )
                 }
@@ -494,6 +543,8 @@ private fun MarkdownQuoteBlock(
     linkColor: Color,
     strongColor: Color,
     highlightedRanges: List<IntRange> = emptyList(),
+    highlightedSourceRanges: List<IntRange> = emptyList(),
+    inlineContent: List<MarkdownInline>? = null,
     backgroundColor: Color,
 ) {
     Surface(
@@ -521,6 +572,8 @@ private fun MarkdownQuoteBlock(
                 linkColor = linkColor,
                 strongColor = strongColor,
                 highlightedRanges = highlightedRanges,
+                highlightedSourceRanges = highlightedSourceRanges,
+                inlineContent = inlineContent,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -534,7 +587,9 @@ private fun MarkdownListBlock(
     narrationColor: Color,
     linkColor: Color,
     strongColor: Color,
-    highlightedRangesByItem: List<List<IntRange>> = emptyList(),
+    highlightedRangesByItem: Map<Int, List<IntRange>> = emptyMap(),
+    firstItemSourceRanges: List<IntRange> = emptyList(),
+    firstItemContent: List<MarkdownInline>? = null,
     markerColor: Color,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -556,7 +611,10 @@ private fun MarkdownListBlock(
                     narrationColor = narrationColor,
                     linkColor = linkColor,
                     strongColor = strongColor,
-                    highlightedRanges = highlightedRangesByItem.getOrNull(itemIndex).orEmpty(),
+                    highlightedRanges = highlightedRangesByItem[itemIndex].orEmpty(),
+                    inlineContent = firstItemContent.takeIf { itemIndex == 0 },
+                    highlightedSourceRanges = firstItemSourceRanges.takeIf { itemIndex == 0 }
+                        .orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

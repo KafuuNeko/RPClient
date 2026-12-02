@@ -4,20 +4,24 @@ import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 import me.kafuuneko.rpclient.libs.room.repository.StoryLorebookRuntimeState
 import me.kafuuneko.rpclient.libs.story.StoryImportDraft
 
-/** Compose 文本编辑状态与 ViewModel 草稿之间的轻量同步快照。 */
+/** 编辑器的同步状态；输入过程中只发布版本和定位信息。 */
 data class StoryEditorDocument(
     /** 当前操作关联的故事 ID。 */
     val storyId: Long,
     /** 当前操作关联的章节 ID。 */
     val chapterId: Long,
-    /** 当前对象承载的正文内容。 */
+    /** 上次整体同步的正文基线；活跃草稿由正文提交入口提供。 */
     val content: String,
     /** 用于隔离过期异步结果的同步版本号。 */
     val syncVersion: Long,
     /** 当前编辑器最近一次修改的文本区间。 */
     val latestEditedRange: StoryEditedTextRange? = null,
     /** 从完整内容搜索进入时的可靠原文定位；编辑后由新文档快照清除。 */
-    val searchRange: StoryEditedTextRange? = null
+    val searchRange: StoryEditedTextRange? = null,
+    val draftVersion: Long = syncVersion,
+    val update: StoryDocumentUpdate? = null,
+    val streamingTail: StoryStreamingTail? = null,
+    val generatedRange: StoryEditedTextRange? = null,
 )
 
 /** 当前编辑会话中最近一次正文修改所插入或替换内容的半开字符区间。 */
@@ -33,14 +37,21 @@ data class StoryEditedTextRange(
     }
 }
 
-/** 当前正文的文本和 IME composition 快照。 */
-data class StoryEditorSnapshot(
-    /** 当前操作关联的章节 ID。 */
+/** 带版本的整章内容，供编辑器挂载或启动预览时读取。 */
+internal data class StoryDraftSnapshot(val version: Long, val content: String)
+
+/** 从指定草稿版本到当前版本的外部增量更新。 */
+data class StoryDocumentUpdate(val previousVersion: Long, val patch: StoryTextPatch)
+
+/** 流式写作对原稿的暂时追加；同一任务中该文本只增长。 */
+data class StoryStreamingTail(val token: Any, val start: Int, val text: String)
+
+/** 由原生编辑器在主线程有序提交的一次正文变更。 */
+internal data class StoryEditorEdit(
     val chapterId: Long,
-    /** 当前对象承载的正文内容。 */
-    val content: String,
-    /** 输入法是否仍在组合当前编辑文本。 */
-    val isComposing: Boolean
+    val version: Long,
+    val patch: StoryTextPatch,
+    val isComposing: Boolean,
 )
 
 /** 章节结构页中的轻量章节项；正文只通过 [StoryEditorDocument] 交给编辑器。 */

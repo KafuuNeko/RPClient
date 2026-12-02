@@ -1566,4 +1566,5 @@
     <string name="about_privacy_notice">Privacy &amp; Data Notice</string>
     <string name="about_privacy_notice_desc">Local storage, zero telemetry, and data flow</string>
     <string name="about_privacy_notice_action">View</string>
+    <string name="story_clipboard_too_large">The text is too large to copy.</string>
 </resources>

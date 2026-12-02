@@ -1,13 +1,12 @@
 package me.kafuuneko.rpclient.feature.storyeditor
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,6 +15,8 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorUiIntent
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorUiState
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorViewEvent
+import me.kafuuneko.rpclient.feature.storyeditor.ui.LocalStoryDraftAccess
+import me.kafuuneko.rpclient.feature.storyeditor.ui.StoryDraftAccess
 import me.kafuuneko.rpclient.feature.storyeditor.ui.StoryEditorLayout
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
@@ -24,6 +25,14 @@ import me.kafuuneko.rpclient.libs.search.SearchNavigation
 /** 分卷/章节编辑器宿主，负责页面生命周期与剪贴板系统能力。 */
 class StoryEditorActivity : CoreActivityWithEvent() {
     private val mViewModel by viewModels<StoryEditorViewModel>()
+    private val mDraftAccess by lazy {
+        StoryDraftAccess(
+            read = mViewModel::readDraft,
+            acceptsInput = mViewModel::acceptsEditorInput,
+            submitEdit = mViewModel::submitEditorEdit,
+            submitComposition = mViewModel::submitEditorComposition,
+        )
+    }
     private val mBackgroundFlow by lazy { mViewModel.backgroundFlow.flowWithLifecycle(lifecycle) }
 
     private val mTextImporter = registerForActivityResult(
@@ -58,12 +67,14 @@ class StoryEditorActivity : CoreActivityWithEvent() {
             if (uiState is StoryEditorUiState.Finished) finish()
         }
 
-        StoryEditorLayout(
-            uiState = uiState,
-            background = background,
-            document = document,
-            emit = { mViewModel.emit(this) },
-        )
+        CompositionLocalProvider(LocalStoryDraftAccess provides mDraftAccess) {
+            StoryEditorLayout(
+                uiState = uiState,
+                background = background,
+                document = document,
+                emit = { mViewModel.emit(this) },
+            )
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,51 +96,25 @@ class StoryEditorActivity : CoreActivityWithEvent() {
     }
 
     override fun onStop() {
-        mViewModel.emit(StoryEditorUiIntent.FlushDraft)
+        mViewModel.flushEditorDraft()
         super.onStop()
     }
 
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
         when (viewEvent) {
-            is StoryEditorViewEvent.CopyDraft -> {
-                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(
-                    ClipData.newPlainText(
-                        getString(R.string.story_draft_clip_label),
-                        viewEvent.content
-                    ),
-                )
-            }
+            is StoryEditorViewEvent.CopyDraft ->
+                copyStoryText(viewEvent.content, R.string.story_draft_clip_label)
 
-            is StoryEditorViewEvent.CopyGeneratedText -> {
-                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(
-                    ClipData.newPlainText(
-                        getString(R.string.story_generated_text_clip_label),
-                        viewEvent.content,
-                    ),
-                )
-            }
+            is StoryEditorViewEvent.CopyGeneratedText ->
+                copyStoryText(viewEvent.content, R.string.story_generated_text_clip_label)
 
-            is StoryEditorViewEvent.CopyPromptText -> {
-                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(
-                    ClipData.newPlainText(
-                        getString(R.string.prompt_inspector_title),
-                        viewEvent.content,
-                    ),
-                )
-            }
+            is StoryEditorViewEvent.CopyPromptText ->
+                copyStoryText(viewEvent.content, R.string.prompt_inspector_title)
 
             is StoryEditorViewEvent.CopyCodeBlock -> {
-                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(
-                    ClipData.newPlainText(
-                        getString(R.string.story_draft_clip_label),
-                        viewEvent.content,
-                    ),
-                )
-                Toast.makeText(this, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
+                if (copyStoryText(viewEvent.content, R.string.story_draft_clip_label)) {
+                    Toast.makeText(this, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
+                }
             }
 
             StoryEditorViewEvent.OpenTextImporter -> mTextImporter.launch(

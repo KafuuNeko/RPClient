@@ -23,11 +23,20 @@ internal fun rememberScrollIndicatorAlpha(
     state: ScrollableState,
     thumbDraggedState: State<Boolean>,
 ): State<Float> {
-    val alpha = remember(state) { Animatable(0f) }
+    val scrolling = remember(state) { { state.isScrollInProgress } }
+    return rememberScrollIndicatorAlpha(scrolling, thumbDraggedState)
+}
 
-    LaunchedEffect(state, thumbDraggedState) {
+@Composable
+internal fun rememberScrollIndicatorAlpha(
+    isScrolling: () -> Boolean,
+    thumbDraggedState: State<Boolean>,
+): State<Float> {
+    val alpha = remember(isScrolling) { Animatable(0f) }
+
+    LaunchedEffect(isScrolling, thumbDraggedState) {
         snapshotFlow {
-            state.isScrollInProgress || thumbDraggedState.value
+            isScrolling() || thumbDraggedState.value
         }.distinctUntilChanged().collectLatest { active ->
             if (active) {
                 alpha.animateTo(

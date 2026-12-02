@@ -1550,4 +1550,5 @@
     <string name="about_privacy_notice">隐私与数据声明</string>
     <string name="about_privacy_notice_desc">本地存储、零遥测与数据流向</string>
     <string name="about_privacy_notice_action">查看</string>
+    <string name="story_clipboard_too_large">文本太长，无法复制。</string>
 </resources>

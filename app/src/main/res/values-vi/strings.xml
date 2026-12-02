@@ -1555,4 +1555,5 @@ Thất bại: %2$d</string>
     <string name="about_privacy_notice">Thông báo Quyền riêng tư &amp; Dữ liệu</string>
     <string name="about_privacy_notice_desc">Lưu trữ cục bộ, không theo dõi và luồng dữ liệu</string>
     <string name="about_privacy_notice_action">Xem</string>
+    <string name="story_clipboard_too_large">Văn bản quá dài để sao chép.</string>
 </resources>

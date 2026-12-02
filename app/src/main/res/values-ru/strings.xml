@@ -1576,4 +1576,5 @@
     <string name="about_privacy_notice">Уведомление о конфиденциальности</string>
     <string name="about_privacy_notice_desc">Локальное хранение, без телеметрии и передача данных</string>
     <string name="about_privacy_notice_action">Открыть</string>
+    <string name="story_clipboard_too_large">Текст слишком длинный для копирования.</string>
 </resources>

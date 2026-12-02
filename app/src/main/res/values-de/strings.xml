@@ -1559,4 +1559,5 @@
     <string name="about_privacy_notice">Datenschutz- &amp; Datenhinweis</string>
     <string name="about_privacy_notice_desc">Lokale Speicherung, keine Telemetrie, Datenfluss</string>
     <string name="about_privacy_notice_action">Ansehen</string>
+    <string name="story_clipboard_too_large">Der Text ist zu lang, um ihn zu kopieren.</string>
 </resources>

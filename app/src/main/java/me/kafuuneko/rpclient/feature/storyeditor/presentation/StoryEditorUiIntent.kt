@@ -4,7 +4,6 @@ import android.net.Uri
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryChapterDestination
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryChapterDropTarget
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryCharacterActivationMode
-import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorSnapshot
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryTextExportFormat
 
 /** 分卷/章节编辑器可接收的用户行为和生命周期意图。 */
@@ -20,17 +19,13 @@ sealed class StoryEditorUiIntent {
 
     data object Back : StoryEditorUiIntent()
 
-    data class EditorSnapshotChanged(val snapshot: StoryEditorSnapshot) : StoryEditorUiIntent()
-
-    data object FlushDraft : StoryEditorUiIntent()
-
     data object RetrySave : StoryEditorUiIntent()
 
     data object CopyConflictDraft : StoryEditorUiIntent()
 
     data object ReloadAfterConflict : StoryEditorUiIntent()
 
-    data class OpenStoryOutline(val snapshot: StoryEditorSnapshot) : StoryEditorUiIntent()
+    data object OpenStoryOutline : StoryEditorUiIntent()
 
     data object CloseStoryOutline : StoryEditorUiIntent()
 
@@ -119,7 +114,7 @@ sealed class StoryEditorUiIntent {
 
     data class ChangeContinuationGuidance(val value: String) : StoryEditorUiIntent()
 
-    data class ContinueStory(val snapshot: StoryEditorSnapshot) : StoryEditorUiIntent()
+    data object ContinueStory : StoryEditorUiIntent()
 
     data object StopGeneration : StoryEditorUiIntent()
 

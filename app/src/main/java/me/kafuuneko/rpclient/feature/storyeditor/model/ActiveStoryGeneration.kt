@@ -5,7 +5,6 @@ import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryStreamState
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.repository.StoryLorebookRuntimeState
 import me.kafuuneko.rpclient.libs.story.StoryEditTarget
-import me.kafuuneko.rpclient.libs.story.prepareStoryContinuationText
 
 /**
  * 活跃的故事 AI 续写任务快照，记录生成上下文与局部生成增量。
@@ -18,7 +17,6 @@ internal data class ActiveStoryGeneration(
     val baseStoryRevision: Long,
     val baseChapterRevision: Long,
     val sourceContent: String,
-    val previousEditedRange: StoryEditedTextRange?,
     val previousWorldInfoStates: List<StoryLorebookRuntimeState>,
     val previousWorldInfoGenerationStep: Int,
     val nextWorldInfoStates: List<StoryLorebookRuntimeState>,
@@ -41,14 +39,6 @@ internal data class ActiveStoryGeneration(
         )
     }
 
-    /** 追加最终正文，并保持用户当前选择的构思展开状态。 */
-    fun appendGeneratedText(content: String): ActiveStoryGeneration {
-        return copy(
-            partialText = partialText + content,
-            streamState = StoryStreamState.Writing,
-        )
-    }
-
     /**
      * 合并同一任务的最新交互状态。
      *
@@ -57,7 +47,10 @@ internal data class ActiveStoryGeneration(
      */
     fun withLatestInteractionState(latest: ActiveStoryGeneration?): ActiveStoryGeneration {
         if (latest?.token !== token) return this
-        return copy(isReasoningExpanded = latest.isReasoningExpanded)
+        return copy(
+            isReasoningExpanded = latest.isReasoningExpanded,
+            partialText = latest.partialText
+        )
     }
 
     /** 构造只包含当前展示所需推理信息的流式页面状态。 */
@@ -78,12 +71,6 @@ internal data class ActiveStoryGeneration(
             reasoningText = "",
             isReasoningExpanded = false,
         )
-    }
-
-    /** 生成拼接了增量续写预览文本的完整正文。 */
-    fun previewContent(): String {
-        val previewText = prepareStoryContinuationText(sourceContent, partialText)
-        return sourceContent.replaceRange(target.start, target.end, previewText)
     }
 
     /** 计算当前生成结果在正文中的范围。 */

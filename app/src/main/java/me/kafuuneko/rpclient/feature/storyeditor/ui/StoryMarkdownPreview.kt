@@ -1,0 +1,223 @@
+package me.kafuuneko.rpclient.feature.storyeditor.ui
+
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
+import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.storyeditor.model.StoryDraftSnapshot
+import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorDocument
+import me.kafuuneko.rpclient.feature.storyeditor.model.StoryMarkdownContent
+import me.kafuuneko.rpclient.ui.widgets.MarkdownBlockContent
+import me.kafuuneko.rpclient.ui.widgets.draggableLazyListScrollIndicator
+
+/** 只组合可见的 Markdown 展示项，以原文偏移同步编辑器与阅读位置。 */
+@Composable
+internal fun StoryMarkdownPreview(
+    document: StoryEditorDocument,
+    controller: StoryMarkdownEditorController,
+    isStreaming: Boolean,
+    onCopyCodeBlock: (String) -> Unit,
+) {
+    val access = LocalStoryDraftAccess.current
+    val currentDocument by rememberUpdatedState(document)
+    val followStreaming by rememberUpdatedState(isStreaming)
+    val scroll = controller.previewScroll
+    LaunchedEffect(controller, document.draftVersion) {
+        val snapshot = if (access == null) {
+            StoryDraftSnapshot(document.draftVersion, document.content)
+        } else {
+            access.read(document.chapterId) ?: return@LaunchedEffect
+        }
+        if (snapshot.version != document.draftVersion) return@LaunchedEffect
+
+        // 后台工作完成前保留已经显示的块。进入同一草稿的预览时可以直接复用解析结果。
+        val previous = controller.markdown
+        val base = if (previous?.draft?.version == snapshot.version && previous.tail == null) {
+            previous
+        } else {
+            val update = document.update?.takeIf { it.previousVersion == previous?.draft?.version }
+            val committedTail = previous?.tail
+            val canReuse = update != null && committedTail != null &&
+                update.patch.start == committedTail.start && update.patch.replacedText.isEmpty() &&
+                update.patch.insertedText == committedTail.text
+            if (canReuse) {
+                requireNotNull(previous).committed(snapshot)
+            } else {
+                withContext(Dispatchers.Default) { StoryMarkdownContent.parse(snapshot) { ensureActive() } }
+            }
+        }
+        if (currentDocument.streamingTail == null || controller.markdown?.draft?.version != snapshot.version) {
+            controller.markdown = base
+        }
+
+        // 过期流式解析可被取消，已解析完成的稳定前缀继续用于下一批增量。
+        var parsed = previous?.takeIf { it.draft.version == snapshot.version } ?: base
+        snapshotFlow { currentDocument.streamingTail }.collectLatest { tail ->
+            val visibleEnd = scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val wasAtEnd = !scroll.canScrollForward || visibleEnd >= parsed.items.lastIndex - 2
+            parsed = when {
+                tail == null -> base
+                parsed.tail == tail -> parsed
+                else -> withContext(Dispatchers.Default) {
+                    val reusable = parsed.takeIf { it.tail?.token === tail.token } ?: base
+                    reusable.append(tail) { ensureActive() }
+                }
+            }
+            if (currentDocument.draftVersion != snapshot.version) return@collectLatest
+            controller.markdown = parsed
+            if (followStreaming && tail != null && wasAtEnd && controller.previewTarget == null && parsed.items.isNotEmpty()) {
+                // 新项尚未测量时，以请求定位把滚动应用到接下来的一帧。
+                scroll.requestScrollToItem(parsed.items.lastIndex)
+                withFrameNanos { }
+                scroll.scrollToEnd(parsed.items.lastIndex)
+            }
+        }
+    }
+
+    val parsed = controller.markdown
+    val items = parsed?.items.orEmpty()
+    val range = (document.searchRange ?: document.latestEditedRange).takeIf {
+        parsed?.draft?.version == document.draftVersion
+    }
+    val indices = remember(parsed, range) {
+        if (parsed == null || range == null) IntRange.EMPTY
+        else parsed.indexAt(range.start)..parsed.indexAt(range.end - 1)
+    }
+    val target = controller.previewTarget
+    LaunchedEffect(parsed, target, document.generatedRange, document.draftVersion) {
+        if (parsed?.draft?.version != document.draftVersion || items.isEmpty()) return@LaunchedEffect
+        val generated = document.generatedRange
+        if (generated != null && controller.positionedGenerationVersion != document.draftVersion) {
+            scroll.scrollToItem(parsed.indexAt(generated.start))
+            controller.positionedGenerationVersion = document.draftVersion
+            controller.previewTarget = null
+        } else if (target != null) {
+            // 首次解析期间的跳转也保留为待处理定位，在新列表挂载后完成。
+            if (target == PREVIEW_END_OFFSET) {
+                scroll.scrollToEnd(items.lastIndex)
+            } else {
+                scroll.scrollToItem(parsed.indexAt(target), controller.previewTargetInItem)
+            }
+            controller.previewTarget = null
+        }
+    }
+
+    val accent = MaterialTheme.colorScheme.primary
+    val selectionColors =
+        remember(accent) { TextSelectionColors(accent, accent.copy(alpha = 0.35f)) }
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .draggableLazyListScrollIndicator(
+                        state = scroll,
+                        color = accent.copy(alpha = 0.9f)
+                    )
+                    .padding(end = 40.dp),
+                state = scroll,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                itemsIndexed(
+                    items = items,
+                    key = { _, item -> item.sourceStart },
+                    contentType = { _, item -> item.block::class },
+                ) { index, item ->
+                    // 每个展示项独立选择，回收时只释放本项的选择和 Android 文本处理菜单。
+                    SelectionContainer(
+                        state = remember { SelectionState() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val highlight =
+                            if (index in indices && range != null) item.localHighlight(range) else emptyList()
+                        MarkdownBlockContent(
+                            block = item.block,
+                            isUser = false,
+                            highlightedSourceRanges = if (item.inlineContent == null) highlight else emptyList(),
+                            highlightedRanges = if (item.inlineContent != null) highlight else emptyList(),
+                            inlineContent = item.inlineContent,
+                            fullCodeText = item.fullCodeText,
+                            showCodeHeader = item.showCodeHeader,
+                            onCopyCodeBlock = onCopyCodeBlock,
+                        )
+                    }
+                }
+            }
+        }
+        if (parsed == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        Column(
+            modifier = Modifier.fillMaxHeight().align(Alignment.TopEnd),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StoryPreviewScrollButton(
+                    icon = Icons.Rounded.Edit,
+                    description = R.string.story_markdown_edit,
+                    onClick = controller::openSource,
+                )
+                StoryPreviewScrollButton(
+                    icon = Icons.Rounded.ArrowUpward,
+                    description = R.string.scroll_to_top,
+                    onClick = {
+                        controller.previewTargetInItem = 0
+                        controller.previewTarget = 0
+                    },
+                )
+            }
+            StoryPreviewScrollButton(
+                icon = Icons.Rounded.ArrowDownward,
+                description = R.string.scroll_to_bottom,
+                onClick = {
+                    controller.previewTargetInItem = 0
+                    controller.previewTarget = PREVIEW_END_OFFSET
+                },
+            )
+        }
+    }
+}
+
+/** 末项高于视口时也能显示其结尾。 */
+private suspend fun LazyListState.scrollToEnd(lastIndex: Int) {
+    if (lastIndex < 0) return
+    scrollToItem(lastIndex)
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == lastIndex } ?: return
+    val remainder = last.offset + last.size - info.viewportEndOffset
+    if (remainder > 0) scrollBy(remainder.toFloat())
+}
+
+private const val PREVIEW_END_OFFSET = Int.MAX_VALUE

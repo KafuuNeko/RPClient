@@ -1545,4 +1545,5 @@ Non riusciti: %2$d</string>
     <string name="about_privacy_notice">Informativa su privacy e dati</string>
     <string name="about_privacy_notice_desc">Archiviazione locale, zero telemetria e flusso dati</string>
     <string name="about_privacy_notice_action">Visualizza</string>
+    <string name="story_clipboard_too_large">Il testo è troppo lungo per essere copiato.</string>
 </resources>

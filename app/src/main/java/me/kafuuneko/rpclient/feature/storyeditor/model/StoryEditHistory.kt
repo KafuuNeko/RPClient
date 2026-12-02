@@ -79,60 +79,47 @@ internal class StoryEditHistory(
     }
 
     /**
-     * 记录用户正文修改。连续修改同一片段时合并为一条历史，移动到其他位置编辑或
-     * 超过合并时间窗口后创建新条目。
+     * 记录精确替换区间。相邻输入和同一输入法组合中的重叠修改可以共用一个撤销项。
+     *
+     * @param patch 本次正文替换。
+     * @param worldInfoStates 编辑前后的世界书运行态。
+     * @param worldInfoGenerationStep 编辑前后的世界书生成轮次。
+     * @param continuingComposition 是否仍在修改同一次输入法组合文本。
+     * @param eventTimeMillis 用来判定连续输入的时间。
      */
     fun recordManualEdit(
-        previousContent: String,
-        currentContent: String,
+        patch: StoryTextPatch,
         worldInfoStates: List<StoryLorebookRuntimeState>,
         worldInfoGenerationStep: Int,
+        continuingComposition: Boolean = false,
         eventTimeMillis: Long = System.currentTimeMillis(),
     ) {
-        if (previousContent == currentContent) return
-        // 计算文本前后差异范围
-        val change = StoryTextChange.between(previousContent, currentContent)
+        if (patch.replacedText == patch.insertedText) return
         val latest = mUndoEntries.lastOrNull()
-        val lastManualEditAtMillis = mLastManualEditAtMillis
-        // 判断是否符合连续手写编辑合并条件（同为用户操作、在时间窗口内且编辑范围重叠）
-        val canMerge = latest?.source == StoryEditSource.User
-            && lastManualEditAtMillis != null
-            && eventTimeMillis - lastManualEditAtMillis in 0..MANUAL_EDIT_MERGE_MILLIS
-            && latest.matches(previousContent)
-            && change.touches(latest)
-        // 合并上一次历史或基于上一次文本生成新历史记录
-        val baseContent = if (canMerge) {
-            val mergedEntry = requireNotNull(latest)
-            mUndoEntries.removeLast()
-            previousContent.replaceRange(
-                startIndex = mergedEntry.start,
-                endIndex = mergedEntry.start + mergedEntry.insertedText.length,
-                replacement = mergedEntry.replacedText,
-            )
-        } else {
-            previousContent
-        }
-
+        val elapsed = mLastManualEditAtMillis?.let { eventTimeMillis - it }
+        // 只在两次替换接触时合并，避免把跨段编辑间隔内的正文复制到历史中。
+        val merged = latest?.takeIf {
+            it.source == StoryEditSource.User &&
+                (continuingComposition || elapsed != null && elapsed in 0..MANUAL_EDIT_MERGE_MILLIS)
+        }?.toPatch()?.mergeWith(patch)
+        if (merged != null) mUndoEntries.removeLast()
         mRedoEntries.clear()
-        if (baseContent == currentContent) {
+
+        val change = merged ?: patch
+        if (change.replacedText == change.insertedText) {
             mLastManualEditAtMillis = null
             return
         }
-        val combinedChange = StoryTextChange.between(baseContent, currentContent)
+        // 手工替换不移动世界书时钟；与 AI 编辑仍共用同一历史顺序。
+        val worldInfo = worldInfoStates.toList()
         addUndoEntry(
-            entry = StoryUndoEntry(
-                start = combinedChange.start,
-                insertedText = currentContent.substring(
-                    startIndex = combinedChange.start,
-                    endIndex = combinedChange.currentEnd,
-                ),
-                replacedText = baseContent.substring(
-                    startIndex = combinedChange.start,
-                    endIndex = combinedChange.previousEnd,
-                ),
-                previousWorldInfoStates = worldInfoStates.toList(),
+            StoryUndoEntry(
+                start = change.start,
+                insertedText = change.insertedText,
+                replacedText = change.replacedText,
+                previousWorldInfoStates = worldInfo,
                 previousWorldInfoGenerationStep = worldInfoGenerationStep,
-                nextWorldInfoStates = worldInfoStates.toList(),
+                nextWorldInfoStates = worldInfo,
                 nextWorldInfoGenerationStep = worldInfoGenerationStep,
                 source = StoryEditSource.User,
             ),
@@ -158,51 +145,4 @@ internal class StoryEditHistory(
         /** 用户连续手写输入合并为同一撤销项的最大时间窗口（毫秒）。 */
         const val MANUAL_EDIT_MERGE_MILLIS = 1_500L
     }
-}
-
-private data class StoryTextChange(
-    val start: Int,
-    val previousEnd: Int,
-    val currentEnd: Int
-) {
-    fun touches(entry: StoryUndoEntry): Boolean {
-        val entryEnd = entry.start + entry.insertedText.length
-        return start <= entryEnd && previousEnd >= entry.start
-    }
-
-    companion object {
-        fun between(previousContent: String, currentContent: String): StoryTextChange {
-            val sharedLimit = minOf(previousContent.length, currentContent.length)
-            var prefixLength = 0
-            while (
-                prefixLength < sharedLimit
-                && previousContent[prefixLength] == currentContent[prefixLength]
-            ) {
-                prefixLength++
-            }
-
-            var suffixLength = 0
-            while (
-                suffixLength < previousContent.length - prefixLength
-                && suffixLength < currentContent.length - prefixLength
-                && previousContent[previousContent.lastIndex - suffixLength] ==
-                currentContent[currentContent.lastIndex - suffixLength]
-            ) {
-                suffixLength++
-            }
-
-            return StoryTextChange(
-                start = prefixLength,
-                previousEnd = previousContent.length - suffixLength,
-                currentEnd = currentContent.length - suffixLength,
-            )
-        }
-    }
-}
-
-private fun StoryUndoEntry.matches(content: String): Boolean {
-    val end = start + insertedText.length
-    return start in 0..end
-        && end <= content.length
-        && content.substring(start, end) == insertedText
 }

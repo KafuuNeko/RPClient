@@ -12,4 +12,13 @@
         <item name="android:windowSoftInputMode">adjustResize</item>
         <item name="android:windowNoTitle">true</item>
     </style>
+
+    <!-- 正文撤销统一由故事历史处理，原生控件无需保留另一份历史。 -->
+    <style name="ThemeOverlay.RPClient.StoryEditor" parent="">
+        <item name="android:editTextStyle">@style/Widget.RPClient.StoryEditor</item>
+    </style>
+
+    <style name="Widget.RPClient.StoryEditor" parent="@android:style/Widget.Material.EditText">
+        <item name="android:allowUndo">false</item>
+    </style>
 </resources>

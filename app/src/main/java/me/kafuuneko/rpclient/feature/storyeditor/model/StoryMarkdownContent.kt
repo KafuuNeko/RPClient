@@ -1,0 +1,320 @@
+package me.kafuuneko.rpclient.feature.storyeditor.model
+
+import me.kafuuneko.rpclient.utils.LocatedMarkdownBlock
+import me.kafuuneko.rpclient.utils.MarkdownBlock
+import me.kafuuneko.rpclient.utils.MarkdownInline
+import me.kafuuneko.rpclient.utils.MarkdownListItem
+import me.kafuuneko.rpclient.utils.MarkdownParser
+import me.kafuuneko.rpclient.utils.MarkdownSourceText
+import me.kafuuneko.rpclient.utils.MarkdownSourceSpan
+
+/** 故事 Markdown 的展示项。一个语法块可有多个展示项，围栏复制使用完整内容。 */
+internal data class StoryMarkdownItem(
+    val block: MarkdownBlock,
+    val sourceStart: Int,
+    val sourceEnd: Int,
+    val textSource: MarkdownSourceText? = null,
+    val fullCodeText: String? = null,
+    val showCodeHeader: Boolean = true,
+    val inlineContent: List<MarkdownInline>? = null,
+) {
+    /** 将整章的高亮范围裁剪为本项的局部原文范围。 */
+    fun localHighlight(range: StoryEditedTextRange): List<IntRange> {
+        return textSource?.spans.orEmpty().mapNotNull { span ->
+            val from = maxOf(range.start, span.sourceStart)
+            val to = minOf(range.end, span.sourceStart + span.length)
+            if (from >= to) null
+            else (span.textStart + from - span.sourceStart) until (span.textStart + to - span.sourceStart)
+        }
+    }
+}
+
+internal data class StoryMarkdownBlock(
+    val source: LocatedMarkdownBlock,
+    val items: List<StoryMarkdownItem>,
+)
+
+/** 可重用的解析快照，包含稳定的语法块及其有界展示项。 */
+internal class StoryMarkdownContent(
+    val draft: StoryDraftSnapshot,
+    private val blocks: List<StoryMarkdownBlock>,
+    val tail: StoryStreamingTail? = null,
+) {
+    val items = blocks.flatMap { it.items }
+
+    /** 以 UTF-16 偏移定位展示项，分隔空行定位到下一项。 */
+    fun indexAt(offset: Int): Int {
+        if (items.isEmpty()) return 0
+        val result = items.binarySearchBy(offset) { it.sourceStart }
+        if (result >= 0) return result
+        val insertionPoint = -result - 1
+        val previous = items.getOrNull(insertionPoint - 1)
+        if (previous != null && offset < previous.sourceEnd) return insertionPoint - 1
+        return insertionPoint.coerceAtMost(items.lastIndex)
+    }
+
+    /** 只重新解析可能被追加内容改变的后缀，重用稳定前缀和已切片的展示项。 */
+    fun append(
+        next: StoryStreamingTail,
+        checkCancelled: () -> Unit,
+    ): StoryMarkdownContent {
+        val previousLength = tail?.text?.length ?: 0
+        if (next.text.length == previousLength) return this
+        val firstNew = next.text.getOrNull(previousLength)
+        val beforeNew =
+            if (previousLength == 0) draft.content.lastOrNull() else next.text[previousLength - 1]
+        val boundary = draft.content.length + previousLength
+        // 空行或已结束的围栏使之前的块稳定。仍在写入的最后一行可能改为分隔符或列表。
+        val last = blocks.lastOrNull()?.source
+        val separateBlock = hasBlankLineAtAppend(beforeNew, next.text, previousLength) ||
+            last?.block is MarkdownBlock.Code && !last.hasOpenFence && beforeNew.isLineBreak()
+        val reusableCount = when {
+            last == null -> 0
+            !last.hasOpenFence && separateBlock -> blocks.size
+            !beforeNew.isLineBreak() && !firstNew.isLineBreak() -> (blocks.size - 2).coerceAtLeast(0)
+            else -> blocks.lastIndex
+        }
+        val restart = blocks.getOrNull(reusableCount)?.source?.sourceStart ?: boundary
+        val suffix = if (restart < draft.content.length) {
+            draft.content.substring(restart) + next.text
+        } else {
+            next.text.substring(restart - draft.content.length)
+        }
+        val revised = parseBlocks(suffix, restart, checkCancelled)
+        return StoryMarkdownContent(draft, blocks.take(reusableCount) + revised, next)
+    }
+
+    /** 生成提交与已显示的尾部相同时，只切换草稿版本。 */
+    fun committed(snapshot: StoryDraftSnapshot): StoryMarkdownContent =
+        StoryMarkdownContent(snapshot, blocks)
+
+    companion object {
+        fun parse(draft: StoryDraftSnapshot, checkCancelled: () -> Unit): StoryMarkdownContent {
+            return StoryMarkdownContent(draft, parseBlocks(draft.content, 0, checkCancelled))
+        }
+
+        private fun parseBlocks(
+            source: String,
+            offset: Int,
+            checkCancelled: () -> Unit,
+        ): List<StoryMarkdownBlock> {
+            return MarkdownParser.parseLocatedBlocks(source, offset, checkCancelled).map {
+                checkCancelled()
+                StoryMarkdownBlock(it, it.toStoryItems(checkCancelled))
+            }
+        }
+    }
+}
+
+private fun hasBlankLineAtAppend(before: Char?, tail: String, start: Int): Boolean {
+    var previous = before
+    var breaks = if (before.isLineBreak()) 1 else 0
+    for (index in start until tail.length) {
+        val character = tail[index]
+        if (!character.isWhitespace()) break
+        if (character.isLineBreak() && !(previous == '\r' && character == '\n')) breaks++
+        if (breaks >= 2) return true
+        previous = character
+    }
+    return false
+}
+
+private fun Char?.isLineBreak(): Boolean = this == '\n' || this == '\r'
+
+private fun LocatedMarkdownBlock.toStoryItems(checkCancelled: () -> Unit): List<StoryMarkdownItem> {
+    val currentBlock = block
+    if (currentBlock is MarkdownBlock.ListBlock) {
+        return currentBlock.items.zip(listSources).flatMap { (item, source) ->
+            checkCancelled()
+            source.sourceText.toItems(
+                source.sourceStart,
+                source.sourceEnd,
+                checkCancelled
+            ) { text, first ->
+                MarkdownBlock.ListBlock(listOf(item.withText(text, first)))
+            }
+        }
+    }
+    val textSource =
+        sourceText ?: return listOf(StoryMarkdownItem(currentBlock, sourceStart, sourceEnd))
+    return textSource.toItems(
+        sourceStart,
+        sourceEnd,
+        checkCancelled,
+        (currentBlock as? MarkdownBlock.Code)?.content
+    ) { text, _ ->
+        when (currentBlock) {
+            is MarkdownBlock.Paragraph -> currentBlock.copy(content = text)
+            is MarkdownBlock.Heading -> currentBlock.copy(content = text)
+            is MarkdownBlock.Quote -> currentBlock.copy(content = text)
+            is MarkdownBlock.Code -> currentBlock.copy(content = text)
+            else -> currentBlock
+        }
+    }
+}
+
+private fun MarkdownListItem.withText(text: String, first: Boolean): MarkdownListItem =
+    copy(marker = if (first) marker else "", content = text)
+
+private fun MarkdownSourceText.toItems(
+    sourceStart: Int,
+    sourceEnd: Int,
+    checkCancelled: () -> Unit,
+    fullCode: String? = null,
+    block: (text: String, first: Boolean) -> MarkdownBlock,
+): List<StoryMarkdownItem> {
+    if (text.length <= MAX_ITEM_CHARACTERS && text.count { it == '\n' } < MAX_ITEM_LINES) {
+        return listOf(StoryMarkdownItem(block(text, true), sourceStart, sourceEnd, this, fullCode))
+    }
+    val inline = if (fullCode == null && text.indexOfAny(INLINE_MARKERS) >= 0) {
+        compileStoryInline(this, checkCancelled)
+    } else {
+        null
+    }
+    val visual = inline?.source ?: this
+    val items = mutableListOf<StoryMarkdownItem>()
+    var start = 0
+    // 按显示文本切片，跨片段的强调、链接标签与行内代码沿用已解析的语义。
+    do {
+        checkCancelled()
+        val end = previewSliceEnd(visual.text, start)
+        val slice = visual.slice(start, end)
+        val first = start == 0
+        val firstSpan = slice.spans.firstOrNull()
+        val lastSpan = slice.spans.lastOrNull()
+        items += StoryMarkdownItem(
+            block = block(slice.text, first),
+            sourceStart = if (first) sourceStart else firstSpan?.sourceStart ?: sourceStart,
+            sourceEnd = if (end == visual.text.length) sourceEnd else lastSpan?.let { it.sourceStart + it.length }
+                ?: sourceEnd,
+            textSource = slice,
+            fullCodeText = fullCode.takeIf { first },
+            showCodeHeader = first,
+            inlineContent = inline?.slice(start, end),
+        )
+        start = end
+    } while (start < visual.text.length)
+    return items
+}
+
+/** 大段落先解析语法，再分割文字和样式，格式定界符不会在切片边缘泄露。 */
+private fun compileStoryInline(
+    source: MarkdownSourceText,
+    checkCancelled: () -> Unit,
+): StoryInlineProjection {
+    val visible = StringBuilder()
+    val mapping = mutableListOf<MarkdownSourceSpan>()
+    val parsed = MarkdownParser.parseInlineWithSource(source.text) { start, end ->
+        checkCancelled()
+        val part = source.slice(start, end)
+        mapping += part.spans.map { it.copy(textStart = visible.length + it.textStart) }
+        visible.append(part.text)
+    }
+    val leaves = mutableListOf<StoryInlineLeaf>()
+    var offset = 0
+    collectInlineLeaves(parsed, emptyList()) { text, isCode, wrappers ->
+        checkCancelled()
+        if (text.isEmpty()) return@collectInlineLeaves
+        leaves += StoryInlineLeaf(offset, text, isCode, wrappers)
+        offset += text.length
+    }
+    return StoryInlineProjection(MarkdownSourceText(visible.toString(), mapping), leaves)
+}
+
+private enum class InlineWrapper { Strong, Emphasis, Strike, Link }
+
+private data class StoryInlineLeaf(
+    val start: Int,
+    val text: String,
+    val code: Boolean,
+    val wrappers: List<InlineWrapper>,
+) {
+    val end: Int get() = start + text.length
+
+    fun slice(from: Int, to: Int): MarkdownInline {
+        val value = text.substring(maxOf(from, start) - start, minOf(to, end) - start)
+        val leaf = if (code) MarkdownInline.Code(value) else MarkdownInline.Text(value)
+        return wrappers.asReversed().fold<InlineWrapper, MarkdownInline>(leaf) { inner, wrapper ->
+            val children = listOf(inner)
+            when (wrapper) {
+                InlineWrapper.Strong -> MarkdownInline.Strong(children)
+                InlineWrapper.Emphasis -> MarkdownInline.Emphasis(children)
+                InlineWrapper.Strike -> MarkdownInline.Strikethrough(children)
+                InlineWrapper.Link -> MarkdownInline.Link(children)
+            }
+        }
+    }
+}
+
+private class StoryInlineProjection(
+    val source: MarkdownSourceText,
+    private val leaves: List<StoryInlineLeaf>,
+) {
+    fun slice(start: Int, end: Int): List<MarkdownInline> {
+        val first = leaves.binarySearchBy(start + 1) { it.end }.let { if (it < 0) -it - 1 else it }
+        return buildList {
+            for (index in first until leaves.size) {
+                val leaf = leaves[index]
+                if (leaf.start >= end) break
+                add(leaf.slice(start, end))
+            }
+        }
+    }
+}
+
+private fun collectInlineLeaves(
+    parts: List<MarkdownInline>,
+    wrappers: List<InlineWrapper>,
+    addLeaf: (String, Boolean, List<InlineWrapper>) -> Unit,
+) {
+    parts.forEach { part ->
+        when (part) {
+            is MarkdownInline.Text -> addLeaf(part.content, false, wrappers)
+            is MarkdownInline.Code -> addLeaf(part.content, true, wrappers)
+            is MarkdownInline.Strong -> collectInlineLeaves(
+                part.content,
+                wrappers + InlineWrapper.Strong,
+                addLeaf
+            )
+
+            is MarkdownInline.Emphasis -> collectInlineLeaves(
+                part.content,
+                wrappers + InlineWrapper.Emphasis,
+                addLeaf
+            )
+
+            is MarkdownInline.Strikethrough -> collectInlineLeaves(
+                part.content,
+                wrappers + InlineWrapper.Strike,
+                addLeaf
+            )
+
+            is MarkdownInline.Link -> collectInlineLeaves(
+                part.content,
+                wrappers + InlineWrapper.Link,
+                addLeaf
+            )
+        }
+    }
+}
+
+private fun previewSliceEnd(text: String, start: Int): Int {
+    val limit = minOf(start + MAX_ITEM_CHARACTERS, text.length)
+    var end = limit
+    var lineCount = 0
+    var lastBreak = -1
+    for (index in start until limit) {
+        if (text[index] != '\n') continue
+        lastBreak = index + 1
+        if (++lineCount == MAX_ITEM_LINES) return lastBreak
+    }
+    if (limit == text.length) return limit
+    if (lastBreak > start + MAX_ITEM_CHARACTERS / 2) return lastBreak
+    if (text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
+    return end
+}
+
+private val INLINE_MARKERS = charArrayOf('\\', '*', '_', '`', '~', '[')
+
+private const val MAX_ITEM_CHARACTERS = 2_048
+private const val MAX_ITEM_LINES = 32
