@@ -24,11 +24,7 @@ val hasReleaseSigning = listOf(
 
 android {
     namespace = "me.kafuuneko.rpclient"
-    compileSdk {
-        version = release(36) {
-            minorApiLevel = 1
-        }
-    }
+    compileSdk = 37
 
     defaultConfig {
         applicationId =

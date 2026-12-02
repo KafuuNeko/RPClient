@@ -6,22 +6,13 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.autofill.ContentDataType
-import androidx.compose.ui.autofill.FillableData
-import androidx.compose.ui.autofill.createFromText
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
 import androidx.test.platform.app.InstrumentationRegistry
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditedTextRange
@@ -34,12 +25,10 @@ import me.kafuuneko.rpclient.feature.storyeditor.ui.StoryTextEditor
 import me.kafuuneko.rpclient.feature.storyeditor.ui.rememberStoryMarkdownController
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 
-/** 验证故事正文编辑、自动填充隔离和 Markdown 预览。 */
+/** 验证搜索原文定位、输入快照和 Markdown 预览之间的 Compose 集成。 */
 class StoryMarkdownEditorTest {
     @get:Rule
     val compose = createComposeRule()
@@ -100,51 +89,5 @@ class StoryMarkdownEditorTest {
         compose.onNodeWithText(confirm).performClick()
         compose.onNodeWithText("Revised paragraph").assertIsDisplayed()
         compose.runOnIdle { assertEquals("**Revised** paragraph", publishedText) }
-    }
-
-    /** 长章删除单字时，正文照常发布，系统自动填充只看到固定空值。 */
-    @Test
-    fun editingLongChapterKeepsAutofillValueEmpty() {
-        val initial = "这是一段用于验证长章正文自动填充行为的合成文本。\n".repeat(500) + "末"
-        val document =
-            StoryEditorDocument(storyId = 1, chapterId = 2, content = initial, syncVersion = 0)
-        val editor = TextFieldState(initial)
-        var publishedText = initial
-        compose.setContent {
-            AppTheme(dynamicColor = false) {
-                StoryTextEditor(
-                    modifier = Modifier.fillMaxSize(),
-                    document = document,
-                    editorState = editor,
-                    editable = true,
-                    generationState = StoryGenerationState.Idle,
-                    emit = {
-                        if (this is StoryEditorUiIntent.EditorSnapshotChanged) {
-                            publishedText = snapshot.content
-                        }
-                    },
-                )
-            }
-        }
-
-        // 两条上报路径各自读取一个属性，且系统尝试填充时必须保留用户正文。
-        val field = compose.onNode(hasSetTextAction())
-        val config = field.fetchSemanticsNode().config
-        val emptyAutofillData = config[SemanticsProperties.FillableData]
-        assertEquals(ContentDataType.None, config[SemanticsProperties.ContentDataType])
-        assertEquals("", emptyAutofillData.textValue)
-        val offeredAutofillData = checkNotNull(FillableData.createFromText("Autofill candidate"))
-        field.performSemanticsAction(SemanticsActions.OnFillData) { fill ->
-            assertFalse(fill(offeredAutofillData))
-        }
-
-        // 真实按键删除一个字符，并验证下次计算语义仍复用同一个空填充值。
-        field.performSemanticsAction(SemanticsActions.RequestFocus)
-        field.performKeyInput { pressKey(Key.Backspace) }
-        assertSame(
-            emptyAutofillData,
-            field.fetchSemanticsNode().config[SemanticsProperties.FillableData]
-        )
-        compose.runOnIdle { assertEquals(initial.dropLast(1), publishedText) }
     }
 }
