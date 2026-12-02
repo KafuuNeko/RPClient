@@ -1143,6 +1143,8 @@
     <string name="summary_token_limit_title">Límite de salida del resumen alcanzado</string>
     <string name="summary_token_limit_message">El resumen alcanzó el límite de tokens de salida y no se guardó. El razonamiento también consume este límite. Ve a Ajustes → “%1$s” → “%2$s”, aumenta “%3$s” e inténtalo de nuevo.</string>
     <string name="summary_go_to_settings">Ir a ajustes</string>
+    <string name="summary_output_budget_too_high_title">Presupuesto de salida del resumen demasiado alto</string>
+    <string name="summary_output_budget_too_high_message">«%1$s» está configurado en %2$d tokens. El límite de contexto del modelo de resumen es de %3$d tokens. Reduce este valor para dejar espacio para la entrada del resumen y vuelve a intentarlo.</string>
     <string name="image_move_earlier">Mover imagen hacia delante</string>
     <string name="image_more_count">%1$d imágenes más</string>
 

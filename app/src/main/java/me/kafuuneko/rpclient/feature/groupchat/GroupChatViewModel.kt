@@ -107,6 +107,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
 import me.kafuuneko.rpclient.libs.prompt.summary.classicSummaryInstruction
 import me.kafuuneko.rpclient.libs.prompt.summary.nextSummaryCandidateWindowSize
 import me.kafuuneko.rpclient.libs.prompt.summary.summaryCandidateMessageLimit
@@ -1195,15 +1196,25 @@ class GroupChatViewModel :
         AppViewEvent.StartActivity(WorldBookListActivity::class.java).tryEmit()
     }
 
-    /** 关闭摘要额度提示并打开全局设置，返回后可重新发起摘要。 */
+    /** 关闭摘要预算提示并打开通用摘要设置，返回后可重新发起摘要。 */
     @UiIntentObserver(GroupChatUiIntent.OpenSummarySettings::class)
     private fun onOpenSummarySettings() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState != GroupChatDialogState.SummaryTokenLimit) return
+        when (uiState.dialogState) {
+            GroupChatDialogState.SummaryTokenLimit,
+            is GroupChatDialogState.SummaryOutputBudgetTooHigh -> Unit
+
+            else -> return
+        }
         uiState.copy(dialogState = GroupChatDialogState.None).setup()
         AppViewEvent.StartActivity(
             activity = MainActivity::class.java,
-            extras = Bundle().apply { putString(MainActivity.EXTRA_ROUTE, Route.Setting.name) },
+            extras = Bundle().apply {
+                putString(
+                    MainActivity.EXTRA_ROUTE,
+                    Route.SummarySettings.name
+                )
+            },
         ).tryEmit()
     }
 
@@ -3298,7 +3309,7 @@ class GroupChatViewModel :
             }
             val maximumCandidates = summaryCandidateMessageLimit(
                 maxContextTokens = provider.contextTokens,
-                responseTokens = AppModel.summaryResponseTokens,
+                responseTokens = provider.maxTokens,
                 configuredMaxMessages = if (summaryMode == SummaryMode.Raw) {
                     AppModel.summaryMaxMessagesPerRequest
                 } else AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
@@ -3382,6 +3393,16 @@ class GroupChatViewModel :
         }.onFailure { throwable ->
             if (throwable is SummaryDraftConflictException) {
                 AppViewEvent.PopupToastMessageByResId(R.string.summary_draft_conflict).tryEmit()
+                return@onFailure
+            }
+            if (throwable is SummaryOutputBudgetTooHighException) {
+                val uiState = getOrNull<GroupChatUiState.Normal>() ?: return@onFailure
+                uiState.copy(
+                    dialogState = GroupChatDialogState.SummaryOutputBudgetTooHigh(
+                        responseTokens = throwable.responseTokens,
+                        contextTokens = throwable.contextTokens,
+                    ),
+                ).setup()
                 return@onFailure
             }
             val cause = classifyGenerationFailure(throwable)
@@ -3686,7 +3707,7 @@ class GroupChatViewModel :
                     members = data.members,
                     speaker = speaker.character,
                     messages = messages,
-                    provider = provider.copy(maxTokens = AppModel.summaryResponseTokens),
+                    provider = provider,
                     totalMessageCount = totalMessageCount,
                     summary = data.summary?.content.orEmpty(),
                     candidateLorebookEntries = lorebookContext.entries,
@@ -3871,10 +3892,19 @@ class GroupChatViewModel :
                 },
             )
         } else next.conversationState
-        val nextDialog = if (preserveLiveRuntimeState ||
-            (dialogState == GroupChatDialogState.Summarizing &&
-                latest.dialogState != GroupChatDialogState.Summarizing)
-        ) latest.dialogState else next.dialogState
+        // 自动摘要后的刷新可能与用户关闭弹窗或前往设置同时发生，保留最新的弹窗状态。
+        val summaryDialogChanged = dialogState != latest.dialogState && when (dialogState) {
+            GroupChatDialogState.Summarizing,
+            GroupChatDialogState.SummaryTokenLimit,
+            is GroupChatDialogState.SummaryOutputBudgetTooHigh -> true
+
+            else -> false
+        }
+        val nextDialog = if (preserveLiveRuntimeState || summaryDialogChanged) {
+            latest.dialogState
+        } else {
+            next.dialogState
+        }
         applyLoadedContext(loaded)
         mPendingMemberOrder = null
         if (!preserveSettingsDraft) mSummaryEditor = loaded.summaryEditor

@@ -40,6 +40,7 @@ import me.kafuuneko.rpclient.ui.dialog.PromptInspectorDialog
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialog
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialogEntry
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialogGroup
+import me.kafuuneko.rpclient.ui.dialog.SummaryOutputBudgetDialog
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppLoadingPage
 import me.kafuuneko.rpclient.ui.widgets.PageBackdrop
@@ -166,6 +167,13 @@ private fun DialogSwitch(
             title = stringResource(R.string.updating_summary),
             description = stringResource(R.string.summarize_now_desc),
             onCancel = { emitIntent(GroupChatUiIntent.CancelSummary) },
+        )
+
+        is GroupChatDialogState.SummaryOutputBudgetTooHigh -> SummaryOutputBudgetDialog(
+            responseTokens = dialogState.responseTokens,
+            contextTokens = dialogState.contextTokens,
+            onDismissRequest = { emitIntent(GroupChatUiIntent.DismissDialog) },
+            onOpenSettings = { emitIntent(GroupChatUiIntent.OpenSummarySettings) },
         )
 
         GroupChatDialogState.SummaryTokenLimit -> AppConfirmDialog(

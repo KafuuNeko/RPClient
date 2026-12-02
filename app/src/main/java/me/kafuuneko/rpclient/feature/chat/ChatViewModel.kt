@@ -95,6 +95,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPromptBuilder
 import me.kafuuneko.rpclient.libs.prompt.summary.classicSummaryInstruction
 import me.kafuuneko.rpclient.libs.prompt.summary.nextSummaryCandidateWindowSize
@@ -2038,15 +2039,25 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         ).tryEmit()
     }
 
-    /** 关闭摘要额度提示并打开全局设置，返回后可重新发起摘要。 */
+    /** 关闭摘要预算提示并打开通用摘要设置，返回后可重新发起摘要。 */
     @UiIntentObserver(ChatUiIntent.OpenSummarySettings::class)
     private fun onOpenSummarySettings() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
-        if (uiState.dialogState != ChatDialogState.SummaryTokenLimit) return
+        when (uiState.dialogState) {
+            ChatDialogState.SummaryTokenLimit,
+            is ChatDialogState.SummaryOutputBudgetTooHigh -> Unit
+
+            else -> return
+        }
         uiState.copy(dialogState = ChatDialogState.None).setup()
         AppViewEvent.StartActivity(
             activity = MainActivity::class.java,
-            extras = Bundle().apply { putString(MainActivity.EXTRA_ROUTE, Route.Setting.name) },
+            extras = Bundle().apply {
+                putString(
+                    MainActivity.EXTRA_ROUTE,
+                    Route.SummarySettings.name
+                )
+            },
         ).tryEmit()
     }
 
@@ -2862,7 +2873,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             }
             val maximumCandidates = summaryCandidateMessageLimit(
                 maxContextTokens = data.provider.contextTokens,
-                responseTokens = AppModel.summaryResponseTokens,
+                responseTokens = data.provider.maxTokens,
                 configuredMaxMessages = if (summaryMode == SummaryMode.Raw) {
                     AppModel.summaryMaxMessagesPerRequest
                 } else AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
@@ -2948,6 +2959,16 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }.onFailure { throwable ->
             if (throwable is SummaryDraftConflictException) {
                 AppViewEvent.PopupToastMessageByResId(R.string.summary_draft_conflict).tryEmit()
+                return@onFailure
+            }
+            if (throwable is SummaryOutputBudgetTooHighException) {
+                val uiState = getOrNull<ChatUiState.Normal>() ?: return@onFailure
+                uiState.copy(
+                    dialogState = ChatDialogState.SummaryOutputBudgetTooHigh(
+                        responseTokens = throwable.responseTokens,
+                        contextTokens = throwable.contextTokens,
+                    ),
+                ).setup()
                 return@onFailure
             }
             val cause = classifyGenerationFailure(throwable)
@@ -3267,7 +3288,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             sessionId = sessionId,
             templates = templates,
             historyOverride = history,
-            providerOverride = data.provider.copy(maxTokens = AppModel.summaryResponseTokens),
+            providerOverride = data.provider,
             personaOverride = data.persona,
             sessionOverride = data.session,
             summaryInstruction = classicSummaryInstruction(

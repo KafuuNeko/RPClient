@@ -1145,6 +1145,8 @@ Abra as Configurações de Modelo para verificar a chave de API, a URL base, o n
     <string name="summary_token_limit_title">Limite de saída do resumo atingido</string>
     <string name="summary_token_limit_message">O resumo atingiu o limite de tokens de saída e não foi salvo. O raciocínio também consome esse limite. Vá a Configurações → “%1$s” → “%2$s”, aumente “%3$s” e tente novamente.</string>
     <string name="summary_go_to_settings">Ir para configurações</string>
+    <string name="summary_output_budget_too_high_title">Orçamento de saída do resumo muito alto</string>
+    <string name="summary_output_budget_too_high_message">“%1$s” está definido como %2$d tokens. O limite de contexto do modelo de resumo é de %3$d tokens. Reduza esse valor para reservar espaço para a entrada do resumo e tente novamente.</string>
     <string name="image_move_earlier">Mover imagem para antes</string>
     <string name="image_more_count">Mais %1$d imagens</string>
 

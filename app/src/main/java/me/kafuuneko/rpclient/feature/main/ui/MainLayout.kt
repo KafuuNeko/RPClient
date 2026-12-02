@@ -33,12 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.main.model.MainGenerationParameter
+import me.kafuuneko.rpclient.feature.main.model.Route
 import me.kafuuneko.rpclient.feature.main.presentation.MainDialogState
 import me.kafuuneko.rpclient.feature.main.presentation.MainPage
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiIntent
@@ -67,7 +69,14 @@ fun MainLayout(
     uiState: MainUiState,
     emit: MainUiIntent.() -> Unit,
 ) {
-    BackHandler(enabled = uiState is MainUiState.Normal, onBack = { MainUiIntent.Back.emit() })
+    val focusManager = LocalFocusManager.current
+    BackHandler(enabled = uiState is MainUiState.Normal) {
+        // 快捷入口可能直接结束 Activity，先提交数值输入框里尚未保存的修改。
+        if ((uiState as? MainUiState.Normal)?.initialRoute == Route.SummarySettings) {
+            focusManager.clearFocus()
+        }
+        MainUiIntent.Back.emit()
+    }
     when (uiState) {
         MainUiState.None -> Unit
         is MainUiState.Finished -> MainLayout(uiState = uiState.previous, emit = {})
@@ -100,7 +109,11 @@ private fun MainNormal(
                     pageStateHolder.SaveableStateProvider(uiState.selectedPage.name) {
                         when (uiState.selectedPage) {
                             MainPage.Home -> MainHomePage(uiState.homeState, emit)
-                            MainPage.Settings -> MainSettingsPage(uiState.settingsState, emit)
+                            MainPage.Settings -> MainSettingsPage(
+                                state = uiState.settingsState,
+                                emit = emit,
+                                startAtSummary = uiState.initialRoute == Route.SummarySettings,
+                            )
                         }
                     }
                 },

@@ -1137,6 +1137,8 @@
     <string name="summary_token_limit_title">要約の出力上限に達しました</string>
     <string name="summary_token_limit_message">要約が出力トークンの上限に達したため、今回の結果は保存されていません。モデルの思考もこの上限に含まれます。設定 → “%1$s” → “%2$s”で“%3$s”を増やしてから、もう一度お試しください。</string>
     <string name="summary_go_to_settings">設定を開く</string>
+    <string name="summary_output_budget_too_high_title">要約の出力予算が大きすぎます</string>
+    <string name="summary_output_budget_too_high_message">「%1$s」は %2$d トークンに設定されています。要約モデルのコンテキスト上限は %3$d トークンです。設定値を下げて要約の入力に必要な余裕を確保し、もう一度お試しください。</string>
     <string name="image_move_earlier">画像を前に移動</string>
     <string name="image_more_count">ほか %1$d 枚の画像</string>
 

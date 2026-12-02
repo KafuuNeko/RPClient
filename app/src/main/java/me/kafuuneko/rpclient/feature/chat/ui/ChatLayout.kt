@@ -38,6 +38,7 @@ import me.kafuuneko.rpclient.ui.dialog.PromptInspectorDialog
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialog
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialogEntry
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialogGroup
+import me.kafuuneko.rpclient.ui.dialog.SummaryOutputBudgetDialog
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.theme.DefaultCharacterAccentColor
 import me.kafuuneko.rpclient.ui.widgets.AppLoadingPage
@@ -127,6 +128,13 @@ private fun DialogSwitch(
         is ChatDialogState.AddLorebooks -> ChatAddLorebooksDialog(
             dialogState = dialogState,
             emit = emit,
+        )
+
+        is ChatDialogState.SummaryOutputBudgetTooHigh -> SummaryOutputBudgetDialog(
+            responseTokens = dialogState.responseTokens,
+            contextTokens = dialogState.contextTokens,
+            onDismissRequest = { ChatUiIntent.DismissDialog.emit() },
+            onOpenSettings = { ChatUiIntent.OpenSummarySettings.emit() },
         )
 
         ChatDialogState.SummaryTokenLimit -> AppConfirmDialog(

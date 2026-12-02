@@ -4,5 +4,7 @@ package me.kafuuneko.rpclient.feature.main.model
 enum class Route {
     Main,
 
-    Setting
+    Setting,
+
+    SummarySettings
 }

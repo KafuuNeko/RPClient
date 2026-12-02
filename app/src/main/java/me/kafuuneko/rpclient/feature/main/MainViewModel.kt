@@ -196,7 +196,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         MainUiState.Normal(
             selectedPage = when (intent.route) {
                 Route.Main -> MainPage.Home
-                Route.Setting -> MainPage.Settings
+                Route.Setting, Route.SummarySettings -> MainPage.Settings
             },
             homeState = buildHomeState(),
             settingsState = buildSettingsState(providers, selectedProvider, allProviders),
@@ -205,6 +205,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             } else {
                 MainDialogState.None
             },
+            initialRoute = intent.route,
         ).setup()
         // 订阅应用级任务；旋转页面不会重复启动构建或丢失清理进度。
         observeSearchIndex()
@@ -230,7 +231,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         ).setup()
     }
 
-    /** 处理返回键操作：若在多选状态则退出多选；若在设置页则返回首页；若在首页则退出应用。 */
+    /** 处理返回键操作，摘要设置快捷入口直接返回调用页面。 */
     @UiIntentObserver(MainUiIntent.Back::class)
     private suspend fun onBack() {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
@@ -250,7 +251,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             onExitMultiSelect()
             return
         }
-        if (uiState.selectedPage != MainPage.Home) {
+        if (uiState.selectedPage != MainPage.Home && uiState.initialRoute != Route.SummarySettings) {
             uiState.copy(selectedPage = MainPage.Home).setup()
             return
         }

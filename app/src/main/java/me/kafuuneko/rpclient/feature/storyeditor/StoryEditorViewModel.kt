@@ -89,6 +89,7 @@ import me.kafuuneko.rpclient.libs.llm.model.isOutputIncomplete
 import me.kafuuneko.rpclient.libs.llm.model.isOutputTokenLimitReached
 import me.kafuuneko.rpclient.libs.prompt.macro.resolveCharacterUserMacros
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
 import me.kafuuneko.rpclient.libs.prompt.summary.summarySafeContent
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.Story
@@ -451,15 +452,25 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         }
     }
 
-    /** 关闭摘要额度提示并打开全局设置，返回后可重新发起摘要。 */
+    /** 关闭摘要预算提示并打开通用摘要设置，返回后可重新发起摘要。 */
     @UiIntentObserver(StoryEditorUiIntent.OpenSummarySettings::class)
     private fun onOpenSummarySettings() {
         val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
-        if (uiState.dialogState != StoryEditorDialogState.SummaryTokenLimit) return
+        when (uiState.dialogState) {
+            StoryEditorDialogState.SummaryTokenLimit,
+            is StoryEditorDialogState.SummaryOutputBudgetTooHigh -> Unit
+
+            else -> return
+        }
         uiState.copy(dialogState = StoryEditorDialogState.None).setup()
         AppViewEvent.StartActivity(
             activity = MainActivity::class.java,
-            extras = Bundle().apply { putString(MainActivity.EXTRA_ROUTE, Route.Setting.name) },
+            extras = Bundle().apply {
+                putString(
+                    MainActivity.EXTRA_ROUTE,
+                    Route.SummarySettings.name
+                )
+            },
         ).tryEmit()
     }
 
@@ -1873,6 +1884,15 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             // 发生异常时关闭加载弹窗，配置类错误改为展示可跳转的引导
             val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
             if (uiState.dialogState != StoryEditorDialogState.SummarizingStory) return
+            if (error is SummaryOutputBudgetTooHighException) {
+                uiState.copy(
+                    dialogState = StoryEditorDialogState.SummaryOutputBudgetTooHigh(
+                        responseTokens = error.responseTokens,
+                        contextTokens = error.contextTokens,
+                    ),
+                ).setup()
+                return
+            }
             val cause = classifyGenerationFailure(error)
             if (cause is LLMGenerationFailure.EmptyResponse && cause.outputTokenLimitReached) {
                 uiState.copy(dialogState = StoryEditorDialogState.SummaryTokenLimit).setup()

@@ -1146,6 +1146,8 @@
     <string name="summary_token_limit_title">Достигнут лимит вывода сводки</string>
     <string name="summary_token_limit_message">Сводка достигла лимита выходных токенов и не была сохранена. Рассуждения модели тоже расходуют этот лимит. Откройте Настройки → “%1$s” → “%2$s”, увеличьте “%3$s” и повторите попытку.</string>
     <string name="summary_go_to_settings">Открыть настройки</string>
+    <string name="summary_output_budget_too_high_title">Слишком большой бюджет вывода сводки</string>
+    <string name="summary_output_budget_too_high_message">Для параметра «%1$s» задано следующее число токенов: %2$d. Лимит контекста модели для сводок составляет %3$d токенов. Уменьшите значение, чтобы оставить место для входных данных, и повторите попытку.</string>
     <string name="image_move_earlier">Переместить изображение раньше</string>
     <string name="image_more_count">Ещё изображений: %1$d</string>
 

@@ -98,6 +98,30 @@ class SummaryPromptBuilderTest {
     }
 
     @Test
+    fun outputBudgetMustLeaveContextForSummaryInput() {
+        val contextTokens = 8_192
+        assertEquals(
+            1,
+            summaryPromptBudget(
+                maxContextTokens = contextTokens,
+                responseTokens = contextTokens - 1
+            ),
+        )
+        // 聊天候选窗口在读取历史前就应报告无输入空间，并保留用户看到的配置值。
+        for (responseTokens in listOf(contextTokens, contextTokens + 1, Int.MAX_VALUE)) {
+            val error = assertThrows(SummaryOutputBudgetTooHighException::class.java) {
+                summaryCandidateMessageLimit(
+                    maxContextTokens = contextTokens,
+                    responseTokens = responseTokens,
+                    configuredMaxMessages = 50,
+                )
+            }
+            assertEquals(responseTokens, error.responseTokens)
+            assertEquals(contextTokens, error.contextTokens)
+        }
+    }
+
+    @Test
     fun boundedBpeCountingMatchesExactResultAndSignalsOverflow() {
         val tokenizer = PromptTokenizerRegistry().resolve(provider = null)
         val history = (1..200).map { index ->

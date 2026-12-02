@@ -141,6 +141,12 @@ sealed class ChatDialogState {
     /** 摘要被输出额度截断，等待用户前往全局设置调整。 */
     data object SummaryTokenLimit : ChatDialogState()
 
+    /** 摘要输出预算已占满模型上下文，展示本次触发时的配置值。 */
+    data class SummaryOutputBudgetTooHigh(
+        val responseTokens: Int,
+        val contextTokens: Int,
+    ) : ChatDialogState()
+
     data object None : ChatDialogState()
 
     data class SessionLorebook(

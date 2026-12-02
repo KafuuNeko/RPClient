@@ -1138,6 +1138,8 @@
     <string name="summary_token_limit_title">摘要输出额度不足</string>
     <string name="summary_token_limit_message">摘要已达到输出 Token 上限，未保存本次结果。模型思考也会占用该额度。请前往设置页的“%1$s”→“%2$s”，提高“%3$s”后重试。</string>
     <string name="summary_go_to_settings">前往设置</string>
+    <string name="summary_output_budget_too_high_title">摘要输出预算过高</string>
+    <string name="summary_output_budget_too_high_message">“%1$s”当前设为 %2$d Tokens，已达到或超过摘要模型的上下文上限（%3$d Tokens）。请调低该设置，为摘要输入留出空间后重试。</string>
     <string name="image_move_earlier">将图片前移</string>
     <string name="image_more_count">还有 %1$d 张图片</string>
 

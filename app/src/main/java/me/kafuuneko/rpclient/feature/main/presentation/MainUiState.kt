@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.main.presentation
 import me.kafuuneko.rpclient.feature.main.model.MainGenerationParameter
 import me.kafuuneko.rpclient.feature.main.model.MainHomeItemSelection
 import me.kafuuneko.rpclient.feature.main.model.MainImportCharacterItem
+import me.kafuuneko.rpclient.feature.main.model.Route
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 
@@ -18,7 +19,9 @@ sealed class MainUiState {
         /** 当前页面设置区域的可渲染状态。 */
         val settingsState: MainSettingsState,
         /** 当前页面互斥展示的对话框状态。 */
-        val dialogState: MainDialogState = MainDialogState.None
+        val dialogState: MainDialogState = MainDialogState.None,
+        /** 决定设置页的初始位置以及返回目标。 */
+        val initialRoute: Route = Route.Main,
     ) : MainUiState()
 
     data class Finished(val previous: MainUiState) : MainUiState()
