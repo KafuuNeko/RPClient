@@ -266,7 +266,8 @@ internal fun parseGeminiStreamParts(line: String): List<LLMProviderStreamPart> {
             for (element in parts) {
                 val part =
                     element.takeIf { element -> element.isJsonObject }?.asJsonObject ?: continue
-                val text = part.cleanString("text").takeIf { text -> text.isNotBlank() } ?: continue
+                // 纯换行与空白增量属于有效排版，仅过滤空字符串而非 isNotBlank
+                val text = part.cleanString("text").takeIf { text -> text.isNotEmpty() } ?: continue
                 if (part.booleanOrFalse("thought")) {
                     add(LLMProviderStreamPart.Reasoning(text, data))
                 } else {
