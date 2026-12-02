@@ -76,12 +76,9 @@ import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
-import me.kafuuneko.rpclient.libs.llm.LLMResponseException
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
-import me.kafuuneko.rpclient.libs.llm.model.isOutputIncomplete
-import me.kafuuneko.rpclient.libs.llm.model.isOutputTokenLimitReached
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageCoordinator
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
@@ -95,7 +92,10 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputTruncatedException
+import me.kafuuneko.rpclient.libs.prompt.summary.requireCompleteSummaryOutput
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPromptBuilder
 import me.kafuuneko.rpclient.libs.prompt.summary.classicSummaryInstruction
 import me.kafuuneko.rpclient.libs.prompt.summary.nextSummaryCandidateWindowSize
@@ -461,6 +461,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     /** 后台自动总结任务协程 Job，与主正文生成分开调度、取消与收尾。 */
     private var mSummaryJob: Job? = null
 
+    private val mSummaryBudgetRetry = SummaryBudgetRetry()
+
     /** 用户主动触发的对话归档导出任务 Job；运行期间阻止页面退出以防写入不完整文件。 */
     private var mChatExportJob: Job? = null
 
@@ -730,6 +732,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if (uiState !is ChatUiState.Normal && uiState !is ChatUiState.Loading) return
         if (mChatExportJob?.isActive == true) {
             AppViewEvent.PopupToastMessageByResId(R.string.chat_export_in_progress).tryEmit()
+            return
+        }
+        if (uiState is ChatUiState.Normal && uiState.dialogState is ChatDialogState.ConfirmSummaryBudgetIncrease) {
+            onDismissDialog()
             return
         }
         if (uiState is ChatUiState.Normal && uiState.dialogState.isBlocking()) return
@@ -1586,7 +1592,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
     /** 保存、导出与摘要进度只能由任务本身收尾或专用取消操作关闭。 */
     private fun ChatDialogState.isBlocking(): Boolean = when (this) {
+        is ChatDialogState.ConfirmSummaryBudgetIncrease,
         ChatDialogState.Saving, ChatDialogState.Exporting, ChatDialogState.Summarizing -> true
+
         else -> false
     }
 
@@ -1851,12 +1859,39 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         refreshUiState(sessionId = sessionId)
     }
 
+    /** 弹窗的确认与取消均交还给发起本次摘要的协程处理。 */
+    @UiIntentObserver(ChatUiIntent.ResolveSummaryBudgetIncrease::class)
+    private fun onResolveSummaryBudgetIncrease(intent: ChatUiIntent.ResolveSummaryBudgetIncrease) {
+        if (getOrNull<ChatUiState.Normal>()?.dialogState is ChatDialogState.ConfirmSummaryBudgetIncrease) {
+            mSummaryBudgetRetry.resolve(intent.accepted)
+        }
+    }
+
+    /** 在预算确认与摘要生成状态之间切换，保留用户当前的编辑内容。 */
+    private fun showSummaryBudgetPrompt(proposed: Int?) {
+        val current = getOrNull<ChatUiState.Normal>() ?: run {
+            mSummaryBudgetRetry.resolve(false)
+            return
+        }
+        val dialog = if (proposed != null) {
+            ChatDialogState.ConfirmSummaryBudgetIncrease(proposed)
+        } else {
+            if (current.dialogState !is ChatDialogState.ConfirmSummaryBudgetIncrease) return
+            ChatDialogState.Summarizing
+        }
+        current.copy(dialogState = dialog).setup()
+    }
+
     /**
      * 关闭当前显示的任何弹窗/对话框；关闭失败或模型配置弹窗时一并放弃本次重试上下文并回到空闲状态。
      */
     @UiIntentObserver(ChatUiIntent.DismissDialog::class)
     private fun onDismissDialog() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
+        if (uiState.dialogState is ChatDialogState.ConfirmSummaryBudgetIncrease) {
+            mSummaryBudgetRetry.resolve(false)
+            return
+        }
         if (uiState.dialogState.isBlocking()) return
         val shouldResetFailure = uiState.dialogState is ChatDialogState.GenerationFailure
             || uiState.dialogState is ChatDialogState.ModelSettingsGuide
@@ -2871,53 +2906,23 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 }
                 if (unsummarizedCount < AppModel.summaryTriggerMessageCount) return
             }
-            val maximumCandidates = summaryCandidateMessageLimit(
-                maxContextTokens = data.provider.contextTokens,
-                responseTokens = data.provider.maxTokens,
-                configuredMaxMessages = if (summaryMode == SummaryMode.Raw) {
-                    AppModel.summaryMaxMessagesPerRequest
-                } else AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
-            )
-            val initialWindowSize =
-                if (summaryMode == SummaryMode.Classic) maximumCandidates else minOf(
-                    a = INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE,
-                    b = maximumCandidates,
-                )
-            val initialContext = withContext(Dispatchers.IO) {
-                mChatRepository.getSummaryGenerationContext(
+            val (prepared, summaryContent) = mSummaryBudgetRetry.run(
+                initialBudget = data.provider.maxTokens,
+                contextTokens = data.provider.contextTokens,
+                onPrompt = ::showSummaryBudgetPrompt,
+            ) { budget ->
+                val attemptProvider = data.provider.copy(maxTokens = budget)
+                val prepared = prepareSummaryForBudget(
                     sessionId = sessionId,
                     manual = manual,
-                    maxCandidateMessages = initialWindowSize,
-                    mode = summaryMode,
+                    templates = promptTemplates,
+                    summaryMode = summaryMode,
+                    data = data.copy(provider = attemptProvider),
                     draft = draft,
-                )
-            }
-            if (initialContext.messages.isEmpty()) {
-                if (manual) AppViewEvent.PopupToastMessageByResId(R.string.no_unsummarized_messages)
-                    .tryEmit()
-                return
-            }
-
-            // 在后台计算线程按需扩展候选窗口并构建最终摘要请求
-            val prepared = prepareSummaryRequest(
-                templates = promptTemplates,
-                sessionId = sessionId,
-                manual = manual,
-                data = data,
-                initialContext = initialContext,
-                initialWindowSize = initialWindowSize,
-                maximumCandidates = maximumCandidates,
-                mode = summaryMode,
-                draft = draft,
-            ) ?: return
-
-            currentCoroutineContext().ensureActive()
-
-            val summaryContent = generateSummaryContent(
-                sessionId = sessionId,
-                provider = data.provider,
-                request = prepared.request,
-            ) ?: return
+                ) ?: return@run null
+                currentCoroutineContext().ensureActive()
+                prepared to generateSummaryContent(sessionId, attemptProvider, prepared.request)
+            } ?: return
 
             currentCoroutineContext().ensureActive()
 
@@ -2971,14 +2976,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 ).setup()
                 return@onFailure
             }
-            val cause = classifyGenerationFailure(throwable)
-            // Repository 会先拦截空正文，因此额度提示还必须覆盖异常路径。
-            if (cause is GenerationFailure.EmptyResponse && cause.outputTokenLimitReached) {
+            if (throwable is SummaryOutputTruncatedException) {
                 val uiState = getOrNull<ChatUiState.Normal>() ?: return@onFailure
                 uiState.copy(dialogState = ChatDialogState.SummaryTokenLimit).setup()
                 return@onFailure
             }
-            val imageFailure = cause is GenerationFailure.Image
+            val imageFailure = classifyGenerationFailure(throwable) is GenerationFailure.Image
             if (!manual && imageFailure) {
                 mChatRepository.updateAutoSummaryPaused(id = sessionId, paused = true)
                 getOrNull<ChatUiState.Normal>()?.let { current ->
@@ -2999,18 +3002,68 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
     }
 
+    /** 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。 */
+    private suspend fun prepareSummaryForBudget(
+        sessionId: Long,
+        manual: Boolean,
+        templates: PromptTemplateSnapshot,
+        summaryMode: SummaryMode,
+        data: AutoSummaryData,
+        draft: SummaryDraftContext?,
+    ): PreparedSummaryRequest? {
+        val maximumCandidates = summaryCandidateMessageLimit(
+            maxContextTokens = data.provider.contextTokens,
+            responseTokens = data.provider.maxTokens,
+            configuredMaxMessages = if (summaryMode == SummaryMode.Raw) {
+                AppModel.summaryMaxMessagesPerRequest
+            } else AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
+        )
+        val initialWindowSize =
+            if (summaryMode == SummaryMode.Classic) maximumCandidates else minOf(
+                a = INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE,
+                b = maximumCandidates,
+            )
+        val initialContext = withContext(Dispatchers.IO) {
+            mChatRepository.getSummaryGenerationContext(
+                sessionId = sessionId,
+                manual = manual,
+                maxCandidateMessages = initialWindowSize,
+                mode = summaryMode,
+                draft = draft,
+            )
+        }
+        if (initialContext.messages.isEmpty()) {
+            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.no_unsummarized_messages)
+                .tryEmit()
+            return null
+        }
+
+        // 在后台计算线程按需扩展候选窗口并构建最终摘要请求
+        return prepareSummaryRequest(
+            templates = templates,
+            sessionId = sessionId,
+            manual = manual,
+            data = data,
+            initialContext = initialContext,
+            initialWindowSize = initialWindowSize,
+            maximumCandidates = maximumCandidates,
+            mode = summaryMode,
+            draft = draft,
+        )
+    }
+
     /**
      * 生成一批完整摘要正文，任何批次截断时都中止本轮重做。
      * @param sessionId 请求归属的单聊会话。
      * @param provider 本轮固定的摘要模型。
      * @param request 已按单次预算选择的摘要请求。
-     * @return 完整正文，输出额度不足时展示提示并返回 null。
+     * @return 完整正文，输出额度不足时中止当前尝试。
      */
     private suspend fun generateSummaryContent(
         sessionId: Long,
         provider: LLMProvider,
         request: LLMGenerationRequest,
-    ): String? {
+    ): String {
         val response = withContext(Dispatchers.IO) {
             mLLMRepository.generateWithProvider(
                 provider = provider,
@@ -3019,12 +3072,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             )
         }
         // 中间批次与最终批次使用相同的完整性校验，截断内容不能成为下一批的记忆。
-        if (response.isOutputTokenLimitReached()) {
-            getOrNull<ChatUiState.Normal>()
-                ?.copy(dialogState = ChatDialogState.SummaryTokenLimit)?.setup()
-            return null
-        }
-        if (response.isOutputIncomplete()) throw LLMResponseException("incomplete_summary")
+        response.requireCompleteSummaryOutput()
         val content = response.content.summarySafeContent()
         check(content.isNotBlank()) { "Empty summary content" }
         currentCoroutineContext().ensureActive()
@@ -3126,7 +3174,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 sessionId = sessionId,
                 provider = data.provider,
                 request = prepared.request,
-            ) ?: return null
+            )
             val currentDraft = checkNotNull(generationDraft)
             generationDraft = currentDraft.copy(
                 current = currentDraft.current.copy(
@@ -3679,6 +3727,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         // 主动发送或继续生成后展示最新输出，搜索历史窗口只用于阅读。
         if (generationState is ChatGenerationState.Requesting || generationState is ChatGenerationState.Streaming) mSearchAnchorId =
             null
+        val dialogBeforeLoad = getOrNull<ChatUiState.Normal>()?.dialogState
         val loaded = withContext(Dispatchers.IO) {
             loadNormalState(
                 sessionId = sessionId,
@@ -3703,9 +3752,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         } else nextState.settingsState
         // 摘要可能在读取或人设查询期间完成，旧快照不能重新打开进度弹窗。
         val latest = getOrNull<ChatUiState.Normal>() ?: return
-        val nextDialog = if (dialogState == ChatDialogState.Summarizing &&
-            latest.dialogState != ChatDialogState.Summarizing
-        ) latest.dialogState else nextState.dialogState
+        val nextDialog =
+            if (dialogState == dialogBeforeLoad) latest.dialogState else nextState.dialogState
         nextState.copy(
             imageState = mImageCoordinator.state,
             settingsState = settingsState,

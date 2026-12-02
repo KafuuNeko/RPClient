@@ -100,6 +100,9 @@ sealed class ChatUiIntent {
 
     data class ToggleIncludeCharacterExamples(val enabled: Boolean) : ChatUiIntent()
 
+    /** 接受或拒绝本次摘要的输出预算翻倍建议。 */
+    data class ResolveSummaryBudgetIncrease(val accepted: Boolean) : ChatUiIntent()
+
     data object CancelSummary : ChatUiIntent()
 
     data object DeleteSessionClick : ChatUiIntent()

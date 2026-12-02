@@ -50,6 +50,7 @@ import me.kafuuneko.rpclient.ui.dialog.LoadingDialog
 import me.kafuuneko.rpclient.ui.dialog.PromptInspectorDialog
 import me.kafuuneko.rpclient.ui.dialog.StoryChapterDestinationOption
 import me.kafuuneko.rpclient.ui.dialog.StoryMoveChapterDialog
+import me.kafuuneko.rpclient.ui.dialog.SummaryBudgetIncreaseDialog
 import me.kafuuneko.rpclient.ui.dialog.SummaryOutputBudgetDialog
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.PageBackdrop
@@ -155,6 +156,11 @@ private fun EditorDialogSwitch(
                     onClick = { StoryEditorUiIntent.DiscardStorySettingsChanges.emit() },
                 ),
             ),
+        )
+
+        is StoryEditorDialogState.ConfirmSummaryBudgetIncrease -> SummaryBudgetIncreaseDialog(
+            proposedTokens = dialogState.proposedTokens,
+            onDecision = { StoryEditorUiIntent.ResolveSummaryBudgetIncrease(it).emit() },
         )
 
         is StoryEditorDialogState.SummaryOutputBudgetTooHigh -> SummaryOutputBudgetDialog(

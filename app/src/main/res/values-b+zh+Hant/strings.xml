@@ -1133,6 +1133,8 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
+    <string name="summary_budget_increase_message">模型已用完輸出 Token，摘要尚未完成。要將摘要輸出預算提高到 %1$d Token 並重新產生嗎？後續摘要也會使用新預算。</string>
+    <string name="summary_budget_increase_retry">提高預算並重試</string>
     <string name="summary_token_limit_title">摘要輸出額度不足</string>
     <string name="summary_token_limit_message">摘要已達到輸出 Token 上限，未儲存本次結果。模型思考也會占用此額度。請前往設定頁的“%1$s”→“%2$s”，提高“%3$s”後重試。</string>
     <string name="summary_go_to_settings">前往設定</string>

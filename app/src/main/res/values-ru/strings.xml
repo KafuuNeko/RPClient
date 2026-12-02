@@ -1143,6 +1143,8 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
+    <string name="summary_budget_increase_message">Модель исчерпала лимит выходных токенов до завершения сводки. Увеличить лимит до %1$d и повторить попытку? Новый лимит будет действовать и для следующих сводок.</string>
+    <string name="summary_budget_increase_retry">Увеличить и повторить</string>
     <string name="summary_token_limit_title">Достигнут лимит вывода сводки</string>
     <string name="summary_token_limit_message">Сводка достигла лимита выходных токенов и не была сохранена. Рассуждения модели тоже расходуют этот лимит. Откройте Настройки → “%1$s” → “%2$s”, увеличьте “%3$s” и повторите попытку.</string>
     <string name="summary_go_to_settings">Открыть настройки</string>

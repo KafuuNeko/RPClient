@@ -1139,6 +1139,8 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
+    <string name="summary_budget_increase_message">Mô hình đã dùng hết token đầu ra trước khi tóm tắt xong. Tăng ngân sách đầu ra cho bản tóm tắt lên %1$d token và thử lại? Các bản tóm tắt sau cũng sẽ dùng ngân sách mới.</string>
+    <string name="summary_budget_increase_retry">Tăng và thử lại</string>
     <string name="summary_token_limit_title">Đã đạt giới hạn đầu ra của bản tóm tắt</string>
     <string name="summary_token_limit_message">Bản tóm tắt đã đạt giới hạn token đầu ra và chưa được lưu. Suy luận cũng sử dụng hạn mức này. Vào Cài đặt → “%1$s” → “%2$s”, tăng “%3$s” rồi thử lại.</string>
     <string name="summary_go_to_settings">Mở cài đặt</string>

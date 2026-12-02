@@ -171,6 +171,9 @@ sealed class GroupChatDialogState {
 
     data object Summarizing : GroupChatDialogState()
 
+    /** 展示确认后将写入全局设置的翻倍预算。 */
+    data class ConfirmSummaryBudgetIncrease(val proposedTokens: Int) : GroupChatDialogState()
+
     /** 摘要被输出额度截断，等待用户前往全局设置调整。 */
     data object SummaryTokenLimit : GroupChatDialogState()
 

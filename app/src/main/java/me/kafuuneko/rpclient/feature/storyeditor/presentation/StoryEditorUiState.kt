@@ -219,6 +219,9 @@ sealed class StoryEditorPageState {
 
 /** 编辑器业务对话框状态。 */
 sealed class StoryEditorDialogState {
+    /** 展示确认后将写入全局设置的翻倍预算。 */
+    data class ConfirmSummaryBudgetIncrease(val proposedTokens: Int) : StoryEditorDialogState()
+
     /** 摘要被输出额度截断，等待用户前往全局设置调整。 */
     data object SummaryTokenLimit : StoryEditorDialogState()
 

@@ -1142,6 +1142,8 @@ Abra as Configurações de Modelo para verificar a chave de API, a URL base, o n
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
+    <string name="summary_budget_increase_message">O modelo atingiu o limite de tokens de saída antes de concluir o resumo. Aumentar o limite para %1$d tokens e tentar novamente? Os próximos resumos também usarão esse valor.</string>
+    <string name="summary_budget_increase_retry">Aumentar e tentar novamente</string>
     <string name="summary_token_limit_title">Limite de saída do resumo atingido</string>
     <string name="summary_token_limit_message">O resumo atingiu o limite de tokens de saída e não foi salvo. O raciocínio também consome esse limite. Vá a Configurações → “%1$s” → “%2$s”, aumente “%3$s” e tente novamente.</string>
     <string name="summary_go_to_settings">Ir para configurações</string>

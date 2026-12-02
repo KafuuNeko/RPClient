@@ -1140,6 +1140,8 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
+    <string name="summary_budget_increase_message">El modelo agotó los tokens de salida antes de terminar el resumen. ¿Quieres aumentar el límite a %1$d tokens y volver a intentarlo? Los próximos resúmenes también usarán este límite.</string>
+    <string name="summary_budget_increase_retry">Aumentar y reintentar</string>
     <string name="summary_token_limit_title">Límite de salida del resumen alcanzado</string>
     <string name="summary_token_limit_message">El resumen alcanzó el límite de tokens de salida y no se guardó. El razonamiento también consume este límite. Ve a Ajustes → “%1$s” → “%2$s”, aumenta “%3$s” e inténtalo de nuevo.</string>
     <string name="summary_go_to_settings">Ir a ajustes</string>

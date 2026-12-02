@@ -138,6 +138,9 @@ sealed class ChatDialogState {
     /** 代写失败后保留错误原因，直到用户关闭提示。 */
     data class WritingFailure(val message: String) : ChatDialogState()
 
+    /** 展示确认后将写入全局设置的翻倍预算。 */
+    data class ConfirmSummaryBudgetIncrease(val proposedTokens: Int) : ChatDialogState()
+
     /** 摘要被输出额度截断，等待用户前往全局设置调整。 */
     data object SummaryTokenLimit : ChatDialogState()
 

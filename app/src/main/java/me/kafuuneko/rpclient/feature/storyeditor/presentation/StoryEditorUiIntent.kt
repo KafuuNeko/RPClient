@@ -89,6 +89,9 @@ sealed class StoryEditorUiIntent {
 
     data object SummarizeStory : StoryEditorUiIntent()
 
+    /** 接受或拒绝本次摘要的输出预算翻倍建议。 */
+    data class ResolveSummaryBudgetIncrease(val accepted: Boolean) : StoryEditorUiIntent()
+
     data object CancelStorySummary : StoryEditorUiIntent()
 
     data object ConfirmStorySummary : StoryEditorUiIntent()

@@ -79,17 +79,15 @@ import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.defaults.DefaultNames
-import me.kafuuneko.rpclient.libs.llm.GenerationFailure as LLMGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
-import me.kafuuneko.rpclient.libs.llm.LLMResponseException
-import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
-import me.kafuuneko.rpclient.libs.llm.model.isOutputIncomplete
-import me.kafuuneko.rpclient.libs.llm.model.isOutputTokenLimitReached
 import me.kafuuneko.rpclient.libs.prompt.macro.resolveCharacterUserMacros
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputTruncatedException
+import me.kafuuneko.rpclient.libs.prompt.summary.requireCompleteSummaryOutput
 import me.kafuuneko.rpclient.libs.prompt.summary.summarySafeContent
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.Story
@@ -210,6 +208,8 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
 
     /** 当前故事摘要生成的协程 Job。 */
     private var mSummaryJob: Job? = null
+
+    private val mSummaryBudgetRetry = SummaryBudgetRetry()
 
     /** 正在进行中的活跃生成任务状态快照。 */
     private var mActiveGeneration: ActiveStoryGeneration? = null
@@ -988,6 +988,10 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     @UiIntentObserver(StoryEditorUiIntent.CloseStorySettings::class)
     private suspend fun onCloseStorySettings() {
         val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
+        if (uiState.dialogState is StoryEditorDialogState.ConfirmSummaryBudgetIncrease) {
+            mSummaryBudgetRetry.resolve(false)
+            return
+        }
         if (uiState.dialogState is StoryEditorDialogState.DeleteStory) return
         val settings = uiState.pageState as? StoryEditorPageState.Settings
         if (settings?.isSaving == true) return
@@ -1759,12 +1763,39 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             export { mStoryArchiveRepository.exportArchiveToUri(uiState.storyId, intent.uri) }
         }
 
+    /** 弹窗的确认与取消均交还给发起本次摘要的协程处理。 */
+    @UiIntentObserver(StoryEditorUiIntent.ResolveSummaryBudgetIncrease::class)
+    private fun onResolveSummaryBudgetIncrease(intent: StoryEditorUiIntent.ResolveSummaryBudgetIncrease) {
+        if (getOrNull<StoryEditorUiState.Normal>()?.dialogState is StoryEditorDialogState.ConfirmSummaryBudgetIncrease) {
+            mSummaryBudgetRetry.resolve(intent.accepted)
+        }
+    }
+
+    /** 在预算确认与摘要生成状态之间切换，保留用户当前的编辑内容。 */
+    private fun showSummaryBudgetPrompt(proposed: Int?) {
+        val current = getOrNull<StoryEditorUiState.Normal>() ?: run {
+            mSummaryBudgetRetry.resolve(false)
+            return
+        }
+        val dialog = if (proposed != null) {
+            StoryEditorDialogState.ConfirmSummaryBudgetIncrease(proposed)
+        } else {
+            if (current.dialogState !is StoryEditorDialogState.ConfirmSummaryBudgetIncrease) return
+            StoryEditorDialogState.SummarizingStory
+        }
+        current.copy(dialogState = dialog).setup()
+    }
+
     /**
      * 关闭或丢弃当前展示的弹窗对话框。
      */
     @UiIntentObserver(StoryEditorUiIntent.DismissDialog::class)
     private fun onDismissDialog() {
         val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
+        if (uiState.dialogState is StoryEditorDialogState.ConfirmSummaryBudgetIncrease) {
+            mSummaryBudgetRetry.resolve(false)
+            return
+        }
         if (uiState.dialogState == StoryEditorDialogState.None) return
         if ((uiState.dialogState as? StoryEditorDialogState.DeleteStory)?.isDeleting == true) return
         val import = uiState.dialogState as? StoryEditorDialogState.ImportPreview
@@ -1837,35 +1868,39 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     ) {
         try {
             val templates = mPromptPresets.getActiveSnapshot()
-            // 在后台线程构建摘要 Prompt 请求体
-            val request = withContext(Dispatchers.Default) {
-                mStorySummaryPromptBuilder.build(
-                    templates = templates,
-                    memory = memory,
-                    currentSummary = currentSummary,
-                    content = sourceContent,
-                    provider = provider,
-                    userName = mPersonas.get(requireNotNull(mStoryRepository.getStory(storyId)).userPersonaId).name,
-                    primaryCharacterName = primaryCharacterName,
-                )
+            val userName = withContext(Dispatchers.IO) {
+                val story = mStoryRepository.getStory(storyId) ?: return@withContext null
+                mPersonas.get(story.userPersonaId).name
+            } ?: error("Story unavailable")
+            val summary = mSummaryBudgetRetry.run(
+                initialBudget = provider.maxTokens,
+                contextTokens = provider.contextTokens,
+                onPrompt = ::showSummaryBudgetPrompt,
+            ) { budget ->
+                val attemptProvider = provider.copy(maxTokens = budget)
+                // 在后台线程构建摘要 Prompt 请求体
+                val request = withContext(Dispatchers.Default) {
+                    mStorySummaryPromptBuilder.build(
+                        templates = templates,
+                        memory = memory,
+                        currentSummary = currentSummary,
+                        content = sourceContent,
+                        provider = attemptProvider,
+                        userName = userName,
+                        primaryCharacterName = primaryCharacterName,
+                    )
+                }
+                // 调用模型生成摘要文本并清洗
+                val response = withContext(Dispatchers.IO) {
+                    mLLMRepository.generateWithProvider(
+                        provider = attemptProvider,
+                        request = request,
+                        routingSessionKey = "story:$storyId",
+                    )
+                }
+                response.requireCompleteSummaryOutput()
+                response.content.summarySafeContent().trim()
             }
-            // 调用模型生成摘要文本并清洗
-            val response = withContext(Dispatchers.IO) {
-                mLLMRepository.generateWithProvider(
-                    provider = provider,
-                    request = request,
-                    routingSessionKey = "story:$storyId",
-                )
-            }
-            // 先检查服务端截断原因，避免将思考耗尽额度误报为空文本。
-            if (response.isOutputTokenLimitReached()) {
-                val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
-                if (uiState.dialogState != StoryEditorDialogState.SummarizingStory) return
-                uiState.copy(dialogState = StoryEditorDialogState.SummaryTokenLimit).setup()
-                return
-            }
-            if (response.isOutputIncomplete()) throw LLMResponseException("incomplete_summary")
-            val summary = response.content.summarySafeContent().trim()
             if (summary.isBlank()) error("Story summary response is empty")
             val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
             if (uiState.dialogState != StoryEditorDialogState.SummarizingStory) return
@@ -1893,8 +1928,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
                 ).setup()
                 return
             }
-            val cause = classifyGenerationFailure(error)
-            if (cause is LLMGenerationFailure.EmptyResponse && cause.outputTokenLimitReached) {
+            if (error is SummaryOutputTruncatedException) {
                 uiState.copy(dialogState = StoryEditorDialogState.SummaryTokenLimit).setup()
                 return
             }

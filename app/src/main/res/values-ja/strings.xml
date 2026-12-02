@@ -1134,6 +1134,8 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
+    <string name="summary_budget_increase_message">出力トークンを使い切ったため、要約が途中で終了しました。要約の出力上限を %1$d トークンに増やして再試行しますか？ 今後の要約にも新しい上限が適用されます。</string>
+    <string name="summary_budget_increase_retry">上限を増やして再試行</string>
     <string name="summary_token_limit_title">要約の出力上限に達しました</string>
     <string name="summary_token_limit_message">要約が出力トークンの上限に達したため、今回の結果は保存されていません。モデルの思考もこの上限に含まれます。設定 → “%1$s” → “%2$s”で“%3$s”を増やしてから、もう一度お試しください。</string>
     <string name="summary_go_to_settings">設定を開く</string>

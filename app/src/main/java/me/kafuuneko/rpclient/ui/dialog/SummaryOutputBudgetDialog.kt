@@ -31,3 +31,15 @@ internal fun SummaryOutputBudgetDialog(
         onConfirm = onOpenSettings,
     )
 }
+
+/** 展示实际的新预算，关闭或返回均作为拒绝本次调整处理。 */
+@Composable
+internal fun SummaryBudgetIncreaseDialog(proposedTokens: Int, onDecision: (Boolean) -> Unit) {
+    AppConfirmDialog(
+        onDismissRequest = { onDecision(false) },
+        title = stringResource(R.string.summary_token_limit_title),
+        message = stringResource(R.string.summary_budget_increase_message, proposedTokens),
+        confirmText = stringResource(R.string.summary_budget_increase_retry),
+        onConfirm = { onDecision(true) },
+    )
+}

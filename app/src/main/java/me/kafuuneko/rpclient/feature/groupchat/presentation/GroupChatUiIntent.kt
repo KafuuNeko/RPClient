@@ -102,6 +102,9 @@ sealed class GroupChatUiIntent {
 
     data object SummarizeNow : GroupChatUiIntent()
 
+    /** 接受或拒绝本次摘要的输出预算翻倍建议。 */
+    data class ResolveSummaryBudgetIncrease(val accepted: Boolean) : GroupChatUiIntent()
+
     data object CancelSummary : GroupChatUiIntent()
 
     data object RestorePreviousSummary : GroupChatUiIntent()

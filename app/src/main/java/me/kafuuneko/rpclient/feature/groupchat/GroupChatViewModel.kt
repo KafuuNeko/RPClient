@@ -86,14 +86,11 @@ import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
 import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
-import me.kafuuneko.rpclient.libs.llm.LLMResponseException
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
-import me.kafuuneko.rpclient.libs.llm.model.isOutputTokenLimitReached
-import me.kafuuneko.rpclient.libs.llm.model.isOutputIncomplete
 import me.kafuuneko.rpclient.libs.macro.MacroExpansionException
 import me.kafuuneko.rpclient.libs.media.CharacterAvatarLoader
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
@@ -107,7 +104,10 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputTruncatedException
+import me.kafuuneko.rpclient.libs.prompt.summary.requireCompleteSummaryOutput
 import me.kafuuneko.rpclient.libs.prompt.summary.classicSummaryInstruction
 import me.kafuuneko.rpclient.libs.prompt.summary.nextSummaryCandidateWindowSize
 import me.kafuuneko.rpclient.libs.prompt.summary.summaryCandidateMessageLimit
@@ -441,6 +441,8 @@ class GroupChatViewModel :
     /** 当前正在运行的模型生成任务协程 Job，用于停止生成并防止并发请求。 */
     private var mGenerationJob: Job? = null
 
+    private val mSummaryBudgetRetry = SummaryBudgetRetry()
+
     /** 首次页面读取任务，加载期间返回时取消。 */
     private var mInitialLoadJob: Job? = null
 
@@ -706,6 +708,10 @@ class GroupChatViewModel :
     private suspend fun onBack() {
         val uiState = uiStateFlow.value
         if (uiState !is GroupChatUiState.Normal && uiState !is GroupChatUiState.Loading) return
+        if (uiState is GroupChatUiState.Normal && uiState.dialogState is GroupChatDialogState.ConfirmSummaryBudgetIncrease) {
+            onDismissDialog()
+            return
+        }
         if (uiState is GroupChatUiState.Normal && uiState.dialogState.isBlocking()) return
         if (uiState is GroupChatUiState.Normal && uiState.page == GroupChatPage.Settings) {
             requestCloseSettings(uiState = uiState, dismissOpenDialog = true)
@@ -1326,6 +1332,7 @@ class GroupChatViewModel :
 
     /** 判断当前对话框是否属于不可随意打断的阻塞进度状态。 */
     private fun GroupChatDialogState.isBlocking(): Boolean = when (this) {
+        is GroupChatDialogState.ConfirmSummaryBudgetIncrease,
         GroupChatDialogState.Saving,
         GroupChatDialogState.Branching,
         GroupChatDialogState.Deleting,
@@ -2762,12 +2769,39 @@ class GroupChatViewModel :
         GroupChatUiState.finished(uiStateFlow.value).setup()
     }
 
+    /** 弹窗的确认与取消均交还给发起本次摘要的协程处理。 */
+    @UiIntentObserver(GroupChatUiIntent.ResolveSummaryBudgetIncrease::class)
+    private fun onResolveSummaryBudgetIncrease(intent: GroupChatUiIntent.ResolveSummaryBudgetIncrease) {
+        if (getOrNull<GroupChatUiState.Normal>()?.dialogState is GroupChatDialogState.ConfirmSummaryBudgetIncrease) {
+            mSummaryBudgetRetry.resolve(intent.accepted)
+        }
+    }
+
+    /** 在预算确认与摘要生成状态之间切换，保留用户当前的编辑内容。 */
+    private fun showSummaryBudgetPrompt(proposed: Int?, manual: Boolean) {
+        val current = getOrNull<GroupChatUiState.Normal>() ?: run {
+            mSummaryBudgetRetry.resolve(false)
+            return
+        }
+        val dialog = if (proposed != null) {
+            GroupChatDialogState.ConfirmSummaryBudgetIncrease(proposed)
+        } else {
+            if (current.dialogState !is GroupChatDialogState.ConfirmSummaryBudgetIncrease) return
+            if (manual) GroupChatDialogState.Summarizing else GroupChatDialogState.None
+        }
+        current.copy(dialogState = dialog).setup()
+    }
+
     /**
      * 关闭当前展示的弹窗对话框；关闭失败或模型配置弹窗时一并放弃本次重试批次并回到空闲状态。
      */
     @UiIntentObserver(GroupChatUiIntent.DismissDialog::class)
     private fun onDismissDialog() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
+        if (uiState.dialogState is GroupChatDialogState.ConfirmSummaryBudgetIncrease) {
+            mSummaryBudgetRetry.resolve(false)
+            return
+        }
         if (uiState.dialogState == GroupChatDialogState.None || uiState.dialogState.isBlocking()) {
             return
         }
@@ -3307,57 +3341,25 @@ class GroupChatViewModel :
             val provider = withContext(Dispatchers.IO) {
                 mProviderSelectionResolver.requireSummaryProvider()
             }
-            val maximumCandidates = summaryCandidateMessageLimit(
-                maxContextTokens = provider.contextTokens,
-                responseTokens = provider.maxTokens,
-                configuredMaxMessages = if (summaryMode == SummaryMode.Raw) {
-                    AppModel.summaryMaxMessagesPerRequest
-                } else AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
-            )
-            val initialWindowSize =
-                if (summaryMode == SummaryMode.Classic) maximumCandidates else minOf(
-                    a = INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE,
-                    b = maximumCandidates,
-                )
-            val initialData = withContext(Dispatchers.IO) {
-                mGroupChatRepository.getGroupChatSummaryData(
+            val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
+            val (prepared, summaryContent) = mSummaryBudgetRetry.run(
+                initialBudget = provider.maxTokens,
+                contextTokens = provider.contextTokens,
+                onPrompt = { showSummaryBudgetPrompt(it, manual) },
+            ) { budget ->
+                val attemptProvider = provider.copy(maxTokens = budget)
+                val prepared = prepareGroupSummaryForBudget(
                     sessionId = sessionId,
-                    maxCandidateMessages = initialWindowSize,
-                    mode = summaryMode,
                     manual = manual,
+                    templates = promptTemplates,
+                    summaryMode = summaryMode,
+                    provider = attemptProvider,
+                    settings = settings,
                     draft = draft,
-                    editSession = { settings?.applyToSession(it) ?: it },
-                )
+                ) ?: return@run null
+                currentCoroutineContext().ensureActive()
+                prepared to generateSummaryContent(sessionId, attemptProvider, prepared.request)
             } ?: return
-            // 空窗或缺少 Classic 所需的角色时不发送请求，收尾统一关闭摘要弹窗。
-            if (initialData.data.messages.isEmpty()) {
-                if (manual) AppViewEvent.PopupToastMessageByResId(R.string.no_unsummarized_messages)
-                    .tryEmit()
-                return
-            }
-            if (summaryMode == SummaryMode.Classic && initialData.data.members.isEmpty()) {
-                if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
-                return
-            }
-            // 格式化与 Token 统计在后台线程按需扩展，主线程只负责状态调度
-            val prepared = prepareGroupSummaryRequest(
-                templates = templates ?: mPromptPresets.getActiveSnapshot(),
-                sessionId = sessionId,
-                provider = provider,
-                initialData = initialData,
-                initialWindowSize = initialWindowSize,
-                maximumCandidates = maximumCandidates,
-                mode = summaryMode,
-                manual = manual,
-                settings = settings,
-                draft = draft,
-            ) ?: return
-            currentCoroutineContext().ensureActive()
-            val summaryContent = generateSummaryContent(
-                sessionId = sessionId,
-                provider = provider,
-                request = prepared.request,
-            ) ?: return
             currentCoroutineContext().ensureActive()
             if (summaryEditor != null) {
                 // 只发布完整草稿，取消、失败或额度截断均不会追加回退版本。
@@ -3405,14 +3407,12 @@ class GroupChatViewModel :
                 ).setup()
                 return@onFailure
             }
-            val cause = classifyGenerationFailure(throwable)
-            // Repository 会先拦截空正文，因此额度提示还必须覆盖异常路径。
-            if (cause is GenerationFailure.EmptyResponse && cause.outputTokenLimitReached) {
+            if (throwable is SummaryOutputTruncatedException) {
                 val uiState = getOrNull<GroupChatUiState.Normal>() ?: return@onFailure
                 uiState.copy(dialogState = GroupChatDialogState.SummaryTokenLimit).setup()
                 return@onFailure
             }
-            val imageFailure = cause is GenerationFailure.Image
+            val imageFailure = classifyGenerationFailure(throwable) is GenerationFailure.Image
             if (!manual && imageFailure) {
                 mGroupChatRepository.updateAutoSummaryPaused(sessionId = sessionId, paused = true)
                 AppViewEvent.PopupToastMessageByResId(R.string.image_summary_paused).tryEmit()
@@ -3430,18 +3430,75 @@ class GroupChatViewModel :
         }
     }
 
+    /** 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。 */
+    private suspend fun prepareGroupSummaryForBudget(
+        sessionId: Long,
+        manual: Boolean,
+        templates: PromptTemplateSnapshot,
+        summaryMode: SummaryMode,
+        provider: LLMProvider,
+        settings: GroupChatSettingsState?,
+        draft: SummaryDraftContext?,
+    ): PreparedGroupSummaryRequest? {
+        val maximumCandidates = summaryCandidateMessageLimit(
+            maxContextTokens = provider.contextTokens,
+            responseTokens = provider.maxTokens,
+            configuredMaxMessages = if (summaryMode == SummaryMode.Raw) {
+                AppModel.summaryMaxMessagesPerRequest
+            } else AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
+        )
+        val initialWindowSize =
+            if (summaryMode == SummaryMode.Classic) maximumCandidates else minOf(
+                a = INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE,
+                b = maximumCandidates,
+            )
+        val initialData = withContext(Dispatchers.IO) {
+            mGroupChatRepository.getGroupChatSummaryData(
+                sessionId = sessionId,
+                maxCandidateMessages = initialWindowSize,
+                mode = summaryMode,
+                manual = manual,
+                draft = draft,
+                editSession = { settings?.applyToSession(it) ?: it },
+            )
+        } ?: return null
+        // 空窗或缺少 Classic 所需的角色时不发送请求，收尾统一关闭摘要弹窗。
+        if (initialData.data.messages.isEmpty()) {
+            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.no_unsummarized_messages)
+                .tryEmit()
+            return null
+        }
+        if (summaryMode == SummaryMode.Classic && initialData.data.members.isEmpty()) {
+            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
+            return null
+        }
+        // 格式化与 Token 统计在后台线程按需扩展，主线程只负责状态调度
+        return prepareGroupSummaryRequest(
+            templates = templates,
+            sessionId = sessionId,
+            provider = provider,
+            initialData = initialData,
+            initialWindowSize = initialWindowSize,
+            maximumCandidates = maximumCandidates,
+            mode = summaryMode,
+            manual = manual,
+            settings = settings,
+            draft = draft,
+        )
+    }
+
     /**
      * 生成一批完整群聊摘要，任何批次截断时都中止本轮重做。
      * @param sessionId 请求归属的群聊会话。
      * @param provider 本轮固定的摘要模型。
      * @param request 已按单次预算选择的摘要请求。
-     * @return 完整正文，输出额度不足时展示提示并返回 null。
+     * @return 完整正文，输出额度不足时中止当前尝试。
      */
     private suspend fun generateSummaryContent(
         sessionId: Long,
         provider: LLMProvider,
         request: LLMGenerationRequest,
-    ): String? {
+    ): String {
         val response = withContext(Dispatchers.IO) {
             mLLMRepository.generateWithProvider(
                 provider = provider,
@@ -3450,12 +3507,7 @@ class GroupChatViewModel :
             )
         }
         // 中间批次也必须完整，避免后续摘要继承被截断的记忆。
-        if (response.isOutputTokenLimitReached()) {
-            getOrNull<GroupChatUiState.Normal>()
-                ?.copy(dialogState = GroupChatDialogState.SummaryTokenLimit)?.setup()
-            return null
-        }
-        if (response.isOutputIncomplete()) throw LLMResponseException("incomplete_summary")
+        response.requireCompleteSummaryOutput()
         val content = response.content.summarySafeContent()
         check(content.isNotBlank()) { "Empty summary content" }
         currentCoroutineContext().ensureActive()
@@ -3532,7 +3584,7 @@ class GroupChatViewModel :
                 sessionId = sessionId,
                 provider = provider,
                 request = prepared.request,
-            ) ?: return null
+            )
             val currentDraft = checkNotNull(generationDraft)
             generationDraft = currentDraft.copy(
                 current = currentDraft.current.copy(
@@ -3893,14 +3945,7 @@ class GroupChatViewModel :
             )
         } else next.conversationState
         // 自动摘要后的刷新可能与用户关闭弹窗或前往设置同时发生，保留最新的弹窗状态。
-        val summaryDialogChanged = dialogState != latest.dialogState && when (dialogState) {
-            GroupChatDialogState.Summarizing,
-            GroupChatDialogState.SummaryTokenLimit,
-            is GroupChatDialogState.SummaryOutputBudgetTooHigh -> true
-
-            else -> false
-        }
-        val nextDialog = if (preserveLiveRuntimeState || summaryDialogChanged) {
+        val nextDialog = if (preserveLiveRuntimeState || dialogState == beforeLoad.dialogState) {
             latest.dialogState
         } else {
             next.dialogState

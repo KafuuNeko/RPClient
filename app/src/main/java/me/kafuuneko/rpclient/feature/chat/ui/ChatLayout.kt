@@ -38,6 +38,7 @@ import me.kafuuneko.rpclient.ui.dialog.PromptInspectorDialog
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialog
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialogEntry
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialogGroup
+import me.kafuuneko.rpclient.ui.dialog.SummaryBudgetIncreaseDialog
 import me.kafuuneko.rpclient.ui.dialog.SummaryOutputBudgetDialog
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.theme.DefaultCharacterAccentColor
@@ -128,6 +129,11 @@ private fun DialogSwitch(
         is ChatDialogState.AddLorebooks -> ChatAddLorebooksDialog(
             dialogState = dialogState,
             emit = emit,
+        )
+
+        is ChatDialogState.ConfirmSummaryBudgetIncrease -> SummaryBudgetIncreaseDialog(
+            proposedTokens = dialogState.proposedTokens,
+            onDecision = { ChatUiIntent.ResolveSummaryBudgetIncrease(it).emit() },
         )
 
         is ChatDialogState.SummaryOutputBudgetTooHigh -> SummaryOutputBudgetDialog(
