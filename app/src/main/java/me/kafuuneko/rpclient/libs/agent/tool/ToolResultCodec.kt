@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.agent.tool
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 
 /** 稳定字段编码工具结果，避免 R8 改名及直接序列化闭包/业务上下文。 */
 object ToolResultCodec {
@@ -19,11 +20,13 @@ object ToolResultCodec {
                 result.writeDisposition?.let { addProperty("writeDisposition", it.name) }
                 addProperty("truncated", result.truncated)
                 result.textOffset?.let { addProperty("textOffset", it) }
+                result.nextOffset?.let { addProperty("nextOffset", it) }
                 result.nextCursor?.let { addProperty("nextCursor", it) }
             }
 
             is ToolResult.RecoverableError -> {
                 addProperty("kind", "recoverable_error")
+                result.httpStatus?.let { addProperty("httpStatus", it) }
                 addProperty("code", result.code)
                 result.hint?.trim()?.takeIf(String::isNotEmpty)
                     ?.let { addProperty("hint", it.take(240)) }
@@ -65,7 +68,8 @@ object ToolResultCodec {
                 addProperty("text", text.take(end))
                 if (has("untrusted")) addProperty("nextPageOffset", next)
             }
-            addProperty("nextCursor", next.toString())
+            addProperty("nextOffset", next)
+            remove("nextCursor")
             addProperty("truncated", true)
         }
     }
@@ -80,11 +84,13 @@ object ToolResultCodec {
                 value["truncated"].asBoolean,
                 value["nextCursor"]?.asString,
                 value["textOffset"]?.asInt,
+                nextOffset = value["nextOffset"]?.asInt,
             )
 
             "recoverable_error" -> ToolResult.RecoverableError(
                 value["code"].asString,
-                value["hint"]?.asString
+                value["hint"]?.asString,
+                value["httpStatus"]?.asInt,
             )
 
             "fatal_error" -> ToolResult.FatalError(value["code"].asString)

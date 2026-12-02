@@ -6,8 +6,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
-import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 
 /** 用户可见的有界预览，绝不接收工具参数、原始结果、签名或认证信息。 */
 data class AgentProgress(
@@ -21,7 +21,7 @@ data class AgentProgress(
 
 /**
  * 流式预览与持久化账本隔离。
- * - 每次请求最多保留 6,000 字符，以 80ms 水位发布合并后的最新状态。
+ * - 以 80ms 水位发布合并后的最新状态。
  * - 状态流天然合并慢读者，不逐 Token 写入 Room。
  */
 class AgentProgressStore {
@@ -58,8 +58,8 @@ class AgentProgressStore {
     fun append(conversation: ConversationRef, runId: String, text: String, reasoning: Boolean) {
         mValues.compute(conversation.key) { _, previous ->
             val current = previous?.takeIf { it.runId == runId } ?: AgentProgress(runId)
-            if (reasoning) current.copy(reasoning = (current.reasoning + text).takeLast(6000)) else current.copy(
-                text = (current.text + text).takeLast(6000)
+            if (reasoning) current.copy(reasoning = (current.reasoning + text)) else current.copy(
+                text = (current.text + text)
             )
         }
         publish(conversation, false)
@@ -69,8 +69,8 @@ class AgentProgressStore {
     fun complete(conversation: ConversationRef, runId: String, text: String, reasoning: String) {
         mValues[conversation.key] =
             (mValues[conversation.key]?.takeIf { it.runId == runId } ?: AgentProgress(runId)).copy(
-                text = text.takeLast(6000),
-                reasoning = reasoning.takeLast(6000)
+                text = text,
+                reasoning = reasoning
             )
         publish(
             conversation,
@@ -93,7 +93,7 @@ class AgentProgressStore {
     }
 }
 
-/** 只有禁工具收尾阶段才允许把流式片段视为可接受正文。 */
+/** 识别到工具调用时立即丢弃本轮的正文候选。 */
 internal data class AgentPartialReply(
     val token: AgentExecutionToken,
     val plan: AgentTurnPlan,

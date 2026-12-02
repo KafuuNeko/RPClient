@@ -42,9 +42,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentPolicyItem
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.model.builtinPolicyDescription
 import me.kafuuneko.rpclient.model.builtinPolicyTitle
-import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface

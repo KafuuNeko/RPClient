@@ -10,9 +10,10 @@ import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyTab
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiIntent
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiState
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentToolItem
-import me.kafuuneko.rpclient.libs.agent.connection.BuiltinToolOverrideCodec
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigurationStatus
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
@@ -20,7 +21,6 @@ import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
-import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 

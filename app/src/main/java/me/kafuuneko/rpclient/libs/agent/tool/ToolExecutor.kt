@@ -10,8 +10,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointStore
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAuthorizationRevokedException
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
@@ -38,7 +41,6 @@ data class ToolCallRequest(
 class ToolExecutor(
     private val mRegistry: ToolRegistry,
     private val mRuns: AgentRunRepository,
-    private val mCheckpoints: AgentCheckpointStore,
 ) {
     /** 按序执行本轮调用；等待用户或致命错误后不再派发后续动作。 */
     suspend fun executeBatch(
@@ -214,7 +216,14 @@ class ToolExecutor(
             return ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)
         }
         val commit = (action as? ToolAction.LocalWrite)?.commit ?: {}
-        return saveResult(token, tool, invocation, result, commit)
+        return saveResult(
+            token,
+            tool,
+            invocation,
+            result,
+            (action as? ToolAction.LocalWrite)?.stagedProposal,
+            commit
+        )
     }
 
     private suspend fun replay(invocation: ToolInvocation): ToolResult {
@@ -225,13 +234,7 @@ class ToolExecutor(
             )
         ) return ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)
         // 读取并校验检查点载荷与指纹，解码已固定的工具结果。
-        val key =
-            invocation.checkpointKey
-                ?: return ToolResult.FatalError(ToolErrorCode.TOOL_CHECKPOINT_MISSING)
-        val digest =
-            invocation.resultDigest
-                ?: return ToolResult.FatalError(ToolErrorCode.TOOL_CHECKPOINT_MISSING)
-        val payload = mCheckpoints.read(key, digest)
+        val payload = mRuns.readCheckpoint(invocation.runId, invocation.id)
             ?: return ToolResult.FatalError(ToolErrorCode.TOOL_CHECKPOINT_MISSING)
         return runCatching {
             when (val result = ToolResultCodec.decode(payload.getAsJsonObject("result"))) {
@@ -250,6 +253,7 @@ class ToolExecutor(
         tool: RegisteredAgentTool,
         invocation: ToolInvocation,
         result: ToolResult,
+        stagedProposal: JsonObject? = null,
         commit: suspend () -> Unit = {},
     ): ToolResult {
         // 写入结果超限时不能执行 commit，避免界面报错但实际已悄悄修改数据。
@@ -258,11 +262,10 @@ class ToolExecutor(
         val accepted =
             if (encoded == null) ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE) else result
         val payload = JsonObject().apply {
+            stagedProposal?.let { add("proposal", it) }
             addProperty("writesMemory", tool.definition.writesMemory)
             add("result", encoded ?: ToolResultCodec.encode(accepted))
         }
-        val key = "invocation/${invocation.id}"
-        val digest = mCheckpoints.write(key, payload)
         val state = when (accepted) {
             is ToolResult.Success -> ToolInvocationState.Completed
             is ToolResult.AwaitingUser -> ToolInvocationState.AwaitingUser
@@ -272,8 +275,7 @@ class ToolExecutor(
             token = token,
             invocationId = invocation.id,
             definition = tool.definition,
-            resultDigest = digest,
-            checkpointKey = key,
+            payload = payload,
             state = state,
             writeDisposition = (accepted as? ToolResult.Success)?.writeDisposition?.name,
             displaySummary = (accepted as? ToolResult.Success)?.displaySummary,

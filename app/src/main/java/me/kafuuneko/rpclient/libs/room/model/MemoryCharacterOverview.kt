@@ -7,3 +7,11 @@ data class MemoryCharacterOverview(
     val avatar: String,
     val memoryCount: Int
 )
+
+/** 记忆中心中可直接打开的会话条目，两种会话表的 ID 各自独立。 */
+data class MemoryConversationOverview(
+    val id: Long,
+    val title: String,
+    val isGroup: Boolean,
+    val latest: Long
+)

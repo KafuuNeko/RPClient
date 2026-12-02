@@ -1,8 +1,8 @@
 package me.kafuuneko.rpclient.libs.agent.tool.builtin.memory
 
 import com.google.gson.JsonObject
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.textPage
@@ -21,7 +21,7 @@ class ReadMemoryTool(config: EffectiveToolConfig, private val mMemory: MemoryWri
         // 按固定字符窗口分页返回正文，并附带当前提案与状态标记。
         val page = textPage(
             entry["body"].asString,
-            arguments["cursor"]?.asInt ?: 0,
+            arguments["offset"]?.asInt ?: 0,
             "revision",
             entry["revision"].asLong
         )

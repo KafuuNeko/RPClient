@@ -35,7 +35,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiInt
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.ui.dialog.AppCodeEditorDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
-import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 
 
 /** 渲染 HTTP 或公网读取工具的结构化编辑弹窗，复杂 JSON 由独立子编辑器承接。 */
@@ -151,7 +151,7 @@ private fun AdvancedHttpMappingFields(
     )
     AnimatedVisibility(visible = showAdvancedMapping) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
+            PageOutlinedTextField(
                 value = dialog.errorPath,
                 onValueChange = { ToolSettingsUiIntent.ChangeToolErrorPath(it).emit() },
                 label = { Text(stringResource(R.string.tool_settings_error_path)) },
@@ -161,7 +161,7 @@ private fun AdvancedHttpMappingFields(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            PageOutlinedTextField(
                 value = dialog.nextCursorPath,
                 onValueChange = {
                     ToolSettingsUiIntent.ChangeToolNextCursorPath(it).emit()
@@ -197,7 +197,7 @@ private fun HttpToolIdentityFields(
     connections: List<ToolConnectionListItem>
 ) {
     val isReader = dialog.kind == HttpToolKind.ReadUrl
-    OutlinedTextField(
+    PageOutlinedTextField(
         value = dialog.name,
         onValueChange = { ToolSettingsUiIntent.ChangeToolName(it).emit() },
         label = { Text(stringResource(R.string.tool_settings_function_name_label)) },
@@ -207,7 +207,7 @@ private fun HttpToolIdentityFields(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
     )
-    OutlinedTextField(
+    PageOutlinedTextField(
         value = dialog.description,
         onValueChange = { ToolSettingsUiIntent.ChangeToolDescription(it).emit() },
         label = { Text(stringResource(R.string.tool_settings_description)) },
@@ -255,7 +255,7 @@ private fun HttpToolMappingFields(
             enabled = !busy,
             emit = emit,
         )
-        OutlinedTextField(
+        PageOutlinedTextField(
             value = dialog.responsePath,
             onValueChange = { ToolSettingsUiIntent.ChangeToolResponsePath(it).emit() },
             label = { Text(stringResource(R.string.tool_settings_response_path)) },

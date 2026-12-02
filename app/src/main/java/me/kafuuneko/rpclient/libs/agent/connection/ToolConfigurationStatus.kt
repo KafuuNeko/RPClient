@@ -1,10 +1,10 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailability
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailabilityState
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
-import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 
 /** 配置就绪状态的单一解析入口，页面与执行工具共享连接及凭据判定。 */
 class ToolConfigurationStatus(

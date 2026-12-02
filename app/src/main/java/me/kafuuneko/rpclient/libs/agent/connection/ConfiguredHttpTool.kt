@@ -1,7 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
 import com.google.gson.JsonObject
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractExternalTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.ExternalRequestPlan

@@ -43,7 +43,7 @@ import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
 import me.kafuuneko.rpclient.ui.theme.AccentSkyColor
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
-import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
+import me.kafuuneko.rpclient.ui.widgets.PageButton
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.RpSegmentedTabs
@@ -55,8 +55,9 @@ internal fun ToolSettingsHeader(
     enabled: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
+    if (tab == ToolSettingsTab.Policy) return
     RpSegmentedTabs(
-        tabs = ToolSettingsTab.entries,
+        tabs = ToolSettingsTab.entries.filterNot { it == ToolSettingsTab.Policy },
         selectedTab = tab,
         onTabSelected = { selected ->
             if (enabled) ToolSettingsUiIntent.SelectTab(selected).emit()
@@ -190,7 +191,7 @@ internal fun EmptyToolsCard(
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Button(
+            PageButton(
                 onClick = { ToolSettingsUiIntent.CreateTemplate(readUrl = true).emit() },
                 enabled = enabled,
                 shape = RoundedCornerShape(12.dp),
@@ -251,7 +252,7 @@ internal fun EmptyConnectionsCard(
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Button(
+            PageButton(
                 onClick = onCreate,
                 enabled = enabled,
                 shape = RoundedCornerShape(12.dp),

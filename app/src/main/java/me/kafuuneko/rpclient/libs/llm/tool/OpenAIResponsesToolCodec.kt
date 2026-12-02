@@ -1,16 +1,17 @@
 package me.kafuuneko.rpclient.libs.llm.tool
 
-import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.llm.adapter.OpenAIResponsesResponseCodec
-import me.kafuuneko.rpclient.libs.llm.adapter.arrayOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
+import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
+import me.kafuuneko.rpclient.libs.llm.adapter.responsesText
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
@@ -64,10 +65,7 @@ internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
                 is LLMToolChoice.Named -> jsonObject("type" to "function", "name" to choice.name)
             }
         )
-        // store=false 时服务端不会保留推理上下文，必须显式要求可续接密文。
-        val include =
-            payload.arrayOrNull("include") ?: JsonArray().also { payload.add("include", it) }
-        if (include.none { it.asString == "reasoning.encrypted_content" }) include.add("reasoning.encrypted_content")
+
     }
 
     /** 解析完整响应并保留原生续接载荷，终态由公共校验器复核。 */
@@ -87,14 +85,17 @@ internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
                 it.cleanString("type")
                     .endsWith("_call") && it.cleanString("type") !in supportedCalls
             }) throw LLMToolProtocolException("unsupported_call")
-        val text =
-            output.filter { it.cleanString("type") == "message" }.flatMap { it.objects("content") }
-                .joinToString("") {
-                    if (it.cleanString("type") == "refusal") throw LLMToolProtocolException("refusal")
-                    it.cleanString("text")
-                }
-        val reasoning = output.filter { it.cleanString("type") == "reasoning" }
-            .flatMap { it.objects("summary") }.joinToString("") { it.cleanString("text") }
+        val parts = output.flatMapIndexed { index, item ->
+            if (item.cleanString("type") in setOf(
+                    "message",
+                    "reasoning"
+                )
+            ) OpenAIResponsesResponseCodec.itemContents(item, index)
+            else emptyList()
+        }
+        if (parts.any { it.key.type == "refusal" }) throw LLMToolProtocolException("refusal")
+        val text = parts.filterNot { it.isReasoning }.joinToString("") { it.text }
+        val reasoning = parts.filter { it.isReasoning }.joinToString("") { it.text }
         return LLMToolTurn(
             text,
             calls,
@@ -108,7 +109,27 @@ internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
 
     /** 终态完整快照含全部原生 Item；中途增量不能自行拼造缺失签名。 */
     override fun stream(): ToolStreamAccumulator = object : ToolStreamAccumulator {
-        private var result: JsonObject? = null
+        private val mCommentary = mutableSetOf<Int>()
+        private var mResult: JsonObject? = null
+        override val isTerminal: Boolean get() = mResult != null
+        override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
+            val item = data.objectOrNull("item")
+            val index = data.intOrNull("output_index")
+            if (index != null && item?.cleanString("phase") == "commentary") mCommentary.add(index)
+            val calling =
+                item?.cleanString("type") == "function_call" || type.startsWith("response.function_call_arguments.")
+            if (index in mCommentary || data.cleanString("phase") == "commentary") return previews(
+                calling = calling
+            )
+            val text = data.responsesText("delta")
+            return previews(
+                text.takeIf { type == "response.output_text.delta" || type == "response.refusal.delta" }
+                    .orEmpty(),
+                text.takeIf { type == "response.reasoning_summary_text.delta" || type == "response.reasoning_text.delta" }
+                    .orEmpty(), calling
+            )
+        }
+
         override fun accept(type: String, data: JsonObject) {
             data.checkError()
             if (type in setOf(
@@ -116,12 +137,12 @@ internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
                     "error"
                 )
             ) throw LLMToolProtocolException("provider_error")
-            if (type in setOf("response.completed", "response.incomplete")) result =
+            if (type in setOf("response.completed", "response.incomplete")) mResult =
                 data.objectOrNull("response") ?: throw LLMToolProtocolException("missing_response")
         }
 
         /** 校验终态及未闭合块后生成可执行轮次。 */
         override fun finish(model: String): LLMToolTurn =
-            decode(result ?: throw LLMToolProtocolException("stream_interrupted"), model)
+            decode(mResult ?: throw LLMToolProtocolException("stream_interrupted"), model)
     }
 }

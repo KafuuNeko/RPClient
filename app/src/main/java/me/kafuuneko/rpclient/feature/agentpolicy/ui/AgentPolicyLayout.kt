@@ -44,14 +44,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyDialogState
-import me.kafuuneko.rpclient.model.builtinPolicyDescription
-import me.kafuuneko.rpclient.model.builtinPolicyTitle
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyForm
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyTab
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiIntent
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiState
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentToolItem
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
+import me.kafuuneko.rpclient.model.builtinPolicyDescription
+import me.kafuuneko.rpclient.model.builtinPolicyTitle
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentVioletColor
@@ -60,7 +60,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
-import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
+import me.kafuuneko.rpclient.ui.widgets.PageButton
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
@@ -435,7 +435,7 @@ private fun AgentPolicyFailedCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Button(
+            PageButton(
                 onClick = onBack,
                 shape = RoundedCornerShape(12.dp),
             ) {

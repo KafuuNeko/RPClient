@@ -1,12 +1,15 @@
 package me.kafuuneko.rpclient.feature.toolsettings
 
+import android.content.ActivityNotFoundException
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsViewEvent
@@ -41,7 +44,7 @@ class ToolSettingsActivity : CoreActivityWithEvent() {
     /** 回到工具设置时刷新策略详情中的变更。 */
     override fun onResume() {
         super.onResume()
-        mViewModel.emit(ToolSettingsUiIntent.RefreshPolicies)
+        mViewModel.emit(ToolSettingsUiIntent.Resume)
     }
 
     /** 由基类处理公共宿主事件。 */
@@ -57,16 +60,35 @@ class ToolSettingsActivity : CoreActivityWithEvent() {
 
     /** 仅承载系统选择器，不解析或写入配置。 */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
-        when (viewEvent) {
-            ToolSettingsViewEvent.OpenImporter -> mImporter.launch(
-                arrayOf(
-                    "application/json",
-                    "text/*"
+        try {
+            when (viewEvent) {
+                ToolSettingsViewEvent.OpenImporter -> mImporter.launch(
+                    arrayOf(
+                        "application/json",
+                        "text/*"
+                    )
                 )
-            )
 
-            ToolSettingsViewEvent.OpenExporter -> mExporter.launch("http-tools.json")
-            else -> super.onReceivedViewEvent(viewEvent)
+                ToolSettingsViewEvent.OpenExporter -> mExporter.launch("http-tools.json")
+                else -> super.onReceivedViewEvent(viewEvent)
+            }
+        } catch (error: ActivityNotFoundException) {
+            when (viewEvent) {
+                ToolSettingsViewEvent.OpenExporter -> mViewModel.emit(
+                    ToolSettingsUiIntent.ExportResult(
+                        null
+                    )
+                )
+
+                ToolSettingsViewEvent.OpenImporter -> mViewModel.emit(
+                    ToolSettingsUiIntent.ImportResult(
+                        null
+                    )
+                )
+
+                else -> throw error
+            }
+            Toast.makeText(this, R.string.file_picker_unavailable, Toast.LENGTH_LONG).show()
         }
     }
 }

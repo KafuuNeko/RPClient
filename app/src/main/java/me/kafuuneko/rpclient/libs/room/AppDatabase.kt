@@ -1,7 +1,10 @@
 package me.kafuuneko.rpclient.libs.room
 
-import me.kafuuneko.rpclient.libs.room.migration.MemorySchemaMigration
 import androidx.room.AutoMigration
+import me.kafuuneko.rpclient.libs.room.dao.MemoryDao
+import me.kafuuneko.rpclient.libs.room.entity.MemoryEntity
+import me.kafuuneko.rpclient.libs.room.entity.MemoryRevisionEntity
+import me.kafuuneko.rpclient.libs.room.entity.MemorySourceEntity
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
@@ -13,23 +16,12 @@ import me.kafuuneko.rpclient.libs.room.dao.AgentRunDao
 import me.kafuuneko.rpclient.libs.room.dao.SceneStateDao
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.AgentRun
+import me.kafuuneko.rpclient.libs.room.entity.AgentRunCheckpoint
 import me.kafuuneko.rpclient.libs.room.entity.AgentStep
 import me.kafuuneko.rpclient.libs.room.entity.ConversationAgentState
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.entity.SceneState
 import me.kafuuneko.rpclient.libs.room.entity.SceneStateRevision
-import me.kafuuneko.rpclient.libs.room.dao.GroupChatMemoryDao
-import me.kafuuneko.rpclient.libs.room.entity.GroupChatMemory
-import me.kafuuneko.rpclient.libs.room.entity.GroupChatMemoryRevision
-import me.kafuuneko.rpclient.libs.room.entity.GroupChatMemorySource
-import me.kafuuneko.rpclient.libs.room.dao.ChatMemoryDao
-import me.kafuuneko.rpclient.libs.room.entity.ChatMemory
-import me.kafuuneko.rpclient.libs.room.entity.ChatMemoryRevision
-import me.kafuuneko.rpclient.libs.room.entity.ChatMemorySource
-import me.kafuuneko.rpclient.libs.room.dao.CharacterMemoryDao
-import me.kafuuneko.rpclient.libs.room.entity.CharacterMemory
-import me.kafuuneko.rpclient.libs.room.entity.CharacterMemoryRevision
-import me.kafuuneko.rpclient.libs.room.entity.CharacterMemorySource
 import me.kafuuneko.rpclient.libs.room.dao.CharacterDao
 import me.kafuuneko.rpclient.libs.room.dao.CharacterLLMProviderAssociationDao
 import me.kafuuneko.rpclient.libs.room.dao.ChatMessageDao
@@ -96,21 +88,16 @@ import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration3To4Spe
         ToolDefinition::class,
         BuiltinToolOverride::class,
         AgentRun::class,
+        AgentRunCheckpoint::class,
         AgentStep::class,
         ToolInvocation::class,
         AgentPolicy::class,
         ConversationAgentState::class,
         SceneState::class,
         SceneStateRevision::class,
-        CharacterMemory::class,
-        CharacterMemoryRevision::class,
-        CharacterMemorySource::class,
-        ChatMemory::class,
-        ChatMemoryRevision::class,
-        ChatMemorySource::class,
-        GroupChatMemory::class,
-        GroupChatMemoryRevision::class,
-        GroupChatMemorySource::class,
+        MemoryEntity::class,
+        MemoryRevisionEntity::class,
+        MemorySourceEntity::class,
         UserPersona::class,
         UserPersonaSettings::class,
         PromptPreset::class,
@@ -148,7 +135,7 @@ import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration3To4Spe
         AutoMigration(from = 2, to = 3, spec = AppDatabaseAutoMigration2To3Spec::class),
         AutoMigration(from = 3, to = 4, spec = AppDatabaseAutoMigration3To4Spec::class),
         AutoMigration(from = 4, to = 5),
-        AutoMigration(from = 6, to = 7, spec = MemorySchemaMigration::class),
+        AutoMigration(from = 6, to = 7),
     ],
     exportSchema = true
 )
@@ -163,14 +150,8 @@ abstract class AppDatabase : RoomDatabase() {
     /** 剧情当前状态与可回滚修订。 */
     abstract fun getSceneStateDao(): SceneStateDao
 
-    /** GroupChat 记忆及证据的类型化数据入口。 */
-    abstract fun getGroupChatMemoryDao(): GroupChatMemoryDao
-
-    /** Chat 记忆及证据的类型化数据入口。 */
-    abstract fun getChatMemoryDao(): ChatMemoryDao
-
-    /** Character 记忆及证据的类型化数据入口。 */
-    abstract fun getCharacterMemoryDao(): CharacterMemoryDao
+    /** 角色与会话记忆、修订及来源的统一入口。 */
+    abstract fun getMemoryDao(): MemoryDao
 
     /** 用户人设及默认选择。 */
     abstract fun getUserPersonaDao(): UserPersonaDao

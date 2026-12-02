@@ -1689,7 +1689,7 @@ Thất bại: %2$d</string>
     <string name="agent_tool_search_memory">Tìm bộ nhớ</string>
     <string name="agent_tool_read_memory">Đọc bộ nhớ</string>
     <string name="agent_tool_upsert_memory">Lưu bộ nhớ</string>
-    <string name="agent_tool_correct_memory">Sửa bộ nhớ</string>
+    <string name="agent_tool_read_summary">Đọc tóm tắt</string>
     <string name="agent_tool_invalidate_memory">Vô hiệu bộ nhớ</string>
     <string name="agent_tool_promote_memory_scope">Nâng phạm vi bộ nhớ</string>
     <string name="agent_tool_roll_dice">Gieo xúc xắc</string>
@@ -1873,11 +1873,14 @@ Thất bại: %2$d</string>
     <string name="tool_settings_test_timeout">Hết thời gian chờ. Kiểm tra máy chủ hoặc tăng thời gian chờ.</string>
     <string name="tool_settings_test_truncated">Kết quả ánh xạ đã bị cắt bớt.</string>
     <string name="tool_settings_timeout_seconds">Thời gian chờ (giây)</string>
-    <string name="tool_settings_tools_tip">Cấu hình trình đọc web và công cụ HTTP tùy chỉnh tại đây. Chọn công cụ được phép dùng trong thẻ Agent.</string>
     <string name="tool_settings_unbound">Chưa gắn kết nối</string>
     <string name="tool_settings_usage_hint_label">Gợi ý sử dụng bổ sung</string>
     <string name="tool_settings_value_label">Giá trị</string>
     <string name="tool_settings_deleted_external_tool">Công cụ bên ngoài đã xóa</string>
+    <string name="file_picker_unavailable">Không có ứng dụng nào để chọn tệp.</string>
+    <string name="agent_scene_undo_conflict">Cảnh đã thay đổi. Hãy kiểm tra phiên bản mới nhất trước khi hoàn tác.</string>
+    <string name="agent_decline">Từ chối</string>
+    <string name="agent_policy_entry">Chính sách tác nhân</string>
     <string name="agent_policy_tab">Chính sách</string>
     <string name="agent_policy_default">Cân bằng</string>
     <string name="agent_policy_active">Đang dùng</string>
@@ -1907,6 +1910,13 @@ Thất bại: %2$d</string>
     <string name="agent_policy_global">Áp dụng cho mọi cuộc trò chuyện dùng tác nhân</string>
     <string name="agent_publish_answer">Đăng vào nhóm</string>
     <string name="agent_publish_desc">Mọi thành viên sẽ thấy câu trả lời dưới dạng tin nhắn của người chơi.</string>
+    <string name="agent_present_characters">Nhân vật có mặt</string>
+    <string name="agent_relationships">Mối quan hệ</string>
+    <string name="agent_inventory_owner">Chủ sở hữu: %1$s</string>
+    <string name="agent_equipped">Đã trang bị</string>
+    <string name="agent_unequipped">Chưa trang bị</string>
+    <string name="agent_clear_waiting">Hủy và xóa tác vụ này</string>
+    <string name="agent_cancel_task">Hủy tác vụ</string>
     <string name="agent_location">Địa điểm</string>
     <string name="agent_time">Thời gian</string>
     <string name="agent_inventory">Hành trang</string>
@@ -1914,4 +1924,6 @@ Thất bại: %2$d</string>
     <string name="agent_attributes">Thuộc tính</string>
     <string name="agent_custom">Trường tùy chỉnh</string>
     <string name="agent_raw_json">Xem JSON gốc</string>
+    <string name="agent_limits_core_help">Trong mỗi lượt, nhân vật có thể dùng nhiều công cụ. Mỗi lần gọi được tính riêng. Yêu cầu mô hình bao gồm cả lời đáp cuối. Token giới hạn lượng văn bản đọc và viết. Thời gian hoạt động loại trừ lúc chờ người chơi. Thời hạn công cụ áp dụng cho từng lần gọi.</string>
+    <string name="agent_limits_group_help">Các nhân vật dùng chung hạn mức yêu cầu, token và thời gian. Số đợt tự động giới hạn số nhóm nhân vật có thể đáp lời liên tiếp.</string>
 </resources>

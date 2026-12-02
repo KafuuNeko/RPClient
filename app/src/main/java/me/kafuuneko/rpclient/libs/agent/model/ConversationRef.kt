@@ -14,7 +14,7 @@ sealed class ConversationRef(val id: Long, val key: String) {
 data class AgentExecutionToken(
     val conversation: ConversationRef,
     val runId: String,
-    val historyVersion: Long,
+    val historyFingerprint: String,
     val executionEpoch: Long,
     val replacingMessageId: Long? = null,
 )

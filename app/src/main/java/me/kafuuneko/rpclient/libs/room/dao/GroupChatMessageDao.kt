@@ -8,6 +8,10 @@ import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 /** 群聊消息的顺序查询、更新和截断删除接口。 */
 @Dao
 interface GroupChatMessageDao : MutableDao<GroupChatMessage> {
+    /** 删除中间消息时用于重锚定，起始楼层为零。 */
+    @Query("SELECT COALESCE(MAX(id), 0) FROM group_chat_messages WHERE sessionId = :sessionId AND id < :floor")
+    suspend fun previousFloor(sessionId: Long, floor: Long): Long
+
     /** 工具有限邻域读取：同会话锚点前后各取至多五条消息。 */
     @Query(
         """SELECT id FROM group_chat_messages WHERE sessionId = :sessionId AND id IN (
@@ -18,7 +22,7 @@ interface GroupChatMessageDao : MutableDao<GroupChatMessage> {
     suspend fun agentWindow(sessionId: Long, anchor: Long, radius: Int): List<Long>
 
     /** 先限制会话与重生成边界，再按消息主键向前分页。 */
-    @Query("SELECT * FROM group_chat_messages WHERE sessionId = :sessionId AND (:before IS NULL OR (createTime, id) < (SELECT createTime, id FROM group_chat_messages WHERE sessionId = :sessionId AND id = :before)) AND id != :excluded AND trim(content) != '' ORDER BY createTime DESC, id DESC LIMIT :limit")
+    @Query("SELECT * FROM group_chat_messages WHERE sessionId = :sessionId AND (:before IS NULL OR (createTime, id) < (SELECT createTime, id FROM group_chat_messages WHERE sessionId = :sessionId AND id = :before)) AND id != :excluded AND (trim(content) != '' OR EXISTS(SELECT 1 FROM message_images i WHERE i.messageId = group_chat_messages.id AND i.messageType = 'group')) ORDER BY createTime DESC, id DESC LIMIT :limit")
     suspend fun agentRecent(
         sessionId: Long,
         before: Long?,

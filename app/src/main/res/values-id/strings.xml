@@ -1689,7 +1689,7 @@ Gagal: %2$d</string>
     <string name="agent_tool_search_memory">Cari memori</string>
     <string name="agent_tool_read_memory">Baca memori</string>
     <string name="agent_tool_upsert_memory">Simpan memori</string>
-    <string name="agent_tool_correct_memory">Koreksi memori</string>
+    <string name="agent_tool_read_summary">Baca ringkasan</string>
     <string name="agent_tool_invalidate_memory">Nonaktifkan memori</string>
     <string name="agent_tool_promote_memory_scope">Perluas cakupan memori</string>
     <string name="agent_tool_roll_dice">Lempar dadu</string>
@@ -1873,11 +1873,14 @@ Gagal: %2$d</string>
     <string name="tool_settings_test_timeout">Waktu permintaan habis. Periksa host atau perpanjang batas waktu.</string>
     <string name="tool_settings_test_truncated">Hasil pemetaan dipotong.</string>
     <string name="tool_settings_timeout_seconds">Batas waktu (detik)</string>
-    <string name="tool_settings_tools_tip">Atur pembaca web dan alat HTTP kustom di sini. Pilih alat yang dapat dipakai Agent di tab Agent.</string>
     <string name="tool_settings_unbound">Belum terhubung</string>
     <string name="tool_settings_usage_hint_label">Petunjuk penggunaan tambahan</string>
     <string name="tool_settings_value_label">Nilai</string>
     <string name="tool_settings_deleted_external_tool">Alat eksternal yang dihapus</string>
+    <string name="file_picker_unavailable">Tidak ada aplikasi untuk memilih berkas.</string>
+    <string name="agent_scene_undo_conflict">Adegan telah berubah. Periksa revisi terbaru sebelum membatalkan perubahan.</string>
+    <string name="agent_decline">Tolak</string>
+    <string name="agent_policy_entry">Kebijakan agen</string>
     <string name="agent_policy_tab">Kebijakan</string>
     <string name="agent_policy_default">Seimbang</string>
     <string name="agent_policy_active">Aktif</string>
@@ -1907,6 +1910,13 @@ Gagal: %2$d</string>
     <string name="agent_policy_global">Berlaku untuk semua obrolan agen</string>
     <string name="agent_publish_answer">Kirim ke grup</string>
     <string name="agent_publish_desc">Semua anggota akan melihat jawaban Anda sebagai pesan pemain.</string>
+    <string name="agent_present_characters">Karakter dalam adegan</string>
+    <string name="agent_relationships">Hubungan</string>
+    <string name="agent_inventory_owner">Pemilik: %1$s</string>
+    <string name="agent_equipped">Terpasang</string>
+    <string name="agent_unequipped">Tidak terpasang</string>
+    <string name="agent_clear_waiting">Batalkan dan hapus tugas ini</string>
+    <string name="agent_cancel_task">Batalkan tugas</string>
     <string name="agent_location">Lokasi</string>
     <string name="agent_time">Waktu</string>
     <string name="agent_inventory">Inventaris</string>
@@ -1914,4 +1924,6 @@ Gagal: %2$d</string>
     <string name="agent_attributes">Atribut</string>
     <string name="agent_custom">Bidang khusus</string>
     <string name="agent_raw_json">Lihat JSON mentah</string>
+    <string name="agent_limits_core_help">Dalam satu putaran karakter bisa memakai beberapa alat. Setiap panggilan dihitung sendiri. Permintaan model mencakup jawaban akhir. Token membatasi teks yang dibaca dan ditulis. Waktu aktif tidak mencakup waktu menunggu pemain. Batas waktu alat berlaku per panggilan.</string>
+    <string name="agent_limits_group_help">Semua pembicara berbagi jatah permintaan, token, dan waktu. Batas kelompok otomatis menentukan jumlah kelompok yang boleh menanggapi berturut-turut.</string>
 </resources>

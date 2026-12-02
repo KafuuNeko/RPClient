@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.llm.tool
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
 import me.kafuuneko.rpclient.libs.agent.updateTestPolicy
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 
@@ -7,7 +9,6 @@ import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
-import java.io.File
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.toList
@@ -17,13 +18,12 @@ import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.AgentHttpServer
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
-import me.kafuuneko.rpclient.libs.agent.runtime.FileAgentCheckpointStore
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
 import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
@@ -45,8 +45,6 @@ import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
-import me.kafuuneko.rpclient.libs.room.migration.AgentDatabaseConstraints
-import me.kafuuneko.rpclient.libs.room.migration.MemoryDatabaseConstraints
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRequestLogRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
@@ -73,7 +71,6 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
     private lateinit var mScenes: SceneStateRepository
     private lateinit var mRegistry: ToolRegistry
     private lateinit var mExecutor: ToolExecutor
-    private lateinit var mRoot: File
     private lateinit var mConversation: ConversationRef.Single
     private var mOldDebug = false
     private var mOldPolicyId = AgentPolicy.BUILTIN_ID
@@ -100,10 +97,9 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
         AppModel.debugModeEnabled = false
         mDatabase =
             Room.inMemoryDatabaseBuilder(mContext, AppDatabase::class.java).withTestPersonas()
-                .addCallback(MemoryDatabaseConstraints).addCallback(AgentDatabaseConstraints)
                 .build()
         mLogs = Room.inMemoryDatabaseBuilder(mContext, RequestLogDatabase::class.java).build()
-        mRuns = AgentRunRepository(mDatabase)
+        mRuns = AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
         mScenes = SceneStateRepository(mDatabase, mRuns)
         val character = mDatabase.getCharacterDao().insertOrReplace(
             Character(
@@ -158,8 +154,7 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
             }
         }
         mRegistry = ToolRegistry(listOf(tool))
-        mRoot = File(mContext.cacheDir, "agent-matrix-${System.nanoTime()}")
-        mExecutor = ToolExecutor(mRegistry, mRuns, FileAgentCheckpointStore(mRoot))
+        mExecutor = ToolExecutor(mRegistry, mRuns)
         mRuns.setEnabled(conversation = mConversation, enabled = true)
         mRuns.updateTestPolicy {
             it.copy(toolOverridesJson = """{"lookup":true}""")
@@ -173,7 +168,6 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
         mHttp.connectionPool.evictAll()
         mDatabase.close()
         mLogs.close()
-        mRoot.deleteRecursively()
         AppModel.debugModeEnabled =
             mOldDebug
     }

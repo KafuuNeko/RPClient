@@ -1,21 +1,18 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
-import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.requireConfig
+import me.kafuuneko.rpclient.libs.security.DeviceKey
 
 /**
  * HTTP 工具凭据的本机存储边界。
@@ -41,7 +38,7 @@ class ToolCredentialRepository(context: Context) {
         mMutex.withLock {
             val reference = UUID.randomUUID().toString()
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
+            cipher.init(Cipher.ENCRYPT_MODE, DeviceKey.get(KEY_ALIAS, create = true))
             cipher.updateAAD(reference.toByteArray(Charsets.UTF_8))
             val encrypted = cipher.doFinal(secret.toByteArray(Charsets.UTF_8))
             // 完整密文原子替换，进程退出不能留下半个可见凭据。
@@ -79,7 +76,7 @@ class ToolCredentialRepository(context: Context) {
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(
                     Cipher.DECRYPT_MODE,
-                    key(create = false),
+                    DeviceKey.get(KEY_ALIAS, create = false),
                     GCMParameterSpec(128, bytes.copyOfRange(2, 14))
                 )
                 cipher.updateAAD(reference.toByteArray(Charsets.UTF_8))
@@ -114,25 +111,6 @@ class ToolCredentialRepository(context: Context) {
     private fun file(reference: String): File {
         require(reference.matches(Regex("[0-9a-f-]{36}"))) { "Invalid credential reference" }
         return File(mDirectory, reference)
-    }
-
-    private fun key(create: Boolean): SecretKey {
-        // 丢失密钥时读取必须失败，只有主动绑定凭据才允许生成新密钥。
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        check(create) { "Tool credential key is missing" }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(
-                KeyGenParameterSpec.Builder(
-                    KEY_ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build()
-            )
-        }.generateKey()
     }
 
     private companion object {

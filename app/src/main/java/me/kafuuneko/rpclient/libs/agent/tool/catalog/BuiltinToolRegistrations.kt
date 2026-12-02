@@ -4,18 +4,17 @@ import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.chat.ReadMessagesTool
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.chat.ReadSummaryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.chat.SearchChatTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.interaction.AskUserTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.lore.ReadLoreEntryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.lore.SearchLoreTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.math.CalculateTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.math.RollDiceTool
-import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.CorrectMemoryTool
-import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.InvalidateMemoryTool
-import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.PromoteMemoryScopeTool
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryOperation
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryWriteTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.ReadMemoryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.SearchMemoryTool
-import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.UpsertMemoryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.GetSceneStateTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.UpdateSceneStateTool
 import me.kafuuneko.rpclient.libs.prompt.tool.ChatToolPrompts
@@ -75,6 +74,16 @@ object BuiltinToolRegistrations {
         ),
         ToolRegistration(
             specification = ToolSpecification(
+                "read_summary",
+                ChatToolPrompts.ReadSummary,
+                ToolGroup.Chat,
+                effect = ToolEffect.ReadOnly
+            ),
+            order = 35, labelRes = R.string.agent_tool_read_summary,
+            factory = { config, services -> ReadSummaryTool(config, services.data) },
+        ),
+        ToolRegistration(
+            specification = ToolSpecification(
                 "search_memory",
                 MemoryToolPrompts.SearchMemory,
                 ToolGroup.Memory,
@@ -103,19 +112,13 @@ object BuiltinToolRegistrations {
                 writesMemory = true,
             ),
             order = 60, labelRes = R.string.agent_tool_upsert_memory,
-            factory = { config, services -> UpsertMemoryTool(config, services.memory) },
-            proposalHandler = { it.memory },
-        ),
-        ToolRegistration(
-            specification = ToolSpecification(
-                "correct_memory",
-                MemoryToolPrompts.CorrectMemory,
-                ToolGroup.Memory,
-                effect = ToolEffect.LocalWrite,
-                writesMemory = true,
-            ),
-            order = 70, labelRes = R.string.agent_tool_correct_memory,
-            factory = { config, services -> CorrectMemoryTool(config, services.memory) },
+            factory = { config, services ->
+                MemoryWriteTool(
+                    config,
+                    services.memory,
+                    MemoryOperation.Upsert
+                )
+            },
             proposalHandler = { it.memory },
         ),
         ToolRegistration(
@@ -127,7 +130,13 @@ object BuiltinToolRegistrations {
                 writesMemory = true,
             ),
             order = 80, labelRes = R.string.agent_tool_invalidate_memory,
-            factory = { config, services -> InvalidateMemoryTool(config, services.memory) },
+            factory = { config, services ->
+                MemoryWriteTool(
+                    config,
+                    services.memory,
+                    MemoryOperation.Invalidate
+                )
+            },
             proposalHandler = { it.memory },
         ),
         ToolRegistration(
@@ -139,7 +148,13 @@ object BuiltinToolRegistrations {
                 writesMemory = true,
             ),
             order = 90, labelRes = R.string.agent_tool_promote_memory_scope,
-            factory = { config, services -> PromoteMemoryScopeTool(config, services.memory) },
+            factory = { config, services ->
+                MemoryWriteTool(
+                    config,
+                    services.memory,
+                    MemoryOperation.Promote
+                )
+            },
             proposalHandler = { it.memory },
         ),
         ToolRegistration(

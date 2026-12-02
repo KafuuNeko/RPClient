@@ -2,31 +2,42 @@ package me.kafuuneko.rpclient.libs.agent
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import java.io.IOException
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.ServerSocket
+import java.net.SocketAddress
+import java.net.URI
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-import me.kafuuneko.rpclient.libs.agent.connection.BuiltinToolOverrideCodec
-import me.kafuuneko.rpclient.libs.agent.connection.BuiltinToolOverrideData
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolMapping
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpException
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
 import me.kafuuneko.rpclient.libs.agent.connection.ToolJsonPointer
 import me.kafuuneko.rpclient.libs.agent.connection.ToolNetworkPolicy
 import me.kafuuneko.rpclient.libs.agent.connection.ToolSafeDns
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractAgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailability
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailabilityState
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideData
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.utils.jsonArray
@@ -40,6 +51,48 @@ import org.junit.Test
 
 /** 公网地址、结构化映射与分页边界的算法回归，不验证简单字段传递。 */
 class HttpToolBoundaryTest {
+    @Test
+    fun systemProxyConnectsToValidatedAddressWhileKeepingOriginalHost() = runBlocking {
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { listener ->
+            listener.soTimeout = 5000
+            val proxy =
+                Proxy(Proxy.Type.HTTP, InetSocketAddress(listener.inetAddress, listener.localPort))
+            val selector = object : ProxySelector() {
+                override fun select(uri: URI) = listOf(proxy)
+                override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) =
+                    Unit
+            }
+            val endpoint = async(Dispatchers.IO) {
+                listener.accept().use { socket ->
+                    socket.soTimeout = 5000
+                    val reader = socket.getInputStream().bufferedReader()
+                    val writer = socket.getOutputStream()
+                    val tunnelHeaders =
+                        generateSequence(reader::readLine).takeWhile(String::isNotEmpty).toList()
+                    assertEquals("CONNECT 8.8.8.8:80 HTTP/1.1", tunnelHeaders.first())
+                    writer.write("HTTP/1.1 200 OK\r\n\r\n".toByteArray())
+                    val headers =
+                        generateSequence(reader::readLine).takeWhile(String::isNotEmpty).toList()
+                    assertTrue(headers.any { it.equals("Host: fixture.invalid", true) })
+                    writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok".toByteArray())
+                }
+            }
+            // 模拟 DNS 返回公网地址；测试代理仅回显本地固定正文。
+            val dns = object : Dns {
+                override fun lookup(hostname: String) = listOf(InetAddress.getByName("8.8.8.8"))
+            }
+            val http = ToolHttpEngine(mDns = dns, mProxySelector = selector)
+            val result = http.execute(
+                HttpToolConnection("http://fixture.invalid/"),
+                emptyMap(),
+                null,
+                readUrl = true
+            )
+            assertEquals("ok", result.text)
+            endpoint.await()
+        }
+    }
+
     @Test
     fun rejectsPrivateMappedAndReservedAddressesButAllowsGlobalUnicast() {
         // IPv4 映射、转换和隧道地址也不能把内网目标伪装成公共 IPv6。
@@ -67,7 +120,7 @@ class HttpToolBoundaryTest {
             "2002:a00:1::1"
         )
         blocked.forEach { assertFalse(it, ToolNetworkPolicy.isPublic(InetAddress.getByName(it))) }
-        listOf("8.8.8.8", "1.1.1.1", "2606:4700:4700::1111").forEach {
+        listOf("8.8.8.8", "1.1.1.1", "192.30.255.112", "2606:4700:4700::1111").forEach {
             assertTrue(it, ToolNetworkPolicy.isPublic(InetAddress.getByName(it)))
         }
     }
@@ -172,7 +225,7 @@ class HttpToolBoundaryTest {
         )
         val remote = ToolHttpPayload("""{"error":{"token":"private"}}""", "application/json")
         assertEquals(
-            ToolResult.RecoverableError("http_remote_error"),
+            ToolResult.RecoverableError("http_remote_error", httpStatus = 200),
             HttpToolResultCodec.map(remote, HttpToolMapping(errorPath = "/error"), 0)
         )
         val cursor = ToolHttpPayload(
@@ -270,6 +323,15 @@ class HttpToolBoundaryTest {
         assertThrows(ToolConfigValidationException::class.java) {
             HttpToolConfigCodec.connection("""{"url":"https://example.com","authMode":"Query","authHeader":""}""")
         }
+    }
+
+    @Test
+    fun acceptsSymbolOnlyQueryNames() {
+        val connection = HttpToolConfigCodec.connection(
+            """{"url":"https://example.com/search?_=1","query":{"--":"2"}}"""
+        )
+        assertEquals("https://example.com/search?_=1", connection.url)
+        assertEquals(mapOf("--" to "2"), connection.query)
     }
 
     @Test

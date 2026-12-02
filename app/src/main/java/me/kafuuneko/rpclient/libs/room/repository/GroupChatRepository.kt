@@ -1,12 +1,12 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
-import me.kafuuneko.rpclient.libs.memory.MemoryTarget
-import me.kafuuneko.rpclient.libs.AppModel
 import androidx.room.withTransaction
-import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import com.google.gson.Gson
 import java.util.UUID
+import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOpeningMessage
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
@@ -21,14 +21,14 @@ import me.kafuuneko.rpclient.libs.room.model.MessageImagePolicy
 import me.kafuuneko.rpclient.libs.room.model.MessageKey
 import me.kafuuneko.rpclient.libs.room.model.MessageType
 import me.kafuuneko.rpclient.libs.room.model.MessageWithImages
-import me.kafuuneko.rpclient.libs.room.model.SummaryInputSnapshot
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftCommit
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftConflictException
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftContext
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftVersion
-import me.kafuuneko.rpclient.libs.room.model.withDependency
+import me.kafuuneko.rpclient.libs.room.model.SummaryInputSnapshot
 import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.toSummaryVersion
+import me.kafuuneko.rpclient.libs.room.model.withDependency
 
 /** 群成员关系及其对应角色卡的聚合数据。 */
 data class GroupChatMemberData(
@@ -183,12 +183,12 @@ class GroupChatRepository(
     ): MessageWithImages {
         require(images.size <= MessageImagePolicy.MAX_IMAGES_PER_MESSAGE) { "A message can contain at most four images" }
         require(content.isNotBlank() || images.isNotEmpty()) { "A message cannot have empty content and no images" }
-        // 新图片和保留引用共同进入文件事务，正文变更沿用原有摘要失效规则。
+        // 附件顺序属于生成输入，变化时沿用正文编辑的失效边界。
         val prepared = images.filterIsInstance<MessageImageInput.Prepared>().map { it.value }
         return mImages.mutate(prepared) {
             val key = MessageKey(MessageType.Group, messageId)
-            mImages.replaceInTransaction(this, key, sessionId, images)
-            updateMessageContent(messageId, content)
+            val imagesChanged = mImages.replaceInTransaction(this, key, sessionId, images)
+            updateMessageContentInternal(messageId, content, imagesChanged)
             mImages.getMessages(listOf(key)).single()
         }
     }
@@ -870,32 +870,50 @@ class GroupChatRepository(
     /** 更新消息内容，并使覆盖该消息的旧摘要失效。 */
     suspend fun updateMessageContent(id: Long, content: String) {
         mAppDatabase.withTransaction {
-            // 正文、可见附件及剧情修订共享提交边界。
-            val message = mMessageDao.getMessageById(id) ?: return@withTransaction
-            require(
-                value = message.source != GroupChatMessage.Source.User || content.isNotBlank()
-                    || mAppDatabase
-                    .getMessageImageDao()
-                    .getByMessage(MessageType.Group, id)
-                    .isNotEmpty(),
-            ) {
-                "A message cannot have empty content and no images"
-            }
-            if (message.content != content) mScenes.rewindForEdit(
-                ConversationRef.Group(message.sessionId),
-                id
+            updateMessageContentInternal(
+                id,
+                content,
+                imagesChanged = false
             )
-            mMemory.groupMessageChanged(id)
-            mMessageDao.updateContent(id, content)
-            mSummaryDao.deleteCovering(message.sessionId, message.id)
         }
+    }
+
+    /** 正文和有序附件共用同一派生数据失效边界。 */
+    private suspend fun updateMessageContentInternal(
+        id: Long,
+        content: String,
+        imagesChanged: Boolean
+    ) {
+        val message = mMessageDao.getMessageById(id) ?: return
+        if (!imagesChanged && message.content == content) return
+        require(
+            message.source != GroupChatMessage.Source.User || content.isNotBlank() ||
+                mAppDatabase.getMessageImageDao().getByMessage(MessageType.Group, id).isNotEmpty(),
+        ) { "A message cannot have empty content and no images" }
+        // 摘要和来源在消息事务内一起更新，避免仅改附件时留下失效数据。
+        if (mMessageDao.getMessageCountAfterId(message.sessionId, id) == 0) {
+            mMemory.rollbackFloor(MemoryTarget.Group(message.sessionId), id)
+        }
+        mScenes.rewindForEdit(ConversationRef.Group(message.sessionId), id)
+        mMemory.groupMessageChanged(id)
+        mSummaryDao.deleteCovering(message.sessionId, id)
+        if (message.content != content) mMessageDao.updateContent(id, content)
     }
 
     /** 删除单条消息，并清理覆盖范围已失效的摘要。 */
     suspend fun deleteMessage(id: Long) {
         mImages.mutate {
             val message = mMessageDao.getMessageById(id) ?: return@mutate
-            mScenes.rollbackFrom(ConversationRef.Group(message.sessionId), message.id)
+            if (mMessageDao.getMessageCountAfterId(message.sessionId, id) == 0) {
+                mMemory.rollbackFloor(MemoryTarget.Group(message.sessionId), id)
+            }
+            mAppDatabase.getAgentRunDao()
+                .removeMessageRuns(ConversationRef.Group(message.sessionId).key, id, id)
+            mScenes.rewindForEdit(
+                ConversationRef.Group(message.sessionId),
+                message.id,
+                deleting = true
+            )
             mMemory.groupMessageChanged(id, hardDelete = true)
             mSummaryDao.deleteCovering(message.sessionId, message.id)
             mImages.deleteInTransaction(this, MessageType.Group, listOf(id))
@@ -916,11 +934,15 @@ class GroupChatRepository(
         mAppDatabase.withTransaction {
             if (original.source != GroupChatMessage.Source.Character || content.isBlank()) return@withTransaction false
             if (mMessageDao.getLatestMessage(original.sessionId) != original) return@withTransaction false
-            if (content == original.content) mScenes.rewindForEdit(
-                ConversationRef.Group(original.sessionId),
-                original.id
-            )
-            updateMessageContent(original.id, content)
+            if (content == original.content) {
+                mMemory.rollbackFloor(MemoryTarget.Group(original.sessionId), original.id)
+                mScenes.rollbackExactFloor(
+                    ConversationRef.Group(original.sessionId),
+                    original.id
+                )
+                mMemory.groupMessageChanged(original.id)
+                mSummaryDao.deleteCovering(original.sessionId, original.id)
+            } else updateMessageContentInternal(original.id, content, imagesChanged = false)
             true
         }
 
@@ -928,6 +950,13 @@ class GroupChatRepository(
     suspend fun deleteMessagesFrom(id: Long) {
         mImages.mutate {
             val message = mMessageDao.getMessageById(id) ?: return@mutate
+            mAppDatabase.getAgentRunDao()
+                .removeMessageRuns(ConversationRef.Group(message.sessionId).key, id, Long.MAX_VALUE)
+            mMemory.rollbackFloor(
+                MemoryTarget.Group(message.sessionId),
+                message.id,
+                truncate = true
+            )
             mScenes.rollbackFrom(ConversationRef.Group(message.sessionId), message.id)
             mMemory.invalidateSources(
                 groupIds = mMessageDao.getMessageIdsBySessionId(

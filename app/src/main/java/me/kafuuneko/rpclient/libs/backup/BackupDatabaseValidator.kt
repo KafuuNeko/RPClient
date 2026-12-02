@@ -4,10 +4,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import java.io.File
-import me.kafuuneko.rpclient.libs.agent.model.AgentRestoreValidator
-import me.kafuuneko.rpclient.libs.room.migration.AgentDatabaseConstraints
+import androidx.sqlite.db.SupportSQLiteDatabase
 import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
-import me.kafuuneko.rpclient.libs.room.migration.MemoryDatabaseConstraints
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
 import me.kafuuneko.rpclient.libs.room.migration.PersonaSchemaMigration
@@ -26,25 +24,56 @@ internal object BackupDatabaseValidator {
      * @param file 尚未替换当前数据的暂存文件。
      * @param preferences 备份自己的偏好目录，旧提示词迁入不能读取在线偏好。
      */
-    fun preparePrimaryForRestore(context: Context, file: File, preferences: File? = null) {
+    fun preparePrimaryForRestore(
+        context: Context,
+        file: File,
+        preferences: File? = null,
+        report: BackupReport? = null
+    ) {
         validateIntegrity(file)
         // 保留迁移前版本，用于区分旧偏好导入与新版模板状态校验。
         val sourceVersion =
             SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
                 .use { it.version }
         val candidate = Room.databaseBuilder(context, AppDatabase::class.java, file.path)
-            .addMigrations(PersonaSchemaMigration).addCallback(MemoryDatabaseConstraints)
-            .addCallback(AgentDatabaseConstraints).build()
+            .addMigrations(PersonaSchemaMigration).build()
         try {
             val db = candidate.openHelper.writableDatabase
             BackupPreferencesRestore.preparePromptPresets(context, db, sourceVersion, preferences)
             BackupPreferencesRestore.preparePersonas(db, preferences)
-            MemoryRestoreValidator.validate(db)
-            AgentRestoreValidator.prepareForRestore(db)
+            MemoryRestoreValidator.validate(db) { count ->
+                report?.warn("Invalidated $count memory sources after message edits")
+            }
+            finishAgentRestore(db)
             BackupPreferencesRestore.prepareAgentPolicy(db, preferences)
             SearchDatabaseCallback.resetAfterRestore(db)
         } finally {
             candidate.close()
+        }
+    }
+
+    /** 无恢复载荷的运行一律释放；本机临时数据和外部工具摘要不能随归档恢复。 */
+    internal fun finishAgentRestore(db: SupportSQLiteDatabase) {
+        db.beginTransaction()
+        try {
+            db.execSQL("DELETE FROM agent_run_checkpoints")
+            db.execSQL(
+                """UPDATE agent_runs SET state = 'Interrupted' WHERE state NOT IN
+                ('Completed','Failed','Cancelled','Interrupted','Expired')"""
+            )
+            db.execSQL("UPDATE agent_runs SET activeConversationKey = NULL, expiresAt = NULL")
+            db.execSQL("UPDATE tool_invocations SET state = 'UnknownOutcome' WHERE state = 'Dispatching'")
+            db.execSQL("UPDATE tool_invocations SET state = 'Failed' WHERE state IN ('Prepared','AwaitingUser')")
+            db.execSQL("UPDATE tool_invocations SET displaySummary = NULL WHERE toolId LIKE 'http.%' OR length(displaySummary) > 240")
+            db.execSQL(
+                """UPDATE agent_runs SET messageId = NULL WHERE messageId IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM conversation_agent_states c WHERE c.conversationKey = agent_runs.conversationKey AND
+                (EXISTS (SELECT 1 FROM chat_messages m WHERE m.sessionId = c.chatId AND m.id = agent_runs.messageId AND m.source = 'Char')
+                OR EXISTS (SELECT 1 FROM group_chat_messages m WHERE m.sessionId = c.groupId AND m.id = agent_runs.messageId AND m.source = 'Character')))"""
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
     }
 

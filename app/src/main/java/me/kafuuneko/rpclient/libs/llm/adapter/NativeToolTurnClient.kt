@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.llm.adapter
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
@@ -12,7 +13,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.llm.model.requireValidToolTurn
 import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
-import me.kafuuneko.rpclient.libs.llm.tool.parseObject
+import me.kafuuneko.rpclient.libs.llm.tool.parseProtocolObject
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
 import me.kafuuneko.rpclient.libs.room.repository.LLMRequestLogRepository
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -42,11 +43,14 @@ internal class NativeToolTurnClient(
             raw = mHttp.await(http.request, MAX_RESPONSE_BYTES)
             if (raw.toByteArray().size > MAX_RESPONSE_BYTES) throw LLMToolProtocolException("response_too_large")
             return ToolWireRequest.codec(mProvider.protocol)
-                .decode(parseObject(raw), model)
+                .decode(parseProtocolObject(raw), model)
                 .requireValidToolTurn()
         } catch (error: Throwable) {
             failure = error
-            throw error
+            throw if (request.base.messages.any { it.images.isNotEmpty() }) mCapabilities.recordFailure(
+                mProvider.copy(model = model),
+                error
+            ) else error
         } finally {
             try {
                 // 调试关闭时 trySaveLog 直接返回，避免构建日志正文或阻塞释放。
@@ -63,90 +67,26 @@ internal class NativeToolTurnClient(
         }
     }
 
-    /** 分片只用于预览，整轮 Finished 在 EOF 且终态确认后唯一发送。 */
+    /** 分片只用于预览，整轮 Finished 在协议终态确认后唯一发送。 */
     fun stream(request: LLMToolGenerationRequest): Flow<LLMToolStreamEvent> = flow {
         val model = request.base.model ?: mProvider.model
         val http = prepare(request, true)
         // 请求开始时决定是否采集，普通模式不创建日志缓冲或补录中途开启前的内容。
         val log = if (AppModel.debugModeEnabled) LLMStreamLog() else null
         try {
-            val decoder = SseEventDecoder()
-            val accumulator = ToolWireRequest.codec(mProvider.protocol).stream()
-            var bytes = 0L
-
-            // 限制整条响应，独立于可关闭的请求日志缓冲。
-            suspend fun frame(event: SseEvent) {
-                if (event.data == "[DONE]" || event.data.isBlank()) return
-                val data = parseObject(event.data)
-                val type = data.cleanString("type")
-                    .ifEmpty { data.cleanString("event_type").ifEmpty { event.event } }
-                accumulator.accept(type, data)
-                // 提取文本预览分片，仅用于实时展示，不影响最终工具参数解析。
-                val text = when (mProvider.protocol) {
-                    LLMProviderProtocol.OpenAICompatible -> data.arrayOrNull("choices")
-                        ?.firstOrNull()?.asJsonObject?.objectOrNull("delta")?.cleanString("content")
-
-                    LLMProviderProtocol.OpenAIResponses -> if (type == "response.output_text.delta") data.cleanString(
-                        "delta"
-                    ) else null
-
-                    LLMProviderProtocol.AnthropicMessages -> data.objectOrNull("delta")
-                        ?.takeIf { it.cleanString("type") == "text_delta" }?.cleanString("text")
-
-                    LLMProviderProtocol.Gemini -> data.arrayOrNull("candidates")
-                        ?.firstOrNull()?.asJsonObject?.objectOrNull("content")?.arrayOrNull("parts")
-                        ?.filter { it.asJsonObject.get("thought")?.asBoolean != true }
-                        ?.joinToString("") { it.asJsonObject.cleanString("text") }
-
-                    LLMProviderProtocol.GeminiInteractions -> data.objectOrNull("delta")
-                        ?.takeIf { it.cleanString("type") == "text" }?.cleanString("text")
-                }
-                if (!text.isNullOrEmpty()) emit(LLMToolStreamEvent.Preview(text))
-                // 提取推理预览分片，与正文预览分离展示。
-                val reasoning = when (mProvider.protocol) {
-                    LLMProviderProtocol.OpenAICompatible -> data.arrayOrNull("choices")
-                        ?.firstOrNull()?.asJsonObject?.objectOrNull("delta")
-                        ?.cleanString("reasoning_content")
-
-                    LLMProviderProtocol.OpenAIResponses -> if (type in setOf(
-                            "response.reasoning_summary_text.delta",
-                            "response.reasoning_text.delta"
-                        )
-                    ) data.cleanString("delta") else null
-
-                    LLMProviderProtocol.AnthropicMessages -> data.objectOrNull("delta")
-                        ?.takeIf { it.cleanString("type") == "thinking_delta" }
-                        ?.cleanString("thinking")
-
-                    LLMProviderProtocol.Gemini -> data.arrayOrNull("candidates")
-                        ?.firstOrNull()?.asJsonObject?.objectOrNull("content")?.arrayOrNull("parts")
-                        ?.filter { it.asJsonObject.get("thought")?.asBoolean == true }
-                        ?.joinToString("") { it.asJsonObject.cleanString("text") }
-
-                    LLMProviderProtocol.GeminiInteractions -> data.objectOrNull("delta")
-                        ?.takeIf { it.cleanString("type") == "thought_summary" }
-                        ?.objectOrNull("content")?.cleanString("text")
-                }
-                if (!reasoning.isNullOrEmpty()) emit(
-                    LLMToolStreamEvent.Preview(
-                        reasoning,
-                        reasoning = true
-                    )
-                )
-            }
-            // 按行消费 SSE 流并同步写入有界调试日志，在 EOF 且终态合法后发射 Finished。
-            mHttp.streamLines(http.request) { emit(LLMToolStreamEvent.Connected) }.collect { line ->
-                log?.append(line)
-                bytes += line.toByteArray().size
-                if (bytes > MAX_RESPONSE_BYTES) throw LLMToolProtocolException("response_too_large")
-                decoder.accept(line)?.let { frame(it) }
-            }
-            decoder.finish()?.let { frame(it) }
-            val turn = accumulator.finish(model).requireValidToolTurn()
+            val lines = mHttp.streamLines(http.request) { emit(LLMToolStreamEvent.Connected) }
+            val turn = collectToolStream(
+                lines,
+                mProvider.protocol,
+                model,
+                { log?.append(it) }) { emit(it) }
             emit(LLMToolStreamEvent.Finished(turn))
         } catch (error: Throwable) {
             log?.addError(error.message)
-            throw error
+            throw if (request.base.messages.any { it.images.isNotEmpty() }) mCapabilities.recordFailure(
+                mProvider.copy(model = model),
+                error
+            ) else error
         } finally {
             try {
                 // 流完成、失败或取消时均尽力写入脱敏请求日志，再释放临时图片文件。
@@ -189,8 +129,13 @@ internal class NativeToolTurnClient(
                 LLMProviderProtocol.AnthropicMessages -> builder.url("$base/v1/messages")
                     .header("x-api-key", provider.apiKey).header("anthropic-version", "2023-06-01")
 
-                LLMProviderProtocol.GeminiInteractions -> builder.url("$base/interactions")
-                    .header("x-goog-api-key", provider.apiKey)
+                LLMProviderProtocol.GeminiInteractions -> {
+                    builder.url("$base/interactions")
+                    if (provider.apiKey.isNotBlank()) builder.header(
+                        "x-goog-api-key",
+                        provider.apiKey
+                    )
+                }
 
                 LLMProviderProtocol.Gemini -> builder.url(
                     "$base/v1beta/models/${provider.model}:${if (stream) "streamGenerateContent" else "generateContent"}".toHttpUrl()
@@ -207,7 +152,43 @@ internal class NativeToolTurnClient(
         }
     }
 
-    private companion object {
-        const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
-    }
 }
+
+
+/** 协议终态立即取消上游读取；有尾部用量帧的协议等到结束标记或 EOF。 */
+internal suspend fun collectToolStream(
+    lines: Flow<String>, protocol: LLMProviderProtocol, model: String,
+    onLine: (String) -> Unit, onPreview: suspend (LLMToolStreamEvent) -> Unit,
+): LLMToolTurn {
+    val accumulator = ToolWireRequest.codec(protocol).stream()
+    val decoder = SseEventDecoder()
+    var bytes = 0L
+    var ended = false
+
+    // 限制整条响应，独立于可关闭的请求日志缓冲。
+    suspend fun frame(event: SseEvent) {
+        if (event.data == "[DONE]") {
+            ended = true
+            return
+        }
+        if (event.data.isBlank()) return
+        val data = parseProtocolObject(event.data)
+        val type = data.cleanString("type")
+            .ifEmpty { data.cleanString("event_type").ifEmpty { event.event } }
+        accumulator.accept(type, data)
+        ended = accumulator.isTerminal
+        accumulator.preview(type, data).forEach { onPreview(it) }
+    }
+    // 按行消费 SSE 流并同步写入有界调试日志，识别完整协议终态后释放网络连接。
+    lines.firstOrNull { line ->
+        onLine(line)
+        bytes += line.toByteArray().size + 1
+        if (bytes > MAX_RESPONSE_BYTES) throw LLMToolProtocolException("response_too_large")
+        decoder.accept(line)?.let { frame(it) }
+        ended
+    }
+    if (!ended) decoder.finish()?.let { frame(it) }
+    return accumulator.finish(model).requireValidToolTurn()
+}
+
+private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024

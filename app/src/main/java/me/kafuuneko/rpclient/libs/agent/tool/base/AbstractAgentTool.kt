@@ -1,12 +1,12 @@
 package me.kafuuneko.rpclient.libs.agent.tool.base
 
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 
 /**
@@ -38,15 +38,8 @@ abstract class AbstractAgentTool(
             ToolAvailabilityState.NeedsConfiguration -> throw ToolPreparationException(ToolErrorCode.HTTP_NEEDS_CONFIGURATION)
             ToolAvailabilityState.Ready -> Unit
         }
-        validateBusinessInput(context, effective)
         return createAction(context, effective)
     }
-
-    /** 校验领域前置条件；无额外规则的读取工具可直接使用默认实现。 */
-    protected open suspend fun validateBusinessInput(
-        context: ToolExecutionContext,
-        arguments: JsonObject
-    ) = Unit
 
     /** @return 延后执行的动作，禁止在此进行外发或持久化写入。 */
     protected abstract suspend fun createAction(

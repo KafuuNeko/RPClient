@@ -7,6 +7,7 @@ import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.llm.adapter.GeminiInteractionsRequestCodec
 import me.kafuuneko.rpclient.libs.llm.adapter.ImageContentCodec
 import me.kafuuneko.rpclient.libs.llm.adapter.OpenAIResponsesRequestCodec
+import me.kafuuneko.rpclient.libs.llm.adapter.applyLegacyGeminiImageOptions
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.leadingSystemPrompt
 import me.kafuuneko.rpclient.libs.llm.adapter.mergeRequestBodyExtensionsJson
@@ -19,10 +20,13 @@ import me.kafuuneko.rpclient.libs.llm.adapter.toOpenAIRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
+import me.kafuuneko.rpclient.libs.llm.model.ResolvedLLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.resolveFor
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
@@ -45,8 +49,9 @@ internal object ToolWireRequest {
         stream: Boolean,
         image: (LLMImageReference) -> String
     ): String {
-        val patch = parseObject(provider.requestBodyPatchJson.ifBlank { "{}" })
-        val hosted = patch.remove("tools")
+        val effective = provider.copy(model = request.base.model ?: provider.model)
+        val patch = parseProtocolObject(provider.requestBodyPatchJson.ifBlank { "{}" })
+        val hosted = patch.remove("tools")?.takeUnless { request.choice == LLMToolChoice.None }
         val protected = protectedRequestBodyPaths(provider.protocol) + setOf(
             "tools",
             "tool_choice",
@@ -60,7 +65,7 @@ internal object ToolWireRequest {
             "stream_function_call_arguments",
             "streamFunctionCallArguments"
         )
-        val payload = base(provider.copy(requestBodyPatchJson = "{}"), request, stream, image)
+        val payload = base(effective, request, stream, image)
         codec(provider.protocol).extend(payload, request)
         val merged = parseObject(
             mergeRequestBodyExtensionsJson(
@@ -71,50 +76,92 @@ internal object ToolWireRequest {
                 provider.protocol
             )
         )
-        // 补丁只允许显式的服务端托管类型，禁止借此注册客户端函数绕过白名单。
-        if (hosted != null) {
-            if (!hosted.isJsonArray) throw LLMToolProtocolException("invalid_hosted_tools")
-            val allowed = when (provider.protocol) {
-                LLMProviderProtocol.OpenAIResponses -> setOf(
-                    "web_search",
-                    "web_search_preview",
-                    "file_search",
-                    "code_interpreter"
-                )
+        addHostedTools(merged, provider.protocol, request, hosted)
+        removeUnusedTools(merged, provider.protocol, request)
+        when (provider.protocol) {
+            LLMProviderProtocol.OpenAIResponses -> OpenAIResponsesRequestCodec.applyReasoningOptions(
+                merged, effective.model, toolTurn = true,
+            )
 
-                LLMProviderProtocol.AnthropicMessages -> setOf(
-                    "web_search_20250305",
-                    "web_search_20260209",
-                    "web_fetch_20250910",
-                    "web_fetch_20260209"
-                )
-
-                LLMProviderProtocol.GeminiInteractions -> setOf(
-                    "google_search",
-                    "url_context",
-                    "code_execution"
-                )
-
-                else -> emptySet()
+            LLMProviderProtocol.Gemini -> if (request.base.messages.any { it.images.isNotEmpty() }) {
+                merged.applyLegacyGeminiImageOptions(effective)
             }
-            val names = request.tools.map { it.name }.toMutableSet()
-            hosted.asJsonArray.forEach { value ->
-                if (!value.isJsonObject || value.asJsonObject.cleanString("type") !in allowed) throw LLMToolProtocolException(
-                    "unsupported_hosted_tool"
-                )
-                val name = value.asJsonObject.cleanString("name")
-                    .ifEmpty { value.asJsonObject.cleanString("type") }
-                if (!names.add(name)) throw LLMToolProtocolException("duplicate_tool_name")
-                merged.getAsJsonArray("tools").add(value.deepCopy())
-            }
-        }
-        if (request.tools.isEmpty() && (hosted == null || hosted.asJsonArray.isEmpty)) {
-            merged.remove("tools")
-            merged.remove("tool_choice")
-            merged.remove("toolConfig")
-            merged.getAsJsonObject("generation_config")?.remove("tool_choice")
+
+            else -> Unit
         }
         return merged.toString()
+    }
+
+    /** 补丁只允许显式托管的服务端工具，不得借此注册客户端函数。 */
+    private fun addHostedTools(
+        payload: JsonObject, protocol: LLMProviderProtocol, request: LLMToolGenerationRequest,
+        hosted: JsonElement?,
+    ) {
+        if (hosted == null) return
+        if (!hosted.isJsonArray) throw LLMToolProtocolException("invalid_hosted_tools")
+        val allowed = when (protocol) {
+            LLMProviderProtocol.OpenAIResponses -> setOf(
+                "web_search",
+                "web_search_preview",
+                "file_search",
+                "code_interpreter"
+            )
+
+            LLMProviderProtocol.AnthropicMessages -> setOf(
+                "web_search_20250305",
+                "web_search_20260209",
+                "web_fetch_20250910",
+                "web_fetch_20260209"
+            )
+
+            LLMProviderProtocol.GeminiInteractions -> setOf(
+                "google_search",
+                "url_context",
+                "code_execution"
+            )
+
+            else -> emptySet()
+        }
+        // 函数名贯穿两类工具，不能让重名项遮蔽客户端契约。
+        val names = request.tools.map { it.name }.toMutableSet()
+        hosted.asJsonArray.forEach { value ->
+            if (!value.isJsonObject || value.asJsonObject.cleanString("type") !in allowed) {
+                throw LLMToolProtocolException("unsupported_hosted_tool")
+            }
+            val name = value.asJsonObject.cleanString("name")
+                .ifEmpty { value.asJsonObject.cleanString("type") }
+            if (!names.add(name)) throw LLMToolProtocolException("duplicate_tool_name")
+            payload.getAsJsonArray("tools").add(value.deepCopy())
+        }
+    }
+
+    private fun removeUnusedTools(
+        payload: JsonObject,
+        protocol: LLMProviderProtocol,
+        request: LLMToolGenerationRequest
+    ) {
+        if (request.tools.isNotEmpty()) return
+        val tools = payload.getAsJsonArray("tools")
+        val historyNames = if (protocol == LLMProviderProtocol.AnthropicMessages && tools.isEmpty)
+            request.exchanges.flatMap { exchange -> exchange.turn.calls.map { it.name } }
+                .distinct() else emptyList()
+        if (historyNames.isNotEmpty()) {
+            // Anthropic 的原生 tool_use 历史需要声明，none 禁止为这些占位契约创建新调用。
+            historyNames.forEach { name ->
+                tools.add(
+                    jsonObject(
+                        "name" to name,
+                        "input_schema" to jsonObject("type" to "object")
+                    )
+                )
+            }
+            payload.add("tool_choice", jsonObject("type" to "none"))
+        } else if (tools.isEmpty) {
+            payload.remove("tools")
+            payload.remove("tool_choice")
+            payload.remove("toolConfig")
+            payload.getAsJsonObject("generation_config")?.remove("tool_choice")
+        }
     }
 
     private fun base(
@@ -123,102 +170,89 @@ internal object ToolWireRequest {
         stream: Boolean,
         image: (LLMImageReference) -> String
     ): JsonObject {
-        val model = request.base.model ?: provider.model
-        if (provider.protocol == LLMProviderProtocol.OpenAIResponses) return parseObject(
-            OpenAIResponsesRequestCodec.encode(provider, request.base, model, stream, image)
-        )
-        if (provider.protocol == LLMProviderProtocol.GeminiInteractions) return parseObject(
-            GeminiInteractionsRequestCodec.encode(
-                provider.copy(model = model),
-                request.base,
-                stream,
-                image
+        val base = request.base
+        val options = base.options.resolveFor(provider)
+        return when (provider.protocol) {
+            LLMProviderProtocol.OpenAIResponses -> parseObject(
+                OpenAIResponsesRequestCodec.encode(
+                    provider, base, provider.model, stream, applyOptions = false, imageUrl = image,
+                )
             )
-        )
-        val options = request.base.options.resolveFor(provider)
-        val payload = jsonObject("model" to model, "stream" to stream)
-        val messages = request.base.messages
-        // 仅协议要求时提升系统指令，其余消息保持已最终化的顺序与内容。
-        when (provider.protocol) {
-            LLMProviderProtocol.OpenAICompatible -> {
-                payload.add(
-                    "messages",
-                    jsonArray(messages.map {
-                        jsonObject(
-                            "role" to it.toOpenAIRole(),
-                            "content" to content(it, provider, image)
-                        )
-                    })
-                )
-                payload.addProperty(
-                    openAICompatibleTokenLimitField(provider.providerType),
-                    options.maxTokens
-                )
-                if (stream) payload.add("stream_options", jsonObject("include_usage" to true))
-            }
 
-            LLMProviderProtocol.AnthropicMessages -> {
-                payload.addProperty("system", messages.leadingSystemPrompt())
-                payload.add(
-                    "messages",
-                    jsonArray(
-                        messages.toAlternatingConversationMessages().map {
-                            jsonObject(
-                                "role" to it.toAnthropicRole(),
-                                "content" to content(it, provider, image)
-                            )
-                        })
+            LLMProviderProtocol.GeminiInteractions -> parseObject(
+                GeminiInteractionsRequestCodec.encode(
+                    provider, base, stream, applyOptions = false, registerImage = image,
                 )
-                payload.addProperty("max_tokens", options.maxTokens)
-            }
+            )
 
-            LLMProviderProtocol.Gemini -> {
-                payload.remove("model")
-                payload.remove("stream")
-                payload.add(
-                    "systemInstruction",
-                    jsonObject("parts" to jsonArray(listOf(jsonObject("text" to messages.leadingSystemPrompt()))))
-                )
-                payload.add(
-                    "contents",
-                    jsonArray(
-                        messages.toAlternatingConversationMessages().map {
-                            jsonObject(
-                                "role" to it.toGeminiRole(),
-                                "parts" to content(it, provider, image)
-                            )
-                        })
-                )
-                payload.add(
-                    "generationConfig",
-                    jsonObject("maxOutputTokens" to options.maxTokens).apply {
-                        options.temperature?.let { addProperty("temperature", it) }
-                        options.topP?.let { addProperty("topP", it) }
-                        if (request.base.captureReasoning) add(
-                            "thinkingConfig",
-                            jsonObject("includeThoughts" to true)
-                        )
-                    })
-            }
-
-            else -> error("Unexpected tool protocol")
+            LLMProviderProtocol.Gemini -> geminiBase(provider, request, options, image)
+            else -> chatBase(provider, request, options, stream, image)
         }
-        if (provider.protocol != LLMProviderProtocol.Gemini) {
-            options.temperature?.let { payload.addProperty("temperature", it) }
-            options.topP?.let { payload.addProperty("top_p", it) }
-        }
-        if (options.stop.isNotEmpty()) {
-            val stop = JsonArray().apply { options.stop.forEach(::add) }
-            when (provider.protocol) {
-                LLMProviderProtocol.AnthropicMessages -> payload.add("stop_sequences", stop)
-                LLMProviderProtocol.Gemini -> payload.getAsJsonObject("generationConfig")
-                    .add("stopSequences", stop)
-
-                else -> payload.add("stop", stop)
-            }
-        }
-        return payload
     }
+
+    /** Completions 和 Messages 共用采样字段，系统及停止词按协议编码。 */
+    private fun chatBase(
+        provider: LLMProviderConfig,
+        request: LLMToolGenerationRequest,
+        options: ResolvedLLMGenerationOptions,
+        stream: Boolean,
+        image: (LLMImageReference) -> String,
+    ): JsonObject = jsonObject("model" to provider.model, "stream" to stream).apply {
+        // 已最终化的草稿保持原顺序；Anthropic 单独提升前置系统提示。
+        val anthropic = provider.protocol == LLMProviderProtocol.AnthropicMessages
+        val messages = if (anthropic) conversationMessages(request) else request.base.messages
+        if (anthropic) request.base.messages.leadingSystemPrompt().takeIf(String::isNotBlank)
+            ?.let { addProperty("system", it) }
+        add("messages", jsonArray(messages.map { message ->
+            val role = if (anthropic) message.toAnthropicRole() else message.toOpenAIRole()
+            jsonObject("role" to role, "content" to content(message, provider, image))
+        }))
+        val limitField =
+            if (anthropic) "max_tokens" else openAICompatibleTokenLimitField(provider.providerType)
+        addProperty(limitField, options.maxTokens)
+        if (!anthropic && stream && provider.useServerReportedUsage) add(
+            "stream_options",
+            jsonObject("include_usage" to true)
+        )
+        options.temperature?.let { addProperty("temperature", it) }
+        options.topP?.let { addProperty("top_p", it) }
+        if (options.stop.isNotEmpty()) add(
+            if (anthropic) "stop_sequences" else "stop",
+            JsonArray().apply { options.stop.forEach(::add) })
+    }
+
+    private fun geminiBase(
+        provider: LLMProviderConfig,
+        request: LLMToolGenerationRequest,
+        options: ResolvedLLMGenerationOptions,
+        image: (LLMImageReference) -> String,
+    ): JsonObject = JsonObject().apply {
+        // Gemini 通过 endpoint 指定模型，内容和采样参数各自进入协议对象。
+        request.base.messages.leadingSystemPrompt().takeIf(String::isNotBlank)?.let { system ->
+            add(
+                "systemInstruction",
+                jsonObject("parts" to jsonArray(listOf(jsonObject("text" to system))))
+            )
+        }
+        add("contents", jsonArray(conversationMessages(request).map {
+            jsonObject("role" to it.toGeminiRole(), "parts" to content(it, provider, image))
+        }))
+        add("generationConfig", jsonObject("maxOutputTokens" to options.maxTokens).apply {
+            options.temperature?.let { addProperty("temperature", it) }
+            options.topP?.let { addProperty("topP", it) }
+            if (request.base.captureReasoning) add(
+                "thinkingConfig",
+                jsonObject("includeThoughts" to true)
+            )
+            if (options.stop.isNotEmpty()) add(
+                "stopSequences",
+                JsonArray().apply { options.stop.forEach(::add) })
+        })
+    }
+
+    private fun conversationMessages(request: LLMToolGenerationRequest): List<LLMMessage> =
+        if (request.base.isPromptFinalized) request.base.messages.dropWhile { it.role == LLMMessageRole.System }
+        else request.base.messages.toAlternatingConversationMessages()
 
     private fun content(
         message: LLMMessage,
@@ -229,14 +263,18 @@ internal object ToolWireRequest {
             message.content
         )
         val codec = ImageContentCodec(provider)
-        return jsonArray(message.contentBlocks.map { block ->
-            when (block) {
-                is LLMContentBlock.Text -> if (provider.protocol == LLMProviderProtocol.Gemini) jsonObject(
-                    "text" to block.text
-                ) else jsonObject("type" to "text", "text" to block.text)
+        return jsonArray(message.contentBlocks.filterNot { it is LLMContentBlock.Text && it.text.isBlank() }
+            .map { block ->
+                when (block) {
+                    is LLMContentBlock.Text -> if (provider.protocol == LLMProviderProtocol.Gemini) jsonObject(
+                        "text" to block.text
+                    ) else jsonObject("type" to "text", "text" to block.text)
 
-                is LLMContentBlock.Image -> codec.encode(block.reference, image(block.reference))
-            }
-        })
+                    is LLMContentBlock.Image -> codec.encode(
+                        block.reference,
+                        image(block.reference)
+                    )
+                }
+            })
     }
 }

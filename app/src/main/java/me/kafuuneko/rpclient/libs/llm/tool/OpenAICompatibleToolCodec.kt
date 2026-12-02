@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.llm.tool
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
@@ -10,6 +11,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
@@ -22,12 +24,7 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
         request.checkExchanges()
         val messages = payload.history("messages")
         request.exchanges.forEach { exchange ->
-            if (exchange.instructionBefore.isNotEmpty()) messages.add(
-                jsonObject(
-                    "role" to "user",
-                    "content" to exchange.instructionBefore
-                )
-            )
+            appendInstruction(messages, exchange.instructionBefore)
             exchange.turn.continuation.forEach { messages.add(it.deepCopy()) }
             exchange.turn.calls.zip(exchange.results).forEach { (call, result) ->
                 messages.add(
@@ -39,12 +36,7 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
                 )
             }
         }
-        if (request.tailInstruction.isNotEmpty()) messages.add(
-            jsonObject(
-                "role" to "user",
-                "content" to request.tailInstruction
-            )
-        )
+        appendInstruction(messages, request.tailInstruction)
         payload.add(
             "tools",
             jsonArray(request.tools.map {
@@ -63,6 +55,24 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
                     "function" to jsonObject("name" to choice.name)
                 )
             }
+        )
+    }
+
+    private fun appendInstruction(messages: JsonArray, text: String) {
+        if (text.isBlank()) return
+        val last = messages.lastOrNull()?.asJsonObject
+        if (last?.cleanString("role") != "user") messages.add(
+            jsonObject(
+                "role" to "user",
+                "content" to text
+            )
+        )
+        else if (last["content"]?.isJsonArray == true) last.getAsJsonArray("content")
+            .add(jsonObject("type" to "text", "text" to text))
+        else last.addProperty(
+            "content",
+            listOf(last.cleanString("content"), text).filter { it.isNotBlank() }
+                .joinToString("\n\n")
         )
     }
 
@@ -107,6 +117,16 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
         private var mTerminal = false
 
         /** 消费一帧协议事件，未完成字段只保存在当前缓冲。 */
+        override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
+            val delta =
+                data.objects("choices").firstOrNull()?.objectOrNull("delta") ?: return emptyList()
+            return previews(
+                delta.cleanString("content"),
+                delta.cleanString("reasoning_content").ifEmpty { delta.cleanString("reasoning") },
+                delta.objects("tool_calls").isNotEmpty()
+            )
+        }
+
         override fun accept(type: String, data: JsonObject) {
             data.checkError()
             data.get("model")?.let { mRoot.add("model", it) }
@@ -120,9 +140,10 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             delta.cleanString("refusal").takeIf { it.isNotEmpty() }
                 ?.let { throw LLMToolProtocolException("refusal") }
             mMessage.append("content", delta.cleanString("content"))
-            mMessage.append(
-                "reasoning_content",
-                delta.cleanString("reasoning_content").ifEmpty { delta.cleanString("reasoning") })
+            for (field in listOf("reasoning_content", "reasoning")) mMessage.append(
+                field,
+                delta.cleanString(field)
+            )
             delta.objects("tool_calls").forEach { mergeCall(it) }
             choice.cleanString("finish_reason").takeIf { it.isNotEmpty() }
                 ?.let {

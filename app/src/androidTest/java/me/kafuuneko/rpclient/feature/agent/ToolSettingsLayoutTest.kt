@@ -1,25 +1,19 @@
 package me.kafuuneko.rpclient.feature.agent
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolConnectionListItem
@@ -86,10 +80,8 @@ class ToolSettingsLayoutTest {
         // 列表在窄屏和大字号下仍保留多行操作，不依赖横向滚动触达编辑入口。
         rule.onNodeWithText(mContext.getString(R.string.edit)).assertIsDisplayed().performClick()
         assertEquals(ToolSettingsUiIntent.EditTool("fixture"), actions.single())
-        screenshot("tool-settings-light.png")
         rule.runOnIdle { dark.value = true }
         rule.waitForIdle()
-        screenshot("tool-settings-dark.png")
         rule.runOnIdle {
             state.value = state.value.copy(
                 dialog = ToolSettingsDialogState.ToolEditor(
@@ -101,7 +93,6 @@ class ToolSettingsLayoutTest {
             )
         }
         rule.onNodeWithText(mContext.getString(R.string.save)).assertIsDisplayed()
-        screenshot("tool-editor-dark.png", dialog = true)
     }
 
     @Test
@@ -142,11 +133,4 @@ class ToolSettingsLayoutTest {
         assertEquals(ToolSettingsUiIntent.CancelTest, actions.last())
     }
 
-    private fun screenshot(name: String, dialog: Boolean = false) {
-        val target = File(mContext.cacheDir, name)
-        val node = if (dialog) rule.onNode(isDialog()) else rule.onRoot()
-        node.captureToImage().asAndroidBitmap().let { bitmap ->
-            target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
-    }
 }

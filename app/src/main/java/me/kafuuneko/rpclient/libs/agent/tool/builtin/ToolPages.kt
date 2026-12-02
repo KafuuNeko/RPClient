@@ -1,7 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.tool.builtin
 
 import com.google.gson.JsonObject
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
@@ -21,10 +21,10 @@ internal fun page(
     return ToolResult.Success(
         jsonObject(
             "items" to jsonArray(selected),
-            "historyVersion" to context.token.historyVersion
+            "historyFingerprint" to context.token.historyFingerprint
         ),
         truncated = more,
-        nextCursor = if (more) (offset + selected.size).toString() else null
+        nextOffset = (offset + selected.size).takeIf { more }
     )
 }
 
@@ -37,6 +37,6 @@ internal fun textPage(text: String, offset: Int, idName: String, id: Long): Tool
         jsonObject(idName to id, "text" to text.substring(offset, end)),
         textOffset = offset,
         truncated = end < text.length,
-        nextCursor = end.takeIf { it < text.length }?.toString()
+        nextOffset = end.takeIf { it < text.length }
     )
 }

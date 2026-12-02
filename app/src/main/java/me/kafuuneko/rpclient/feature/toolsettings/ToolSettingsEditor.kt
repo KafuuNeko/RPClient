@@ -12,8 +12,6 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolConnectionLis
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsContentState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
-import me.kafuuneko.rpclient.libs.agent.connection.BuiltinToolOverrideCodec
-import me.kafuuneko.rpclient.libs.agent.connection.BuiltinToolOverrideData
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolBinding
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
@@ -21,16 +19,19 @@ import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolMapping
 import me.kafuuneko.rpclient.libs.agent.connection.ToolBindingTarget
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigurationStatus
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideData
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.builtinToolDescription
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
-import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 
 
 /**
@@ -89,12 +90,15 @@ class ToolSettingsEditor(
         return editor
     }
 
-    /** 更新生效预览，草稿尚未通过校验时清空预览以免展示过期结果。 */
-    fun preview(draft: ToolSettingsDialogState.BuiltinEditor): ToolSettingsDialogState.BuiltinEditor {
-        val effective =
-            runCatching { mCatalog.resolve(draft.toolId, encodeBuiltin(draft)) }.getOrNull()
-        return draft.copy(effectiveDescription = effective?.definition?.description.orEmpty())
-    }
+    /** 即时预览只组合说明文字，完整参数及覆写契约在保存时校验。 */
+    fun preview(draft: ToolSettingsDialogState.BuiltinEditor): ToolSettingsDialogState.BuiltinEditor =
+        draft.copy(
+            effectiveDescription = builtinToolDescription(
+                draft.originalDescription,
+                draft.description,
+                draft.usageHint
+            )
+        )
 
     /** 保存结构化连接表单至权威配置仓库。 */
     suspend fun saveConnectionDraft(draft: ToolSettingsDialogState.ConnectionEditor) {

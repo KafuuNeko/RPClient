@@ -9,17 +9,17 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentTaskItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallStatus
 import me.kafuuneko.rpclient.feature.agent.model.AgentWriteDisposition
+import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.AgentStepType
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
-import me.kafuuneko.rpclient.libs.agent.tool.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.room.entity.AgentRun
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
@@ -171,6 +171,7 @@ class AgentTaskPresenter(
         return AgentToolCallItem(
             id = invocation.id,
             toolId = invocation.toolId,
+            isDiceRoll = invocation.toolId == "roll_dice",
             labelRes = labelRes,
             status = status,
             writeDisposition = disposition,

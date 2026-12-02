@@ -1684,7 +1684,7 @@
     <string name="agent_tool_search_memory">检索记忆</string>
     <string name="agent_tool_read_memory">读取记忆</string>
     <string name="agent_tool_upsert_memory">保存记忆</string>
-    <string name="agent_tool_correct_memory">修正记忆</string>
+    <string name="agent_tool_read_summary">读取摘要</string>
     <string name="agent_tool_invalidate_memory">使记忆失效</string>
     <string name="agent_tool_promote_memory_scope">提升记忆范围</string>
     <string name="agent_tool_roll_dice">掷骰</string>
@@ -1868,11 +1868,14 @@
     <string name="tool_settings_test_timeout">请求超时，请检查目标地址或适当调大连接超时时间。</string>
     <string name="tool_settings_test_truncated">映射结果已截断。</string>
     <string name="tool_settings_timeout_seconds">超时时间（秒）</string>
-    <string name="tool_settings_tools_tip">在此配置网页读取与自定义 HTTP 工具。Agent 可用的工具在 Agent 标签中统一选择。</string>
     <string name="tool_settings_unbound">未绑定连接</string>
     <string name="tool_settings_usage_hint_label">附加使用提示</string>
     <string name="tool_settings_value_label">值</string>
     <string name="tool_settings_deleted_external_tool">已删除的外部工具</string>
+    <string name="file_picker_unavailable">设备上没有可用的文件选择器。</string>
+    <string name="agent_scene_undo_conflict">剧情状态已改变，请查看最新修订后再撤销。</string>
+    <string name="agent_decline">拒绝</string>
+    <string name="agent_policy_entry">Agent 策略</string>
     <string name="agent_policy_tab">策略</string>
     <string name="agent_policy_default">默认平衡</string>
     <string name="agent_policy_active">当前启用</string>
@@ -1902,6 +1905,13 @@
     <string name="agent_policy_global">对所有 Agent 会话生效</string>
     <string name="agent_publish_answer">公开为群聊消息</string>
     <string name="agent_publish_desc">所有成员都能看到这条玩家回答。</string>
+    <string name="agent_present_characters">在场角色</string>
+    <string name="agent_relationships">人物关系</string>
+    <string name="agent_inventory_owner">持有者：%1$s</string>
+    <string name="agent_equipped">已装备</string>
+    <string name="agent_unequipped">未装备</string>
+    <string name="agent_clear_waiting">取消并清理此任务</string>
+    <string name="agent_cancel_task">取消任务</string>
     <string name="agent_location">地点</string>
     <string name="agent_time">时间</string>
     <string name="agent_inventory">随身物品</string>
@@ -1909,4 +1919,6 @@
     <string name="agent_attributes">属性</string>
     <string name="agent_custom">自定义字段</string>
     <string name="agent_raw_json">查看原始 JSON</string>
+    <string name="agent_limits_core_help">角色每轮可同时使用多个工具。调用次数按工具逐个计算，模型请求次数包含最终回复。Token 限制模型读写的文本量。活跃时长扣除等待玩家的时间，工具超时只限制单次调用。</string>
+    <string name="agent_limits_group_help">同一批发言角色共用请求次数、Token 和时长。自动批次数限制角色可以连续接话多少批。</string>
 </resources>

@@ -1,10 +1,10 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
-import me.kafuuneko.rpclient.libs.memory.MemoryTarget
-import me.kafuuneko.rpclient.libs.AppModel
 import androidx.room.withTransaction
-import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import com.google.gson.Gson
+import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
@@ -15,14 +15,14 @@ import me.kafuuneko.rpclient.libs.room.model.MessageImagePolicy
 import me.kafuuneko.rpclient.libs.room.model.MessageKey
 import me.kafuuneko.rpclient.libs.room.model.MessageType
 import me.kafuuneko.rpclient.libs.room.model.MessageWithImages
-import me.kafuuneko.rpclient.libs.room.model.SummaryInputSnapshot
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftCommit
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftConflictException
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftContext
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftVersion
-import me.kafuuneko.rpclient.libs.room.model.withDependency
+import me.kafuuneko.rpclient.libs.room.model.SummaryInputSnapshot
 import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.toSummaryVersion
+import me.kafuuneko.rpclient.libs.room.model.withDependency
 import me.kafuuneko.rpclient.utils.takeIfNotBlank
 
 /**
@@ -167,12 +167,12 @@ class ChatRepository(
     ): MessageWithImages {
         require(images.size <= MessageImagePolicy.MAX_IMAGES_PER_MESSAGE) { "A message can contain at most four images" }
         require(content.isNotBlank() || images.isNotEmpty()) { "A message cannot have empty content and no images" }
-        // 新图片和保留引用共同进入文件事务，正文变更沿用原有摘要失效规则。
+        // 附件顺序属于生成输入，变化时沿用正文编辑的失效边界。
         val prepared = images.filterIsInstance<MessageImageInput.Prepared>().map { it.value }
         return mImages.mutate(prepared) {
             val key = MessageKey(MessageType.Single, messageId)
-            mImages.replaceInTransaction(this, key, sessionId, images)
-            updateMessageContent(messageId, content)
+            val imagesChanged = mImages.replaceInTransaction(this, key, sessionId, images)
+            updateMessageContentInternal(messageId, content, imagesChanged)
             mImages.getMessages(listOf(key)).single()
         }
     }
@@ -386,18 +386,15 @@ class ChatRepository(
             } else {
                 emptyList()
             }
-            val copiedIdBySourceId =
-                branchMessages.map { message -> message.id }
-                    .zip(insertedMessageIds)
-                    .toMap(mutableMapOf())
+            val copiedIdBySourceId = branchMessages.map { it.id }.zip(insertedMessageIds).toMap()
             mImages.copyInTransaction(
                 mutation = this,
                 type = MessageType.Single,
                 idMap = copiedIdBySourceId,
                 targetSessionId = branchSessionId,
             )
-            // 复制并重映射总结快照边界
-            if (sourceSummary != null) {
+            // 摘要有独立的创建 ID，不能拿它作为正文分支的楼层上限。
+            val copiedSummaryIds = if (sourceSummary != null) {
                 val copiedBoundaryId = sourceSummary.coveredMessageId
                     ?.takeIf { id -> id != 0L }
                     ?.let(copiedIdBySourceId::get)
@@ -410,12 +407,13 @@ class ChatRepository(
                         coveredMessageId = copiedBoundaryId,
                     ),
                 )
-                copiedIdBySourceId[sourceSummary.id] = copiedSummaryId
-            }
+                mapOf(sourceSummary.id to copiedSummaryId)
+            } else emptyMap()
             mMemory.copyBranch(
                 source = MemoryTarget.Chat(sourceSessionId),
                 target = MemoryTarget.Chat(branchSessionId),
                 messages = copiedIdBySourceId,
+                summaries = copiedSummaryIds,
             )
             mScenes.copyBranch(
                 ConversationRef.Single(sourceSessionId),
@@ -1261,7 +1259,8 @@ class ChatRepository(
                 require(message.sessionId == sessionId && message.source != ChatMessage.Source.Summary) {
                     "Generation target must be a regular message in the same session"
                 }
-                mScenes.rewindForEdit(ConversationRef.Single(sessionId), messageId)
+                mMemory.rollbackFloor(MemoryTarget.Chat(sessionId), messageId)
+                mScenes.rollbackExactFloor(ConversationRef.Single(sessionId), messageId)
                 mMemory.chatMessageChanged(messageId)
                 mChatMessageDao.updateMessageContent(messageId, content)
                 mChatMessageDao.deleteSummariesCoveringMessage(sessionId, messageId)
@@ -1321,13 +1320,9 @@ class ChatRepository(
             if (current != null && current.source != ChatMessage.Source.Summary &&
                 (current.content != message.content || current.source != message.source || current.sessionId != message.sessionId)
             ) {
-                mScenes.rewindForEdit(ConversationRef.Single(current.sessionId), current.id)
+                invalidateEditedMessage(current)
             }
-            mMemory.chatMessageChanged(message.id)
             mChatMessageDao.update(message)
-            if (current != null && current.source != ChatMessage.Source.Summary) {
-                mChatMessageDao.deleteSummariesCoveringMessage(current.sessionId, current.id)
-            }
         }
     }
 
@@ -1339,23 +1334,41 @@ class ChatRepository(
      */
     suspend fun updateMessageContent(id: Long, content: String) {
         mAppDatabase.withTransaction {
-            val message = mChatMessageDao.getMessageById(id) ?: return@withTransaction
-            require(
-                value = message.source != ChatMessage.Source.User || content.isNotBlank()
-                    || mAppDatabase
-                    .getMessageImageDao()
-                    .getByMessage(MessageType.Single, id)
-                    .isNotEmpty(),
-            ) { "A message cannot have empty content and no images" }
-            if (message.source != ChatMessage.Source.Summary && message.content != content) {
-                mScenes.rewindForEdit(ConversationRef.Single(message.sessionId), id)
-            }
-            mMemory.chatMessageChanged(id)
-            mChatMessageDao.updateMessageContent(id, content)
-            if (message.source != ChatMessage.Source.Summary) {
-                mChatMessageDao.deleteSummariesCoveringMessage(message.sessionId, message.id)
-            }
+            updateMessageContentInternal(
+                id,
+                content,
+                imagesChanged = false
+            )
         }
+    }
+
+    /** 复用已经开启的文件或正文事务，使用修改前的消息及修改后的附件。 */
+    private suspend fun updateMessageContentInternal(
+        id: Long,
+        content: String,
+        imagesChanged: Boolean
+    ) {
+        val message = mChatMessageDao.getMessageById(id) ?: return
+        if (!imagesChanged && message.content == content) return
+        require(
+            message.source != ChatMessage.Source.User || content.isNotBlank() ||
+                mAppDatabase.getMessageImageDao().getByMessage(MessageType.Single, id).isNotEmpty(),
+        ) { "A message cannot have empty content and no images" }
+        // 在修改正文或删除摘要前撤销它们对应的记忆证据。
+        if (message.source == ChatMessage.Source.Summary) mMemory.chatMessageChanged(id)
+        else invalidateEditedMessage(message)
+        if (message.content != content) mChatMessageDao.updateMessageContent(id, content)
+    }
+
+    /** 尾楼编辑可撤回该楼的生成结果，中段编辑只撤销相关来源及覆盖摘要。 */
+    private suspend fun invalidateEditedMessage(message: ChatMessage) {
+        val (sessionId, id) = message.sessionId to message.id
+        mScenes.rewindForEdit(ConversationRef.Single(sessionId), id)
+        if (mChatMessageDao.getMessageCountAfterId(sessionId, id) == 0) {
+            mMemory.rollbackFloor(MemoryTarget.Chat(sessionId), id)
+        }
+        mMemory.chatMessageChanged(id)
+        mChatMessageDao.deleteSummariesCoveringMessage(sessionId, id)
     }
 
     /** 一致读取摘要基线和消息附件，供网络请求完成后进行乐观校验。 */
@@ -1499,7 +1512,20 @@ class ChatRepository(
     suspend fun deleteMessage(id: Long) {
         mImages.mutate {
             val message = mChatMessageDao.getMessageById(id) ?: return@mutate
-            mScenes.rollbackFrom(ConversationRef.Single(message.sessionId), message.id)
+            if (message.source != ChatMessage.Source.Summary && mChatMessageDao.getMessageCountAfterId(
+                    message.sessionId,
+                    id
+                ) == 0
+            ) {
+                mMemory.rollbackFloor(MemoryTarget.Chat(message.sessionId), id)
+            }
+            mAppDatabase.getAgentRunDao()
+                .removeMessageRuns(ConversationRef.Single(message.sessionId).key, id, id)
+            mScenes.rewindForEdit(
+                ConversationRef.Single(message.sessionId),
+                message.id,
+                deleting = true
+            )
             mMemory.chatMessageChanged(id, hardDelete = true)
             if (message.source != ChatMessage.Source.Summary) {
                 mChatMessageDao.deleteSummariesCoveringMessage(message.sessionId, message.id)
@@ -1516,6 +1542,9 @@ class ChatRepository(
      */
     suspend fun deleteMessagesBySessionId(sessionId: Long) {
         mImages.mutate {
+            mAppDatabase.getAgentRunDao()
+                .removeMessageRuns(ConversationRef.Single(sessionId).key, 1, Long.MAX_VALUE)
+            mMemory.rollbackFloor(MemoryTarget.Chat(sessionId), 1, truncate = true)
             mScenes.rollbackFrom(ConversationRef.Single(sessionId), 1)
             mImages.deleteInTransaction(
                 mutation = this,

@@ -1,7 +1,5 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
-import java.io.IOException
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -14,13 +12,14 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
-import me.kafuuneko.rpclient.libs.agent.tool.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
@@ -49,7 +48,6 @@ class AgentRunManager(
     private val mRuns: AgentRunRepository,
     private val mRuntime: AgentRuntime,
     private val mComposer: AgentPromptComposer,
-    private val mStore: AgentCheckpointStore,
     private val mCodec: AgentCheckpointCodec,
     private val mProviders: LLMRepository,
     private val mCapabilities: ToolCallingCapabilityResolver,
@@ -60,7 +58,6 @@ class AgentRunManager(
     private val mInitialization =
         application.scope.async {
             mRuns.recoverInterrupted()
-            mStore.prune(mRuns.recoveryKeys())
         }
 
     /** 返回独立工具请求的同源预算检查信息，不影响普通生成的检查器快照。 */
@@ -127,9 +124,6 @@ class AgentRunManager(
             var checkpoint = load(conversation)
             val provider = checkpoint.plan.input.provider.toConfig()
             mCapabilities.requireSupported(provider)
-            if (AgentPromptComposer.providerDigest(checkpoint.plan.input.provider) != checkpoint.plan.providerDigest) throw AgentRuntimeException(
-                "provider_changed"
-            )
             mComposer.validatePending(checkpoint, current)
             mRuntime.beginPreview(current, checkpoint.plan.input)
             // 区分普通提问回答与显式确认，回答仅写结果而确认重新打开待派发状态。
@@ -140,24 +134,34 @@ class AgentRunManager(
                 require(answer.isNotBlank() && answer.length <= 4000) { "Invalid user answer" }
                 val canPublish =
                     publishToGroup && conversation is ConversationRef.Group && checkpoint.plan.input.replacingMessageId == null
-                val key = requireNotNull(invocation.checkpointKey)
-                val payload = mStore.read(key, requireNotNull(invocation.resultDigest))
+                val publicText =
+                    if (canPublish) mRuntime.preparePublicAnswer(checkpoint.plan, answer) else null
+                val payload = mRuns.readCheckpoint(current.runId, invocation.id)
                     ?: throw AgentRuntimeException("checkpoint_missing")
                 payload.add(
                     "result",
-                    ToolResultCodec.encode(ToolResult.Success(jsonObject("answer" to answer).apply {
-                        if (canPublish) addProperty(
-                            "published",
-                            true
-                        )
-                    }))
+                    ToolResultCodec.encode(
+                        ToolResult.Success(
+                            jsonObject(
+                                "answer" to (publicText ?: answer)
+                            ).apply {
+                                if (canPublish) addProperty(
+                                    "published",
+                                    true
+                                )
+                            })
+                    )
                 )
-                // Room 提交新引用前，等待问题仍依赖旧文件；回答必须先写到独立键。
-                val answerKey = "answer/${invocation.id}/${UUID.randomUUID()}"
-                val digest = mStore.write(answerKey, payload)
                 val (updated, publishedId) = mRuns.answerInput(
-                    current, invocation.id, answerKey, digest,
-                    publicAnswer = answer.takeIf { canPublish })
+                    current, invocation.id, payload,
+                    publish = publicText?.let { text ->
+                        {
+                            mRuntime.publishAnswer(
+                                checkpoint.plan,
+                                text
+                            )
+                        }
+                    })
                 current = updated
                 token = updated
                 if (publishedId != null) {
@@ -167,17 +171,17 @@ class AgentRunManager(
                     checkpoint =
                         checkpoint.copy(plan = checkpoint.plan.copy(input = input.copy(groupSchedule = schedule)))
                 }
-                try {
-                    mStore.delete(key)
-                } catch (_: IOException) {
-                    // 清理失败时由下次冷启动回收，已经提交的回答仍可继续使用。
-                }
-            } else {
-                if (!confirmed) {
-                    mRuns.revoke(conversation)
-                    throw CancellationException("User rejected confirmation")
-                }
+            } else if (confirmed) {
                 mRuns.confirmInvocation(current, invocation.id)
+            } else {
+                // 玩家拒绝只结束当前工具，角色仍能根据结果继续回复。
+                val declined = ToolResult.RecoverableError(
+                    "user_declined",
+                    hint = "The player declined this action. Continue in character without performing it.",
+                )
+                val payload = jsonObject("result" to ToolResultCodec.encode(declined))
+                current = mRuns.answerInput(current, invocation.id, payload, declined = true).first
+                token = current
             }
             mRuntime.execute(
                 current.copy(replacingMessageId = checkpoint.plan.input.replacingMessageId),
@@ -223,7 +227,6 @@ class AgentRunManager(
 
     /** 恢复数据库完成后清理本机旧载荷，避免跨库 ID 碰撞。 */
     suspend fun clearCheckpoints() {
-        mStore.clear()
         mRuntime.clear()
         mComposer.clearInspections()
         mComposer.clearTools()
@@ -238,20 +241,14 @@ class AgentRunManager(
         val invocation =
             mRuns.invocations(run.id).firstOrNull { it.state == ToolInvocationState.AwaitingUser }
                 ?: return null
-        val payload = mStore.read(
-            invocation.checkpointKey ?: return null,
-            invocation.resultDigest ?: return null
-        ) ?: return null
+        val payload = mRuns.readCheckpoint(run.id, invocation.id) ?: return null
         val result =
             ToolResultCodec.decode(payload.getAsJsonObject("result")) as? ToolResult.AwaitingUser
                 ?: return null
         // 群聊普通提问才读取运行快照，冷启动后仍按原轮次判断能否追加公开消息。
         val canPublish =
             if (conversation is ConversationRef.Group && result.kind == ToolUserRequestKind.Input) {
-                val checkpoint = mStore.read(
-                    run.checkpointKey ?: return null,
-                    run.checkpointDigest ?: return null
-                ) ?: return null
+                val checkpoint = mRuns.readCheckpoint(run.id) ?: return null
                 !checkpoint.has("replacingId")
             } else false
         return AgentWaitingQuestion(run.id, result, canPublish)
@@ -260,15 +257,13 @@ class AgentRunManager(
     /** 获取冻结队列和模板，群聊在恢复当前成员后继续原批次剩余成员。 */
     suspend fun load(conversation: ConversationRef): AgentRuntimeCheckpoint {
         val run = mRuns.active(conversation) ?: throw AgentRuntimeException("run_missing")
-        val payload = mStore.read(
-            run.checkpointKey ?: throw AgentRuntimeException("checkpoint_missing"),
-            run.checkpointDigest ?: throw AgentRuntimeException("checkpoint_missing")
-        ) ?: throw AgentRuntimeException("checkpoint_missing")
+        val payload =
+            mRuns.readCheckpoint(run.id) ?: throw AgentRuntimeException("checkpoint_missing")
         val provider =
             mProviders.getProviderById(payload["providerId"].asLong) ?: throw AgentRuntimeException(
                 "provider_missing"
             )
-        val checkpoint = mCodec.decode(payload, provider)
+        val checkpoint = mCodec.decode(payload, provider, conversation)
         mComposer.refreshTools()
         if (checkpoint.plan.input.conversation != conversation) throw AgentRuntimeException("checkpoint_owner_mismatch")
         return checkpoint
@@ -277,6 +272,14 @@ class AgentRunManager(
     private suspend fun finishOnFailure(token: AgentExecutionToken, error: Exception) =
         withContext(NonCancellable + Dispatchers.IO) {
             if (error is AgentWaitingForUser) return@withContext
+            val partial =
+                mRuntime.partial(token.conversation)?.takeIf { it.token.runId == token.runId }
+            if (partial != null) {
+                mRuns.revokeWithPartial(
+                    token.conversation, token,
+                    if (error is CancellationException) AgentRunState.Cancelled else AgentRunState.Failed
+                ) { mRuntime.persistPartial(partial) }
+            }
             // 旧库或旧运行的迟到收尾只能终止自身，不能撤销之后启动的新占有者。
             mRuns.abortOwned(
                 token,

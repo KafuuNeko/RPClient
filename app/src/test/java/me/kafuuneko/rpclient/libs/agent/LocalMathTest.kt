@@ -28,7 +28,7 @@ class LocalMathTest {
             "1+",
             "1;System.exit(0)",
             "NaN",
-            "max(1,2)",
+            "unsupported(1)", "clamp(3,1)",
             "-".repeat(40) + "1",
             "(".repeat(40) + "1" + ")".repeat(40)
         ).forEach { expression ->
@@ -53,7 +53,7 @@ class LocalMathTest {
             "3d6kh4",
             "0d6",
             "1d0",
-            "2d6++1", "1d20-1d4", "+", "123", "70d6+31d4", "d20+1000000",
+            "2d6++1", "1d1!", "+", "123", "70d6+31d4", "d20+1000000",
             "d6" + "+1".repeat(10),
             "1d6kh0"
         ).forEach { expression ->
@@ -69,6 +69,14 @@ class LocalMathTest {
     @Test
     fun combinedDiceKeepEachPoolInOrder() {
         assertTrue(DiceNotation.roll("d20").total in 1..20)
+        assertEquals(2.0, RestrictedCalculator.calculate("clamp(max(2,4,1),min(1,3),2)"), 0.0)
+        assertTrue(DiceNotation.roll("d%").total in 1..100)
+        assertTrue(DiceNotation.roll("4dF").rolls.all { it in -1..1 })
+        assertTrue(DiceNotation.roll("d6!").rolls.size in 1..51)
+        assertEquals(3, DiceNotation.roll("4d6DL").kept.size)
+        assertEquals(1, DiceNotation.roll("2d20KH").kept.size)
+        val subtract = DiceNotation.roll("d20-1d4", Random(5))
+        assertEquals(subtract.rolls.first() - subtract.rolls.last(), subtract.total)
         val mixed = DiceNotation.roll("1d8+1d6+2-1", Random(8))
         assertEquals(2, mixed.rolls.size)
         assertEquals(mixed.rolls.sum() + 1, mixed.total)

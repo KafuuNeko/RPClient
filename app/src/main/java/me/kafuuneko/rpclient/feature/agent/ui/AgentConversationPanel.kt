@@ -42,8 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -161,17 +159,19 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
 }
 
 /**
- * 在输入栏上方仅承接等待用户回答或写入确认的挂起任务。
- * - 运行中的任务直接渲染为消息列表内的流式角色气泡，不在此处重复占位。
- * - 已取消、失败或过期的无消息运行不常驻遮挡对话区。
+ * 在输入栏上方展示待处理和没有角色消息承载的终态任务。
+ * - 生成中的正文与已绑定消息的任务由对应聊天气泡承载。
  */
 @Composable
 fun AgentPendingTasks(
     state: AgentUiState,
     emit: (AgentUiAction) -> Unit
 ) {
-    val waitingTask = state.tasks.firstOrNull { it.messageId == null && it.waiting } ?: return
-    if (state.question?.runId != waitingTask.id) return
+    // 隐藏玩家已关闭的终态任务，运行中的正文仍留在聊天列表。
+    val tasks = state.tasks.filter { task ->
+        task.id !in state.dismissedRunIds && task.messageId == null && (task.waiting || task.canDismiss)
+    }
+    if (tasks.isEmpty()) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -179,12 +179,14 @@ fun AgentPendingTasks(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        AgentTaskCard(
-            task = waitingTask,
-            state = state,
-            emit = emit,
-            embeddedInBubble = false,
-        )
+        tasks.forEach { task ->
+            AgentTaskCard(
+                task = task,
+                state = state,
+                emit = emit,
+                embeddedInBubble = false,
+            )
+        }
     }
 }
 
@@ -253,19 +255,40 @@ fun AgentTaskCard(
                 AgentQuestionSection(
                     question = question,
                     answerDraft = state.answerDraft,
+                    publish = state.publishAnswer,
                     emit = emit,
                 )
+            } else if (task.waiting) {
+                PageOutlinedButton(onClick = { emit(AgentUiAction.Cancel) }) {
+                    Text(stringResource(R.string.agent_clear_waiting))
+                }
+            } else if (!embeddedInBubble && task.canDismiss) {
+                PageOutlinedButton(onClick = { emit(AgentUiAction.DismissTask(task.id)) }) {
+                    Text(stringResource(R.string.close))
+                }
             }
         }
     }
 
+    AgentTaskSurface(task.active, embeddedInBubble, bubbleOpacity, cardContent)
+}
+
+/** 任务内嵌与独立摆放时使用相同内容，共用页面透明度。 */
+@Composable
+private fun AgentTaskSurface(
+    active: Boolean,
+    embeddedInBubble: Boolean,
+    bubbleOpacity: Float,
+    content: @Composable () -> Unit,
+) {
+    // 消息内任务继承气泡的底色，独立展示时增加边框区分于正常消息。
     if (embeddedInBubble) {
-        val surfaceAlpha = (if (task.active) 0.50f else 0.36f) * bubbleOpacity
+        val surfaceAlpha = (if (active) 0.50f else 0.36f) * bubbleOpacity
         AppSurface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = surfaceAlpha),
-            content = cardContent,
+            content = content,
         )
     } else {
         PageSurface(
@@ -281,7 +304,7 @@ fun AgentTaskCard(
                     )
                 ),
             ),
-            content = cardContent,
+            content = content,
         )
     }
 }
@@ -363,7 +386,7 @@ private fun AgentTaskCardHeader(
 @Composable
 private fun agentTaskHeaderSummary(task: AgentTaskItem): String {
     if (task.runState == AgentRunState.Completed) task.steps.flatMap { it.toolCalls }
-        .lastOrNull { it.toolId == "roll_dice" }?.summary?.let { return it }
+        .lastOrNull { it.isDiceRoll }?.summary?.let { return it }
     // 活动任务优先报告正在执行的工具，再回退到当前运行阶段。
     if (task.active && !task.waiting) {
         val runningTool = task.steps
@@ -587,14 +610,13 @@ private fun AgentToolCallRow(call: AgentToolCallItem) {
 }
 
 /** 渲染等待用户提问或写入确认的快捷交互区。 */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AgentQuestionSection(
     question: AgentQuestionItem,
     answerDraft: String,
+    publish: Boolean,
     emit: (AgentUiAction) -> Unit,
 ) {
-    val bubbleOpacity = LocalPageBubbleOpacity.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -603,186 +625,216 @@ private fun AgentQuestionSection(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
         )
-        if (question.kind != AgentQuestionKind.Input) {
-            // 按确认类型展示准确标题与说明，区分记忆范围提升、外部写入与不可信内容后的二次外发。
-            val titleRes = when (question.kind) {
-                AgentQuestionKind.ExternalWriteConfirmation -> R.string.agent_confirm_external_write
-                AgentQuestionKind.ExternalReadConfirmation -> R.string.agent_confirm_external_read
-                else -> R.string.agent_confirm_write
-            }
-            val descRes = when (question.kind) {
-                AgentQuestionKind.ExternalWriteConfirmation -> R.string.agent_confirm_external_write_desc
-                AgentQuestionKind.ExternalReadConfirmation -> R.string.agent_confirm_external_read_desc
-                else -> null
-            }
+        if (question.kind == AgentQuestionKind.Input) {
+            AgentAnswerControls(question, answerDraft, publish, emit)
+        } else AgentConfirmationControls(question, emit)
+    }
+}
+
+@Composable
+private fun AgentConfirmationControls(question: AgentQuestionItem, emit: (AgentUiAction) -> Unit) {
+    // 按确认类型展示准确标题与说明，区分记忆范围提升、外部写入与不可信内容后的二次外发。
+    val titleRes = when (question.kind) {
+        AgentQuestionKind.ExternalWriteConfirmation -> R.string.agent_confirm_external_write
+        AgentQuestionKind.ExternalReadConfirmation -> R.string.agent_confirm_external_read
+        else -> R.string.agent_confirm_write
+    }
+    val descRes = when (question.kind) {
+        AgentQuestionKind.ExternalWriteConfirmation -> R.string.agent_confirm_external_write_desc
+        AgentQuestionKind.ExternalReadConfirmation -> R.string.agent_confirm_external_read_desc
+        else -> null
+    }
+    Text(
+        text = stringResource(titleRes),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    descRes?.let { resId ->
+        Text(
+            text = stringResource(resId),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    AgentConfirmationDetails(question)
+    // 拒绝只回传工具结果，取消终止整个等待任务。
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PageOutlinedButton(
+            onClick = { emit(AgentUiAction.SubmitAnswer(false)) },
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp),
+        ) {
             Text(
-                text = stringResource(titleRes),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                text = stringResource(R.string.agent_decline),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            descRes?.let { resId ->
-                Text(
-                    text = stringResource(resId),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        }
+        PageButton(
+            onClick = { emit(AgentUiAction.SubmitAnswer(true)) },
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.confirm),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    PageOutlinedButton(onClick = { emit(AgentUiAction.Cancel) }) {
+        Text(stringResource(R.string.agent_cancel_task))
+    }
+}
+
+@Composable
+private fun AgentConfirmationDetails(question: AgentQuestionItem) {
+    val bubbleOpacity = LocalPageBubbleOpacity.current
+    // 确认内容来自脱敏投影，无明细时不显示空卡片。
+    val hasExternalMeta = question.toolName != null ||
+        question.destinationHost != null ||
+        question.parameterLines.isNotEmpty()
+    if (hasExternalMeta || question.details.isNotBlank()) {
+        AppSurface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f * bubbleOpacity),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                question.toolName?.let { name ->
+                    Text(
+                        text = stringResource(R.string.agent_confirm_tool_label, name),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                question.destinationHost?.let { host ->
+                    Text(
+                        text = stringResource(R.string.agent_confirm_host_label, host),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                question.parameterLines.forEach { (key, value) ->
+                    Text(
+                        text = "$key: $value",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (question.details.isNotBlank()) {
+                    Text(
+                        text = question.details,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            val hasExternalMeta = question.toolName != null ||
-                question.destinationHost != null ||
-                question.parameterLines.isNotEmpty()
-            if (hasExternalMeta || question.details.isNotBlank()) {
-                AppSurface(
-                    modifier = Modifier.fillMaxWidth(),
+        }
+    }
+}
+
+@Composable
+private fun AgentAnswerControls(
+    question: AgentQuestionItem,
+    answerDraft: String,
+    publish: Boolean,
+    emit: (AgentUiAction) -> Unit,
+) {
+    // 快捷选项与手输进入同一草稿，公开开关仅适用于允许公开的群聊问题。
+    Text(
+        text = question.question,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    if (question.allowPublishToGroup) {
+        AgentSettingsSwitchRow(
+            title = stringResource(R.string.agent_publish_answer),
+            subtitle = stringResource(R.string.agent_publish_desc),
+            checked = publish,
+            onCheckedChange = { emit(AgentUiAction.ChangePublish(it)) })
+    }
+    AgentAnswerOptions(question.options, answerDraft, emit)
+    PageOutlinedTextField(
+        value = answerDraft,
+        onValueChange = { value -> emit(AgentUiAction.ChangeAnswer(value)) },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(stringResource(R.string.agent_answer)) },
+        shape = RoundedCornerShape(12.dp),
+        maxLines = 4,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PageOutlinedButton(
+            onClick = { emit(AgentUiAction.Cancel) },
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.cancel),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        PageButton(
+            enabled = answerDraft.isNotBlank(),
+            onClick = {
+                val publicAnswer = question.allowPublishToGroup && publish
+                emit(
+                    AgentUiAction.SubmitAnswer(
+                        confirmed = false,
+                        publishToGroup = publicAnswer
+                    )
+                )
+            },
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.agent_resume),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** 候选回答与自由输入使用同一份草稿，玩家仍要主动提交。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AgentAnswerOptions(
+    options: List<String>,
+    answerDraft: String,
+    emit: (AgentUiAction) -> Unit
+) {
+    if (options.isNotEmpty()) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            options.forEach { option ->
+                PageFilterChip(
+                    selected = answerDraft == option,
+                    onClick = { emit(AgentUiAction.ChangeAnswer(option)) },
+                    label = { Text(option) },
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f * bubbleOpacity),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        question.toolName?.let { name ->
-                            Text(
-                                text = stringResource(R.string.agent_confirm_tool_label, name),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        question.destinationHost?.let { host ->
-                            Text(
-                                text = stringResource(R.string.agent_confirm_host_label, host),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        question.parameterLines.forEach { (key, value) ->
-                            Text(
-                                text = "$key: $value",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (question.details.isNotBlank()) {
-                            Text(
-                                text = question.details,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PageOutlinedButton(
-                    onClick = { emit(AgentUiAction.Cancel) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.cancel),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                PageButton(
-                    onClick = { emit(AgentUiAction.SubmitAnswer(true)) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.confirm),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        } else {
-            Text(
-                text = question.question,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            var publish by rememberSaveable(question.runId, question.question) {
-                mutableStateOf(
-                    false
+                    colors = pageFilterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+                            alpha = 0.75f
+                        ),
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
                 )
-            }
-            if (question.allowPublishToGroup) {
-                AgentSettingsSwitchRow(
-                    title = stringResource(R.string.agent_publish_answer),
-                    subtitle = stringResource(R.string.agent_publish_desc),
-                    checked = publish,
-                    onCheckedChange = { publish = it })
-            }
-            if (question.options.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    question.options.forEach { option ->
-                        PageFilterChip(
-                            selected = answerDraft == option,
-                            onClick = { emit(AgentUiAction.ChangeAnswer(option)) },
-                            label = { Text(option) },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = pageFilterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
-                                    alpha = 0.75f
-                                ),
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            ),
-                        )
-                    }
-                }
-            }
-            PageOutlinedTextField(
-                value = answerDraft,
-                onValueChange = { value -> emit(AgentUiAction.ChangeAnswer(value)) },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.agent_answer)) },
-                shape = RoundedCornerShape(12.dp),
-                maxLines = 4,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PageOutlinedButton(
-                    onClick = { emit(AgentUiAction.Cancel) },
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.cancel),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                PageButton(
-                    enabled = answerDraft.isNotBlank(),
-                    onClick = {
-                        val publicAnswer = question.allowPublishToGroup && publish
-                        publish = false
-                        emit(
-                            AgentUiAction.SubmitAnswer(
-                                confirmed = false,
-                                publishToGroup = publicAnswer
-                            )
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.agent_resume),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
     }

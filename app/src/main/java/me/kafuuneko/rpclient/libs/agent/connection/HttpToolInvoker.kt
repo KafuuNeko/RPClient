@@ -2,8 +2,8 @@ package me.kafuuneko.rpclient.libs.agent.connection
 
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.ExternalRequestPlan
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
@@ -86,7 +86,9 @@ class HttpToolInvoker(
                 else -> null
             }
             val payload = mHttp.execute(config, query, bodyPayload, secret)
-            return HttpToolResultCodec.map(payload, mapping, offset)
+            val result = HttpToolResultCodec.map(payload, mapping, offset)
+            if (result is ToolResult.Success) result.data.addProperty("httpStatus", payload.status)
+            return result
         } catch (error: CancellationException) {
             throw error
         } catch (error: ToolHttpException) {

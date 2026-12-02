@@ -1,15 +1,16 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailabilityState
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
-import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 
 /** HTTP 工具工厂与手工测试入口，不再装配内置工具或解释内置覆写。 */
 class HttpAgentTools(
@@ -24,7 +25,7 @@ class HttpAgentTools(
             val connection = tool.connectionId?.let(indexed::get)
             val availability = mStatus.availability(tool, connection)
             when (tool.kind) {
-                HttpToolKind.ReadUrl -> ReadUrlTool(tool, mInvoker, availability)
+                HttpToolKind.ReadUrl -> ConfiguredHttpTool(tool, null, mInvoker, availability)
                 HttpToolKind.Http -> ConfiguredHttpTool(tool, connection, mInvoker, availability)
                 else -> throw ToolConfigValidationException(
                     ToolErrorCode.INVALID_TOOL,

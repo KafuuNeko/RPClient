@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.memory
 
+import java.util.UUID
 import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
@@ -11,7 +12,6 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptFinalizationResult
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizer
-import java.util.UUID
 
 /**
  * 仅在原请求的剩余额度内加入普通记忆。

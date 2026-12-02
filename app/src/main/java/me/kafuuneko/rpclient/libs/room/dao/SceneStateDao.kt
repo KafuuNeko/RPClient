@@ -34,6 +34,18 @@ interface SceneStateDao {
     @Query("DELETE FROM scene_state_revisions WHERE conversationKey = :key AND revision NOT IN (SELECT revision FROM scene_state_revisions WHERE conversationKey = :key ORDER BY revision DESC LIMIT 200)")
     suspend fun prune(key: String)
 
+    /** 指定楼层有修订时才加载快照。 */
+    @Query("SELECT EXISTS(SELECT 1 FROM scene_state_revisions WHERE conversationKey = :key AND effectiveAfterMessageId = :boundary)")
+    suspend fun hasFloor(key: String, boundary: Long): Boolean
+
+    /** 中间消息删除时将修订挂到前一个仍存在的普通楼层，版本顺序不变。 */
+    @Query("UPDATE scene_state_revisions SET effectiveAfterMessageId = :previous WHERE conversationKey = :key AND effectiveAfterMessageId = :deleted")
+    suspend fun reanchor(key: String, deleted: Long, previous: Long)
+
+    /** 原位替换只撤回当前楼层。 */
+    @Query("DELETE FROM scene_state_revisions WHERE conversationKey = :key AND effectiveAfterMessageId = :boundary")
+    suspend fun deleteFloor(key: String, boundary: Long)
+
     /** 删除截断点及之后的状态，使未来分支不能再次读到被删除的剧情。 */
     @Query("DELETE FROM scene_state_revisions WHERE conversationKey = :key AND effectiveAfterMessageId >= :boundary AND effectiveAfterMessageId != 0")
     suspend fun deleteFrom(key: String, boundary: Long)

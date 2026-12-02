@@ -32,7 +32,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialo
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
-import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpTagPill
 
@@ -136,7 +136,7 @@ private fun BuiltinDescriptionFields(
     emit: ToolSettingsUiIntent.() -> Unit
 ) {
     // 展示名仅影响界面展示，说明覆写与附加提示会进入生效模型提示词预览。
-    OutlinedTextField(
+    PageOutlinedTextField(
         value = dialog.displayName,
         onValueChange = { ToolSettingsUiIntent.ChangeBuiltinDisplayName(it).emit() },
         label = { Text(stringResource(R.string.tool_settings_display_name_label)) },
@@ -146,7 +146,7 @@ private fun BuiltinDescriptionFields(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
     )
-    OutlinedTextField(
+    PageOutlinedTextField(
         value = dialog.description,
         onValueChange = { ToolSettingsUiIntent.ChangeBuiltinDescription(it).emit() },
         label = { Text(stringResource(R.string.tool_settings_description_override_label)) },
@@ -156,7 +156,7 @@ private fun BuiltinDescriptionFields(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
     )
-    OutlinedTextField(
+    PageOutlinedTextField(
         value = dialog.usageHint,
         onValueChange = { ToolSettingsUiIntent.ChangeBuiltinUsageHint(it).emit() },
         label = { Text(stringResource(R.string.tool_settings_usage_hint_label)) },
@@ -201,7 +201,7 @@ private fun BuiltinParameterDescriptions(
                         RpTagPill(text = stringResource(R.string.tool_settings_required_badge))
                     }
                 }
-                OutlinedTextField(
+                PageOutlinedTextField(
                     value = param.overrideDescription,
                     onValueChange = { value ->
                         ToolSettingsUiIntent.ChangeBuiltinParamDescription(param.name, value)
@@ -237,7 +237,7 @@ private fun BuiltinDefaultFields(
     if (dialog.editableDefaults.isNotEmpty()) {
         DialogFieldLabel(text = stringResource(R.string.tool_settings_defaults_title))
         dialog.editableDefaults.forEach { field ->
-            OutlinedTextField(
+            PageOutlinedTextField(
                 value = field.value,
                 onValueChange = { ToolSettingsUiIntent.ChangeBuiltinDefault(field.key, it).emit() },
                 label = { Text(stringResource(field.labelRes)) },

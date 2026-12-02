@@ -2,7 +2,7 @@ package me.kafuuneko.rpclient.libs.agent.tool.builtin.math
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.DiceNotation
@@ -25,10 +25,22 @@ class RollDiceTool(config: EffectiveToolConfig) : AbstractReadTool(config) {
             jsonObject(
                 "rolls" to JsonArray().apply { result.rolls.forEach(::add) },
                 "kept" to JsonArray().apply { result.kept.forEach(::add) },
+                "pools" to JsonArray().apply {
+                    result.pools.forEach { pool ->
+                        add(
+                            jsonObject(
+                                "notation" to pool.notation, "sign" to pool.sign,
+                                "rolls" to JsonArray().apply { pool.rolls.forEach(::add) },
+                                "kept" to JsonArray().apply { pool.kept.forEach(::add) })
+                        )
+                    }
+                },
                 "modifier" to result.modifier,
                 "total" to result.total
             ),
             displaySummary = buildString {
+                arguments["reason"]?.asString?.takeIf(String::isNotBlank)
+                    ?.let { append(it).append(" · ") }
                 append(notation).append(" → ").append(points(result.rolls))
                 if (result.kept != result.rolls) append(" → ").append(points(result.kept))
                 if (result.modifier > 0) append(" + ").append(result.modifier)

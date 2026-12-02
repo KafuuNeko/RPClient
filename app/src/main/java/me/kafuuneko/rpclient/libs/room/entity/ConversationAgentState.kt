@@ -31,6 +31,5 @@ data class ConversationAgentState(
     @PrimaryKey val conversationKey: String,
     val chatId: Long? = null,
     val groupId: Long? = null,
-    val historyVersion: Long = 0,
     val executionEpoch: Long = 0,
 )

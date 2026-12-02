@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
-import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
+import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel.Companion.AUTO_MODE_DELAY_MS
@@ -58,11 +58,13 @@ import me.kafuuneko.rpclient.feature.llmproviderlist.LLMProviderListActivity
 import me.kafuuneko.rpclient.feature.main.MainActivity
 import me.kafuuneko.rpclient.feature.main.model.Route
 import me.kafuuneko.rpclient.feature.memoryedit.MemoryEditActivity
+import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
 import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupSchedule
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
@@ -191,6 +193,7 @@ class GroupChatViewModel :
         GroupChatUiState.None
     ), KoinComponent {
     // 数据仓库与服务依赖注入
+    private val mDeletion by inject<AgentDataLifecycle>()
     private val mGenerationActivities by inject<ConversationGenerationActivityRegistry>()
     private val mAgentCoordinator by inject<AgentUiCoordinator>()
     private val mAgentManager by inject<AgentRunManager>()
@@ -229,8 +232,12 @@ class GroupChatViewModel :
         val localState = if (preserveLocalUi) {
             state.copy(
                 expandedRunIds = mAgentPanelState.expandedRunIds,
-                showScene = mAgentPanelState.showScene,
-                answerDraft = mAgentPanelState.answerDraft,
+                dismissedRunIds = mAgentPanelState.dismissedRunIds.intersect(state.tasks.map { it.id }
+                    .toSet()),
+                dialog = mAgentPanelState.dialog,
+                answerDraft = mAgentPanelState.answerDraft.takeIf { mAgentPanelState.question == state.question }
+                    .orEmpty(),
+                publishAnswer = mAgentPanelState.publishAnswer && mAgentPanelState.question == state.question,
             )
         } else {
             state
@@ -464,14 +471,7 @@ class GroupChatViewModel :
         }
         if (throwable is UnsupportedToolCalling) {
             clearReplyRetry()
-            if (throwable.models.isEmpty()) AppViewEvent.PopupToastMessageByResId(R.string.agent_unsupported)
-                .tryEmit()
-            else AppViewEvent.PopupToastMessage(
-                mContext.getString(
-                    R.string.agent_unsupported_models,
-                    throwable.models.joinToString(", ")
-                )
-            ).tryEmit()
+            showUnsupportedModels(throwable)
             refreshState(generationState = GroupChatGenerationState.Idle)
             return
         }
@@ -1534,7 +1534,7 @@ class GroupChatViewModel :
 
     /** 丢弃设置草稿并刷新回群聊对话页，保留对话页原有输入草稿与已选发言人。 */
     private suspend fun closeSettingsWithoutSaving(uiState: GroupChatUiState.Normal) {
-        mAgentPanelState = mAgentPanelState.copy(showScene = false)
+        mAgentPanelState = mAgentPanelState.copy(dialog = AgentDialogState.None)
         refreshState(
             page = GroupChatPage.Conversation,
             inputDraft = uiState.conversationState.inputDraft,
@@ -1678,9 +1678,7 @@ class GroupChatViewModel :
                 return
             }
             val sessionId = mSessionId ?: return
-            mAgentCoordinator.stopActive(ConversationRef.Group(sessionId))
             if (mImageCoordinator.state.loadState.isBusy) return
-            clearReplyRetry()
             val images = mImageCoordinator.draftInputs()
             val rawInput = uiState.conversationState.inputDraft.trim()
             val selectionData = withContext(Dispatchers.IO) {
@@ -1733,6 +1731,17 @@ class GroupChatViewModel :
                     return
                 }
             }
+            // 验证所有发言角色后才中止上一任务并消费草稿，能力不足时仍可修改输入。
+            if (selectionData.session.agentEnabled) {
+                try {
+                    requireToolSpeakers(speakers)
+                } catch (error: UnsupportedToolCalling) {
+                    showUnsupportedModels(error)
+                    return
+                }
+            }
+            mAgentCoordinator.stopActive(ConversationRef.Group(sessionId))
+            clearReplyRetry()
             // 若有用户输入则持久化一条 User 消息；保护只属于本次选出的角色。
             val triggerUserMessageId =
                 if (isUserInput && (input.isNotBlank() || images.isNotEmpty())) {
@@ -2307,7 +2316,7 @@ class GroupChatViewModel :
             }
             // 持续显示保存进度，刷新标题、策略与摘要基线后才切换到后续操作。
             if (page == GroupChatPage.Conversation) {
-                mAgentPanelState = mAgentPanelState.copy(showScene = false)
+                mAgentPanelState = mAgentPanelState.copy(dialog = AgentDialogState.None)
             }
             refreshState(
                 page = page,
@@ -2481,8 +2490,12 @@ class GroupChatViewModel :
         if (latest.sessionId != state.sessionId || latest.dialogState.isBlocking() ||
             mGenerationJob?.isCompleted == false
         ) return
-        latest.copy(dialogState = GroupChatDialogState.RemoveMember(intent.characterId, count))
-            .setup()
+        if (count == 0) {
+            removeMember(latest, intent.characterId, expectedMemoryCount = 0)
+        } else {
+            latest.copy(dialogState = GroupChatDialogState.RemoveMember(intent.characterId, count))
+                .setup()
+        }
     }
 
     /** 确认后在同一事务内复核受影响数量，确认期间新增记忆时要求重新操作。 */
@@ -2491,13 +2504,23 @@ class GroupChatViewModel :
         val state = getOrNull<GroupChatUiState.Normal>() ?: return
         val dialog = state.dialogState as? GroupChatDialogState.RemoveMember ?: return
         if (mGenerationJob?.isCompleted == false) return
-        // 在 IO 调度器内执行事务删除与私有记忆数量复核，成功后刷新群聊状态。
+        removeMember(state, dialog.characterId, dialog.memoryCount)
+    }
+
+    /** 跳过弹窗和经用户确认的移除都在同一事务中重新核对受影响记录数。 */
+    private suspend fun removeMember(
+        state: GroupChatUiState.Normal,
+        characterId: Long,
+        expectedMemoryCount: Int
+    ) {
+        // 查询之后新增的私有记忆不能在用户不知情时被级联删除。
         try {
             withContext(Dispatchers.IO) {
+                mAgentCoordinator.stopActive(ConversationRef.Group(state.sessionId))
                 mGroupChatRepository.removeMember(
                     sessionId = state.sessionId,
-                    characterId = dialog.characterId,
-                    expectedMemoryCount = dialog.memoryCount,
+                    characterId = characterId,
+                    expectedMemoryCount = expectedMemoryCount,
                 )
             }
             refreshState(
@@ -2514,7 +2537,8 @@ class GroupChatViewModel :
                 R.string.memory_failed
             }
             AppViewEvent.PopupToastMessageByResId(message).tryEmit()
-            state.copy(dialogState = GroupChatDialogState.None).setup()
+            getOrNull<GroupChatUiState.Normal>()?.copy(dialogState = GroupChatDialogState.None)
+                ?.setup()
         }
     }
 
@@ -3003,7 +3027,7 @@ class GroupChatViewModel :
         if (mGenerationJob?.isCompleted == false) return
         uiState.copy(dialogState = GroupChatDialogState.Deleting).setup()
         withContext(Dispatchers.IO) {
-            mGroupChatRepository.deleteSession(uiState.sessionId)
+            mDeletion.deleteConversation(ConversationRef.Group(uiState.sessionId))
         }
         clearReplyRetry()
         GroupChatUiState.finished(uiStateFlow.value).setup()
@@ -3125,6 +3149,7 @@ class GroupChatViewModel :
         resumedBatchId: String? = null,
         resumedTemplates: PromptTemplateSnapshot? = null,
     ) {
+        if (initial.speakers.isEmpty() && resumedBatchId == null) return
         var batch = initial
         var schedule = initialSchedule
         var batchId = resumedBatchId ?: UUID.randomUUID().toString()
@@ -3134,7 +3159,9 @@ class GroupChatViewModel :
             else clearReplyRetry()
             if (!schedule.allowAuto) break
             // 每批结束重新读取玩家的自动模式开关，只给选中的下一批分配新的批次身份。
-            val data = mGroupChatRepository.getSpeakerSelectionData(initial.sessionId) ?: break
+            val data = withContext(Dispatchers.IO) {
+                mGroupChatRepository.getSpeakerSelectionData(initial.sessionId)
+            } ?: break
             if (!data.session.autoModeEnabled || data.session.activationStrategy == GroupChatSession.ActivationStrategy.Manual) break
             val active = if (mAgentBatchEnabled) {
                 schedule.previousActiveMillis + mAgentRuntime.batchActiveMillis(
@@ -3191,13 +3218,7 @@ class GroupChatViewModel :
     ) {
         var mode = batch.generationMode
         mReplyRetryContext = batch
-        if (mAgentBatchEnabled) {
-            val unsupported =
-                batch.speakers.map { mProviderSelectionResolver.requireCharacterProvider(it.character) }
-                    .filter { mToolCapabilities.resolve(it.toConfig()) == ToolCallingSetting.Disabled }
-                    .map { it.model }.distinct()
-            if (unsupported.isNotEmpty()) throw UnsupportedToolCalling(unsupported)
-        }
+        if (mAgentBatchEnabled) requireToolSpeakers(batch.speakers)
         preflightImageSpeakers(batch.sessionId, batch.speakers, batch.triggerUserMessageId)
         // 特殊模式与原位覆盖目标只属于当前队列首位角色，推进后续角色时必须清空。
         batch.speakers.forEachIndexed { index, speaker ->
@@ -3231,6 +3252,26 @@ class GroupChatViewModel :
         }
         // 必须在 AutoMode 选取下一批之前解除保护，不能等整个 Job 结束。
         clearReplyRetry()
+    }
+
+    /** 在保存玩家输入或恢复未完成批次前，验证每个成员实际使用的模型。 */
+    private suspend fun requireToolSpeakers(speakers: List<GroupChatMemberData>) {
+        val unsupported =
+            speakers.map { mProviderSelectionResolver.requireCharacterProvider(it.character) }
+                .filter { mToolCapabilities.resolve(it.toConfig()) == ToolCallingSetting.Disabled }
+                .map { it.model }.distinct()
+        if (unsupported.isNotEmpty()) throw UnsupportedToolCalling(unsupported)
+    }
+
+    private fun showUnsupportedModels(throwable: UnsupportedToolCalling) {
+        if (throwable.models.isEmpty()) AppViewEvent.PopupToastMessageByResId(R.string.agent_unsupported)
+            .tryEmit()
+        else AppViewEvent.PopupToastMessage(
+            mContext.getString(
+                R.string.agent_unsupported_models,
+                throwable.models.joinToString(", ")
+            )
+        ).tryEmit()
     }
 
     /** 用户触发图片受保护，预检所有角色；普通历史由各角色裁剪后的请求执行能力检查。 */
@@ -3439,7 +3480,7 @@ class GroupChatViewModel :
         val scripts = mRegexRepository.activeScripts(data.members.map { it.character })
         val imageReferences = mImageRuntime.prepareCandidates(promptData.messageImages)
         val normalMemory =
-            if (data.session.recallMemoryInNormalChat && data.session.inheritCharacterMemory &&
+            if (!data.session.agentEnabled && data.session.recallMemoryInNormalChat &&
                 generationMode in setOf(
                     GroupChatGenerationMode.Normal,
                     GroupChatGenerationMode.Regenerate

@@ -1,5 +1,9 @@
 package me.kafuuneko.rpclient.feature.charactercontent
 
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
+
 import android.os.Bundle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -40,6 +44,7 @@ class CharacterContentViewModel :
     CoreViewModelWithEvent<CharacterContentUiIntent, CharacterContentUiState>(
         CharacterContentUiState.Loading
     ), KoinComponent {
+    private val mDeletion by inject<AgentDataLifecycle>()
     private val mCharacterRepository by inject<CharacterRepository>()
     private val mChatRepository by inject<ChatRepository>()
     private val mGroupChatRepository by inject<GroupChatRepository>()
@@ -218,8 +223,14 @@ class CharacterContentViewModel :
                 withContext(Dispatchers.IO) {
                     dialog.items.forEach { item ->
                         when (item.type) {
-                            CharacterContentKind.Chat -> mChatRepository.deleteSession(item.contentId)
-                            CharacterContentKind.Group -> mGroupChatRepository.deleteSession(item.contentId)
+                            CharacterContentKind.Chat -> mDeletion.deleteConversation(
+                                ConversationRef.Single(item.contentId)
+                            )
+
+                            CharacterContentKind.Group -> mDeletion.deleteConversation(
+                                ConversationRef.Group(item.contentId)
+                            )
+
                             CharacterContentKind.Story -> mStoryRepository.deleteStory(item.contentId)
                         }
                         deletedItems.add(item)

@@ -13,7 +13,16 @@ data class SceneStateChange(val path: List<String>, val value: JsonElement?)
  * - 显式 JSON 编码无需 Gson 反射及额外 R8 规则。
  */
 object SceneStateCodec {
-    private val mDomains = setOf("location", "time", "attributes", "inventory", "goals", "custom")
+    private val mDomains = setOf(
+        "location",
+        "time",
+        "attributes",
+        "inventory",
+        "goals",
+        "custom",
+        "presentCharacters",
+        "relationships"
+    )
 
     /** 校验并规范化快照，备份恢复与运行写入使用相同约束。 */
     fun normalize(raw: String): String {
@@ -23,8 +32,19 @@ object SceneStateCodec {
         value["location"]?.let { string(it, 500) }
         value["time"]?.let { string(it, 500) }
         value["attributes"]?.let { groups(it, 1) }
+        value["presentCharacters"]?.let { names ->
+            require(names.isJsonArray && names.asJsonArray.size() <= 100) { "Invalid present characters" }
+            names.asJsonArray.forEach { string(it, 100) }
+        }
+        value["relationships"]?.let { groups(it, 1) }
         value["custom"]?.let { groups(it, 3) }
-        value["inventory"]?.let { records(it, setOf("name", "quantity", "notes"), "name") }
+        value["inventory"]?.let {
+            records(
+                it,
+                setOf("name", "quantity", "notes", "owner", "equipped"),
+                "name"
+            )
+        }
         value["goals"]?.let { records(it, setOf("title", "status", "notes"), "title") }
         return AgentJson.canonical(value)
     }
@@ -63,6 +83,7 @@ object SceneStateCodec {
                     .all { it in allowed } && record.has(title)) { "Invalid scene record fields" }
             record.entrySet().forEach { (name, field) ->
                 if (name == "quantity") require(field.isJsonPrimitive && field.asJsonPrimitive.isNumber && field.asBigDecimal >= 0.toBigDecimal()) { "Invalid item quantity" }
+                else if (name == "equipped") require(field.isJsonPrimitive && field.asJsonPrimitive.isBoolean) { "Invalid equipped flag" }
                 else string(field, 500)
             }
         }

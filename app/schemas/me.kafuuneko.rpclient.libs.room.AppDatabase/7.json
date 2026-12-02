@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "08b17ce6e4e3236b5d0ad853cf086f28",
+    "identityHash": "5ad0992db88006e33a6344c1641d4ffc",
     "entities": [
       {
         "tableName": "tool_connections",
@@ -158,7 +158,7 @@
       },
       {
         "tableName": "agent_runs",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `conversationKey` TEXT NOT NULL, `activeConversationKey` TEXT, `state` TEXT NOT NULL, `characterId` INTEGER, `personaId` INTEGER, `historyVersion` INTEGER NOT NULL, `executionEpoch` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `batchId` TEXT, `activeMillis` INTEGER NOT NULL, `toolRounds` INTEGER NOT NULL, `toolCalls` INTEGER NOT NULL, `modelRequests` INTEGER NOT NULL, `totalTokens` INTEGER NOT NULL, `checkpointKey` TEXT, `checkpointDigest` TEXT, `messageId` INTEGER, `outcomeCode` TEXT, `expiresAt` INTEGER, `untrustedExternalOutput` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`), FOREIGN KEY(`conversationKey`) REFERENCES `conversation_agent_states`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`personaId`) REFERENCES `user_personas`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `conversationKey` TEXT NOT NULL, `activeConversationKey` TEXT, `state` TEXT NOT NULL, `characterId` INTEGER, `personaId` INTEGER, `historyFingerprint` TEXT NOT NULL, `executionEpoch` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `batchId` TEXT, `activeMillis` INTEGER NOT NULL, `toolRounds` INTEGER NOT NULL, `toolCalls` INTEGER NOT NULL, `modelRequests` INTEGER NOT NULL, `totalTokens` INTEGER NOT NULL, `messageId` INTEGER, `outcomeCode` TEXT, `expiresAt` INTEGER, `untrustedExternalOutput` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`), FOREIGN KEY(`conversationKey`) REFERENCES `conversation_agent_states`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`personaId`) REFERENCES `user_personas`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "id",
@@ -194,9 +194,9 @@
             "affinity": "INTEGER"
           },
           {
-            "fieldPath": "historyVersion",
-            "columnName": "historyVersion",
-            "affinity": "INTEGER",
+            "fieldPath": "historyFingerprint",
+            "columnName": "historyFingerprint",
+            "affinity": "TEXT",
             "notNull": true
           },
           {
@@ -253,16 +253,6 @@
             "notNull": true
           },
           {
-            "fieldPath": "checkpointKey",
-            "columnName": "checkpointKey",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "checkpointDigest",
-            "columnName": "checkpointDigest",
-            "affinity": "TEXT"
-          },
-          {
             "fieldPath": "messageId",
             "columnName": "messageId",
             "affinity": "INTEGER"
@@ -293,13 +283,14 @@
         },
         "indices": [
           {
-            "name": "index_agent_runs_conversationKey",
+            "name": "index_agent_runs_conversationKey_messageId",
             "unique": false,
             "columnNames": [
-              "conversationKey"
+              "conversationKey",
+              "messageId"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_agent_runs_conversationKey` ON `${TABLE_NAME}` (`conversationKey`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_agent_runs_conversationKey_messageId` ON `${TABLE_NAME}` (`conversationKey`, `messageId`)"
           },
           {
             "name": "index_agent_runs_activeConversationKey",
@@ -358,6 +349,56 @@
             "onUpdate": "NO ACTION",
             "columns": [
               "personaId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "agent_run_checkpoints",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`runId` TEXT NOT NULL, `slot` TEXT NOT NULL, `payload` BLOB NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`runId`, `slot`), FOREIGN KEY(`runId`) REFERENCES `agent_runs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "runId",
+            "columnName": "runId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "slot",
+            "columnName": "slot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payload",
+            "columnName": "payload",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "runId",
+            "slot"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "agent_runs",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "runId"
             ],
             "referencedColumns": [
               "id"
@@ -469,7 +510,7 @@
       },
       {
         "tableName": "tool_invocations",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `runId` TEXT NOT NULL, `stepId` INTEGER NOT NULL, `ordinal` INTEGER NOT NULL, `remoteCallId` TEXT, `toolId` TEXT NOT NULL, `contractVersion` INTEGER NOT NULL, `definitionDigest` TEXT NOT NULL, `argumentsDigest` TEXT NOT NULL, `state` TEXT NOT NULL, `confirmationGranted` INTEGER NOT NULL, `awaitingKind` TEXT, `displaySummary` TEXT, `createdAt` INTEGER NOT NULL, `completedAt` INTEGER, `resultDigest` TEXT, `checkpointKey` TEXT, `writeDisposition` TEXT, `proposalOutcome` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`runId`) REFERENCES `agent_runs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`stepId`) REFERENCES `agent_steps`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `runId` TEXT NOT NULL, `stepId` INTEGER NOT NULL, `ordinal` INTEGER NOT NULL, `remoteCallId` TEXT, `toolId` TEXT NOT NULL, `contractVersion` INTEGER NOT NULL, `definitionDigest` TEXT NOT NULL, `argumentsDigest` TEXT NOT NULL, `state` TEXT NOT NULL, `confirmationGranted` INTEGER NOT NULL, `awaitingKind` TEXT, `displaySummary` TEXT, `createdAt` INTEGER NOT NULL, `completedAt` INTEGER, `writeDisposition` TEXT, `proposalOutcome` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`runId`) REFERENCES `agent_runs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`stepId`) REFERENCES `agent_steps`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -556,16 +597,6 @@
             "fieldPath": "completedAt",
             "columnName": "completedAt",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "resultDigest",
-            "columnName": "resultDigest",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "checkpointKey",
-            "columnName": "checkpointKey",
-            "affinity": "TEXT"
           },
           {
             "fieldPath": "writeDisposition",
@@ -740,7 +771,7 @@
       },
       {
         "tableName": "conversation_agent_states",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`conversationKey` TEXT NOT NULL, `chatId` INTEGER, `groupId` INTEGER, `historyVersion` INTEGER NOT NULL, `executionEpoch` INTEGER NOT NULL, PRIMARY KEY(`conversationKey`), FOREIGN KEY(`chatId`) REFERENCES `chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupId`) REFERENCES `group_chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`conversationKey` TEXT NOT NULL, `chatId` INTEGER, `groupId` INTEGER, `executionEpoch` INTEGER NOT NULL, PRIMARY KEY(`conversationKey`), FOREIGN KEY(`chatId`) REFERENCES `chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupId`) REFERENCES `group_chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "conversationKey",
@@ -757,12 +788,6 @@
             "fieldPath": "groupId",
             "columnName": "groupId",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "historyVersion",
-            "columnName": "historyVersion",
-            "affinity": "INTEGER",
-            "notNull": true
           },
           {
             "fieldPath": "executionEpoch",
@@ -951,508 +976,41 @@
         ]
       },
       {
-        "tableName": "character_memories",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `characterId` INTEGER NOT NULL, `uuid` TEXT NOT NULL, `personaId` INTEGER, `subjectKey` TEXT NOT NULL, `factKey` TEXT NOT NULL, `slotKey` TEXT NOT NULL, `currentRevision` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `body` TEXT NOT NULL, `kind` TEXT NOT NULL, `status` TEXT NOT NULL, `importance` INTEGER NOT NULL DEFAULT 50, `pinned` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`personaId`) REFERENCES `user_personas`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "tableName": "memories",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `scope` TEXT NOT NULL, `ownerKey` TEXT NOT NULL, `characterId` INTEGER, `chatSessionId` INTEGER, `groupSessionId` INTEGER, `privateCharacterId` INTEGER, `overrideCharacterMemoryId` INTEGER, `uuid` TEXT NOT NULL, `personaId` INTEGER, `subjectKey` TEXT NOT NULL, `factKey` TEXT NOT NULL, `slotKey` TEXT NOT NULL, `currentRevision` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `body` TEXT NOT NULL, `kind` TEXT NOT NULL, `status` TEXT NOT NULL, `importance` INTEGER NOT NULL DEFAULT 50, `pinned` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`chatSessionId`) REFERENCES `chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupSessionId`) REFERENCES `group_chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`privateCharacterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`personaId`) REFERENCES `user_personas`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`overrideCharacterMemoryId`) REFERENCES `memories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`groupSessionId`, `privateCharacterId`) REFERENCES `group_chat_members`(`sessionId`, `characterId`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
             "columnName": "id",
             "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerKey",
+            "columnName": "ownerKey",
+            "affinity": "TEXT",
             "notNull": true
           },
           {
             "fieldPath": "characterId",
             "columnName": "characterId",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.uuid",
-            "columnName": "uuid",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.personaId",
-            "columnName": "personaId",
             "affinity": "INTEGER"
           },
           {
-            "fieldPath": "fields.subjectKey",
-            "columnName": "subjectKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.factKey",
-            "columnName": "factKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.slotKey",
-            "columnName": "slotKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.currentRevision",
-            "columnName": "currentRevision",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.createdAt",
-            "columnName": "createdAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.updatedAt",
-            "columnName": "updatedAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.body",
-            "columnName": "body",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.kind",
-            "columnName": "kind",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.status",
-            "columnName": "status",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.importance",
-            "columnName": "importance",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "50"
-          },
-          {
-            "fieldPath": "fields.content.pinned",
-            "columnName": "pinned",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_character_memories_characterId",
-            "unique": false,
-            "columnNames": [
-              "characterId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_character_memories_characterId` ON `${TABLE_NAME}` (`characterId`)"
-          },
-          {
-            "name": "index_character_memories_personaId",
-            "unique": false,
-            "columnNames": [
-              "personaId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_character_memories_personaId` ON `${TABLE_NAME}` (`personaId`)"
-          },
-          {
-            "name": "index_character_memories_uuid",
-            "unique": true,
-            "columnNames": [
-              "uuid"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_character_memories_uuid` ON `${TABLE_NAME}` (`uuid`)"
-          },
-          {
-            "name": "index_character_memories_characterId_slotKey_subjectKey_factKey",
-            "unique": true,
-            "columnNames": [
-              "characterId",
-              "slotKey",
-              "subjectKey",
-              "factKey"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_character_memories_characterId_slotKey_subjectKey_factKey` ON `${TABLE_NAME}` (`characterId`, `slotKey`, `subjectKey`, `factKey`)"
-          },
-          {
-            "name": "index_character_memories_characterId_status_pinned_importance",
-            "unique": false,
-            "columnNames": [
-              "characterId",
-              "status",
-              "pinned",
-              "importance"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_character_memories_characterId_status_pinned_importance` ON `${TABLE_NAME}` (`characterId`, `status`, `pinned`, `importance`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "character",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "characterId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "user_personas",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "personaId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
-      },
-      {
-        "tableName": "character_memory_revisions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `entryId` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `overrideCharacterMemoryUuid` TEXT, `snapshotPersonaId` INTEGER, `snapshotPrivateCharacterId` INTEGER, `origin` TEXT NOT NULL, `reason` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `body` TEXT NOT NULL, `kind` TEXT NOT NULL, `status` TEXT NOT NULL, `importance` INTEGER NOT NULL DEFAULT 50, `pinned` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`entryId`) REFERENCES `character_memories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.entryId",
-            "columnName": "entryId",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.revision",
-            "columnName": "revision",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.overrideCharacterMemoryUuid",
-            "columnName": "overrideCharacterMemoryUuid",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "fields.snapshotPersonaId",
-            "columnName": "snapshotPersonaId",
+            "fieldPath": "chatSessionId",
+            "columnName": "chatSessionId",
             "affinity": "INTEGER"
           },
           {
-            "fieldPath": "fields.snapshotPrivateCharacterId",
-            "columnName": "snapshotPrivateCharacterId",
+            "fieldPath": "groupSessionId",
+            "columnName": "groupSessionId",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.origin",
-            "columnName": "origin",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.reason",
-            "columnName": "reason",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.createdAt",
-            "columnName": "createdAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.body",
-            "columnName": "body",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.kind",
-            "columnName": "kind",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.status",
-            "columnName": "status",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.importance",
-            "columnName": "importance",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "50"
-          },
-          {
-            "fieldPath": "fields.content.pinned",
-            "columnName": "pinned",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_character_memory_revisions_entryId_revision",
-            "unique": true,
-            "columnNames": [
-              "entryId",
-              "revision"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_character_memory_revisions_entryId_revision` ON `${TABLE_NAME}` (`entryId`, `revision`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "character_memories",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "entryId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
-      },
-      {
-        "tableName": "character_memory_sources",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `revisionId` INTEGER NOT NULL, `sourceKind` TEXT NOT NULL, `confidence` TEXT NOT NULL, `valid` INTEGER NOT NULL, `sourceKey` TEXT NOT NULL, `chatMessageId` INTEGER, `groupMessageId` INTEGER, `groupSummaryId` INTEGER, `authorKey` TEXT NOT NULL, `fingerprint` TEXT NOT NULL, `quote` TEXT NOT NULL, `rangeStart` INTEGER, `rangeEnd` INTEGER, `originRef` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`revisionId`) REFERENCES `character_memory_revisions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`chatMessageId`) REFERENCES `chat_messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupMessageId`) REFERENCES `group_chat_messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupSummaryId`) REFERENCES `group_chat_summaries`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.revisionId",
-            "columnName": "revisionId",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.sourceKind",
-            "columnName": "sourceKind",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.confidence",
-            "columnName": "confidence",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.valid",
-            "columnName": "valid",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.sourceKey",
-            "columnName": "sourceKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.chatMessageId",
-            "columnName": "chatMessageId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.groupMessageId",
-            "columnName": "groupMessageId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.groupSummaryId",
-            "columnName": "groupSummaryId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.authorKey",
-            "columnName": "authorKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.fingerprint",
-            "columnName": "fingerprint",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.quote",
-            "columnName": "quote",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.rangeStart",
-            "columnName": "rangeStart",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.rangeEnd",
-            "columnName": "rangeEnd",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.originRef",
-            "columnName": "originRef",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.createdAt",
-            "columnName": "createdAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_character_memory_sources_revisionId_sourceKey",
-            "unique": true,
-            "columnNames": [
-              "revisionId",
-              "sourceKey"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_character_memory_sources_revisionId_sourceKey` ON `${TABLE_NAME}` (`revisionId`, `sourceKey`)"
-          },
-          {
-            "name": "index_character_memory_sources_chatMessageId",
-            "unique": false,
-            "columnNames": [
-              "chatMessageId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_character_memory_sources_chatMessageId` ON `${TABLE_NAME}` (`chatMessageId`)"
-          },
-          {
-            "name": "index_character_memory_sources_groupMessageId",
-            "unique": false,
-            "columnNames": [
-              "groupMessageId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_character_memory_sources_groupMessageId` ON `${TABLE_NAME}` (`groupMessageId`)"
-          },
-          {
-            "name": "index_character_memory_sources_groupSummaryId",
-            "unique": false,
-            "columnNames": [
-              "groupSummaryId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_character_memory_sources_groupSummaryId` ON `${TABLE_NAME}` (`groupSummaryId`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "character_memory_revisions",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "revisionId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "chat_messages",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "chatMessageId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "group_chat_messages",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "groupMessageId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "group_chat_summaries",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "groupSummaryId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
-      },
-      {
-        "tableName": "chat_memories",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sessionId` INTEGER NOT NULL, `privateCharacterId` INTEGER, `overrideCharacterMemoryId` INTEGER, `uuid` TEXT NOT NULL, `personaId` INTEGER, `subjectKey` TEXT NOT NULL, `factKey` TEXT NOT NULL, `slotKey` TEXT NOT NULL, `currentRevision` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `body` TEXT NOT NULL, `kind` TEXT NOT NULL, `status` TEXT NOT NULL, `importance` INTEGER NOT NULL DEFAULT 50, `pinned` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`sessionId`) REFERENCES `chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`personaId`) REFERENCES `user_personas`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`overrideCharacterMemoryId`) REFERENCES `character_memories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`privateCharacterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sessionId",
-            "columnName": "sessionId",
-            "affinity": "INTEGER",
-            "notNull": true
           },
           {
             "fieldPath": "privateCharacterId",
@@ -1552,104 +1110,132 @@
         },
         "indices": [
           {
-            "name": "index_chat_memories_sessionId",
-            "unique": false,
-            "columnNames": [
-              "sessionId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_memories_sessionId` ON `${TABLE_NAME}` (`sessionId`)"
-          },
-          {
-            "name": "index_chat_memories_personaId",
-            "unique": false,
-            "columnNames": [
-              "personaId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_memories_personaId` ON `${TABLE_NAME}` (`personaId`)"
-          },
-          {
-            "name": "index_chat_memories_uuid",
+            "name": "index_memories_uuid",
             "unique": true,
             "columnNames": [
               "uuid"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_chat_memories_uuid` ON `${TABLE_NAME}` (`uuid`)"
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_memories_uuid` ON `${TABLE_NAME}` (`uuid`)"
           },
           {
-            "name": "index_chat_memories_sessionId_slotKey_subjectKey_factKey",
+            "name": "index_memories_ownerKey_slotKey_subjectKey_factKey",
             "unique": true,
             "columnNames": [
-              "sessionId",
+              "ownerKey",
               "slotKey",
               "subjectKey",
               "factKey"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_chat_memories_sessionId_slotKey_subjectKey_factKey` ON `${TABLE_NAME}` (`sessionId`, `slotKey`, `subjectKey`, `factKey`)"
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_memories_ownerKey_slotKey_subjectKey_factKey` ON `${TABLE_NAME}` (`ownerKey`, `slotKey`, `subjectKey`, `factKey`)"
           },
           {
-            "name": "index_chat_memories_sessionId_status_pinned_importance",
+            "name": "index_memories_ownerKey_status_pinned_importance",
             "unique": false,
             "columnNames": [
-              "sessionId",
+              "ownerKey",
               "status",
               "pinned",
               "importance"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_memories_sessionId_status_pinned_importance` ON `${TABLE_NAME}` (`sessionId`, `status`, `pinned`, `importance`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memories_ownerKey_status_pinned_importance` ON `${TABLE_NAME}` (`ownerKey`, `status`, `pinned`, `importance`)"
           },
           {
-            "name": "index_chat_memories_privateCharacterId",
+            "name": "index_memories_groupSessionId_privateCharacterId",
+            "unique": false,
+            "columnNames": [
+              "groupSessionId",
+              "privateCharacterId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memories_groupSessionId_privateCharacterId` ON `${TABLE_NAME}` (`groupSessionId`, `privateCharacterId`)"
+          },
+          {
+            "name": "index_memories_characterId",
+            "unique": false,
+            "columnNames": [
+              "characterId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memories_characterId` ON `${TABLE_NAME}` (`characterId`)"
+          },
+          {
+            "name": "index_memories_chatSessionId",
+            "unique": false,
+            "columnNames": [
+              "chatSessionId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memories_chatSessionId` ON `${TABLE_NAME}` (`chatSessionId`)"
+          },
+          {
+            "name": "index_memories_groupSessionId",
+            "unique": false,
+            "columnNames": [
+              "groupSessionId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memories_groupSessionId` ON `${TABLE_NAME}` (`groupSessionId`)"
+          },
+          {
+            "name": "index_memories_personaId",
+            "unique": false,
+            "columnNames": [
+              "personaId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memories_personaId` ON `${TABLE_NAME}` (`personaId`)"
+          },
+          {
+            "name": "index_memories_privateCharacterId",
             "unique": false,
             "columnNames": [
               "privateCharacterId"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_memories_privateCharacterId` ON `${TABLE_NAME}` (`privateCharacterId`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memories_privateCharacterId` ON `${TABLE_NAME}` (`privateCharacterId`)"
           },
           {
-            "name": "index_chat_memories_overrideCharacterMemoryId",
+            "name": "index_memories_overrideCharacterMemoryId",
             "unique": false,
             "columnNames": [
               "overrideCharacterMemoryId"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_memories_overrideCharacterMemoryId` ON `${TABLE_NAME}` (`overrideCharacterMemoryId`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memories_overrideCharacterMemoryId` ON `${TABLE_NAME}` (`overrideCharacterMemoryId`)"
           }
         ],
         "foreignKeys": [
+          {
+            "table": "character",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "characterId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
           {
             "table": "chat_sessions",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
             "columns": [
-              "sessionId"
+              "chatSessionId"
             ],
             "referencedColumns": [
               "id"
             ]
           },
           {
-            "table": "user_personas",
+            "table": "group_chat_sessions",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
             "columns": [
-              "personaId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "character_memories",
-            "onDelete": "SET NULL",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "overrideCharacterMemoryId"
+              "groupSessionId"
             ],
             "referencedColumns": [
               "id"
@@ -1665,527 +1251,6 @@
             "referencedColumns": [
               "id"
             ]
-          }
-        ]
-      },
-      {
-        "tableName": "chat_memory_revisions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `effectiveAfterMessageId` INTEGER NOT NULL, `entryId` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `overrideCharacterMemoryUuid` TEXT, `snapshotPersonaId` INTEGER, `snapshotPrivateCharacterId` INTEGER, `origin` TEXT NOT NULL, `reason` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `body` TEXT NOT NULL, `kind` TEXT NOT NULL, `status` TEXT NOT NULL, `importance` INTEGER NOT NULL DEFAULT 50, `pinned` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`entryId`) REFERENCES `chat_memories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "effectiveAfterMessageId",
-            "columnName": "effectiveAfterMessageId",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.entryId",
-            "columnName": "entryId",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.revision",
-            "columnName": "revision",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.overrideCharacterMemoryUuid",
-            "columnName": "overrideCharacterMemoryUuid",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "fields.snapshotPersonaId",
-            "columnName": "snapshotPersonaId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.snapshotPrivateCharacterId",
-            "columnName": "snapshotPrivateCharacterId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.origin",
-            "columnName": "origin",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.reason",
-            "columnName": "reason",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.createdAt",
-            "columnName": "createdAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.body",
-            "columnName": "body",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.kind",
-            "columnName": "kind",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.status",
-            "columnName": "status",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.importance",
-            "columnName": "importance",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "50"
-          },
-          {
-            "fieldPath": "fields.content.pinned",
-            "columnName": "pinned",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_chat_memory_revisions_entryId_revision",
-            "unique": true,
-            "columnNames": [
-              "entryId",
-              "revision"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_chat_memory_revisions_entryId_revision` ON `${TABLE_NAME}` (`entryId`, `revision`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "chat_memories",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "entryId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
-      },
-      {
-        "tableName": "chat_memory_sources",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `revisionId` INTEGER NOT NULL, `sourceKind` TEXT NOT NULL, `confidence` TEXT NOT NULL, `valid` INTEGER NOT NULL, `sourceKey` TEXT NOT NULL, `chatMessageId` INTEGER, `groupMessageId` INTEGER, `groupSummaryId` INTEGER, `authorKey` TEXT NOT NULL, `fingerprint` TEXT NOT NULL, `quote` TEXT NOT NULL, `rangeStart` INTEGER, `rangeEnd` INTEGER, `originRef` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`revisionId`) REFERENCES `chat_memory_revisions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`chatMessageId`) REFERENCES `chat_messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupMessageId`) REFERENCES `group_chat_messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupSummaryId`) REFERENCES `group_chat_summaries`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.revisionId",
-            "columnName": "revisionId",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.sourceKind",
-            "columnName": "sourceKind",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.confidence",
-            "columnName": "confidence",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.valid",
-            "columnName": "valid",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.sourceKey",
-            "columnName": "sourceKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.chatMessageId",
-            "columnName": "chatMessageId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.groupMessageId",
-            "columnName": "groupMessageId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.groupSummaryId",
-            "columnName": "groupSummaryId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.authorKey",
-            "columnName": "authorKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.fingerprint",
-            "columnName": "fingerprint",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.quote",
-            "columnName": "quote",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.rangeStart",
-            "columnName": "rangeStart",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.rangeEnd",
-            "columnName": "rangeEnd",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.originRef",
-            "columnName": "originRef",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.createdAt",
-            "columnName": "createdAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_chat_memory_sources_revisionId_sourceKey",
-            "unique": true,
-            "columnNames": [
-              "revisionId",
-              "sourceKey"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_chat_memory_sources_revisionId_sourceKey` ON `${TABLE_NAME}` (`revisionId`, `sourceKey`)"
-          },
-          {
-            "name": "index_chat_memory_sources_chatMessageId",
-            "unique": false,
-            "columnNames": [
-              "chatMessageId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_memory_sources_chatMessageId` ON `${TABLE_NAME}` (`chatMessageId`)"
-          },
-          {
-            "name": "index_chat_memory_sources_groupMessageId",
-            "unique": false,
-            "columnNames": [
-              "groupMessageId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_memory_sources_groupMessageId` ON `${TABLE_NAME}` (`groupMessageId`)"
-          },
-          {
-            "name": "index_chat_memory_sources_groupSummaryId",
-            "unique": false,
-            "columnNames": [
-              "groupSummaryId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_memory_sources_groupSummaryId` ON `${TABLE_NAME}` (`groupSummaryId`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "chat_memory_revisions",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "revisionId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "chat_messages",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "chatMessageId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "group_chat_messages",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "groupMessageId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "group_chat_summaries",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "groupSummaryId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
-      },
-      {
-        "tableName": "group_chat_memories",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sessionId` INTEGER NOT NULL, `privateCharacterId` INTEGER, `overrideCharacterMemoryId` INTEGER, `uuid` TEXT NOT NULL, `personaId` INTEGER, `subjectKey` TEXT NOT NULL, `factKey` TEXT NOT NULL, `slotKey` TEXT NOT NULL, `currentRevision` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `body` TEXT NOT NULL, `kind` TEXT NOT NULL, `status` TEXT NOT NULL, `importance` INTEGER NOT NULL DEFAULT 50, `pinned` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`sessionId`) REFERENCES `group_chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`personaId`) REFERENCES `user_personas`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`overrideCharacterMemoryId`) REFERENCES `character_memories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`sessionId`, `privateCharacterId`) REFERENCES `group_chat_members`(`sessionId`, `characterId`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sessionId",
-            "columnName": "sessionId",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "privateCharacterId",
-            "columnName": "privateCharacterId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "overrideCharacterMemoryId",
-            "columnName": "overrideCharacterMemoryId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.uuid",
-            "columnName": "uuid",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.personaId",
-            "columnName": "personaId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "fields.subjectKey",
-            "columnName": "subjectKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.factKey",
-            "columnName": "factKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.slotKey",
-            "columnName": "slotKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.currentRevision",
-            "columnName": "currentRevision",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.createdAt",
-            "columnName": "createdAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.updatedAt",
-            "columnName": "updatedAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.body",
-            "columnName": "body",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.kind",
-            "columnName": "kind",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.status",
-            "columnName": "status",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fields.content.importance",
-            "columnName": "importance",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "50"
-          },
-          {
-            "fieldPath": "fields.content.pinned",
-            "columnName": "pinned",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_group_chat_memories_sessionId",
-            "unique": false,
-            "columnNames": [
-              "sessionId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_memories_sessionId` ON `${TABLE_NAME}` (`sessionId`)"
-          },
-          {
-            "name": "index_group_chat_memories_personaId",
-            "unique": false,
-            "columnNames": [
-              "personaId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_memories_personaId` ON `${TABLE_NAME}` (`personaId`)"
-          },
-          {
-            "name": "index_group_chat_memories_uuid",
-            "unique": true,
-            "columnNames": [
-              "uuid"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_group_chat_memories_uuid` ON `${TABLE_NAME}` (`uuid`)"
-          },
-          {
-            "name": "index_group_chat_memories_sessionId_slotKey_subjectKey_factKey",
-            "unique": true,
-            "columnNames": [
-              "sessionId",
-              "slotKey",
-              "subjectKey",
-              "factKey"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_group_chat_memories_sessionId_slotKey_subjectKey_factKey` ON `${TABLE_NAME}` (`sessionId`, `slotKey`, `subjectKey`, `factKey`)"
-          },
-          {
-            "name": "index_group_chat_memories_sessionId_status_pinned_importance",
-            "unique": false,
-            "columnNames": [
-              "sessionId",
-              "status",
-              "pinned",
-              "importance"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_memories_sessionId_status_pinned_importance` ON `${TABLE_NAME}` (`sessionId`, `status`, `pinned`, `importance`)"
-          },
-          {
-            "name": "index_group_chat_memories_sessionId_privateCharacterId",
-            "unique": false,
-            "columnNames": [
-              "sessionId",
-              "privateCharacterId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_memories_sessionId_privateCharacterId` ON `${TABLE_NAME}` (`sessionId`, `privateCharacterId`)"
-          },
-          {
-            "name": "index_group_chat_memories_privateCharacterId",
-            "unique": false,
-            "columnNames": [
-              "privateCharacterId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_memories_privateCharacterId` ON `${TABLE_NAME}` (`privateCharacterId`)"
-          },
-          {
-            "name": "index_group_chat_memories_overrideCharacterMemoryId",
-            "unique": false,
-            "columnNames": [
-              "overrideCharacterMemoryId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_memories_overrideCharacterMemoryId` ON `${TABLE_NAME}` (`overrideCharacterMemoryId`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "group_chat_sessions",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "sessionId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
           },
           {
             "table": "user_personas",
@@ -2199,7 +1264,7 @@
             ]
           },
           {
-            "table": "character_memories",
+            "table": "memories",
             "onDelete": "SET NULL",
             "onUpdate": "NO ACTION",
             "columns": [
@@ -2214,7 +1279,7 @@
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
             "columns": [
-              "sessionId",
+              "groupSessionId",
               "privateCharacterId"
             ],
             "referencedColumns": [
@@ -2225,8 +1290,8 @@
         ]
       },
       {
-        "tableName": "group_chat_memory_revisions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `effectiveAfterMessageId` INTEGER NOT NULL, `entryId` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `overrideCharacterMemoryUuid` TEXT, `snapshotPersonaId` INTEGER, `snapshotPrivateCharacterId` INTEGER, `origin` TEXT NOT NULL, `reason` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `body` TEXT NOT NULL, `kind` TEXT NOT NULL, `status` TEXT NOT NULL, `importance` INTEGER NOT NULL DEFAULT 50, `pinned` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`entryId`) REFERENCES `group_chat_memories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "tableName": "memory_revisions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `effectiveAfterMessageId` INTEGER NOT NULL, `entryId` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `overrideCharacterMemoryUuid` TEXT, `snapshotPersonaId` INTEGER, `snapshotPrivateCharacterId` INTEGER, `origin` TEXT NOT NULL, `reason` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `body` TEXT NOT NULL, `kind` TEXT NOT NULL, `status` TEXT NOT NULL, `importance` INTEGER NOT NULL DEFAULT 50, `pinned` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`entryId`) REFERENCES `memories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -2326,19 +1391,29 @@
         },
         "indices": [
           {
-            "name": "index_group_chat_memory_revisions_entryId_revision",
+            "name": "index_memory_revisions_entryId_revision",
             "unique": true,
             "columnNames": [
               "entryId",
               "revision"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_group_chat_memory_revisions_entryId_revision` ON `${TABLE_NAME}` (`entryId`, `revision`)"
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_memory_revisions_entryId_revision` ON `${TABLE_NAME}` (`entryId`, `revision`)"
+          },
+          {
+            "name": "index_memory_revisions_entryId_effectiveAfterMessageId",
+            "unique": false,
+            "columnNames": [
+              "entryId",
+              "effectiveAfterMessageId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memory_revisions_entryId_effectiveAfterMessageId` ON `${TABLE_NAME}` (`entryId`, `effectiveAfterMessageId`)"
           }
         ],
         "foreignKeys": [
           {
-            "table": "group_chat_memories",
+            "table": "memories",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
             "columns": [
@@ -2351,8 +1426,8 @@
         ]
       },
       {
-        "tableName": "group_chat_memory_sources",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `revisionId` INTEGER NOT NULL, `sourceKind` TEXT NOT NULL, `confidence` TEXT NOT NULL, `valid` INTEGER NOT NULL, `sourceKey` TEXT NOT NULL, `chatMessageId` INTEGER, `groupMessageId` INTEGER, `groupSummaryId` INTEGER, `authorKey` TEXT NOT NULL, `fingerprint` TEXT NOT NULL, `quote` TEXT NOT NULL, `rangeStart` INTEGER, `rangeEnd` INTEGER, `originRef` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`revisionId`) REFERENCES `group_chat_memory_revisions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`chatMessageId`) REFERENCES `chat_messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupMessageId`) REFERENCES `group_chat_messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupSummaryId`) REFERENCES `group_chat_summaries`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "tableName": "memory_sources",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `revisionId` INTEGER NOT NULL, `sourceKind` TEXT NOT NULL, `confidence` TEXT NOT NULL, `valid` INTEGER NOT NULL, `sourceKey` TEXT NOT NULL, `chatMessageId` INTEGER, `groupMessageId` INTEGER, `groupSummaryId` INTEGER, `authorKey` TEXT NOT NULL, `fingerprint` TEXT NOT NULL, `quote` TEXT NOT NULL, `rangeStart` INTEGER, `rangeEnd` INTEGER, `originRef` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`revisionId`) REFERENCES `memory_revisions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`chatMessageId`) REFERENCES `chat_messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupMessageId`) REFERENCES `group_chat_messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`groupSummaryId`) REFERENCES `group_chat_summaries`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -2454,46 +1529,46 @@
         },
         "indices": [
           {
-            "name": "index_group_chat_memory_sources_revisionId_sourceKey",
-            "unique": true,
+            "name": "index_memory_sources_revisionId_sourceKey",
+            "unique": false,
             "columnNames": [
               "revisionId",
               "sourceKey"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_group_chat_memory_sources_revisionId_sourceKey` ON `${TABLE_NAME}` (`revisionId`, `sourceKey`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memory_sources_revisionId_sourceKey` ON `${TABLE_NAME}` (`revisionId`, `sourceKey`)"
           },
           {
-            "name": "index_group_chat_memory_sources_chatMessageId",
+            "name": "index_memory_sources_chatMessageId",
             "unique": false,
             "columnNames": [
               "chatMessageId"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_memory_sources_chatMessageId` ON `${TABLE_NAME}` (`chatMessageId`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memory_sources_chatMessageId` ON `${TABLE_NAME}` (`chatMessageId`)"
           },
           {
-            "name": "index_group_chat_memory_sources_groupMessageId",
+            "name": "index_memory_sources_groupMessageId",
             "unique": false,
             "columnNames": [
               "groupMessageId"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_memory_sources_groupMessageId` ON `${TABLE_NAME}` (`groupMessageId`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memory_sources_groupMessageId` ON `${TABLE_NAME}` (`groupMessageId`)"
           },
           {
-            "name": "index_group_chat_memory_sources_groupSummaryId",
+            "name": "index_memory_sources_groupSummaryId",
             "unique": false,
             "columnNames": [
               "groupSummaryId"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_group_chat_memory_sources_groupSummaryId` ON `${TABLE_NAME}` (`groupSummaryId`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_memory_sources_groupSummaryId` ON `${TABLE_NAME}` (`groupSummaryId`)"
           }
         ],
         "foreignKeys": [
           {
-            "table": "group_chat_memory_revisions",
+            "table": "memory_revisions",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
             "columns": [
@@ -5346,7 +4421,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '08b17ce6e4e3236b5d0ad853cf086f28')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5ad0992db88006e33a6344c1641d4ffc')"
     ]
   }
 }

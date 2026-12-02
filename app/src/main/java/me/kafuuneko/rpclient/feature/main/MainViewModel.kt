@@ -72,15 +72,16 @@ import me.kafuuneko.rpclient.feature.main.presentation.withRecentState
 import me.kafuuneko.rpclient.feature.memorycenter.MemoryCenterActivity
 import me.kafuuneko.rpclient.feature.prompttemplatelist.PromptTemplateListActivity
 import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
-import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
 import me.kafuuneko.rpclient.feature.requestlog.RequestLogActivity
 import me.kafuuneko.rpclient.feature.storycreate.StoryCreateActivity
 import me.kafuuneko.rpclient.feature.storyeditor.StoryEditorActivity
 import me.kafuuneko.rpclient.feature.tokenusage.TokenUsageActivity
+import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
 import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.PrivacyNoticeModel
-import me.kafuuneko.rpclient.model.HomeRecentMode
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.chat.ChatArchive
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
 import me.kafuuneko.rpclient.libs.chat.ChatCharacterMatcher
@@ -108,6 +109,7 @@ import me.kafuuneko.rpclient.libs.room.repository.StoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.search.SearchIndexState
 import me.kafuuneko.rpclient.libs.search.SearchKind
+import me.kafuuneko.rpclient.model.HomeRecentMode
 import me.kafuuneko.rpclient.ui.theme.AppThemeManager
 import me.kafuuneko.rpclient.utils.stripThinkBlocks
 import me.kafuuneko.rpclient.utils.toPreview
@@ -129,6 +131,7 @@ import org.koin.core.component.inject
 class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     MainUiState.None
 ), KoinComponent {
+    private val mDeletion by inject<AgentDataLifecycle>()
     private val mPersonas by inject<UserPersonaRepository>()
     private val mLLMRepository by inject<LLMRepository>()
     private val mLorebookRepository by inject<LorebookRepository>()
@@ -337,8 +340,18 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
                 selections.forEach { selection ->
                     val itemId = selection.itemId.toLongOrNull() ?: return@forEach
                     when (selection.type) {
-                        MainHomeItemType.Chat -> mChatRepository.deleteSession(itemId)
-                        MainHomeItemType.GroupChat -> mGroupChatRepository.deleteSession(itemId)
+                        MainHomeItemType.Chat -> mDeletion.deleteConversation(
+                            ConversationRef.Single(
+                                itemId
+                            )
+                        )
+
+                        MainHomeItemType.GroupChat -> mDeletion.deleteConversation(
+                            ConversationRef.Group(
+                                itemId
+                            )
+                        )
+
                         MainHomeItemType.Story -> mStoryRepository.deleteStory(itemId)
                     }
                 }
@@ -1154,6 +1167,15 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         AppViewEvent.StartActivity(PromptTemplateListActivity::class.java).tryEmit()
     }
 
+    /** 打开应用全局 Agent 策略列表。 */
+    @UiIntentObserver(MainUiIntent.OpenAgentPolicies::class)
+    private fun onOpenAgentPolicies() {
+        if (!isStateOf<MainUiState.Normal>()) return
+        AppViewEvent.StartActivity(ToolSettingsActivity::class.java, Bundle().apply {
+            putBoolean(ToolSettingsActivity.OPEN_POLICY, true)
+        }).tryEmit()
+    }
+
     /** 打开工具、连接及凭据管理页。 */
     @UiIntentObserver(MainUiIntent.OpenToolSettings::class)
     private fun onOpenToolSettings() {
@@ -1906,7 +1928,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     private suspend fun onConfirmDeletePersona() {
         val state = getOrNull<MainUiState.Normal>() ?: return
         val dialog = state.dialogState as? MainDialogState.DeletePersona ?: return
-        mPersonas.delete(dialog.id)
+        mDeletion.deletePersona(dialog.id)
         state.copy(dialogState = MainDialogState.None).setup()
         refreshIdentity()
     }

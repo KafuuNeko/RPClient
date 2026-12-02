@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.memoryedit.presentation
 import android.net.Uri
 import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditEntryItem
 import me.kafuuneko.rpclient.libs.memory.MemoryDraft
+import me.kafuuneko.rpclient.libs.memory.MemoryKind
 import me.kafuuneko.rpclient.libs.memory.MemoryStatus
 
 /** 用户操作交给 ViewModel 校验归属，UI 不访问持久化数据。 */
@@ -27,6 +28,9 @@ sealed class MemoryEditUiIntent {
     data class ShowPromoteDialog(val entry: MemoryEditEntryItem) : MemoryEditUiIntent()
     data class ChangePromotion(val characterId: Long) : MemoryEditUiIntent()
     data object ConfirmPromotion : MemoryEditUiIntent()
+    data class Search(val query: String, val kind: MemoryKind?, val pinnedOnly: Boolean) :
+        MemoryEditUiIntent()
+
     data class Filter(
         val status: MemoryStatus?,
         val persona: Long,

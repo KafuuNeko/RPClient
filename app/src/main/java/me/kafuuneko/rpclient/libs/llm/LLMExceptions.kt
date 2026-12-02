@@ -1,10 +1,10 @@
 package me.kafuuneko.rpclient.libs.llm
 
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentCostLimitException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
 import kotlinx.coroutines.CancellationException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
@@ -86,6 +86,8 @@ sealed class GenerationFailure {
 
     data object AgentContractChanged : GenerationFailure()
 
+    data object ConversationBusy : GenerationFailure()
+
     data object AgentToolExecutionFailed : GenerationFailure()
 
     data object Unknown : GenerationFailure()
@@ -102,6 +104,8 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
         is LLMToolProtocolException -> GenerationFailure.AgentProtocolFailure
         is AgentAuthorizationException -> GenerationFailure.AgentContractChanged
         is AgentRuntimeException -> when (throwable.code) {
+            "conversation_busy" -> GenerationFailure.ConversationBusy
+            "empty_final_content" -> GenerationFailure.EmptyResponse()
             ToolErrorCode.TOOL_CONTRACT_CHANGED, ToolErrorCode.TOOL_AUTHORIZATION_REVOKED, "provider_changed", "provider_disabled", "provider_missing" -> GenerationFailure.AgentContractChanged
             else -> GenerationFailure.AgentToolExecutionFailed
         }

@@ -3,6 +3,8 @@ package me.kafuuneko.rpclient.libs.llm.tool
 import com.google.gson.JsonArray
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
@@ -12,6 +14,7 @@ import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.utils.jsonObject
 
@@ -29,8 +32,13 @@ internal interface ToolProtocolCodec {
 
 /** 以协议终态而非 TCP EOF 判定轮次完成。 */
 internal interface ToolStreamAccumulator {
+    /** true 时传输层可以释放连接，仍有可选尾部用量的协议等候其结束标记。 */
+    val isTerminal: Boolean get() = false
+
     /** 消费已完整解码的 SSE 帧；预览与最终可执行调用分离。 */
     fun accept(type: String, data: JsonObject)
+
+    fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent>
 
     /** EOF 时校验终态及各调用完整性。 */
     fun finish(model: String): LLMToolTurn
@@ -52,7 +60,7 @@ internal fun JsonObject.required(key: String): String =
 
 /** 只在当前响应内追加协议声明为增量的文本。 */
 internal fun JsonObject.append(field: String, text: String) {
-    addProperty(field, cleanString(field) + text)
+    if (text.isNotEmpty()) addProperty(field, cleanString(field) + text)
 }
 
 /** 参数兼容 JSON 字符串与原生对象，最终仍经严格对象解析器校验。 */
@@ -80,7 +88,7 @@ internal fun wireSchema(schema: ToolSchema): JsonObject {
         node.objectOrNull("properties")?.entrySet()
             ?.forEach { (_, value) -> convert(value.asJsonObject) }
         node.objectOrNull("items")?.let(::convert)
-        if (node.remove("nullable")?.asBoolean == true) {
+        if (node.remove("nullable")?.asBoolean == true && node.has("type")) {
             val type = node.remove("type")
             node.add("type", JsonArray().apply {
                 add(type)
@@ -93,22 +101,35 @@ internal fun wireSchema(schema: ToolSchema): JsonObject {
     return ToolSchemaCodec.encode(schema).also(::convert)
 }
 
-/** Strict 仅用于属性均必填且禁止额外属性的对象定义。 */
-internal fun strictCompatible(schema: ToolSchema): Boolean =
-    (schema.type != ToolSchema.Type.Object || (!schema.additionalProperties && schema.required == schema.properties.keys)) &&
-        schema.properties.values.all(::strictCompatible) && (schema.items?.let(::strictCompatible) != false)
-
-/** 保留可选字段语义，不把缺省字段改写成可空必填。 */
+/** 本地校验参数上限与可选字段，保留各供应商通用的函数声明。 */
 internal fun functionDefinition(definition: AgentToolDefinition): JsonObject = jsonObject(
     "name" to definition.name,
     "description" to definition.description,
     "parameters" to wireSchema(definition.parameters),
-    "strict" to strictCompatible(definition.parameters)
 )
 
-/** Gson 的解析边界在 HTTP 层受体积限制；调用参数另经严格 JSON 解析。 */
+/** 本机编码器之间的投影复用轻量解析，不重复扫描已经验证的 JSON。 */
 internal fun parseObject(value: String): JsonObject = try {
+    JsonParser.parseString(value).asJsonObject
+} catch (_: IllegalArgumentException) {
+    throw LLMToolProtocolException("invalid_json")
+} catch (_: IllegalStateException) {
+    throw LLMToolProtocolException("invalid_json")
+} catch (_: JsonParseException) {
+    throw LLMToolProtocolException("invalid_json")
+}
+
+/** 外部响应中的参数对象可能直接成为调用入参，保留深度、重复键和字节限制。 */
+internal fun parseProtocolObject(value: String): JsonObject = try {
     AgentJson.parse(value, 4 * 1024 * 1024, 64).asJsonObject
 } catch (_: Exception) {
     throw LLMToolProtocolException("invalid_json")
 }
+
+/** 一帧可同时包含推理、正文和调用；先撤销可挽救的正文资格。 */
+internal fun previews(text: String = "", reasoning: String = "", calling: Boolean = false) =
+    buildList {
+        if (calling) add(LLMToolStreamEvent.ToolCallStarted)
+        if (reasoning.isNotEmpty()) add(LLMToolStreamEvent.Preview(reasoning, reasoning = true))
+        if (text.isNotEmpty()) add(LLMToolStreamEvent.Preview(text))
+    }

@@ -271,7 +271,7 @@ internal fun parseAnthropicUsage(value: String): LLMUsage? {
     return parseStreamJsonObject(value)?.anthropicUsage()
 }
 
-private fun JsonObject.anthropicUsage(): LLMUsage? {
+internal fun JsonObject.anthropicUsage(): LLMUsage? {
     return objectOrNull("usage")?.anthropicUsageFromContainer()
 }
 

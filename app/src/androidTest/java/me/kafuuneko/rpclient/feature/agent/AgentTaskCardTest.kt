@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.feature.agent
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
@@ -9,39 +8,35 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionKind
 import me.kafuuneko.rpclient.feature.agent.model.AgentStepItem
+import me.kafuuneko.rpclient.feature.agent.model.AgentTaskItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallStatus
-import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
-import me.kafuuneko.rpclient.feature.agent.model.AgentTaskItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.agent.ui.AgentSettingsPanel
 import me.kafuuneko.rpclient.feature.agent.ui.AgentTaskCard
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** 验收默认折叠、等待快捷交互及流式刷新期间的展开稳定性，并导出主题截图。 */
+/** 验收默认折叠、等待快捷交互及流式刷新期间的展开稳定性。 */
 class AgentTaskCardTest {
     @get:Rule
     val rule = createComposeRule()
@@ -97,7 +92,7 @@ class AgentTaskCardTest {
             "roll_dice",
             R.string.agent_step_tools,
             AgentToolCallStatus.Completed,
-            summary = dice
+            summary = dice, isDiceRoll = true,
         )
         val state = mutableStateOf(
             task().copy(
@@ -165,10 +160,8 @@ class AgentTaskCardTest {
         // 大字号窄屏下，确认按钮和正文必须仍然可见且可点。
         rule.onNodeWithText(mContext.getString(R.string.confirm)).assertIsDisplayed().performClick()
         assertTrue(confirmed)
-        screenshot("agent-light-large-font.png")
         rule.runOnIdle { dark.value = true }
         rule.onNodeWithText(mContext.getString(R.string.confirm)).assertIsDisplayed()
-        screenshot("agent-dark-large-font.png")
     }
 
     @Test
@@ -207,15 +200,6 @@ class AgentTaskCardTest {
         assertTrue(confirmed)
     }
 
-    private fun screenshot(name: String) {
-        rule.waitForIdle()
-        val root =
-            File(mContext.getExternalFilesDir(null), "agent-ui-acceptance").apply { mkdirs() }
-        File(root, name).outputStream().use {
-            rule.onRoot().captureToImage().asAndroidBitmap()
-                .compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
-    }
 
     private fun task() =
         AgentTaskItem("run", null, R.string.agent_state_waiting, true, true, 2, 1, 100, emptyList())

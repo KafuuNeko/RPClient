@@ -1,8 +1,8 @@
 package me.kafuuneko.rpclient.libs.agent.tool.base
 
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 
@@ -10,8 +10,9 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 data class LocalChangePlan(
     val result: ToolResult.Success,
     val confirmation: ToolResult.AwaitingUser? = null,
-    val commit: suspend () -> Unit,
-)
+    val stagedProposal: JsonObject,
+
+    )
 
 /** 将领域写入规划封装成统一动作，不自行开启事务或提交提案。 */
 abstract class AbstractLocalWriteTool(config: EffectiveToolConfig) : AbstractAgentTool(config) {
@@ -21,7 +22,11 @@ abstract class AbstractLocalWriteTool(config: EffectiveToolConfig) : AbstractAge
         arguments: JsonObject
     ): ToolAction {
         val plan = planChange(context, arguments)
-        return ToolAction.LocalWrite(plan.result, plan.confirmation, plan.commit)
+        return ToolAction.LocalWrite(
+            plan.result,
+            plan.confirmation,
+            stagedProposal = plan.stagedProposal
+        )
     }
 
     /** @return 已完成前置校验的变更计划。 */

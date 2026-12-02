@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import androidx.room.Room
@@ -49,7 +51,10 @@ class ConversationPageRepositoryTest {
                     mAppDatabase = database,
                 ),
             ),
-            mScenes = SceneStateRepository(database, AgentRunRepository(database)),
+            mScenes = SceneStateRepository(
+                database,
+                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
         )
         groupChatRepository = GroupChatRepository(
             mAppDatabase = database,
@@ -63,7 +68,10 @@ class ConversationPageRepositoryTest {
                     mAppDatabase = database,
                 ),
             ),
-            mScenes = SceneStateRepository(database, AgentRunRepository(database)),
+            mScenes = SceneStateRepository(
+                database,
+                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
         )
 
         // 创建单聊和群聊页面查询需要的最小会话数据

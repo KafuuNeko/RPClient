@@ -1,39 +1,31 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
 import com.google.gson.JsonObject
-import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
+import me.kafuuneko.rpclient.libs.agent.model.ToolAuthorization
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 
 /** 工具副作用决定执行、确认与重试策略，随机读取不能当作确定性只读重算。 */
 enum class ToolEffect { ReadOnly, NonDeterministicRead, LocalWrite, ExternalWrite }
 
 /** 面向模型的稳定工具契约，与 Provider 协议无关。 */
 data class AgentToolDefinition(
-    val toolId: String,
+    override val toolId: String,
     val name: String,
     val contractVersion: Int,
     val description: String,
     val parameters: ToolSchema,
     val effect: ToolEffect,
     val parallelSafe: Boolean = false,
-    val writesMemory: Boolean = false,
-    val external: Boolean = false,
+    override val writesMemory: Boolean = false,
+    override val external: Boolean = false,
     val configurationDigest: String = "",
-)
-
-/** 由客户端注入身份，不允许模型参数覆盖会话、人设及角色归属。 */
-data class ToolExecutionContext(
-    val token: AgentExecutionToken,
-    val stepId: Long,
-    val invocationId: String,
-    val characterId: Long,
-    val personaId: Long,
-)
+) : ToolAuthorization {
+    override val isLocalRead: Boolean get() = effect == ToolEffect.ReadOnly && !external
+}
 
 /** 写入结果必须区分待正文核验的提案与已持久化事实。 */
 enum class ToolWriteDisposition { Proposed, Committed }
-
-/** 确认与普通提问分别处理，不能把 ask_user 的回答当作外部写入授权。 */
-enum class ToolUserRequestKind { Input, ExternalReadConfirmation, ExternalWriteConfirmation, LocalWriteConfirmation }
 
 /**
  * 工具执行结果，只进入工具交换链及本机检查点。
@@ -49,9 +41,15 @@ sealed interface ToolResult {
         /** 可按 UTF-16 位置继续读取的领域文本页起点。 */
         val textOffset: Int? = null,
         val displaySummary: String? = null,
+        val nextOffset: Int? = null,
     ) : ToolResult
 
-    data class RecoverableError(val code: String, val hint: String? = null) : ToolResult
+    data class RecoverableError(
+        val code: String,
+        val hint: String? = null,
+        val httpStatus: Int? = null
+    ) : ToolResult
+
     data class FatalError(val code: String) : ToolResult
     data class AwaitingUser(
         val question: String,
@@ -77,7 +75,8 @@ sealed interface ToolAction {
     class LocalWrite(
         val result: ToolResult.Success,
         val confirmation: ToolResult.AwaitingUser? = null,
-        val commit: suspend () -> Unit
+        val stagedProposal: JsonObject? = null,
+        val commit: suspend () -> Unit = {},
     ) : ToolAction
 
     class ExternalWrite(
@@ -88,10 +87,6 @@ sealed interface ToolAction {
 
     data class AwaitingUser(val result: ToolResult.AwaitingUser) : ToolAction
 }
-
-/** 参数或领域版本变化属于可恢复错误，不应把运行标记为未知副作用。 */
-class ToolPreparationException(val code: String, val hint: String? = null) :
-    IllegalArgumentException("Tool preparation failed: $code")
 
 /**
  * 内置与 HTTP 工具的真实多实现边界。
@@ -107,6 +102,3 @@ interface AgentTool {
     /** 根据已校验参数准备动作；写入动作在执行器再次授权后执行。 */
     suspend fun prepare(context: ToolExecutionContext, arguments: JsonObject): ToolAction
 }
-
-/** 仅本地确定性读取可在完成前安全重试。 */
-internal val AgentToolDefinition.isLocalRead: Boolean get() = effect == ToolEffect.ReadOnly && !external

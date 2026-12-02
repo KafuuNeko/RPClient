@@ -1,0 +1,23 @@
+package me.kafuuneko.rpclient.libs.agent.runtime
+
+import androidx.annotation.Keep
+import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
+import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
+
+/** 仅记录续跑所需的动态状态。等待中的契约逐个绑定，不把完整工具目录和配置写入快照。 */
+@Keep
+internal data class SavedTurn(
+    val providerId: Long, val destination: String, val conversation: String,
+    val characterId: Long, val personaId: Long, val replacingId: Long?,
+    val request: LLMGenerationRequest, val drafts: List<PromptMessageDraft>,
+    val world: String, val batchId: String?, val remaining: List<Long>, val streaming: Boolean,
+    val schedule: AgentGroupSchedule, val prefixCount: Int, val omissions: List<PromptOmittedItem>,
+    val contracts: List<PendingContract>, val exchanges: List<LLMToolExchange>,
+    val pending: LLMToolTurn?, val pendingStep: Long, val pendingInstruction: String,
+)
+
+@Keep
+internal data class PendingContract(val name: String, val id: String, val digest: String)

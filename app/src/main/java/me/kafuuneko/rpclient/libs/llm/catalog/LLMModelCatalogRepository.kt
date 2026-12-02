@@ -18,10 +18,11 @@ class LLMModelCatalogRepository(
     suspend fun listModels(provider: LLMProviderConfig): List<LLMAvailableModel> {
         return mClientFactory.create(provider).listModels()
             .also {
-                mImageCapabilities.record(provider, it); mToolCapabilities.record(
-                provider,
-                it
-            )
+                mImageCapabilities.record(provider, it)
+                mToolCapabilities.record(
+                    provider,
+                    it
+                )
             }
     }
 }

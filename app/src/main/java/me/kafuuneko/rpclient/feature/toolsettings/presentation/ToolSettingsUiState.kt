@@ -201,6 +201,8 @@ sealed interface ToolSettingsDialogState {
         val passed: Boolean? = null,
         @param:StringRes val statusRes: Int? = null,
         val resultBytes: Int? = null,
+        val preview: String = "",
+        val httpStatus: Int? = null,
         val truncated: Boolean = false,
     ) : ToolSettingsDialogState
 

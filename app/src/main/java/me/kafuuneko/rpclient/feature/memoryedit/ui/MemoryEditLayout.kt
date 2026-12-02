@@ -77,6 +77,7 @@ import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditEntryItem
 import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditOwnerUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditSettingsUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditContentState
+import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditLoadState
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditTab
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditUiIntent
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditUiState
@@ -94,6 +95,9 @@ import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageButton
+import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
@@ -106,8 +110,6 @@ import me.kafuuneko.rpclient.ui.widgets.RpSettingsSwitchTile
 import me.kafuuneko.rpclient.ui.widgets.RpTagPill
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
-import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
-import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
 
 /**
  * 渲染角色、单聊及群聊记忆共用的编辑器。
@@ -139,7 +141,7 @@ private fun NormalView(
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
     // 汇总加载完成态、交互使能态与当前范围分类。
-    val ready = !state.content.loading && !state.content.failed
+    val ready = state.content.phase == MemoryEditLoadState.Loaded
     val enabled = ready && !state.busy && !state.choosingDocument
     val isSessionTarget = state.target !is MemoryTarget.Character
     Column(
@@ -180,9 +182,9 @@ private fun NormalView(
             if (state.title.isNotBlank()) {
                 item(key = "scope_header") { ScopeHeaderCard(state = state) }
             }
-            if (state.content.loading) {
+            if (state.content.phase == MemoryEditLoadState.Loading) {
                 item(key = "loading") { LoadingPanel() }
-            } else if (state.content.failed) {
+            } else if (state.content.phase == MemoryEditLoadState.Failed) {
                 item(key = "failed") { FailedPanel(onRetry = { MemoryEditUiIntent.Refresh.emit() }) }
             } else {
                 memoryContentItems(
@@ -468,65 +470,116 @@ private fun MemoryFilterSection(
 ) {
     val filter = state.content
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // 固定状态选项使用直接点选的筛选胶囊，减少不必要的二级菜单。
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        fun update(
+            query: String = filter.query,
+            kind: MemoryKind? = filter.kind,
+            pinned: Boolean = filter.pinnedOnly
         ) {
-            val statusOptions = listOf<MemoryStatus?>(null) + MemoryStatus.entries
-            statusOptions.forEach { option ->
-                val selected = filter.status == option
+            MemoryEditUiIntent.Search(query, kind, pinned).emit()
+        }
+        PageOutlinedTextField(
+            value = filter.query,
+            onValueChange = { update(query = it) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.search_entries_placeholder)) },
+            singleLine = true,
+            enabled = enabled,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MemoryFilterChip(
+                selected = filter.pinnedOnly,
+                enabled = enabled,
+                label = stringResource(R.string.memory_pinned),
+                onClick = { update(pinned = !filter.pinnedOnly) })
+            MemoryKind.entries.forEach { kind ->
                 MemoryFilterChip(
-                    selected = selected,
+                    selected = kind == filter.kind,
                     enabled = enabled,
-                    label = stringResource(
-                        if (option == null) R.string.memory_all else statusLabel(option),
-                    ),
-                    onClick = {
-                        MemoryEditUiIntent.Filter(option, filter.persona, filter.audience).emit()
-                    },
-                )
+                    label = stringResource(kindLabel(kind)),
+                    onClick = { update(kind = kind.takeUnless { it == filter.kind }) })
             }
         }
-        // 人设与可见范围按当前范围动态变化，使用带下拉箭头的紧凑筛选胶囊。
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            FilterDropdownChip(
-                label = stringResource(R.string.memory_persona),
-                selected = filter.persona,
-                isDefaultSelection = filter.persona == -1L,
+        MemoryStatusFilters(filter, enabled, emit)
+        MemoryAudienceFilters(state, enabled, emit)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MemoryStatusFilters(
+    filter: MemoryEditContentState,
+    enabled: Boolean,
+    emit: MemoryEditUiIntent.() -> Unit
+) {
+    // 固定状态选项使用直接点选的筛选胶囊，减少不必要的二级菜单。
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        val statusOptions = listOf<MemoryStatus?>(null) + MemoryStatus.entries
+        statusOptions.forEach { option ->
+            val selected = filter.status == option
+            MemoryFilterChip(
+                selected = selected,
                 enabled = enabled,
-                options = listOf(
-                    -1L to stringResource(R.string.memory_all),
-                    0L to stringResource(R.string.memory_any_persona),
-                ) + state.personas.map { owner -> owner.id to owner.name },
-                onSelect = { personaId ->
-                    MemoryEditUiIntent.Filter(filter.status, personaId, filter.audience).emit()
+                label = stringResource(
+                    if (option == null) R.string.memory_all else statusLabel(option),
+                ),
+                onClick = {
+                    MemoryEditUiIntent.Filter(option, filter.persona, filter.audience).emit()
                 },
             )
-            if (state.target !is MemoryTarget.Character) {
-                FilterDropdownChip(
-                    label = stringResource(R.string.memory_audience),
-                    selected = filter.audience,
-                    isDefaultSelection = filter.audience == -1L,
-                    enabled = enabled,
-                    options = listOf(
-                        -1L to stringResource(R.string.memory_all),
-                        0L to stringResource(R.string.memory_shared),
-                    ) + state.settings?.characters.orEmpty()
-                        .map { owner -> owner.id to owner.name },
-                    onSelect = { audienceId ->
-                        MemoryEditUiIntent.Filter(filter.status, filter.persona, audienceId).emit()
-                    },
-                )
-            }
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MemoryAudienceFilters(
+    state: MemoryEditUiState.Normal,
+    enabled: Boolean,
+    emit: MemoryEditUiIntent.() -> Unit
+) {
+    val filter = state.content
+    // 人设与可见范围按当前范围动态变化，使用带下拉箭头的紧凑筛选胶囊。
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        FilterDropdownChip(
+            label = stringResource(R.string.memory_persona),
+            selected = filter.persona,
+            isDefaultSelection = filter.persona == -1L,
+            enabled = enabled,
+            options = listOf(
+                -1L to stringResource(R.string.memory_all),
+                0L to stringResource(R.string.memory_any_persona),
+            ) + state.personas.map { owner -> owner.id to owner.name },
+            onSelect = { personaId ->
+                MemoryEditUiIntent.Filter(filter.status, personaId, filter.audience).emit()
+            },
+        )
+        if (state.target !is MemoryTarget.Character) {
+            FilterDropdownChip(
+                label = stringResource(R.string.memory_audience),
+                selected = filter.audience,
+                isDefaultSelection = filter.audience == -1L,
+                enabled = enabled,
+                options = listOf(
+                    -1L to stringResource(R.string.memory_all),
+                    0L to stringResource(R.string.memory_shared),
+                ) + state.settings?.characters.orEmpty()
+                    .map { owner -> owner.id to owner.name },
+                onSelect = { audienceId ->
+                    MemoryEditUiIntent.Filter(filter.status, filter.persona, audienceId).emit()
+                },
+            )
+        }
+    }
+}
+
 
 @Composable
 private fun <T> FilterDropdownChip(
@@ -544,7 +597,7 @@ private fun <T> FilterDropdownChip(
     val highlighted = !isDefaultSelection
     // 组合筛选胶囊与下拉选项菜单。
     Box {
-        FilterChip(
+        PageFilterChip(
             selected = highlighted,
             onClick = { expanded = true },
             enabled = enabled,
@@ -1183,7 +1236,7 @@ private fun FailedPanel(onRetry: () -> Unit) {
                 }
             }
             // 右下角重试操作按钮。
-            Button(
+            PageButton(
                 onClick = onRetry,
                 modifier = Modifier.align(Alignment.End),
                 shape = RoundedCornerShape(12.dp),
@@ -1233,7 +1286,7 @@ private fun EmptyScopePanel(
                 )
             }
             // 右下角快捷添加按钮触发新建弹窗。
-            Button(
+            PageButton(
                 onClick = onCreate,
                 enabled = enabled,
                 modifier = Modifier.align(Alignment.End),
@@ -1295,7 +1348,7 @@ private fun MemoryFilterChip(
     onClick: () -> Unit,
 ) {
     // 选中态附带勾选图标与主色边框，未选中态使用半透明底板。
-    FilterChip(
+    PageFilterChip(
         selected = selected,
         onClick = onClick,
         enabled = enabled,
@@ -1421,7 +1474,7 @@ private fun MemoryEditLayoutPreview() {
                     recall = true,
                 ),
                 content = MemoryEditContentState(
-                    loading = false,
+                    phase = MemoryEditLoadState.Loaded,
                     totalCount = 2,
                     entries = listOf(sampleEntry, disputedEntry),
                 ),

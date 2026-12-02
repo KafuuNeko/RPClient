@@ -31,13 +31,16 @@ class MessageImageRepository(
         block: suspend FileRepository.Mutation.() -> T,
     ): T = mFiles.mutate(prepared, block)
 
-    /** 在所属消息事务内替换有序附件；既有 UUID 不允许跨消息挪用。 */
+    /**
+     * 在所属消息事务内替换有序附件；既有 UUID 不允许跨消息挪用。
+     * @return 有序附件列表是否变化。
+     */
     internal suspend fun replaceInTransaction(
         mutation: FileRepository.Mutation,
         key: MessageKey,
         sessionId: Long,
         inputs: List<MessageImageInput>,
-    ) {
+    ): Boolean {
         require(inputs.size <= MessageImagePolicy.MAX_IMAGES_PER_MESSAGE) { "A message can contain at most four images" }
         validateOwner(key, sessionId)
         val old = mImages.getByMessage(key.messageType, key.messageId)
@@ -53,6 +56,7 @@ class MessageImageRepository(
             }
         }
         require(uuids.distinct().size == uuids.size) { "The same image reference cannot be used twice" }
+        if (uuids == old.map { it.imageUuid }) return false
         mImages.deleteByMessage(key.messageType, key.messageId)
         mImages.insertAll(
             images = uuids.mapIndexed { position, uuid ->
@@ -65,6 +69,7 @@ class MessageImageRepository(
             },
         )
         mutation.removeFiles((oldUuids - uuids.toSet()).toList())
+        return true
     }
 
     /** 在删除父消息之前释放所选消息的附件；ID 集合必须由会话仓库限定范围。 */

@@ -1,10 +1,10 @@
 package me.kafuuneko.rpclient.libs.agent.tool.catalog
 
-import me.kafuuneko.rpclient.libs.agent.connection.BuiltinToolOverrideCodec
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 
 /**
  * 只读注册目录，排序和冲突检查不依赖 Koin 集合迭代顺序。

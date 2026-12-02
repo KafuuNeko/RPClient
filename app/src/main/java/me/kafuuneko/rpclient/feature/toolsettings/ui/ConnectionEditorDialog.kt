@@ -40,8 +40,8 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
-import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
-import me.kafuuneko.rpclient.ui.widgets.PageSwitch as Switch
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.PageSwitch
 
 
 /** 渲染 HTTP 连接的新建、编辑与复制结构化表单，密钥正文始终与表单隔离。 */
@@ -101,7 +101,7 @@ private fun ConnectionIdentityFields(
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit
 ) {
-    OutlinedTextField(
+    PageOutlinedTextField(
         value = dialog.name,
         onValueChange = { ToolSettingsUiIntent.ChangeConnectionName(it).emit() },
         label = { Text(stringResource(R.string.tool_settings_connection_name_label)) },
@@ -110,7 +110,7 @@ private fun ConnectionIdentityFields(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
     )
-    OutlinedTextField(
+    PageOutlinedTextField(
         value = dialog.url,
         onValueChange = { ToolSettingsUiIntent.ChangeConnectionUrl(it).emit() },
         label = { Text(stringResource(R.string.tool_settings_connection_url_label)) },
@@ -161,7 +161,7 @@ private fun ConnectionAuthenticationFields(
         }
     }
     if (dialog.authMode != ToolAuthMode.None) {
-        OutlinedTextField(
+        PageOutlinedTextField(
             value = dialog.authHeader,
             onValueChange = { ToolSettingsUiIntent.ChangeConnectionAuthHeader(it).emit() },
             label = {
@@ -206,7 +206,7 @@ private fun ConnectionSafetyFields(
     emit: ToolSettingsUiIntent.() -> Unit
 ) {
     // 超时与局域网安全访问开关。
-    OutlinedTextField(
+    PageOutlinedTextField(
         value = dialog.timeoutSeconds,
         onValueChange = { ToolSettingsUiIntent.ChangeConnectionTimeout(it).emit() },
         label = { Text(stringResource(R.string.tool_settings_timeout_seconds)) },
@@ -247,7 +247,7 @@ private fun ConnectionSafetyFields(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(
+            PageSwitch(
                 checked = dialog.allowPrivateAddresses,
                 enabled = !busy,
                 onCheckedChange = { checked ->

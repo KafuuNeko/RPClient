@@ -1,33 +1,34 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentActiveTimeLimit
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentCostLimitException
 import androidx.room.withTransaction
+import com.google.gson.JsonObject
+import java.io.ByteArrayOutputStream
 import java.util.UUID
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.AgentStepType
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.ToolAuthorization
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
-import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
-import me.kafuuneko.rpclient.libs.agent.tool.ToolUserRequestKind
-import me.kafuuneko.rpclient.libs.agent.tool.isLocalRead
-import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
-import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.AgentRun
 import me.kafuuneko.rpclient.libs.room.entity.AgentStep
-import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.ConversationAgentState
-import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
+import me.kafuuneko.rpclient.libs.security.CheckpointCipher
 
 /** 运行或策略已变化时拒绝提交，异常不包含会话正文和工具参数。 */
 class AgentAuthorizationException : IllegalStateException("Agent execution is no longer authorized")
@@ -57,8 +58,14 @@ data class AgentPolicyListing(
  */
 class AgentRunRepository(
     private val mDatabase: AppDatabase,
-    private val mCatalog: ToolCatalog = BuiltinToolRegistrations.catalog
+    private val mDefaultToolIds: Set<String>
 ) {
+    private val mPolicySelection = Mutex()
+
+    init {
+        AppModel.activeAgentPolicyId
+    }
+
     private val mDao = mDatabase.getAgentRunDao()
     private val mBuiltinPolicy = AgentPolicy.builtins.first()
 
@@ -106,13 +113,13 @@ class AgentRunRepository(
     }
 
     /** 在运行授权与策略删除共用的事务边界内切换策略，避免选中并发删除的记录。 */
-    suspend fun activatePolicy(id: Long) = mDatabase.withTransaction {
+    suspend fun activatePolicy(id: Long) = mPolicySelection.withLock {
         check(policy(id) != null) { "Agent policy is missing" }
         AppModel.activeAgentPolicyId = id
     }
 
     /** 删除自定义策略；先回到默认，以便进程中断时仍有有效选择。 */
-    suspend fun deletePolicy(id: Long) = mDatabase.withTransaction {
+    suspend fun deletePolicy(id: Long) = mPolicySelection.withLock {
         require(id > 0) { "Built-in agent policy is read-only" }
         if (AppModel.activeAgentPolicyId == id) AppModel.activeAgentPolicyId =
             AgentPolicy.BUILTIN_ID
@@ -129,7 +136,7 @@ class AgentRunRepository(
             policy.toolOverridesJson,
             visibleIds,
             enabledIds,
-            mCatalog.defaultToolIds,
+            mDefaultToolIds,
         )
     }
 
@@ -169,6 +176,7 @@ class AgentRunRepository(
         val epoch = state.executionEpoch + 1
         mDao.updateConversationState(state.copy(executionEpoch = epoch))
         val now = System.currentTimeMillis()
+        val fingerprint = fingerprint(conversation)
         val run = AgentRun(
             id = UUID.randomUUID().toString(),
             batchId = batchId,
@@ -176,13 +184,13 @@ class AgentRunRepository(
             activeConversationKey = conversation.key,
             characterId = characterId,
             personaId = personaId,
-            historyVersion = state.historyVersion,
+            historyFingerprint = fingerprint,
             executionEpoch = epoch,
             createdAt = now,
             updatedAt = now,
         )
         mDao.insertRun(run)
-        AgentExecutionToken(conversation, run.id, state.historyVersion, epoch)
+        AgentExecutionToken(conversation, run.id, fingerprint, epoch)
     }
 
     /** 分配低频步骤，协议 requestId 的唯一约束防止重复账本条目。 */
@@ -223,7 +231,7 @@ class AgentRunRepository(
     }
 
     /** 校验当前运行和工具授权；对回放同样检查停用与版本收紧。 */
-    suspend fun authorizeTool(token: AgentExecutionToken, definition: AgentToolDefinition) =
+    suspend fun authorizeTool(token: AgentExecutionToken, definition: ToolAuthorization) =
         mDatabase.withTransaction {
             checkAuthorizedTool(token, definition)
             Unit
@@ -232,9 +240,9 @@ class AgentRunRepository(
     /** 在调用方事务内核验运行和当前策略，供同次派发、回放或提交复用。 */
     private suspend fun checkAuthorizedTool(
         token: AgentExecutionToken,
-        definition: AgentToolDefinition,
+        definition: ToolAuthorization,
     ): Pair<AgentRun, AgentPolicy> {
-        val run = checkAuthorized(token)
+        val run = checkAuthorized(token, verifyHistory = true)
         val policy = policy()
         if (definition.toolId !in enabledTools(policy) || (definition.writesMemory && policy.memoryReadOnly)) throw AgentAuthorizationException()
         return run to policy
@@ -244,7 +252,7 @@ class AgentRunRepository(
     suspend fun dispatchInvocation(
         token: AgentExecutionToken,
         invocationId: String,
-        definition: AgentToolDefinition
+        definition: ToolAuthorization
     ) = mDatabase.withTransaction {
         val (run, _) = checkAuthorizedTool(token, definition)
         val invocation = requireNotNull(mDao.invocation(invocationId))
@@ -257,7 +265,7 @@ class AgentRunRepository(
     suspend fun confirmInvocation(token: AgentExecutionToken, invocationId: String) =
         mDatabase.withTransaction {
             // 复核运行授权并限定仅确认类等待状态可转为已授权待派发。
-            val run = checkAuthorized(token)
+            val run = checkAuthorized(token, verifyHistory = true)
             val invocation = requireNotNull(mDao.invocation(invocationId))
             check(
                 invocation.runId == run.id && invocation.state == ToolInvocationState.AwaitingUser &&
@@ -272,8 +280,6 @@ class AgentRunRepository(
                 invocation.copy(
                     state = ToolInvocationState.Prepared,
                     confirmationGranted = true,
-                    checkpointKey = null,
-                    resultDigest = null
                 )
             )
             mDao.updateRun(
@@ -292,7 +298,7 @@ class AgentRunRepository(
     suspend fun claimInvocation(
         token: AgentExecutionToken,
         invocation: ToolInvocation,
-        definition: AgentToolDefinition
+        definition: ToolAuthorization
     ): ToolInvocationClaim = mDatabase.withTransaction {
         val (run, policy) = checkAuthorizedTool(token, definition)
         val context = ToolExecutionContext(
@@ -331,59 +337,60 @@ class AgentRunRepository(
     suspend fun completeInvocation(
         token: AgentExecutionToken,
         invocationId: String,
-        definition: AgentToolDefinition,
-        resultDigest: String,
-        checkpointKey: String,
+        definition: ToolAuthorization,
+        payload: JsonObject,
         state: ToolInvocationState,
         writeDisposition: String?,
         awaitingKind: String? = null,
         displaySummary: String? = null,
         commit: suspend () -> Unit = {},
-    ) = mDatabase.withTransaction {
-        val (run, _) = checkAuthorizedTool(token, definition)
-        val invocation = requireNotNull(mDao.invocation(invocationId))
-        check(
-            invocation.runId == token.runId && (invocation.state == ToolInvocationState.Dispatching ||
-                (invocation.state == ToolInvocationState.Prepared && (state == ToolInvocationState.AwaitingUser || definition.isLocalRead)))
-        ) { "Tool invocation is not dispatching" }
-        require(
-            state in setOf(
-                ToolInvocationState.Completed,
-                ToolInvocationState.Failed,
-                ToolInvocationState.AwaitingUser
-            )
-        ) { "Invalid tool completion state" }
-        // 处理器写入与完成标记同一事务，取消或冲突时整批回滚。
-        commit()
-        mDao.updateInvocation(
-            invocation.copy(
-                state = state,
-                resultDigest = resultDigest,
-                checkpointKey = checkpointKey,
-                writeDisposition = writeDisposition,
-                awaitingKind = awaitingKind,
-                displaySummary = displaySummary?.takeUnless { definition.external }?.trim()
-                    ?.take(240),
-                completedAt = System.currentTimeMillis()
-            )
-        )
-        val updatedRun = when {
-            definition.external && state == ToolInvocationState.Completed -> run.copy(
-                untrustedExternalOutput = true
-            )
-
-            state == ToolInvocationState.AwaitingUser -> {
-                val now = System.currentTimeMillis()
-                run.copy(
-                    state = AgentRunState.WaitingForUser,
-                    expiresAt = now + 86_400_000,
-                    updatedAt = now
+    ) {
+        val checkpoint = CheckpointCipher.seal(token.runId, invocationId, payload)
+        mDatabase.withTransaction {
+            val (run, _) = checkAuthorizedTool(token, definition)
+            val invocation = requireNotNull(mDao.invocation(invocationId))
+            check(
+                invocation.runId == token.runId && (invocation.state == ToolInvocationState.Dispatching ||
+                    (invocation.state == ToolInvocationState.Prepared && (state == ToolInvocationState.AwaitingUser || definition.isLocalRead)))
+            ) { "Tool invocation is not dispatching" }
+            require(
+                state in setOf(
+                    ToolInvocationState.Completed,
+                    ToolInvocationState.Failed,
+                    ToolInvocationState.AwaitingUser
                 )
-            }
+            ) { "Invalid tool completion state" }
+            // 处理器写入与完成标记同一事务，取消或冲突时整批回滚。
+            mDao.saveCheckpoint(checkpoint)
+            commit()
+            mDao.updateInvocation(
+                invocation.copy(
+                    state = state,
+                    writeDisposition = writeDisposition,
+                    awaitingKind = awaitingKind,
+                    displaySummary = displaySummary?.takeUnless { definition.external }?.trim()
+                        ?.take(240),
+                    completedAt = System.currentTimeMillis()
+                )
+            )
+            val updatedRun = when {
+                definition.external && state == ToolInvocationState.Completed -> run.copy(
+                    untrustedExternalOutput = true
+                )
 
-            else -> return@withTransaction
+                state == ToolInvocationState.AwaitingUser -> {
+                    val now = System.currentTimeMillis()
+                    run.copy(
+                        state = AgentRunState.WaitingForUser,
+                        expiresAt = now + 86_400_000,
+                        updatedAt = now
+                    )
+                }
+
+                else -> return@withTransaction
+            }
+            mDao.updateRun(updatedRun)
         }
-        mDao.updateRun(updatedRun)
     }
 
     /** 将未决派发标记为结果未知；不确定时宁可终止，也不重复掷骰或写入。 */
@@ -405,18 +412,17 @@ class AgentRunRepository(
         token: AgentExecutionToken,
         commit: suspend () -> Unit
     ): AgentExecutionToken = mDatabase.withTransaction {
-        checkAuthorized(token)
+        checkAuthorized(token, verifyHistory = true)
         // 本次提交自身触发的历史时钟变更要回写给后续角色运行。
         commit()
-        val historyVersion =
-            requireNotNull(mDao.conversationState(token.conversation.key)).historyVersion
+        val historyFingerprint = fingerprint(token.conversation)
         mDao.updateRun(
             requireNotNull(mDao.run(token.runId)).copy(
-                historyVersion = historyVersion,
+                historyFingerprint = historyFingerprint,
                 updatedAt = System.currentTimeMillis()
             )
         )
-        token.copy(historyVersion = historyVersion)
+        token.copy(historyFingerprint = historyFingerprint)
     }
 
     /** 停止先递增世代并释放归属，迟到回调不能提交；Job 取消由运行管理器负责。 */
@@ -449,15 +455,24 @@ class AgentRunRepository(
     suspend fun revokeWithPartial(
         conversation: ConversationRef,
         partialToken: AgentExecutionToken?,
+        terminal: AgentRunState = AgentRunState.Cancelled,
         persistPartial: suspend () -> Long?
     ) {
         val proof = mDatabase.withTransaction {
             val run = mDao.activeRun(conversation.key) ?: return@withTransaction null
+            if (partialToken != null && partialToken.runId != run.id) return@withTransaction null
             val authorized = partialToken?.takeIf { it.runId == run.id }
-                ?.let { token -> runCatching { checkAuthorized(token) }.isSuccess } == true
+                ?.let { token ->
+                    runCatching {
+                        checkAuthorized(
+                            token,
+                            verifyHistory = true
+                        )
+                    }.isSuccess
+                } == true
             val state = ensureConversationState(conversation)
             mDao.updateConversationState(state.copy(executionEpoch = state.executionEpoch + 1))
-            interrupt(run, AgentRunState.Cancelled)
+            interrupt(run, terminal)
             if (authorized) run to (state.executionEpoch + 1) else null
         } ?: return
         // 挽救失败不能回滚已经提交的撤权；新消息或新运行出现时放弃旧片段。
@@ -466,7 +481,7 @@ class AgentRunRepository(
                 val (run, epoch) = proof
                 val state = mDao.conversationState(conversation.key) ?: return@withTransaction
                 if (mDao.activeRun(conversation.key) != null || state.executionEpoch != epoch ||
-                    state.historyVersion != run.historyVersion || !settings(conversation).enabled
+                    fingerprint(conversation) != run.historyFingerprint || !settings(conversation).enabled
                 ) return@withTransaction
                 persistPartial()?.let { messageId ->
                     mDao.updateRun(
@@ -531,13 +546,6 @@ class AgentRunRepository(
             .forEach { interrupt(it, AgentRunState.Expired) }
     }
 
-    /** 后台初始化收集仍可保留的本机载荷键，不包含已完成运行。 */
-    suspend fun recoveryKeys(now: Long = System.currentTimeMillis()): Set<String> =
-        mDao.recoverableRuns(now, now - 604_800_000L).flatMap { run ->
-            listOfNotNull(run.checkpointKey) + mDao.invocations(run.id)
-                .mapNotNull { it.checkpointKey }
-        }.toSet()
-
     /** 按实际人设查找活动会话，包含绑定 FOLLOW_DEFAULT 时解析得到的身份。 */
     suspend fun activeForPersona(personaId: Long): List<ConversationRef> =
         mDao.activeRuns().filter { it.personaId == personaId }.map { run ->
@@ -545,6 +553,17 @@ class AgentRunRepository(
             if (run.conversationKey.startsWith("single/")) ConversationRef.Single(id) else ConversationRef.Group(
                 id
             )
+        }
+
+    /** 角色删除也会移除群成员关系，在同一群发言的其他运行同样需要先停止。 */
+    suspend fun activeForCharacters(ids: List<Long>): List<ConversationRef> =
+        mDao.activeRuns().mapNotNull { run ->
+            val id = run.conversationKey.substringAfter('/').toLong()
+            if (run.conversationKey.startsWith("single/")) ConversationRef.Single(id)
+                .takeIf { run.characterId in ids }
+            else ConversationRef.Group(id).takeIf {
+                mDatabase.getGroupChatMemberDao().getMembers(id).any { it.characterId in ids }
+            }
         }
 
     /** 获取运行摘要，恢复和任务卡不依赖调试日志。 */
@@ -581,18 +600,30 @@ class AgentRunRepository(
             )
         }
 
-    /** 原子保存运行恢复引用，载荷及指纹必须已在事务外发布。 */
-    suspend fun checkpoint(token: AgentExecutionToken, key: String, digest: String) =
+    /** 冻结计划和授权复核共用一个事务，失败时仍可读取上一份完整计划。 */
+    suspend fun checkpoint(token: AgentExecutionToken, payload: JsonObject) {
+        val row = CheckpointCipher.seal(token.runId, "", payload)
         mDatabase.withTransaction {
-            val run = checkAuthorized(token)
-            mDao.updateRun(
-                run.copy(
-                    checkpointKey = key,
-                    checkpointDigest = digest,
-                    updatedAt = System.currentTimeMillis()
-                )
-            )
+            checkAuthorized(token)
+            mDao.saveCheckpoint(row)
         }
+    }
+
+    /** 从一致的快照读取载荷，再在事务外用本机密钥解密。空槽代表冻结的运行计划。 */
+    suspend fun readCheckpoint(runId: String, slot: String = ""): JsonObject? {
+        val bytes = mDatabase.withTransaction {
+            val output = ByteArrayOutputStream()
+            val chunkSize = 256 * 1024
+            do {
+                val chunk = mDao.checkpointChunk(runId, slot, output.size() + 1, chunkSize)
+                    ?: return@withTransaction null
+                if (output.size() + chunk.size > CheckpointCipher.MAX_BYTES + 28) return@withTransaction null
+                output.write(chunk)
+            } while (chunk.size == chunkSize)
+            output.toByteArray()
+        } ?: return null
+        return CheckpointCipher.open(runId, slot, bytes)
+    }
 
     /** 预占唯一请求及估算额度，失败或取消不退还已可能消耗的成本。 */
     suspend fun reserveRequest(
@@ -602,7 +633,7 @@ class AgentRunRepository(
         compaction: Boolean
     ): Long = mDatabase.withTransaction {
         // 先校验单次运行与群聊批次的剩余请求、Token 及主动耗时限额。
-        val run = checkAuthorized(token)
+        val run = checkAuthorized(token, verifyHistory = true)
         val policy = policy()
         if (run.activeMillis >= policy.maxActiveMillis) throw AgentActiveTimeLimit()
         if (!(run.modelRequests < policy.maxModelRequests && run.totalTokens + estimate <= policy.maxTotalTokens)) throw AgentCostLimitException()
@@ -726,10 +757,10 @@ class AgentRunRepository(
             val token = AgentExecutionToken(
                 conversation,
                 run.id,
-                run.historyVersion,
+                run.historyFingerprint,
                 run.executionEpoch
             )
-            checkAuthorized(token)
+            checkAuthorized(token, verifyHistory = true)
             token
         }
 
@@ -737,64 +768,66 @@ class AgentRunRepository(
     suspend fun answerInput(
         token: AgentExecutionToken,
         invocationId: String,
-        key: String,
-        digest: String,
-        publicAnswer: String? = null,
-    ) = mDatabase.withTransaction {
-        // 仅允许普通输入类型的等待调用写回用户回答，防止绕过确认机制。
-        val run = checkAuthorized(token)
-        val invocation = requireNotNull(mDao.invocation(invocationId))
-        check(invocation.runId == token.runId && invocation.state == ToolInvocationState.AwaitingUser && invocation.awaitingKind == ToolUserRequestKind.Input.name) { "Invocation is not awaiting input" }
-        // 标记该调用已完成并切回工具执行阶段，清除等待过期时间。
-        mDao.updateInvocation(
-            invocation.copy(
-                state = ToolInvocationState.Completed,
-                checkpointKey = key,
-                resultDigest = digest,
-                completedAt = System.currentTimeMillis()
-            )
-        )
-        val group = token.conversation as? ConversationRef.Group
-        val messageId = if (publicAnswer != null && group != null) {
-            require(publicAnswer.isNotBlank() && publicAnswer.length <= 4000)
-            val now = System.currentTimeMillis()
-            val persona = mDatabase.getUserPersonaDao().get(requireNotNull(run.personaId))
-            val id = mDatabase.getGroupChatMessageDao().insertOrReplace(
-                GroupChatMessage(
-                    sessionId = group.id,
-                    source = GroupChatMessage.Source.User,
-                    content = publicAnswer,
-                    createTime = now,
-                    speakerNameSnapshot = persona.name,
+        payload: JsonObject,
+        declined: Boolean = false,
+        publish: (suspend () -> Long)? = null,
+    ): Pair<AgentExecutionToken, Long?> {
+        if (declined) {
+            require(publish == null && payload.getAsJsonObject("result")["code"]?.asString == "user_declined")
+            require(
+                payload.getAsJsonObject("result")["kind"]?.asString == "recoverable_error" && !payload.has(
+                    "proposal"
                 )
             )
-            mDatabase.getGroupChatSessionDao().updateLatestTime(group.id, now)
-            id
-        } else null
-        val version = requireNotNull(mDao.conversationState(token.conversation.key)).historyVersion
-        mDao.updateRun(
-            run.copy(
-                state = AgentRunState.ExecutingTools,
-                expiresAt = null,
-                historyVersion = version
+        }
+        require(publish == null || token.conversation is ConversationRef.Group)
+        val checkpoint = CheckpointCipher.seal(token.runId, invocationId, payload)
+        return mDatabase.withTransaction {
+            // 仅允许普通输入类型的等待调用写回用户回答，防止绕过确认机制。
+            val run = checkAuthorized(token, verifyHistory = true)
+            val invocation = requireNotNull(mDao.invocation(invocationId))
+            check(invocation.runId == token.runId && invocation.state == ToolInvocationState.AwaitingUser && (if (declined) invocation.awaitingKind in ToolUserRequestKind.entries.filterNot { it == ToolUserRequestKind.Input }
+                .map { it.name } else invocation.awaitingKind == ToolUserRequestKind.Input.name)) { "Invocation is not awaiting input" }
+            // 标记该调用已完成并切回工具执行阶段，清除等待过期时间。
+            mDao.saveCheckpoint(checkpoint)
+            mDao.updateInvocation(
+                invocation.copy(
+                    state = ToolInvocationState.Completed,
+                    completedAt = System.currentTimeMillis()
+                )
             )
-        )
-        token.copy(historyVersion = version) to messageId
+            val messageId = publish?.invoke()
+            val version = fingerprint(token.conversation)
+            mDao.updateRun(
+                run.copy(
+                    state = AgentRunState.ExecutingTools,
+                    expiresAt = null,
+                    historyFingerprint = version
+                )
+            )
+            token.copy(historyFingerprint = version) to messageId
+        }
     }
 
     /** 解析策略授权的稳定工具 ID，供请求、执行和本地提案提交共用。 */
     fun enabledTools(policy: AgentPolicy): Set<String> =
-        AgentPolicyValidator.enabledTools(policy.toolOverridesJson, mCatalog.defaultToolIds)
+        AgentPolicyValidator.enabledTools(policy.toolOverridesJson, mDefaultToolIds)
 
     /** 每次提交重新读取全部时钟，界面关闭和历史编辑均可立即撤销旧资格。 */
-    private suspend fun checkAuthorized(token: AgentExecutionToken): AgentRun {
+    private fun fingerprint(conversation: ConversationRef) =
+        mDatabase.openHelper.writableDatabase.historyFingerprint(conversation)
+
+    private suspend fun checkAuthorized(
+        token: AgentExecutionToken,
+        verifyHistory: Boolean = false
+    ): AgentRun {
         val settings = settings(token.conversation)
         val run = mDao.run(token.runId) ?: throw AgentAuthorizationException()
         val state =
             mDao.conversationState(token.conversation.key) ?: throw AgentAuthorizationException()
-        if (!settings.enabled || state.historyVersion != token.historyVersion ||
+        if (!settings.enabled || verifyHistory && fingerprint(token.conversation) != token.historyFingerprint ||
             state.executionEpoch != token.executionEpoch || run.activeConversationKey != token.conversation.key || run.state.isTerminal ||
-            run.state == AgentRunState.Cancelling || run.historyVersion != token.historyVersion ||
+            run.state == AgentRunState.Cancelling || run.historyFingerprint != token.historyFingerprint ||
             run.executionEpoch != token.executionEpoch
         ) throw AgentAuthorizationException()
         if (run.state == AgentRunState.WaitingForUser && (run.expiresAt == null || run.expiresAt <= System.currentTimeMillis())) throw AgentAuthorizationException()
@@ -851,6 +884,7 @@ class AgentRunRepository(
     }
 
     private suspend fun interrupt(run: AgentRun, state: AgentRunState) {
+        mDao.clearCheckpoints(run.id)
         mDao.dispatchingInvocations(run.id)
             .forEach { mDao.updateInvocation(it.copy(state = ToolInvocationState.UnknownOutcome)) }
         mDao.updateRun(

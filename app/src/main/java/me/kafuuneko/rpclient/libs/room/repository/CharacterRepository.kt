@@ -1,8 +1,8 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
-import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import androidx.room.withTransaction
 import com.google.gson.Gson
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
 import me.kafuuneko.rpclient.libs.regex.normalizeRegexScriptIds
 import me.kafuuneko.rpclient.libs.regex.toEntity
@@ -195,6 +195,10 @@ class CharacterRepository(
             mCharacterDao.getCharacterById(id)
         }
     }
+
+    /** 检查所选角色是否包含需要确认的单聊。 */
+    suspend fun hasAssociatedChats(ids: List<Long>): Boolean =
+        ids.chunked(900).any { mCharacterDao.hasAssociatedChats(it) }
 
     /**
      * 删除指定角色。

@@ -8,7 +8,7 @@ sealed interface ToolSettingsUiIntent {
     data object Back : ToolSettingsUiIntent
     data class SelectTab(val tab: ToolSettingsTab) : ToolSettingsUiIntent
 
-    data object RefreshPolicies : ToolSettingsUiIntent
+    data object Resume : ToolSettingsUiIntent
     data object CreatePolicy : ToolSettingsUiIntent
     data class OpenPolicy(val id: Long) : ToolSettingsUiIntent
     data class CopyPolicy(val id: Long) : ToolSettingsUiIntent

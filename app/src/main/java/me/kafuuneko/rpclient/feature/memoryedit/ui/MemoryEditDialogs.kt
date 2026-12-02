@@ -58,9 +58,9 @@ import me.kafuuneko.rpclient.ui.dialog.MemoryEntryEditorDialog
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpMetaRow
-import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
 
 /** 记忆编辑页互斥弹窗分发入口，复用应用级编辑与确认对话框。 */
 @Composable
@@ -493,7 +493,7 @@ private fun <T> MemoryDropdownField(
         onExpandedChange = { expanded = it && enabled },
         modifier = Modifier.fillMaxWidth(),
     ) {
-        OutlinedTextField(
+        PageOutlinedTextField(
             value = displayText,
             onValueChange = {},
             readOnly = true,

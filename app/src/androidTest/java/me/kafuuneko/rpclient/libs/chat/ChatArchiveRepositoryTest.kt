@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.chat
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
@@ -101,7 +103,10 @@ class ChatArchiveRepositoryTest {
                 mDatabase = database,
                 mFiles = files,
             ),
-            mScenes = SceneStateRepository(database, AgentRunRepository(database)),
+            mScenes = SceneStateRepository(
+                database,
+                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
         )
         for (role in ChatArchiveMessageRole.entries) for (deleteSourceFirst in listOf(
             true,
@@ -185,7 +190,10 @@ class ChatArchiveRepositoryTest {
                 MessageImageRepository(database, files),
                 UserPersonaRepository(database, files),
                 MemoryRepository(database),
-                mScenes = SceneStateRepository(database, AgentRunRepository(database)),
+                mScenes = SceneStateRepository(
+                    database,
+                    AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+                ),
             )
         val messages = database.getChatMessageDao().getMessagesBySessionId(sessionId)
         assertEquals(

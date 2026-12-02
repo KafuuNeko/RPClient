@@ -1,12 +1,12 @@
 package me.kafuuneko.rpclient.libs.agent.tool.builtin.chat
 
 import com.google.gson.JsonObject
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.textPage
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
-import me.kafuuneko.rpclient.libs.room.repository.AgentLocalDataRepository
 
 /** read_messages 的领域读取实现，结果与重试由统一执行器管理。 */
 class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLocalDataRepository) :
@@ -25,11 +25,18 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
             arguments["context"]?.asInt ?: 0,
             excludedMessageId = context.token.replacingMessageId
         )
-        val text =
-            messages.joinToString("\n\n") { "[${it.id} ${if (it.user) "user" else it.speaker ?: "character"}]\n${it.content}" }
+        val names = mData.macros(context)
+        val images = mData.imageCounts(context.token.conversation, messages.map { it.id })
+        val text = messages.joinToString("\n\n") { message ->
+            val author = message.speaker ?: names[if (message.user) "user" else "char"].orEmpty()
+            val attachments = images[message.id]?.let { "[image x$it]" }.orEmpty()
+            listOf("[" + message.id + " " + author + "]", message.content, attachments).filter(
+                String::isNotBlank
+            ).joinToString("\n")
+        }
         return textPage(
             text,
-            arguments["cursor"]?.asInt ?: 0,
+            arguments["offset"]?.asInt ?: 0,
             "messageId",
             id ?: messages.lastOrNull()?.id ?: 0L
         )

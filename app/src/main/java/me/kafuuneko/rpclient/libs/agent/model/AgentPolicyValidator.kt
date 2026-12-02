@@ -56,9 +56,17 @@ object AgentPolicyValidator {
     /** 校验运行限额草稿应用后的有效范围。 */
     fun validateLimits(policy: AgentPolicy) {
         require(
-            policy.maxToolRounds > 0 && policy.maxToolCalls > 0 && policy.maxModelRequests > 0 && policy.maxTotalTokens > 0 &&
-                policy.toolTimeoutMillis > 0 && policy.maxActiveMillis > 0 && policy.compactionWatermarkPercent in 1..100 &&
-                policy.maxGroupModelRequests > 0 && policy.maxGroupTotalTokens > 0 && policy.maxAutoBatches > 0 && policy.maxGroupActiveMillis > 0
+            AgentPolicyLimits.Rounds.accepts(policy.maxToolRounds.toLong()) &&
+                AgentPolicyLimits.Calls.accepts(policy.maxToolCalls.toLong()) &&
+                AgentPolicyLimits.Requests.accepts(policy.maxModelRequests.toLong()) &&
+                AgentPolicyLimits.Tokens.accepts(policy.maxTotalTokens) &&
+                AgentPolicyLimits.Seconds.accepts(policy.maxActiveMillis) &&
+                AgentPolicyLimits.ToolSeconds.accepts(policy.toolTimeoutMillis) &&
+                AgentPolicyLimits.GroupRequests.accepts(policy.maxGroupModelRequests.toLong()) &&
+                AgentPolicyLimits.GroupTokens.accepts(policy.maxGroupTotalTokens) &&
+                AgentPolicyLimits.AutoBatches.accepts(policy.maxAutoBatches.toLong()) &&
+                AgentPolicyLimits.GroupSeconds.accepts(policy.maxGroupActiveMillis) &&
+                AgentPolicyLimits.Watermark.accepts(policy.compactionWatermarkPercent.toLong())
         ) { "Invalid agent limits" }
     }
 }

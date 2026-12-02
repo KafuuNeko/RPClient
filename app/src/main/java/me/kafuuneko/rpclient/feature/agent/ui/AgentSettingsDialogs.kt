@@ -27,8 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRow
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneSection
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
@@ -40,7 +42,7 @@ fun AgentSettingsDialogHost(
     state: AgentUiState,
     emit: (AgentUiAction) -> Unit,
 ) {
-    if (state.showScene) AgentSceneStateDialog(state = state, emit = emit)
+    if (state.dialog is AgentDialogState.Scene) AgentSceneStateDialog(state = state, emit = emit)
 }
 
 /** 展示格式化后的当前剧情状态、近期修订差异与撤销入口。 */
@@ -83,6 +85,12 @@ private fun AgentSceneStateDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            (state.dialog as? AgentDialogState.Scene)?.error?.let {
+                Text(
+                    stringResource(it),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             AgentSceneSnapshotSection(state)
             if (state.sceneHistory.isNotEmpty()) {
                 AgentSceneHistorySection(sceneHistory = state.sceneHistory)
@@ -109,44 +117,7 @@ private fun AgentSceneSnapshotSection(state: AgentUiState) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    state.sceneSections.forEach { section ->
-        // 每个领域使用独立容器，长清单也能与下方的修订记录区分。
-        AppSurface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.26f),
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    stringResource(section.titleRes),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                section.rows.forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(row.title, modifier = Modifier.weight(1f))
-                        if (row.badge.isNotBlank()) Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                row.badge,
-                                Modifier.padding(horizontal = 6.dp),
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    }
-                    if (row.notes.isNotBlank()) Text(
-                        row.notes,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        }
-    }
+    state.sceneSections.forEach { AgentSceneDomain(it) }
     // 原始快照仅在玩家主动展开后展示，允许选中复制。
     if (state.sceneFormatted.isNotBlank()) TextButton(onClick = { showRaw = !showRaw }) {
         Text(
@@ -168,6 +139,58 @@ private fun AgentSceneSnapshotSection(state: AgentUiState) {
                         lineHeight = 18.sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentSceneDomain(section: AgentSceneSection) {
+    // 每个领域使用独立容器，长清单也能与下方的修订记录区分。
+    AppSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.26f),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                stringResource(section.titleRes),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            section.rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(row.title, modifier = Modifier.weight(1f))
+                    if (row.badge.isNotBlank()) Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            row.badge,
+                            Modifier.padding(horizontal = 6.dp),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+                row.owner?.let {
+                    Text(
+                        stringResource(R.string.agent_inventory_owner, it),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                row.equipped?.let {
+                    Text(
+                        stringResource(if (it) R.string.agent_equipped else R.string.agent_unequipped),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (row.notes.isNotBlank()) Text(
+                    row.notes,
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
         }
@@ -207,11 +230,20 @@ private fun AgentSceneHistorySection(
                 )
                 Text(
                     text = revision.changes.map { change ->
+                        @Composable
                         fun describe(row: AgentSceneRow?) = row?.let {
                             listOf(
                                 it.title,
                                 it.badge,
-                                it.notes
+                                it.notes,
+                                it.owner?.let { owner ->
+                                    stringResource(
+                                        R.string.agent_inventory_owner,
+                                        owner
+                                    )
+                                }.orEmpty(),
+                                it.equipped?.let { equipped -> stringResource(if (equipped) R.string.agent_equipped else R.string.agent_unequipped) }
+                                    .orEmpty(),
                             ).filter(String::isNotBlank).joinToString(" · ")
                         } ?: "∅"
                         stringResource(change.domain) + " · " + describe(change.before) + " → " + describe(

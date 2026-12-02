@@ -312,7 +312,7 @@ internal fun parseGeminiUsage(value: String): LLMUsage? {
     return parseStreamJsonObject(value)?.geminiUsage()
 }
 
-private fun JsonObject.geminiUsage(): LLMUsage? {
+internal fun JsonObject.geminiUsage(): LLMUsage? {
     val usage = objectOrNull("usageMetadata") ?: return null
     val promptTokens = usage.intOrNull("promptTokenCount")
     val candidateTokens = usage.intOrNull("candidatesTokenCount")

@@ -19,7 +19,7 @@ class RegisteredAgentTool internal constructor(
  * - 对定义中的可变集合深拷贝，防止注册后修改参数契约。
  */
 class ToolRegistry(
-    private val mBase: List<AgentTool>,
+    private val mBase: List<AgentTool> = emptyList(),
     private val mSource: (suspend () -> List<AgentTool>)? = null,
     private val mConfigurationVersion: (() -> Long)? = null,
 ) {
@@ -50,7 +50,6 @@ class ToolRegistry(
     private fun register(tools: List<AgentTool>): List<RegisteredAgentTool> {
         // 先验证完整目录再发布快照，非法配置不能留下半套已注册工具。
         val registered = tools.map { tool ->
-            ToolSchemaValidator.validateDefinition(tool.definition.parameters)
             val definition = tool.definition.copy(parameters = freeze(tool.definition.parameters))
             val json = snapshot(definition)
             RegisteredAgentTool(definition, json, AgentJson.digest(json), tool)
@@ -65,8 +64,7 @@ class ToolRegistry(
     companion object {
         /** 保存配置与注册共用完整快照边界，防止合法草稿在补入运行字段后使目录失效。 */
         internal fun snapshot(definition: AgentToolDefinition): String {
-            // 冻结参数之前的校验仍保留，此入口也独立保护配置保存和恢复路径。
-            ToolSchemaValidator.validateDefinition(definition.parameters)
+            // 参数树在编码快照时统一校验。
             require(definition.toolId.matches(Regex("^[a-zA-Z0-9_.-]{1,128}$"))) { "Invalid tool id" }
             require(definition.name.matches(Regex("^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$"))) { "Invalid tool function name" }
             require(definition.contractVersion > 0 && definition.parameters.type == ToolSchema.Type.Object) { "Invalid tool contract" }

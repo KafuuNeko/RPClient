@@ -1,12 +1,11 @@
 package me.kafuuneko.rpclient
 
 import android.app.Application
-import android.content.Context
 import androidx.room.Room
 import com.chibatching.kotpref.Kotpref
 import com.google.gson.Gson
-import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -17,14 +16,15 @@ import me.kafuuneko.rpclient.libs.agent.connection.AndroidHtmlTextExtractor
 import me.kafuuneko.rpclient.libs.agent.connection.HtmlTextExtractor
 import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolInvoker
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigTransferRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigurationStatus
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentReplyCommitter
@@ -32,9 +32,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
-import me.kafuuneko.rpclient.libs.agent.runtime.FileAgentCheckpointStore
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
-import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryWriteService
@@ -91,10 +89,7 @@ import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
-import me.kafuuneko.rpclient.libs.room.migration.AgentDatabaseConstraints
-import me.kafuuneko.rpclient.libs.room.migration.MemoryDatabaseConstraints
 import me.kafuuneko.rpclient.libs.room.migration.PersonaSchemaMigration
-import me.kafuuneko.rpclient.libs.room.repository.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
@@ -111,7 +106,6 @@ import me.kafuuneko.rpclient.libs.room.repository.PageBackgroundRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.StoryRepository
-import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.search.SearchDatabaseCallback
 import me.kafuuneko.rpclient.libs.story.StoryArchiveCodec
@@ -144,12 +138,19 @@ class RPClientApp : Application() {
             androidContext(this@RPClientApp)
             modules(createAppModules())
         }
-        koinApplication.koin.get<AgentApplicationScope>().scope.launch { koinApplication.koin.get<AgentRunManager>() }
         runBlocking(Dispatchers.IO) {
             contentResolver.releaseObsoletePersistedUriPermissions()
             koinApplication.koin.get<AppUpgradeManager>().upgrade()
             koinApplication.koin.get<FileRepository>().cleanupAbandonedFiles()
             koinApplication.koin.get<ContentSearchRepository>().restore()
+        }
+        // 未使用 Agent 的本地库只做一次索引探测，首轮普通聊天无需构建工具运行器。
+        koinApplication.koin.get<AgentApplicationScope>().scope.launch(Dispatchers.IO) {
+            runCatching {
+                if (koinApplication.koin.get<AppDatabase>().getAgentRunDao().hasActiveRuns()) {
+                    koinApplication.koin.get<AgentRunManager>()
+                }
+            }.onFailure { if (it is CancellationException) throw it }
         }
     }
 }
@@ -205,7 +206,7 @@ internal fun createAppModules() = module {
     single<PromptPreferences> { PromptTemplateSnapshot.defaults() }
     singleOf(::PromptPresetRepository)
     singleOf(::MemoryRepository)
-    singleOf(::AgentRunRepository)
+    single { AgentRunRepository(get(), get<ToolCatalog>().defaultToolIds) }
     singleOf(::SceneStateRepository)
     singleOf(::AgentLocalDataRepository)
     BuiltinToolRegistrations.entries.forEach { registration ->
@@ -237,7 +238,6 @@ internal fun createAppModules() = module {
         val services = get<ToolServices>()
         val external = get<HttpAgentTools>()
         ToolRegistry(
-            mBase = getAll<AgentTool>(),
             mSource = {
                 val snapshot = configurations.snapshot()
                 catalog.create(
@@ -259,10 +259,14 @@ internal fun createAppModules() = module {
     singleOf(::ConversationGenerationActivityRegistry)
     single {
         AgentDataLifecycle(
-            mManager = { get<AgentRunManager>() },
-            mRuns = get(),
-            mSearch = get(),
-            mConfigurations = get()
+            { get<AgentRunManager>() },
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get()
         )
     }
     singleOf(::AgentRunManager)
@@ -275,14 +279,6 @@ internal fun createAppModules() = module {
     }
     singleOf(::ChatAgentRuntime)
     singleOf(::GroupChatAgentRuntime)
-    single<AgentCheckpointStore> {
-        FileAgentCheckpointStore(
-            File(
-                get<Context>().noBackupFilesDir,
-                "agent_checkpoints"
-            )
-        )
-    }
     singleOf(::ToolExecutor)
     singleOf(::MemoryRetriever)
     singleOf(::MemoryTransferRepository)
@@ -332,8 +328,6 @@ internal fun createAppModules() = module {
         Room.databaseBuilder(get(), AppDatabase::class.java, "primary.sqlite")
             .addMigrations(PersonaSchemaMigration)
             .addCallback(SearchDatabaseCallback)
-            .addCallback(MemoryDatabaseConstraints)
-            .addCallback(AgentDatabaseConstraints)
             .build()
     }
 

@@ -1,6 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent
 
-import me.kafuuneko.rpclient.libs.room.repository.AgentLocalDataRepository
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

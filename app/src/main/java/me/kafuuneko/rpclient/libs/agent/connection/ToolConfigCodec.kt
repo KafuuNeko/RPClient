@@ -5,13 +5,16 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import java.util.UUID
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.parseToolConfig
+import me.kafuuneko.rpclient.libs.agent.model.requireConfig
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
-import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
@@ -284,6 +287,16 @@ object ToolConfigCodec {
         validateBindings(schema, mapping, connectionMethod)
     }
 
+    /** 模型映射不能与连接声明的凭据参数重名。 */
+    internal fun validateAuthBindings(config: HttpToolConnection, mapping: HttpToolMapping) {
+        requireConfig(config.authMode != ToolAuthMode.Query || mapping.bindings.none {
+            it.target == ToolBindingTarget.Query && it.path.equals(
+                config.authHeader,
+                ignoreCase = true
+            )
+        }, ToolErrorCode.INVALID_MAPPING, "Binding conflicts with authentication")
+    }
+
     /** 对本次保存已解码的契约执行参数引用与请求方法检查。 */
     internal fun validateBindings(
         schema: ToolSchema,
@@ -368,21 +381,7 @@ object ToolConfigCodec {
      * @param raw 待严格解析的 JSON 或地址文本。
      * @return 通过大小、深度和重复键检查的对象。
      */
-    fun parse(raw: String): JsonObject {
-        // 限制大小与嵌套深度，并将原生解析错误归一化为结构化配置校验异常。
-        return try {
-            val parsed = AgentJson.parse(raw, maxBytes = 256 * 1024, maxDepth = 40)
-            requireConfig(parsed.isJsonObject, ToolErrorCode.INVALID_JSON, "Expected JSON object")
-            parsed.asJsonObject
-        } catch (error: ToolConfigValidationException) {
-            throw error
-        } catch (error: Exception) {
-            throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_JSON,
-                error.message ?: "Invalid JSON"
-            )
-        }
-    }
+    fun parse(raw: String): JsonObject = parseToolConfig(raw)
 
     /**
      * 创建独立的凭据引用便携包，不包含本机密文或检查点。

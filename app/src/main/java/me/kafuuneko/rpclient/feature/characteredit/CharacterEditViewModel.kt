@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.characteredit
 
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
+
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -69,6 +71,7 @@ import java.util.UUID
 class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, CharacterEditUiState>(
     CharacterEditUiState.None
 ), KoinComponent {
+    private val mDeletion by inject<AgentDataLifecycle>()
     private val mCharacterRepository by inject<CharacterRepository>()
     private val mFileRepository by inject<FileRepository>()
     private val mLorebookRepository by inject<LorebookRepository>()
@@ -669,7 +672,7 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
         ).setup()
         // 检查对话和持久化删除共享事务；需要再次确认时恢复编辑状态。
         val deleted = try {
-            mCharacterRepository.deleteCharacters(
+            mDeletion.deleteCharacters(
                 ids = listOf(uiState.form.id),
                 chatsConfirmed = chatsConfirmed,
                 lorebookId = lorebookId,

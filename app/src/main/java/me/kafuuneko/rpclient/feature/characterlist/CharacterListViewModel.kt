@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.characterlist
 
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
+
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
@@ -55,6 +57,7 @@ import org.koin.core.component.inject
 class CharacterListViewModel : CoreViewModelWithEvent<CharacterListUiIntent, CharacterListUiState>(
     CharacterListUiState.None
 ), KoinComponent {
+    private val mDeletion by inject<AgentDataLifecycle>()
     private val mPersonas by inject<UserPersonaRepository>()
     private val mCharacterRepository by inject<CharacterRepository>()
     private val mFileRepository by inject<FileRepository>()
@@ -272,7 +275,7 @@ class CharacterListViewModel : CoreViewModelWithEvent<CharacterListUiIntent, Cha
         ).setup()
         mTransferJob = viewModelScope.launch {
             try {
-                val deleted = mCharacterRepository.deleteCharacters(
+                val deleted = mDeletion.deleteCharacters(
                     ids = characterIds.toList(),
                     chatsConfirmed = chatsConfirmed,
                 )

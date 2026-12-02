@@ -1,5 +1,9 @@
 package me.kafuuneko.rpclient.libs.memory
 
+import java.text.Normalizer
+import java.util.Locale
+import kotlin.math.ln
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -15,9 +19,6 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.utils.stripThinkBlocks
-import java.text.Normalizer
-import java.util.Locale
-import kotlin.math.sqrt
 
 /** 事实只展开一次；预算重试复用文本，来源身份只供本地检查器使用。 */
 data class MemoryPromptItem(val ref: MemoryRef, val revision: Long, val text: String)
@@ -85,10 +86,9 @@ class MemoryRetriever(private val mRepository: MemoryRepository) {
         )
         return prepareWithFallback(input) {
             withContext(Dispatchers.IO) {
-                // 先复核召回开关，再查询 SQL 权限过滤后的通用候选。
-                val info = mRepository.targetInfo(target)
-                if (!info.recall || !info.inherit) return@withContext emptyList()
-                val candidates = mRepository.inherited(
+                // 在一次读事务中复核普通召回开关、实际读者与会话继承策略。
+                val candidates = mRepository.recallCandidates(
+                    normalChat = true,
                     target = target,
                     speakerId = speakerId,
                     personaId = personaId,
@@ -166,15 +166,32 @@ class MemoryRetriever(private val mRepository: MemoryRepository) {
             checkActive: () -> Unit = {},
         ): List<MemoryEntry> {
             val query = texts.takeLast(3).flatMap { terms(it.stripThinkBlocks()) }.toSet()
-            // 去重命中按正文长度平滑，主体命中加权，避免长文或重复词压制精准事实。
-            return entries.map { entry ->
+            // 只统计本轮授权候选中的文档频率，私有库的词频不会影响其他发言者。
+            val documents = entries.associateWith {
                 checkActive()
-                val docTerms = terms(entry.fields.content.body)
-                val bodyHits = docTerms.intersect(query).size
-                val subjectHits = terms(entry.fields.subjectKey).intersect(query).size
-                val score = (bodyHits + 2.0 * subjectHits) /
-                    sqrt(docTerms.size.coerceAtLeast(1).toDouble())
-                entry to score
+                terms(it.fields.content.body)
+            }
+            val counts = mutableMapOf<String, Int>()
+            documents.values.forEach { words ->
+                words.filter { it in query }.forEach { counts[it] = counts.getOrDefault(it, 0) + 1 }
+            }
+            val weights = query.associateWith { term ->
+                val rarity = 1.0 + ln((1.0 + entries.size) / (1.0 + counts.getOrDefault(term, 0)))
+                if (term.codePointCount(0, term.length) == 1) 0.35 * rarity else rarity
+            }
+            val now = System.currentTimeMillis()
+            // 正文或真实主体需先命中；重要度与近况只能调整已命中事实的顺序。
+            return documents.map { (entry, words) ->
+                checkActive()
+                val bodyHits = words.sumOf { weights[it] ?: 0.0 }
+                val subjectHits = if (entry.fields.subjectKey == "self") 0.0
+                else terms(entry.fields.subjectKey).sumOf { weights[it] ?: 0.0 }
+                val relevance =
+                    (bodyHits + 2.0 * subjectHits) / sqrt(words.size.coerceAtLeast(1).toDouble())
+                val ageDays = (now - entry.fields.updatedAt).coerceAtLeast(0) / 86_400_000.0
+                val boost =
+                    1.0 + 0.2 * entry.fields.content.importance / 100 + 0.1 / (1 + ageDays / 30)
+                entry to relevance * boost
             }
                 .filter { (entry, score) -> entry.fields.content.pinned || score > 0 }
                 .sortedWith(
@@ -186,30 +203,26 @@ class MemoryRetriever(private val mRepository: MemoryRepository) {
                 .map { it.first }
         }
 
-        /** 统一 Unicode 与大小写，保留独立中日韩单字，连续片段使用相邻双字。 */
+        private val mWordPattern = Regex(
+            """([\p{IsHan}\p{IsHiragana}\p{IsKatakana}\p{IsHangul}]+)|[\p{L}\p{N}&&[^\p{IsHan}\p{IsHiragana}\p{IsKatakana}\p{IsHangul}]]+"""
+        )
+        private const val COMMON_CJK_WORDS = "的了是在我你他她它着过吗呢吧啊和与也都就还"
+
+        /** 中日韩片段保留相邻双字及低权重实词单字，按码点切分以支持扩展汉字。 */
         internal fun terms(text: String): Set<String> {
-            // 先执行 NFKC 归一化并转小写，消除全角半角与大小写差异。
             val normalized = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
-            // 按 CJK 连续段与普通字母数字词切分，CJK 采用 2-gram 窗口，其余过滤单字符噪声。
-            return Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}]+|[\\p{L}\\p{N}&&[^\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}]]+")
-                .findAll(normalized)
-                .flatMap { match ->
-                    val word = match.value
-                    val isCjk = word.any { ch ->
-                        Character.UnicodeScript.of(ch.code) in setOf(
-                            Character.UnicodeScript.HAN,
-                            Character.UnicodeScript.HIRAGANA,
-                            Character.UnicodeScript.KATAKANA,
-                            Character.UnicodeScript.HANGUL,
-                        )
-                    }
-                    if (isCjk) {
-                        if (word.length == 1) sequenceOf(word) else word.windowed(2).asSequence()
+            return buildSet {
+                mWordPattern.findAll(normalized).forEach { match ->
+                    val cjk = match.groups[1]?.value
+                    if (cjk == null) {
+                        if (match.value.length > 1) add(match.value)
                     } else {
-                        sequenceOf(word).filter { it.length > 1 }
+                        val units = cjk.codePoints().toArray().map { String(Character.toChars(it)) }
+                        addAll(units.filterNot { it in COMMON_CJK_WORDS })
+                        addAll(units.zipWithNext { left, right -> left + right })
                     }
                 }
-                .toSet()
+            }
         }
     }
 }

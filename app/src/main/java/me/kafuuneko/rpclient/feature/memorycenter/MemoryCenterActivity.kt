@@ -31,7 +31,9 @@ class MemoryCenterActivity : CoreActivityWithEvent() {
         LaunchedEffect(state) {
             if (state is MemoryCenterUiState.Finished) finish()
         }
+        val avatars by mViewModel.avatars.collectAsState()
         MemoryCenterLayout(
+            avatars = avatars,
             state = state,
             emit = { mViewModel.emit(this) },
         )

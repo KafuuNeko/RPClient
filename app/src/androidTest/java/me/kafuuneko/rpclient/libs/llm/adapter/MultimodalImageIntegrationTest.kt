@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.llm.adapter
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
@@ -264,7 +266,10 @@ class MultimodalImageIntegrationTest {
             mPersonas = UserPersonaRepository(database, files),
             mGson = Gson(),
             mImages = MessageImageRepository(database, files),
-            mScenes = SceneStateRepository(database, AgentRunRepository(database)),
+            mScenes = SceneStateRepository(
+                database,
+                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
         )
         logs = LLMRequestLogRepository(logDatabase)
         val characterId = database.getCharacterDao().insertOrReplace(

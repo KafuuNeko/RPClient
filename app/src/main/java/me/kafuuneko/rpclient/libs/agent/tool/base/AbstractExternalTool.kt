@@ -1,9 +1,9 @@
 package me.kafuuneko.rpclient.libs.agent.tool.base
 
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 

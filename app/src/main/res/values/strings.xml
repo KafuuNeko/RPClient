@@ -1700,7 +1700,7 @@
     <string name="agent_tool_search_memory">Search memory</string>
     <string name="agent_tool_read_memory">Read memory</string>
     <string name="agent_tool_upsert_memory">Save memory</string>
-    <string name="agent_tool_correct_memory">Correct memory</string>
+    <string name="agent_tool_read_summary">Read summary</string>
     <string name="agent_tool_invalidate_memory">Invalidate memory</string>
     <string name="agent_tool_promote_memory_scope">Promote memory scope</string>
     <string name="agent_tool_roll_dice">Roll dice</string>
@@ -1884,11 +1884,14 @@
     <string name="tool_settings_test_timeout">Request timed out. Check the host or increase the connection timeout.</string>
     <string name="tool_settings_test_truncated">The mapped result was truncated.</string>
     <string name="tool_settings_timeout_seconds">Timeout (seconds)</string>
-    <string name="tool_settings_tools_tip">Configure web readers and custom HTTP tools here. Choose which tools Agent can use on the Agent tab.</string>
     <string name="tool_settings_unbound">Unbound</string>
     <string name="tool_settings_usage_hint_label">Additional usage hint</string>
     <string name="tool_settings_value_label">Value</string>
     <string name="tool_settings_deleted_external_tool">Deleted external tool</string>
+    <string name="file_picker_unavailable">No app can open the document picker.</string>
+    <string name="agent_scene_undo_conflict">Scene state changed. Review its latest revision before undoing.</string>
+    <string name="agent_decline">Decline</string>
+    <string name="agent_policy_entry">Agent policies</string>
     <string name="agent_policy_tab">Policy</string>
     <string name="agent_policy_default">Balanced</string>
     <string name="agent_policy_active">Active</string>
@@ -1918,6 +1921,13 @@
     <string name="agent_policy_global">Active in all Agent conversations</string>
     <string name="agent_publish_answer">Publish to group</string>
     <string name="agent_publish_desc">All members will see your answer as a player message.</string>
+    <string name="agent_present_characters">Present characters</string>
+    <string name="agent_relationships">Relationships</string>
+    <string name="agent_inventory_owner">Owner: %1$s</string>
+    <string name="agent_equipped">Equipped</string>
+    <string name="agent_unequipped">Unequipped</string>
+    <string name="agent_clear_waiting">Cancel and clear this task</string>
+    <string name="agent_cancel_task">Cancel task</string>
     <string name="agent_location">Location</string>
     <string name="agent_time">Time</string>
     <string name="agent_inventory">Inventory</string>
@@ -1925,4 +1935,6 @@
     <string name="agent_attributes">Attributes</string>
     <string name="agent_custom">Custom fields</string>
     <string name="agent_raw_json">View raw JSON</string>
+    <string name="agent_limits_core_help">A round lets the character use tools together. Calls count individual tools. Model requests include the final reply. Tokens limit how much the model can read and write. Active time excludes waits for you. Tool timeout limits one call.</string>
+    <string name="agent_limits_group_help">All speakers share the request, token and time limits. Auto batches limit how many groups of speakers can respond in succession.</string>
 </resources>

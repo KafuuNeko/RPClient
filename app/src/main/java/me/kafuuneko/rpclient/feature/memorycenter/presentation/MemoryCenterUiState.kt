@@ -1,13 +1,13 @@
 package me.kafuuneko.rpclient.feature.memorycenter.presentation
 
-import androidx.compose.ui.graphics.ImageBitmap
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 
 /** 目录状态包含轻量角色列表、普通召回额度及互斥数值弹窗。 */
 sealed class MemoryCenterUiState {
     data object None : MemoryCenterUiState()
 
     data class Normal(
-        val content: MemoryCenterContentState = MemoryCenterContentState(),
+        val content: MemoryCenterContentState = MemoryCenterContentState.Loading,
         val settings: MemoryCenterSettingsState = MemoryCenterSettingsState(),
         val dialog: MemoryCenterDialogState = MemoryCenterDialogState.None,
     ) : MemoryCenterUiState()
@@ -16,11 +16,14 @@ sealed class MemoryCenterUiState {
 }
 
 /** 角色目录列表加载与展示状态。 */
-data class MemoryCenterContentState(
-    val loading: Boolean = true,
-    val failed: Boolean = false,
-    val items: List<MemoryCharacterItem> = emptyList(),
-)
+sealed interface MemoryCenterContentState {
+    data object Loading : MemoryCenterContentState
+    data object Failed : MemoryCenterContentState
+    data class Characters(
+        val items: List<MemoryCharacterItem>,
+        val conversations: List<MemoryConversationItem> = emptyList()
+    ) : MemoryCenterContentState
+}
 
 /** 普通回复的全局记忆召回额度配置。 */
 data class MemoryCenterSettingsState(
@@ -50,5 +53,6 @@ data class MemoryCharacterItem(
     val name: String,
     val count: Int,
     val avatarUuid: String,
-    val image: ImageBitmap? = null,
 )
+
+data class MemoryConversationItem(val target: MemoryTarget, val title: String)

@@ -173,7 +173,7 @@ private fun ToolSettingsTopBar(
     val actionsEnabled = !state.busy && !state.choosingDocument
     Column {
         AppTopBar(
-            title = stringResource(R.string.tool_settings_title),
+            title = stringResource(if (tab == ToolSettingsTab.Policy) R.string.agent_policy_entry else R.string.tool_settings_title),
             onBack = { ToolSettingsUiIntent.Back.emit() },
             actions = {
                 if (tab != ToolSettingsTab.Policy) {

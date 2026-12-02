@@ -9,9 +9,9 @@ data class ToolPromptSpec(val description: String, val parameters: ToolSchema)
 
 /** 构造带分页参数的标准关键词检索 Schema。 */
 internal fun searchSchema() = objectSchema(
-    "query" to string(0, 200),
-    "offset" to integer(0),
-    "limit" to integer(1, 20),
+    "query" to string(0, 200).copy(description = "Words to search for in this conversation."),
+    "offset" to integer(0).copy(description = "Zero-based offset. Pass nextOffset from the previous page."),
+    "limit" to integer(1, 20).copy(description = "Maximum number of results to return."),
     required = setOf("query"),
 )
 

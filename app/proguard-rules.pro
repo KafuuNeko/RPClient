@@ -39,3 +39,33 @@
 # 可移植备份在运行时按 SQLite 列名映射 Gson 字段。
 # 应用构建引用本文件，Room 实体字段名需在此保持稳定。
 -keepclassmembers class me.kafuuneko.rpclient.libs.room.entity.** { <fields>; }
+
+# 本机加密检查点通过 Gson 恢复这些具名值对象及枚举。
+-keep class me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupSchedule { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMMessage { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock$Text { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock$Image { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMImageReference { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMToolCall { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMUsage { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole { *; }
+-keep class me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft { *; }
+-keep class me.kafuuneko.rpclient.libs.prompt.model.PromptSource { *; }
+-keep class me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem { *; }
+-keep class me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind { *; }
+-keep class me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason { *; }
+-keep class me.kafuuneko.rpclient.libs.prompt.model.UnavailablePromptImage { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.ImageRequestFailure { *; }
+
+
+-keep interface me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
+
+# 记忆编辑器的可移植包与历史 JSON 通过 Gson 反射读取。
+-keep class me.kafuuneko.rpclient.libs.memory.MemoryPackage { *; }
+-keep class me.kafuuneko.rpclient.libs.memory.PortableMemory { *; }
+-keep class me.kafuuneko.rpclient.libs.memory.MemoryTable { *; }
+-keep class me.kafuuneko.rpclient.libs.room.repository.MemoryRevisionDetail { *; }

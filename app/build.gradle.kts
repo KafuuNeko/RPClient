@@ -144,3 +144,8 @@ dependencies {
     implementation(libs.jtokkit)
 
 }
+
+// MigrationTestHelper 使用本次 KSP 导出的 schema，避免增量构建将旧文件打入测试 APK。
+tasks.matching { it.name == "mergeDebugAndroidTestAssets" }.configureEach {
+    dependsOn("kspDebugKotlin")
+}

@@ -1,35 +1,42 @@
 package me.kafuuneko.rpclient.libs.llm.tool
 
-import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
-import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
-import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
-import me.kafuuneko.rpclient.utils.jsonArray
-import me.kafuuneko.rpclient.utils.jsonObject
-import com.google.gson.JsonObject
 import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.runtime.applyPrefixPostProcessing
+import me.kafuuneko.rpclient.libs.agent.runtime.fitToolExchange
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
-import me.kafuuneko.rpclient.libs.agent.runtime.applyPrefixPostProcessing
-import me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
-import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
-import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
-import me.kafuuneko.rpclient.libs.agent.runtime.fitToolExchange
-import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+import me.kafuuneko.rpclient.libs.llm.adapter.collectToolStream
+import me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.llm.model.requireValidToolTurn
+import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
+import me.kafuuneko.rpclient.utils.jsonArray
+import me.kafuuneko.rpclient.utils.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -61,7 +68,7 @@ class ToolProtocolContractTest {
     @Test
     fun optionalAndNullableRemainDistinctAcrossProtocols() {
         val schema = wireSchema(mDefinition.parameters)
-        assertFalse(strictCompatible(mDefinition.parameters))
+        assertFalse(functionDefinition(mDefinition).has("strict"))
         assertEquals(listOf("query"), schema.getAsJsonArray("required").map { it.asString })
         assertEquals(
             listOf("integer", "null"),
@@ -199,7 +206,7 @@ class ToolProtocolContractTest {
             val kept = result.getAsJsonObject("data")["text"].asString
             assertTrue(kept.isNotEmpty() && kept.length < original.length)
             assertFalse(kept.last().isHighSurrogate())
-            val nextOffset = result["nextCursor"].asInt - starts[index]
+            val nextOffset = result["nextOffset"].asInt - starts[index]
             assertEquals(original, kept + original.substring(nextOffset))
         }
     }
@@ -263,7 +270,7 @@ class ToolProtocolContractTest {
         fitted.results.forEachIndexed { index, result ->
             val kept = result.getAsJsonObject("data")["text"].asString
             assertTrue(kept.startsWith("🐾"))
-            assertEquals(text, kept + text.substring(result["nextCursor"].asInt - starts[index]))
+            assertEquals(text, kept + text.substring(result["nextOffset"].asInt - starts[index]))
         }
     }
 
@@ -412,7 +419,7 @@ class ToolProtocolContractTest {
 
     @Test
     fun duplicateArgumentKeysAndBrokenThinkingSignaturesAreRejected() {
-        assertThrows(LLMToolProtocolException::class.java) { parseObject("""{"args":{"q":1,"q":2}}""") }
+        assertThrows(LLMToolProtocolException::class.java) { parseProtocolObject("""{"args":{"q":1,"q":2}}""") }
         val response =
             parseObject("""{"stop_reason":"tool_use","content":[{"type":"thinking","thinking":"x"},{"type":"tool_use","id":"c","name":"lookup","input":{}}]}""")
         assertThrows(LLMToolProtocolException::class.java) {
@@ -572,6 +579,156 @@ class ToolProtocolContractTest {
                 "rules\n\nscene",
                 wire.first().asJsonObject["content"].asString
             )
+        }
+    }
+
+    @Test
+    fun openAiMathContractsRetainBoundsAndResponsesMergeReasoningOptions() {
+        val tools = BuiltinToolRegistrations.catalog.registrations
+            .map { it.specification.definition() }
+            .filter { it.name in setOf("roll_dice", "calculate") }
+        assertEquals(2, tools.size)
+        for (protocol in listOf(
+            LLMProviderProtocol.OpenAICompatible,
+            LLMProviderProtocol.OpenAIResponses
+        )) {
+            val provider = provider(protocol).copy(
+                temperature = 0.7f, topP = 0.9f, sendTemperature = true, sendTopP = true,
+                requestBodyPatchJson = if (protocol == LLMProviderProtocol.OpenAIResponses)
+                    """{"reasoning":{"effort":"high"},"include":["web_search_call.action.sources"]}""" else "{}",
+            )
+            val body = parseObject(
+                ToolWireRequest.encode(
+                    provider,
+                    mRequest.copy(tools = tools),
+                    true
+                ) { it.uuid })
+            val declarations = body.getAsJsonArray("tools").map {
+                it.asJsonObject.getAsJsonObject("function") ?: it.asJsonObject
+            }
+            declarations.forEach {
+                assertFalse(it.has("strict"))
+                assertTrue(it["parameters"].toString().contains("maxLength"))
+            }
+            if (protocol == LLMProviderProtocol.OpenAIResponses) {
+                assertFalse(body.has("temperature") || body.has("top_p"))
+                assertEquals(
+                    setOf("web_search_call.action.sources", "reasoning.encrypted_content"),
+                    body.getAsJsonArray("include").map { it.asString }.toSet()
+                )
+            }
+        }
+    }
+
+    @Test
+    fun responsesTerminalReleasesOpenStreamAndFiltersCommentary() = runBlocking {
+        val collected = mutableListOf<LLMToolStreamEvent>()
+        val lines = flow {
+            // 终态后连接保持打开，只有传输层主动停止才能在超时前返回。
+            for (data in listOf(
+                """{"type":"response.output_item.added","output_index":0,"item":{"type":"message","phase":"commentary"}}""",
+                """{"type":"response.output_text.delta","output_index":0,"delta":"private"}""",
+                """{"type":"response.output_text.delta","output_index":1,"delta":"null"}""",
+                """{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}]}}""",
+            )) {
+                emit("data: $data")
+                emit("")
+            }
+            awaitCancellation()
+        }
+        val turn = withTimeout(2_000) {
+            collectToolStream(
+                lines,
+                LLMProviderProtocol.OpenAIResponses,
+                "model",
+                {}) { collected.add(it) }
+        }
+        assertEquals("hello", turn.content)
+        assertEquals(listOf(LLMToolStreamEvent.Preview("null")), collected)
+    }
+
+    @Test
+    fun compatibleUsageAndReasoningAreOptional() {
+        val provider = provider(LLMProviderProtocol.OpenAICompatible)
+        for (report in listOf(false, true)) {
+            val body = parseObject(
+                ToolWireRequest.encode(
+                    provider.copy(useServerReportedUsage = report),
+                    mRequest,
+                    true
+                ) { it.uuid })
+            assertEquals(report, body.has("stream_options"))
+        }
+        // 无推理模型不能回放空思考，兼容网关的两种增量字段则均可展示。
+        val codec = ToolWireRequest.codec(provider.protocol)
+        val frame =
+            parseObject("""{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}""")
+        val stream = codec.stream()
+        stream.accept("", frame)
+        assertFalse(stream.finish("model").continuation.toString().contains("reasoning_content"))
+        for (field in listOf("reasoning", "reasoning_content")) {
+            val delta = parseObject("""{"choices":[{"delta":{"$field":"thinking"}}]}""")
+            assertTrue(
+                stream.preview("", delta).contains(LLMToolStreamEvent.Preview("thinking", true))
+            )
+        }
+    }
+
+    @Test
+    fun geminiAcceptsTrailingUsageAndPreservesFinalizedRoles() {
+        val protocol = LLMProviderProtocol.Gemini
+        val request = mRequest.copy(
+            base = mRequest.base.copy(
+                isPromptFinalized = true, messages = listOf(
+                    LLMMessage(LLMMessageRole.User, "one"), LLMMessage(LLMMessageRole.User, "two")
+                )
+            )
+        )
+        val body =
+            parseObject(ToolWireRequest.encode(provider(protocol), request, false) { it.uuid })
+        assertFalse(body.has("systemInstruction"))
+        assertEquals(2, body.getAsJsonArray("contents").size())
+        val stream = ToolWireRequest.codec(protocol).stream()
+        stream.accept(
+            "",
+            parseObject("""{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}]}""")
+        )
+        stream.accept(
+            "",
+            parseObject("""{"candidates":[{"content":{"parts":[]}}],"usageMetadata":{"promptTokenCount":3,"totalTokenCount":9}}""")
+        )
+        val turn = stream.finish("model")
+        assertEquals("hi", turn.content)
+        assertEquals(6, turn.usage?.completionTokens)
+    }
+
+    @Test
+    fun anthropicAllowsPauseAndCountsCachedInputWithoutEmptyTextBlocks() {
+        val protocol = LLMProviderProtocol.AnthropicMessages
+        val image = LLMContentBlock.Image(LLMImageReference("fixture", "image/png", 8, 8, 4))
+        val base = mRequest.base.copy(
+            messages = listOf(
+                LLMMessage(
+                    LLMMessageRole.User,
+                    "",
+                    listOf(image)
+                )
+            )
+        )
+        val body = parseObject(
+            ToolWireRequest.encode(
+                provider(protocol),
+                mRequest.copy(base = base),
+                false
+            ) { "data:image/png;base64,eA==" })
+        assertFalse(body.has("system"))
+        val parts = body.getAsJsonArray("messages").single().asJsonObject.getAsJsonArray("content")
+        assertEquals(listOf("image"), parts.map { it.asJsonObject["type"].asString })
+        for (reason in listOf("stop_sequence", "pause_turn")) {
+            val reply =
+                parseObject("""{"content":[{"type":"text","text":"ok"}],"stop_reason":"$reason","usage":{"input_tokens":3,"cache_creation_input_tokens":2,"cache_read_input_tokens":5,"output_tokens":1}}""")
+            val turn = ToolWireRequest.codec(protocol).decode(reply, "model").requireValidToolTurn()
+            assertEquals(10, turn.usage?.promptTokens)
         }
     }
 

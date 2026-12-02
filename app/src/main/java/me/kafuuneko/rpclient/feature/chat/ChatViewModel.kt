@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
-import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
+import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.characteredit.CharacterEditActivity
@@ -65,9 +65,11 @@ import me.kafuuneko.rpclient.feature.llmproviderlist.LLMProviderListActivity
 import me.kafuuneko.rpclient.feature.main.MainActivity
 import me.kafuuneko.rpclient.feature.main.model.Route
 import me.kafuuneko.rpclient.feature.memoryedit.MemoryEditActivity
+import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
 import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
@@ -170,6 +172,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     ChatUiState.None
 ), KoinComponent {
     // 数据仓库与领域服务注入
+    private val mDeletion by inject<AgentDataLifecycle>()
     private val mGenerationActivities by inject<ConversationGenerationActivityRegistry>()
     private val mAgentCoordinator by inject<AgentUiCoordinator>()
     private val mAgentManager by inject<AgentRunManager>()
@@ -208,8 +211,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val localState = if (preserveLocalUi) {
             state.copy(
                 expandedRunIds = mAgentPanelState.expandedRunIds,
-                showScene = mAgentPanelState.showScene,
-                answerDraft = mAgentPanelState.answerDraft,
+                dismissedRunIds = mAgentPanelState.dismissedRunIds.intersect(state.tasks.map { it.id }
+                    .toSet()),
+                dialog = mAgentPanelState.dialog,
+                answerDraft = mAgentPanelState.answerDraft.takeIf { mAgentPanelState.question == state.question }
+                    .orEmpty(),
+                publishAnswer = mAgentPanelState.publishAnswer && mAgentPanelState.question == state.question,
             )
         } else {
             state
@@ -1789,7 +1796,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
     /** 重新加载已保存设置后切回对话，保留聊天输入草稿。 */
     private suspend fun closeSettingsWithoutSaving(uiState: ChatUiState.Normal) {
-        mAgentPanelState = mAgentPanelState.copy(showScene = false)
+        mAgentPanelState = mAgentPanelState.copy(dialog = AgentDialogState.None)
         refreshUiState(
             sessionId = uiState.session.id,
             page = ChatPage.Conversation,
@@ -2014,7 +2021,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         ).setup()
         // 异步物理删除会话及关联数据
         withContext(Dispatchers.IO) {
-            mChatRepository.deleteSession(sessionId)
+            mDeletion.deleteConversation(ConversationRef.Single(sessionId))
         }
         AppViewEvent.PopupToastMessageByResId(R.string.chat_deleted).tryEmit()
         // 关闭退出聊天页面
@@ -2182,7 +2189,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             }
             // 导出不离开设置页，也必须重建已保存基线，避免返回时再次询问保存。
             if (page == ChatPage.Conversation) {
-                mAgentPanelState = mAgentPanelState.copy(showScene = false)
+                mAgentPanelState = mAgentPanelState.copy(dialog = AgentDialogState.None)
             }
             refreshUiState(
                 sessionId = state.session.id,
@@ -2759,18 +2766,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
     }
 
-    /**
-     * 非流式单次生成调用及结果提交。
-     *
-     * 处理流程：
-     * - 调用 LLM 服务生成完整文本。
-     * - 执行持久化前的 Source 正则替换。
-     * - 将生成结果与本次世界书时序状态（worldInfoStateJson）原子提交入库。
-     *
-     * @param sessionId 会话 ID
-     * @param built Prompt、模型与本次生成共用的正则宏快照
-     * @param output 生成输出目标描述（创建新消息或更新已有消息）
-     */
     /** 将只读生成快照交给运行层；后续正文与提案提交不依赖页面回调。 */
     private suspend fun generateAgentReply(
         sessionId: Long,
@@ -2798,6 +2793,18 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
     }
 
+    /**
+     * 非流式单次生成调用及结果提交。
+     *
+     * 处理流程：
+     * - 调用 LLM 服务生成完整文本。
+     * - 执行持久化前的 Source 正则替换。
+     * - 将生成结果与本次世界书时序状态（worldInfoStateJson）原子提交入库。
+     *
+     * @param sessionId 会话 ID
+     * @param built Prompt、模型与本次生成共用的正则宏快照
+     * @param output 生成输出目标描述（创建新消息或更新已有消息）
+     */
     private suspend fun generateOnce(
         sessionId: Long,
         built: BuiltGenerationRequest,
@@ -3631,7 +3638,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val creatorNotes = mChatRepository.getSessionCreatorNotes(session)
         val regexScripts = mRegexRepository.activeScripts(listOf(character))
         val imageReferences = mImageRuntime.prepareCandidates(generationHistory.messages)
-        val normalMemory = if (session.recallMemoryInNormalChat && session.inheritCharacterMemory &&
+        val normalMemory = if (!session.agentEnabled && session.recallMemoryInNormalChat &&
             generationMode in setOf(PromptGenerationMode.Normal, PromptGenerationMode.Regenerate) &&
             summaryInstruction == null && userWritingDraft == null
         ) {

@@ -24,7 +24,7 @@ data class ToolSchema(
     val minItems: Int? = null,
     val maxItems: Int? = null,
 ) {
-    enum class Type { Object, Array, String, Integer, Number, Boolean, Null }
+    enum class Type { Object, Array, String, Integer, Number, Boolean, Null, Any }
 }
 
 /** 只暴露路径和稳定错误码，不将模型参数正文拼入诊断或页面状态。 */
@@ -199,6 +199,7 @@ object ToolSchemaValidator {
         ToolSchema.Type.Array -> value.isJsonArray
         ToolSchema.Type.String -> value.isJsonPrimitive && value.asJsonPrimitive.isString
         ToolSchema.Type.Boolean -> value.isJsonPrimitive && value.asJsonPrimitive.isBoolean
+        ToolSchema.Type.Any -> true
         ToolSchema.Type.Null -> value.isJsonNull
         ToolSchema.Type.Number, ToolSchema.Type.Integer -> value.isJsonPrimitive && value.asJsonPrimitive.isNumber &&
             runCatching {

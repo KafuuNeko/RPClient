@@ -2,18 +2,18 @@ package me.kafuuneko.rpclient.feature.agent
 
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
-import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
+import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneChange
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRow
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneSection
-import me.kafuuneko.rpclient.model.builtinPolicyTitle
-import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
-import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
-import me.kafuuneko.rpclient.libs.regex.RegexMessageSource
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
@@ -21,12 +21,14 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
+import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
+import me.kafuuneko.rpclient.libs.regex.RegexMessageSource
 import me.kafuuneko.rpclient.libs.room.entity.AgentRun
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
-import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
+import me.kafuuneko.rpclient.model.builtinPolicyTitle
 
 /**
  * 两种聊天页面共用的 Agent 状态映射及设置操作，不持有页面或 Compose 状态。
@@ -107,20 +109,11 @@ class AgentUiCoordinator(
             is ConversationRef.Single -> mChats.getSessionById(conversation.id)?.agentEnabled
             is ConversationRef.Group -> mGroups.getSessionById(conversation.id)?.agentEnabled
         } ?: return AgentUiState()
-        // 读取内置覆写显示名与已配置 HTTP 工具名，用于任务卡。
-        val overrideDisplayNames = mToolConfigurations?.overrides().orEmpty().mapNotNull { entry ->
-            val label = runCatching {
-                ToolConfigCodec.parse(entry.configJson)["displayName"]?.asString
-            }.getOrNull()?.takeIf(String::isNotBlank)
-            label?.let { entry.toolId to it }
-        }.toMap()
-        val configuredTools = mToolConfigurations?.tools().orEmpty()
-        val customToolLabels = overrideDisplayNames + configuredTools.associate { tool ->
-            "http.${tool.id}" to tool.name
-        }
         // 读取运行摘要，并将每个步骤关联到具体工具调用状态。
         val currentRuns = runs ?: mRuns.observe(conversation).first()
-        val tasks = mPresenter.tasks(conversation, currentRuns, customToolLabels)
+        if (!enabled && currentRuns.isEmpty()) return AgentUiState(settingsLoaded = settings)
+        val labels = if (currentRuns.isEmpty()) emptyMap() else toolDisplayNames()
+        val tasks = mPresenter.tasks(conversation, currentRuns, labels)
         // 仅当存在等待态运行时读取本机挂起问题或确认摘要，并区分记忆提升与外部联网确认。
         val waiting = if (currentRuns.any { it.state == AgentRunState.WaitingForUser }) {
             mManager().waiting(conversation)
@@ -131,11 +124,29 @@ class AgentUiCoordinator(
             waiting?.let { mPresenter.toQuestionItem(it.runId, it.result, it.allowPublishToGroup) }
         val base = previous.copy(
             enabled = enabled,
+            settingsLoaded = settings || previous.settingsLoaded,
             tasks = tasks,
             question = question,
+            publishAnswer = previous.question == question && question?.allowPublishToGroup == true && previous.publishAnswer,
+            answerDraft = previous.answerDraft.takeIf { previous.question == question }.orEmpty(),
         )
-        if (!settings) return base
+        if (!settings || !enabled) return base
         return loadSettings(conversation, base)
+    }
+
+    /** 有任务卡时才读取工具配置并组装显示名称。 */
+    private suspend fun toolDisplayNames(): Map<String, String> {
+        // 读取内置覆写显示名与已配置 HTTP 工具名，用于任务卡。
+        val overrideDisplayNames = mToolConfigurations?.overrides().orEmpty().mapNotNull { entry ->
+            val label = runCatching {
+                ToolConfigCodec.parse(entry.configJson)["displayName"]?.asString
+            }.getOrNull()?.takeIf(String::isNotBlank)
+            label?.let { entry.toolId to it }
+        }.toMap()
+        val configuredTools = mToolConfigurations?.tools().orEmpty()
+        return overrideDisplayNames + configuredTools.associate { tool ->
+            "http.${tool.id}" to tool.name
+        }
     }
 
     /** @return 附带当前剧情快照及最近修订的设置状态。 */
@@ -171,8 +182,15 @@ class AgentUiCoordinator(
     fun local(state: AgentUiState, action: AgentUiAction): AgentUiState? {
         // 仅处理纯内存态弹窗切换、草稿编辑与任务折叠，持久化动作交由 update 执行。
         return when (action) {
-            AgentUiAction.OpenSceneDialog -> state.copy(showScene = true, errorRes = null)
-            AgentUiAction.DismissSettingsDialog -> state.copy(showScene = false, errorRes = null)
+            AgentUiAction.OpenSceneDialog -> state.copy(
+                dialog = AgentDialogState.Scene(),
+                errorRes = null
+            )
+
+            AgentUiAction.DismissSettingsDialog -> state.copy(
+                dialog = AgentDialogState.None,
+                errorRes = null
+            )
 
             is AgentUiAction.ToggleTask -> state.copy(
                 expandedRunIds = if (action.runId in state.expandedRunIds) {
@@ -182,6 +200,13 @@ class AgentUiCoordinator(
                 },
             )
 
+            is AgentUiAction.DismissTask -> if (state.tasks.none { it.id == action.runId && it.canDismiss }) state
+            else state.copy(
+                dismissedRunIds = state.dismissedRunIds + action.runId,
+                expandedRunIds = state.expandedRunIds - action.runId,
+            )
+
+            is AgentUiAction.ChangePublish -> state.copy(publishAnswer = action.enabled && state.question?.allowPublishToGroup == true)
             is AgentUiAction.ChangeAnswer -> state.copy(answerDraft = action.value.take(4000))
 
             else -> null
@@ -208,9 +233,13 @@ class AgentUiCoordinator(
 
         AgentUiAction.UndoScene -> undoScene(conversation, state)
         is AgentUiAction.ToggleEnabled -> {
+            if (!action.enabled) stopActive(conversation)
             mRuns.setEnabled(conversation, action.enabled)
-            mManager().stop(conversation)
-            load(conversation, state.copy(showScene = false, errorRes = null), settings = true)
+            load(
+                conversation,
+                state.copy(dialog = AgentDialogState.None, errorRes = null),
+                settings = true
+            )
         }
 
         else -> state
@@ -222,9 +251,16 @@ class AgentUiCoordinator(
         state: AgentUiState
     ): AgentUiState {
         // 先中止当前会话的活动运行，避免撤销期间并发写入冲突。
-        mManager().stop(conversation)
-        mScenes.undo(conversation, state.sceneRevision)
-        return load(conversation, state, settings = true)
+        stopActive(conversation)
+        return try {
+            mScenes.undo(conversation, state.sceneRevision)
+            load(conversation, state.copy(dialog = AgentDialogState.Scene()), settings = true)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: IllegalStateException) {
+            val refreshed = load(conversation, state, settings = true)
+            refreshed.copy(dialog = AgentDialogState.Scene(R.string.agent_scene_undo_conflict))
+        }
     }
 
     /** 新输入只取消确实存在的 Agent 占有者，普通路径无需初始化工具运行器。 */
@@ -249,32 +285,53 @@ class AgentUiCoordinator(
         // 剧情展示只读取快照，损坏的快照按空栏目处理。
         val state = AgentJson.parse(raw).asJsonObject
         val domains = mapOf(
-            "location" to R.string.agent_location, "time" to R.string.agent_time,
-            "inventory" to R.string.agent_inventory, "goals" to R.string.agent_goals,
-            "attributes" to R.string.agent_attributes, "custom" to R.string.agent_custom
+            "location" to R.string.agent_location,
+            "time" to R.string.agent_time,
+            "presentCharacters" to R.string.agent_present_characters,
+            "relationships" to R.string.agent_relationships,
+            "inventory" to R.string.agent_inventory,
+            "goals" to R.string.agent_goals,
+            "attributes" to R.string.agent_attributes,
+            "custom" to R.string.agent_custom
         )
         // 地点与时间置顶，物品和目标保留各自的名称、数量或状态。
         domains.mapNotNull { (key, title) ->
             val value = state[key] ?: return@mapNotNull null
-            val rows = when (key) {
-                "location", "time" -> listOf(
-                    AgentSceneRow(
-                        key,
-                        value.asString
-                    )
-                ).filter { it.title.isNotBlank() }
+            val rows = runCatching {
+                when (key) {
+                    "location", "time" -> listOf(
+                        AgentSceneRow(
+                            key,
+                            value.asString
+                        )
+                    ).filter { it.title.isNotBlank() }
 
-                "inventory", "goals" -> value.asJsonObject.entrySet().map { (id, item) ->
-                    val record = item.asJsonObject
-                    AgentSceneRow(
-                        id,
-                        (record["name"] ?: record["title"]).asString,
-                        record["quantity"]?.let { "×" + it.asString }
-                            ?: record["status"]?.asString.orEmpty(),
-                        record["notes"]?.asString.orEmpty())
+                    "presentCharacters" -> value.asJsonArray.map {
+                        AgentSceneRow(
+                            it.asString,
+                            it.asString
+                        )
+                    }
+
+                    "inventory", "goals" -> value.asJsonObject.entrySet().map { (id, item) ->
+                        val record = item.asJsonObject
+                        fun field(key: String) = record[key]?.takeIf { it.isJsonPrimitive }
+                        AgentSceneRow(
+                            id,
+                            (field("name") ?: field("title"))?.asString ?: id,
+                            field("quantity")?.let { "×" + it.asString }
+                                ?: field("status")?.asString.orEmpty(),
+                            field("notes")?.asString.orEmpty(),
+                            owner = field("owner")?.asString,
+                            equipped = field("equipped")?.asJsonPrimitive?.takeIf { it.isBoolean }?.asBoolean,
+                        )
+                    }
+
+                    else -> sceneFields(value, emptyList())
                 }
-
-                else -> sceneFields(value, emptyList())
+            }.getOrElse {
+                // 保留此栏原始值供玩家核对，其他栏仍按结构化字段展示。
+                listOf(AgentSceneRow(key, value.toString()))
             }
             rows.takeIf { it.isNotEmpty() }?.let { AgentSceneSection(title, it) }
         }

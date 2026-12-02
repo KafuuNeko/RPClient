@@ -6,15 +6,24 @@ import me.kafuuneko.rpclient.libs.room.entity.MemoryFields
 sealed interface MemoryTarget {
     val id: Long
 
+    val table: MemoryTable
+        get() = when (this) {
+            is Character -> MemoryTable.Character
+            is Chat -> MemoryTable.Chat
+            is Group -> MemoryTable.Group
+        }
+
+    val ownerKey: String get() = "${table.name.lowercase()}:$id"
+
     data class Character(override val id: Long) : MemoryTarget
     data class Chat(override val id: Long) : MemoryTarget
     data class Group(override val id: Long) : MemoryTarget
 }
 
-/** 物理表身份同时用于本地引用和便携包，不能省略类别。 */
+/** 作用域同时用于本地引用和便携包，不能省略类别。 */
 enum class MemoryTable { Character, Chat, Group }
 
-/** 在三张独立主表中定位一个条目。 */
+/** 稳定定位条目，并保留调用者期望的作用域。 */
 data class MemoryRef(val table: MemoryTable, val id: Long)
 
 /** 保存的事实类别与生效状态。 */
@@ -40,7 +49,10 @@ data class MemoryDraft(
     val personaId: Long? = null,
     val privateCharacterId: Long? = null,
     val overrideCharacterMemoryId: Long? = null,
-)
+) {
+    val estimatedTokens: Int get() = (body.length / 3.5).toInt()
+    val hasValidBody: Boolean get() = body.isNotBlank() && body.length <= MemoryWriteValidator.MAX_BODY_LENGTH
+}
 
 /** 条目已被另一编辑器修改，调用方保留草稿并提供刷新入口。 */
 class MemoryConflictException : IllegalStateException("Memory revision changed")

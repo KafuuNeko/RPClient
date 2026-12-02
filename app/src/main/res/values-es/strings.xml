@@ -1701,7 +1701,7 @@
     <string name="agent_tool_search_memory">Buscar memoria</string>
     <string name="agent_tool_read_memory">Leer memoria</string>
     <string name="agent_tool_upsert_memory">Guardar memoria</string>
-    <string name="agent_tool_correct_memory">Corregir memoria</string>
+    <string name="agent_tool_read_summary">Leer resumen</string>
     <string name="agent_tool_invalidate_memory">Invalidar memoria</string>
     <string name="agent_tool_promote_memory_scope">Ampliar alcance de memoria</string>
     <string name="agent_tool_roll_dice">Tirar dados</string>
@@ -1885,11 +1885,14 @@
     <string name="tool_settings_test_timeout">Tiempo de espera agotado. Revisa el host o aumenta el tiempo de espera.</string>
     <string name="tool_settings_test_truncated">El resultado asignado se ha truncado.</string>
     <string name="tool_settings_timeout_seconds">Tiempo de espera (segundos)</string>
-    <string name="tool_settings_tools_tip">Configura aquí lectores web y herramientas HTTP personalizadas. Elige las herramientas disponibles en la pestaña Agent.</string>
     <string name="tool_settings_unbound">Sin vincular</string>
     <string name="tool_settings_usage_hint_label">Sugerencia adicional de uso</string>
     <string name="tool_settings_value_label">Valor</string>
     <string name="tool_settings_deleted_external_tool">Herramienta externa eliminada</string>
+    <string name="file_picker_unavailable">Ninguna aplicación puede abrir el selector de archivos.</string>
+    <string name="agent_scene_undo_conflict">La escena ha cambiado. Revisa la última versión antes de deshacer.</string>
+    <string name="agent_decline">Rechazar</string>
+    <string name="agent_policy_entry">Políticas del agente</string>
     <string name="agent_policy_tab">Política</string>
     <string name="agent_policy_default">Equilibrado</string>
     <string name="agent_policy_active">Activa</string>
@@ -1919,6 +1922,13 @@
     <string name="agent_policy_global">Se aplica a todos los chats con agente</string>
     <string name="agent_publish_answer">Publicar en el grupo</string>
     <string name="agent_publish_desc">Todos los miembros verán tu respuesta como un mensaje de jugador.</string>
+    <string name="agent_present_characters">Personajes presentes</string>
+    <string name="agent_relationships">Relaciones</string>
+    <string name="agent_inventory_owner">Propietario: %1$s</string>
+    <string name="agent_equipped">Equipado</string>
+    <string name="agent_unequipped">Sin equipar</string>
+    <string name="agent_clear_waiting">Cancelar y eliminar esta tarea</string>
+    <string name="agent_cancel_task">Cancelar tarea</string>
     <string name="agent_location">Lugar</string>
     <string name="agent_time">Tiempo</string>
     <string name="agent_inventory">Inventario</string>
@@ -1926,4 +1936,6 @@
     <string name="agent_attributes">Atributos</string>
     <string name="agent_custom">Campos personalizados</string>
     <string name="agent_raw_json">Ver JSON original</string>
+    <string name="agent_limits_core_help">En cada ronda el personaje puede usar varias herramientas. Cada llamada cuenta por separado. Las consultas al modelo incluyen la respuesta final. Los tokens limitan el texto leído y generado. El tiempo activo excluye la espera del jugador. Cada herramienta tiene su propio plazo.</string>
+    <string name="agent_limits_group_help">Los personajes comparten consultas, tokens y tiempo. El límite de tandas automáticas controla cuántos grupos pueden hablar seguidos.</string>
 </resources>

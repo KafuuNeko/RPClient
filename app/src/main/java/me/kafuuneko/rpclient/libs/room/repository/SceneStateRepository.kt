@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import java.util.TreeMap
 import androidx.room.withTransaction
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
@@ -85,14 +86,16 @@ class SceneStateRepository(
     ) = mDatabase.withTransaction {
         require(source::class == target::class && source != target) { "Invalid scene branch owner" }
         // 分支只继承消息前缀内已经生效的状态，不复制运行或协议检查点。
+        val floors = TreeMap(messageIds)
+        val lastFloor = floors.keys.lastOrNull() ?: 0L
         val revision = mDao.revisions(source.key)
-            .lastOrNull { it.effectiveAfterMessageId == 0L || it.effectiveAfterMessageId in messageIds }
+            .lastOrNull { it.effectiveAfterMessageId <= lastFloor }
             ?: return@withTransaction
         mRuns.ensureConversationState(target)
         append(
             SceneState(target.key),
             revision.stateJson,
-            messageIds[revision.effectiveAfterMessageId] ?: 0
+            floors.floorEntry(revision.effectiveAfterMessageId)?.value ?: 0
         )
     }
 
@@ -102,18 +105,63 @@ class SceneStateRepository(
             val current = get(conversation)
             if (replacingId == null) return@withTransaction current
             val history = revisions(conversation)
-            if (history.none { it.effectiveAfterMessageId >= replacingId }) return@withTransaction current
+            if (history.lastOrNull()?.effectiveAfterMessageId != replacingId) return@withTransaction current
             val retained = history.lastOrNull { it.effectiveAfterMessageId < replacingId }
             current.copy(revision = current.revision + 1, stateJson = retained?.stateJson ?: "{}")
         }
 
-    /** 在正文编辑事务中截断依赖旧消息的修订，同时保留独立的乐观版本时钟。 */
-    internal suspend fun rewindForEdit(conversation: ConversationRef, boundary: Long) {
+    /** 单条历史改删保留后续剧情；只有时间线尾部才撤回对应楼层。 */
+    internal suspend fun rewindForEdit(
+        conversation: ConversationRef,
+        boundary: Long,
+        deleting: Boolean = false
+    ) {
+        if (!mDao.hasFloor(conversation.key, boundary)) return
+        val hasLaterMessage = when (conversation) {
+            is ConversationRef.Single -> mDatabase.getChatMessageDao()
+                .getMessageCountAfterId(conversation.id, boundary) > 0
+
+            is ConversationRef.Group -> mDatabase.getGroupChatMessageDao()
+                .getMessageCountAfterId(conversation.id, boundary) > 0
+        }
+        if (!hasLaterMessage) rollbackExactFloor(conversation, boundary)
+        else if (deleting) {
+            val previous = when (conversation) {
+                is ConversationRef.Single -> mDatabase.getChatMessageDao()
+                    .previousFloor(conversation.id, boundary)
+
+                is ConversationRef.Group -> mDatabase.getGroupChatMessageDao()
+                    .previousFloor(conversation.id, boundary)
+            }
+            mDao.reanchor(conversation.key, boundary, previous)
+        }
+    }
+
+    /** 原位重生成只删除被替换楼层的剧情。同一正文事务内保持版本号单调。 */
+    internal suspend fun rollbackExactFloor(conversation: ConversationRef, boundary: Long) {
+        require(boundary > 0) { "Invalid scene floor" }
         val current = mDao.get(conversation.key) ?: return
         val history = revisions(conversation)
-        if (history.none { it.effectiveAfterMessageId >= boundary }) return
-        val retained = history.lastOrNull { it.effectiveAfterMessageId < boundary }
-        mDao.deleteFrom(conversation.key, boundary)
+        if (history.none { it.effectiveAfterMessageId == boundary }) return
+        mDao.deleteFloor(conversation.key, boundary)
+        if (history.last().effectiveAfterMessageId == boundary) {
+            restoreSnapshot(current, history.lastOrNull { it.effectiveAfterMessageId != boundary })
+        }
+    }
+
+    /** 截断会话时回到边界之前最后一份快照。 */
+    suspend fun rollbackFrom(conversation: ConversationRef, boundary: Long) =
+        mDatabase.withTransaction {
+            require(boundary > 0) { "Invalid scene rollback boundary" }
+            val current = mDao.get(conversation.key) ?: return@withTransaction
+            val history = revisions(conversation)
+            if (history.none { it.effectiveAfterMessageId >= boundary }) return@withTransaction
+            mRuns.revoke(conversation)
+            mDao.deleteFrom(conversation.key, boundary)
+            restoreSnapshot(current, history.lastOrNull { it.effectiveAfterMessageId < boundary })
+        }
+
+    private suspend fun restoreSnapshot(current: SceneState, retained: SceneStateRevision?) {
         append(
             current,
             retained?.stateJson ?: "{}",
@@ -121,15 +169,6 @@ class SceneStateRepository(
             retained?.undoRevision ?: -1
         )
     }
-
-    /** 删除消息前在同一事务撤权并回滚到截断点之前最近有效快照。 */
-    suspend fun rollbackFrom(conversation: ConversationRef, boundary: Long) =
-        mDatabase.withTransaction {
-            if (mDao.get(conversation.key) == null) return@withTransaction
-            require(boundary > 0) { "Invalid scene rollback boundary" }
-            mRuns.revoke(conversation)
-            rewindForEdit(conversation, boundary)
-        }
 
     /** 保留窗口内存在撤销目标时，允许继续回到该快照或会话起点。 */
     fun canUndo(history: List<SceneStateRevision>): Boolean {

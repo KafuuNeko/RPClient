@@ -3,14 +3,14 @@ package me.kafuuneko.rpclient.libs.llm.tool
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
-import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
+import me.kafuuneko.rpclient.libs.llm.adapter.geminiUsage
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
-import me.kafuuneko.rpclient.libs.llm.model.LLMUsage
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 
@@ -90,7 +90,6 @@ internal class GeminiToolCodec : ToolProtocolCodec {
                     it.cleanString("id").ifEmpty { null })
             }
         }
-        val usage = response.objectOrNull("usageMetadata")
         val reason = candidate.required("finishReason")
         return LLMToolTurn(
             parts.filter { it.get("thought")?.asBoolean != true }
@@ -99,16 +98,7 @@ internal class GeminiToolCodec : ToolProtocolCodec {
             jsonArray(parts),
             if (reason == "STOP") "stop" else reason,
             response.cleanString("modelVersion").ifEmpty { model },
-            usage?.let {
-                LLMUsage(
-                    it.intOrNull("promptTokenCount"),
-                    it.intOrNull("candidatesTokenCount")
-                        ?.plus(it.intOrNull("thoughtsTokenCount") ?: 0),
-                    it.intOrNull("totalTokenCount"),
-                    it.intOrNull("cachedContentTokenCount"),
-                    it.intOrNull("thoughtsTokenCount")
-                )
-            },
+            response.geminiUsage(),
             parts.filter { it.get("thought")?.asBoolean == true }
                 .joinToString("") { it.cleanString("text") }
         )
@@ -117,41 +107,55 @@ internal class GeminiToolCodec : ToolProtocolCodec {
     /** 未启用参数增量模式，每个完整函数 Part 独立保留，文本可分片。 */
     override fun stream(): ToolStreamAccumulator = object : ToolStreamAccumulator {
         // GenerateContent 的各分片共同构成一个候选内容，按到达顺序保留全部 Part。
-        private val parts = mutableListOf<JsonObject>()
-        private val root = JsonObject()
-        private var reason = ""
+        private val mParts = mutableListOf<JsonObject>()
+        private val mRoot = JsonObject()
+        private var mReason = ""
 
         /** 消费一帧协议事件，未完成字段只保存在当前缓冲。 */
+        override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
+            val parts =
+                data.objects("candidates").firstOrNull()?.objectOrNull("content")?.objects("parts")
+                    .orEmpty()
+            val (thoughts, visible) = parts.partition { it["thought"]?.asBoolean == true }
+            return previews(
+                visible.joinToString("") { it.cleanString("text") },
+                thoughts.joinToString("") { it.cleanString("text") },
+                parts.any { it.has("functionCall") })
+        }
+
         override fun accept(type: String, data: JsonObject) {
             data.checkError()
-            data.get("usageMetadata")?.let { root.add("usageMetadata", it) }
-            data.get("modelVersion")?.let { root.add("modelVersion", it) }
+            data.get("usageMetadata")?.let { mRoot.add("usageMetadata", it) }
+            data.get("modelVersion")?.let { mRoot.add("modelVersion", it) }
             val candidates = data.objects("candidates")
             if (candidates.size > 1) throw LLMToolProtocolException("multiple_candidates")
             val candidate = candidates.firstOrNull() ?: return
-            if (reason.isNotEmpty()) throw LLMToolProtocolException("delta_after_finish")
-            candidate.objectOrNull("content")?.objects("parts")
-                ?.forEach { parts.add(it.deepCopy()) }
-            candidate.cleanString("finishReason").takeIf { it.isNotEmpty() }?.let { reason = it }
+            val incoming = candidate.objectOrNull("content")?.objects("parts").orEmpty()
+            val finish = candidate.cleanString("finishReason")
+            if (mReason.isNotEmpty() && (incoming.isNotEmpty() || finish.isNotEmpty() && finish != mReason)) {
+                throw LLMToolProtocolException("delta_after_finish")
+            }
+            incoming.forEach { mParts.add(it.deepCopy()) }
+            if (finish.isNotEmpty()) mReason = finish
         }
 
         /** 校验终态及未闭合块后生成可执行轮次。 */
         override fun finish(model: String): LLMToolTurn {
-            if (reason.isEmpty()) throw LLMToolProtocolException("stream_interrupted")
-            root.add(
+            if (mReason.isEmpty()) throw LLMToolProtocolException("stream_interrupted")
+            mRoot.add(
                 "candidates",
                 jsonArray(
                     listOf(
                         jsonObject(
                             "content" to jsonObject(
                                 "role" to "model",
-                                "parts" to jsonArray(parts)
-                            ), "finishReason" to reason
+                                "parts" to jsonArray(mParts)
+                            ), "finishReason" to mReason
                         )
                     )
                 )
             )
-            return decode(root, model)
+            return decode(mRoot, model)
         }
     }
 }

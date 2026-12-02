@@ -44,7 +44,7 @@ import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
 import me.kafuuneko.rpclient.ui.widgets.AppCard
-import me.kafuuneko.rpclient.ui.widgets.PageSwitch as Switch
+import me.kafuuneko.rpclient.ui.widgets.PageSwitch
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpTagPill
@@ -148,7 +148,7 @@ private fun ConnectionToolCardHeading(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Switch(
+        PageSwitch(
             checked = item.enabled,
             enabled = !busy,
             onCheckedChange = { checked ->

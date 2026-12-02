@@ -14,58 +14,108 @@ import kotlin.math.tan
 import kotlin.random.Random
 
 /** 掷骰结果在执行器派发之后生成，调用重试只读取已保存的结果。 */
-data class DiceResult(val rolls: List<Int>, val kept: List<Int>, val modifier: Int, val total: Int)
+data class DiceResult(
+    val rolls: List<Int>,
+    val kept: List<Int>,
+    val modifier: Int,
+    val total: Int,
+    val pools: List<DicePoolResult>
+)
+
+data class DicePoolResult(
+    val notation: String,
+    val sign: Int,
+    val rolls: List<Int>,
+    val kept: List<Int>
+)
 
 /** 有界骰子语法，不接受代码或额外的任意修饰词。 */
 object DiceNotation {
     private val mTermBoundary = Regex("(?=[+-])")
-    private val mPool =
-        Regex("([1-9][0-9]{0,2})?[dD]([1-9][0-9]{0,4})(?:k([hl])([1-9][0-9]{0,2}))?")
+    private val mPool = Regex(
+        """([+-]?)([1-9][0-9]{0,2})?d(%|f|[1-9][0-9]{0,4})(!)?(?:(kh|kl|dh|dl)([1-9][0-9]{0,2})?)?""",
+        RegexOption.IGNORE_CASE
+    )
     private val mModifier = Regex("[+-]?[0-9]{1,6}")
 
-    private data class Pool(val count: Int, val sides: Int, val keep: Int, val order: String)
+    private data class Pool(
+        val term: String,
+        val sign: Int,
+        val count: Int,
+        val sides: Int,
+        val explode: Boolean,
+        val selection: String,
+        val amount: Int
+    )
 
-    /**
-     * 解析相加的骰池与带符号的整数修正，校验通过后按原顺序掷骰。
-     * @param notation 支持省略骰数、保留最高或最低点数的表达式。
-     * @param random 本次调用的随机源。
-     * @return 各骰池汇总后的原始点数、保留点数及修正总计。
-     */
     fun roll(notation: String, random: Random = Random.Default): DiceResult {
         val expression = notation.filterNot(Char::isWhitespace)
-        val terms = expression.split(mTermBoundary, limit = 12).dropWhile(String::isEmpty)
+        require(expression.length in 1..80)
+        val terms = expression.split(mTermBoundary).filter(String::isNotEmpty)
         require(terms.size in 1..10) { "Invalid dice term count" }
-        val pools = mutableListOf<Pool>()
-        var modifier = 0
-        // 先完整验证每一项及累计骰数，非法表达式不会消耗随机状态。
-        for (term in terms) {
-            if (mModifier.matches(term)) {
-                modifier += term.toInt()
-                continue
-            }
-            val match =
-                requireNotNull(mPool.matchEntire(term.removePrefix("+"))) { "Invalid dice notation" }
-            val count = match.groupValues[1].toIntOrNull() ?: 1
-            val sides = match.groupValues[2].toInt()
-            val keep = match.groupValues[4].toIntOrNull() ?: count
-            require(sides <= 10_000 && keep <= count) { "Dice bounds exceeded" }
-            pools += Pool(count, sides, keep, match.groupValues[3])
-        }
+        // 先验证整个表达式，避免超量骰池消耗随机数和内存。
+        val pools = terms.filterNot(mModifier::matches).map(::parse)
         require(pools.sumOf { it.count } in 1..100) { "Dice count out of bounds" }
+        val modifier = terms.filter(mModifier::matches).sumOf(String::toInt)
+        val details = pools.map { draw(it, random) }
+        val kept = details.flatMap { pool -> pool.kept.map { pool.sign * it } }
+        return DiceResult(
+            details.flatMap { it.rolls },
+            kept,
+            modifier,
+            kept.sum() + modifier,
+            details
+        )
+    }
 
-        // kh/kl 在各自骰池内独立选择，随后按表达式顺序汇总。
-        val rolls = mutableListOf<Int>()
-        val kept = mutableListOf<Int>()
-        for (pool in pools) {
-            val points = List(pool.count) { random.nextInt(1, pool.sides + 1) }
-            rolls += points
-            kept += when (pool.order) {
-                "h" -> points.sortedDescending().take(pool.keep)
-                "l" -> points.sorted().take(pool.keep)
-                else -> points
-            }
+    private fun parse(term: String): Pool {
+        val groups = requireNotNull(mPool.matchEntire(term)) { "Invalid dice notation" }.groupValues
+        val count = groups[2].toIntOrNull() ?: 1
+        val sides = when (groups[3].lowercase()) {
+            "%" -> 100
+            "f" -> 0
+            else -> groups[3].toInt()
         }
-        return DiceResult(rolls, kept, modifier, kept.sum() + modifier)
+        val explode = groups[4].isNotEmpty()
+        val amount = groups[6].toIntOrNull() ?: 1
+        require(sides <= 10000 && amount <= count && (!explode || sides >= 2)) { "Dice bounds exceeded" }
+        return Pool(
+            term,
+            if (groups[1] == "-") -1 else 1,
+            count,
+            sides,
+            explode,
+            groups[5].lowercase(),
+            amount
+        )
+    }
+
+    private fun draw(pool: Pool, random: Random): DicePoolResult {
+        val rolls = mutableListOf<Int>()
+        var extra = 0
+        // 每枚骰子的爆骰累计为一个候选点数，整个池最多追加 50 掷。
+        val totals = List(pool.count) {
+            var total = 0
+            do {
+                val pips = if (pool.sides == 0) random.nextInt(-1, 2) else random.nextInt(
+                    1,
+                    pool.sides + 1
+                )
+                rolls.add(pips)
+                total += pips
+                if (!pool.explode || pips != pool.sides || extra == 50) break
+                extra++
+            } while (true)
+            total
+        }
+        val kept = when (pool.selection) {
+            "kh" -> totals.sortedDescending().take(pool.amount)
+            "kl" -> totals.sorted().take(pool.amount)
+            "dh" -> totals.sortedDescending().drop(pool.amount)
+            "dl" -> totals.sorted().drop(pool.amount)
+            else -> totals
+        }
+        return DicePoolResult(pool.term, pool.sign, rolls, kept)
     }
 }
 
@@ -152,30 +202,37 @@ object RestrictedCalculator {
                 if (name == "pi") return Math.PI
                 if (name == "e") return Math.E
                 require(take('(')) { "Function argument required" }
-                val value = expression()
+                val values = mutableListOf(expression())
+                while (take(',')) values.add(expression())
                 require(take(')')) { "Missing closing parenthesis" }
-                return checked(
-                    when (name) {
-                        "sqrt" -> sqrt(value)
-                        "abs" -> abs(value)
-                        "sin" -> sin(value)
-                        "cos" -> cos(
-                            value
-                        )
-
-                        "tan" -> tan(value)
-                        "ln" -> ln(value)
-                        "log10" -> log10(value)
-                        "floor" -> floor(value)
-                        "ceil" -> ceil(value)
-                        "round" -> round(value)
-                        else -> error("Unsupported arithmetic function")
-                    }
-                )
+                return checked(function(name, values))
             }
             while (mPosition < mInput.length && (mInput[mPosition].isDigit() || mInput[mPosition] == '.')) mPosition++
             require(mPosition > start) { "Number required" }
             return checked(mInput.substring(start, mPosition).toDouble())
+        }
+
+        private fun function(name: String, values: List<Double>): Double {
+            if (name == "min") return values.min()
+            if (name == "max") return values.max()
+            if (name == "clamp") {
+                require(values.size == 3) { "clamp requires three arguments" }
+                return values[0].coerceIn(values[1], values[2])
+            }
+            val value = requireNotNull(values.singleOrNull()) { "Expected one argument" }
+            return when (name) {
+                "sqrt" -> sqrt(value)
+                "abs" -> abs(value)
+                "sin" -> sin(value)
+                "cos" -> cos(value)
+                "tan" -> tan(value)
+                "ln" -> ln(value)
+                "log10" -> log10(value)
+                "floor" -> floor(value)
+                "ceil" -> ceil(value)
+                "round" -> round(value)
+                else -> throw IllegalArgumentException("Unsupported arithmetic function")
+            }
         }
 
         private fun checked(value: Double): Double {

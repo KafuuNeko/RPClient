@@ -222,7 +222,7 @@ class PortableBackupRepository(
                         rollback, stagedPrimary, stagedLogs,
                         File(stage, "settings/shared_prefs"),
                         File(stage, "attachments/repository"),
-                        File(stage, "app-files")
+                        File(stage, "app-files"), report
                     )
                     return@withContext
                 }
@@ -251,7 +251,7 @@ class PortableBackupRepository(
                     rollback, stagedPrimary, stagedLogs,
                     File(stage, "app-data/shared-prefs"),
                     File(stage, "attachments/other-files"),
-                    File(stage, "app-data/private-files")
+                    File(stage, "app-data/private-files"), report
                 )
             } finally {
                 stage.deleteRecursively()
@@ -285,7 +285,15 @@ class PortableBackupRepository(
         val attachments = File(stage, "attachments").apply { mkdirs() }
         val privateFiles = File(stage, "private-files").apply { mkdirs() }
         report.info("Validating databases and replacing current data")
-        replaceLiveData(rollback, stagedPrimary, stagedLogs, prefs, attachments, privateFiles)
+        replaceLiveData(
+            rollback,
+            stagedPrimary,
+            stagedLogs,
+            prefs,
+            attachments,
+            privateFiles,
+            report
+        )
         report.info("Data replaced; restart required")
     }
 
@@ -326,13 +334,19 @@ class PortableBackupRepository(
         stagedLogs: File,
         stagedPrefs: File,
         stagedRepository: File,
-        stagedFiles: File
+        stagedFiles: File,
+        report: BackupReport,
     ) {
         require(stagedPrefs.isDirectory) { "Backup preference files are missing." }
         require(stagedRepository.isDirectory) { "Backup attachments are missing." }
         require(stagedFiles.isDirectory) { "Backup app-private files are missing." }
         // 先在暂存库执行正常迁移；不兼容的新版本不能进入覆盖流程。
-        BackupDatabaseValidator.preparePrimaryForRestore(mContext, stagedPrimary, stagedPrefs)
+        BackupDatabaseValidator.preparePrimaryForRestore(
+            mContext,
+            stagedPrimary,
+            stagedPrefs,
+            report
+        )
         BackupDatabaseValidator.validateLogs(mContext, stagedLogs)
         mAgentLifecycle?.beforeRestore()
         BackupDataReplacer.replace(

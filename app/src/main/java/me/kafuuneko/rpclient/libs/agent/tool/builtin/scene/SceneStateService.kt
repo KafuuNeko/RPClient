@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.tool.builtin.scene
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import java.io.IOException
@@ -7,14 +8,14 @@ import kotlinx.coroutines.CancellationException
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateCodec
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.base.LocalChangePlan
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
-import me.kafuuneko.rpclient.libs.room.repository.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.utils.jsonObject
 
@@ -48,15 +49,14 @@ class SceneStateService(
             addProperty("proposalId", context.invocationId)
         }
         // 先核验证据，再使用叠加视图检查依赖的修订与路径约束。
-        val dependent = dependsOnPending(context, proposal)
-        val committedEvidence = mData.validateEvidence(context, proposal, dependent)
-        val immediate = committedEvidence && !dependent && context.token.replacingMessageId == null
+        mData.bindEvidence(context, proposal)
         val state = scene(context)
+        if (!proposal.has("expectedRevision")) proposal.add("expectedRevision", state["revision"])
         if (state["revision"].asLong != proposal["expectedRevision"].asLong) {
             throw ToolPreparationException(ToolErrorCode.SCENE_REVISION_CONFLICT)
         }
-        try {
-            SceneStateCodec.apply(state["state"].toString(), changes(proposal))
+        val edits = try {
+            changes(proposal).also { SceneStateCodec.apply(state["state"].toString(), it) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: ToolPreparationException) {
@@ -71,9 +71,13 @@ class SceneStateService(
             throw ToolPreparationException(ToolErrorCode.INVALID_SCENE_CHANGE, SCENE_CHANGE_HINT)
         }
         val result = ToolResult.Success(
-            jsonObject("proposal" to proposal),
-            if (immediate) ToolWriteDisposition.Committed else ToolWriteDisposition.Proposed,
-            displaySummary = changes(proposal).joinToString(" · ") { change ->
+            jsonObject(
+                "staged" to true, "nextRevision" to state["revision"].asLong + 1,
+                "changedDomains" to JsonArray().apply {
+                    edits.map { it.path.first() }.distinct().forEach(::add)
+                }),
+            ToolWriteDisposition.Proposed,
+            displaySummary = edits.joinToString(" · ") { change ->
                 val value = change.value
                 val suffix = when {
                     value == null -> " → ∅"
@@ -83,28 +87,8 @@ class SceneStateService(
                 change.path.joinToString(".") + suffix
             }.take(240),
         )
-        return LocalChangePlan(result) {
-            if (immediate) check(
-                commit(
-                    context,
-                    proposal,
-                    proposal["sourceMessageId"].asLong
-                )
-            ) { "Evidence rejected" }
-        }
+        return LocalChangePlan(result, stagedProposal = proposal)
     }
-
-    /** @return 当前提案是否依赖尚未持久化的剧情修订。 */
-    override suspend fun dependsOnPending(
-        context: ToolExecutionContext,
-        proposal: JsonObject
-    ): Boolean =
-        proposal["expectedRevision"]?.takeUnless { it.isJsonNull }?.asLong?.let {
-            mScenes.forGeneration(
-                context.token.conversation,
-                context.token.replacingMessageId
-            ).revision != it
-        } ?: false
 
     /** @return 证据及前序修订均满足时提交成功，否则跳过不受正文支持的提案。 */
     override suspend fun commit(
@@ -112,7 +96,6 @@ class SceneStateService(
         proposal: JsonObject,
         finalMessageId: Long
     ): Boolean {
-        if (mData.proposalSource(context, proposal, finalMessageId) == null) return false
         val expected = proposal["expectedRevision"].asLong
         // 前序提案被拒绝后，不能将依赖它的后续增量强行应用到旧状态。
         if (mScenes.get(context.token.conversation).revision != expected) return false
@@ -129,9 +112,10 @@ class SceneStateService(
     private fun changes(proposal: JsonObject): List<SceneStateChange> =
         proposal.getAsJsonArray("changes").map { element ->
             val change = element.asJsonObject
+            require(!(change.has("value") && change.has("value_json"))) { "Conflicting scene values" }
             SceneStateChange(
                 change.getAsJsonArray("path").map { it.asString },
-                change["value_json"]?.takeUnless { it.isJsonNull }?.asString?.let {
+                if (change.has("value")) change["value"].takeUnless { it.isJsonNull } else change["value_json"]?.takeUnless { it.isJsonNull }?.asString?.let {
                     AgentJson.parse(it)
                 })
         }
@@ -139,7 +123,7 @@ class SceneStateService(
 
     companion object {
         private const val SCENE_CHANGE_HINT =
-            "Check domain schema: location/time=string, inventory.<id>={name,quantity?,notes?}, goals.<id>={title,status?,notes?}, attributes/custom nesting limits."
+            "Check location/time strings, presentCharacters names, relationships, inventory {name, quantity?, owner?, equipped?, notes?}, goals {title, status?, notes?} and nesting limits."
         const val OPERATION = "update_scene_state"
     }
 }

@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import androidx.room.Room
@@ -43,7 +45,10 @@ class ChatRepositoryGenerationCommitTest {
                     mAppDatabase = database,
                 ),
             ),
-            mScenes = SceneStateRepository(database, AgentRunRepository(database)),
+            mScenes = SceneStateRepository(
+                database,
+                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
         )
         val characterId = database.getCharacterDao().insertOrReplace(
             data = Character(

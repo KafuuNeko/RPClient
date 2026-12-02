@@ -1682,7 +1682,7 @@
     <string name="agent_tool_search_memory">메모리 검색</string>
     <string name="agent_tool_read_memory">메모리 읽기</string>
     <string name="agent_tool_upsert_memory">메모리 저장</string>
-    <string name="agent_tool_correct_memory">메모리 수정</string>
+    <string name="agent_tool_read_summary">요약 읽기</string>
     <string name="agent_tool_invalidate_memory">메모리 무효화</string>
     <string name="agent_tool_promote_memory_scope">메모리 범위 승격</string>
     <string name="agent_tool_roll_dice">주사위 굴리기</string>
@@ -1866,11 +1866,14 @@
     <string name="tool_settings_test_timeout">요청 시간이 초과되었습니다. 주소를 확인하거나 시간 제한을 늘려보세요.</string>
     <string name="tool_settings_test_truncated">매핑 결과가 잘렸습니다.</string>
     <string name="tool_settings_timeout_seconds">시간 제한 (초)</string>
-    <string name="tool_settings_tools_tip">여기에서 웹 리더와 사용자 지정 HTTP 도구를 설정하세요. 사용할 도구는 Agent 탭에서 선택하세요.</string>
     <string name="tool_settings_unbound">연결되지 않음</string>
     <string name="tool_settings_usage_hint_label">추가 사용 힌트</string>
     <string name="tool_settings_value_label">값</string>
     <string name="tool_settings_deleted_external_tool">삭제된 외부 도구</string>
+    <string name="file_picker_unavailable">파일 선택기를 열 수 있는 앱이 없습니다.</string>
+    <string name="agent_scene_undo_conflict">장면이 변경되었습니다. 실행 취소 전에 최신 버전을 확인하세요.</string>
+    <string name="agent_decline">거절</string>
+    <string name="agent_policy_entry">에이전트 정책</string>
     <string name="agent_policy_tab">정책</string>
     <string name="agent_policy_default">균형</string>
     <string name="agent_policy_active">활성</string>
@@ -1900,6 +1903,13 @@
     <string name="agent_policy_global">모든 에이전트 대화에 적용</string>
     <string name="agent_publish_answer">그룹에 공개</string>
     <string name="agent_publish_desc">모든 구성원이 플레이어 메시지로 답변을 볼 수 있습니다.</string>
+    <string name="agent_present_characters">현재 장면의 캐릭터</string>
+    <string name="agent_relationships">관계</string>
+    <string name="agent_inventory_owner">소유자: %1$s</string>
+    <string name="agent_equipped">장착됨</string>
+    <string name="agent_unequipped">장착 안 됨</string>
+    <string name="agent_clear_waiting">이 작업 취소 및 정리</string>
+    <string name="agent_cancel_task">작업 취소</string>
     <string name="agent_location">장소</string>
     <string name="agent_time">시간</string>
     <string name="agent_inventory">소지품</string>
@@ -1907,4 +1917,6 @@
     <string name="agent_attributes">속성</string>
     <string name="agent_custom">사용자 지정 항목</string>
     <string name="agent_raw_json">원본 JSON 보기</string>
+    <string name="agent_limits_core_help">캐릭터는 한 라운드에서 여러 도구를 쓸 수 있습니다. 호출 수는 도구마다 따로 세며 모델 요청에는 최종 답변도 포함됩니다. 토큰은 읽고 쓰는 글의 양을 제한합니다. 실행 시간에서 플레이어 응답 대기는 제외되며 시간 초과는 호출마다 적용됩니다.</string>
+    <string name="agent_limits_group_help">모든 발언자가 요청 수, 토큰, 시간을 공유합니다. 자동 배치 수는 연이어 응답할 수 있는 발언자 그룹 수입니다.</string>
 </resources>

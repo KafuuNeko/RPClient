@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.agentpolicy.presentation
 
 import androidx.annotation.StringRes
+import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyLimits
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 
 /** 策略详情状态树，草稿在页面内直接修改并由保存动作统一提交。 */
@@ -82,27 +83,18 @@ data class AgentToolItem(
 
 /** 单次运行成本与压缩水位的可编辑草稿。 */
 data class AgentLimitDraft(
-    val rounds: String = DEFAULT_ROUNDS.toString(),
-    val calls: String = DEFAULT_CALLS.toString(),
-    val requests: String = DEFAULT_REQUESTS.toString(),
-    val tokens: String = DEFAULT_TOKENS.toString(),
-    val seconds: String = DEFAULT_SECONDS.toString(),
-    val toolSeconds: String = "30",
-    val groupRequests: String = "32",
-    val groupTokens: String = "256000",
-    val autoBatches: String = "3",
-    val groupSeconds: String = "900",
-    val watermark: String = DEFAULT_WATERMARK.toString(),
-) {
-    companion object {
-        const val DEFAULT_ROUNDS = 5
-        const val DEFAULT_CALLS = 20
-        const val DEFAULT_REQUESTS = 8
-        const val DEFAULT_TOKENS = 64_000
-        const val DEFAULT_SECONDS = 180
-        const val DEFAULT_WATERMARK = 80
-    }
-}
+    val rounds: String = AgentPolicyLimits.Rounds.default.toString(),
+    val calls: String = AgentPolicyLimits.Calls.default.toString(),
+    val requests: String = AgentPolicyLimits.Requests.default.toString(),
+    val tokens: String = AgentPolicyLimits.Tokens.default.toString(),
+    val seconds: String = AgentPolicyLimits.Seconds.default.toString(),
+    val toolSeconds: String = AgentPolicyLimits.ToolSeconds.default.toString(),
+    val groupRequests: String = AgentPolicyLimits.GroupRequests.default.toString(),
+    val groupTokens: String = AgentPolicyLimits.GroupTokens.default.toString(),
+    val autoBatches: String = AgentPolicyLimits.AutoBatches.default.toString(),
+    val groupSeconds: String = AgentPolicyLimits.GroupSeconds.default.toString(),
+    val watermark: String = AgentPolicyLimits.Watermark.default.toString(),
+)
 
 /** 运行限额编辑器中的可编辑字段。 */
 enum class AgentLimitField {

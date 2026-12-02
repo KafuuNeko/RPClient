@@ -1,5 +1,13 @@
 package me.kafuuneko.rpclient.libs.agent
 
+import java.io.IOException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.URI
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolMapping
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -216,24 +224,45 @@ class ToolHttpEngineTest {
     }
 
     @Test
-    fun queryAuthInjectsCredentialPreventsModelOverrideAndRedactsEcho(): Unit = runBlocking {
-        // Query 鉴权在模型参数之后写入，避免被模型覆盖且在响应中脱敏。
-        Fixture { Reply("echo query-secret-123", contentType = "application/json") }.use { server ->
+    fun queryAuthRejectsAnyCaseOfCredentialParameterBeforeDispatch(): Unit = runBlocking {
+        Fixture { Reply("unexpected") }.use { server ->
+            val config = HttpToolConnection(
+                server.localUrl,
+                authMode = "Query",
+                authHeader = "key",
+                allowPrivateAddresses = true
+            )
+            for (name in listOf("key", "KEY")) {
+                expect(ToolErrorCode.HTTP_INVALID_CONFIGURATION) {
+                    ToolHttpEngine().execute(config, mapOf(name to "override"), null, "secret")
+                }
+            }
+            assertTrue(server.requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun queryAuthInjectsCredentialAndRedactsRawAndEncodedEchoes(): Unit = runBlocking {
+        val secret = "fixture key/+"
+        Fixture {
+            Reply(
+                "echo $secret fixture+key%2F%2B fixture%20key%2F%2B",
+                contentType = "application/json"
+            )
+        }.use { server ->
             val result = ToolHttpEngine().execute(
                 HttpToolConnection(
                     server.localUrl,
                     authMode = "Query",
                     authHeader = "key",
-                    allowPrivateAddresses = true,
+                    allowPrivateAddresses = true
                 ),
-                mapOf("q" to "hello", "key" to "spoofed"),
-                null,
-                "query-secret-123",
+                mapOf("q" to "hello"), null, secret,
             )
-            assertEquals("echo [redacted]", result.text)
+            assertEquals("echo [redacted] [redacted] [redacted]", result.text)
             val firstLine = server.requests.single().first
-            assertTrue(firstLine.contains("key=query-secret-123"))
-            assertFalse(firstLine.contains("spoofed"))
+            assertTrue(firstLine.contains("key=fixture%20key%2F%2B"))
+            assertTrue(firstLine.contains("q=hello"))
         }
     }
 
@@ -256,6 +285,82 @@ class ToolHttpEngineTest {
         }
     }
 
+    @Test
+    fun honorsHtmlMetaCharsetAndDefaultUserAgent(): Unit = runBlocking {
+        val html = "<html><meta charset=windows-1252><p>café</p></html>"
+        Fixture {
+            Reply(
+                "",
+                contentType = "text/html",
+                compressed = html.toByteArray(charset("windows-1252"))
+            )
+        }.use { server ->
+            val result = engine().execute(
+                HttpToolConnection(server.publicUrl),
+                emptyMap(),
+                null,
+                readUrl = true
+            )
+            assertEquals(html, result.text)
+            assertTrue(
+                server.requests.single().second.getValue("user-agent").startsWith("RPClient/")
+            )
+        }
+    }
+
+    @Test
+    fun unsuccessfulResponseRetainsStatusAndMappedError(): Unit = runBlocking {
+        Fixture {
+            Reply(
+                """{"error":{"message":"Retry after reset"}}""",
+                contentType = "application/json",
+                status = 429
+            )
+        }.use { server ->
+            val payload = engine().execute(HttpToolConnection(server.publicUrl), emptyMap(), null)
+            assertEquals(429, payload.status)
+            val result =
+                HttpToolResultCodec.map(payload, HttpToolMapping(errorPath = "/error/message"), 0)
+            assertEquals(
+                ToolResult.RecoverableError(
+                    ToolErrorCode.HTTP_REMOTE_ERROR,
+                    "Retry after reset",
+                    429
+                ), result
+            )
+        }
+    }
+
+    @Test
+    fun privateLiteralAndInjectedSocketsBypassSystemProxy(): Unit = runBlocking {
+        var selections = 0
+        val selector = object : ProxySelector() {
+            override fun select(uri: URI): List<Proxy> {
+                selections++
+                throw IllegalStateException("Unexpected proxy lookup")
+            }
+
+            override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) = Unit
+        }
+        Fixture { Reply("ok") }.use { server ->
+            val local = ToolHttpEngine(mProxySelector = selector)
+            assertEquals(
+                "ok",
+                local.execute(
+                    HttpToolConnection(server.localUrl, allowPrivateAddresses = true),
+                    emptyMap(),
+                    null
+                ).text
+            )
+            val injected = engine(selector)
+            assertEquals(
+                "ok",
+                injected.execute(HttpToolConnection(server.publicUrl), emptyMap(), null).text
+            )
+            assertEquals(0, selections)
+        }
+    }
+
     private suspend fun expect(code: String, block: suspend () -> Unit) {
         try {
             block()
@@ -265,13 +370,14 @@ class ToolHttpEngineTest {
         }
     }
 
-    private fun engine(): ToolHttpEngine = ToolHttpEngine(
-        object : Dns {
-            override fun lookup(hostname: String): List<InetAddress> =
-                listOf(InetAddress.getByName(if (hostname == "private.fixture") "127.0.0.1" else "8.8.8.8"))
-        },
-        FixtureSocketFactory(),
-    )
+    private fun engine(proxySelector: ProxySelector? = ProxySelector.getDefault()): ToolHttpEngine =
+        ToolHttpEngine(
+            object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    listOf(InetAddress.getByName(if (hostname == "private.fixture") "127.0.0.1" else "8.8.8.8"))
+            },
+            FixtureSocketFactory(), proxySelector,
+        )
 
     private data class Reply(
         val body: String,

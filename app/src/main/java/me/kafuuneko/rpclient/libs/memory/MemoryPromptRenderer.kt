@@ -2,9 +2,9 @@ package me.kafuuneko.rpclient.libs.memory
 
 import me.kafuuneko.rpclient.libs.macro.MacroScope
 import me.kafuuneko.rpclient.libs.macro.MacroValue
+import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
-import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 
 /**
  * 普通召回、Agent 和预览共用的记忆格式渲染器。
@@ -79,7 +79,7 @@ object MemoryPromptRenderer {
     /** 保留数据的字面含义，避免事实正文闭合参考块标签。 */
     private fun escape(text: String): String = text.replace("&", "&amp;")
         .replace("<", "&lt;").replace(">", "&gt;")
-        .replace("\"", "&quot;").replace("'", "&#39;")
+        .filterNot { it.isISOControl() && it !in "\n\r\t" }
 }
 
 /** 错误只携带模板类型与必需槽，由界面定位字段并显示本地化提示。 */

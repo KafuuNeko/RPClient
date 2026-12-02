@@ -1,4 +1,4 @@
-package me.kafuuneko.rpclient.libs.room.repository
+package me.kafuuneko.rpclient.libs.agent.connection
 
 import androidx.room.withTransaction
 import com.google.gson.JsonArray
@@ -7,18 +7,18 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import me.kafuuneko.rpclient.libs.agent.connection.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.ToolBindingTarget
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValues
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
-import me.kafuuneko.rpclient.libs.agent.connection.requireConfig
 import me.kafuuneko.rpclient.libs.agent.connection.validateConfig
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.requireConfig
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.BuiltinToolOverride
@@ -84,17 +84,14 @@ class ToolConfigRepository(
     /** 在调用方事务内验证连接与既有绑定的兼容性。 */
     private suspend fun saveConnection(value: ToolConnection) {
         val (checked, config) = ToolConfigCodec.checkedConnection(value)
-        // 若将连接方法改为无请求体的 GET/HEAD，需拒绝存在 body 绑定的已关联工具，防止库内产生脏配置。
-        if (config.method in ToolHttpMethod.reads) {
-            val incompatible = mDao.tools().any { tool ->
-                tool.connectionId == checked.id &&
-                    HttpToolConfigCodec.mapping(tool.mappingJson).bindings.any { it.target == ToolBindingTarget.Body }
-            }
+        // 同时复核已绑定工具，避免更改认证参数或方法后产生不可执行的配置。
+        mDao.tools().filter { it.connectionId == checked.id }.forEach { tool ->
+            val mapping = HttpToolConfigCodec.mapping(tool.mappingJson)
             requireConfig(
-                !incompatible,
-                ToolErrorCode.CONNECTION_IN_USE_BODY_BINDING,
-                "Bound tools use body bindings incompatible with GET/HEAD",
+                config.method !in ToolHttpMethod.reads || mapping.bindings.none { it.target == ToolBindingTarget.Body },
+                ToolErrorCode.CONNECTION_IN_USE_BODY_BINDING, "Bound tools require a request body"
             )
+            ToolConfigCodec.validateAuthBindings(config, mapping)
         }
         mDao.saveConnection(checked)
     }
@@ -119,8 +116,9 @@ class ToolConfigRepository(
             "Duplicate tool name",
         )
         // 核验参数映射与连接 HTTP 方法兼容后再写入数据库。
-        val method = bound?.let { HttpToolConfigCodec.connection(it.configJson).method }
-        ToolConfigCodec.validateBindings(checked.schema, checked.mapping, method)
+        val config = bound?.let { HttpToolConfigCodec.connection(it.configJson) }
+        if (config != null) ToolConfigCodec.validateAuthBindings(config, checked.mapping)
+        ToolConfigCodec.validateBindings(checked.schema, checked.mapping, config?.method)
         mDao.saveTool(checked.row)
     }
 

@@ -1,4 +1,4 @@
-package me.kafuuneko.rpclient.libs.agent.tool
+package me.kafuuneko.rpclient.libs.agent.model
 
 /** 稳定工具及配置诊断码，页面映射为本地化资源，持久化值不随类名变化。 */
 object ToolErrorCode {

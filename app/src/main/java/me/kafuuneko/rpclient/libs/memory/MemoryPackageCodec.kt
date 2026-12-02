@@ -9,9 +9,9 @@ import com.google.gson.JsonPrimitive
 import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
+import java.io.StringReader
 import me.kafuuneko.rpclient.libs.room.entity.MemoryFields
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRevisionDetail
-import java.io.StringReader
 
 /** 便携包只记录外部身份，导入必须显式映射到当前编辑器目标。 */
 data class MemoryPackage(
@@ -41,12 +41,17 @@ object MemoryPackageCodec {
     const val MAX_BYTES = 4 * 1024 * 1024
 
     /**
-     * 编码完整快照并在返回前自检往返一致性，超过上限时要求用户缩小导出范围。
+     * 编码完整快照并检查字节预算，超过上限时要求用户缩小导出范围。
      *
      * @param value 待编码的独立记忆便携包
      * @return 校验通过的 JSON 字符串
      */
-    fun encode(value: MemoryPackage): String = Gson().toJson(value).also { decode(it) }
+    fun encode(value: MemoryPackage): String {
+        validate(value)
+        return Gson().toJson(value).also {
+            require(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Memory package exceeds size limit" }
+        }
+    }
 
     /**
      * 解析和校验外部数据，名称仅用于映射界面展示。
@@ -65,6 +70,12 @@ object MemoryPackageCodec {
         }
         // 反序列化并校验包头格式、版本、所有者与条目去重上限。
         val value = requireNotNull(Gson().fromJson(tree, MemoryPackage::class.java))
+        validate(value)
+        return value
+    }
+
+    /** 对已解码或直接由调用者构造的快照执行相同的结构与身份校验。 */
+    internal fun validate(value: MemoryPackage) {
         require(value.format == "rpclient.memory" && value.version == 1 && value.ownerId > 0) {
             "Unsupported memory package"
         }
@@ -109,7 +120,7 @@ object MemoryPackageCodec {
                     revision.fields.revision <= entry.fields.currentRevision &&
                         revision.effectiveAfterMessageId >= 0,
                 ) { "Invalid revision boundary" }
-                require(revision.sources.map { it.sourceKey }
+                require(revision.sources.map { it.sourceKind to it.sourceKey }
                     .distinct().size == revision.sources.size) {
                     "Duplicate memory evidence"
                 }
@@ -121,7 +132,6 @@ object MemoryPackageCodec {
                 ) { "Active memory has no evidence" }
             }
         }
-        return value
     }
 
     /** 显式遍历对象以拒绝重复键，避免后出现的权限字段静默覆盖前者。 */

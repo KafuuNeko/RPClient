@@ -45,6 +45,7 @@ data class LLMToolGenerationRequest(
 
 /** 高频预览不承诺最终正文；只有 Finished 内的完整轮次可以交给执行器。 */
 sealed interface LLMToolStreamEvent {
+    data object ToolCallStarted : LLMToolStreamEvent
     data object Connected : LLMToolStreamEvent
     data class Preview(val text: String, val reasoning: Boolean = false) : LLMToolStreamEvent
     data class Finished(val turn: LLMToolTurn) : LLMToolStreamEvent
@@ -69,6 +70,8 @@ fun LLMToolTurn.requireValidToolTurn(): LLMToolTurn {
         "stop",
         "tool_calls",
         "end_turn",
+        "stop_sequence",
+        "pause_turn",
         "tool_use",
         "completed",
         "requires_action"
@@ -81,7 +84,7 @@ fun LLMToolTurn.requireValidToolTurn(): LLMToolTurn {
     val ids = calls.mapNotNull { it.remoteId }
     if (ids.distinct().size != ids.size) throw LLMToolProtocolException("duplicate_call_id")
     calls.forEach { call ->
-        if (!call.name.matches(Regex("^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$"))) throw LLMToolProtocolException(
+        if (call.name.isBlank() || call.name.length > 256 || call.name.any(Char::isISOControl)) throw LLMToolProtocolException(
             "invalid_name"
         )
     }

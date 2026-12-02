@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.llm.tool
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.llm.adapter.anthropicUsage
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
@@ -9,8 +10,8 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
-import me.kafuuneko.rpclient.libs.llm.model.LLMUsage
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 
@@ -63,15 +64,19 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
     }
 
     private fun appendInstruction(messages: JsonArray, text: String) {
-        if (text.isEmpty()) return
+        if (text.isBlank()) return
         val last = messages.lastOrNull()?.asJsonObject
         if (last?.cleanString("role") != "user") {
             messages.add(jsonObject("role" to "user", "content" to text))
             return
         }
         val content = last["content"]
-        val blocks = if (content.isJsonArray) content.asJsonArray else {
-            jsonArray(listOf(jsonObject("type" to "text", "text" to content.asString))).also {
+        val blocks = if (content?.isJsonArray == true) content.asJsonArray else {
+            JsonArray().apply {
+                if (content?.isJsonPrimitive == true && content.asString.isNotBlank()) add(
+                    jsonObject("type" to "text", "text" to content.asString)
+                )
+            }.also {
                 last.add("content", it)
             }
         }
@@ -91,7 +96,6 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
                     "signature"
                 ).isEmpty()
             }) throw LLMToolProtocolException("missing_signature")
-        val usage = response.objectOrNull("usage")
         return LLMToolTurn(
             blocks.filter { it.cleanString("type") == "text" }
                 .joinToString("") { it.cleanString("text") },
@@ -99,14 +103,7 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
             jsonArray(blocks),
             response.required("stop_reason"),
             response.cleanString("model").ifEmpty { model },
-            usage?.let {
-                LLMUsage(
-                    promptTokens = it.intOrNull("input_tokens"),
-                    completionTokens = it.intOrNull("output_tokens"),
-                    cachedPromptTokens = it.intOrNull("cache_read_input_tokens"),
-                    cacheCreationPromptTokens = it.intOrNull("cache_creation_input_tokens")
-                )
-            },
+            response.anthropicUsage(),
             blocks.filter { it.cleanString("type") == "thinking" }
                 .joinToString("") { it.cleanString("thinking") }
         )
@@ -115,57 +112,70 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
     /** 为本次响应创建隔离的增量聚合器。 */
     override fun stream(): ToolStreamAccumulator = Stream(this)
 
-    private class Stream(private val codec: AnthropicToolCodec) : ToolStreamAccumulator {
-        private val blocks = sortedMapOf<Int, JsonObject>()
-        private val arguments = mutableMapOf<Int, StringBuilder>()
-        private val open = mutableSetOf<Int>()
-        private var response = JsonObject()
-        private var terminal = false
+    private class Stream(private val mCodec: AnthropicToolCodec) : ToolStreamAccumulator {
+        private val mBlocks = sortedMapOf<Int, JsonObject>()
+        private val mArguments = mutableMapOf<Int, StringBuilder>()
+        private val mOpen = mutableSetOf<Int>()
+        private var mResponse = JsonObject()
+        private var mTerminal = false
+        override val isTerminal: Boolean get() = mTerminal
 
         /** 消费一帧协议事件，未完成字段只保存在当前缓冲。 */
+        override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
+            val delta = data.objectOrNull("delta")
+            return previews(
+                delta?.takeIf { it.cleanString("type") == "text_delta" }?.cleanString("text")
+                    .orEmpty(),
+                delta?.takeIf { it.cleanString("type") == "thinking_delta" }
+                    ?.cleanString("thinking").orEmpty(),
+                data.objectOrNull("content_block")
+                    ?.cleanString("type") == "tool_use" || delta?.cleanString("type") == "input_json_delta"
+            )
+        }
+
         override fun accept(type: String, data: JsonObject) {
             // 保留内容块索引及开闭顺序，未闭合的参数不能提交给执行器。
             data.checkError()
             when (type) {
-                "message_start" -> response = data.objectOrNull("message")?.deepCopy()
+                "message_start" -> mResponse = data.objectOrNull("message")?.deepCopy()
                     ?: throw LLMToolProtocolException("missing_message")
 
                 "content_block_start" -> {
                     val index = index(data)
-                    if (blocks.containsKey(index)) throw LLMToolProtocolException("duplicate_block")
+                    if (mBlocks.containsKey(index)) throw LLMToolProtocolException("duplicate_block")
                     val block = data.objectOrNull("content_block")?.deepCopy()
                         ?: throw LLMToolProtocolException("missing_block")
-                    blocks[index] = block
-                    open.add(index)
-                    if (block.cleanString("type") == "tool_use") arguments[index] = StringBuilder()
+                    mBlocks[index] = block
+                    mOpen.add(index)
+                    if (block.cleanString("type") == "tool_use") mArguments[index] = StringBuilder()
                 }
 
                 "content_block_delta" -> delta(data)
                 "content_block_stop" -> {
                     val index = index(data)
-                    if (!open.remove(index)) throw LLMToolProtocolException("block_not_open")
-                    arguments[index]?.takeIf { it.isNotEmpty() }?.let { buffer ->
+                    if (!mOpen.remove(index)) throw LLMToolProtocolException("block_not_open")
+                    mArguments[index]?.takeIf { it.isNotEmpty() }?.let { buffer ->
                         // 原生续接要求对象；不完整参数另由原串送执行器，不能意外执行空参数调用。
                         val input = try {
-                            parseObject(buffer.toString())
+                            parseProtocolObject(buffer.toString())
                         } catch (_: LLMToolProtocolException) {
                             JsonObject()
                         }
-                        blocks.getValue(index).add("input", input)
+                        mBlocks.getValue(index).add("input", input)
                     }
                 }
 
                 "message_delta" -> {
                     data.objectOrNull("delta")?.get("stop_reason")
-                        ?.let { response.add("stop_reason", it) }
+                        ?.let { mResponse.add("stop_reason", it) }
                     data.objectOrNull("usage")?.let { usage ->
-                        val merged = response.objectOrNull("usage")
-                            ?: JsonObject().also { response.add("usage", it) }
+                        val merged = mResponse.objectOrNull("usage")
+                            ?: JsonObject().also { mResponse.add("usage", it) }
                         usage.entrySet().forEach { (key, value) -> merged.add(key, value) }
                     }
                 }
 
-                "message_stop" -> terminal = true
+                "message_stop" -> mTerminal = true
                 "error" -> throw LLMToolProtocolException("provider_error")
             }
         }
@@ -175,14 +185,14 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
 
         private fun delta(data: JsonObject) {
             val index = index(data)
-            if (index !in open) throw LLMToolProtocolException("block_not_open")
-            val block = blocks.getValue(index)
+            if (index !in mOpen) throw LLMToolProtocolException("block_not_open")
+            val block = mBlocks.getValue(index)
             val delta =
                 data.objectOrNull("delta") ?: throw LLMToolProtocolException("missing_delta")
             when (delta.cleanString("type")) {
                 "input_json_delta" -> {
                     val buffer =
-                        arguments[index] ?: throw LLMToolProtocolException("unexpected_arguments")
+                        mArguments[index] ?: throw LLMToolProtocolException("unexpected_arguments")
                     buffer.append(delta.cleanString("partial_json"))
                     if (buffer.length > 65_536) throw LLMToolProtocolException("arguments_too_large")
                 }
@@ -195,10 +205,10 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
 
         /** 校验终态及未闭合块后生成可执行轮次。 */
         override fun finish(model: String): LLMToolTurn {
-            if (!terminal || open.isNotEmpty()) throw LLMToolProtocolException("stream_interrupted")
-            response.add("content", jsonArray(blocks.values))
-            val turn = codec.decode(response, model)
-            val buffers = blocks.keys.filter { it in arguments }.map { arguments.getValue(it) }
+            if (!mTerminal || mOpen.isNotEmpty()) throw LLMToolProtocolException("stream_interrupted")
+            mResponse.add("content", jsonArray(mBlocks.values))
+            val turn = mCodec.decode(mResponse, model)
+            val buffers = mBlocks.keys.filter { it in mArguments }.map { mArguments.getValue(it) }
             return turn.copy(calls = turn.calls.mapIndexed { index, call ->
                 buffers[index].takeIf { it.isNotEmpty() }
                     ?.let { call.copy(arguments = it.toString()) } ?: call

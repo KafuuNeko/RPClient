@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditOwnerUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditRevisionUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditSettingsUiModel
 import me.kafuuneko.rpclient.libs.memory.MemoryDraft
+import me.kafuuneko.rpclient.libs.memory.MemoryKind
 import me.kafuuneko.rpclient.libs.memory.MemoryStatus
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 
@@ -34,10 +35,18 @@ enum class MemoryEditTab {
     Inherited,
 }
 
+sealed interface MemoryEditLoadState {
+    data object Loading : MemoryEditLoadState
+    data object Failed : MemoryEditLoadState
+    data object Loaded : MemoryEditLoadState
+}
+
 /** 当前范围与只读继承区分别渲染，筛选条件不会改变底层授权。 */
 data class MemoryEditContentState(
-    val loading: Boolean = true,
-    val failed: Boolean = false,
+    val phase: MemoryEditLoadState = MemoryEditLoadState.Loading,
+    val query: String = "",
+    val kind: MemoryKind? = null,
+    val pinnedOnly: Boolean = false,
     val totalCount: Int = 0,
     val tab: MemoryEditTab = MemoryEditTab.Scope,
     val entries: List<MemoryEditEntryItem> = emptyList(),

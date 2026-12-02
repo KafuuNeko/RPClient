@@ -11,6 +11,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
@@ -134,32 +135,27 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
         private val mOpen = mutableSetOf<Int>()
         private val mArguments = mutableMapOf<Int, StringBuilder>()
         private var mTerminal: JsonObject? = null
+        override val isTerminal: Boolean get() = mTerminal != null
 
         /** 消费一帧协议事件，未完成字段只保存在当前缓冲。 */
+        override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
+            val delta = data.objectOrNull("delta")
+            return previews(
+                delta?.takeIf { it.cleanString("type") == "text" }?.cleanString("text").orEmpty(),
+                delta?.takeIf { it.cleanString("type") == "thought_summary" }
+                    ?.objectOrNull("content")?.cleanString("text").orEmpty(),
+                data.objectOrNull("step")
+                    ?.cleanString("type") == "function_call" || delta?.cleanString("type") == "arguments"
+            )
+        }
+
         override fun accept(type: String, data: JsonObject) {
             // 工具参数增量按步骤编号归并，终态前保留步骤的开闭状态。
             data.checkError()
             when (type) {
-                "step.start" -> {
-                    val index = index(data)
-                    if (mSteps.containsKey(index)) throw LLMToolProtocolException("duplicate_step")
-                    val step = data.objectOrNull("step")?.deepCopy()
-                        ?: throw LLMToolProtocolException("missing_step")
-                    mSteps[index] = step
-                    mOpen.add(index)
-                    if (step.cleanString("type") == "function_call") mArguments[index] =
-                        StringBuilder()
-                }
-
+                "step.start" -> startStep(data)
                 "step.delta" -> delta(data)
-                "step.stop" -> {
-                    val index = index(data)
-                    if (!mOpen.remove(index)) throw LLMToolProtocolException("step_not_open")
-                    val stopped = data.objectOrNull("step")
-                    val step = mSteps.getValue(index)
-                    stopped?.entrySet()?.forEach { (key, value) -> step.add(key, value.deepCopy()) }
-                    if (stopped?.objectOrNull("arguments") != null) mArguments.remove(index)
-                }
+                "step.stop" -> stopStep(data)
 
                 "interaction.completed", "interaction.requires_action", "interaction.incomplete" -> mTerminal =
                     data.objectOrNull("interaction")?.deepCopy()
@@ -176,6 +172,26 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
                     "provider_error"
                 )
             }
+        }
+
+        private fun startStep(data: JsonObject) {
+            val index = index(data)
+            if (mSteps.containsKey(index)) throw LLMToolProtocolException("duplicate_step")
+            val step = data.objectOrNull("step")?.deepCopy()
+                ?: throw LLMToolProtocolException("missing_step")
+            mSteps[index] = step
+            mOpen.add(index)
+            if (step.cleanString("type") == "function_call") mArguments[index] =
+                StringBuilder()
+        }
+
+        private fun stopStep(data: JsonObject) {
+            val index = index(data)
+            if (!mOpen.remove(index)) throw LLMToolProtocolException("step_not_open")
+            val stopped = data.objectOrNull("step")
+            val step = mSteps.getValue(index)
+            stopped?.entrySet()?.forEach { (key, value) -> step.add(key, value.deepCopy()) }
+            if (stopped?.objectOrNull("arguments") != null) mArguments.remove(index)
         }
 
         private fun index(data: JsonObject) = data.intOrNull("index")?.takeIf { it in 0..99 }
@@ -249,7 +265,7 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
                     rawById[id] = raw
                     step.add(
                         "arguments", try {
-                            parseObject(raw)
+                            parseProtocolObject(raw)
                         } catch (_: LLMToolProtocolException) {
                             JsonObject()
                         }

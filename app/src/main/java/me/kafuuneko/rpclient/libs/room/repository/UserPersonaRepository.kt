@@ -1,7 +1,6 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
 import androidx.room.withTransaction
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
@@ -16,7 +15,6 @@ import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 class UserPersonaRepository(
     private val mDatabase: AppDatabase,
     private val mFiles: FileRepository,
-    private val mAgentLifecycle: AgentDataLifecycle? = null,
 ) {
     private val mDao = mDatabase.getUserPersonaDao()
 
@@ -119,7 +117,6 @@ class UserPersonaRepository(
      * @return 是否删除了指定身份。
      */
     suspend fun delete(id: Long): Boolean {
-        mAgentLifecycle?.beforePersonaDelete(id)
         return mFiles.mutate {
             // 先确定替代默认项，保证解绑和删除期间默认指针始终有效。
             val persona = mDao.find(id) ?: return@mutate false

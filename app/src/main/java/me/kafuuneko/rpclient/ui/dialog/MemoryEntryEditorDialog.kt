@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.ui.dialog
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -81,12 +81,12 @@ import me.kafuuneko.rpclient.libs.memory.MemoryStatus
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
+import me.kafuuneko.rpclient.ui.widgets.AppSurface as Surface
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.PageSwitch
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
 import me.kafuuneko.rpclient.ui.widgets.pageSliderColors
 import me.kafuuneko.rpclient.ui.widgets.rememberBoundTextFieldState
-import me.kafuuneko.rpclient.ui.widgets.AppSurface as Surface
-import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
-import me.kafuuneko.rpclient.ui.widgets.PageSwitch as Switch
 
 /** 记忆编辑弹窗中的通用下拉选项。 */
 data class MemoryDialogOption(
@@ -144,7 +144,6 @@ fun MemoryEntryEditorDialog(
     }
     // 计算实时字数与粗略 Token 估算值用于弹窗副标题展示。
     val charCount = draft.body.length
-    val estimatedTokens = (charCount / 3.5).toInt().coerceAtLeast(0)
     val formScrollState = rememberScrollState()
 
     AppDialogScaffold(
@@ -153,14 +152,18 @@ fun MemoryEntryEditorDialog(
             .widthIn(max = 520.dp),
         onDismissRequest = onDismissRequest,
         title = stringResource(if (isEditing) R.string.edit else R.string.add),
-        subtitle = stringResource(R.string.prompt_editor_char_count, charCount, estimatedTokens),
+        subtitle = stringResource(
+            R.string.prompt_editor_char_count,
+            charCount,
+            draft.estimatedTokens
+        ),
         subtitleMaxLines = 1,
         badgeIcon = if (isEditing) Icons.Rounded.Edit else Icons.Rounded.Add,
         badgeTone = DialogBadgeTone.Primary,
         compactHeader = true,
         confirmText = stringResource(R.string.save),
         dismissText = stringResource(R.string.cancel),
-        confirmEnabled = !isSaving && draft.body.isNotBlank() && charCount <= MAX_MEMORY_BODY_LENGTH,
+        confirmEnabled = !isSaving && draft.hasValidBody,
         isConfirmLoading = isSaving,
         onConfirm = onSave,
         onDismiss = onDismissRequest,
@@ -706,7 +709,7 @@ private fun MemoryPinnedSwitchRow(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
         )
-        Switch(
+        PageSwitch(
             checked = pinned,
             onCheckedChange = onPinnedChange,
             enabled = enabled,
@@ -830,7 +833,7 @@ private fun DialogScopeDropdown(
         onExpandedChange = { expanded = it && enabled },
         modifier = Modifier.fillMaxWidth(),
     ) {
-        OutlinedTextField(
+        PageOutlinedTextField(
             value = displayText,
             onValueChange = {},
             readOnly = true,
@@ -912,7 +915,6 @@ private fun memoryStatusLabelRes(status: MemoryStatus): Int = when (status) {
     MemoryStatus.Invalidated -> R.string.memory_invalidated
 }
 
-private const val MAX_MEMORY_BODY_LENGTH = 32768
 
 @Preview(name = "MemoryEntryEditorDialog - Light", showBackground = true, locale = "zh")
 @Composable

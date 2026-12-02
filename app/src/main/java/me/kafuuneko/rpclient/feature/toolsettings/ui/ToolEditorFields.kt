@@ -51,8 +51,8 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolConnectionLis
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.libs.agent.connection.ToolBindingTarget
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
-import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
-import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 
@@ -75,7 +75,7 @@ internal fun ConnectionDropdownField(
         onExpandedChange = { if (enabled) expanded = it },
         modifier = Modifier.fillMaxWidth(),
     ) {
-        OutlinedTextField(
+        PageOutlinedTextField(
             value = displayText,
             onValueChange = {},
             readOnly = true,
@@ -296,7 +296,7 @@ internal fun KeyValueListSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                OutlinedTextField(
+                PageOutlinedTextField(
                     value = row.key,
                     onValueChange = { value -> onUpdate(index, value, row.value) },
                     label = { Text(keyLabel) },
@@ -305,7 +305,7 @@ internal fun KeyValueListSection(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f),
                 )
-                OutlinedTextField(
+                PageOutlinedTextField(
                     value = row.value,
                     onValueChange = { value -> onUpdate(index, row.key, value) },
                     label = { Text(valueLabel) },
@@ -373,7 +373,7 @@ internal fun OptionChip(
     onClick: () -> Unit,
 ) {
     // 禁用文字换行以保持流式胶囊行高整齐。
-    FilterChip(
+    PageFilterChip(
         selected = selected,
         onClick = onClick,
         enabled = enabled,
@@ -485,7 +485,7 @@ private fun BindingPathFields(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OutlinedTextField(
+        PageOutlinedTextField(
             value = binding.argument,
             onValueChange = { value ->
                 ToolSettingsUiIntent.UpdateToolBinding(
@@ -502,7 +502,7 @@ private fun BindingPathFields(
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.weight(1f),
         )
-        OutlinedTextField(
+        PageOutlinedTextField(
             value = binding.path,
             onValueChange = { value ->
                 ToolSettingsUiIntent.UpdateToolBinding(

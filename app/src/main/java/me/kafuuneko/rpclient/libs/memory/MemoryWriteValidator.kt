@@ -1,8 +1,8 @@
 package me.kafuuneko.rpclient.libs.memory
 
+import java.util.UUID
 import me.kafuuneko.rpclient.libs.room.entity.MemoryFields
 import me.kafuuneko.rpclient.libs.room.entity.MemorySourceFields
-import java.util.UUID
 
 /**
  * 记忆写入、便携包导入与备份恢复共用的领域字段校验器。
@@ -10,6 +10,8 @@ import java.util.UUID
  * - 校验来源证据类型与外键组合形状，避免跨表混用消息主键；真实所有者归属继续由数据库外键和仓库事务保障。
  */
 object MemoryWriteValidator {
+    const val MAX_BODY_LENGTH = 32_768
+
     /**
      * 验证来源类型与外键形状，实际消息归属在仓库事务内校验。
      *
@@ -81,7 +83,7 @@ object MemoryWriteValidator {
             "Invalid memory identity"
         }
         // 正文上限限制本地索引、导入和提示构建的内存成本。
-        require(fields.content.body.isNotBlank() && fields.content.body.length <= 32_768) {
+        require(fields.content.body.isNotBlank() && fields.content.body.length <= MAX_BODY_LENGTH) {
             "Invalid memory body"
         }
         // 校验分类、状态、重要度及修订时间边界合法。

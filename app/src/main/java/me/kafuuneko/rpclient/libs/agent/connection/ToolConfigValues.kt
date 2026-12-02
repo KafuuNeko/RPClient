@@ -2,7 +2,9 @@ package me.kafuuneko.rpclient.libs.agent.connection
 
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.requireConfig
 
 /** 配置边界的严格字段类型校验，不接受 Gson 的字符串、数字或布尔隐式转换。 */
 internal object ToolConfigValues {

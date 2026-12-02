@@ -45,7 +45,8 @@ object ToolSchemaCodec {
         val required = value.getAsJsonArray("required")?.map { it.asString }.orEmpty()
         require(required.distinct().size == required.size) { "Duplicate required property" }
         return ToolSchema(
-            type = ToolSchema.Type.entries.first { it.name.lowercase() == value["type"].asString },
+            type = value["type"]?.asString?.let { name -> ToolSchema.Type.entries.first { it.name.lowercase() == name } }
+                ?: ToolSchema.Type.Any,
             description = value["description"]?.asString.orEmpty(),
             nullable = value["nullable"]?.asBoolean ?: false,
             properties = value.getAsJsonObject("properties")?.entrySet()
@@ -70,7 +71,7 @@ object ToolSchemaCodec {
     }
 
     private fun encodeNode(schema: ToolSchema): JsonObject = JsonObject().apply {
-        addProperty("type", schema.type.name.lowercase())
+        if (schema.type != ToolSchema.Type.Any) addProperty("type", schema.type.name.lowercase())
         if (schema.description.isNotEmpty()) addProperty("description", schema.description)
         if (schema.nullable) addProperty("nullable", true)
         // 只输出适用类型的限制，缺省值与显式 null 不进行转换。

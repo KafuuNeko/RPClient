@@ -4,7 +4,7 @@ import com.google.gson.JsonNull
 import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
 import org.junit.Assert.assertEquals

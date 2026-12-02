@@ -260,6 +260,8 @@ private fun ToolTestResult(dialog: ToolSettingsDialogState.Test) {
             }
         }
     }
+    dialog.httpStatus?.let { Text("HTTP $it") }
+    if (dialog.preview.isNotEmpty()) Text(dialog.preview)
     dialog.resultBytes?.let { bytes ->
         Text(
             text = stringResource(R.string.tool_settings_test_result_size, bytes),

@@ -2,7 +2,9 @@ package me.kafuuneko.rpclient.libs.room.dao
 
 import androidx.room.Dao
 import androidx.room.Insert
+import me.kafuuneko.rpclient.libs.room.entity.AgentRunCheckpoint
 import androidx.room.Query
+import androidx.room.Upsert
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
@@ -58,13 +60,29 @@ interface AgentRunDao {
     @Query("SELECT * FROM agent_runs WHERE conversationKey = :key ORDER BY createdAt DESC, id DESC LIMIT 100")
     fun observeRuns(key: String): Flow<List<AgentRun>>
 
+    /** 在启动时探测是否有需要恢复的运行，使用活跃会话的唯一索引。 */
+    @Query("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE activeConversationKey IS NOT NULL)")
+    suspend fun hasActiveRuns(): Boolean
+
     /** 查询待恢复或待收尾的运行。 */
     @Query("SELECT * FROM agent_runs WHERE activeConversationKey IS NOT NULL")
     suspend fun activeRuns(): List<AgentRun>
 
-    /** 本机检查点仅为一天内等待和七天内中断运行保留。 */
-    @Query("SELECT * FROM agent_runs WHERE (state = 'WaitingForUser' AND expiresAt > :now) OR (state = 'Interrupted' AND updatedAt > :since)")
-    suspend fun recoverableRuns(now: Long, since: Long): List<AgentRun>
+    /** 在授权与调用状态更新的同一事务里替换暂存载荷。 */
+    @Upsert
+    suspend fun saveCheckpoint(value: AgentRunCheckpoint)
+
+    /** 单个冻结请求可能大于 Android CursorWindow，按字节读取同一事务快照。 */
+    @Query("SELECT substr(payload, :start, :size) FROM agent_run_checkpoints WHERE runId = :runId AND slot = :slot")
+    suspend fun checkpointChunk(runId: String, slot: String, start: Int, size: Int): ByteArray?
+
+    /** 删除消息时走复合索引清理绑定的运行及子记录。 */
+    @Query("DELETE FROM agent_runs WHERE conversationKey = :key AND messageId BETWEEN :first AND :last")
+    suspend fun removeMessageRuns(key: String, first: Long, last: Long)
+
+    /** 所有终态立即清理工具结果、协议签名和暂存提案。 */
+    @Query("DELETE FROM agent_run_checkpoints WHERE runId = :runId")
+    suspend fun clearCheckpoints(runId: String)
 
     /** 读取同批次累计成本，不把后继群成员当作全新根限额。 */
     @Query("SELECT * FROM agent_runs WHERE batchId = :batchId AND conversationKey = :key")

@@ -6,8 +6,8 @@ import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValidationException
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 
@@ -43,7 +43,7 @@ internal fun defaultTestArguments(rawSchema: String): String {
             ToolSchema.Type.Boolean -> sample.addProperty(key, false)
             ToolSchema.Type.Array -> sample.add(key, JsonArray())
             ToolSchema.Type.Object -> sample.add(key, JsonObject())
-            ToolSchema.Type.Null -> sample.add(key, null)
+            ToolSchema.Type.Any, ToolSchema.Type.Null -> sample.add(key, null)
         }
     }
     return ToolConfigCodec.pretty(sample)

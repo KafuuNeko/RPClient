@@ -143,7 +143,7 @@ class OpenAIResponsesLLMClient(
             request,
             model,
             stream,
-            images::registerImage
+            imageUrl = images::registerImage
         )
         val prepared = images.prepare(payload, request, mImageRuntime)
         // 请求头或地址不合法时，toHttpRequest 同样负责释放已准备的图片文件。

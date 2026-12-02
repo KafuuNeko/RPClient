@@ -1,10 +1,13 @@
 package me.kafuuneko.rpclient.feature.memorycenter
 
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterContentState
@@ -13,12 +16,14 @@ import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterSetti
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterUiIntent
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterUiState
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCharacterItem
+import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryConversationItem
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryRecallLimitField
 import me.kafuuneko.rpclient.feature.memoryedit.MemoryEditActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
+import me.kafuuneko.rpclient.libs.media.CharacterAvatarLoader
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
@@ -37,8 +42,11 @@ class MemoryCenterViewModel :
     private val mRepository by inject<MemoryRepository>()
     private val mFiles by inject<FileRepository>()
     private var mSubscription: Job? = null
-    private var mAvatars: Job? = null
-    private var mVisible = emptySet<Long>()
+    private val mImages = MutableStateFlow(emptyMap<Long, ImageBitmap>())
+    val avatars = mImages.asStateFlow()
+    private val mAvatarLoader = lazy {
+        CharacterAvatarLoader(mFiles, viewModelScope) { mImages.value = it }
+    }
 
     /** 初始化全局额度配置后启动唯一目录订阅。 */
     @UiIntentObserver(MemoryCenterUiIntent.Init::class)
@@ -57,7 +65,7 @@ class MemoryCenterViewModel :
     @UiIntentObserver(MemoryCenterUiIntent.Retry::class)
     private fun onRetry() {
         val state = getOrNull<MemoryCenterUiState.Normal>() ?: return
-        state.copy(content = state.content.copy(loading = true, failed = false)).setup()
+        state.copy(content = MemoryCenterContentState.Loading).setup()
         subscribe()
     }
 
@@ -66,34 +74,35 @@ class MemoryCenterViewModel :
         mSubscription?.cancel()
         mSubscription = viewModelScope.launch {
             // 订阅聚合查询并在异常时切到可重试的失败状态。
-            mRepository.observeCharacters().catch { error ->
-                if (error is CancellationException) throw error
-                getOrNull<MemoryCenterUiState.Normal>()?.copy(
-                    content = MemoryCenterContentState(
-                        loading = false,
-                        failed = true,
-                    ),
-                )?.setup()
-            }.collect { rows ->
-                val state = getOrNull<MemoryCenterUiState.Normal>() ?: return@collect
-                // 刷新目录列表并保留当前已解码头像，避免重新加载时闪烁。
-                val existingImages = state.content.items.associate { it.id to it.image }
-                state.copy(
-                    content = MemoryCenterContentState(
-                        loading = false,
-                        items = rows.map { row ->
-                            MemoryCharacterItem(
-                                id = row.id,
-                                name = row.name,
-                                count = row.memoryCount,
-                                avatarUuid = row.avatar,
-                                image = existingImages[row.id],
-                            )
-                        },
-                    ),
-                ).setup()
-                loadAvatars()
-            }
+            mRepository.observeCharacters()
+                .combine(mRepository.observeConversations()) { rows, sessions -> rows to sessions }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    getOrNull<MemoryCenterUiState.Normal>()?.copy(
+                        content = MemoryCenterContentState.Failed,
+                    )?.setup()
+                }.collect { (rows, sessions) ->
+                    val state = getOrNull<MemoryCenterUiState.Normal>() ?: return@collect
+                    // 文件身份变化交给共享加载器处理，刷新统计条数不会触发重复解码。
+                    mAvatarLoader.value.registerCharacters(rows.associate { it.id to it.avatar })
+                    val items = rows.map { row ->
+                        MemoryCharacterItem(
+                            id = row.id,
+                            name = row.name,
+                            count = row.memoryCount,
+                            avatarUuid = row.avatar
+                        )
+                    }
+                    val conversations = sessions.map {
+                        MemoryConversationItem(
+                            if (it.isGroup) MemoryTarget.Group(it.id) else MemoryTarget.Chat(
+                                it.id
+                            ), it.title
+                        )
+                    }
+                    state.copy(content = MemoryCenterContentState.Characters(items, conversations))
+                        .setup()
+                }
         }
     }
 
@@ -111,6 +120,14 @@ class MemoryCenterViewModel :
         ).tryEmit()
     }
 
+    @UiIntentObserver(MemoryCenterUiIntent.OpenConversation::class)
+    private fun onOpenConversation(intent: MemoryCenterUiIntent.OpenConversation) {
+        AppViewEvent.StartActivity(
+            MemoryEditActivity::class.java,
+            MemoryEditActivity.extras(intent.target)
+        ).tryEmit()
+    }
+
     /**
      * 可见范围变化时记录当前视口角色并取消过时的头像加载。
      *
@@ -118,37 +135,14 @@ class MemoryCenterViewModel :
      */
     @UiIntentObserver(MemoryCenterUiIntent.VisibleCharactersChanged::class)
     private fun onVisibleCharactersChanged(intent: MemoryCenterUiIntent.VisibleCharactersChanged) {
-        mVisible = intent.ids
-        loadAvatars()
+        mAvatarLoader.value.updateVisibleCharacters(intent.ids, targetSizePx = 144)
     }
 
-    /** 下采样读取放在文件仓库 IO 路径，列表只保留当前视口位图。 */
-    private fun loadAvatars() {
-        mAvatars?.cancel()
-        mAvatars = viewModelScope.launch {
-            val state = getOrNull<MemoryCenterUiState.Normal>() ?: return@launch
-            // 仅为当前视口内存在头像的角色解码缩略图。
-            val images = state.content.items
-                .filter { it.id in mVisible && it.avatarUuid.isNotBlank() }
-                .associate { item ->
-                    val image = try {
-                        mFiles.loadSampledBitmap(item.avatarUuid, 144, 144)?.asImageBitmap()
-                    } catch (error: Exception) {
-                        if (error is CancellationException) throw error
-                        null
-                    }
-                    item.id to image
-                }
-            // 将最新视口位图写回状态，离开视口的项自动释放引用。
-            val current = getOrNull<MemoryCenterUiState.Normal>() ?: return@launch
-            current.copy(
-                content = current.content.copy(
-                    items = current.content.items.map { item ->
-                        item.copy(image = images[item.id])
-                    },
-                ),
-            ).setup()
-        }
+    /** 页面销毁时释放可见缩略图与加载器缓存。 */
+    override fun onCleared() {
+        if (mAvatarLoader.isInitialized()) mAvatarLoader.value.clear()
+        mImages.value = emptyMap()
+        super.onCleared()
     }
 
     /**

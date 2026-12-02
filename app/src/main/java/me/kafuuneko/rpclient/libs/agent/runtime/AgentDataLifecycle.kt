@@ -1,8 +1,13 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
+import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.ContentSearchRepository
-import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 
 /**
  * 数据替换与身份删除的运行生命周期桥接，延迟取得管理器以避免仓库循环依赖。
@@ -12,6 +17,10 @@ import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 class AgentDataLifecycle(
     private val mManager: () -> AgentRunManager,
     private val mRuns: AgentRunRepository,
+    private val mChats: ChatRepository,
+    private val mGroups: GroupChatRepository,
+    private val mCharacters: CharacterRepository,
+    private val mPersonas: UserPersonaRepository,
     private val mSearch: ContentSearchRepository,
     private val mConfigurations: ToolConfigRepository,
 ) {
@@ -28,7 +37,28 @@ class AgentDataLifecycle(
     }
 
     /** 删除人设前中止所有使用该实际身份的运行，覆盖跟随默认的会话。 */
-    suspend fun beforePersonaDelete(personaId: Long) {
+    suspend fun deletePersona(personaId: Long): Boolean {
         mRuns.activeForPersona(personaId).forEach { mManager().stop(it) }
+        return mPersonas.delete(personaId)
+    }
+
+    /** 删除会话及其附件前先撤回已存在的执行授权。 */
+    suspend fun deleteConversation(ref: ConversationRef) {
+        if (mRuns.active(ref) != null) mManager().stop(ref)
+        when (ref) {
+            is ConversationRef.Single -> mChats.deleteSession(ref.id)
+            is ConversationRef.Group -> mGroups.deleteSession(ref.id)
+        }
+    }
+
+    /** 检查关联对话的用户确认，再终止受角色删除影响的运行。 */
+    suspend fun deleteCharacters(
+        ids: List<Long>,
+        chatsConfirmed: Boolean,
+        lorebookId: Long? = null
+    ): Boolean {
+        if (!chatsConfirmed && mCharacters.hasAssociatedChats(ids)) return false
+        mRuns.activeForCharacters(ids).forEach { mManager().stop(it) }
+        return mCharacters.deleteCharacters(ids, chatsConfirmed, lorebookId)
     }
 }

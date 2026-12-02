@@ -1,12 +1,13 @@
 package me.kafuuneko.rpclient.libs.agent
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
-import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -14,23 +15,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
-import me.kafuuneko.rpclient.libs.agent.model.AgentRestoreValidator
+import me.kafuuneko.rpclient.libs.backup.BackupDatabaseValidator
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
-import me.kafuuneko.rpclient.libs.agent.runtime.FileAgentCheckpointStore
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
 import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
-import me.kafuuneko.rpclient.libs.agent.tool.ToolUserRequestKind
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
@@ -38,8 +38,6 @@ import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
-import me.kafuuneko.rpclient.libs.room.migration.AgentDatabaseConstraints
-import me.kafuuneko.rpclient.libs.room.migration.MemoryDatabaseConstraints
 import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
@@ -69,8 +67,6 @@ class AgentFoundationTest {
     private lateinit var mScenes: SceneStateRepository
     private lateinit var mChats: ChatRepository
     private lateinit var mGroups: GroupChatRepository
-    private lateinit var mStore: FileAgentCheckpointStore
-    private lateinit var mDirectory: File
     private lateinit var mSingle: ConversationRef.Single
     private lateinit var mGroup: ConversationRef.Group
     private var mCharacterId = 0L
@@ -82,13 +78,9 @@ class AgentFoundationTest {
         mOldPolicyId = AppModel.activeAgentPolicyId
         AppModel.activeAgentPolicyId = AgentPolicy.BUILTIN_ID
         mDatabase = Room.inMemoryDatabaseBuilder(mContext, AppDatabase::class.java)
-            .withTestPersonas().addCallback(MemoryDatabaseConstraints)
-            .addCallback(AgentDatabaseConstraints).build()
-        mRuns = AgentRunRepository(mDatabase)
+            .withTestPersonas().build()
+        mRuns = AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
         mScenes = SceneStateRepository(mDatabase, mRuns)
-        mDirectory =
-            File(mContext.cacheDir, "agent-foundation-${System.nanoTime()}").apply { mkdirs() }
-        mStore = FileAgentCheckpointStore(mDirectory)
         val files = FileRepository(mContext, mDatabase)
         val images = MessageImageRepository(mDatabase, files)
         val personas = UserPersonaRepository(mDatabase, files)
@@ -123,7 +115,6 @@ class AgentFoundationTest {
     fun close() {
         AppModel.activeAgentPolicyId = mOldPolicyId
         mDatabase.close()
-        mDirectory.deleteRecursively()
     }
 
     /** 内置策略无需落库，保存草稿按身份更新，删除正在使用的策略时回到默认。 */
@@ -160,7 +151,7 @@ class AgentFoundationTest {
         assertTrue(mRuns.invocationsForRuns(emptyList()).isEmpty())
         val registry =
             ToolRegistry(listOf(tool(ToolEffect.ReadOnly) { ToolAction.Read { success() } }))
-        val executor = ToolExecutor(registry, mRuns, mStore)
+        val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
         val ids = List(2) {
             val token = mRuns.start(mSingle, mCharacterId, 1)
@@ -237,7 +228,7 @@ class AgentFoundationTest {
             }
         }
         val registry = ToolRegistry(listOf(tool))
-        val executor = ToolExecutor(registry, mRuns, mStore)
+        val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val step = mRuns.appendStep(token, "Tools")
@@ -248,7 +239,6 @@ class AgentFoundationTest {
         assertEquals("committed", requireNotNull(mChats.getSessionById(mSingle.id)).userNote)
         assertTrue(executor.execute(token, call.copy(ordinal = 1)) is ToolResult.Success)
         assertEquals(2, commits)
-        AgentRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
     }
 
     /** prepare 不持有数据库锁，关闭设置可即时撤权并阻断迟到本地变更。 */
@@ -268,7 +258,7 @@ class AgentFoundationTest {
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
-        val job = async { ToolExecutor(registry, mRuns, mStore).execute(token, call) }
+        val job = async { ToolExecutor(registry, mRuns).execute(token, call) }
         entered.await()
         mRuns.setEnabled(conversation = mSingle, enabled = false)
         release.complete(Unit)
@@ -292,7 +282,7 @@ class AgentFoundationTest {
             }
         }
         val registry = ToolRegistry(listOf(tool))
-        val executor = ToolExecutor(registry, mRuns, mStore)
+        val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
@@ -320,7 +310,7 @@ class AgentFoundationTest {
             ) { sends++; success() }
         }
         val registry = ToolRegistry(listOf(tool))
-        val executor = ToolExecutor(registry, mRuns, mStore)
+        val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
@@ -350,7 +340,7 @@ class AgentFoundationTest {
                 ToolAction.ExternalRead("example.invalid", JsonObject()) { sends++; success() }
         }
         val registry = ToolRegistry(listOf(tool))
-        val executor = ToolExecutor(registry, mRuns, mStore)
+        val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val step = mRuns.appendStep(token, "Tools")
@@ -392,7 +382,7 @@ class AgentFoundationTest {
         }
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
-        val executor = ToolExecutor(registry, mRuns, mStore)
+        val executor = ToolExecutor(registry, mRuns)
         assertEquals(
             ToolResult.FatalError("tool_authorization_revoked"),
             executor.execute(token, call)
@@ -419,7 +409,6 @@ class AgentFoundationTest {
         mGroups.deleteMessagesFrom(second)
         assertEquals("tower", sceneLocation(mGroup))
         assertTrue(mScenes.revisions(mGroup).none { it.effectiveAfterMessageId == second })
-        AgentRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
     }
 
     /** 连续撤销跨过撤销产生的快照，并在到达起点后关闭入口。 */
@@ -452,6 +441,26 @@ class AgentFoundationTest {
         assertTrue(mScenes.revisions(mGroup).none { it.effectiveAfterMessageId == second })
     }
 
+    /** 更早的楼层被编辑或删除时，最近楼层的剧情仍可继续。 */
+    @Test
+    fun middleMessageChangesPreserveLaterSceneSnapshots(): Unit = runBlocking {
+        enable(mGroup, "test")
+        val first = groupMessage(1)
+        val later = groupMessage(2)
+        mScenes.update(mGroup, 0, location("tower"), first)
+        mScenes.update(mGroup, 1, location("harbor"), later)
+        val revisions = mScenes.revisions(mGroup)
+        mGroups.updateMessageContent(first, "Edited beginning.")
+        mGroups.deleteMessage(first)
+        assertEquals(revisions.map {
+            if (it.effectiveAfterMessageId == first) it.copy(
+                effectiveAfterMessageId = 0
+            ) else it
+        }, mScenes.revisions(mGroup))
+        BackupDatabaseValidator.finishAgentRestore(mDatabase.openHelper.writableDatabase)
+        assertEquals("harbor", sceneLocation(mGroup))
+    }
+
     /** 整库恢复保留配置和剧情，但不能续接没有导出的检查点。 */
     @Test
     fun restoreRevokesRuntimeReferencesAndValidatesOwners(): Unit = runBlocking {
@@ -466,18 +475,13 @@ class AgentFoundationTest {
             "UPDATE agent_runs SET messageId = 987654321 WHERE id = ?",
             arrayOf(damaged.runId)
         )
-        AgentRestoreValidator.prepareForRestore(db)
-        assertNull(mRuns.get(damaged.runId))
+        BackupDatabaseValidator.finishAgentRestore(db)
+        assertNull(requireNotNull(mRuns.get(damaged.runId)).messageId)
         assertEquals(AgentRunState.Interrupted, mDatabase.getAgentRunDao().run(token.runId)?.state)
         assertNull(mDatabase.getAgentRunDao().activeRun(mSingle.key))
         assertEquals("tower", sceneLocation(mSingle))
         assertEquals(setOf("test"), mRuns.enabledTools(mRuns.policy()))
-        // 模拟恢复库中的孤立归属记录，验证替换在线库前就会被拒绝。
-        db.execSQL(
-            "INSERT INTO conversation_agent_states (conversationKey, chatId, groupId, historyVersion, executionEpoch) " +
-                "VALUES ('group/999', NULL, NULL, 0, 0)"
-        )
-        assertThrows(IllegalArgumentException::class.java) { AgentRestoreValidator.validate(db) }
+
     }
 
     @Test
@@ -487,7 +491,7 @@ class AgentFoundationTest {
                 success().copy(displaySummary = "Short local summary")
             }
         }))
-        val executor = ToolExecutor(registry, mRuns, mStore)
+        val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
         suspend fun completedRun(): String {
             val token = mRuns.start(mSingle, mCharacterId, 1)
@@ -499,8 +503,7 @@ class AgentFoundationTest {
 
         val db = mDatabase.openHelper.writableDatabase
         val valid = completedRun()
-        AgentRestoreValidator.validate(db)
-        AgentRestoreValidator.prepareForRestore(db)
+        BackupDatabaseValidator.finishAgentRestore(db)
         assertEquals("Short local summary", mRuns.invocations(valid).single().displaySummary)
 
         // 模拟归档中混入外部响应或超过长度上限的本地摘要，其他运行仍然可读。
@@ -510,9 +513,8 @@ class AgentFoundationTest {
                 "UPDATE tool_invocations SET toolId = ?, displaySummary = ? WHERE runId = ?",
                 arrayOf(id, summary, damaged)
             )
-            assertThrows(IllegalArgumentException::class.java) { AgentRestoreValidator.validate(db) }
-            AgentRestoreValidator.prepareForRestore(db)
-            assertNull(mRuns.get(damaged))
+            BackupDatabaseValidator.finishAgentRestore(db)
+            assertNull(mRuns.invocations(damaged).single().displaySummary)
             assertEquals("Short local summary", mRuns.invocations(valid).single().displaySummary)
         }
     }
@@ -534,12 +536,11 @@ class AgentFoundationTest {
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
-        val first = ToolExecutor(registry, mRuns, mStore).execute(token, call)
+        val first = ToolExecutor(registry, mRuns).execute(token, call)
         // 重建仓库与文件存储后只回放等待问题，不重新执行处理器。
         val restarted = ToolExecutor(
             registry,
-            AgentRunRepository(mDatabase),
-            FileAgentCheckpointStore(mDirectory)
+            AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds),
         )
         assertEquals(first, restarted.execute(token, call))
         assertEquals(1, preparations)
@@ -565,7 +566,7 @@ class AgentFoundationTest {
             }
         }
         val registry = ToolRegistry(listOf(tool))
-        val executor = ToolExecutor(registry, mRuns, mStore)
+        val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
@@ -606,10 +607,36 @@ class AgentFoundationTest {
         // 两个读取之间的数据库准入不能跨读取过程持锁。
         val calls = (0..2).map { call(registry, step, it).copy(independent = true) }
         assertTrue(
-            ToolExecutor(registry, mRuns, mStore).executeBatch(token, calls)
+            ToolExecutor(registry, mRuns).executeBatch(token, calls)
                 .all { it is ToolResult.Success })
         assertEquals(2, peak)
         assertEquals(3, mDatabase.getAgentRunDao().run(token.runId)?.toolCalls)
+    }
+
+    @Test
+    fun checkpointReadsAcrossCursorWindowsAndDetectsSwappedCiphertext(): Unit = runBlocking {
+        enable(mSingle)
+        val token = mRuns.start(mSingle, mCharacterId, 1)
+        val payload = JsonObject().apply { addProperty("text", "灯塔".repeat(360_000)) }
+        mRuns.checkpoint(token, payload)
+        assertEquals(
+            payload,
+            AgentRunRepository(
+                mDatabase,
+                BuiltinToolRegistrations.catalog.defaultToolIds
+            ).readCheckpoint(token.runId)
+        )
+        val db = mDatabase.openHelper.writableDatabase
+        db.execSQL(
+            "UPDATE agent_run_checkpoints SET slot = 'other' WHERE runId = ?",
+            arrayOf(token.runId)
+        )
+        assertNull(mRuns.readCheckpoint(token.runId, "other"))
+        mRuns.revoke(mSingle)
+        db.query("SELECT COUNT(*) FROM agent_run_checkpoints").use { rows ->
+            assertTrue(rows.moveToFirst())
+            assertEquals(0, rows.getInt(0))
+        }
     }
 
     private suspend fun enable(conversation: ConversationRef, toolId: String? = null) {

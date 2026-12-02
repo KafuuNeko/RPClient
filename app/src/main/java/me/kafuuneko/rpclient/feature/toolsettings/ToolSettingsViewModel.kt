@@ -27,19 +27,19 @@ import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigTransferRepository
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolNetworkPolicy
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
-import me.kafuuneko.rpclient.libs.room.repository.ToolConfigRepository
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -102,8 +102,8 @@ class ToolSettingsViewModel :
     }
 
     /** 从详情页返回后刷新策略列表。 */
-    @UiIntentObserver(ToolSettingsUiIntent.RefreshPolicies::class)
-    private fun onRefreshPolicies() {
+    @UiIntentObserver(ToolSettingsUiIntent.Resume::class)
+    private fun onResume() {
         if (ready()?.content?.tab != ToolSettingsTab.Policy) return
         perform { reloadPolicies() }
     }
@@ -125,7 +125,7 @@ class ToolSettingsViewModel :
     /** 切换应用正在使用的策略。 */
     @UiIntentObserver(ToolSettingsUiIntent.ActivatePolicy::class)
     private fun onActivatePolicy(intent: ToolSettingsUiIntent.ActivatePolicy) = perform {
-        mRuns.activatePolicy(intent.id)
+        withContext(Dispatchers.IO) { mRuns.activatePolicy(intent.id) }
         reloadPolicies()
     }
 
@@ -592,7 +592,8 @@ class ToolSettingsViewModel :
     /** 打开内置工具的结构化覆写编辑器，展示原始说明与真实参数清单。 */
     @UiIntentObserver(ToolSettingsUiIntent.EditBuiltin::class)
     private fun onEditBuiltin(intent: ToolSettingsUiIntent.EditBuiltin) = perform {
-        val editor = mEditor.builtin(intent.toolId) ?: return@perform
+        val editor =
+            withContext(Dispatchers.IO) { mEditor.builtin(intent.toolId) } ?: return@perform
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = editor)?.setup()
     }
 
@@ -662,12 +663,16 @@ class ToolSettingsViewModel :
     @UiIntentObserver(ToolSettingsUiIntent.SaveDialog::class)
     private fun onSaveDialog() = perform(onError = ::showDialogError) {
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return@perform
-        when (val dialog = state.dialog) {
-            is ToolSettingsDialogState.ConnectionEditor -> mEditor.saveConnectionDraft(dialog)
-            is ToolSettingsDialogState.ToolEditor -> mEditor.saveToolDraft(dialog)
-            is ToolSettingsDialogState.BuiltinEditor -> mEditor.saveBuiltinDraft(dialog)
-            else -> return@perform
+        val saved = withContext(Dispatchers.IO) {
+            when (val dialog = state.dialog) {
+                is ToolSettingsDialogState.ConnectionEditor -> mEditor.saveConnectionDraft(dialog)
+                is ToolSettingsDialogState.ToolEditor -> mEditor.saveToolDraft(dialog)
+                is ToolSettingsDialogState.BuiltinEditor -> mEditor.saveBuiltinDraft(dialog)
+                else -> return@withContext false
+            }
+            true
         }
+        if (!saved) return@perform
         closeDialog()
         reload()
         AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_saved).tryEmit()
@@ -679,17 +684,17 @@ class ToolSettingsViewModel :
         // 策略删除只刷新策略列表，连接删除需要清理孤立凭据。
         when (val dialog = getOrNull<ToolSettingsUiState.Normal>()?.dialog) {
             is ToolSettingsDialogState.DeletePolicy -> {
-                mRuns.deletePolicy(dialog.item.id)
+                withContext(Dispatchers.IO) { mRuns.deletePolicy(dialog.item.id) }
                 closeDialog()
                 reloadPolicies()
             }
 
             is ToolSettingsDialogState.Delete -> {
-                if (dialog.tab == ToolSettingsTab.Connections) {
-                    mConfigurations.deleteConnection(dialog.id)
-                    pruneUnusedCredentials()
-                } else {
-                    mConfigurations.deleteTool(dialog.id)
+                withContext(Dispatchers.IO) {
+                    if (dialog.tab == ToolSettingsTab.Connections) {
+                        mConfigurations.deleteConnection(dialog.id)
+                        pruneUnusedCredentials()
+                    } else mConfigurations.deleteTool(dialog.id)
                 }
                 closeDialog()
                 reload()
@@ -757,30 +762,12 @@ class ToolSettingsViewModel :
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
         val test = state.dialog as? ToolSettingsDialogState.Test ?: return
         if (test.running) return
-        // 解析与校验测试参数失败时原地反馈具体错误，避免触发无效网络请求。
-        val arguments = try {
-            val parsed = AgentJson.parse(test.arguments)
-            if (!parsed.isJsonObject) throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_JSON,
-                "Expected JSON object"
-            )
-            parsed.asJsonObject
-        } catch (error: Exception) {
-            state.copy(
-                dialog = test.copy(
-                    passed = false,
-                    statusRes = validationErrorResource(error),
-                    resultBytes = null,
-                    truncated = false,
-                ),
-            ).setup()
-            return
-        }
         state.copy(
             dialog = test.copy(
                 running = true,
                 passed = null,
                 statusRes = null,
+                preview = "", httpStatus = null,
                 resultBytes = null,
                 truncated = false,
             ),
@@ -788,7 +775,14 @@ class ToolSettingsViewModel :
         mTestJob?.cancel()
         mTestJob = viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { mTools.test(test.toolId, arguments) }
+                // 清空旧结果后解析，JSON 出错时与请求失败共用同一状态回填。
+                val result = withContext(Dispatchers.IO) {
+                    val arguments = AgentJson.parse(test.arguments)
+                    if (!arguments.isJsonObject) throw ToolConfigValidationException(
+                        ToolErrorCode.INVALID_JSON, "Expected JSON object",
+                    )
+                    mTools.test(test.toolId, arguments.asJsonObject)
+                }
                 applyTestResult(test.toolId, result)
             } catch (error: CancellationException) {
                 throw error
@@ -797,7 +791,7 @@ class ToolSettingsViewModel :
             } finally {
                 val latest = getOrNull<ToolSettingsUiState.Normal>()
                 val latestTest = latest?.dialog as? ToolSettingsDialogState.Test
-                if (latestTest != null && latestTest.toolId == test.toolId && latestTest.running) {
+                if (mTestJob == coroutineContext[Job] && latestTest != null && latestTest.toolId == test.toolId && latestTest.running) {
                     latest.copy(dialog = latestTest.copy(running = false)).setup()
                 }
             }
@@ -831,7 +825,9 @@ class ToolSettingsViewModel :
     /** 打开系统导出器前先冻结非敏感配置快照。 */
     @UiIntentObserver(ToolSettingsUiIntent.ExportClick::class)
     private fun onExportClick() = perform {
-        mPendingExport = mConfigurations.export()
+        val state = getOrNull<ToolSettingsUiState.Normal>() ?: return@perform
+        if (state.choosingDocument) return@perform
+        mPendingExport = withContext(Dispatchers.IO) { mConfigurations.export() }
         getOrNull<ToolSettingsUiState.Normal>()?.copy(choosingDocument = true)?.setup()
         ToolSettingsViewEvent.OpenExporter.tryEmit()
     }
@@ -842,7 +838,7 @@ class ToolSettingsViewModel :
         getOrNull<ToolSettingsUiState.Normal>()?.copy(choosingDocument = false)?.setup()
         val uri = intent.uri ?: return
         perform {
-            mConfigurations.import(mTransfer.read(uri))
+            withContext(Dispatchers.IO) { mConfigurations.import(mTransfer.read(uri)) }
             reload()
             AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_import_success).tryEmit()
         }
@@ -856,7 +852,11 @@ class ToolSettingsViewModel :
         mPendingExport = null
         val uri = intent.uri ?: return
         perform {
-            mTransfer.write(uri, requireNotNull(json) { "Missing export snapshot" })
+            withContext(Dispatchers.IO) {
+                mTransfer.write(
+                    uri,
+                    requireNotNull(json) { "Missing export snapshot" })
+            }
             AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_export_success).tryEmit()
         }
     }
@@ -869,8 +869,13 @@ class ToolSettingsViewModel :
 
     /** 重新读取权威配置，保持当前页签和弹窗草稿。 */
     private suspend fun reload() {
-        val base = mEditor.content()
-        val content = base.copy(policies = policyItems(base.builtins, base.tools))
+        val base = withContext(Dispatchers.IO) { mEditor.content() }
+        val content = base.copy(policies = withContext(Dispatchers.IO) {
+            policyItems(
+                base.builtins,
+                base.tools
+            )
+        })
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
         state.copy(content = content.copy(tab = state.content.tab)).setup()
     }
@@ -878,7 +883,12 @@ class ToolSettingsViewModel :
     /** 只刷新详情页可能改动的分区，保留其他工具设置。 */
     private suspend fun reloadPolicies() {
         val current = getOrNull<ToolSettingsUiState.Normal>() ?: return
-        val items = policyItems(current.content.builtins, current.content.tools)
+        val items = withContext(Dispatchers.IO) {
+            policyItems(
+                current.content.builtins,
+                current.content.tools
+            )
+        }
         val latest = getOrNull<ToolSettingsUiState.Normal>() ?: return
         latest.copy(content = latest.content.copy(policies = items)).setup()
     }
@@ -938,6 +948,8 @@ class ToolSettingsViewModel :
                         statusRes = R.string.tool_settings_test_passed,
                         resultBytes = result.data.toString().toByteArray(Charsets.UTF_8).size,
                         truncated = result.truncated,
+                        preview = result.data.toString().take(2000),
+                        httpStatus = result.data["httpStatus"]?.asInt,
                     ),
                 ).setup()
             }
@@ -947,6 +959,8 @@ class ToolSettingsViewModel :
                     running = false,
                     passed = false,
                     statusRes = testErrorResource(result.code),
+                    preview = result.hint.orEmpty(),
+                    httpStatus = result.httpStatus,
                     resultBytes = null,
                     truncated = false,
                 ),
@@ -1039,12 +1053,12 @@ class ToolSettingsViewModel :
         },
         block: suspend () -> Unit,
     ) {
-        // 先置忙碌状态拦截并发点击，再在 IO 调度器执行配置读写并保证退出时复位。
+        // 交互状态始终在主线程发布，磁盘及编码操作由调用方切换到 IO。
         val state = ready() ?: return
         state.copy(busy = true).setup()
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { block() }
+                block()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.room.entity
 
+import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyLimits
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -11,17 +12,17 @@ data class AgentPolicy(
     val toolOverridesJson: String = "{}",
     val memoryReadOnly: Boolean = false,
     val autoPromoteMemory: Boolean = false,
-    val maxToolRounds: Int = 5,
-    val maxToolCalls: Int = 20,
-    val maxModelRequests: Int = 8,
-    val maxTotalTokens: Long = 256_000L,
-    val toolTimeoutMillis: Long = 30_000,
-    val maxActiveMillis: Long = 180_000,
-    val compactionWatermarkPercent: Int = 80,
-    val maxGroupModelRequests: Int = 32,
-    val maxGroupTotalTokens: Long = 1_024_000L,
-    val maxAutoBatches: Int = 3,
-    val maxGroupActiveMillis: Long = 900_000,
+    val maxToolRounds: Int = AgentPolicyLimits.Rounds.default,
+    val maxToolCalls: Int = AgentPolicyLimits.Calls.default,
+    val maxModelRequests: Int = AgentPolicyLimits.Requests.default,
+    val maxTotalTokens: Long = AgentPolicyLimits.Tokens.storedDefault,
+    val toolTimeoutMillis: Long = AgentPolicyLimits.ToolSeconds.storedDefault,
+    val maxActiveMillis: Long = AgentPolicyLimits.Seconds.storedDefault,
+    val compactionWatermarkPercent: Int = AgentPolicyLimits.Watermark.default,
+    val maxGroupModelRequests: Int = AgentPolicyLimits.GroupRequests.default,
+    val maxGroupTotalTokens: Long = AgentPolicyLimits.GroupTokens.storedDefault,
+    val maxAutoBatches: Int = AgentPolicyLimits.AutoBatches.default,
+    val maxGroupActiveMillis: Long = AgentPolicyLimits.GroupSeconds.storedDefault,
 ) {
     companion object {
         const val BUILTIN_ID = -1L

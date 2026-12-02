@@ -29,6 +29,7 @@ internal object GeminiInteractionsRequestCodec {
         provider: LLMProviderConfig,
         request: LLMGenerationRequest,
         stream: Boolean,
+        applyOptions: Boolean = true,
         registerImage: (LLMImageReference) -> String,
     ): String {
         require(request.messages.none { it.role == LLMMessageRole.System && it.images.isNotEmpty() }) {
@@ -57,6 +58,7 @@ internal object GeminiInteractionsRequestCodec {
             })
         }
         // 路由变量沿用既有配置；系统指令、输入、输出预算和服务器存储归属受保护。
+        if (!applyOptions) return payload.toString()
         return mergeRequestBodyExtensionsJson(
             baseJson = payload.toString(), patchJson = provider.requestBodyPatchJson,
             protectedPaths = protectedRequestBodyPaths(provider.protocol),

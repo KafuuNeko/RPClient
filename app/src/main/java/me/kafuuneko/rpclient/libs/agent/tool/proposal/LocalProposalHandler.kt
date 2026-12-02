@@ -1,14 +1,11 @@
 package me.kafuuneko.rpclient.libs.agent.tool.proposal
 
 import com.google.gson.JsonObject
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 
 /** 领域提案的对称生命周期，持久化 operation 保持旧检查点兼容。 */
 interface LocalProposalHandler {
     val operations: Set<String>
-
-    /** @return 当前变更是否依赖本轮尚未提交的预览修订。 */
-    suspend fun dependsOnPending(context: ToolExecutionContext, proposal: JsonObject): Boolean
 
     /** @return 短事务内是否成功提交；证据不支持或前序提案未提交时返回 false。 */
     suspend fun commit(

@@ -2,18 +2,19 @@ package me.kafuuneko.rpclient.libs.agent.runtime
 
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryOperation
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalRegistry
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
+import me.kafuuneko.rpclient.libs.llm.adapter.mergeReasoningContent
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
-import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
-import me.kafuuneko.rpclient.libs.room.repository.AgentLocalDataRepository
+import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.utils.stripThinkBlocks
 
 /**
  * 最终正文及提案的原子收尾，不依赖页面存活。
@@ -29,6 +30,19 @@ class AgentReplyCommitter(
     private val mRegex: RegexMessageProcessor,
     private val mSanitizer: GroupChatOutputSanitizer,
 ) {
+    /** 由调用结果的 Room 事务承载公开回答，和普通群聊共用署名、消息与会话更新时间规则。 */
+    suspend fun publishAnswer(plan: AgentTurnPlan, text: String): Long = mGroups.createMessage(
+        plan.input.conversation.id,
+        GroupChatMessage.Source.User,
+        text,
+        null,
+        plan.input.macros["user"].orEmpty()
+    )
+
+    fun preparePublicAnswer(plan: AgentTurnPlan, answer: String): String =
+        mRegex.applyUserInput(answer, plan.input.scripts, plan.input.macros)
+            .also { require(it.isNotBlank() && it.length <= 4000) }
+
     /**
      * 使用与普通聊天一致的正文清洗和 Source Regex 顺序。
      *
@@ -36,15 +50,21 @@ class AgentReplyCommitter(
      * @param content 原始正文。
      * @return 将用于存储的正文。
      */
-    fun clean(plan: AgentTurnPlan, content: String): String {
+    fun clean(plan: AgentTurnPlan, content: String): String = clean(plan, content, "")
+
+    private fun clean(plan: AgentTurnPlan, content: String, reasoning: String): String {
         val input = plan.input
         val sanitized = if (input.conversation is ConversationRef.Group) mSanitizer.sanitize(
-            content,
-            input.speakerName,
-            input.otherSpeakerNames,
-            input.trimOtherSpeakers
+            content, input.speakerName, input.otherSpeakerNames, input.trimOtherSpeakers,
         ) else content
-        return mRegex.applyAiResponse(sanitized, input.scripts, input.macros)
+        // 群聊署名清洗先处理正文；合并后 Source 正则能按推理和正文分别匹配。
+        val withReasoning = if (input.request.includeReasoningInContent && !content.contains(
+                "<think",
+                ignoreCase = true
+            )
+        )
+            mergeReasoningContent(reasoning, sanitized) else sanitized
+        return mRegex.applyAiResponse(withReasoning, input.scripts, input.macros)
     }
 
     /**
@@ -53,15 +73,19 @@ class AgentReplyCommitter(
      * @param token 本次生成的授权令牌。
      * @param plan 本次生成使用的冻结计划。
      * @param content 模型生成的原始正文。
+     * @param reasoning 独立返回的模型推理。
      * @return 关联已提交正文的执行令牌。
      */
     suspend fun commit(
         token: AgentExecutionToken,
         plan: AgentTurnPlan,
-        content: String
+        content: String,
+        reasoning: String = "",
     ): AgentExecutionToken {
-        val accepted = clean(plan, content)
-        if (accepted.isBlank()) throw AgentRuntimeException("empty_final_content")
+        val accepted = clean(plan, content, reasoning)
+        if (accepted.stripThinkBlocks()
+                .isBlank()
+        ) throw AgentRuntimeException("empty_final_content")
         val proposals = mData.proposedWrites(token.runId)
         val input = plan.input
         return mRuns.commitAuthorized(token) {
@@ -80,19 +104,21 @@ class AgentReplyCommitter(
                 val body = proposal.body
                 val promotionNeedsConsent =
                     body["operation"].asString == MemoryOperation.Promote.id &&
-                        !policy.autoPromoteMemory && !proposal.confirmationGranted
-                // 延迟提交的用户证据核对原文及指纹，新剧情则核对清洗后的正文。
-                val quote = body["evidence"].asString
-                val fromUser =
-                    (body["sourceMessageId"]?.asLong ?: 0) > 0 && body.has("sourceFingerprint")
-                val matched = if (fromUser) {
-                    quote.takeIf { mData.proposalSource(context, body, id)?.user == true }
-                } else AgentLocalDataRepository.matchEvidenceQuote(accepted, quote)
+                        !proposal.confirmationGranted && (!policy.autoPromoteMemory ||
+                        mData.memories(context.copy(token = token.copy(replacingMessageId = null)))
+                            .any {
+                                it.ref.id == body["memoryId"].asLong && it.ref.table.name == body["table"].asString &&
+                                    it.fields.content.kind in setOf("event", "relationship")
+                            })
                 val outcome = when {
                     proposal.toolId !in enabledTools || policy.memoryReadOnly && proposal.writesMemory || promotionNeedsConsent -> ProposalOutcome.PolicyRejected
-                    matched == null -> ProposalOutcome.EvidenceRejected
+                    mData.proposalSource(
+                        context,
+                        body,
+                        id
+                    ) == null -> ProposalOutcome.EvidenceRejected
+
                     else -> {
-                        body.addProperty("evidence", matched)
                         if (mProposals.commit(
                                 context,
                                 body,

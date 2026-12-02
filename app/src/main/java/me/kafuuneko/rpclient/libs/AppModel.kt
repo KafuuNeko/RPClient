@@ -57,7 +57,22 @@ object AppModel : KotprefModel() {
     var activePromptPresetId by longPref(default = -1L, commitByDefault = true)
 
     /** 所有启用 Agent 的会话共用的当前策略 ID。 */
-    var activeAgentPolicyId by longPref(default = AgentPolicy.BUILTIN_ID, commitByDefault = true)
+    private var mStoredAgentPolicyId by longPref(
+        default = AgentPolicy.BUILTIN_ID,
+        key = "activeAgentPolicyId",
+        commitByDefault = true
+    )
+
+    @Volatile
+    private var mSelectedPolicyId: Long? = null
+    var activeAgentPolicyId: Long
+        get() = mSelectedPolicyId ?: synchronized(this) {
+            mSelectedPolicyId ?: mStoredAgentPolicyId.also { mSelectedPolicyId = it }
+        }
+        set(value) = synchronized(this) {
+            mStoredAgentPolicyId = value
+            mSelectedPolicyId = value
+        }
 
     /** 仅复制给新建会话；迁移与旧备份中的会话始终默认关闭 Agent。 */
     var defaultAgentEnabled by booleanPref(default = false)

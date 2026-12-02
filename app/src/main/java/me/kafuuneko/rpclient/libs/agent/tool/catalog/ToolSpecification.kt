@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.agent.tool.catalog
 import androidx.annotation.StringRes
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
@@ -10,7 +11,6 @@ import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryWriteService
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.SceneStateService
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
 import me.kafuuneko.rpclient.libs.prompt.tool.ToolPromptSpec
-import me.kafuuneko.rpclient.libs.room.repository.AgentLocalDataRepository
 
 /** 共享领域分组，页面之间不互相引用展示模型。 */
 enum class ToolGroup { Lore, Chat, Memory, Scene, Utility, Interaction, Network }

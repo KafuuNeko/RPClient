@@ -1,36 +1,40 @@
 package me.kafuuneko.rpclient.libs.memory
 
-import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
-import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
+import com.google.gson.JsonPrimitive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
-import me.kafuuneko.rpclient.libs.room.entity.CharacterMemorySource
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMember
-import me.kafuuneko.rpclient.libs.room.entity.GroupChatMemorySource
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSummary
+import me.kafuuneko.rpclient.libs.room.entity.MemorySourceEntity
 import me.kafuuneko.rpclient.libs.room.entity.MemorySourceFields
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
-import me.kafuuneko.rpclient.libs.room.migration.MemoryDatabaseConstraints
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.MessageImageRepository
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.room.withTestPersonas
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -53,10 +57,9 @@ class MemoryRepositoryTest {
 
     @Before
     fun setup(): Unit = runBlocking {
-        // 初始化内存数据库并安装跨字段约束触发器。
+        // 初始化具有正式外键与人设数据的内存数据库。
         mDatabase = Room.inMemoryDatabaseBuilder(mContext, AppDatabase::class.java)
             .withTestPersonas()
-            .addCallback(MemoryDatabaseConstraints)
             .allowMainThreadQueries()
             .build()
         mMemory = MemoryRepository(mDatabase)
@@ -69,7 +72,10 @@ class MemoryRepositoryTest {
             mImages = images,
             mPersonas = personas,
             mMemory = mMemory,
-            mScenes = SceneStateRepository(mDatabase, AgentRunRepository(mDatabase)),
+            mScenes = SceneStateRepository(
+                mDatabase,
+                AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
         )
         mGroupChat = GroupChatRepository(
             mDatabase,
@@ -77,7 +83,10 @@ class MemoryRepositoryTest {
             images,
             personas,
             mMemory,
-            SceneStateRepository(mDatabase, AgentRunRepository(mDatabase))
+            SceneStateRepository(
+                mDatabase,
+                AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
+            )
         )
         // 创建同名角色卡、单聊会话和群聊成员基线数据。
         mCharA = mDatabase.getCharacterDao().insertOrReplace(character("Same name"))
@@ -111,7 +120,7 @@ class MemoryRepositoryTest {
 
     /** 同名卡、三表同主键、人设和局部覆盖都使用完整身份进行隔离。 */
     @Test
-    fun ownerPersonaAndOverrideIsolationWithCollidingIds() = runBlocking {
+    fun ownerPersonaAndLocalOverrideIsolation() = runBlocking {
         // 写入三张物理表并确认相同自增主键不能跨表误删。
         val common = mMemory.save(MemoryTarget.Character(mCharA), MemoryDraft("tea", pinned = true))
         val local = mMemory.save(MemoryTarget.Chat(mSession), MemoryDraft("local"))
@@ -119,8 +128,8 @@ class MemoryRepositoryTest {
             MemoryTarget.Group(mGroup),
             MemoryDraft("private", privateCharacterId = mCharB),
         )
-        assertEquals(common.ref.id, local.ref.id)
-        assertEquals(common.ref.id, private.ref.id)
+        assertNotEquals(common.ref.id, local.ref.id)
+        assertNotEquals(common.ref.id, private.ref.id)
         assertTrue(
             runCatching { mMemory.delete(MemoryTarget.Chat(mSession), common.ref, 1) }.isFailure,
         )
@@ -168,9 +177,58 @@ class MemoryRepositoryTest {
             mMemory.inherited(MemoryTarget.Chat(mSession), mCharA, 1)
                 .map { it.fields.content.body },
         )
+        // 普通召回开启且继承关闭时仍应返回本地事实；覆盖仅对匹配读者生效。
+        val chat = MemoryTarget.Chat(mSession)
+        val group = MemoryTarget.Group(mGroup)
+        assertTrue(mMemory.recallCandidates(chat, mCharA, 1, normalChat = true).isEmpty())
+        mMemory.updateSettings(chat, inherit = false, recall = true)
+        assertEquals(
+            listOf(local.ref),
+            mMemory.recallCandidates(chat, mCharA, 1, normalChat = true).map { it.ref })
+        mMemory.updateSettings(group, inherit = true, recall = true)
+        assertEquals(
+            listOf("local tea"),
+            mMemory.recallCandidates(group, mCharA, 1, normalChat = true)
+                .map { it.fields.content.body })
         assertEquals(
             listOf(1, 2),
             mMemory.observeCharacters().first().map { it.memoryCount }.sorted(),
+        )
+    }
+
+    /** 同一条消息多次提取保留最长摘录；恢复时改写了原文，只撤回受影响来源。 */
+    @Test
+    fun multipleExcerptsMergeAndEditedBackupDisputesOnlyDependentMemory() = runBlocking {
+        val target = MemoryTarget.Chat(mSession)
+        val messageId = message("near the old bridge")
+        val source = MemorySourceFields(
+            revisionId = 0, sourceKind = "ChatMessage", confidence = "Observed",
+            sourceKey = "single/$mSession/$messageId", chatMessageId = messageId,
+            fingerprint = MemoryRestoreValidator.fingerprint("near the old bridge"),
+            quote = "bridge", rangeStart = 13, rangeEnd = 19, createdAt = 1,
+        )
+        // 更新同一条事实时再次引用同一消息，新修订按来源合并摘录。
+        val fact = MemoryDraft("at the bridge")
+        val entry = mMemory.saveAgent(target, fact, null, 0, listOf(source))
+        val longer = source.copy(quote = "old bridge", rangeStart = 9)
+        mMemory.saveAgent(target, fact, entry.ref, 1, listOf(longer))
+        val independent = mMemory.save(target, MemoryDraft("safe"))
+        assertEquals(
+            "old bridge",
+            mMemory.history(target, entry.ref).first().sources.single().quote
+        )
+        // 模拟 v3 归档手工修改正文，手动记忆和消息本身仍可使用。
+        val db = mDatabase.openHelper.writableDatabase
+        db.execSQL("UPDATE chat_messages SET content = 'at home' WHERE id = ?", arrayOf(messageId))
+        var changed = 0
+        MemoryRestoreValidator.validate(db) { changed = it }
+        assertEquals(2, changed)
+        val revisions = mMemory.history(target, entry.ref)
+        assertTrue(revisions.all { !it.sources.single().valid })
+        assertEquals("Disputed", revisions.first().fields.content.status)
+        assertEquals(
+            "Active",
+            mMemory.history(target, independent.ref).single().fields.content.status
         )
     }
 
@@ -188,7 +246,7 @@ class MemoryRepositoryTest {
         )
         // 注入证据表写入失败触发器，确认主表快照与修订表整体回滚。
         mDatabase.openHelper.writableDatabase.execSQL(
-            "CREATE TRIGGER reject_memory_evidence BEFORE INSERT ON character_memory_sources BEGIN SELECT RAISE(ABORT, 'fixture'); END",
+            "CREATE TRIGGER reject_memory_evidence BEFORE INSERT ON memory_sources BEGIN SELECT RAISE(ABORT, 'fixture'); END",
         )
         assertTrue(
             runCatching {
@@ -197,7 +255,7 @@ class MemoryRepositoryTest {
         )
         assertEquals(
             "updated",
-            mDatabase.getCharacterMemoryDao().get(first.ref.id)?.fields?.content?.body,
+            mDatabase.getMemoryDao().get(first.ref.id)?.fields?.content?.body,
         )
         assertEquals(listOf(2L, 1L), mMemory.history(target, first.ref).map { it.fields.revision })
     }
@@ -222,8 +280,8 @@ class MemoryRepositoryTest {
         mMemory.confirm(confirmed.target, confirmed.ref, 1)
         // 硬删除原消息后，无独立确认的条目被物理清理，已确认条目仅保留用户确认修订。
         mChat.deleteMessage(messageId)
-        assertNull(mDatabase.getCharacterMemoryDao().get(derived.ref.id))
-        assertNotNull(mDatabase.getCharacterMemoryDao().get(confirmed.ref.id))
+        assertNull(mDatabase.getMemoryDao().get(derived.ref.id))
+        assertNotNull(mDatabase.getMemoryDao().get(confirmed.ref.id))
         val history = mMemory.history(confirmed.target, confirmed.ref)
         assertEquals(1, history.size)
         assertEquals(listOf("UserEdit"), history.single().sources.map { it.sourceKind })
@@ -240,7 +298,7 @@ class MemoryRepositoryTest {
         mChat.updateMessageContent(messageId, "new source")
         assertEquals(
             "Invalidated",
-            mDatabase.getCharacterMemoryDao().get(derived.ref.id)?.fields?.content?.status,
+            mDatabase.getMemoryDao().get(derived.ref.id)?.fields?.content?.status,
         )
         assertTrue(mMemory.inherited(MemoryTarget.Chat(mSession), mCharA, 1).isEmpty())
         MemoryRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
@@ -249,7 +307,7 @@ class MemoryRepositoryTest {
         assertFalse(source.valid)
         assertEquals("", source.quote)
         mChat.deleteMessage(messageId)
-        assertNull(mDatabase.getCharacterMemoryDao().get(derived.ref.id))
+        assertNull(mDatabase.getMemoryDao().get(derived.ref.id))
     }
 
     /** 角色范围不混入会话备份，移出成员只级联当前群的私有记录。 */
@@ -264,14 +322,14 @@ class MemoryRepositoryTest {
         val other = mMemory.save(MemoryTarget.Character(mCharA), MemoryDraft("common"))
         mDatabase.getGroupChatMemberDao().updateMuted(mGroup, mCharA, true)
         mDatabase.getGroupChatMemberDao().updateSortOrder(mGroup, mCharA, 9)
-        assertNotNull(mDatabase.getGroupChatMemoryDao().get(private.ref.id))
+        assertNotNull(mDatabase.getMemoryDao().get(private.ref.id))
         // 移除成员只级联当前群该成员私有记录，保留群共享和角色通用记忆。
         mDatabase.getGroupChatMemberDao().deleteMember(mGroup, mCharA)
-        assertNull(mDatabase.getGroupChatMemoryDao().get(private.ref.id))
-        assertNotNull(mDatabase.getGroupChatMemoryDao().get(shared.ref.id))
-        assertNotNull(mDatabase.getCharacterMemoryDao().get(other.ref.id))
+        assertNull(mDatabase.getMemoryDao().get(private.ref.id))
+        assertNotNull(mDatabase.getMemoryDao().get(shared.ref.id))
+        assertNotNull(mDatabase.getMemoryDao().get(other.ref.id))
         mDatabase.getGroupChatMemberDao().insertOrIgnore(GroupChatMember(mGroup, mCharA, 0))
-        assertEquals(1, mDatabase.getGroupChatMemoryDao().list(mGroup).size)
+        assertEquals(1, mDatabase.getMemoryDao().list(MemoryTarget.Group(mGroup).ownerKey).size)
     }
 
     /** 已提升的消息与摘要证据离群后成为快照，全部历史及便携包仍通过恢复校验。 */
@@ -302,7 +360,7 @@ class MemoryRepositoryTest {
 
         // 走真实移除入口后群消息仍在，角色记忆的当前和历史来源都应独立于成员表。
         mGroupChat.removeMember(mGroup, mCharA, expectedMemoryCount = 1)
-        assertNull(mDatabase.getGroupChatMemoryDao().get(summaryMemory.ref.id))
+        assertNull(mDatabase.getMemoryDao().get(summaryMemory.ref.id))
         assertNotNull(mDatabase.getGroupChatMessageDao().getMessageById(messageId))
         assertNotNull(mDatabase.getGroupChatSummaryDao().getById(summaryId))
         assertEquals(2, mMemory.history(promotedMessage.target, promotedMessage.ref).size)
@@ -330,7 +388,7 @@ class MemoryRepositoryTest {
             2,
             mMemory.importPackage(MemoryTarget.Character(mCharB), exported, emptyMap(), emptyMap())
         )
-        mDatabase.getCharacterMemoryDao().list(mCharB).forEach { entry ->
+        mDatabase.getMemoryDao().list(MemoryTarget.Character(mCharB).ownerKey).forEach { entry ->
             val history = mMemory.history(
                 MemoryTarget.Character(mCharB),
                 MemoryRef(MemoryTable.Character, entry.id)
@@ -406,13 +464,105 @@ class MemoryRepositoryTest {
         mMemory.save(target, MemoryDraft("future only"))
         val branch = mChat.createBranchSession(mSession, firstMessage, "Earlier")
         // 验证新分支仅保留分支点时的旧正文与原始不限人设/共享范围。
-        val copied = mDatabase.getChatMemoryDao().list(branch)
+        val copied = mDatabase.getMemoryDao().list(MemoryTarget.Chat(branch).ownerKey)
         assertEquals(listOf("early fact"), copied.map { it.fields.content.body })
         assertNull(copied.single().fields.personaId)
         assertNull(copied.single().privateCharacterId)
         assertEquals(1L, copied.single().fields.currentRevision)
         MemoryRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
     }
+
+    @Test
+    fun lateSummaryIdRemapsEvidenceWithoutExpandingBranchBoundary(): Unit = runBlocking {
+        val target = MemoryTarget.Chat(mSession)
+        val conversation = ConversationRef.Single(mSession)
+        val scenes = SceneStateRepository(
+            mDatabase,
+            AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
+        )
+        val first = message("first scene")
+        val future = message("future scene")
+        mChat.saveSummary(mSession, "early summary", first)
+        val summary = requireNotNull(mChat.getLatestSummary(mSession))
+        assertTrue(summary.id > future)
+        // 摘要晚于未来楼层创建，但可作为分支点前已生效事实的独立来源。
+        val initial = mMemory.saveAgent(
+            target, MemoryDraft("early fact"), null, 0,
+            listOf(chatEvidence(summary.id, summary.content, "ChatSummary")), floorMessageId = first
+        )
+        mMemory.saveAgent(
+            target,
+            MemoryDraft("future fact"),
+            initial.ref,
+            1,
+            listOf(chatEvidence(future, "future scene"))
+        )
+        scenes.update(
+            conversation,
+            0,
+            listOf(SceneStateChange(listOf("location"), JsonPrimitive("early"))),
+            first
+        )
+        scenes.update(
+            conversation,
+            1,
+            listOf(SceneStateChange(listOf("location"), JsonPrimitive("future"))),
+            future
+        )
+        val branch = mChat.createBranchSession(mSession, first, "Early branch")
+        val branchTarget = MemoryTarget.Chat(branch)
+        val copied = mMemory.observeEntries(branchTarget).first().single()
+        assertEquals("early fact", copied.fields.content.body)
+        assertEquals(
+            mChat.getLatestSummary(branch)?.id,
+            mMemory.history(branchTarget, copied.ref).single().sources.single().chatMessageId
+        )
+        assertEquals(
+            """{"location":"early"}""",
+            scenes.get(ConversationRef.Single(branch)).stateJson
+        )
+    }
+
+    @Test
+    fun rollingBackAnotherEarlierFloorStillRemovesRestoredAgentRevision(): Unit = runBlocking {
+        val target = MemoryTarget.Chat(mSession)
+        val initial = mMemory.save(target, MemoryDraft("confirmed"))
+        val first = message("first")
+        mMemory.saveAgent(
+            target,
+            MemoryDraft("first fact"),
+            initial.ref,
+            1,
+            listOf(chatEvidence(first, "first"))
+        )
+        val second = message("second")
+        mMemory.saveAgent(
+            target,
+            MemoryDraft("second fact"),
+            initial.ref,
+            2,
+            listOf(chatEvidence(second, "second"))
+        )
+        // 第二次截断要能够删除第一次回滚所恢复的 Agent 修订，同时保留玩家确认的旧版。
+        mDatabase.withTransaction { mMemory.rollbackFloor(target, second) }
+        assertEquals("first fact", mMemory.history(target, initial.ref).first().fields.content.body)
+        mDatabase.withTransaction { mMemory.rollbackFloor(target, first, truncate = true) }
+        val history = mMemory.history(target, initial.ref)
+        assertEquals("confirmed", history.first().fields.content.body)
+        assertTrue(history.all { it.fields.origin == "UserEdit" })
+    }
+
+    private fun chatEvidence(id: Long, body: String, kind: String = "ChatMessage") =
+        MemorySourceFields(
+            revisionId = 0,
+            sourceKind = kind,
+            confidence = "Observed",
+            sourceKey = "single/$mSession/$id",
+            chatMessageId = id,
+            fingerprint = MemoryRestoreValidator.fingerprint(body),
+            quote = body,
+            createdAt = 1,
+        )
 
     /** 导出仅附带当前条目及历史修订引用的人设，避免泄露其他角色的身份。 */
     @Test
@@ -453,7 +603,7 @@ class MemoryRepositoryTest {
         val firstMessage = message("early")
         val importBoundary = message("current")
         assertEquals(1, mMemory.importPackage(target, exported, emptyMap(), emptyMap()))
-        val imported = mDatabase.getChatMemoryDao().list(mSession).single()
+        val imported = mDatabase.getMemoryDao().list(MemoryTarget.Chat(mSession).ownerKey).single()
         assertEquals(
             listOf(importBoundary, importBoundary),
             mMemory.history(target, MemoryRef(MemoryTable.Chat, imported.id))
@@ -462,11 +612,12 @@ class MemoryRepositoryTest {
 
         // 从导入前的消息分支时不带入记忆，从导入边界分支时保留最新正文。
         val earlyBranch = mChat.createBranchSession(mSession, firstMessage, "Earlier")
-        assertTrue(mDatabase.getChatMemoryDao().list(earlyBranch).isEmpty())
+        assertTrue(mDatabase.getMemoryDao().list(MemoryTarget.Chat(earlyBranch).ownerKey).isEmpty())
         val currentBranch = mChat.createBranchSession(mSession, importBoundary, "Current")
         assertEquals(
             listOf("current imported fact"),
-            mDatabase.getChatMemoryDao().list(currentBranch).map { it.fields.content.body },
+            mDatabase.getMemoryDao().list(MemoryTarget.Chat(currentBranch).ownerKey)
+                .map { it.fields.content.body },
         )
         MemoryRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
     }
@@ -483,7 +634,7 @@ class MemoryRepositoryTest {
         val firstMessage = groupMessage("early")
         val importBoundary = groupMessage("current")
         assertEquals(1, mMemory.importPackage(target, exported, emptyMap(), emptyMap()))
-        val imported = mDatabase.getGroupChatMemoryDao().list(mGroup).single()
+        val imported = mDatabase.getMemoryDao().list(MemoryTarget.Group(mGroup).ownerKey).single()
         assertEquals(
             listOf(importBoundary, importBoundary),
             mMemory.history(target, MemoryRef(MemoryTable.Group, imported.id))
@@ -492,11 +643,14 @@ class MemoryRepositoryTest {
 
         // 同时验证导入前后的分支，防止修复时错误丢失本应保留的导入记忆。
         val earlyBranch = mGroupChat.createBranchSession(mGroup, firstMessage, "Earlier")
-        assertTrue(mDatabase.getGroupChatMemoryDao().list(earlyBranch).isEmpty())
+        assertTrue(
+            mDatabase.getMemoryDao().list(MemoryTarget.Group(earlyBranch).ownerKey).isEmpty()
+        )
         val currentBranch = mGroupChat.createBranchSession(mGroup, importBoundary, "Current")
         assertEquals(
             listOf("current imported fact"),
-            mDatabase.getGroupChatMemoryDao().list(currentBranch).map { it.fields.content.body },
+            mDatabase.getMemoryDao().list(MemoryTarget.Group(currentBranch).ownerKey)
+                .map { it.fields.content.body },
         )
         MemoryRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
     }
@@ -559,7 +713,7 @@ class MemoryRepositoryTest {
                 )
             }.isFailure,
         )
-        assertTrue(mDatabase.getCharacterMemoryDao().list(mCharA).isEmpty())
+        assertTrue(mDatabase.getMemoryDao().list(MemoryTarget.Character(mCharA).ownerKey).isEmpty())
         MemoryRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
     }
 
@@ -573,19 +727,14 @@ class MemoryRepositoryTest {
         val saved = requireNotNull(mDatabase.getChatSessionDao().getSessionById(mSession))
         assertFalse(saved.inheritCharacterMemory)
         assertTrue(saved.recallMemoryInNormalChat)
-        // 验证数据库触发器拦截非法 slotKey，且恢复校验器拒绝主表正文被篡改的库。
+        // 暂存库也必须拒绝不符合宿主规则的槽位，不依赖普通消息触发器。
         val entry = mMemory.save(MemoryTarget.Character(mCharA), MemoryDraft("safe"))
         val sql = mDatabase.openHelper.writableDatabase
-        assertTrue(
-            runCatching {
-                sql.execSQL(
-                    "UPDATE character_memories SET slotKey = 'wrong' WHERE id = ?",
-                    arrayOf(entry.ref.id),
-                )
-            }.isFailure,
-        )
+        sql.execSQL("UPDATE memories SET slotKey = 'wrong' WHERE id = ?", arrayOf(entry.ref.id))
+        assertTrue(runCatching { MemoryRestoreValidator.validate(sql) }.isFailure)
+        sql.execSQL("UPDATE memories SET slotKey = '0/0' WHERE id = ?", arrayOf(entry.ref.id))
         sql.execSQL(
-            "UPDATE character_memories SET body = 'tampered' WHERE id = ?",
+            "UPDATE memories SET body = 'tampered' WHERE id = ?",
             arrayOf(entry.ref.id),
         )
         assertTrue(runCatching { MemoryRestoreValidator.validate(sql) }.isFailure)
@@ -651,15 +800,15 @@ class MemoryRepositoryTest {
             MemoryTarget.Group(sessionId),
             MemoryDraft("$sourceKind fact", privateCharacterId = privateId)
         )
-        val revision = mDatabase.getGroupChatMemoryDao().revisions(entry.ref.id).single()
+        val revision = mDatabase.getMemoryDao().revisions(entry.ref.id).single()
         mDatabase.openHelper.writableDatabase.execSQL(
-            "DELETE FROM group_chat_memory_sources WHERE revisionId = ?",
+            "DELETE FROM memory_sources WHERE revisionId = ?",
             arrayOf(revision.id)
         )
         // 消息与摘要保留不同外键，恢复校验需分别验证各自的会话归属及指纹。
-        mDatabase.getGroupChatMemoryDao().insertSources(
+        mDatabase.getMemoryDao().insertSources(
             listOf(
-                GroupChatMemorySource(
+                MemorySourceEntity(
                     fields = MemorySourceFields(
                         revisionId = revision.id,
                         sourceKind = sourceKind,
@@ -681,16 +830,16 @@ class MemoryRepositoryTest {
     private suspend fun derived(messageId: Long, body: String): MemoryEntry {
         // 先通过仓库创建标准条目，再将首版用户来源替换为指向目标消息的派生来源。
         val entry = mMemory.save(MemoryTarget.Character(mCharA), MemoryDraft(body))
-        val revision = mDatabase.getCharacterMemoryDao().revisions(entry.ref.id).single()
+        val revision = mDatabase.getMemoryDao().revisions(entry.ref.id).single()
         mDatabase.openHelper.writableDatabase.execSQL(
-            "DELETE FROM character_memory_sources WHERE revisionId = ?",
+            "DELETE FROM memory_sources WHERE revisionId = ?",
             arrayOf(revision.id),
         )
         // 读取消息正文并计算指纹后写入观测来源记录。
         val message = requireNotNull(mDatabase.getChatMessageDao().getMessageById(messageId))
-        mDatabase.getCharacterMemoryDao().insertSources(
+        mDatabase.getMemoryDao().insertSources(
             listOf(
-                CharacterMemorySource(
+                MemorySourceEntity(
                     fields = MemorySourceFields(
                         revisionId = revision.id,
                         sourceKind = "ChatMessage",

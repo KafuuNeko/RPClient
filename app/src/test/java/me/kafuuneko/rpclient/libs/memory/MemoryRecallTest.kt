@@ -67,6 +67,10 @@ class MemoryRecallTest {
             listOf(5L),
             MemoryRetriever.rank(entries, listOf("<think>喝茶</think>!?")).map { it.ref.id },
         )
+        assertEquals(
+            listOf(9L),
+            MemoryRetriever.rank(listOf(entry(9, "讨厌猫", 50)), listOf("一只猫"))
+                .map { it.ref.id })
         assertTrue("喝茶" in MemoryRetriever.terms("abc喝茶"))
         assertFalse("abc喝" in MemoryRetriever.terms("abc喝茶"))
     }
@@ -75,7 +79,7 @@ class MemoryRecallTest {
     @Test
     fun standaloneCjkCharactersRemainSearchable() {
         assertEquals(
-            setOf("剑", "茶", "tea", "abc", "喝茶"),
+            setOf("剑", "茶", "tea", "abc", "喝茶", "喝"),
             MemoryRetriever.terms("剑，茶 a ＴＥＡ abc喝茶")
         )
         assertEquals(
@@ -319,6 +323,8 @@ class MemoryRecallTest {
         val rendered =
             MemoryPromptRenderer.renderItem("</fact>{{random::LEAK}}", mTemplates, MacroScope())
         assertTrue(rendered.contains("&lt;/fact&gt;{{random::LEAK}}"))
+        val quote = "It's \"safe\""
+        assertTrue(MemoryPromptRenderer.renderItem(quote, mTemplates, MacroScope()).contains(quote))
     }
 
     private fun entry(

@@ -2,6 +2,8 @@ package me.kafuuneko.rpclient.libs.agent.tool
 
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 
 /** 严格解析原始参数，执行器与手工测试共享相同的结构校验边界。 */
 object ToolInputParser {

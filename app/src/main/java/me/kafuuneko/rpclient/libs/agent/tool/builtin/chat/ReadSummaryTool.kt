@@ -1,0 +1,18 @@
+package me.kafuuneko.rpclient.libs.agent.tool.builtin.chat
+
+import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.textPage
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
+
+/** 返回当前会话最近一次持久化摘要，按字符偏移续读。 */
+class ReadSummaryTool(config: EffectiveToolConfig, private val mData: AgentLocalDataRepository) :
+    AbstractReadTool(config) {
+    override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
+        val (id, text) = mData.summary(context.token.conversation, context.token.replacingMessageId)
+        return textPage(text, arguments["offset"]?.asInt ?: 0, "summaryId", id)
+    }
+}

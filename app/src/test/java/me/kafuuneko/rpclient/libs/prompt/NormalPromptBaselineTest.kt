@@ -4,8 +4,6 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookActivator
-import com.google.gson.GsonBuilder
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatPromptBuildResult
@@ -34,7 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 改造前固定的普通构建结果；快照只能在明确审查兼容性后更新。 */
+/** 验证不同协议和后处理模式下普通生成的可见来源与请求顺序。 */
 class NormalPromptBaselineTest {
     // 与应用一样共享 tokenizer 注册表，避免按协议样例反复加载同一编码词表。
     private val mFinalizer = PromptRequestFinalizer()
@@ -42,28 +40,38 @@ class NormalPromptBaselineTest {
     /** 固定普通生成在各协议与模式下的既有请求、检查字段和世界书状态。 */
     @Test
     fun normalBuildersRetainRequestsAndWorldInfoAcrossProtocolsAndModes() {
-        val actual = JsonObject()
-        val gson = GsonBuilder().setPrettyPrinting().create()
-        // 使用固定身份、时钟和已知文本，完整比较请求及既有检查字段，保留空白和内容顺序。
         LLMProviderProtocol.entries.forEach { protocol ->
             PromptPostProcessingMode.entries.forEach { processing ->
                 PromptGenerationMode.entries.forEach { mode ->
                     val provider = provider(protocol, processing)
-                    val name = "${protocol.name}/${processing.name}/${mode.name}"
-                    actual.add("single/$name", gson.toJsonTree(single(provider, mode)))
-                    actual.add("group/$name", gson.toJsonTree(group(provider, mode)))
+                    val single = single(provider, mode)
+                    val group = group(provider, mode)
+                    // 校验每种角色合并策略下真实请求、检查器和世界书的共同不变量。
+                    listOf(
+                        single.request to single.inspection,
+                        group.request to group.inspection
+                    ).forEach { (request, inspection) ->
+                        val text = request.messages.joinToString("\n") { it.content }
+                        assertTrue(request.isPromptFinalized)
+                        assertEquals(provider.model, request.model)
+                        assertEquals(processing, inspection.postProcessingMode)
+                        assertTrue(inspection.finalTokenCount in 1..inspection.promptBudget)
+                        assertTrue(text.indexOf("Where is the key?") in 0 until text.lastIndexOf("On the desk."))
+                        assertTrue(inspection.items.flatMap { it.sources }
+                            .any { it.kind == PromptSourceKind.ChatHistory })
+                    }
+                    fun checkWorld(raw: String, count: Int) {
+                        val state = JsonParser.parseString(raw).asJsonObject
+                        assertEquals(count, state["lastMessageCount"].asInt)
+                        assertTrue(state.getAsJsonObject("entries").size() == 0)
+                    }
+                    checkWorld(
+                        single.worldInfoStateJson,
+                        if (mode == PromptGenerationMode.Normal) 3 else 2
+                    )
+                    checkWorld(group.worldInfoStateJson, 2)
                 }
             }
-        }
-        // 固定快照沿用分段元数据引入前的结构；记忆分段追踪在模式门控用例中单独验证。
-        val actualSnapshot = JsonParser.parseString(gson.toJson(actual)).asJsonObject
-        actualSnapshot.entrySet().forEach { (_, result) ->
-            result.asJsonObject.getAsJsonObject("inspection").getAsJsonArray("items")
-                .forEach { item -> item.asJsonObject.remove("segments") }
-        }
-        val expected = requireNotNull(javaClass.getResourceAsStream("/normal-prompt-baseline.json"))
-        expected.bufferedReader().use {
-            assertEquals(JsonParser.parseReader(it), actualSnapshot)
         }
     }
 

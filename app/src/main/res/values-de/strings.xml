@@ -1693,7 +1693,7 @@
     <string name="agent_tool_search_memory">Erinnerung suchen</string>
     <string name="agent_tool_read_memory">Erinnerung lesen</string>
     <string name="agent_tool_upsert_memory">Erinnerung speichern</string>
-    <string name="agent_tool_correct_memory">Erinnerung korrigieren</string>
+    <string name="agent_tool_read_summary">Zusammenfassung lesen</string>
     <string name="agent_tool_invalidate_memory">Erinnerung entwerten</string>
     <string name="agent_tool_promote_memory_scope">Erinnerungsbereich erweitern</string>
     <string name="agent_tool_roll_dice">Würfeln</string>
@@ -1877,11 +1877,14 @@
     <string name="tool_settings_test_timeout">Zeitüberschreitung. Prüfe den Host oder erhöhe das Timeout.</string>
     <string name="tool_settings_test_truncated">Das zugeordnete Ergebnis wurde gekürzt.</string>
     <string name="tool_settings_timeout_seconds">Timeout (Sekunden)</string>
-    <string name="tool_settings_tools_tip">Konfiguriere hier Webleser und eigene HTTP-Werkzeuge. Wähle im Tab „Agent“, welche Werkzeuge der Agent verwenden darf.</string>
     <string name="tool_settings_unbound">Nicht verknüpft</string>
     <string name="tool_settings_usage_hint_label">Zusätzlicher Nutzungshinweis</string>
     <string name="tool_settings_value_label">Wert</string>
     <string name="tool_settings_deleted_external_tool">Gelöschtes externes Werkzeug</string>
+    <string name="file_picker_unavailable">Keine App kann die Dateiauswahl öffnen.</string>
+    <string name="agent_scene_undo_conflict">Der Szenenstand hat sich geändert. Prüfe vor dem Rückgängigmachen die aktuelle Version.</string>
+    <string name="agent_decline">Ablehnen</string>
+    <string name="agent_policy_entry">Agentenrichtlinien</string>
     <string name="agent_policy_tab">Richtlinie</string>
     <string name="agent_policy_default">Ausgewogen</string>
     <string name="agent_policy_active">Aktiv</string>
@@ -1911,6 +1914,13 @@
     <string name="agent_policy_global">Gilt für alle Agent-Chats</string>
     <string name="agent_publish_answer">In der Gruppe veröffentlichen</string>
     <string name="agent_publish_desc">Alle Mitglieder sehen deine Antwort als Spielernachricht.</string>
+    <string name="agent_present_characters">Anwesende Figuren</string>
+    <string name="agent_relationships">Beziehungen</string>
+    <string name="agent_inventory_owner">Besitzer: %1$s</string>
+    <string name="agent_equipped">Ausgerüstet</string>
+    <string name="agent_unequipped">Nicht ausgerüstet</string>
+    <string name="agent_clear_waiting">Aufgabe abbrechen und entfernen</string>
+    <string name="agent_cancel_task">Aufgabe abbrechen</string>
     <string name="agent_location">Ort</string>
     <string name="agent_time">Zeit</string>
     <string name="agent_inventory">Inventar</string>
@@ -1918,4 +1928,6 @@
     <string name="agent_attributes">Attribute</string>
     <string name="agent_custom">Eigene Felder</string>
     <string name="agent_raw_json">JSON-Quelldaten anzeigen</string>
+    <string name="agent_limits_core_help">Pro Runde kann die Figur mehrere Werkzeuge nutzen. Jeder Aufruf zählt einzeln. Modellanfragen umfassen die letzte Antwort. Tokens begrenzen die gelesene und erzeugte Textmenge. Wartezeit auf dich zählt nicht zur aktiven Zeit. Das Werkzeugzeitlimit gilt pro Aufruf.</string>
+    <string name="agent_limits_group_help">Alle Figuren teilen sich Anfragen, Tokens und Zeit. Die Anzahl automatischer Runden begrenzt aufeinanderfolgende Sprechergruppen.</string>
 </resources>

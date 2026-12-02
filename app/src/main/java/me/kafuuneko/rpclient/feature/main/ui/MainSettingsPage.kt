@@ -28,8 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Book
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.Delete
@@ -135,8 +135,8 @@ import me.kafuuneko.rpclient.ui.theme.ProviderPendingColor
 import me.kafuuneko.rpclient.ui.theme.getMacaronColor
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
-import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
-import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpAvatar
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpMacroActionBar
@@ -231,7 +231,11 @@ internal fun MainSettingsPage(
             )
         }
         item { MemoryCenterEntryCard(onClick = { MainUiIntent.OpenMemoryCenter.emit() }) }
-        item { ToolSettingsEntryCard(onClick = { MainUiIntent.OpenToolSettings.emit() }) }
+        item {
+            ToolSettingsEntryCard(
+                onClick = { MainUiIntent.OpenToolSettings.emit() },
+                onPolicy = { MainUiIntent.OpenAgentPolicies.emit() })
+        }
         item { PromptBehaviorPanel(state.promptBehaviorState, emit) }
         item { MainUserWritingSettings(state.impersonationOutput, emit) }
         item { WorldInfoBudgetPanel(state.worldInfoBudgetState, emit) }
@@ -285,7 +289,7 @@ private fun AppearancePanel(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             AppThemeMode.entries.forEach { themeMode ->
-                FilterChip(
+                PageFilterChip(
                     selected = themeMode == state.themeMode,
                     onClick = { MainUiIntent.SelectThemeMode(themeMode).emit() },
                     label = { Text(stringResource(themeMode.titleRes())) },
@@ -751,7 +755,7 @@ private fun PromptPostProcessingModeDropdown(
         onExpandedChange = { expanded = it && enabled },
         modifier = Modifier.fillMaxWidth(),
     ) {
-        OutlinedTextField(
+        PageOutlinedTextField(
             value = stringResource(selectedMode?.titleRes() ?: R.string.no_enabled_model),
             onValueChange = {},
             enabled = enabled,
@@ -1046,24 +1050,36 @@ private fun MemoryCenterEntryCard(onClick: () -> Unit) {
 }
 
 @Composable
-private fun ToolSettingsEntryCard(onClick: () -> Unit) {
+private fun ToolSettingsEntryCard(onClick: () -> Unit, onPolicy: () -> Unit) {
     RpSettingsGroup {
+        RpSettingsTile(
+            icon = Icons.Rounded.Tune,
+            iconColor = AccentIndigoColor,
+            iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.agent_policy_entry),
+            onClick = onPolicy,
+            trailing = { ToolSettingsEntryArrow() },
+        )
+        RpSettingsDivider()
         RpSettingsTile(
             icon = Icons.Rounded.Build,
             iconColor = AccentAmberColor,
             iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
             title = stringResource(R.string.tool_settings_title),
             onClick = onClick,
-            trailing = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
-                    modifier = Modifier.size(18.dp),
-                )
-            },
+            trailing = { ToolSettingsEntryArrow() },
         )
     }
+}
+
+@Composable
+private fun ToolSettingsEntryArrow() {
+    Icon(
+        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
+        modifier = Modifier.size(18.dp),
+    )
 }
 
 @Composable
@@ -1143,7 +1159,7 @@ private fun SummaryProviderSelector(
         onExpandedChange = { expanded = it },
         modifier = Modifier.fillMaxWidth(),
     ) {
-        OutlinedTextField(
+        PageOutlinedTextField(
             value = selectedName,
             onValueChange = {},
             readOnly = true,
@@ -1259,7 +1275,7 @@ private fun ConversationSummarySettings(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SummaryInjectionRole.entries.forEach { role ->
-                        FilterChip(
+                        PageFilterChip(
                             selected = role == injectionState.role,
                             onClick = {
                                 MainUiIntent.SelectSummaryInjectionRole(role).emit()
@@ -1298,7 +1314,7 @@ private fun <T> SettingsDropdown(
         onExpandedChange = { expanded = it },
         modifier = Modifier.fillMaxWidth(),
     ) {
-        OutlinedTextField(
+        PageOutlinedTextField(
             value = stringResource(optionTitleRes(selected)),
             onValueChange = {},
             readOnly = true,
@@ -1412,7 +1428,7 @@ private fun AutoSaveSettingField(
     // 切换人设或设置分组可能直接移除输入框，此时也要保存最后的输入。
     DisposableEffect(Unit) { onDispose { commit() } }
 
-    OutlinedTextField(
+    PageOutlinedTextField(
         value = draft ?: value,
         onValueChange = { draft = it },
         modifier = modifier.onFocusChanged { if (!it.isFocused) commit() },

@@ -1700,7 +1700,7 @@
     <string name="agent_tool_search_memory">Rechercher une mémoire</string>
     <string name="agent_tool_read_memory">Lire une mémoire</string>
     <string name="agent_tool_upsert_memory">Enregistrer une mémoire</string>
-    <string name="agent_tool_correct_memory">Corriger une mémoire</string>
+    <string name="agent_tool_read_summary">Lire le résumé</string>
     <string name="agent_tool_invalidate_memory">Invalider une mémoire</string>
     <string name="agent_tool_promote_memory_scope">Étendre la portée mémoire</string>
     <string name="agent_tool_roll_dice">Lancer les dés</string>
@@ -1884,11 +1884,14 @@
     <string name="tool_settings_test_timeout">Délai dépassé. Vérifiez l\'hôte ou augmentez le délai d\'attente.</string>
     <string name="tool_settings_test_truncated">Le résultat mappé a été tronqué.</string>
     <string name="tool_settings_timeout_seconds">Délai d\'attente (secondes)</string>
-    <string name="tool_settings_tools_tip">Configurez ici les lecteurs web et les outils HTTP personnalisés. Choisissez les outils utilisables dans l’onglet Agent.</string>
     <string name="tool_settings_unbound">Non associé</string>
     <string name="tool_settings_usage_hint_label">Indication d\'utilisation supplémentaire</string>
     <string name="tool_settings_value_label">Valeur</string>
     <string name="tool_settings_deleted_external_tool">Outil externe supprimé</string>
+    <string name="file_picker_unavailable">Aucune application ne peut ouvrir le sélecteur de fichiers.</string>
+    <string name="agent_scene_undo_conflict">La scène a changé. Vérifiez sa dernière version avant d’annuler.</string>
+    <string name="agent_decline">Refuser</string>
+    <string name="agent_policy_entry">Stratégies de l’agent</string>
     <string name="agent_policy_tab">Politique</string>
     <string name="agent_policy_default">Équilibré</string>
     <string name="agent_policy_active">Active</string>
@@ -1918,6 +1921,13 @@
     <string name="agent_policy_global">Actif dans toutes les conversations Agent</string>
     <string name="agent_publish_answer">Publier dans le groupe</string>
     <string name="agent_publish_desc">Tous les membres verront votre réponse comme un message de joueur.</string>
+    <string name="agent_present_characters">Personnages présents</string>
+    <string name="agent_relationships">Relations</string>
+    <string name="agent_inventory_owner">Propriétaire : %1$s</string>
+    <string name="agent_equipped">Équipé</string>
+    <string name="agent_unequipped">Non équipé</string>
+    <string name="agent_clear_waiting">Annuler et effacer cette tâche</string>
+    <string name="agent_cancel_task">Annuler la tâche</string>
     <string name="agent_location">Lieu</string>
     <string name="agent_time">Temps</string>
     <string name="agent_inventory">Inventaire</string>
@@ -1925,4 +1935,6 @@
     <string name="agent_attributes">Attributs</string>
     <string name="agent_custom">Champs personnalisés</string>
     <string name="agent_raw_json">Voir le JSON brut</string>
+    <string name="agent_limits_core_help">Un personnage peut utiliser plusieurs outils par tour. Chaque appel compte séparément. Les requêtes au modèle incluent la réponse finale. Les tokens limitent le texte lu et produit. Le temps actif exclut votre temps de réponse. Le délai par outil concerne un seul appel.</string>
+    <string name="agent_limits_group_help">Tous les personnages partagent les requêtes, les tokens et le temps. La limite de séries automatiques fixe le nombre de groupes qui peuvent répondre de suite.</string>
 </resources>

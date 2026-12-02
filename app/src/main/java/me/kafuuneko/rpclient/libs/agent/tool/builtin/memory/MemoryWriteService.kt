@@ -3,34 +3,36 @@ package me.kafuuneko.rpclient.libs.agent.tool.builtin.memory
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
-import me.kafuuneko.rpclient.libs.agent.tool.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.base.LocalChangePlan
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
+import me.kafuuneko.rpclient.libs.memory.MemoryConflictException
 import me.kafuuneko.rpclient.libs.memory.MemoryDraft
+import me.kafuuneko.rpclient.libs.memory.MemoryEntry
 import me.kafuuneko.rpclient.libs.memory.MemoryKind
 import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
 import me.kafuuneko.rpclient.libs.memory.MemoryStatus
 import me.kafuuneko.rpclient.libs.memory.MemoryTable
 import me.kafuuneko.rpclient.libs.room.entity.MemorySourceFields
-import me.kafuuneko.rpclient.libs.room.repository.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.utils.jsonObject
 
 /** 记忆操作的持久化身份，类名变化不改变检查点编码。 */
 enum class MemoryOperation(val id: String) {
-    Upsert("upsert_memory"), Correct("correct_memory"), Invalidate("invalidate_memory"), Promote("promote_memory_scope")
+    Upsert("upsert_memory"), Invalidate("invalidate_memory"), Promote("promote_memory_scope")
 }
 
 /**
  * 记忆写入领域服务，同时承担准备、叠加预览和最终回复提案提交。
  * - 不持有当前调用状态，不自行开启跨网络或检查点 IO 的事务。
- * - 用户证据即时提交，待正文证据仅保存提案。
+ * - 所有变更随最终消息一起提交。
  */
 class MemoryWriteService(
     private val mData: AgentLocalDataRepository,
@@ -40,9 +42,15 @@ class MemoryWriteService(
     override val operations = MemoryOperation.entries.mapTo(linkedSetOf()) { it.id }
 
     /** 在已授权记忆之上叠加当前运行提案，预览修订不会被误报为永久保存。 */
-    suspend fun memoryView(context: ToolExecutionContext): List<JsonObject> {
+    suspend fun memoryView(context: ToolExecutionContext): List<JsonObject> =
+        memoryView(mData.memories(context), mData.proposals(context.token.runId))
+
+    private fun memoryView(
+        entries: List<MemoryEntry>,
+        proposals: List<JsonObject>
+    ): List<JsonObject> {
         // 先加载数据库内当前会话可见的已提交记忆快照。
-        val view = mData.memories(context).map { entry ->
+        val view = entries.map { entry ->
             jsonObject(
                 "memoryId" to entry.ref.id,
                 "table" to entry.ref.table.name,
@@ -54,7 +62,7 @@ class MemoryWriteService(
             )
         }.toMutableList()
         // 按执行顺序叠加本轮未提交提案，显式标记 proposed 与预览修订号。
-        mData.proposals(context.token.runId).forEach { proposal ->
+        proposals.forEach { proposal ->
             val operation = proposal["operation"].asString
             if (operation !in operations || operation == MemoryOperation.Promote.id
             ) return@forEach
@@ -94,33 +102,20 @@ class MemoryWriteService(
             if (operation == MemoryOperation.Upsert && !hasMemoryId(proposal)) {
                 normalizeNewMemoryIdentity(context, proposal)
             }
-            val dependent = dependsOnPending(context, proposal)
-            val committedEvidence = mData.validateEvidence(context, proposal, dependent)
-            val immediate =
-                committedEvidence && !dependent && context.token.replacingMessageId == null
+            mData.bindEvidence(context, proposal)
             proposal.addProperty("proposalId", context.invocationId)
+            // 本次规划共用同一份可见记忆与暂存快照，提交时仍在事务内复核。
+            val entries = mData.memories(context)
+            val proposals = mData.proposals(context.token.runId)
             if (operation == MemoryOperation.Upsert && !hasMemoryId(proposal)) {
-                reuseDuplicate(context, proposal)?.let { return it }
+                reuseDuplicate(context, proposal, entries, proposals)?.let { return it }
             }
-            validateMemoryWrite(
-                context,
-                proposal,
-                committedEvidence
-            )
-            val confirmation = promotionConfirmation(context, proposal, operation)
-            val result = ToolResult.Success(
-                jsonObject("proposal" to proposal),
-                if (immediate) ToolWriteDisposition.Committed else ToolWriteDisposition.Proposed
-            )
-            return LocalChangePlan(result, confirmation) {
-                if (immediate) check(
-                    commit(
-                        context,
-                        proposal,
-                        proposal["sourceMessageId"].asLong
-                    )
-                ) { "Evidence rejected" }
-            }
+            val entry = if (hasMemoryId(proposal)) memoryView(entries, proposals).firstOrNull {
+                it["memoryId"] == proposal["memoryId"] && it["table"] == proposal["table"]
+            } else null
+            validateMemoryWrite(proposal, entry)
+            val confirmation = promotionConfirmation(entry, operation)
+            return staged(proposal, confirmation)
         } catch (error: CancellationException) {
             throw error
         } catch (error: ToolPreparationException) {
@@ -132,26 +127,47 @@ class MemoryWriteService(
         }
     }
 
-    /** 同轮重复提案直接复用，已保存同内容条目转换为带版本的幂等更新。 */
-    private suspend fun reuseDuplicate(
-        context: ToolExecutionContext,
-        proposal: JsonObject
-    ): LocalChangePlan? {
-        // 同轮已提出相同内容时直接复用原提案，避免重复创建两条记忆。
-        val duplicate = mData.proposals(context.token.runId).firstOrNull {
-            it["operation"].asString == MemoryOperation.Upsert.id && it["body"] == proposal["body"] && it["kind"] == proposal["kind"] && !it.has(
-                "memoryId"
+    private fun staged(
+        proposal: JsonObject,
+        confirmation: ToolResult.AwaitingUser? = null
+    ): LocalChangePlan {
+        val preview = jsonObject(
+            "staged" to true, "action" to proposal["operation"].asString,
+            "proposalId" to proposal["proposalId"].asString,
+            "nextRevision" to (proposal["expectedRevision"]?.asLong ?: 0L) + 1L,
+        )
+        for (key in listOf("table", "memoryId", "visibility")) proposal[key]?.let {
+            preview.add(
+                key,
+                it
             )
         }
-        if (duplicate != null) return LocalChangePlan(
-            ToolResult.Success(
-                jsonObject("proposal" to duplicate),
-                ToolWriteDisposition.Proposed
-            )
-        ) { }
-        // 已存在完全同内容同分类的会话记忆时转为幂等更新，避免产生重复条目。
-        mData.memories(context)
-            .firstOrNull { entry -> entry.ref.table.name != MemoryTable.Character.name && entry.fields.content.body == proposal["body"].asString && entry.fields.content.kind == proposal["kind"].asString }
+        return LocalChangePlan(
+            ToolResult.Success(preview, ToolWriteDisposition.Proposed),
+            confirmation,
+            proposal
+        )
+    }
+
+    /** 同轮重复提案直接复用，已保存同内容条目转换为带版本的幂等更新。 */
+    private fun reuseDuplicate(
+        context: ToolExecutionContext,
+        proposal: JsonObject, entries: List<MemoryEntry>, proposals: List<JsonObject>,
+    ): LocalChangePlan? {
+        // 同轮已提出相同内容时直接复用原提案，避免重复创建两条记忆。
+        val privateId = privateReader(context, proposal)
+        val duplicate = proposals.firstOrNull {
+            it["operation"] == proposal["operation"] && it["body"] == proposal["body"] &&
+                it["kind"] == proposal["kind"] && privateReader(context, it) == privateId &&
+                (it["sourceMessageId"]?.asLong ?: 0L) == (proposal["sourceMessageId"]?.asLong
+                ?: 0L) && !it.has("memoryId")
+        }
+        if (duplicate != null) return staged(duplicate)
+        entries.firstOrNull { entry ->
+            entry.target == mData.target(context) && entry.privateCharacterId == privateId &&
+                entry.fields.personaId == context.personaId && entry.fields.content.body == proposal["body"].asString &&
+                entry.fields.content.kind == proposal["kind"].asString
+        }
             ?.let { existing ->
                 proposal.addProperty("memoryId", existing.ref.id)
                 proposal.addProperty("table", existing.ref.table.name)
@@ -162,16 +178,13 @@ class MemoryWriteService(
 
     /** 提升范围时保留事件与关系的强制确认，自动提升策略不能放宽这两类事实。 */
     private suspend fun promotionConfirmation(
-        context: ToolExecutionContext,
-        proposal: JsonObject,
+        entry: JsonObject?,
         operation: MemoryOperation
     ): ToolResult.AwaitingUser? {
         // 记忆范围提升默认要求用户显式确认；即便开启自动提升，事件与关系仍必须确认。
         return if (operation == MemoryOperation.Promote) {
-            val entry = mData.memories(context)
-                .firstOrNull { it.ref.id == proposal["memoryId"].asLong && it.ref.table.name == proposal["table"].asString }
-                ?: throw ToolPreparationException(ToolErrorCode.MEMORY_NOT_VISIBLE)
-            if (!mRuns.policy().autoPromoteMemory || entry.fields.content.kind in setOf(
+            requireNotNull(entry)
+            if (!mRuns.policy().autoPromoteMemory || entry["kind"].asString in setOf(
                     MemoryKind.event.name,
                     MemoryKind.relationship.name
                 )
@@ -180,7 +193,7 @@ class MemoryWriteService(
                 kind = ToolUserRequestKind.LocalWriteConfirmation,
                 details = jsonObject(
                     "operation" to operation.id,
-                    "excerpt" to entry.fields.content.body.take(1000)
+                    "excerpt" to entry["body"].asString.take(1000)
                 )
             ) else null
         } else null
@@ -217,10 +230,8 @@ class MemoryWriteService(
     }
 
     /** 参数的条件必填和乐观版本在准备阶段拒绝；未发生的剧情不能取得通用记忆提升资格。 */
-    private suspend fun validateMemoryWrite(
-        context: ToolExecutionContext,
-        proposal: JsonObject,
-        immediate: Boolean
+    private fun validateMemoryWrite(
+        proposal: JsonObject, view: JsonObject?,
     ) {
         val id = proposal["memoryId"]?.takeUnless { it.isJsonNull }?.asLong
         if (id == null) {
@@ -233,31 +244,11 @@ class MemoryWriteService(
             throw ToolPreparationException(ToolErrorCode.INCOMPLETE_MEMORY_IDENTITY)
         }
         // 目标记忆必须存在于当前可见集，防止跨会话主键越权。
-        val entry = mData.memories(context)
-            .firstOrNull { it.ref.id == id && it.ref.table.name == proposal["table"].asString }
-            ?: throw ToolPreparationException(ToolErrorCode.MEMORY_NOT_VISIBLE)
-        val view = memoryView(context)
-            .first { it["memoryId"]?.asLong == id && it["table"]?.asString == entry.ref.table.name }
+        if (view == null) throw ToolPreparationException(ToolErrorCode.MEMORY_NOT_VISIBLE)
         if (view["status"].asString != MemoryStatus.Active.name) {
             throw ToolPreparationException(ToolErrorCode.MEMORY_PENDING_INVALIDATION)
         }
-        if (immediate && view["revision"].asLong != entry.fields.currentRevision) {
-            throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
-        }
-        // 范围提升必须使用已提交证据且只能从会话表提升。
-        if (proposal["operation"].asString == MemoryOperation.Promote.id) {
-            if (entry.ref.table.name == MemoryTable.Character.name) {
-                throw ToolPreparationException(ToolErrorCode.INHERITED_MEMORY_READ_ONLY)
-            }
-            if (!immediate) {
-                throw ToolPreparationException(ToolErrorCode.PROMOTION_REQUIRES_COMMITTED_EVIDENCE)
-            }
-            if (entry.fields.currentRevision != proposal["expectedRevision"].asLong) {
-                throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
-            }
-            return
-        }
-        if (entry.ref.table.name == MemoryTable.Character.name) {
+        if (view["table"].asString == MemoryTable.Character.name) {
             throw ToolPreparationException(ToolErrorCode.INHERITED_MEMORY_READ_ONLY)
         }
         // 连续提案使用叠加视图的版本；已提交来源不能越过尚未发生的前序变更。
@@ -267,21 +258,8 @@ class MemoryWriteService(
         }
     }
 
-    /** 检查乐观版本是否依赖待提交记忆提案，防止越过前序变更。 */
-    override suspend fun dependsOnPending(
-        context: ToolExecutionContext,
-        proposal: JsonObject,
-    ): Boolean {
-        val expected =
-            proposal["expectedRevision"]?.takeUnless { it.isJsonNull }?.asLong ?: return false
-        val memoryId = proposal["memoryId"]?.takeUnless { it.isJsonNull }?.asLong ?: return false
-        val table = proposal["table"]?.takeUnless { it.isJsonNull }?.asString ?: return false
-        val existing =
-            mData.memories(context)
-                .firstOrNull { it.ref.id == memoryId && it.ref.table.name == table }
-                ?: return false
-        return existing.fields.currentRevision != expected
-    }
+    private fun privateReader(context: ToolExecutionContext, proposal: JsonObject): Long? =
+        context.characterId.takeIf { proposal["visibility"]?.asString == "private" }
 
     /** 短事务内复核证据与修订，继承条目只能通过显式提升授权写入。 */
     override suspend fun commit(
@@ -291,7 +269,9 @@ class MemoryWriteService(
     ): Boolean {
         val source = mData.proposalSource(context, proposal, finalMessageId) ?: return false
         val sourceId = source.id
-        val quote = proposal["evidence"].asString
+        val quote = proposal["evidence"]?.asString.orEmpty()
+        val exact = AgentLocalDataRepository.matchEvidenceQuote(source.content, quote)
+        val start = exact?.let(source.content::indexOf)
         val operation = proposal["operation"].asString
         // 引用只能来自当前可见集；写入继承条目必须显式提升授权，不能跨表偷偷改通用记忆。
         val existing = proposal["memoryId"]?.asLong?.takeIf { it > 0 }?.let { id ->
@@ -302,12 +282,16 @@ class MemoryWriteService(
         if (existing != null && existing.fields.currentRevision != proposal["expectedRevision"].asLong) return false
         if (operation == MemoryOperation.Promote.id) {
             requireNotNull(existing)
-            mMemories.promote(
-                existing.target,
-                existing.ref,
-                proposal["expectedRevision"].asLong,
-                context.characterId
-            )
+            try {
+                mMemories.promote(
+                    existing.target,
+                    existing.ref,
+                    proposal["expectedRevision"].asLong,
+                    context.characterId
+                )
+            } catch (_: MemoryConflictException) {
+                return false
+            }
             return true
         }
         require(existing == null || existing.target == mData.target(context)) { "Inherited memory is read only" }
@@ -320,9 +304,12 @@ class MemoryWriteService(
             status = if (operation == MemoryOperation.Invalidate.id) MemoryStatus.Invalidated else MemoryStatus.Active,
             importance = existing?.fields?.content?.importance ?: 50,
             pinned = existing?.fields?.content?.pinned ?: false,
-            personaId = existing?.fields?.personaId ?: context.personaId,
-            privateCharacterId = existing?.privateCharacterId
-                ?: if (context.token.conversation is ConversationRef.Group) context.characterId else null
+            personaId = if (existing != null) existing.fields.personaId else context.personaId,
+            privateCharacterId = if (existing != null) existing.privateCharacterId else privateReader(
+                context,
+                proposal
+            ),
+            overrideCharacterMemoryId = existing?.overrideCharacterMemoryId,
         )
         val evidence = MemorySourceFields(
             0,
@@ -331,12 +318,17 @@ class MemoryWriteService(
             sourceKey = "${context.token.conversation.key}/$sourceId",
             chatMessageId = sourceId.takeIf { context.token.conversation is ConversationRef.Single },
             groupMessageId = sourceId.takeIf { context.token.conversation is ConversationRef.Group },
-            authorKey = if (source.user) "user/${context.personaId}" else "character/${context.characterId}",
+            authorKey = when {
+                source.user -> "user"
+                context.token.conversation is ConversationRef.Single -> "character/" + context.characterId
+                source.speakerCharacterId != null -> "character/" + source.speakerCharacterId
+                else -> source.speaker.orEmpty()
+            },
             fingerprint = MemoryRestoreValidator.fingerprint(source.content),
-            quote = quote,
-            rangeStart = source.content.indexOf(quote),
-            rangeEnd = source.content.indexOf(quote) + quote.length,
-            originRef = context.invocationId,
+            quote = exact ?: quote,
+            rangeStart = start,
+            rangeEnd = start?.let { it + exact.length },
+            originRef = proposal["proposalId"]?.asString ?: context.invocationId,
             createdAt = System.currentTimeMillis()
         )
         mMemories.saveAgent(
@@ -344,7 +336,8 @@ class MemoryWriteService(
             draft,
             existing?.ref,
             proposal["expectedRevision"]?.asLong ?: 0,
-            listOf(evidence)
+            listOf(evidence),
+            finalMessageId,
         )
         return true
     }

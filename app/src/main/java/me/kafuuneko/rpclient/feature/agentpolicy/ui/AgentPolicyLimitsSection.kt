@@ -24,6 +24,7 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentLimitDraft
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentLimitField
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiIntent
+import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyLimits
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.RpNumberStepper
 import me.kafuuneko.rpclient.ui.widgets.RpPanel
@@ -119,89 +120,85 @@ private fun CoreLimitsPanel(
                 if (interactive) AgentPolicyUiIntent.ResetDefaultLimits.emit()
             },
         )
+        Text(
+            stringResource(R.string.agent_limits_core_help),
+            style = MaterialTheme.typography.bodySmall
+        )
         // 轮次、调用次数与模型请求次数限额。
-        RpNumberStepper(
-            title = stringResource(R.string.agent_limit_rounds),
-            value = draft.rounds,
-            enabled = interactive,
-            min = 1,
-            max = 50,
-            step = 1,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.Rounds, value).emit()
-            },
+        AgentLimitStepper(
+            R.string.agent_limit_rounds,
+            draft.rounds,
+            AgentLimitField.Rounds,
+            AgentPolicyLimits.Rounds,
+            interactive,
+            emit
         )
-        RpNumberStepper(
-            title = stringResource(R.string.agent_limit_calls),
-            value = draft.calls,
-            enabled = interactive,
-            min = 1,
-            max = 200,
-            step = 1,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.Calls, value).emit()
-            },
+        AgentLimitStepper(
+            R.string.agent_limit_calls,
+            draft.calls,
+            AgentLimitField.Calls,
+            AgentPolicyLimits.Calls,
+            interactive,
+            emit
         )
-        RpNumberStepper(
-            title = stringResource(R.string.agent_limit_requests),
-            value = draft.requests,
-            enabled = interactive,
-            min = 1,
-            max = 50,
-            step = 1,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.Requests, value).emit()
-            },
+        AgentLimitStepper(
+            R.string.agent_limit_requests,
+            draft.requests,
+            AgentLimitField.Requests,
+            AgentPolicyLimits.Requests,
+            interactive,
+            emit
         )
         // Token 预算、主动执行时限与单工具超时。
-        RpNumberStepper(
-            title = stringResource(R.string.agent_limit_tokens),
-            value = draft.tokens,
-            enabled = interactive,
-            min = 1_000,
-            max = 2_000_000,
-            step = 4_000,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.Tokens, value).emit()
-            },
+        AgentLimitStepper(
+            R.string.agent_limit_tokens,
+            draft.tokens,
+            AgentLimitField.Tokens,
+            AgentPolicyLimits.Tokens,
+            interactive,
+            emit
         )
-        RpNumberStepper(
-            title = stringResource(R.string.agent_limit_seconds),
-            value = draft.seconds,
-            enabled = interactive,
-            min = 10,
-            max = 3_600,
-            step = 30,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.Seconds, value).emit()
-            },
+        AgentLimitStepper(
+            R.string.agent_limit_seconds,
+            draft.seconds,
+            AgentLimitField.Seconds,
+            AgentPolicyLimits.Seconds,
+            interactive,
+            emit
         )
-        RpNumberStepper(
-            title = stringResource(R.string.agent_limit_tool_seconds),
-            value = draft.toolSeconds,
-            enabled = interactive,
-            min = 1,
-            max = 3_600,
-            step = 5,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.ToolSeconds, value).emit()
-            },
+        AgentLimitStepper(
+            R.string.agent_limit_tool_seconds,
+            draft.toolSeconds,
+            AgentLimitField.ToolSeconds,
+            AgentPolicyLimits.ToolSeconds,
+            interactive,
+            emit
         )
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
-        )
-        RpPercentageSlider(
-            title = stringResource(R.string.agent_limit_watermark),
-            value = draft.watermark.toIntOrNull() ?: AgentLimitDraft.DEFAULT_WATERMARK,
-            helper = stringResource(R.string.agent_limit_watermark_desc),
-            valueRange = 10..100,
-            enabled = interactive,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.Watermark, value.toString()).emit()
-            },
-        )
+        AgentCompressionLimit(draft.watermark, interactive, emit)
     }
+}
+
+/** 压缩水位与核心限额共用操作权限，仍保留独立帮助文案。 */
+@Composable
+private fun AgentCompressionLimit(
+    watermark: String,
+    interactive: Boolean,
+    emit: AgentPolicyUiIntent.() -> Unit,
+) {
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+    )
+    RpPercentageSlider(
+        title = stringResource(R.string.agent_limit_watermark),
+        value = watermark.toIntOrNull() ?: AgentPolicyLimits.Watermark.default,
+        helper = stringResource(R.string.agent_limit_watermark_desc),
+        valueRange = AgentPolicyLimits.Watermark.range,
+        enabled = interactive,
+        onValueChange = { value ->
+            AgentPolicyUiIntent.ChangeLimit(AgentLimitField.Watermark, value.toString()).emit()
+        },
+    )
 }
 
 /** 渲染群聊共享批次的请求数、Token、自动批次数与活跃时间上限。 */
@@ -213,50 +210,55 @@ private fun GroupLimitsPanel(
 ) {
     RpPanel {
         RpSectionHeader(title = stringResource(R.string.group_chat))
+        Text(
+            stringResource(R.string.agent_limits_group_help),
+            style = MaterialTheme.typography.bodySmall
+        )
         // 群聊成员共享同一批次的请求、Token、自动轮次与活跃时间预算。
-        RpNumberStepper(
-            title = stringResource(R.string.agent_limit_group_requests),
-            value = draft.groupRequests,
-            enabled = interactive,
-            min = 1,
-            max = 500,
-            step = 1,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.GroupRequests, value).emit()
-            },
+        AgentLimitStepper(
+            R.string.agent_limit_group_requests,
+            draft.groupRequests,
+            AgentLimitField.GroupRequests,
+            AgentPolicyLimits.GroupRequests,
+            interactive,
+            emit
         )
-        RpNumberStepper(
-            title = stringResource(R.string.agent_limit_group_tokens),
-            value = draft.groupTokens,
-            enabled = interactive,
-            min = 1_000,
-            max = 10_000_000,
-            step = 16_000,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.GroupTokens, value).emit()
-            },
+        AgentLimitStepper(
+            R.string.agent_limit_group_tokens,
+            draft.groupTokens,
+            AgentLimitField.GroupTokens,
+            AgentPolicyLimits.GroupTokens,
+            interactive,
+            emit
         )
-        RpNumberStepper(
-            title = stringResource(R.string.agent_limit_auto_batches),
-            value = draft.autoBatches,
-            enabled = interactive,
-            min = 1,
-            max = 50,
-            step = 1,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.AutoBatches, value).emit()
-            },
+        AgentLimitStepper(
+            R.string.agent_limit_auto_batches,
+            draft.autoBatches,
+            AgentLimitField.AutoBatches,
+            AgentPolicyLimits.AutoBatches,
+            interactive,
+            emit
         )
-        RpNumberStepper(
-            title = stringResource(R.string.agent_limit_group_seconds),
-            value = draft.groupSeconds,
-            enabled = interactive,
-            min = 1,
-            max = 10_800,
-            step = 60,
-            onValueChange = { value ->
-                AgentPolicyUiIntent.ChangeLimit(AgentLimitField.GroupSeconds, value).emit()
-            },
+        AgentLimitStepper(
+            R.string.agent_limit_group_seconds,
+            draft.groupSeconds,
+            AgentLimitField.GroupSeconds,
+            AgentPolicyLimits.GroupSeconds,
+            interactive,
+            emit
         )
     }
+}
+
+
+@Composable
+private fun AgentLimitStepper(
+    @StringRes title: Int, value: String, field: AgentLimitField, limits: AgentPolicyLimits,
+    enabled: Boolean, emit: AgentPolicyUiIntent.() -> Unit,
+) {
+    RpNumberStepper(
+        title = stringResource(title), value = value, enabled = enabled,
+        min = limits.range.first, max = limits.max, step = limits.step,
+        onValueChange = { AgentPolicyUiIntent.ChangeLimit(field, it).emit() },
+    )
 }

@@ -34,6 +34,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +49,7 @@ import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterUiInt
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterUiState
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCharacterItem
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryRecallLimitField
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.ui.dialog.NumericEditDialog
 import me.kafuuneko.rpclient.ui.dialog.NumericEditQuickOption
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
@@ -56,6 +58,7 @@ import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.theme.CharacterAccentColors
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageButton
 import me.kafuuneko.rpclient.ui.widgets.RpAvatar
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
@@ -64,10 +67,10 @@ import me.kafuuneko.rpclient.ui.widgets.RpPanel
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsDivider
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsTile
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsValueTile
 import me.kafuuneko.rpclient.ui.widgets.RpTagPill
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
-import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
 
 /**
  * 展示角色记忆目录和召回额度。
@@ -79,15 +82,21 @@ import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
 fun MemoryCenterLayout(
     state: MemoryCenterUiState,
     emit: MemoryCenterUiIntent.() -> Unit,
+    avatars: Map<Long, ImageBitmap> = emptyMap(),
 ) {
     BackHandler(enabled = state is MemoryCenterUiState.Normal) {
         MemoryCenterUiIntent.Back.emit()
     }
     when (state) {
         MemoryCenterUiState.None -> Unit
-        is MemoryCenterUiState.Finished -> MemoryCenterLayout(state = state.previous, emit = {})
+        is MemoryCenterUiState.Finished -> MemoryCenterLayout(
+            state = state.previous,
+            emit = {},
+            avatars = avatars
+        )
+
         is MemoryCenterUiState.Normal -> {
-            NormalView(state = state, emit = emit)
+            NormalView(state = state, emit = emit, avatars = avatars)
             DialogSwitch(dialog = state.dialog, emit = emit)
         }
     }
@@ -95,12 +104,13 @@ fun MemoryCenterLayout(
 
 @Composable
 private fun NormalView(
+    avatars: Map<Long, ImageBitmap>,
     state: MemoryCenterUiState.Normal,
     emit: MemoryCenterUiIntent.() -> Unit,
 ) {
     val listState = rememberLazyListState()
     // 监听视口内角色卡片，按需解码缩略图。
-    LaunchedEffect(key1 = listState, key2 = state.content.items) {
+    LaunchedEffect(listState) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo
                 .mapNotNull { itemInfo -> itemInfo.key as? Long }
@@ -140,25 +150,46 @@ private fun NormalView(
             item(key = "limits_panel") {
                 RecallLimitsPanel(settings = state.settings, emit = emit)
             }
+            val conversations =
+                (state.content as? MemoryCenterContentState.Characters)?.conversations.orEmpty()
+            listOf(false, true).forEach { isGroup ->
+                val sessions = conversations.filter { (it.target is MemoryTarget.Group) == isGroup }
+                if (sessions.isNotEmpty()) {
+                    item(key = "sessions/$isGroup") { RpSectionHeader(title = stringResource(if (isGroup) R.string.group_chat else R.string.prompt_scope_chat)) }
+                    items(sessions, key = { "conversation/" + it.target.toString() }) { session ->
+                        RpSettingsGroup {
+                            RpSettingsTile(
+                                title = session.title,
+                                icon = Icons.Rounded.Numbers,
+                                iconColor = AccentIndigoColor,
+                                iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
+                                onClick = {
+                                    MemoryCenterUiIntent.OpenConversation(session.target).emit()
+                                })
+                        }
+                    }
+                }
+            }
             // 全部角色目录分组。
             item(key = "characters_header") {
                 RpSectionHeader(title = stringResource(R.string.all_characters))
             }
-            if (state.content.loading) {
-                item(key = "loading") { LoadingPanel() }
-            } else if (state.content.failed) {
-                item(key = "failed") { FailedPanel(onRetry = { MemoryCenterUiIntent.Retry.emit() }) }
-            } else if (state.content.items.isEmpty()) {
-                item(key = "empty") { EmptyCharactersPanel() }
-            } else {
-                items(
-                    items = state.content.items,
-                    key = { item -> item.id },
-                ) { item ->
-                    CharacterMemoryCard(
-                        item = item,
-                        onClick = { MemoryCenterUiIntent.OpenCharacter(item.id).emit() },
-                    )
+            when (val content = state.content) {
+                MemoryCenterContentState.Loading -> item(key = "loading") { LoadingPanel() }
+                MemoryCenterContentState.Failed -> item(key = "failed") {
+                    FailedPanel(onRetry = { MemoryCenterUiIntent.Retry.emit() })
+                }
+
+                is MemoryCenterContentState.Characters -> if (content.items.isEmpty()) {
+                    item(key = "empty") { EmptyCharactersPanel() }
+                } else {
+                    items(items = content.items, key = { it.id }) { item ->
+                        CharacterMemoryCard(
+                            item = item,
+                            image = avatars[item.id],
+                            onClick = { MemoryCenterUiIntent.OpenCharacter(item.id).emit() },
+                        )
+                    }
                 }
             }
         }
@@ -202,6 +233,7 @@ private fun RecallLimitsPanel(
 
 @Composable
 private fun CharacterMemoryCard(
+    image: ImageBitmap?,
     item: MemoryCharacterItem,
     onClick: () -> Unit,
 ) {
@@ -231,7 +263,7 @@ private fun CharacterMemoryCard(
                 color = characterAccentColor(item.id),
                 modifier = Modifier.size(50.dp),
                 shape = RoundedCornerShape(15.dp),
-                image = item.image,
+                image = image,
             )
             Spacer(modifier = Modifier.width(14.dp))
             // 中部展示角色名称及当前已保存通用记忆条数标签。
@@ -328,7 +360,7 @@ private fun FailedPanel(onRetry: () -> Unit) {
                 }
             }
             // 右下角重试按钮重新触发目录订阅。
-            Button(
+            PageButton(
                 onClick = onRetry,
                 modifier = Modifier.align(Alignment.End),
                 shape = RoundedCornerShape(12.dp),
@@ -438,8 +470,7 @@ private fun characterAccentColor(characterId: Long): Color {
 private fun MemoryCenterLayoutPreview() {
     // 构造静态预览状态，展示有记忆与零记忆角色卡片样式。
     val previewState = MemoryCenterUiState.Normal(
-        content = MemoryCenterContentState(
-            loading = false,
+        content = MemoryCenterContentState.Characters(
             items = listOf(
                 MemoryCharacterItem(id = 1L, name = "Lyra", count = 12, avatarUuid = ""),
                 MemoryCharacterItem(id = 2L, name = "Mira", count = 0, avatarUuid = ""),

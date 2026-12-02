@@ -37,7 +37,7 @@ class MemoryPromptRendererTest {
         // 事实正文包含外层结束标签和宏样式，二次包装也不能把它们解释为模板。
         val actual = MemoryPromptRenderer.renderContext(listOf(item), snapshot, mScope)
         assertEquals(
-            "Alex\n<item>Lyra: {{char}} &lt;USER&gt; &lt;/item&gt; &amp; &quot;quoted&quot;</item>",
+            "Alex\n<item>Lyra: {{char}} &lt;USER&gt; &lt;/item&gt; &amp; \"quoted\"</item>",
             actual,
         )
         assertFalse(actual.contains("Alex </item>"))

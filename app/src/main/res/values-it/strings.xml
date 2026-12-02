@@ -1679,7 +1679,7 @@ Non riusciti: %2$d</string>
     <string name="agent_tool_search_memory">Cerca memoria</string>
     <string name="agent_tool_read_memory">Leggi memoria</string>
     <string name="agent_tool_upsert_memory">Salva memoria</string>
-    <string name="agent_tool_correct_memory">Correggi memoria</string>
+    <string name="agent_tool_read_summary">Leggi riepilogo</string>
     <string name="agent_tool_invalidate_memory">Invalida memoria</string>
     <string name="agent_tool_promote_memory_scope">Amplia ambito memoria</string>
     <string name="agent_tool_roll_dice">Lancia dadi</string>
@@ -1863,11 +1863,14 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_test_timeout">Timeout della richiesta. Verifica l\'host o aumenta il timeout.</string>
     <string name="tool_settings_test_truncated">Il risultato mappato è stato troncato.</string>
     <string name="tool_settings_timeout_seconds">Timeout (secondi)</string>
-    <string name="tool_settings_tools_tip">Configura qui lettori web e strumenti HTTP personalizzati. Scegli gli strumenti disponibili nella scheda Agent.</string>
     <string name="tool_settings_unbound">Non associato</string>
     <string name="tool_settings_usage_hint_label">Suggerimento d\'uso aggiuntivo</string>
     <string name="tool_settings_value_label">Valore</string>
     <string name="tool_settings_deleted_external_tool">Strumento esterno eliminato</string>
+    <string name="file_picker_unavailable">Nessuna app può aprire il selettore di file.</string>
+    <string name="agent_scene_undo_conflict">La scena è cambiata. Controlla la versione più recente prima di annullare.</string>
+    <string name="agent_decline">Rifiuta</string>
+    <string name="agent_policy_entry">Regole dell’agente</string>
     <string name="agent_policy_tab">Criteri</string>
     <string name="agent_policy_default">Bilanciato</string>
     <string name="agent_policy_active">Attivi</string>
@@ -1897,6 +1900,13 @@ Non riusciti: %2$d</string>
     <string name="agent_policy_global">Valido per tutte le chat con agente</string>
     <string name="agent_publish_answer">Pubblica nel gruppo</string>
     <string name="agent_publish_desc">Tutti i membri vedranno la tua risposta come messaggio del giocatore.</string>
+    <string name="agent_present_characters">Personaggi presenti</string>
+    <string name="agent_relationships">Relazioni</string>
+    <string name="agent_inventory_owner">Proprietario: %1$s</string>
+    <string name="agent_equipped">Equipaggiato</string>
+    <string name="agent_unequipped">Non equipaggiato</string>
+    <string name="agent_clear_waiting">Annulla e rimuovi questa attività</string>
+    <string name="agent_cancel_task">Annulla attività</string>
     <string name="agent_location">Luogo</string>
     <string name="agent_time">Tempo</string>
     <string name="agent_inventory">Inventario</string>
@@ -1904,4 +1914,6 @@ Non riusciti: %2$d</string>
     <string name="agent_attributes">Attributi</string>
     <string name="agent_custom">Campi personalizzati</string>
     <string name="agent_raw_json">Mostra JSON originale</string>
+    <string name="agent_limits_core_help">In ogni turno il personaggio può usare più strumenti. Ogni chiamata conta separatamente. Le richieste al modello includono la risposta finale. I token limitano il testo letto e scritto. Il tempo attivo esclude le attese del giocatore. Ogni chiamata ha una scadenza.</string>
+    <string name="agent_limits_group_help">I personaggi condividono richieste, token e tempo. Il limite dei gruppi automatici stabilisce quanti gruppi possono parlare di seguito.</string>
 </resources>

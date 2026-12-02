@@ -4,7 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 
 /**
@@ -22,13 +22,23 @@ object HttpToolResultCodec {
      * @return 完整资料页或固定错误码。
      */
     fun map(payload: ToolHttpPayload, mapping: HttpToolMapping, offset: Int): ToolResult {
-        if (payload.contentType != "application/json" && !payload.contentType.endsWith("+json")) return ToolResult.RecoverableError(
-            ToolErrorCode.HTTP_UNSUPPORTED_CONTENT
+        val statusError = when (payload.status) {
+            in 200..299 -> null
+            401, 403 -> ToolErrorCode.HTTP_AUTH_REQUIRED
+            429 -> ToolErrorCode.HTTP_RATE_LIMITED
+            else -> ToolErrorCode.HTTP_STATUS_ERROR
+        }
+
+        fun failure(code: String, detail: String? = null) =
+            ToolResult.RecoverableError(code, detail, payload.status)
+        if (statusError != null && mapping.errorPath == null) return failure(statusError)
+        if (payload.contentType != "application/json" && !payload.contentType.endsWith("+json")) return failure(
+            statusError ?: ToolErrorCode.HTTP_UNSUPPORTED_CONTENT
         )
         val root = try {
             AgentJson.parse(payload.text, HttpToolConnection.MAX_RESPONSE_BYTES, 32)
         } catch (_: Exception) {
-            return ToolResult.RecoverableError(ToolErrorCode.HTTP_INVALID_JSON)
+            return failure(statusError ?: ToolErrorCode.HTTP_INVALID_JSON)
         }
         mapping.errorPath?.let { pointer ->
             val error = ToolJsonPointer.read(root, pointer)
@@ -39,8 +49,12 @@ object HttpToolResultCodec {
                     "{}",
                     "0"
                 )
-            ) return ToolResult.RecoverableError(ToolErrorCode.HTTP_REMOTE_ERROR)
+            ) return failure(
+                ToolErrorCode.HTTP_REMOTE_ERROR,
+                error.takeIf { it.isJsonPrimitive }?.asString?.take(200)
+            )
         }
+        if (statusError != null) return failure(statusError)
         val selected = ToolJsonPointer.read(root, mapping.responsePath)
             ?: return ToolResult.RecoverableError(ToolErrorCode.HTTP_MAPPING_MISSING)
         val remoteCursor = mapping.nextCursorPath?.let { ToolJsonPointer.read(root, it) }

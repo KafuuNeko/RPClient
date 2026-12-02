@@ -13,7 +13,7 @@ data class AgentUiState(
     val policyName: String = "",
     @param:StringRes val policyNameRes: Int? = null,
     val settingsLoaded: Boolean = false,
-    val showScene: Boolean = false,
+    val dialog: AgentDialogState = AgentDialogState.None,
     val sceneSections: List<AgentSceneSection> = emptyList(),
     val sceneFormatted: String = "",
     val sceneRevision: Long = 0,
@@ -21,10 +21,17 @@ data class AgentUiState(
     val canUndoScene: Boolean = false,
     val tasks: List<AgentTaskItem> = emptyList(),
     val expandedRunIds: Set<String> = emptySet(),
+    val dismissedRunIds: Set<String> = emptySet(),
     val question: AgentQuestionItem? = null,
     val answerDraft: String = "",
+    val publishAnswer: Boolean = false,
     @param:StringRes val errorRes: Int? = null,
 )
+
+sealed interface AgentDialogState {
+    data object None : AgentDialogState
+    data class Scene(@param:StringRes val error: Int? = null) : AgentDialogState
+}
 
 /** 最近修订的可读差异，不把工具原始参数作为界面数据。 */
 data class AgentSceneRevisionItem(
@@ -38,7 +45,9 @@ data class AgentSceneRow(
     val key: String,
     val title: String,
     val badge: String = "",
-    val notes: String = ""
+    val notes: String = "",
+    val owner: String? = null,
+    val equipped: Boolean? = null,
 )
 
 data class AgentSceneChange(
@@ -64,7 +73,13 @@ data class AgentTaskItem(
     @param:StringRes val reasonRes: Int? = null,
     val characterId: Long? = null,
     val runState: AgentRunState = AgentRunState.Preparing,
-)
+) {
+    val canDismiss: Boolean
+        get() = messageId == null && when (runState) {
+            AgentRunState.Failed, AgentRunState.Interrupted, AgentRunState.Expired, AgentRunState.Cancelled -> true
+            else -> false
+        }
+}
 
 /** 运行步骤类型。 */
 enum class AgentStepKind {
@@ -93,6 +108,7 @@ data class AgentToolCallItem(
     val writeDisposition: AgentWriteDisposition? = null,
     val label: String? = null,
     val summary: String? = null,
+    val isDiceRoll: Boolean = false,
 )
 
 /** 工具调用的可视化执行状态。 */
@@ -156,6 +172,8 @@ sealed interface AgentUiAction {
     data object UndoScene : AgentUiAction
     data object DismissSettingsDialog : AgentUiAction
     data class ToggleTask(val runId: String) : AgentUiAction
+    data class DismissTask(val runId: String) : AgentUiAction
+    data class ChangePublish(val enabled: Boolean) : AgentUiAction
     data class ChangeAnswer(val value: String) : AgentUiAction
     data class SubmitAnswer(val confirmed: Boolean, val publishToGroup: Boolean = false) :
         AgentUiAction

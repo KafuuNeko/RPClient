@@ -1,9 +1,12 @@
-package me.kafuuneko.rpclient.libs.agent.connection
+package me.kafuuneko.rpclient.libs.agent.tool.catalog
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.parseToolConfig
+import me.kafuuneko.rpclient.libs.agent.model.requireConfig
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
@@ -44,7 +47,7 @@ object BuiltinToolOverrideCodec {
     fun resolve(specification: ToolSpecification, raw: String?): EffectiveToolConfig {
         val original = specification.definition()
         if (raw == null) return EffectiveToolConfig(original)
-        val value = ToolConfigCodec.parse(raw)
+        val value = parseToolConfig(raw)
         validateForSchema(
             specification.toolId,
             original.parameters,
@@ -56,8 +59,7 @@ object BuiltinToolOverrideCodec {
         if (isEmpty(execution)) return EffectiveToolConfig(original)
         val data = decodeObject(value)
         val description =
-            listOf(data.description.takeIf { it.isNotBlank() } ?: original.description,
-                data.usageHint).filter { it.isNotBlank() }.joinToString("\n")
+            builtinToolDescription(original.description, data.description, data.usageHint)
         val definition = original.copy(
             description = description,
             parameters = original.parameters.copy(properties = original.parameters.properties.mapValues { (key, child) ->
@@ -80,7 +82,7 @@ object BuiltinToolOverrideCodec {
      */
     fun decode(raw: String?): BuiltinToolOverrideData {
         if (raw.isNullOrBlank()) return BuiltinToolOverrideData()
-        return decodeObject(ToolConfigCodec.parse(raw))
+        return decodeObject(parseToolConfig(raw))
     }
 
     private fun decodeObject(value: JsonObject): BuiltinToolOverrideData {
@@ -225,3 +227,9 @@ object BuiltinToolOverrideCodec {
     }
 
 }
+
+
+/** 模型契约与设置草稿共用说明拼接规则。 */
+internal fun builtinToolDescription(original: String, override: String, usageHint: String): String =
+    listOf(override.trim().ifEmpty { original }, usageHint.trim()).filter(String::isNotBlank)
+        .joinToString("\n")

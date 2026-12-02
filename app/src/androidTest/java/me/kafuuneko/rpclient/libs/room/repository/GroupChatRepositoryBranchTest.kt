@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import android.content.Context
@@ -18,7 +20,7 @@ import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
-import me.kafuuneko.rpclient.libs.room.entity.GroupChatMemorySource
+import me.kafuuneko.rpclient.libs.room.entity.MemorySourceEntity
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSummary
@@ -77,7 +79,10 @@ class GroupChatRepositoryBranchTest {
             mImages,
             mPersonas,
             mMemory,
-            SceneStateRepository(mDatabase, AgentRunRepository(mDatabase))
+            SceneStateRepository(
+                mDatabase,
+                AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
+            )
         )
         // 群聊关系采用非默认顺序和静音状态，防止复制时误走新建群聊的默认配置。
         mCharacterIds = listOf("Alice", "Bob", "Carol").map { name -> insertCharacter(name) }
@@ -296,7 +301,10 @@ class GroupChatRepositoryBranchTest {
             mImages,
             mPersonas,
             mMemory,
-            SceneStateRepository(mDatabase, AgentRunRepository(mDatabase))
+            SceneStateRepository(
+                mDatabase,
+                AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
+            )
         )
             .createUserMessageWithImages(
                 singleId,
@@ -455,11 +463,11 @@ class GroupChatRepositoryBranchTest {
         val target = MemoryTarget.Group(mSessionId)
         val draft = MemoryDraft("Early clue", privateCharacterId = mCharacterIds.first())
         val memory = mMemory.save(target, draft)
-        val dao = mDatabase.getGroupChatMemoryDao()
+        val dao = mDatabase.getMemoryDao()
         val revision = dao.revisions(memory.ref.id).single()
         dao.insertSources(
             listOf(
-                GroupChatMemorySource(
+                MemorySourceEntity(
                     fields = MemorySourceFields(
                         revisionId = revision.id,
                         sourceKind = "GroupSummary",
@@ -479,7 +487,7 @@ class GroupChatRepositoryBranchTest {
 
         // 截断后读取实际新行，验证独立 UUID、原受众及新外键。
         val branchId = mRepository.createBranchSession(mSessionId, firstMessageId, "Branch")
-        val copied = dao.list(branchId).single()
+        val copied = dao.list(MemoryTarget.Group(branchId).ownerKey).single()
         val copiedSummary = requireNotNull(mDatabase.getGroupChatSummaryDao().getLatest(branchId))
         val copiedRevision = dao.revisions(copied.id).single()
         assertEquals(draft.body, copied.fields.content.body)
@@ -517,8 +525,11 @@ class GroupChatRepositoryBranchTest {
 
         val branchId = mRepository.createBranchSession(mSessionId, firstMessageId, "Branch")
         assertTrue(branchId > 0)
-        assertTrue(mDatabase.getGroupChatMemoryDao().list(branchId).isEmpty())
-        assertEquals(memory.ref.id, mDatabase.getGroupChatMemoryDao().list(mSessionId).single().id)
+        assertTrue(mDatabase.getMemoryDao().list(MemoryTarget.Group(branchId).ownerKey).isEmpty())
+        assertEquals(
+            memory.ref.id,
+            mDatabase.getMemoryDao().list(MemoryTarget.Group(mSessionId).ownerKey).single().id
+        )
     }
 
     /** 构造真实角色外键，群聊成员的独立关系通过业务仓库验证。 */

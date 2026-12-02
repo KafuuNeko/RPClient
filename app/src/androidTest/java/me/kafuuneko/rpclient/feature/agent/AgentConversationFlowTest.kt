@@ -2,10 +2,10 @@ package me.kafuuneko.rpclient.feature.agent
 
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.ViewModel
-import java.io.File
 import androidx.lifecycle.ViewModelStore
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
@@ -15,21 +15,23 @@ import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.chat.ChatViewModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
-import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatGenerationState
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiIntent
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel
+import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatGenerationState
+import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatDialogState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.AgentHttpServer
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
-import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.room.AppDatabase
@@ -168,8 +170,15 @@ class AgentConversationFlowTest {
                 vm.emit(ChatUiIntent.AgentAction(AgentUiAction.ToggleTask(pending)))
                 vm.emit(ChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("North")))
                 vm.emit(ChatUiIntent.AgentAction(AgentUiAction.SubmitAnswer(false)))
-                val completed =
-                    withTimeout(15_000) { states.first { state -> state.agentState.answerDraft.isBlank() && state.agentState.tasks.any { it.messageId != null && !it.active } } }
+                // 任务完成的 Room 通知先于自动摘要，不要在摘要写入前销毁宿主。
+                val completed = withTimeout(15_000) {
+                    states.first { state ->
+                        state.conversationState.generationState == ChatGenerationState.Idle &&
+                            state.agentState.answerDraft.isBlank() &&
+                            state.agentState.tasks.any { it.messageId != null && !it.active } &&
+                            mChats.getLatestSummary(id)?.content == "Summary fixture 3."
+                    }
+                }
                 assertTrue(pending in completed.agentState.expandedRunIds)
             }
             val messages = mKoin.get<AppDatabase>().getChatMessageDao().getMessagesBySessionId(id)
@@ -199,6 +208,57 @@ class AgentConversationFlowTest {
                 }
             }
             assertTrue(server.requests[3].toString().contains(summary.content))
+        }
+    }
+
+    @Test
+    fun groupWithoutSpeakerKeepsDraftAndRemovingMemberCancelsWaitingTask(): Unit = runBlocking {
+        server().use { fixture ->
+            configure(fixture)
+            val characters = mKoin.get<AppDatabase>().getCharacterDao()
+            val template = requireNotNull(characters.getCharacterById(mCharacter))
+            mOtherCharacter =
+                characters.insertOrReplace(template.copy(id = 0, name = "Second character"))
+            val third = characters.insertOrReplace(template.copy(id = 0, name = "Third character"))
+            try {
+                mGroup = mGroups.createSession(
+                    title = "Manual group",
+                    characterIds = listOf(mCharacter, mOtherCharacter, third),
+                    activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                    allowSelfResponses = false,
+                    userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+                )
+                val conversation = ConversationRef.Group(mGroup)
+                mRuns.setEnabled(conversation, true)
+                withModel(::GroupChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                    vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                    withTimeout(15_000) { states.first() }
+                    // 未指定发言人的发送不能写库；下一次选人后同一草稿只发一次。
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Pick a direction."))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    vm.emit(GroupChatUiIntent.SelectSpeaker(third))
+                    withTimeout(15_000) { states.first { it.conversationState.selectedSpeakerId == third } }
+                    assertTrue(fixture.requests.isEmpty())
+                    assertEquals(0, mGroups.getMessageCount(mGroup))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    val waiting = withTimeout(15_000) {
+                        states.first { it.agentState.question != null && it.conversationState.generationState == GroupChatGenerationState.Idle }
+                    }
+                    // 没有成员专属记忆时直接移除，挂起工具同时取消。
+                    val runId = requireNotNull(waiting.agentState.question).runId
+                    vm.emit(GroupChatUiIntent.RemoveMember(third))
+                    val updated =
+                        withTimeout(15_000) { states.first { it.members.none { member -> member.id == third } } }
+                    assertEquals(GroupChatDialogState.None, updated.dialogState)
+                    assertEquals(AgentRunState.Cancelled, mRuns.get(runId)?.state)
+                    vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.DismissTask(runId)))
+                    withTimeout(15_000) { states.first { runId in it.agentState.dismissedRunIds } }
+                    assertEquals(1, fixture.requests.size)
+                }
+            } finally {
+                mKoin.get<CharacterRepository>().deleteCharacter(third)
+            }
         }
     }
 
@@ -397,10 +457,7 @@ class AgentConversationFlowTest {
     /** 挂起令牌的历史时钟必须与数据库吻合。 */
     private suspend fun assertWaitingHistory(conversation: ConversationRef) {
         val run = requireNotNull(mRuns.active(conversation))
-        val state = requireNotNull(
-            mKoin.get<AppDatabase>().getAgentRunDao().conversationState(conversation.key)
-        )
-        assertEquals(run.historyVersion, state.historyVersion)
+        assertEquals(run.historyFingerprint, mRuns.resumeToken(conversation).historyFingerprint)
     }
 
     /** 用新一轮普通群聊验证恢复批次写入的摘要进入请求，并由新回复推进摘要。 */

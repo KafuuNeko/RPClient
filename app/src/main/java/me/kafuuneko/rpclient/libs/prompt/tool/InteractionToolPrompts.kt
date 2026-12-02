@@ -5,11 +5,15 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 /** 用户提问工具的模型说明与参数契约，文本不参与宏展开。 */
 object InteractionToolPrompts {
     val AskUser = ToolPromptSpec(
-        description = "Ask the user a question and suspend this run for up to 24 hours. An answer is input only and never grants write confirmation.",
+        description = "Ask the player only for an out-of-character decision, a pivotal choice, or a missing setting. Continue ordinary in-character dialogue directly.",
         parameters = objectSchema(
-            "question" to string(1, 2000),
+            "question" to string(
+                1,
+                2000
+            ).copy(description = "Decision or missing detail only the player can supply."),
             "options" to ToolSchema(
                 ToolSchema.Type.Array,
+                description = "Optional short, distinct choices for the player.",
                 items = string(1, 200),
                 maxItems = 8,
             ),

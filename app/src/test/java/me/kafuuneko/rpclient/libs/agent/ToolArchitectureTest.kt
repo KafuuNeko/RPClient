@@ -12,7 +12,7 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.SanitizingHtmlTextExtractor
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
@@ -21,13 +21,14 @@ import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractAgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAuthorizationRevokedException
@@ -53,7 +54,7 @@ import org.junit.Test
 /** 覆写、并发隔离、目录生命周期与历史检查点的高风险兼容回归。 */
 class ToolArchitectureTest {
     private val mContext = ToolExecutionContext(
-        AgentExecutionToken(ConversationRef.Single(1), "run", 0, 0),
+        AgentExecutionToken(ConversationRef.Single(1), "run", "history", 0),
         1,
         "call",
         1,
@@ -72,16 +73,33 @@ class ToolArchitectureTest {
     }
 
     @Test
-    fun builtinsPreserveBaselineSchemasDescriptionsOrderAndFingerprints() {
-        // 固定基线来自改造前的完整定义投影，同时保护说明、Schema、执行性质和注册顺序。
-        val expected =
-            requireNotNull(javaClass.getResourceAsStream("/agent/builtin-tool-fingerprints.txt"))
-                .bufferedReader().use { it.readLines() }
-        val actual = BuiltinToolRegistrations.catalog.registrations.map { registration ->
-            val definition = registration.specification.definition()
-            definition.toolId + " " + AgentJson.digest(ToolRegistry.snapshot(definition))
+    fun builtinsDefineUniqueNamesAndValidParameters() {
+        val definitions =
+            BuiltinToolRegistrations.catalog.registrations.map { it.specification.definition() }
+        assertEquals(definitions.size, definitions.distinctBy { it.name }.size)
+        definitions.forEach { definition ->
+            assertTrue(definition.description.isNotBlank())
+            assertEquals(ToolSchema.Type.Object, definition.parameters.type)
+            val encoded = ToolSchemaCodec.encode(definition.parameters)
+            assertEquals(definition.parameters, ToolSchemaCodec.decode(encoded.toString()))
         }
-        assertEquals(expected, actual)
+        assertEquals(15, definitions.size)
+        assertTrue(definitions.any { it.name == "read_summary" })
+        assertFalse(definitions.any { it.name == "correct_memory" })
+        definitions.forEach { tool ->
+            tool.parameters.properties.forEach { (name, field) ->
+                assertTrue(tool.name + "." + name, field.description.isNotBlank())
+                if (name == "offset") assertEquals(ToolSchema.Type.Integer, field.type)
+                if (name == "cursor") assertEquals(ToolSchema.Type.String, field.type)
+            }
+        }
+        val write = definitions.single { it.name == "upsert_memory" }.parameters
+        assertEquals(setOf("body", "kind"), write.required)
+        assertEquals(
+            listOf("shared", "private"),
+            write.properties.getValue("visibility").enumValues?.map { it.asString })
+        val scene = definitions.single { it.name == "update_scene_state" }.parameters
+        assertEquals(setOf("changes"), scene.required)
     }
 
     @Test

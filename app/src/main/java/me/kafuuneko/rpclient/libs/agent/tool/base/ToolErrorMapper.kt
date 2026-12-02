@@ -1,8 +1,8 @@
 package me.kafuuneko.rpclient.libs.agent.tool.base
 
 import kotlinx.coroutines.CancellationException
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 
 /** 仅映射已知本地领域失败，取消、撤权和未知系统错误继续上抛。 */

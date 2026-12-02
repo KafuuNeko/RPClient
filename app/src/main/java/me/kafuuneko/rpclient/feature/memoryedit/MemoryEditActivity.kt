@@ -1,12 +1,15 @@
 package me.kafuuneko.rpclient.feature.memoryedit
 
+import android.content.ActivityNotFoundException
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditUiIntent
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditUiState
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditViewEvent
@@ -43,13 +46,36 @@ class MemoryEditActivity : CoreActivityWithEvent() {
 
     /** 系统文件授权与业务导入分离，取消也清理冻结的导出快照。 */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
-        when (viewEvent) {
-            MemoryEditViewEvent.OpenImporter -> mImporter.launch(
-                arrayOf("application/json", "text/*"),
-            )
+        try {
+            when (viewEvent) {
+                MemoryEditViewEvent.OpenImporter -> mImporter.launch(
+                    arrayOf(
+                        "application/json",
+                        "text/*"
+                    )
+                )
 
-            MemoryEditViewEvent.OpenExporter -> mExporter.launch("memories.json")
-            else -> super.onReceivedViewEvent(viewEvent)
+                MemoryEditViewEvent.OpenExporter -> mExporter.launch("memories.json")
+                else -> super.onReceivedViewEvent(viewEvent)
+            }
+        } catch (error: ActivityNotFoundException) {
+            // 无系统选择器时沿用取消回调，释放冻结快照并恢复编辑器操作。
+            when (viewEvent) {
+                MemoryEditViewEvent.OpenImporter -> mViewModel.emit(
+                    MemoryEditUiIntent.ImportResult(
+                        null
+                    )
+                )
+
+                MemoryEditViewEvent.OpenExporter -> mViewModel.emit(
+                    MemoryEditUiIntent.ExportResult(
+                        null
+                    )
+                )
+
+                else -> throw error
+            }
+            Toast.makeText(this, R.string.file_picker_unavailable, Toast.LENGTH_LONG).show()
         }
     }
 

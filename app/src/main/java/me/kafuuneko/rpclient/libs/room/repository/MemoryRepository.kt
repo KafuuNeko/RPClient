@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
 import androidx.room.withTransaction
+import java.util.TreeMap
 import java.util.UUID
 import kotlinx.coroutines.flow.map
 import me.kafuuneko.rpclient.libs.memory.MemoryConflictException
@@ -17,8 +18,11 @@ import me.kafuuneko.rpclient.libs.memory.MemoryWriteValidator
 import me.kafuuneko.rpclient.libs.memory.PortableMemory
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.MemoryContent
+import me.kafuuneko.rpclient.libs.room.entity.MemoryEntity
 import me.kafuuneko.rpclient.libs.room.entity.MemoryFields
+import me.kafuuneko.rpclient.libs.room.entity.MemoryRevisionEntity
 import me.kafuuneko.rpclient.libs.room.entity.MemoryRevisionFields
+import me.kafuuneko.rpclient.libs.room.entity.MemorySourceEntity
 import me.kafuuneko.rpclient.libs.room.entity.MemorySourceFields
 
 /** 目标标题、合法私有读者和实际人设，供编辑器及授权共同使用。 */
@@ -42,23 +46,21 @@ data class MemoryRevisionDetail(
 
 /**
  * 独立记忆仓库，不依赖 Agent、页面或模型网络请求。
- * - 三族类型化 DAO 共用目标校验、版本比较、来源及修订事务。
+ * - 统一 DAO 按宿主键隔离目标校验、版本比较、来源及修订事务。
  * - 管理者读取与模型可见性分别处理，私有范围始终按实际发言者过滤。
  * - 条目主表不使用 REPLACE，跨会话并发修改由 expectedRevision 仲裁。
  */
 class MemoryRepository(private val mDatabase: AppDatabase) {
-    private val mStores = mapOf(
-        MemoryTable.Character to CharacterMemoryStore(mDatabase.getCharacterMemoryDao()),
-        MemoryTable.Chat to ChatMemoryStore(mDatabase.getChatMemoryDao()),
-        MemoryTable.Group to GroupChatMemoryStore(mDatabase.getGroupChatMemoryDao()),
-    )
+    private val mDao = mDatabase.getMemoryDao()
 
     /**
      * 返回含零条角色的目录，角色改名或记忆保存后自动刷新。
      *
      * @return 全部角色及其通用记忆条数的实时流
      */
-    fun observeCharacters() = mDatabase.getCharacterMemoryDao().observeCharacters()
+    fun observeConversations() = mDao.observeConversations()
+
+    fun observeCharacters() = mDao.observeCharacters()
 
     /**
      * 管理页读取当前目标；会话编辑器只展示当前实际人设可用条目。
@@ -67,12 +69,8 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
      * @return 按置顶、重要度和主键降序排列的实时条目流
      */
     fun observeEntries(target: MemoryTarget) = mDatabase.invalidationTracker.createFlow(
-        "character_memories",
-        "chat_memories",
-        "group_chat_memories",
-        "character_memory_sources",
-        "chat_memory_sources",
-        "group_chat_memory_sources",
+        "memories",
+        "memory_sources",
         "character",
         "chat_sessions",
         "group_chat_sessions",
@@ -83,7 +81,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         // 每次关联表失效后在事务内复核目标人设并重新排序输出条目列表。
         mDatabase.withTransaction {
             val info = targetInfo(target)
-            store(target).list(target.id)
+            mDao.list(target.ownerKey).map { it.entry() }
                 .filter { entry ->
                     target is MemoryTarget.Character ||
                         entry.fields.personaId == null ||
@@ -182,21 +180,23 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
     internal suspend fun saveAgent(
         target: MemoryTarget, draft: MemoryDraft, ref: MemoryRef?, expectedRevision: Long,
         evidence: List<MemorySourceFields>,
+        floorMessageId: Long? = null,
     ): MemoryEntry {
         require(evidence.isNotEmpty()) { "Agent memory requires evidence" }
         evidence.forEach(MemoryWriteValidator::validateSource)
-        return saveInternal(target, draft, ref, expectedRevision, evidence)
+        return saveInternal(target, draft, ref, expectedRevision, evidence, floorMessageId)
     }
 
     private suspend fun saveInternal(
         target: MemoryTarget, draft: MemoryDraft, ref: MemoryRef?, expectedRevision: Long,
         agentEvidence: List<MemorySourceFields>? = null,
+        floorMessageId: Long? = null,
     ): MemoryEntry = mDatabase.withTransaction {
         // 前置校验目标、受众、版本号及身份不可在普通编辑中隐式更改。
         require(ref != null || expectedRevision == 0L) { "New memory cannot have a revision" }
         val info = targetInfo(target)
         validateAudience(target, info, draft)
-        val dao = store(target)
+
         val old = ref?.let { owned(target, it) }
         if (old != null && old.fields.currentRevision != expectedRevision) {
             throw MemoryConflictException()
@@ -211,7 +211,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         // 组装新旧快照字段并执行共享正文及槽位键校验。
         val now = System.currentTimeMillis()
         val overrideEntry =
-            draft.overrideCharacterMemoryId?.let { mStores.getValue(MemoryTable.Character).get(it) }
+            draft.overrideCharacterMemoryId?.let { characterEntry(it) }
         val content = MemoryContent(
             body = draft.body,
             kind = draft.kind.name,
@@ -236,47 +236,47 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         )
         MemoryWriteValidator.validate(fields, draft.privateCharacterId)
         val id = if (old == null) {
-            dao.insert(
-                ownerId = target.id,
+            insertEntry(
+                target = target,
                 privateId = draft.privateCharacterId,
                 overrideId = draft.overrideCharacterMemoryId,
                 fields = fields,
             )
         } else {
-            if (dao.update(old.ref.id, expectedRevision, content, now) != 1) {
+            if (updateContent(old.ref.id, expectedRevision, content, now) != 1) {
                 throw MemoryConflictException()
             }
             old.ref.id
         }
         // 新建、正文修改或从非生效恢复为生效时追加独立用户证据，仅改元数据沿用旧证据。
+        val evidence = writeEvidence(draft, old, now, agentEvidence)
+        appendRevision(
+            id = id,
+            fields = fields,
+            boundary = floorMessageId ?: boundary(target),
+            sources = evidence,
+            origin = if (agentEvidence == null) "UserEdit" else "AgentTool",
+            overrideUuid = overrideEntry?.fields?.uuid,
+        )
+        requireNotNull(mDao.get(id)).entry()
+    }
+
+    /** 保留仍有效的独立证据，同一来源使用最长摘录。 */
+    private suspend fun writeEvidence(
+        draft: MemoryDraft, old: MemoryEntry?, now: Long, agentEvidence: List<MemorySourceFields>?,
+    ): List<MemorySourceFields> {
         val existingSources = old?.let { currentSources(it) }.orEmpty()
         val confirmsBody = old == null ||
             old.fields.content.body != draft.body ||
             (old.fields.content.status != MemoryStatus.Active.name && draft.status == MemoryStatus.Active)
         // 同一事实的工具 upsert 合并独立证据；正文修正仍使用本次新依据。
-        val evidence = if (agentEvidence != null) {
+        return if (agentEvidence != null) {
             val retained = existingSources.filter { it.valid }
                 .takeIf { old?.fields?.content?.body == draft.body && draft.status == MemoryStatus.Active }
                 .orEmpty()
-            (retained + agentEvidence).distinctBy {
-                listOf(
-                    it.sourceKind,
-                    it.sourceKey,
-                    it.fingerprint,
-                    it.quote
-                )
-            }
+            (retained + agentEvidence).groupBy { it.sourceKind to it.sourceKey }
+                .values.map { excerpts -> excerpts.maxBy { it.quote.length } }
         } else if (confirmsBody) listOf(userEvidence(now)) else existingSources
-        appendRevision(
-            dao = dao,
-            id = id,
-            fields = fields,
-            boundary = boundary(target),
-            sources = evidence,
-            origin = if (agentEvidence == null) "UserEdit" else "AgentTool",
-            overrideUuid = overrideEntry?.fields?.uuid,
-        )
-        requireNotNull(dao.get(id))
     }
 
     /**
@@ -288,7 +288,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
     suspend fun exportPackage(target: MemoryTarget): String = mDatabase.withTransaction {
         // 读取当前目标的合法拥有者及按会话人设过滤后的记忆列表。
         val info = targetInfo(target)
-        val entries = store(target).list(target.id).filter { entry ->
+        val entries = mDao.list(target.ownerKey).map { it.entry() }.filter { entry ->
             target is MemoryTarget.Character ||
                 entry.fields.personaId == null ||
                 entry.fields.personaId == info.personaId
@@ -296,7 +296,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         // 附带局部覆盖目标 UUID 及完整修订历史，封装为便携条目。
         val data = entries.map { entry ->
             val overrideUuid = entry.overrideCharacterMemoryId?.let {
-                mStores.getValue(MemoryTable.Character).get(it)?.fields?.uuid
+                characterEntry(it)?.fields?.uuid
             }
             PortableMemory(
                 fields = entry.fields,
@@ -313,7 +313,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         // 编码并自检整个便携包后返回 JSON 快照。
         MemoryPackageCodec.encode(
             MemoryPackage(
-                table = table(target),
+                table = target.table,
                 ownerId = target.id,
                 owners = info.characters.associate { it.id to it.name },
                 personas = personas().filter { it.id in referencedPersonaIds }
@@ -340,38 +340,38 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         data: MemoryPackage,
         personaMap: Map<Long, Long>,
         memberMap: Map<Long, Long>,
-    ): Int = mDatabase.withTransaction {
-        // 先复核便携包合法性与目标范围类别一致性。
-        MemoryPackageCodec.encode(data)
-        require(data.table == table(target)) { "Memory package target type mismatch" }
-        val info = targetInfo(target)
-        val importBoundary = boundary(target)
-        val dao = store(target)
-        var count = 0
-        // 逐条解析映射关系并原子写入主表、历史修订与降级后的外部证据。
-        data.entries.forEach { portable ->
-            if (importSingleEntry(
-                    target = target,
-                    info = info,
-                    dao = dao,
-                    data = data,
-                    portable = portable,
-                    personaMap = personaMap,
-                    memberMap = memberMap,
-                    importBoundary = importBoundary,
-                )
-            ) {
-                count++
+    ): Int {
+        // 校验传入对象后才占用数据库写锁。
+        MemoryPackageCodec.validate(data)
+        return mDatabase.withTransaction {
+            require(data.table == target.table) { "Memory package target type mismatch" }
+            val info = targetInfo(target)
+            val importBoundary = boundary(target)
+
+            var count = 0
+            // 逐条解析映射关系并原子写入主表、历史修订与降级后的外部证据。
+            data.entries.forEach { portable ->
+                if (importSingleEntry(
+                        target = target,
+                        info = info,
+                        data = data,
+                        portable = portable,
+                        personaMap = personaMap,
+                        memberMap = memberMap,
+                        importBoundary = importBoundary,
+                    )
+                ) {
+                    count++
+                }
             }
+            count
         }
-        count
     }
 
     /** 导入单条便携记忆及其修订历史；若同 UUID 已存在且完全一致则跳过并返回 false。 */
     private suspend fun importSingleEntry(
         target: MemoryTarget,
         info: MemoryTargetInfo,
-        dao: MemoryStore,
         data: MemoryPackage,
         portable: PortableMemory,
         personaMap: Map<Long, Long>,
@@ -386,7 +386,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             requireNotNull(memberMap[it]) { "Missing member mapping" }
         }
         val override = portable.overrideUuid?.let {
-            requireNotNull(mStores.getValue(MemoryTable.Character).byUuid(it)) {
+            requireNotNull(mDao.byUuid(it)?.takeIf { row -> row.characterId != null }?.entry()) {
                 "Missing override target"
             }
         }
@@ -412,7 +412,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             ) { "Override fact mismatch" }
         }
         // 同 UUID 只能在同一显式目标中复用，绝不能按名称或不同设备 ID 合并。
-        val existing = dao.byUuid(fields.uuid)
+        val existing = mDao.byUuid(fields.uuid)?.entry()
         if (existing != null) {
             val isSameRecord = existing.target == target &&
                 existing.privateCharacterId == privateId &&
@@ -422,9 +422,8 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             return false
         }
         // 写入主表记录，并将外部消息来源降级为 External 保留原始引用轨迹。
-        val id = dao.insert(target.id, privateId, override?.ref?.id, fields)
+        val id = insertEntry(target, privateId, override?.ref?.id, fields)
         importPortableHistory(
-            dao = dao,
             entryId = id,
             data = data,
             portable = portable,
@@ -437,7 +436,6 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
 
     /** 按修订顺序写入全部修订和脱敏外部证据，并统一从本次导入边界生效。 */
     private suspend fun importPortableHistory(
-        dao: MemoryStore,
         entryId: Long,
         data: MemoryPackage,
         portable: PortableMemory,
@@ -469,15 +467,17 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             val historicalPrivate = revision.fields.snapshotPrivateCharacterId?.let {
                 requireNotNull(memberMap[it]) { "Missing historical member mapping" }
             }
-            val revisionId = dao.appendRevision(
-                fields = revision.fields.copy(
-                    entryId = entryId,
-                    snapshotPersonaId = historicalPersona,
-                    snapshotPrivateCharacterId = historicalPrivate,
-                ),
-                boundary = importBoundary,
+            val revisionId = mDao.insertRevision(
+                MemoryRevisionEntity(
+                    fields = revision.fields.copy(
+                        entryId = entryId,
+                        snapshotPersonaId = historicalPersona,
+                        snapshotPrivateCharacterId = historicalPrivate,
+                    ),
+                    effectiveAfterMessageId = importBoundary,
+                )
             )
-            dao.appendSources(evidence.map { it.copy(revisionId = revisionId) })
+            mDao.insertSources(evidence.map { MemorySourceEntity(fields = it.copy(revisionId = revisionId)) })
         }
     }
 
@@ -517,14 +517,21 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             updatedAt = now,
         )
         MemoryWriteValidator.validate(fields, null)
-        val dao = store(destination)
-        val id = dao.insert(characterId, null, null, fields)
+
+        if (mDao.hasFact(
+                destination.ownerKey,
+                fields.slotKey,
+                fields.subjectKey,
+                fields.factKey
+            )
+        ) throw MemoryConflictException()
+        val id = insertEntry(destination, null, null, fields)
         // 提升确认仅扩大范围，仍复制实际正文证据，不能替代正文的独立确认。
         val evidence = currentSources(source).map {
             it.copy(originRef = "${source.ref.table}/${source.fields.uuid}/${source.fields.currentRevision}")
         }
-        appendRevision(dao, id, fields, 0, evidence, "Promotion")
-        requireNotNull(dao.get(id))
+        appendRevision(id, fields, 0, evidence, "Promotion")
+        requireNotNull(mDao.get(id)).entry()
     }
 
     /**
@@ -563,8 +570,8 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             updatedAt = now,
         )
         MemoryWriteValidator.validate(fields, privateId)
-        val dao = store(target)
-        val updatedRows = dao.changeScope(
+
+        val updatedRows = mDao.changeScope(
             id = ref.id,
             revision = expectedRevision,
             personaId = personaId,
@@ -574,16 +581,14 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         )
         if (updatedRows != 1) throw MemoryConflictException()
         val overrideUuid = old.overrideCharacterMemoryId?.let {
-            mStores.getValue(MemoryTable.Character).get(it)?.fields?.uuid
+            characterEntry(it)?.fields?.uuid
         }
         // 通用记录改为特定人设后，旧局部覆盖仍是独立事实，但不再屏蔽其他身份。
         if (target is MemoryTarget.Character && personaId != null && personaId != old.fields.personaId) {
-            mDatabase.getChatMemoryDao().detachIncompatibleOverrides(ref.id, personaId)
-            mDatabase.getGroupChatMemoryDao().detachIncompatibleOverrides(ref.id, personaId)
+            mDao.detachIncompatibleOverrides(ref.id, personaId)
         }
         // 追加范围变更修订并延续原条目当前有效证据。
         appendRevision(
-            dao = dao,
             id = ref.id,
             fields = fields,
             boundary = boundary(target),
@@ -591,7 +596,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             origin = "ScopeChange",
             overrideUuid = overrideUuid,
         )
-        requireNotNull(dao.get(ref.id))
+        requireNotNull(mDao.get(ref.id)).entry()
     }
 
     /**
@@ -607,7 +612,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             targetInfo(target)
             val entry = owned(target, ref)
             if (entry.fields.currentRevision != expectedRevision) throw MemoryConflictException()
-            val dao = store(target)
+
             val now = System.currentTimeMillis()
             // 将条目状态置为 Active 并推进修订号。
             val fields = entry.fields.copy(
@@ -615,16 +620,15 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
                 currentRevision = expectedRevision + 1,
                 updatedAt = now,
             )
-            if (dao.update(ref.id, expectedRevision, fields.content, now) != 1) {
+            if (updateContent(ref.id, expectedRevision, fields.content, now) != 1) {
                 throw MemoryConflictException()
             }
             // 保留现有有效证据并追加独立用户确认证据。
             val evidence = currentSources(entry).filter { it.valid } + userEvidence(now)
             val overrideUuid = entry.overrideCharacterMemoryId?.let {
-                mStores.getValue(MemoryTable.Character).get(it)?.fields?.uuid
+                characterEntry(it)?.fields?.uuid
             }
             appendRevision(
-                dao = dao,
                 id = ref.id,
                 fields = fields,
                 boundary = boundary(target),
@@ -642,8 +646,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
      * @return 该角色在当前群聊中的全部私有记忆条数
      */
     suspend fun privateMemoryCount(sessionId: Long, characterId: Long): Int =
-        store(MemoryTarget.Group(sessionId)).list(sessionId)
-            .count { it.privateCharacterId == characterId }
+        mDao.privateCount(sessionId, characterId)
 
     /**
      * 删除时复核所属目标和版本，防止相同主键误删另一张表或覆盖并发编辑。
@@ -656,7 +659,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         mDatabase.withTransaction {
             targetInfo(target)
             owned(target, ref)
-            if (store(target).delete(ref.id, expectedRevision) != 1) throw MemoryConflictException()
+            if (mDao.delete(ref.id, expectedRevision) != 1) throw MemoryConflictException()
         }
 
     /**
@@ -671,17 +674,17 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             // 复核目标及条目归属，会话范围仅展示当前会话人设可见的历史修订。
             val info = targetInfo(target)
             owned(target, ref)
-            val dao = store(target)
+
             // 组装各修订记录及其关联的全部证据来源。
-            dao.revisions(ref.id).filter { revision ->
+            mDao.revisions(ref.id).filter { revision ->
                 target is MemoryTarget.Character ||
                     revision.fields.snapshotPersonaId == null ||
                     revision.fields.snapshotPersonaId == info.personaId
             }.map { revision ->
                 MemoryRevisionDetail(
                     fields = revision.fields,
-                    effectiveAfterMessageId = revision.boundary,
-                    sources = dao.sources(revision.id),
+                    effectiveAfterMessageId = revision.effectiveAfterMessageId,
+                    sources = mDao.sources(revision.id).map { it.fields },
                 )
             }
         }
@@ -721,57 +724,103 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         speakerId: Long,
         personaId: Long,
         excludedMessageId: Long = 0,
-    ): List<MemoryEntry> = mDatabase.withTransaction {
-        // 前置校验会话开关、实际人设及发言角色成员身份。
-        val info = targetInfo(target)
-        require(target !is MemoryTarget.Character && personaId > 0) {
-            "Invalid conversation reader"
-        }
-        val canInherit =
-            info.inherit && info.personaId == personaId && info.characters.any { it.id == speakerId }
-        if (!canInherit) return@withTransaction emptyList()
-        val excludedChat = if (target is MemoryTarget.Chat) excludedMessageId else 0
-        val excludedGroup = if (target is MemoryTarget.Group) excludedMessageId else 0
-        // SQL 在读取正文前先过滤角色、人设及有效来源；局部覆盖只影响明确关联的事实。
-        val local = store(target).eligible(
-            ownerId = target.id,
-            personaId = personaId,
-            speakerId = speakerId,
-            excludedChatId = excludedChat,
-            excludedGroupId = excludedGroup,
-        )
-        val overridden = local.mapNotNull { it.overrideCharacterMemoryId }.toSet()
-        mStores.getValue(MemoryTable.Character)
-            .eligible(
-                ownerId = speakerId,
-                personaId = personaId,
-                speakerId = speakerId,
-                excludedChatId = excludedChat,
-                excludedGroupId = excludedGroup,
-            )
-            .filterNot { it.ref.id in overridden }
-    }
+    ): List<MemoryEntry> = recallCandidates(target, speakerId, personaId, excludedMessageId)
+        .filter { it.ref.table == MemoryTable.Character }
 
-    /** 模型可见的会话及继承记忆，先在 SQL 层按实际发言者与人设过滤。 */
-    internal suspend fun visibleToAgent(
+    /**
+     * 在同一读事务中合并可见的本地记忆和未被覆盖的通用事实。
+     * @param normalChat 普通回复还需复核会话的召回开关。
+     * @return 通过人设、发言者及当前修订证据校验的条目。
+     */
+    suspend fun recallCandidates(
         target: MemoryTarget,
         speakerId: Long,
         personaId: Long,
         excludedMessageId: Long = 0,
+        normalChat: Boolean = false,
     ): List<MemoryEntry> = mDatabase.withTransaction {
+        require(target !is MemoryTarget.Character && personaId > 0) { "Invalid conversation reader" }
         val info = targetInfo(target)
-        require(info.personaId == personaId && info.characters.any { it.id == speakerId }) { "Invalid memory reader" }
-        val local = store(target).eligible(
-            target.id, personaId, speakerId,
+        if (normalChat && !info.recall || info.personaId != personaId || info.characters.none { it.id == speakerId }) {
+            return@withTransaction emptyList()
+        }
+        // 当前发言者与人设的有效本地事实独立于继承开关。
+        suspend fun eligible(owner: MemoryTarget) = mDao.eligible(
+            ownerKey = owner.ownerKey,
+            personaId = personaId,
+            speakerId = speakerId,
             excludedChatId = if (target is MemoryTarget.Chat) excludedMessageId else 0,
-            excludedGroupId = if (target is MemoryTarget.Group) excludedMessageId else 0
-        )
-        local + if (info.inherit) inherited(
-            target,
-            speakerId,
-            personaId,
-            excludedMessageId
-        ) else emptyList()
+            excludedGroupId = if (target is MemoryTarget.Group) excludedMessageId else 0,
+        ).map { it.entry() }
+
+        val local = if (excludedMessageId > 0) {
+            val affected = mDao.atFloor(target.ownerKey, excludedMessageId, false)
+            val replaced = affected.mapTo(mutableSetOf()) { it.id }
+            val projected = affected.mapNotNull { row ->
+                val entry = row.entry()
+                if (entry.fields.personaId?.let { it != personaId } == true ||
+                    entry.privateCharacterId?.let { it != speakerId } == true) return@mapNotNull null
+                val previous =
+                    mDao.beforeRollback(row.id, excludedMessageId, false) ?: return@mapNotNull null
+                if (previous.fields.content.status != MemoryStatus.Active.name || mDao.sources(
+                        previous.id
+                    ).none {
+                        it.fields.valid && (if (target is MemoryTarget.Chat) it.fields.chatMessageId else it.fields.groupMessageId) != excludedMessageId
+                    }
+                ) return@mapNotNull null
+                val version =
+                    if (previous.fields.revision == entry.fields.currentRevision) previous.fields.revision else entry.fields.currentRevision + 1
+                entry.copy(
+                    fields = entry.fields.copy(
+                        content = previous.fields.content,
+                        currentRevision = version
+                    )
+                )
+            }
+            eligible(target).filterNot { it.ref.id in replaced } + projected
+        } else eligible(target)
+        if (!info.inherit) return@withTransaction local
+        // 提升或覆盖可能使同一事实同时出现在两个范围，保留本地版本。
+        val overridden =
+            mDao.overridden(target.ownerKey, personaId, speakerId, excludedMessageId).toSet()
+        val facts = local.map { it.fields.subjectKey to it.fields.factKey }.toSet()
+        local + eligible(MemoryTarget.Character(speakerId)).filterNot {
+            it.ref.id in overridden || (it.fields.subjectKey to it.fields.factKey) in facts
+        }
+    }
+
+    /** 随消息事务撤回本楼层或截断区间内的暂存成果。恢复旧正文时版本号仍递增。 */
+    internal suspend fun rollbackFloor(
+        target: MemoryTarget,
+        floor: Long,
+        truncate: Boolean = false
+    ) {
+        require(target !is MemoryTarget.Character && floor > 0)
+        for (row in mDao.atFloor(target.ownerKey, floor, truncate)) {
+            val retained = mDao.beforeRollback(row.id, floor, truncate)
+            mDao.deleteAtFloor(row.id, floor, truncate)
+            val current = row.fields.currentRevision
+            if (retained == null) {
+                check(mDao.delete(row.id, current) == 1)
+            } else if (retained.fields.revision != current) {
+                val now = System.currentTimeMillis()
+                val content = retained.fields.content
+                check(updateContent(row.id, current, content, now) == 1)
+                val restored = row.fields.copy(
+                    currentRevision = current + 1,
+                    content = content,
+                    updatedAt = now
+                )
+                appendRevision(
+                    row.id,
+                    restored,
+                    retained.effectiveAfterMessageId,
+                    mDao.sources(retained.id).map { it.fields },
+                    retained.fields.origin,
+                    retained.fields.overrideCharacterMemoryUuid
+                )
+            }
+        }
     }
 
     /**
@@ -789,35 +838,36 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         hardDelete: Boolean = true,
     ) = mDatabase.withTransaction {
         if (chatIds.isEmpty() && groupIds.isEmpty() && summaryIds.isEmpty()) return@withTransaction
+        if (!mDao.hasMemories()) return@withTransaction
         // 分批避免长会话超过 SQLite 的参数上限，全部撤回后再复核每个条目。
         val chatBatches = chatIds.chunked(250)
         val groupBatches = groupIds.chunked(250)
         val summaryBatches = summaryIds.chunked(250)
-        mStores.values.forEach { dao ->
-            val affected = linkedMapOf<MemoryRef, MemoryEntry>()
-            repeat(maxOf(chatBatches.size, groupBatches.size, summaryBatches.size)) { index ->
-                val chat = chatBatches.getOrNull(index).orEmpty()
-                val group = groupBatches.getOrNull(index).orEmpty()
-                val summary = summaryBatches.getOrNull(index).orEmpty()
-                dao.affected(chat, group, summary).forEach { affected[it.ref] = it }
+        val affected = linkedMapOf<MemoryRef, MemoryEntry>()
+        repeat(maxOf(chatBatches.size, groupBatches.size, summaryBatches.size)) { index ->
+            val chat = chatBatches.getOrNull(index).orEmpty()
+            val group = groupBatches.getOrNull(index).orEmpty()
+            val summary = summaryBatches.getOrNull(index).orEmpty()
+            val batch = mDao.affected(chat, group, summary)
+            if (batch.isEmpty()) return@repeat
+            batch.map { it.entry() }.forEach { affected[it.ref] = it }
+            if (hardDelete) {
+                mDao.clearSources(chat, group, summary)
+            } else {
+                mDao.invalidateSources(chat, group, summary)
+            }
+        }
+        // 编辑后保留失效来源的外键，之后删除原消息时仍能清理无支持的正文。
+        affected.values.forEach { entry ->
+            val remaining = currentSources(entry)
+            if (remaining.none { it.valid }) {
                 if (hardDelete) {
-                    dao.clearSources(chat, group, summary)
-                } else {
-                    dao.invalidateSources(chat, group, summary)
+                    mDao.delete(entry.ref.id, entry.fields.currentRevision)
+                } else if (entry.fields.content.status != MemoryStatus.Invalidated.name) {
+                    invalidateUnsupported(entry, remaining)
                 }
             }
-            // 编辑后保留失效来源的外键，之后删除原消息时仍能清理无支持的正文。
-            affected.values.forEach { entry ->
-                val remaining = currentSources(entry)
-                if (remaining.none { it.valid }) {
-                    if (hardDelete) {
-                        dao.delete(entry.ref.id, entry.fields.currentRevision)
-                    } else if (entry.fields.content.status != MemoryStatus.Invalidated.name) {
-                        invalidateUnsupported(dao, entry, remaining)
-                    }
-                }
-                if (hardDelete) dao.pruneUnsupportedRevisions(entry.ref.id)
-            }
+            if (hardDelete) mDao.pruneUnsupportedRevisions(entry.ref.id)
         }
     }
 
@@ -829,6 +879,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
      */
     suspend fun chatMessageChanged(id: Long, hardDelete: Boolean = false) =
         mDatabase.withTransaction {
+            if (!mDao.hasMemories()) return@withTransaction
             val message = mDatabase.getChatMessageDao().getMessageById(id) ?: return@withTransaction
             invalidateSources(chatIds = listOf(id), hardDelete = hardDelete)
             val summaries = mDatabase.getChatMessageDao().memorySummaryIds(message.sessionId, id)
@@ -843,6 +894,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
      */
     suspend fun groupMessageChanged(id: Long, hardDelete: Boolean = false) =
         mDatabase.withTransaction {
+            if (!mDao.hasMemories()) return@withTransaction
             val message =
                 mDatabase.getGroupChatMessageDao().getMessageById(id) ?: return@withTransaction
             invalidateSources(groupIds = listOf(id), hardDelete = hardDelete)
@@ -859,7 +911,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
      * @param characterId 即将移出的角色 ID
      */
     suspend fun groupMemberRemoved(sessionId: Long, characterId: Long) = mDatabase.withTransaction {
-        mDatabase.getCharacterMemoryDao().snapshotGroupSources(sessionId, characterId)
+        mDao.snapshotGroupSources(sessionId, characterId)
     }
 
     /**
@@ -868,6 +920,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
      * @param target 即将被删除的单聊或群聊会话目标
      */
     suspend fun conversationDeleted(target: MemoryTarget) = mDatabase.withTransaction {
+        if (!mDao.hasMemories()) return@withTransaction
         when (target) {
             is MemoryTarget.Chat -> invalidateSources(
                 chatIds = mDatabase.getChatMessageDao().memoryAllIds(target.id),
@@ -897,15 +950,19 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         summaries: Map<Long, Long> = emptyMap(),
     ) = mDatabase.withTransaction {
         // 校验源与目标属于同一类会话且为不同实例。
-        require(source !is MemoryTarget.Character && table(source) == table(target) && source != target) {
+        require(source !is MemoryTarget.Character && source.table == target.table && source != target) {
             "Invalid memory branch"
         }
+        val sourceEntries = mDao.list(source.ownerKey)
+        if (sourceEntries.isEmpty()) return@withTransaction
+        val floors = TreeMap(messages)
+        val lastFloor = floors.keys.lastOrNull() ?: 0L
         val targetCharacters = targetInfo(target).characters.map { it.id }.toSet()
-        val dao = store(source)
+
         // 生效边界必须位于实际复制的历史前缀，未来修订不因时间戳接近而进入分支。
-        dao.list(source.id).forEach { entry ->
-            val selected = dao.revisions(entry.ref.id)
-                .firstOrNull { it.boundary == 0L || it.boundary in messages }
+        sourceEntries.map { it.entry() }.forEach { entry ->
+            val selected = mDao.revisions(entry.ref.id)
+                .firstOrNull { it.effectiveAfterMessageId <= lastFloor }
                 ?: return@forEach
             // 历史修订的读者或人设可能已被删除，不能扩大可见范围或让分支事务失败。
             val privateId = selected.fields.snapshotPrivateCharacterId
@@ -914,7 +971,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             if (personaId != null && mDatabase.getUserPersonaDao().find(personaId) == null) {
                 return@forEach
             }
-            val evidence = dao.sources(selected.id)
+            val evidence = mDao.sources(selected.id).map { it.fields }
                 .filter { it.valid }
                 .mapNotNull { remapSource(it, source, messages, summaries) }
             if (evidence.isEmpty()) return@forEach
@@ -930,15 +987,14 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
                 updatedAt = now,
             )
             val override = selected.fields.overrideCharacterMemoryUuid
-                ?.let { mStores.getValue(MemoryTable.Character).byUuid(it) }
+                ?.let { mDao.byUuid(it)?.takeIf { row -> row.characterId != null }?.entry() }
                 ?.takeIf { it.fields.personaId == null || it.fields.personaId == fields.personaId }
             MemoryWriteValidator.validate(fields, privateId)
-            val id = dao.insert(target.id, privateId, override?.ref?.id, fields)
+            val id = insertEntry(target, privateId, override?.ref?.id, fields)
             appendRevision(
-                dao = dao,
                 id = id,
                 fields = fields,
-                boundary = messages[selected.boundary] ?: 0,
+                boundary = floors.floorEntry(selected.effectiveAfterMessageId)?.value ?: 0,
                 sources = evidence,
                 origin = "Branch",
                 overrideUuid = override?.fields?.uuid,
@@ -956,7 +1012,9 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         // 单聊消息与单聊摘要来源仅在单聊分支中重映射至新消息 ID。
         if (source.chatMessageId != null) {
             if (target !is MemoryTarget.Chat) return null
-            return source.copy(chatMessageId = messages[source.chatMessageId] ?: return null)
+            val id =
+                messages[source.chatMessageId] ?: summaries[source.chatMessageId] ?: return null
+            return source.copy(chatMessageId = id)
         }
         // 群聊消息来源仅在群聊分支中重映射至新消息 ID。
         if (source.groupMessageId != null) {
@@ -980,11 +1038,11 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
     )
 
     private suspend fun currentSources(entry: MemoryEntry): List<MemorySourceFields> {
-        val dao = mStores.getValue(entry.ref.table)
-        val revision = dao.revisions(entry.ref.id)
+
+        val revision = mDao.revisions(entry.ref.id)
             .firstOrNull { it.fields.revision == entry.fields.currentRevision }
             ?: return emptyList()
-        return dao.sources(revision.id)
+        return mDao.sources(revision.id).map { it.fields }
     }
 
     /** 所有者和身份校验在外键之前执行，为编辑器提供可识别的失效目标。 */
@@ -1013,7 +1071,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         draft.overrideCharacterMemoryId?.let { id ->
             require(target !is MemoryTarget.Character) { "Character memory cannot override itself" }
             val original =
-                mStores.getValue(MemoryTable.Character).get(id) ?: throw MemoryConflictException()
+                characterEntry(id) ?: throw MemoryConflictException()
             require(
                 info.characters.any { it.id == original.target.id } &&
                     (draft.privateCharacterId == original.target.id || target is MemoryTarget.Chat) &&
@@ -1023,8 +1081,8 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
     }
 
     private suspend fun owned(target: MemoryTarget, ref: MemoryRef): MemoryEntry {
-        require(ref.table == table(target)) { "Memory table does not match target" }
-        val entry = store(target).get(ref.id) ?: throw MemoryConflictException()
+        require(ref.table == target.table) { "Memory table does not match target" }
+        val entry = mDao.get(ref.id)?.entry() ?: throw MemoryConflictException()
         require(entry.target == target) { "Memory owner does not match target" }
         if (target !is MemoryTarget.Character && entry.fields.personaId != null) {
             require(entry.fields.personaId == targetInfo(target).personaId) {
@@ -1050,17 +1108,59 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         mDatabase.getUserPersonaDao().active().id
     }
 
-    private fun table(target: MemoryTarget) = when (target) {
-        is MemoryTarget.Character -> MemoryTable.Character
-        is MemoryTarget.Chat -> MemoryTable.Chat
-        is MemoryTarget.Group -> MemoryTable.Group
+    private fun MemoryEntity.entry(): MemoryEntry {
+        val table = MemoryTable.valueOf(scope)
+        val target = when (table) {
+            MemoryTable.Character -> MemoryTarget.Character(requireNotNull(characterId))
+            MemoryTable.Chat -> MemoryTarget.Chat(requireNotNull(chatSessionId))
+            MemoryTable.Group -> MemoryTarget.Group(requireNotNull(groupSessionId))
+        }
+        return MemoryEntry(
+            MemoryRef(table, id),
+            target,
+            privateCharacterId,
+            overrideCharacterMemoryId,
+            fields
+        )
     }
 
-    private fun store(target: MemoryTarget) = mStores.getValue(table(target))
+    private suspend fun characterEntry(id: Long) =
+        mDao.get(id)?.takeIf { it.characterId != null }?.entry()
+
+    /** 宿主键与所有者外键均从同一类型化目标派生。 */
+    private suspend fun insertEntry(
+        target: MemoryTarget,
+        privateId: Long?,
+        overrideId: Long?,
+        fields: MemoryFields
+    ) =
+        mDao.insert(
+            MemoryEntity(
+                scope = target.table.name,
+                ownerKey = target.ownerKey,
+                characterId = (target as? MemoryTarget.Character)?.id,
+                chatSessionId = (target as? MemoryTarget.Chat)?.id,
+                groupSessionId = (target as? MemoryTarget.Group)?.id,
+                privateCharacterId = privateId,
+                overrideCharacterMemoryId = overrideId,
+                fields = fields,
+            )
+        )
+
+    private suspend fun updateContent(id: Long, revision: Long, content: MemoryContent, now: Long) =
+        mDao.update(
+            id,
+            revision,
+            content.body,
+            content.kind,
+            content.status,
+            content.importance,
+            content.pinned,
+            now
+        )
 
     /** 每版复制全部仍有效的证据，不只保存本次新增来源。 */
     private suspend fun appendRevision(
-        dao: MemoryStore,
         id: Long,
         fields: MemoryFields,
         boundary: Long,
@@ -1071,26 +1171,27 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         // 写入修订前先逐条校验来源外键与区间合法性。
         sources.forEach(MemoryWriteValidator::validateSource)
         // 写入不可变修订快照并回填关联的来源证据列表。
-        val revisionId = dao.appendRevision(
-            fields = MemoryRevisionFields(
-                entryId = id,
-                revision = fields.currentRevision,
-                content = fields.content,
-                overrideCharacterMemoryUuid = overrideUuid,
-                snapshotPersonaId = fields.personaId,
-                snapshotPrivateCharacterId = fields.slotKey.substringAfter('/').toLong()
-                    .takeIf { it > 0 },
-                origin = origin,
-                reason = "",
-                createdAt = fields.updatedAt,
-            ),
-            boundary = boundary,
+        val revisionId = mDao.insertRevision(
+            MemoryRevisionEntity(
+                fields = MemoryRevisionFields(
+                    entryId = id,
+                    revision = fields.currentRevision,
+                    content = fields.content,
+                    overrideCharacterMemoryUuid = overrideUuid,
+                    snapshotPersonaId = fields.personaId,
+                    snapshotPrivateCharacterId = fields.slotKey.substringAfter('/').toLong()
+                        .takeIf { it > 0 },
+                    origin = origin,
+                    reason = "",
+                    createdAt = fields.updatedAt,
+                ),
+                effectiveAfterMessageId = boundary,
+            )
         )
-        dao.appendSources(sources.map { it.copy(revisionId = revisionId) })
+        mDao.insertSources(sources.map { MemorySourceEntity(fields = it.copy(revisionId = revisionId)) })
     }
 
     private suspend fun invalidateUnsupported(
-        dao: MemoryStore,
         entry: MemoryEntry,
         sources: List<MemorySourceFields>,
     ) {
@@ -1101,12 +1202,11 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             currentRevision = entry.fields.currentRevision + 1,
             updatedAt = now,
         )
-        if (dao.update(entry.ref.id, entry.fields.currentRevision, fields.content, now) != 1) {
+        if (updateContent(entry.ref.id, entry.fields.currentRevision, fields.content, now) != 1) {
             throw MemoryConflictException()
         }
         // 追加来源失效修订，保留脱敏后的外键关联以支持后续硬删除清理。
         appendRevision(
-            dao = dao,
             id = entry.ref.id,
             fields = fields,
             boundary = boundary(entry.target),

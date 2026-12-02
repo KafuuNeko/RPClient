@@ -31,7 +31,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
             onDelete = ForeignKey.SET_NULL
         ),
     ],
-    indices = [Index("conversationKey"), Index(
+    indices = [Index(value = ["conversationKey", "messageId"]), Index(
         value = ["activeConversationKey"],
         unique = true
     ), Index("characterId"), Index("personaId")],
@@ -43,7 +43,7 @@ data class AgentRun(
     val state: AgentRunState = AgentRunState.Preparing,
     val characterId: Long?,
     val personaId: Long?,
-    val historyVersion: Long,
+    val historyFingerprint: String,
     val executionEpoch: Long,
     val createdAt: Long,
     val updatedAt: Long,
@@ -53,8 +53,6 @@ data class AgentRun(
     val toolCalls: Int = 0,
     val modelRequests: Int = 0,
     val totalTokens: Long = 0,
-    val checkpointKey: String? = null,
-    val checkpointDigest: String? = null,
     val messageId: Long? = null,
     val outcomeCode: String? = null,
     val expiresAt: Long? = null,
@@ -123,8 +121,6 @@ data class ToolInvocation(
     val displaySummary: String? = null,
     val createdAt: Long,
     val completedAt: Long? = null,
-    val resultDigest: String? = null,
-    val checkpointKey: String? = null,
     val writeDisposition: String? = null,
     /** 正文事务对延后提案的最终裁决，未进入最终提交或非提案调用时为空。 */
     val proposalOutcome: String? = null,

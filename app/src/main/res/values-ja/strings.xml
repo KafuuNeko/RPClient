@@ -1683,7 +1683,7 @@
     <string name="agent_tool_search_memory">メモリを検索</string>
     <string name="agent_tool_read_memory">メモリを読む</string>
     <string name="agent_tool_upsert_memory">メモリを保存</string>
-    <string name="agent_tool_correct_memory">メモリを修正</string>
+    <string name="agent_tool_read_summary">要約を読む</string>
     <string name="agent_tool_invalidate_memory">メモリを無効化</string>
     <string name="agent_tool_promote_memory_scope">メモリ範囲を昇格</string>
     <string name="agent_tool_roll_dice">ダイスを振る</string>
@@ -1867,11 +1867,14 @@
     <string name="tool_settings_test_timeout">タイムアウトしました。接続先を確認するかタイムアウト時間を延ばしてください。</string>
     <string name="tool_settings_test_truncated">マッピング結果は切り詰められました。</string>
     <string name="tool_settings_timeout_seconds">タイムアウト (秒)</string>
-    <string name="tool_settings_tools_tip">ここでウェブリーダーやカスタム HTTP ツールを設定します。使用するツールは Agent タブで選択します。</string>
     <string name="tool_settings_unbound">接続未設定</string>
     <string name="tool_settings_usage_hint_label">追加の利用ヒント</string>
     <string name="tool_settings_value_label">値</string>
     <string name="tool_settings_deleted_external_tool">削除された外部ツール</string>
+    <string name="file_picker_unavailable">ファイルを選択できるアプリがありません。</string>
+    <string name="agent_scene_undo_conflict">シーンが変更されました。最新の履歴を確認してから取り消してください。</string>
+    <string name="agent_decline">拒否</string>
+    <string name="agent_policy_entry">エージェントのポリシー</string>
     <string name="agent_policy_tab">ポリシー</string>
     <string name="agent_policy_default">バランス</string>
     <string name="agent_policy_active">有効</string>
@@ -1901,6 +1904,13 @@
     <string name="agent_policy_global">すべてのエージェント会話に適用</string>
     <string name="agent_publish_answer">グループに公開</string>
     <string name="agent_publish_desc">全員にプレイヤーのメッセージとして回答が表示されます。</string>
+    <string name="agent_present_characters">その場にいるキャラクター</string>
+    <string name="agent_relationships">関係</string>
+    <string name="agent_inventory_owner">所有者：%1$s</string>
+    <string name="agent_equipped">装備中</string>
+    <string name="agent_unequipped">未装備</string>
+    <string name="agent_clear_waiting">このタスクをキャンセルして消去</string>
+    <string name="agent_cancel_task">タスクをキャンセル</string>
     <string name="agent_location">場所</string>
     <string name="agent_time">時間</string>
     <string name="agent_inventory">所持品</string>
@@ -1908,4 +1918,6 @@
     <string name="agent_attributes">能力値</string>
     <string name="agent_custom">カスタム項目</string>
     <string name="agent_raw_json">元の JSON を表示</string>
+    <string name="agent_limits_core_help">キャラクターは各ラウンドで複数のツールを使えます。呼び出しはツールごとに数え、モデルへのリクエストには最終返信も含みます。トークンは読み書きする文章量を制限します。稼働時間はプレイヤーの返答待ちを除き、タイムアウトは呼び出しごとに適用します。</string>
+    <string name="agent_limits_group_help">発言者全員でリクエスト数、トークン数、稼働時間を共有します。自動バッチ数は発言グループが連続で応答できる回数です。</string>
 </resources>

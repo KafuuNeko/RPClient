@@ -4,7 +4,6 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import me.kafuuneko.rpclient.libs.agent.model.AgentRestoreValidator
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.migration.PersonaSchemaMigration
 import org.junit.Assert.assertEquals
@@ -104,8 +103,8 @@ class MemoryMigrationTest {
                         assertEquals(0, it.getInt(2))
                     }
             }
-            listOf("character", "chat", "group_chat").forEach { family ->
-                db.query("SELECT COUNT(*) FROM ${family}_memories").use {
+            listOf("memories", "memory_revisions", "memory_sources").forEach { table ->
+                db.query("SELECT COUNT(*) FROM $table").use {
                     it.moveToFirst()
                     assertEquals(0, it.getInt(0))
                 }
@@ -119,15 +118,51 @@ class MemoryMigrationTest {
                 "agent_policy",
                 "conversation_agent_states",
                 "agent_runs",
+                "agent_run_checkpoints",
                 "agent_steps",
                 "tool_invocations",
                 "scene_states",
                 "scene_state_revisions"
             ).forEach { table ->
                 db.query("SELECT COUNT(*) FROM $table")
-                    .use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+                    .use {
+                        assertTrue(it.moveToFirst())
+                        assertEquals(0, it.getInt(0))
+                    }
             }
-            AgentRestoreValidator.validate(db)
+            assertCheckpointCascadeAndMemoryIdentity(db)
+            db.query("PRAGMA foreign_key_check").use { assertTrue(!it.moveToFirst()) }
+        }
+    }
+
+    /** 在迁移后的实际数据库验证唯一身份键与运行检查点的删除级联。 */
+    private fun assertCheckpointCascadeAndMemoryIdentity(db: SupportSQLiteDatabase) {
+        val identity = "index_memories_ownerKey_slotKey_subjectKey_factKey"
+        db.query("PRAGMA index_list(memories)").use { rows ->
+            assertTrue(generateSequence { if (rows.moveToNext()) rows.getString(1) to rows.getInt(2) else null }
+                .any { it == (identity to 1) })
+        }
+        db.query("PRAGMA index_info($identity)").use { rows ->
+            assertEquals(
+                listOf("ownerKey", "slotKey", "subjectKey", "factKey"),
+                generateSequence { if (rows.moveToNext()) rows.getString(2) else null }.toList()
+            )
+        }
+        // 验证外键约束实际生效，删除运行时清理所有分槽密文。
+        db.execSQL("PRAGMA foreign_keys=ON")
+        seed(db, "conversation_agent_states", mapOf("conversationKey" to "chat/1", "chatId" to 1))
+        seed(db, "agent_runs", mapOf("id" to "run", "conversationKey" to "chat/1"))
+        for (slot in listOf("plan", "result")) {
+            seed(
+                db,
+                "agent_run_checkpoints",
+                mapOf("runId" to "run", "slot" to slot, "payload" to byteArrayOf(7))
+            )
+        }
+        db.execSQL("DELETE FROM agent_runs WHERE id = 'run'")
+        db.query("SELECT count(*) FROM agent_run_checkpoints").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0, it.getInt(0))
         }
     }
 

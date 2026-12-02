@@ -1,21 +1,31 @@
-package me.kafuuneko.rpclient.libs.room.repository
+package me.kafuuneko.rpclient.libs.agent.runtime
 
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointStore
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutionContext
-import me.kafuuneko.rpclient.libs.agent.tool.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatMacros
 import me.kafuuneko.rpclient.libs.groupchat.cardMembers
+import me.kafuuneko.rpclient.libs.groupchat.renderGroupMacros
 import me.kafuuneko.rpclient.libs.memory.MemoryEntry
 import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
+import me.kafuuneko.rpclient.libs.room.model.MessageType
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.ContentSearchRepository
+import me.kafuuneko.rpclient.libs.room.repository.GroupChatMemberData
+import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.search.SearchCursor
 import me.kafuuneko.rpclient.libs.search.SearchEngineKind
 import me.kafuuneko.rpclient.libs.search.SearchKind
@@ -36,7 +46,7 @@ class AgentLocalDataRepository(
     private val mLorebooks: LorebookRepository,
     private val mMemories: MemoryRepository,
     private val mSearch: ContentSearchRepository,
-    private val mCheckpoints: AgentCheckpointStore,
+    private val mRuns: AgentRunRepository,
 ) {
     /** 读取当前会话准许的世界书条目，执行时重新核对启用状态。 */
     suspend fun lore(context: ToolExecutionContext): List<LorebookEntry> {
@@ -81,7 +91,67 @@ class AgentLocalDataRepository(
             .flatMap { mDatabase.getLorebookEntryDao().getEntriesByIds(it) }
         val cards =
             characterBooks.filter { it > 0 }.flatMap { mLorebooks.getEntriesByLorebookId(it) }
-        return (selected + cards).distinctBy { it.id }.filterNot { it.disabled }
+        val count = when (conversation) {
+            is ConversationRef.Single -> mDatabase.getChatMessageDao()
+                .getMessageCountAfterId(conversation.id, 0)
+
+            is ConversationRef.Group -> mDatabase.getGroupChatMessageDao()
+                .getMessageCount(conversation.id)
+        } - if (context.token.replacingMessageId != null) 1 else 0
+        val macros = macros(context)
+        fun expand(text: String): String = renderGroupMacros(text, macros)
+        return (selected + cards).distinctBy { it.id }
+            .filter {
+                !it.disabled && (it.constant || it.probability > 0) && (it.delay ?: 0) <= count
+            }
+            .map { it.copy(name = expand(it.name), content = expand(it.content)) }
+    }
+
+    /** 按重生成边界过滤摘要，两个会话域的主键独立。 */
+    suspend fun summary(conversation: ConversationRef, before: Long?): Pair<Long, String> =
+        when (conversation) {
+            is ConversationRef.Single -> mDatabase.getChatMessageDao()
+                .agentSummary(conversation.id, before)?.let { it.id to it.content }
+
+            is ConversationRef.Group -> mDatabase.getGroupChatSummaryDao()
+                .agentSummary(conversation.id, before)?.let { it.id to it.content }
+        } ?: (0L to "")
+
+    /** 使用运行的人设、会话覆盖和人物卡构造可见姓名与世界书宏。 */
+    suspend fun macros(context: ToolExecutionContext): Map<String, String> {
+        val character =
+            requireNotNull(mDatabase.getCharacterDao().getCharacterById(context.characterId))
+        val persona = mDatabase.getUserPersonaDao().get(context.personaId)
+        return when (val ref = context.token.conversation) {
+            is ConversationRef.Single -> {
+                val chat = requireNotNull(mChats.getSessionById(ref.id))
+                val user = persona.withOverrides(chat.userName, chat.userDescription)
+                RegexScriptRuntime.macros(
+                    user.name,
+                    character.name,
+                    user.description,
+                    character.scenario
+                )
+            }
+
+            is ConversationRef.Group -> {
+                val group = requireNotNull(mGroups.getSessionById(ref.id))
+                GroupChatMacros(
+                    group,
+                    mGroups.getMembers(ref.id),
+                    persona.withOverrides(group.userName, group.userDescription),
+                    character
+                ).forCharacter()
+            }
+        }
+    }
+
+    /** 仅返回附件数量供模型识别纯图消息，图片内容仍由多模态输入处理。 */
+    suspend fun imageCounts(conversation: ConversationRef, ids: List<Long>): Map<Long, Int> {
+        val type =
+            if (conversation is ConversationRef.Single) MessageType.Single else MessageType.Group
+        return mDatabase.getMessageImageDao().getByMessages(type, ids).groupingBy { it.messageId }
+            .eachCount()
     }
 
     /** 搜索范围固定在当前会话，游标含索引版本，不接受模型指定其他会话。 */
@@ -147,7 +217,7 @@ class AgentLocalDataRepository(
             is ConversationRef.Group -> mDatabase.getGroupChatMessageDao().getMessageById(id)
                 ?.takeIf { it.sessionId == conversation.id }
                 ?.toAgentMessage()
-        }?.takeIf { it.content.isNotBlank() }
+        }?.takeIf { it.content.isNotBlank() || id in imageCounts(conversation, listOf(id)) }
             ?: throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
 
     /** 以锚点时间读取有限上下文，禁止把整段历史载入内存。 */
@@ -205,7 +275,7 @@ class AgentLocalDataRepository(
 
     /** SQL 先过滤会话、人设和当前角色，不能通过物理主键读取其他成员私有记忆。 */
     suspend fun memories(context: ToolExecutionContext): List<MemoryEntry> =
-        mMemories.visibleToAgent(
+        mMemories.recallCandidates(
             target(context),
             context.characterId,
             context.personaId,
@@ -221,12 +291,9 @@ class AgentLocalDataRepository(
         return mDatabase.getAgentRunDao().invocations(runId)
             .filter { it.writeDisposition == ToolWriteDisposition.Proposed.name }
             .map { invocation ->
-                val payload = mCheckpoints.read(
-                    requireNotNull(invocation.checkpointKey),
-                    requireNotNull(invocation.resultDigest)
-                ) ?: error("Proposal checkpoint missing")
-                val proposal = payload.getAsJsonObject("result").getAsJsonObject("data")
-                    .getAsJsonObject("proposal").deepCopy()
+                val payload = mRuns.readCheckpoint(runId, invocation.id)
+                    ?: error("Proposal checkpoint missing")
+                val proposal = payload.getAsJsonObject("proposal").deepCopy()
                 ProposedWrite(
                     invocationIds = listOf(invocation.id),
                     toolId = invocation.toolId,
@@ -249,98 +316,38 @@ class AgentLocalDataRepository(
         val body: JsonObject,
     )
 
-    /** 将当前用户证据绑定为已提交事实，角色生成证据留待最终正文核验。 */
-    suspend fun validateEvidence(
-        context: ToolExecutionContext,
-        proposal: JsonObject,
-        dependsOnPending: Boolean
-    ): Boolean {
-        val id = proposal["sourceMessageId"]?.takeUnless { it.isJsonNull }?.asLong ?: 0L
-        val quote = proposal["evidence"].asString
-        if (quote.isBlank() || quote.length > 1000) {
-            throw ToolPreparationException(ToolErrorCode.EVIDENCE_EMPTY_OR_TOO_LONG)
+    /** 指定历史来源时冻结其指纹，省略来源时由最终回复提供楼层。 */
+    suspend fun bindEvidence(context: ToolExecutionContext, proposal: JsonObject) {
+        val id = proposal["sourceMessageId"]?.asLong ?: 0L
+        if (id == 0L) return
+        if (context.token.replacingMessageId?.let { id >= it } == true) {
+            throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
         }
-        // 优先核验模型指定的消息 ID；当模型未见到真实数据库主键时，仅在当前会话已提交用户消息内按原文精确查找。
-        if (id > 0L) {
-            val direct = runCatching { message(context.token.conversation, id) }.getOrNull()
-            if (direct != null && direct.user) {
-                val matched = matchEvidenceQuote(direct.content, quote)
-                if (matched != null) {
-                    bindCommittedEvidence(proposal, direct, matched)
-                    return true
-                }
-            }
-            val resolved = findCommittedUserMessage(context.token.conversation, quote)
-                ?: throw ToolPreparationException(ToolErrorCode.EVIDENCE_NOT_FOUND_IN_USER_MESSAGES)
-            bindCommittedEvidence(proposal, resolved.first, resolved.second)
-            return true
-        }
-        // 省略或传 0 时，若变更不依赖本轮未提交提案且原文确属当前会话用户消息，则直接绑定为已提交证据。
-        if (!dependsOnPending) {
-            val resolved = findCommittedUserMessage(context.token.conversation, quote)
-            if (resolved != null) {
-                bindCommittedEvidence(proposal, resolved.first, resolved.second)
-                return true
-            }
-        }
-        proposal.addProperty("sourceMessageId", 0L)
-        return false
-    }
-
-    /** 将已核验的用户消息主键、逐字摘录与内容指纹写入提案，供后续短事务复用。 */
-    private fun bindCommittedEvidence(
-        proposal: JsonObject,
-        source: AgentMessage,
-        matchedQuote: String,
-    ) {
-        proposal.addProperty("sourceMessageId", source.id)
-        proposal.addProperty("evidence", matchedQuote)
+        val source = message(context.token.conversation, id)
         proposal.addProperty(
             "sourceFingerprint",
             MemoryRestoreValidator.fingerprint(source.content)
         )
     }
 
-    /** 仅在当前会话最近已提交的用户消息中查找包含证据原文的记录，不跨会话读取。 */
-    private suspend fun findCommittedUserMessage(
-        conversation: ConversationRef,
-        quote: String,
-    ): Pair<AgentMessage, String>? {
-        // 仅读取当前会话最近有限条已提交用户消息，按最新优先匹配。
-        val recentUserMessages = when (conversation) {
-            is ConversationRef.Single -> mDatabase.getChatMessageDao()
-                .getLatestMessagePageBySessionId(conversation.id, RECENT_EVIDENCE_SCAN_LIMIT)
-                .filter { it.source.name == "User" && it.content.isNotBlank() }
-                .map { AgentMessage(it.id, true, it.content) }
-
-            is ConversationRef.Group -> mDatabase.getGroupChatMessageDao()
-                .getLatestMessagePage(conversation.id, RECENT_EVIDENCE_SCAN_LIMIT)
-                .filter { it.source.name == "User" && it.content.isNotBlank() }
-                .map { AgentMessage(it.id, true, it.content) }
-        }
-        // 优先原串命中，再依次尝试去空白与去外层引号的候选子串。
-        for (candidate in evidenceQuoteCandidates(quote)) {
-            val matched = recentUserMessages.firstOrNull { it.content.contains(candidate) }
-            if (matched != null) return matched to candidate
-        }
-        return null
-    }
-
-    /** @return 已核验归属、逐字证据与内容指纹的来源；正文不支持时返回 null。 */
+    /** 重新核实当前会话、来源楼层与指纹；暂存后的编辑或删除会使该条依据失效。 */
     suspend fun proposalSource(
         context: ToolExecutionContext,
         proposal: JsonObject,
         finalMessageId: Long
     ): AgentMessage? {
-        // 读取提案绑定的已提交消息或本次最终回复，并核验逐字摘录未漂移。
-        val sourceId = proposal["sourceMessageId"]?.asLong?.takeIf { it > 0 } ?: finalMessageId
-        val source = message(context.token.conversation, sourceId)
-        val quote = proposal["evidence"].asString
-        if (!source.content.contains(quote) || (sourceId != finalMessageId && !source.user)) return null
-        // 若提案已记录指纹，则拒绝在消息被编辑后提交旧提案。
-        val fingerprint = proposal["sourceFingerprint"]?.asString
-        if (fingerprint != null && fingerprint != MemoryRestoreValidator.fingerprint(source.content)) return null
-        return source
+        val historicalId = proposal["sourceMessageId"]?.asLong?.takeIf { it > 0 }
+        if (historicalId != null && historicalId >= finalMessageId) return null
+        val source = try {
+            message(context.token.conversation, historicalId ?: finalMessageId)
+        } catch (_: ToolPreparationException) {
+            return null
+        }
+        return source.takeIf {
+            historicalId == null || proposal["sourceFingerprint"]?.asString == MemoryRestoreValidator.fingerprint(
+                it.content
+            )
+        }
     }
 
     /** 将客户端授权身份转换为记忆范围，不接受模型覆盖。 */
@@ -351,7 +358,6 @@ class AgentLocalDataRepository(
         }
 
     companion object {
-        private const val RECENT_EVIDENCE_SCAN_LIMIT = 50
         private val SURROUNDING_QUOTE_PAIRS = listOf(
             '"' to '"',
             '\'' to '\'',
@@ -402,10 +408,17 @@ data class AgentMessage(
     val id: Long,
     val user: Boolean,
     val content: String,
-    val speaker: String? = null
+    val speaker: String? = null,
+    val speakerCharacterId: Long? = null,
 )
 
 private fun GroupChatMessage.toAgentMessage(): AgentMessage {
     val user = source == GroupChatMessage.Source.User
-    return AgentMessage(id, user, content, speakerNameSnapshot.takeIf { !user && it.isNotBlank() })
+    return AgentMessage(
+        id,
+        user,
+        content,
+        speakerNameSnapshot.takeIf { it.isNotBlank() },
+        speakerCharacterId
+    )
 }

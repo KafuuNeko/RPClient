@@ -3,7 +3,9 @@ package me.kafuuneko.rpclient.libs.agent.connection
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.requireConfig
 import okhttp3.Headers
 
 /**
@@ -38,19 +40,6 @@ data class HttpToolMapping(
     val nextCursorPath: String? = null,
     val fields: Map<String, String> = emptyMap(),
 )
-
-/**
- * 工具配置校验失败的结构化异常，保留固定错误码供页面映射到具体本地化文案。
- */
-class ToolConfigValidationException(
-    val code: String,
-    message: String,
-) : IllegalArgumentException(message)
-
-/** 校验配置约束并在失败时抛出带稳定错误码的异常。 */
-internal fun requireConfig(condition: Boolean, code: String, message: String) {
-    if (!condition) throw ToolConfigValidationException(code, message)
-}
 
 /**
  * 手工 JSON 编解码配置，不依赖 Gson 反射，混淆前后字段保持稳定。
@@ -396,7 +385,19 @@ object HttpToolConfigCodec {
     /** 校验查询参数名是否属于敏感凭据字段，但对常见分页游标参数放行。 */
     private fun sensitiveQueryName(name: String): Boolean {
         val normalized = name.lowercase().replace(Regex("[^a-z0-9]"), "")
-        return sensitiveNormalized(normalized)
+        val segments =
+            name.replace(Regex("([a-z])([A-Z])"), "$1_$2").lowercase().split(Regex("[^a-z0-9]+"))
+                .filter(String::isNotEmpty)
+        return normalized in CREDENTIAL_PARTS || normalized == "token" || normalized == "authentication" ||
+            segments.lastOrNull() in setOf(
+            "secret",
+            "password",
+            "passwd",
+            "credential",
+            "cookie",
+            "authorization"
+        ) ||
+            listOf("apikey", "accesstoken", "refreshtoken", "privatekey").any(normalized::endsWith)
     }
 
     /** 校验请求头名是否属于传输保留头、Cookie 或敏感认证字段。 */

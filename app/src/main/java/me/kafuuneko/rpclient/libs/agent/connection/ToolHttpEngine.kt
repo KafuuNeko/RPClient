@@ -4,7 +4,10 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.Proxy
+import java.net.ProxySelector
 import java.net.SocketTimeoutException
+import java.net.URLEncoder
+import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
@@ -12,11 +15,12 @@ import javax.net.SocketFactory
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
 import okhttp3.Dns
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,20 +30,22 @@ import okhttp3.Response
 /**
  * 一次有界响应；不会把认证头、Cookie 或底层 Response 暴露给调用者。
  */
-data class ToolHttpPayload(val text: String, val contentType: String)
+data class ToolHttpPayload(val text: String, val contentType: String, val status: Int = 200)
 
 /**
  * 工具专用 HTTP 传输，独立于允许内网模型的 Provider 客户端。
- * - 每次执行使用独立连接池、无代理、无 Cookie、无自动重试与重定向。
+ * - 每次执行使用独立连接池，逐跳选择系统代理，手动处理重定向。
  * - 每跳经过安全 DNS；跨源读取丢弃全部自定义头，写入不跨源重定向。
  * - 回调内关闭响应并限制解压字节数，取消会主动断开 socket。
  */
 class ToolHttpEngine(
     private val mDns: Dns = Dns.SYSTEM,
-    private val mSocketFactory: SocketFactory = SocketFactory.getDefault(),
+    private val mSocketFactory: SocketFactory = DEFAULT_SOCKET_FACTORY,
+    private val mProxySelector: ProxySelector? = ProxySelector.getDefault(),
 ) {
     private val mBaseClient = OkHttpClient.Builder()
         .socketFactory(mSocketFactory)
+        // OkHttp 解析并选择目标地址；系统代理由该跳的 SocketFactory 连接到同一地址。
         .proxy(Proxy.NO_PROXY)
         .followRedirects(false)
         .followSslRedirects(false)
@@ -70,7 +76,15 @@ class ToolHttpEngine(
         if (config.authMode != ToolAuthMode.None && secret == null) {
             throw ToolHttpException(ToolErrorCode.HTTP_NEEDS_CONFIGURATION)
         }
-        // 组装目标 URL 与查询参数；Query 认证放在最后注入，防止被模型参数覆盖。
+        if (config.authMode == ToolAuthMode.Query && query.keys.any {
+                it.equals(
+                    config.authHeader,
+                    ignoreCase = true
+                )
+            }) {
+            throw ToolHttpException(ToolErrorCode.HTTP_INVALID_CONFIGURATION)
+        }
+        // 合并静态查询和模型参数后注入独立的 Query 凭据。
         val url = ToolNetworkPolicy.url(config.url).newBuilder().apply {
             (config.query + query).forEach { (name, value) -> setQueryParameter(name, value) }
             if (config.authMode == ToolAuthMode.Query) {
@@ -79,6 +93,7 @@ class ToolHttpEngine(
         }.build()
         // 构造请求头与请求体；Header 类认证统一经此注入。
         val builder = Request.Builder().url(url).header("Accept-Encoding", "gzip, deflate")
+            .header("User-Agent", "RPClient/1.0")
         config.headers.forEach { (name, value) -> builder.header(name, value) }
         if (config.authMode in setOf(
                 ToolAuthMode.Bearer,
@@ -102,7 +117,7 @@ class ToolHttpEngine(
                 requestBody
             },
         ).build()
-        // 不复用模型网络栈或系统代理，DNS 校验结果直接用于本次真实连接。
+        // 逐跳连接使用同一套 DNS 约束，系统代理也只能连接这里批准的地址。
         val client = mBaseClient.newBuilder()
             .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
             .dns(ToolSafeDns(config.allowPrivateAddresses && !readUrl, mDns))
@@ -134,14 +149,19 @@ class ToolHttpEngine(
             )
             val remaining = deadline - System.nanoTime()
             if (remaining <= 0) throw ToolHttpException(ToolErrorCode.HTTP_TIMEOUT)
-            val result = await(client, request, config.maxResponseBytes, remaining, readUrl)
+            val proxy = selectProxy(request.url)
+            val route = if (proxy.type() == Proxy.Type.DIRECT) client else
+                client.newBuilder().socketFactory(ToolProxySocketFactory(proxy)).build()
+            val result = await(route, request, config.maxResponseBytes, remaining, readUrl)
             if (result is HopResult.Payload) {
                 val payload = result.value
                 return payload.copy(
-                    text = if (secret.isNullOrEmpty()) payload.text else payload.text.replace(
-                        secret,
-                        "[redacted]"
-                    )
+                    text = if (secret.isNullOrEmpty()) payload.text else {
+                        val encoded = URLEncoder.encode(secret, "UTF-8")
+                        listOf(encoded.replace("+", "%20"), encoded, secret).distinct()
+                            .sortedByDescending(String::length)
+                            .fold(payload.text) { text, value -> text.replace(value, "[redacted]") }
+                    }
                 )
             }
             result as HopResult.Redirect
@@ -161,10 +181,19 @@ class ToolHttpEngine(
             if (request.url.isHttps && !next.isHttps) throw ToolHttpException(ToolErrorCode.HTTP_UNSAFE_REDIRECT)
             request = if (sameOrigin) request.newBuilder().url(next).build() else {
                 Request.Builder().url(next).method(request.method, null)
-                    .header("Accept-Encoding", "gzip, deflate").build()
+                    .header("Accept-Encoding", "gzip, deflate").header("User-Agent", "RPClient/1.0")
+                    .build()
             }
         }
         throw ToolHttpException(ToolErrorCode.HTTP_REDIRECT_LIMIT)
+    }
+
+    private fun selectProxy(url: HttpUrl): Proxy {
+        if (mSocketFactory !== DEFAULT_SOCKET_FACTORY || ToolNetworkPolicy.isNonPublicLiteral(url.host)) return Proxy.NO_PROXY
+        // 选择器只需要站点身份，不应收到请求路径、凭据或查询值。
+        val origin = url.newBuilder().encodedPath("/").query(null).fragment(null).build()
+        return runCatching { mProxySelector?.select(origin.toUri())?.firstOrNull() }.getOrNull()
+            ?: Proxy.NO_PROXY
     }
 
     private suspend fun await(
@@ -213,7 +242,7 @@ class ToolHttpEngine(
                 response.code
             )
         }
-        if (!response.isSuccessful) throw ToolHttpException(
+        if (readUrl && !response.isSuccessful) throw ToolHttpException(
             when (response.code) {
                 401, 403 -> ToolErrorCode.HTTP_AUTH_REQUIRED
                 429 -> ToolErrorCode.HTTP_RATE_LIMITED
@@ -221,7 +250,7 @@ class ToolHttpEngine(
             }
         )
         // HEAD 和无正文成功状态仍可提供明确结果，避免把已成功的写入误报为未知。
-        if (!readUrl && (response.request.method == ToolHttpMethod.Head || response.code in setOf(
+        if (response.isSuccessful && !readUrl && (response.request.method == ToolHttpMethod.Head || response.code in setOf(
                 204,
                 205
             ))
@@ -229,7 +258,7 @@ class ToolHttpEngine(
             return HopResult.Payload(
                 ToolHttpPayload(
                     "{\"status\":${response.code}}",
-                    "application/json"
+                    "application/json", response.code
                 )
             )
         }
@@ -252,8 +281,24 @@ class ToolHttpEngine(
             else -> throw ToolHttpException(ToolErrorCode.HTTP_UNSUPPORTED_ENCODING)
         }
         val bytes = decoded.use { readBounded(it, maxBytes) }
-        val charset = response.body?.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-        return HopResult.Payload(ToolHttpPayload(String(bytes, charset), contentType))
+        val headerCharset = response.body?.contentType()?.charset()
+        val metaCharset = if (headerCharset == null && contentType in setOf(
+                "text/html",
+                "application/xhtml+xml"
+            )
+        ) {
+            val head = String(bytes, 0, minOf(8192, bytes.size), Charsets.ISO_8859_1)
+            val name = HTML_CHARSET.find(head)?.groupValues?.get(1)
+            name?.let { runCatching { Charset.forName(it) }.getOrNull() }
+        } else null
+        val charset = headerCharset ?: metaCharset ?: Charsets.UTF_8
+        return HopResult.Payload(
+            ToolHttpPayload(
+                String(bytes, charset),
+                contentType,
+                response.code
+            )
+        )
     }
 
     private fun readBounded(input: InputStream, maxBytes: Int): ByteArray {
@@ -272,3 +317,9 @@ class ToolHttpEngine(
         data class Payload(val value: ToolHttpPayload) : HopResult
     }
 }
+
+private val DEFAULT_SOCKET_FACTORY: SocketFactory = SocketFactory.getDefault()
+private val HTML_CHARSET = Regex(
+    """<meta\b[^>]{0,600}?\bcharset\s*=\s*["']?\s*([a-zA-Z0-9._-]+)""",
+    RegexOption.IGNORE_CASE
+)

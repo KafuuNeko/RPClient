@@ -603,6 +603,7 @@ internal class BackupV3Writer(
             JSONObject().put("id", session.getLong("id"))
                 .put("characterId", session.opt("characterId"))
                 .put("userPersonaId", session.getLong("userPersonaId"))
+                .put("agentEnabled", session.opt("agentEnabled"))
                 .put("inheritCharacterMemory", session.opt("inheritCharacterMemory"))
                 .put("recallMemoryInNormalChat", session.opt("recallMemoryInNormalChat"))
                 .put("userNameOverride", overrideState(session, "userName"))
@@ -861,7 +862,7 @@ internal class BackupV3Reader(
     private fun readRowFiles(dir: String, target: MutableMap<String, MutableList<JSONObject>>) {
         files(dir, ".jsonl").forEach { file ->
             val table = file.nameWithoutExtension
-            if (BackupDatabaseCodec.isSearchDataTable(table)) return@forEach
+            if (BackupDatabaseCodec.isLocalOnlyDataTable(table)) return@forEach
             var lineNumber = 0
             file.forEachLine(Charsets.UTF_8) { line ->
                 lineNumber += 1
@@ -1311,9 +1312,17 @@ internal class BackupV3Reader(
         archive.creatorNotes?.let { row.put("creatorNotes", it) }
         val session = header?.getAsJsonObject("session")
         // 旧归档缺少本地记忆开关，保留旧结构并由 Room 迁移补入默认值。
-        listOf("inheritCharacterMemory", "recallMemoryInNormalChat").forEach { key ->
-            session.longValue(key)?.let { value ->
-                require(value in 0L..1L) { "Invalid conversation memory setting" }
+        listOf(
+            "agentEnabled",
+            "inheritCharacterMemory",
+            "recallMemoryInNormalChat"
+        ).forEach { key ->
+            session?.get(key)?.takeUnless { it.isJsonNull }?.let { raw ->
+                val value = when (raw.asString.lowercase()) {
+                    "true", "1" -> 1
+                    "false", "0" -> 0
+                    else -> error("Invalid conversation memory setting")
+                }
                 row.put(key, value)
             }
         }

@@ -15,6 +15,7 @@ import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditSettingsUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditSourceUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditContentState
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditDialogState
+import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditLoadState
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditTab
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditUiIntent
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditUiState
@@ -83,7 +84,7 @@ class MemoryEditViewModel :
     @UiIntentObserver(MemoryEditUiIntent.Refresh::class)
     private fun onRefresh() {
         val state = getOrNull<MemoryEditUiState.Normal>() ?: return
-        state.copy(content = state.content.copy(loading = true, failed = false)).setup()
+        state.copy(content = state.content.copy(phase = MemoryEditLoadState.Loading)).setup()
         subscribe(state.target)
     }
 
@@ -137,8 +138,7 @@ class MemoryEditViewModel :
                         settings = info.toUiModel(),
                         personas = personas,
                         content = state.content.copy(
-                            loading = false,
-                            failed = false,
+                            phase = MemoryEditLoadState.Loaded,
                             inherited = inherited,
                         ),
                     ).setup()
@@ -168,12 +168,27 @@ class MemoryEditViewModel :
         publish()
     }
 
+    @UiIntentObserver(MemoryEditUiIntent.Search::class)
+    private fun onSearch(intent: MemoryEditUiIntent.Search) {
+        val state = getOrNull<MemoryEditUiState.Normal>() ?: return
+        state.copy(
+            content = state.content.copy(
+                query = intent.query,
+                kind = intent.kind,
+                pinnedOnly = intent.pinnedOnly
+            )
+        ).setup()
+        publish()
+    }
+
     /** 按状态、人设和共享／成员视图筛选，默认全部与目录总数一致。 */
     private fun publish() {
         val state = getOrNull<MemoryEditUiState.Normal>() ?: return
         val filter = state.content
         val entries = mEntries.filter { entry ->
-            (filter.status == null || entry.status == filter.status) &&
+            entry.body.contains(filter.query.trim(), ignoreCase = true) &&
+                (filter.kind == null || filter.kind == entry.kind) && (!filter.pinnedOnly || entry.pinned) &&
+                (filter.status == null || entry.status == filter.status) &&
                 (filter.persona == -1L || (entry.personaId ?: 0) == filter.persona) &&
                 (filter.audience == -1L || (entry.privateCharacterId ?: 0) == filter.audience)
         }
@@ -686,11 +701,10 @@ class MemoryEditViewModel :
         }
         // 首次加载阶段失败时切换为可重试错误态，保留已有草稿。
         getOrNull<MemoryEditUiState.Normal>()?.let { state ->
-            if (state.content.loading) {
+            if (state.content.phase == MemoryEditLoadState.Loading) {
                 state.copy(
                     content = MemoryEditContentState(
-                        loading = false,
-                        failed = true,
+                        phase = MemoryEditLoadState.Failed,
                     ),
                 ).setup()
             }

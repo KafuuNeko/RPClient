@@ -1710,7 +1710,7 @@
     <string name="agent_tool_search_memory">Поиск памяти</string>
     <string name="agent_tool_read_memory">Чтение памяти</string>
     <string name="agent_tool_upsert_memory">Сохранение памяти</string>
-    <string name="agent_tool_correct_memory">Исправление памяти</string>
+    <string name="agent_tool_read_summary">Прочитать сводку</string>
     <string name="agent_tool_invalidate_memory">Отмена памяти</string>
     <string name="agent_tool_promote_memory_scope">Расширение области памяти</string>
     <string name="agent_tool_roll_dice">Бросок костей</string>
@@ -1894,11 +1894,14 @@
     <string name="tool_settings_test_timeout">Время ожидания истекло. Проверьте хост или увеличьте таймаут.</string>
     <string name="tool_settings_test_truncated">Результат сопоставления усечён.</string>
     <string name="tool_settings_timeout_seconds">Таймаут (секунды)</string>
-    <string name="tool_settings_tools_tip">Настройте здесь веб-чтение и пользовательские HTTP-инструменты. Выберите доступные инструменты на вкладке Agent.</string>
     <string name="tool_settings_unbound">Не привязано</string>
     <string name="tool_settings_usage_hint_label">Дополнительная подсказка</string>
     <string name="tool_settings_value_label">Значение</string>
     <string name="tool_settings_deleted_external_tool">Удалённый внешний инструмент</string>
+    <string name="file_picker_unavailable">Нет приложения для выбора файла.</string>
+    <string name="agent_scene_undo_conflict">Сцена изменилась. Перед отменой проверьте последнюю версию.</string>
+    <string name="agent_decline">Отклонить</string>
+    <string name="agent_policy_entry">Политики агента</string>
     <string name="agent_policy_tab">Политика</string>
     <string name="agent_policy_default">Баланс</string>
     <string name="agent_policy_active">Активна</string>
@@ -1928,6 +1931,13 @@
     <string name="agent_policy_global">Действует во всех чатах с агентом</string>
     <string name="agent_publish_answer">Опубликовать в группе</string>
     <string name="agent_publish_desc">Все участники увидят ваш ответ как сообщение игрока.</string>
+    <string name="agent_present_characters">Персонажи в сцене</string>
+    <string name="agent_relationships">Отношения</string>
+    <string name="agent_inventory_owner">Владелец: %1$s</string>
+    <string name="agent_equipped">Экипировано</string>
+    <string name="agent_unequipped">Не экипировано</string>
+    <string name="agent_clear_waiting">Отменить и удалить эту задачу</string>
+    <string name="agent_cancel_task">Отменить задачу</string>
     <string name="agent_location">Место</string>
     <string name="agent_time">Время</string>
     <string name="agent_inventory">Инвентарь</string>
@@ -1935,4 +1945,6 @@
     <string name="agent_attributes">Характеристики</string>
     <string name="agent_custom">Свои поля</string>
     <string name="agent_raw_json">Показать исходный JSON</string>
+    <string name="agent_limits_core_help">За раунд персонаж может использовать несколько инструментов. Вызовы считаются по отдельности. Запросы к модели включают итоговую реплику. Токены ограничивают объём чтения и ответа. Время ожидания игрока исключено из активного времени. Тайм-аут действует на один вызов.</string>
+    <string name="agent_limits_group_help">Все участники делят лимиты запросов, токенов и времени. Лимит автоматических серий задаёт число групп, которые могут ответить подряд.</string>
 </resources>

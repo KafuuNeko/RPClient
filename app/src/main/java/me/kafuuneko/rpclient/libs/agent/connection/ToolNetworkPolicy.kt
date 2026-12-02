@@ -2,7 +2,7 @@ package me.kafuuneko.rpclient.libs.agent.connection
 
 import java.io.IOException
 import java.net.InetAddress
-import me.kafuuneko.rpclient.libs.agent.tool.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -40,10 +40,16 @@ object ToolNetworkPolicy {
      * @param allowPrivate 是否由用户明确允许访问私有地址。
      */
     fun checkLiteralHost(host: String, allowPrivate: Boolean) {
-        if (allowPrivate || (!host.contains(':') && !host.matches(Regex("[0-9.]+")))) return
-        val address = runCatching { InetAddress.getByName(host) }.getOrNull()
-        if (address == null || !isPublic(address)) throw ToolHttpException(ToolErrorCode.HTTP_ADDRESS_BLOCKED)
+        if (!allowPrivate && isNonPublicLiteral(host)) throw ToolHttpException(ToolErrorCode.HTTP_ADDRESS_BLOCKED)
     }
+
+    /** 用同一地址分类校验访问权限和私有端点的直连路由。 */
+    internal fun isNonPublicLiteral(host: String): Boolean {
+        if (':' !in host && !host.matches(mIpv4Literal)) return false
+        return runCatching { !isPublic(InetAddress.getByName(host)) }.getOrDefault(true)
+    }
+
+    private val mIpv4Literal = Regex("[0-9.]+")
 
     /**
      * 判断解析后的真实地址是否可以在默认公网工具中使用。
@@ -71,7 +77,11 @@ object ToolNetworkPolicy {
         if (first == 100 && second in 64..127) return false
         if (first == 169 && second == 254) return false
         if (first == 172 && second in 16..31) return false
-        if (first == 192 && (second == 168 || second == 0 || (second == 88 && bytes[2] == 99))) return false
+        if (first == 192 && (second == 168 || (second == 0 && bytes[2] in setOf(
+                0,
+                2
+            )) || (second == 88 && bytes[2] == 99))
+        ) return false
         if (first == 198 && (second in 18..19 || (second == 51 && bytes[2] == 100))) return false
         return !(first == 203 && second == 0 && bytes[2] == 113)
     }
