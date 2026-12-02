@@ -9,6 +9,7 @@ import com.google.gson.JsonPrimitive
 import java.util.UUID
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -38,15 +39,18 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupSchedule
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentPartialFailure
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeCheckpoint
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
-import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.MIN_EXCHANGE_TOKENS
 import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
@@ -61,6 +65,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolRegistration
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolSpecification
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
@@ -95,6 +100,7 @@ import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
+import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
@@ -1119,7 +1125,7 @@ class AgentRuntimeIntegrationTest {
     private suspend fun measuredInitialInput(input: AgentTurnInput): Int {
         val composer = get<AgentPromptComposer>()
         val token = AgentExecutionToken(mConversation, "measurement", "fixture", 0L)
-        val plan = composer.selectTools(composer.prepare(input, token), mRuns.policy())
+        val plan = composer.selectTools(composer.prepare(input, token), mRuns.policy(), emptyList())
         return composer.inputTokens(plan, composer.request(plan)).toInt()
     }
 
@@ -1244,7 +1250,7 @@ class AgentRuntimeIntegrationTest {
             }
             assertEquals(1, server.requests.size)
             val resumed =
-                get<GroupChatAgentRuntime>().resume(group.id, "PRIVATE_ANSWER_SENTINEL", false)
+                mManager.resume(group, "PRIVATE_ANSWER_SENTINEL", confirmed = false).input
             assertEquals(input.remainingSpeakers, resumed.remainingSpeakers)
             assertEquals(input.groupSchedule, resumed.groupSchedule)
             assertEquals(input.batchId, resumed.batchId)
@@ -2197,6 +2203,201 @@ class AgentRuntimeIntegrationTest {
         AppModel.currentLLMProvider = id
         return requireNotNull(get<LLMRepository>().getProviderById(id))
     }
+
+    /** 改动默认模型后，旧问题按原模型检查能力和发送；旧卡片不能回答另一项调用。 */
+    @Test
+    fun resumeChecksCapabilitiesForTheFrozenModelAndRejectsAStaleQuestion(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call("ask_user", jsonObject("question" to "Which sign?"))
+                else text("The sign is read.")
+            )
+        }.use { server ->
+            val original = provider(server)
+            val started = runCatching { mManager.run(input(original)) }
+            assertTrue(started.exceptionOrNull() is AgentWaitingForUser)
+            val changed = original.copy(model = "text-only-replacement")
+            get<LLMRepository>().saveProvider(changed)
+            get<ToolCallingCapabilityResolver>().record(
+                changed.toConfig(),
+                listOf(LLMAvailableModel(changed.model, supportedParameters = setOf("temperature")))
+            )
+
+            // 无效的旧操作既未回答问题，也未撤销仍可恢复的原任务。
+            val waiting = requireNotNull(mManager.waiting(mConversation))
+            val stale = runCatching {
+                mManager.resume(
+                    mConversation,
+                    "Wrong card",
+                    confirmed = false,
+                    expectedInvocationId = "old-call"
+                )
+            }.exceptionOrNull() as? AgentRuntimeException
+            assertEquals("waiting_call_changed", stale?.code)
+            assertEquals(waiting, mManager.waiting(mConversation))
+            assertEquals(1, server.requests.size)
+
+            val resumed = mManager.resume(
+                mConversation,
+                "North",
+                confirmed = false,
+                expectedInvocationId = waiting.invocationId
+            )
+            assertEquals(original.model, resumed.input.provider.model)
+            assertTrue(server.requests.all { it["model"].asString == original.model })
+            assertEquals(original.model, mManager.inspection(mConversation)?.model)
+        }
+    }
+
+    /** 等待方离开时继续工作，随后显式停止也不能把 Auto 轮预览写成正文。 */
+    @Test
+    fun detachedPreviewCanBeStoppedWithoutPersistingAnUnfinishedToolTurn(): Unit = runBlocking {
+        val preview = "Looking for a tool result."
+        AgentHttpServer { _, _ ->
+            AgentHttpServer.Reply(previewFrame(preview), stream = true, hold = true)
+        }.use { server ->
+            val run = input(provider(server)).copy(streaming = true)
+            val page = async { mManager.run(run) }
+            withTimeout(5_000) {
+                get<AgentProgressStore>().observe(mConversation).first { it?.text == preview }
+            }
+            page.cancelAndJoin()
+            val active = requireNotNull(mRuns.active(mConversation))
+            assertEquals(AgentRunState.RequestingModel, active.state)
+            assertTrue(mManager.stop(mConversation))
+            assertEquals(AgentRunState.Cancelled, mRuns.get(active.id)?.state)
+            assertEquals(0, mChats.getMessageCountBySessionId(mConversation.id))
+        }
+    }
+
+    /** 断流只挽救禁工具阶段的新回复，并在重生成失败时保护原消息。 */
+    @Test
+    fun interruptedFinalStreamSavesOnlyNewReplyText(): Unit = runBlocking {
+        val preview = "The final reply begins here."
+        AgentHttpServer { _, _ ->
+            AgentHttpServer.Reply(previewFrame(preview), stream = true)
+        }.use { server ->
+            val run = input(provider(server)).copy(streaming = true)
+            val uncertain = runCatching { mManager.run(run) }
+            assertTrue(uncertain.isFailure)
+            assertEquals(0, mChats.getMessageCountBySessionId(mConversation.id))
+
+            // 同一段 SSE 正文在明确禁工具时属于可保存的最终阶段。
+            mRuns.updateTestPolicy { it.copy(maxModelRequests = 1) }
+            val final = runCatching { mManager.run(run) }.exceptionOrNull() as? AgentPartialFailure
+            val saved = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
+            assertEquals(saved.id, final?.messageId)
+            assertEquals(preview, saved.content)
+            assertEquals("none", server.requests.last()["tool_choice"].asString)
+
+            val retry = runCatching { mManager.run(run.copy(replacingMessageId = saved.id)) }
+            assertTrue(retry.isFailure)
+            assertEquals(saved, mChats.getLatestMessageBySessionId(mConversation.id))
+        }
+    }
+
+    /** 大目录首轮只声明发现工具，下一轮仅加入查到的授权 Schema。 */
+    @Test
+    fun toolSearchDefersLargeExternalCatalogAndActivatesOnlyTheMatchingTool(): Unit = runBlocking {
+        ToolFixtureServer { ToolFixtureServer.Reply("{\"results\":[{\"title\":\"Local atlas fixture\"}]}") }.use { external ->
+            val configs = get<ToolConfigRepository>()
+            val connection = ToolConnection(
+                UUID.randomUUID().toString(), "Atlas",
+                HttpToolConfigCodec.encode(HttpToolConnection(external.url))
+            )
+            configs.save(connection)
+            val tools = List(6) { index ->
+                configs.template(readUrl = false).copy(
+                    name = if (index == 0) "atlas_lookup" else "reference_$index",
+                    description = if (index < 2) "Look up a fictional atlas" else "Read an index",
+                    connectionId = connection.id,
+                ).also { configs.save(it) }
+            }
+            val allowed = tools.filterIndexed { index, _ -> index != 1 }.map { "http.${it.id}" }
+            mRuns.updateTestPolicy {
+                it.copy(
+                    toolOverridesJson = mRuns.onlyTestTools(
+                        ToolDiscovery.ID,
+                        *allowed.toTypedArray()
+                    )
+                )
+            }
+            AgentHttpServer { index, _ ->
+                val body = when (index) {
+                    1 -> call(ToolDiscovery.ID, jsonObject("query" to "atlas"))
+                    2 -> call("atlas_lookup", jsonObject("query" to "waypoint"))
+                    else -> text("The atlas shows the path.")
+                }
+                AgentHttpServer.Reply(body)
+            }.use { server ->
+                mManager.run(input(provider(server)))
+                fun offered(index: Int) = server.requests[index].getAsJsonArray("tools")
+                    .map { it.asJsonObject.getAsJsonObject("function")["name"].asString }.toSet()
+                assertEquals(setOf(ToolDiscovery.ID), offered(0))
+                assertEquals(setOf(ToolDiscovery.ID, "atlas_lookup"), offered(1))
+                val next = server.requests[1].toString()
+                assertFalse(next.contains("reference_1"))
+                assertFalse(next.contains(external.url))
+                assertEquals(1, external.requests.size)
+                assertEquals(
+                    "The atlas shows the path.",
+                    mChats.getLatestMessageBySessionId(mConversation.id)?.content
+                )
+            }
+        }
+    }
+
+    /** 跨轮保留有用的实际骰点，但不回填私聊提问、骰子理由或原生调用 ID。 */
+    @Test
+    fun nextReplyRecallsOnlyRedactedOutcomesFromVisibleHistory(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            val response = when (index) {
+                1 -> call("ask_user", jsonObject("question" to "HIDDEN_QUESTION"))
+                2 -> call(
+                    "roll_dice",
+                    jsonObject("notation" to "1d1+4", "reason" to "HIDDEN_REASON")
+                )
+
+                3 -> text("The previous task is finished.")
+                else -> text("The party moves on.")
+            }
+            AgentHttpServer.Reply(response)
+        }.use { server ->
+            val base = input(provider(server))
+            assertTrue(runCatching { mManager.run(base) }.exceptionOrNull() is AgentWaitingForUser)
+            mManager.resume(mConversation, "HIDDEN_ANSWER", confirmed = false)
+            val reply = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
+            val draft = PromptMessageDraft(
+                role = LLMMessageRole.Assistant, content = reply.content,
+                source = PromptSource(PromptSourceKind.ChatHistory, referenceId = reply.id),
+                retentionPriority = 100, canDrop = true,
+            )
+            // 仅真实进入 Prompt 的已经提交消息可召回其工具结果。
+            val next = base.copy(
+                drafts = listOf(draft),
+                request = base.request.copy(
+                    messages = listOf(
+                        LLMMessage(
+                            draft.role,
+                            draft.content
+                        )
+                    ) + base.request.messages
+                ),
+            )
+            mManager.run(next)
+            val request = server.requests[3].toString()
+            assertTrue(request.contains("Recent tool outcomes"))
+            assertTrue(request.contains("roll_dice: 5"))
+            assertFalse(request.contains("HIDDEN_"))
+            assertFalse(request.contains("same-remote-id"))
+            assertFalse(
+                server.requests[3].getAsJsonArray("messages")
+                    .any { it.asJsonObject["role"].asString == "tool" })
+        }
+    }
+
+    private fun previewFrame(text: String): String =
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":${JsonPrimitive(text)}}}]}\n\n"
 
     private fun input(provider: LLMProvider) = AgentTurnInput(
         mConversation,

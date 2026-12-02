@@ -8,6 +8,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
@@ -219,12 +220,20 @@ class AgentPromptComposer(
         val memoryText = recallMemory(input, token, scope)
         val fixedPrefix = prefix + listOfNotNull(
             memoryText.takeIf(String::isNotBlank)?.let { LLMMessage(LLMMessageRole.System, it) })
+        // 工具历史只使用已关联正文的审计数据，作为可独立裁剪的额外历史草稿。
+        val history = mRuns.recentReplyInvocations(
+            token, input.characterId, input.personaId, AgentToolHistory.visibleReplyIds(input)
+        )
+        val recap = AgentToolHistory.draft(history, mTokenizers.resolve(input.provider)::countText)
         val request = input.request.copy(
             messages = fixedPrefix + input.request.messages,
             routingSessionId = RoutingSessionId.forConversation(if (input.conversation is ConversationRef.Single) "chat:${input.conversation.id}" else "group:${input.conversation.id}"),
             isPromptFinalized = true
         )
-        return input.copy(request = request).turnPlan(fixedPrefix.size)
+        val plan = input.copy(request = request).turnPlan(fixedPrefix.size)
+        if (recap == null) return plan
+        val finalized = finalizeDrafts(plan, listOf(recap) + input.drafts, reserve = 0)
+        return plan.withFinalizedDrafts(finalized)
     }
 
     /** 先按授权和相关性召回，再以最终模板计量独立记忆预算。 */
@@ -392,11 +401,13 @@ class AgentPromptComposer(
     /** 按最新应用策略选取下次模型请求的工具，并保留本次请求的契约指纹。 */
     suspend fun selectTools(
         plan: AgentTurnPlan,
-        policy: AgentPolicy
+        policy: AgentPolicy,
+        history: List<LLMToolExchange>,
     ): AgentTurnPlan {
         mRegistry.refresh()
-        val tools = mRegistry.available(mRuns.enabledTools(policy))
+        val authorized = mRegistry.available(mRuns.enabledTools(policy))
             .filterNot { policy.memoryReadOnly && it.definition.writesMemory }
+        val tools = ToolDiscovery.select(authorized, history)
         return plan.copy(
             toolDigests = tools.associate { it.definition.toolId to it.digest },
             toolNames = tools.associate { it.definition.name to it.definition.toolId })
@@ -487,7 +498,6 @@ class AgentPromptComposer(
                 plan,
                 request(plan)
             ) + reserve < budget) return plan
-        val prefix = input.request.messages.take(plan.prefixMessageCount)
         var allowance = reserve + 1
         // 最终化器按消息计量，实际协议包装较大时使用实测差额再裁剪。
         while (true) {
@@ -504,17 +514,24 @@ class AgentPromptComposer(
                     minimumInputBudget = error.requiredTokens
                 )
             }
-            val fitted = plan.copy(
-                input = input.copy(
-                    request = input.request.copy(messages = prefix + finalized.request.messages),
-                    worldInfoStateJson = input.retainedWorldInfo(finalized.retainedDrafts),
-                    drafts = finalized.retainedDrafts,
-                ), omittedItems = finalized.inspection.omittedItems
-            )
+            val fitted = plan.withFinalizedDrafts(finalized)
             val excess = inputTokens(fitted, request(fitted)) + reserve + 1 - budget
             if (requiredOnly || excess <= 0 || finalized.retainedDrafts.none { it.canDrop }) return fitted
             allowance += excess.toInt()
         }
+    }
+
+    /** 保持独立系统前缀，草稿重新最终化时同步来源和世界书保留范围。 */
+    private fun AgentTurnPlan.withFinalizedDrafts(finalized: PromptFinalizationResult): AgentTurnPlan {
+        val prefix = input.request.messages.take(prefixMessageCount)
+        return copy(
+            input = input.copy(
+                request = input.request.copy(messages = prefix + finalized.request.messages),
+                worldInfoStateJson = input.retainedWorldInfo(finalized.retainedDrafts),
+                drafts = finalized.retainedDrafts,
+            ),
+            omittedItems = finalized.inspection.omittedItems,
+        )
     }
 
     private fun finalizeDrafts(

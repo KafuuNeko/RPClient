@@ -44,7 +44,7 @@ class AgentDataLifecycle(
 
     /** 删除会话及其附件前先撤回已存在的执行授权。 */
     suspend fun deleteConversation(ref: ConversationRef) {
-        if (mRuns.active(ref) != null) mManager().stop(ref)
+        mManager().stop(ref)
         when (ref) {
             is ConversationRef.Single -> mChats.deleteSession(ref.id)
             is ConversationRef.Group -> mGroups.deleteSession(ref.id)

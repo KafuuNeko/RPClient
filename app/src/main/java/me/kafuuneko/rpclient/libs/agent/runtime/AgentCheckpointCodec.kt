@@ -127,7 +127,7 @@ class AgentCheckpointCodec(
             saved.streaming,
             saved.schedule,
             saved.omissions
-        )
+        ).withEffectiveModel()
         val plan = input.turnPlan(saved.prefixCount).copy(
             toolDigests = saved.contracts.associate { it.id to it.digest },
             toolNames = saved.contracts.associate { it.name to it.id },

@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
@@ -166,10 +168,17 @@ class AgentConversationFlowTest {
                 vm.emit(ChatUiIntent.Init(id.toString()))
                 withTimeout(15_000) { states.first { it.agentState.question != null && it.conversationState.generationState == ChatGenerationState.Idle } }
                 val pending =
-                    withTimeout(15_000) { states.first { it.agentState.question != null } }.agentState.question!!.runId
-                vm.emit(ChatUiIntent.AgentAction(AgentUiAction.ToggleTask(pending)))
+                    withTimeout(15_000) { states.first { it.agentState.question != null && !it.agentState.running } }.agentState.question!!
+                vm.emit(ChatUiIntent.AgentAction(AgentUiAction.ToggleTask(pending.runId)))
                 vm.emit(ChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("North")))
-                vm.emit(ChatUiIntent.AgentAction(AgentUiAction.SubmitAnswer(false)))
+                vm.emit(
+                    ChatUiIntent.AgentAction(
+                        AgentUiAction.SubmitAnswer(
+                            pending.invocationId,
+                            confirmed = false
+                        )
+                    )
+                )
                 // 任务完成的 Room 通知先于自动摘要，不要在摘要写入前销毁宿主。
                 val completed = withTimeout(15_000) {
                     states.first { state ->
@@ -179,7 +188,7 @@ class AgentConversationFlowTest {
                             mChats.getLatestSummary(id)?.content == "Summary fixture 3."
                     }
                 }
-                assertTrue(pending in completed.agentState.expandedRunIds)
+                assertTrue(pending.runId in completed.agentState.expandedRunIds)
             }
             val messages = mKoin.get<AppDatabase>().getChatMessageDao().getMessagesBySessionId(id)
             assertEquals(1, messages.count { it.source == ChatMessage.Source.User })
@@ -210,6 +219,79 @@ class AgentConversationFlowTest {
             assertTrue(server.requests[3].toString().contains(summary.content))
         }
     }
+
+    /** 退出首个宿主时首位仍在生成，重开后可看到两位依次完成并进入消息历史。 */
+    @Test
+    fun groupBatchContinuesAcrossPageExitAndNewPageObservesBothReplies(): Unit = runBlocking {
+        val release = CountDownLatch(1)
+        AgentHttpServer { index, _ ->
+            if (index == 1) check(
+                release.await(
+                    20,
+                    TimeUnit.SECONDS
+                )
+            ) { "Fixture was not released" }
+            AgentHttpServer.Reply(groupReply("Background member $index."))
+        }.use { server ->
+            configure(server)
+            val characters = mKoin.get<AppDatabase>().getCharacterDao()
+            val first = requireNotNull(characters.getCharacterById(mCharacter))
+            mOtherCharacter =
+                characters.insertOrReplace(first.copy(id = 0, name = "Other background member"))
+            mGroup = mGroups.createSession(
+                title = "Background group",
+                characterIds = listOf(mCharacter, mOtherCharacter),
+                activationStrategy = GroupChatSession.ActivationStrategy.List,
+                allowSelfResponses = false,
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Group(mGroup)
+            mRuns.setEnabled(conversation, true)
+            try {
+                // 使用真实返回 Intent 销毁页面，应用任务继续拥有该会话。
+                withModel(::GroupChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                    vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                    withTimeout(15_000) { states.first() }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Keep going."))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    withTimeout(15_000) { server.requested.receive() }
+                    vm.emit(GroupChatUiIntent.Back)
+                    withTimeout(15_000) { vm.uiStateFlow.first { it is GroupChatUiState.Finished } }
+                }
+                assertEquals(AgentRunState.RequestingModel, mRuns.active(conversation)?.state)
+                withModel(::GroupChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                    vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                    withTimeout(15_000) { states.first { it.agentState.running } }
+                    release.countDown()
+                    withTimeout(15_000) {
+                        states.first { state ->
+                            !state.agentState.running &&
+                                state.agentState.tasks.count { it.messageId != null } == 2 &&
+                                state.conversationState.messages.any { it.content == "Background member 2." }
+                        }
+                    }
+                }
+                assertEquals(2, server.requests.size)
+                assertTrue(server.requests[1].toString().contains("Background member 1."))
+            } finally {
+                release.countDown()
+                mKoin.get<AgentRunManager>().stop(conversation)
+            }
+        }
+    }
+
+    private fun groupReply(content: String): String = jsonObject(
+        "choices" to jsonArray(
+            listOf(
+                jsonObject(
+                    "finish_reason" to "stop",
+                    "message" to jsonObject("role" to "assistant", "content" to content),
+                )
+            )
+        )
+    ).toString()
 
     @Test
     fun groupWithoutSpeakerKeepsDraftAndRemovingMemberCancelsWaitingTask(): Unit = runBlocking {
@@ -322,7 +404,8 @@ class AgentConversationFlowTest {
                 vm.emit(
                     GroupChatUiIntent.AgentAction(
                         AgentUiAction.SubmitAnswer(
-                            false,
+                            invocationId = waiting.agentState.question!!.invocationId,
+                            confirmed = false,
                             publishToGroup = true
                         )
                     )
@@ -415,7 +498,8 @@ class AgentConversationFlowTest {
                 vm.emit(
                     GroupChatUiIntent.AgentAction(
                         AgentUiAction.SubmitAnswer(
-                            false,
+                            invocationId = waiting.agentState.question!!.invocationId,
+                            confirmed = false,
                             publishToGroup = publish
                         )
                     )

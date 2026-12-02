@@ -425,6 +425,23 @@ class AgentRunRepository(
         token.copy(historyFingerprint = historyFingerprint)
     }
 
+    /**
+     * 完成最终回复并释放会话归属，确保进程在提交边界退出时可读到一致的终态。
+     * @param token 当前会话和历史的执行令牌。
+     * @param commit 短事务内保存完整正文及关联变更，返回正文消息 ID。
+     */
+    internal suspend fun completeReply(
+        token: AgentExecutionToken,
+        commit: suspend () -> Long,
+    ) = mDatabase.withTransaction {
+        val run = checkAuthorized(token, verifyHistory = true)
+        val messageId = commit()
+        interrupt(
+            run.copy(messageId = messageId, historyFingerprint = fingerprint(token.conversation)),
+            AgentRunState.Completed
+        )
+    }
+
     /** 停止先递增世代并释放归属，迟到回调不能提交；Job 取消由运行管理器负责。 */
     suspend fun revoke(conversation: ConversationRef) = mDatabase.withTransaction {
         val state = ensureConversationState(conversation)
@@ -449,15 +466,20 @@ class AgentRunRepository(
 
     /**
      * 先独立提交撤权，再在另一短事务中挽救合法 partial，挽救失败不能恢复旧授权。
+     * @param conversation 需要停止的单聊或群聊。
      * @param partialToken 只来自已明确禁工具的收尾请求，其他阶段为空。
+     * @param terminal 停止或失败的终态。
+     * @param outcome 需要保留的稳定失败代码。
      * @param persistPartial 已完成清洗的本地正文变更，禁止 IO 或提案提交。
+     * @return 挽救成功的正文 ID，供失败重试时原位替换。
      */
     suspend fun revokeWithPartial(
         conversation: ConversationRef,
         partialToken: AgentExecutionToken?,
         terminal: AgentRunState = AgentRunState.Cancelled,
+        outcome: String? = null,
         persistPartial: suspend () -> Long?
-    ) {
+    ): Long? {
         val proof = mDatabase.withTransaction {
             val run = mDao.activeRun(conversation.key) ?: return@withTransaction null
             if (partialToken != null && partialToken.runId != run.id) return@withTransaction null
@@ -472,18 +494,18 @@ class AgentRunRepository(
                 } == true
             val state = ensureConversationState(conversation)
             mDao.updateConversationState(state.copy(executionEpoch = state.executionEpoch + 1))
-            interrupt(run, terminal)
+            interrupt(run.copy(outcomeCode = outcome ?: run.outcomeCode), terminal)
             if (authorized) run to (state.executionEpoch + 1) else null
-        } ?: return
+        } ?: return null
         // 挽救失败不能回滚已经提交的撤权；新消息或新运行出现时放弃旧片段。
-        runCatching {
+        return runCatching {
             mDatabase.withTransaction {
                 val (run, epoch) = proof
-                val state = mDao.conversationState(conversation.key) ?: return@withTransaction
+                val state = mDao.conversationState(conversation.key) ?: return@withTransaction null
                 if (mDao.activeRun(conversation.key) != null || state.executionEpoch != epoch ||
                     fingerprint(conversation) != run.historyFingerprint || !settings(conversation).enabled
-                ) return@withTransaction
-                persistPartial()?.let { messageId ->
+                ) return@withTransaction null
+                persistPartial()?.also { messageId ->
                     mDao.updateRun(
                         requireNotNull(mDao.run(run.id)).copy(
                             messageId = messageId
@@ -491,7 +513,7 @@ class AgentRunRepository(
                     )
                 }
             }
-        }
+        }.getOrNull()
     }
 
     /** 全库替换前撤销全部资格，不依赖页面存活。 */
@@ -506,16 +528,18 @@ class AgentRunRepository(
     /** 冷启动回收非等待运行，等待超过一天同样过期；调用者应在后台协程执行。 */
     suspend fun recoverInterrupted(now: Long = System.currentTimeMillis()) =
         mDatabase.withTransaction {
-            // 等待用户不占执行协程；其他非终态视为进程异常中断。
+            // 旧版本可能在正文和任务终态的两次提交之间退出，此时正文已经完整保存。
             mDao.activeRuns().forEach { run ->
-                if (run.state != AgentRunState.WaitingForUser) interrupt(
-                    run,
-                    AgentRunState.Interrupted
-                )
-                else if (run.expiresAt == null || run.expiresAt <= now) interrupt(
-                    run,
-                    AgentRunState.Expired
-                )
+                when {
+                    run.state == AgentRunState.Committing && run.messageId != null ->
+                        interrupt(run, AgentRunState.Completed)
+
+                    run.state != AgentRunState.WaitingForUser ->
+                        interrupt(run, AgentRunState.Interrupted)
+
+                    run.expiresAt == null || run.expiresAt <= now ->
+                        interrupt(run, AgentRunState.Expired)
+                }
             }
         }
 
@@ -585,6 +609,25 @@ class AgentRunRepository(
     /** 按运行身份有序分批读取明细，避免超过 SQLite 绑定参数上限。 */
     suspend fun invocationsForRuns(runIds: List<String>): List<ToolInvocation> =
         runIds.toSortedSet().chunked(500).flatMap { mDao.invocationsForRuns(it) }
+
+    /** 仅提取可见历史中仍获授权的内置调用，提问、工具发现及外部资料没有跨轮投影。 */
+    internal suspend fun recentReplyInvocations(
+        token: AgentExecutionToken,
+        characterId: Long,
+        personaId: Long,
+        messageIds: List<Long>,
+    ): List<ToolInvocation> {
+        val enabled =
+            (enabledTools(policy()) intersect mDefaultToolIds) - setOf("ask_user", "tool_search")
+        if (messageIds.isEmpty() || enabled.isEmpty()) return emptyList()
+        return mDao.recentReplyInvocations(
+            token.conversation.key,
+            messageIds,
+            characterId,
+            personaId,
+            enabled.toList()
+        )
+    }
 
     /** 复核资格后更新低频阶段。 */
     suspend fun transition(token: AgentExecutionToken, state: AgentRunState) =
@@ -744,12 +787,6 @@ class AgentRunRepository(
             mDao.updateRun(run.copy(activeMillis = run.activeMillis + elapsed.coerceAtLeast(0)))
         }
 
-    /** 最终正文提交事务内关联气泡，失败诊断只保存稳定错误码。 */
-    suspend fun attachMessage(token: AgentExecutionToken, messageId: Long) {
-        val run = requireNotNull(mDao.run(token.runId))
-        mDao.updateRun(run.copy(messageId = messageId))
-    }
-
     /** 本机等待恢复重建令牌后仍须通过完整授权校验。 */
     suspend fun resumeToken(conversation: ConversationRef): AgentExecutionToken =
         mDatabase.withTransaction {
@@ -891,6 +928,7 @@ class AgentRunRepository(
             run.copy(
                 state = state,
                 activeConversationKey = null,
+                expiresAt = null,
                 updatedAt = System.currentTimeMillis()
             )
         )

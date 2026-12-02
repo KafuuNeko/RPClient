@@ -83,7 +83,7 @@ class ToolArchitectureTest {
             val encoded = ToolSchemaCodec.encode(definition.parameters)
             assertEquals(definition.parameters, ToolSchemaCodec.decode(encoded.toString()))
         }
-        assertEquals(15, definitions.size)
+        assertEquals(16, definitions.size)
         assertTrue(definitions.any { it.name == "read_summary" })
         assertFalse(definitions.any { it.name == "correct_memory" })
         definitions.forEach { tool ->

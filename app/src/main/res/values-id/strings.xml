@@ -1697,6 +1697,7 @@ Gagal: %2$d</string>
     <string name="agent_tool_get_scene_state">Baca status adegan</string>
     <string name="agent_tool_update_scene_state">Perbarui status adegan</string>
     <string name="agent_tool_ask_user">Tanya pengguna</string>
+    <string name="agent_tool_tool_search">Cari alat</string>
     <string name="agent_tool_capability">Panggilan alat asli</string>
     <string name="agent_repeated_reads">Pembacaan berulang tidak menghasilkan informasi baru. Alat dinonaktifkan untuk balasan akhir.</string>
     <string name="agent_unsupported_models">Pemanggilan alat dinonaktifkan atau tidak didukung untuk: %1$s. Pilih model lain atau nonaktifkan Agent.</string>

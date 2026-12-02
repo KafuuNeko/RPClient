@@ -1701,6 +1701,7 @@
     <string name="agent_tool_get_scene_state">Szene lesen</string>
     <string name="agent_tool_update_scene_state">Szene aktualisieren</string>
     <string name="agent_tool_ask_user">Benutzer fragen</string>
+    <string name="agent_tool_tool_search">Werkzeuge finden</string>
     <string name="agent_tool_capability">Native Werkzeugaufrufe</string>
     <string name="agent_repeated_reads">Wiederholtes Lesen lieferte keine neuen Informationen. Werkzeuge wurden für die abschließende Antwort deaktiviert.</string>
     <string name="agent_unsupported_models">Werkzeugaufrufe sind für folgende Modelle deaktiviert oder nicht unterstützt: %1$s. Anderes Modell wählen oder Agent deaktivieren.</string>

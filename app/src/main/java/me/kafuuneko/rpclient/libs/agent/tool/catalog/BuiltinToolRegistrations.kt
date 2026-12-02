@@ -2,11 +2,13 @@ package me.kafuuneko.rpclient.libs.agent.tool.catalog
 
 import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.chat.ReadMessagesTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.chat.ReadSummaryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.chat.SearchChatTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.interaction.AskUserTool
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.interaction.ToolDiscoveryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.lore.ReadLoreEntryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.lore.SearchLoreTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.math.CalculateTool
@@ -207,6 +209,15 @@ object BuiltinToolRegistrations {
             ),
             order = 140, labelRes = R.string.agent_tool_ask_user,
             factory = { config, services -> AskUserTool(config) },
+        ),
+        ToolRegistration(
+            specification = ToolSpecification(
+                ToolDiscovery.ID,
+                InteractionToolPrompts.SearchTools,
+                ToolGroup.Network,
+            ),
+            order = 150, labelRes = R.string.agent_tool_tool_search,
+            factory = { config, services -> ToolDiscoveryTool(config, services.discovery) },
         ),
     )
     val catalog = ToolCatalog(entries)

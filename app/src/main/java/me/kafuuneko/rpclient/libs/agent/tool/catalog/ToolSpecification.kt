@@ -6,6 +6,7 @@ import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryWriteService
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.SceneStateService
@@ -50,7 +51,8 @@ data class EffectiveToolConfig(
 data class ToolServices(
     val data: AgentLocalDataRepository,
     val memory: MemoryWriteService,
-    val scene: SceneStateService
+    val scene: SceneStateService,
+    val discovery: ToolDiscovery,
 )
 
 /** 通过构造函数将冻结配置交给业务工具，不增加运行期装饰层。 */

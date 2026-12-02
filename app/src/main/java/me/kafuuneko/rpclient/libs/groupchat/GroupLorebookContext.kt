@@ -1,4 +1,4 @@
-package me.kafuuneko.rpclient.feature.groupchat.model
+package me.kafuuneko.rpclient.libs.groupchat
 
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry

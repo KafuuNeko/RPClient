@@ -1718,6 +1718,7 @@
     <string name="agent_tool_get_scene_state">Чтение сцены</string>
     <string name="agent_tool_update_scene_state">Обновление сцены</string>
     <string name="agent_tool_ask_user">Вопрос пользователю</string>
+    <string name="agent_tool_tool_search">Поиск инструментов</string>
     <string name="agent_tool_capability">Нативные вызовы инструментов</string>
     <string name="agent_repeated_reads">Повторное чтение не дало новой информации. Инструменты отключены для итогового ответа.</string>
     <string name="agent_unsupported_models">Вызов инструментов отключён или не поддерживается для: %1$s. Выберите другую модель или отключите Agent.</string>

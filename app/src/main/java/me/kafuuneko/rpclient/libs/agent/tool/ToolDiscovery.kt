@@ -1,0 +1,73 @@
+package me.kafuuneko.rpclient.libs.agent.tool
+
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.rankToolResults
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.utils.jsonArray
+import me.kafuuneko.rpclient.utils.jsonObject
+
+/**
+ * 根据当前策略发现外部工具，并按模型已经收到的结果决定下一轮的契约。
+ * - 内置工具和体积较小的外部工具目录继续直接声明。
+ * - 发现结果只激活契约，执行器仍对真实调用复核权限和确认。
+ */
+class ToolDiscovery(
+    private val mRuns: AgentRunRepository,
+    private val mRegistry: () -> ToolRegistry,
+) {
+    /** 返回有界的可用工具索引，不读取调用参数、连接地址和凭据。 */
+    internal suspend fun search(query: String, offset: Int): ToolResult.Success {
+        // 目录更新或权限收紧后，查询只能看到当前仍获授权的外部工具。
+        val registry = mRegistry()
+        registry.refresh()
+        val matches = registry.available(mRuns.enabledTools(mRuns.policy()))
+            .filter { it.definition.external && it.handler.isEnabled() }
+            .rankToolResults(query) { listOf(it.definition.name, it.definition.description) }
+        val start = offset.coerceAtMost(matches.size)
+        val results = matches.drop(start).take(MAX_ACTIVE_EXTERNAL)
+        val next = (start + results.size).takeIf { it < matches.size }
+        // 工具描述参与匹配，但结果只需提供简短说明供模型选择。
+        return ToolResult.Success(
+            data = jsonObject("tools" to jsonArray(results.map { tool ->
+                jsonObject(
+                    "name" to tool.definition.name,
+                    "description" to tool.definition.description.take(160)
+                )
+            })),
+            truncated = next != null,
+            nextOffset = next,
+        )
+    }
+
+    companion object {
+        internal const val ID = "tool_search"
+        private const val MAX_ACTIVE_EXTERNAL = 4
+        private const val MAX_DIRECT_EXTERNAL_CHARS = 4_096
+
+        /** 小目录可直出，延迟目录只加入最近发现且仍获授权的契约。 */
+        internal fun select(
+            tools: List<RegisteredAgentTool>,
+            history: List<LLMToolExchange>,
+        ): List<RegisteredAgentTool> {
+            val discovery = tools.firstOrNull { it.definition.toolId == ID }
+            val direct = tools.filterNot { it == discovery || it.definition.external }
+            val external = tools.filter { it.definition.external }
+            val shouldDefer = discovery != null && (external.size > MAX_ACTIVE_EXTERNAL ||
+                external.sumOf { it.snapshotJson.length } > MAX_DIRECT_EXTERNAL_CHARS)
+            if (!shouldDefer) return direct + external
+
+            // 只认已经通过预算裁剪、实际回传给模型的候选，并限制每轮暴露的外部契约数量。
+            val byName = external.associateBy { it.definition.name }
+            val activated = history.asReversed().asSequence().flatMap { exchange ->
+                exchange.turn.calls.zip(exchange.results).asReversed().asSequence()
+                    .filter { (call, result) -> call.name == ID && result["kind"]?.asString == "success" }
+                    .flatMap { (_, result) ->
+                        result.getAsJsonObject("data").getAsJsonArray("tools")?.asSequence()
+                            .orEmpty()
+                    }
+                    .mapNotNull { byName[it.asJsonObject["name"].asString] }
+            }.distinct().take(MAX_ACTIVE_EXTERNAL).toList()
+            return direct + requireNotNull(discovery) + activated
+        }
+    }
+}

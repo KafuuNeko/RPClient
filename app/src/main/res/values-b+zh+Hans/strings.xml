@@ -1692,6 +1692,7 @@
     <string name="agent_tool_get_scene_state">读取剧情状态</string>
     <string name="agent_tool_update_scene_state">更新剧情状态</string>
     <string name="agent_tool_ask_user">向用户提问</string>
+    <string name="agent_tool_tool_search">查找工具</string>
     <string name="agent_tool_capability">原生工具调用</string>
     <string name="agent_repeated_reads">重复读取未获得新信息，已关闭工具并生成最终回复。</string>
     <string name="agent_unsupported_models">以下模型已禁用或不支持工具调用：%1$s。请更换模型或关闭 Agent。</string>

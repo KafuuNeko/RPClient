@@ -664,7 +664,14 @@ private fun AgentConfirmationControls(question: AgentQuestionItem, emit: (AgentU
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PageOutlinedButton(
-            onClick = { emit(AgentUiAction.SubmitAnswer(false)) },
+            onClick = {
+                emit(
+                    AgentUiAction.SubmitAnswer(
+                        question.invocationId,
+                        confirmed = false
+                    )
+                )
+            },
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(12.dp),
         ) {
@@ -675,7 +682,7 @@ private fun AgentConfirmationControls(question: AgentQuestionItem, emit: (AgentU
             )
         }
         PageButton(
-            onClick = { emit(AgentUiAction.SubmitAnswer(true)) },
+            onClick = { emit(AgentUiAction.SubmitAnswer(question.invocationId, confirmed = true)) },
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(12.dp),
         ) {
@@ -791,6 +798,7 @@ private fun AgentAnswerControls(
                 val publicAnswer = question.allowPublishToGroup && publish
                 emit(
                     AgentUiAction.SubmitAnswer(
+                        invocationId = question.invocationId,
                         confirmed = false,
                         publishToGroup = publicAnswer
                     )

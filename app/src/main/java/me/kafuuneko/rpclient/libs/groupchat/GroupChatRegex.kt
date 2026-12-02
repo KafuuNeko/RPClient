@@ -1,6 +1,5 @@
-package me.kafuuneko.rpclient.feature.groupchat.utils
+package me.kafuuneko.rpclient.libs.groupchat
 
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatMacros
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatData
 

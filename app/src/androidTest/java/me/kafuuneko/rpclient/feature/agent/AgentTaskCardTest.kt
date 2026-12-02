@@ -48,7 +48,14 @@ class AgentTaskCardTest {
             AgentUiState(
                 enabled = true,
                 tasks = listOf(task()),
-                question = AgentQuestionItem("run", "Which road?", emptyList(), false, "")
+                question = AgentQuestionItem(
+                    "run",
+                    "Which road?",
+                    emptyList(),
+                    false,
+                    "",
+                    invocationId = "call"
+                )
             )
         )
         val actions = mutableListOf<AgentUiAction>()
@@ -137,7 +144,8 @@ class AgentTaskCardTest {
                 "",
                 emptyList(),
                 true,
-                "Promote a verified preference to character memory."
+                "Promote a verified preference to character memory.",
+                invocationId = "call",
             )
         )
         var confirmed = false
@@ -171,6 +179,7 @@ class AgentTaskCardTest {
             tasks = listOf(task()),
             question = AgentQuestionItem(
                 runId = "run",
+                invocationId = "call",
                 question = "",
                 options = emptyList(),
                 confirmation = true,

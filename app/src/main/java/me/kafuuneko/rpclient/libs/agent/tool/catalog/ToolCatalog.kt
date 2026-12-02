@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.agent.tool.catalog
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 
@@ -15,13 +16,14 @@ class ToolCatalog(registrations: List<ToolRegistration>) {
     val registrations =
         registrations.sortedWith(compareBy({ it.order }, { it.specification.toolId }))
     val reservedNames: Set<String> =
-        this.registrations.mapTo(linkedSetOf()) { it.specification.toolId }
+        this.registrations.map { it.specification.toolId }.filterNot { it == ToolDiscovery.ID }
+            .toSet()
     val defaultToolIds: Set<String> =
         this.registrations.filter { it.specification.defaultEnabled }
             .mapTo(linkedSetOf()) { it.specification.toolId }
 
     init {
-        require(reservedNames.size == this.registrations.size) { "Duplicate tool registration" }
+        require(this.registrations.distinctBy { it.specification.toolId }.size == this.registrations.size) { "Duplicate tool registration" }
         this.registrations.forEach { ToolRegistry.snapshot(it.specification.definition()) }
     }
 

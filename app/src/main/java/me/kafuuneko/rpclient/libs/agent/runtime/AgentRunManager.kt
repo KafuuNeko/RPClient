@@ -1,15 +1,22 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
@@ -29,20 +36,29 @@ import me.kafuuneko.rpclient.utils.jsonObject
 /** 等待卡的调用身份与可见选项来自同一运行的本机检查点。 */
 data class AgentWaitingQuestion(
     val runId: String,
+    val invocationId: String,
     val result: ToolResult.AwaitingUser,
     val allowPublishToGroup: Boolean,
 )
 
-/** 进程内后台初始化作用域；单次运行仍属于发起页面的结构化任务。 */
+/** 进程内运行作用域，不同会话的失败相互隔离。 */
 class AgentApplicationScope {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal val jobs = MutableStateFlow<Map<ConversationRef, Deferred<*>>>(emptyMap())
+
+    /** 返回运行任务是否仍占用当前会话，包括成员切换期间。 */
+    internal fun isRunning(conversation: ConversationRef): Boolean = conversation in jobs.value
+
+    /** 观察应用内执行任务，不为普通聊天创建 Agent 执行器。 */
+    internal fun running(conversation: ConversationRef) =
+        jobs.map { conversation in it }.distinctUntilChanged()
 }
 
 /**
  * 会话运行准入、撤权和等待恢复协调器。
  * - 初始化在后台回收异常中断运行，页面不在主线程等待数据库 IO。
  * - 停止先撤权再取消网络 Job，等待用户的运行不保留协程。
- * - 跨页重入由会话租约与数据库独占归属共同拦截。
+ * - 应用级任务在页面退出后仍占用会话租约，群聊成员切换期间也禁止重入。
  */
 class AgentRunManager(
     private val mRuns: AgentRunRepository,
@@ -52,11 +68,12 @@ class AgentRunManager(
     private val mProviders: LLMRepository,
     private val mCapabilities: ToolCallingCapabilityResolver,
     private val mActivities: ConversationGenerationActivityRegistry,
-    application: AgentApplicationScope,
+    private val mApplication: AgentApplicationScope,
 ) {
-    private val mJobs = ConcurrentHashMap<String, Job>()
+    private val mJobs = mApplication.jobs
+    private val mCommands = Mutex()
     private val mInitialization =
-        application.scope.async {
+        mApplication.scope.async {
             mRuns.recoverInterrupted()
         }
 
@@ -64,38 +81,64 @@ class AgentRunManager(
     fun inspection(conversation: ConversationRef) = mComposer.inspection(conversation)
 
     /**
+     * 将会话任务交给应用作用域。页面可以取消等待结果，显式停止仍通过 [stop] 撤权。
+     * @param conversation 本次任务独占的会话。
+     * @param execute 只包含领域逻辑的单次回复或群聊批次。
+     * @return 完整任务的结果。
+     */
+    internal suspend fun <T> withConversation(
+        conversation: ConversationRef,
+        execute: suspend () -> T,
+    ): T {
+        mInitialization.await()
+        val deferred = mCommands.withLock {
+            val lease = mActivities.acquire(conversation)
+            val task =
+                mApplication.scope.async(Dispatchers.IO, start = CoroutineStart.LAZY) { execute() }
+            // 先登记任务再启动，退出页面、备份和停止操作始终能找到同一个任务。
+            mJobs.update { it + (conversation to task) }
+            task.invokeOnCompletion {
+                mActivities.release(conversation, lease)
+                mJobs.update { jobs -> if (jobs[conversation] == task) jobs - conversation else jobs }
+            }
+            task.start()
+            task
+        }
+        return deferred.await()
+    }
+
+    /**
      * 创建新运行，准备阶段固定输入中的身份、预设和模型配置。
      *
      * @param input 生成入口采集的本轮输入快照。
      * @return 完成时使用的运行计划。
      */
-    suspend fun run(input: AgentTurnInput): AgentTurnPlan = withContext(Dispatchers.IO) {
-        // 先等待冷启动异常回收完成，再校验供应商启用与工具调用能力。
-        mInitialization.await()
-        if (!input.provider.isEnabled) throw AgentRuntimeException("provider_disabled")
-        mCapabilities.requireSupported(input.provider.toConfig())
-        val lease = mActivities.acquire(input.conversation)
-        var token: AgentExecutionToken? = null
+    suspend fun run(input: AgentTurnInput): AgentTurnPlan =
+        withConversation(input.conversation) { runTurn(input) }
+
+    /** 在已取得会话租约的任务内执行一个发言角色。 */
+    internal suspend fun runTurn(input: AgentTurnInput): AgentTurnPlan {
+        val resolved = input.withEffectiveModel()
+        if (!resolved.provider.isEnabled) throw AgentRuntimeException("provider_disabled")
+        mCapabilities.requireSupported(resolved.provider.toConfig())
+        // 准入和撤权共用短锁，停止群聊时，下一成员不能在撤权之后才开始写入。
+        val token = mCommands.withLock {
+            currentCoroutineContext().ensureActive()
+            mRuns.start(input.conversation, input.characterId, input.personaId, input.batchId)
+                .copy(replacingMessageId = input.replacingMessageId)
+        }
         try {
-            // 占用会话独占运行并冻结本轮预设与初始检查点。
-            mJobs[input.conversation.key] = currentCoroutineContext().job
-            val started =
-                mRuns.start(input.conversation, input.characterId, input.personaId, input.batchId)
-                    .copy(replacingMessageId = input.replacingMessageId)
-            token = started
-            mRuntime.beginPreview(started, input)
+            // 首个检查点冻结本轮请求，模型和工具均在会话租约内执行。
+            mRuntime.beginPreview(token, resolved)
             val checkpoint =
-                AgentRuntimeCheckpoint(mComposer.prepare(input = input, token = started))
-            mRuntime.save(started, checkpoint)
-            mRuntime.execute(started, checkpoint)
+                AgentRuntimeCheckpoint(mComposer.prepare(input = resolved, token = token))
+            mRuntime.save(token, checkpoint)
+            return mRuntime.execute(token, checkpoint)
         } catch (error: Exception) {
-            token?.let { finishOnFailure(it, error) }
-            throw error
+            throw failureAfterCleanup(token, error)
         } finally {
-            // 退出时释放协程登记、临时预览与会话活动租约。
-            mJobs.remove(input.conversation.key, currentCoroutineContext().job)
+            // 成员收尾只释放本轮临时状态，批次仍占用会话租约。
             mRuntime.release(input.conversation)
-            mActivities.release(input.conversation, lease)
         }
     }
 
@@ -105,6 +148,7 @@ class AgentRunManager(
      * @param conversation 等待用户的会话。
      * @param answer 普通提问的用户答案。
      * @param confirmed 明确授权确认类工具请求时为 true。
+     * @param expectedInvocationId 用户提交时所看到的具体调用，防止旧卡片授权新请求。
      * @return 续跑完成时实际使用的计划。
      */
     suspend fun resume(
@@ -112,14 +156,33 @@ class AgentRunManager(
         answer: String,
         confirmed: Boolean,
         publishToGroup: Boolean = false,
-    ): AgentTurnPlan = withContext(Dispatchers.IO) {
-        mInitialization.await()
-        val lease = mActivities.acquire(conversation)
+        expectedInvocationId: String? = null,
+    ): AgentTurnPlan = withConversation(conversation) {
+        resumeTurn(conversation, answer, confirmed, publishToGroup, expectedInvocationId)
+    }
+
+    /** 在现有会话租约内恢复等待角色，群聊随后可继续原批次。 */
+    internal suspend fun resumeTurn(
+        conversation: ConversationRef,
+        answer: String,
+        confirmed: Boolean,
+        publishToGroup: Boolean,
+        expectedInvocationId: String?,
+    ): AgentTurnPlan {
         var token: AgentExecutionToken? = null
         try {
             // 重建运行令牌并加载本机检查点，复核供应商能力与配置指纹未漂移。
-            mJobs[conversation.key] = currentCoroutineContext().job
-            var current = mRuns.resumeToken(conversation)
+            var current = mCommands.withLock {
+                currentCoroutineContext().ensureActive()
+                mRuns.resumeToken(conversation)
+            }
+            val invocation = mRuns.invocations(current.runId)
+                .firstOrNull { it.state == ToolInvocationState.AwaitingUser }
+                ?: throw AgentRuntimeException("waiting_call_missing")
+            // 迟到的页面操作不接管当前等待，因此失败收尾也不能撤销它。
+            if (expectedInvocationId != null && invocation.id != expectedInvocationId) {
+                throw AgentRuntimeException("waiting_call_changed")
+            }
             token = current
             var checkpoint = load(conversation)
             val provider = checkpoint.plan.input.provider.toConfig()
@@ -127,9 +190,6 @@ class AgentRunManager(
             mComposer.validatePending(checkpoint, current)
             mRuntime.beginPreview(current, checkpoint.plan.input)
             // 区分普通提问回答与显式确认，回答仅写结果而确认重新打开待派发状态。
-            val invocation = mRuns.invocations(current.runId)
-                .firstOrNull { it.state == ToolInvocationState.AwaitingUser }
-                ?: throw AgentRuntimeException("waiting_call_missing")
             if (invocation.awaitingKind == ToolUserRequestKind.Input.name) {
                 require(answer.isNotBlank() && answer.length <= 4000) { "Invalid user answer" }
                 val canPublish =
@@ -183,45 +243,54 @@ class AgentRunManager(
                 current = mRuns.answerInput(current, invocation.id, payload, declined = true).first
                 token = current
             }
-            mRuntime.execute(
+            return mRuntime.execute(
                 current.copy(replacingMessageId = checkpoint.plan.input.replacingMessageId),
                 checkpoint
             )
         } catch (error: Exception) {
-            token?.let { finishOnFailure(it, error) }
-            throw error
+            throw token?.let { failureAfterCleanup(it, error) } ?: error
         } finally {
-            mJobs.remove(conversation.key, currentCoroutineContext().job)
             mRuntime.release(conversation)
-            mActivities.release(conversation, lease)
         }
     }
 
-    /** 退出页面保留已持久化等待状态，其他活动运行沿用停止规则。 */
-    suspend fun leave(conversation: ConversationRef) {
-        mInitialization.await()
-        if (mRuns.active(conversation)?.state != AgentRunState.WaitingForUser) stop(conversation)
-    }
+    /** 新回复可以替换旧等待，正在执行的会话由显式停止按钮处理。 */
+    internal suspend fun replaceWaiting(conversation: ConversationRef) =
+        withContext(Dispatchers.IO) {
+            mInitialization.await()
+            mCommands.withLock {
+                if (conversation in mJobs.value) throw AgentRuntimeException("conversation_busy")
+                if (mRuns.active(conversation)?.state == AgentRunState.WaitingForUser) mRuns.revoke(
+                    conversation
+                )
+            }
+        }
 
     /** 先以短事务撤权，随后至多等待五秒本地取消收尾。 */
-    suspend fun stop(conversation: ConversationRef) = withContext(Dispatchers.IO) {
+    suspend fun stop(conversation: ConversationRef): Boolean = withContext(Dispatchers.IO) {
         mInitialization.await()
-        val partial = mRuntime.partial(conversation)
-        mRuns.revokeWithPartial(
-            conversation,
-            partial?.token
-        ) { partial?.let { mRuntime.persistPartial(it) } }
-        val job = mJobs[conversation.key]
-        job?.cancel()
+        // 同时覆盖尚未开始成员生成的群聊批次和已经持久化的等待状态。
+        val (stopped, job) = mCommands.withLock {
+            val task = mJobs.value[conversation]
+            val active = mRuns.active(conversation) != null
+            val partial = mRuntime.partial(conversation)
+            mRuns.revokeWithPartial(conversation, partial?.token) {
+                partial?.let { mRuntime.persistPartial(it) }
+            }
+            task?.cancel()
+            (active || task != null) to task
+        }
         if (job != currentCoroutineContext().job) withTimeoutOrNull(5000) { job?.join() }
+        stopped
     }
 
     /** 整库替换前终止所有活动运行，包括无人展示的等待状态。 */
     suspend fun stopAll() = withContext(Dispatchers.IO) {
         mInitialization.await()
-        mRuns.revokeAll()
-        val jobs = mJobs.values.toList()
-        jobs.forEach { it.cancel() }
+        val jobs = mCommands.withLock {
+            mRuns.revokeAll()
+            mJobs.value.values.toList().also { tasks -> tasks.forEach { it.cancel() } }
+        }
         withTimeoutOrNull(5000) { jobs.forEach { it.join() } }
     }
 
@@ -251,7 +320,7 @@ class AgentRunManager(
                 val checkpoint = mRuns.readCheckpoint(run.id) ?: return null
                 !checkpoint.has("replacingId")
             } else false
-        return AgentWaitingQuestion(run.id, result, canPublish)
+        return AgentWaitingQuestion(run.id, invocation.id, result, canPublish)
     }
 
     /** 获取冻结队列和模板，群聊在恢复当前成员后继续原批次剩余成员。 */
@@ -269,22 +338,25 @@ class AgentRunManager(
         return checkpoint
     }
 
-    private suspend fun finishOnFailure(token: AgentExecutionToken, error: Exception) =
+    /** 停止和异常共用撤权规则，只有成功保存部分正文才附加重试目标。 */
+    private suspend fun failureAfterCleanup(
+        token: AgentExecutionToken,
+        error: Exception
+    ): Exception =
         withContext(NonCancellable + Dispatchers.IO) {
-            if (error is AgentWaitingForUser) return@withContext
+            if (error is AgentWaitingForUser) return@withContext error
+            val cancelled = error is CancellationException
+            val terminal = if (cancelled) AgentRunState.Cancelled else AgentRunState.Failed
+            val outcome = AgentActiveTimeLimit.CODE.takeIf { error is AgentActiveTimeLimit }
             val partial =
                 mRuntime.partial(token.conversation)?.takeIf { it.token.runId == token.runId }
-            if (partial != null) {
-                mRuns.revokeWithPartial(
-                    token.conversation, token,
-                    if (error is CancellationException) AgentRunState.Cancelled else AgentRunState.Failed
-                ) { mRuntime.persistPartial(partial) }
+            val messageId = partial?.let {
+                mRuns.revokeWithPartial(token.conversation, token, terminal, outcome) {
+                    mRuntime.persistPartial(it)
+                }
             }
             // 旧库或旧运行的迟到收尾只能终止自身，不能撤销之后启动的新占有者。
-            mRuns.abortOwned(
-                token,
-                if (error is CancellationException) AgentRunState.Cancelled else AgentRunState.Failed,
-                AgentActiveTimeLimit.CODE.takeIf { error is AgentActiveTimeLimit }
-            )
+            mRuns.abortOwned(token, terminal, outcome)
+            if (messageId != null && !cancelled) AgentPartialFailure(messageId, error) else error
         }
 }

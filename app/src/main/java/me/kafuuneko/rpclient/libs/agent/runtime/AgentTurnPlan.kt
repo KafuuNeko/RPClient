@@ -31,7 +31,13 @@ data class AgentTurnInput(
     val streaming: Boolean = true,
     val groupSchedule: AgentGroupSchedule = AgentGroupSchedule(),
     val omittedItems: List<PromptOmittedItem> = emptyList(),
-)
+) {
+    /** 让能力探测、预算计量和协议发送使用同一个请求模型，并将其写入待恢复请求。 */
+    internal fun withEffectiveModel(): AgentTurnInput {
+        val model = request.model ?: provider.model
+        return copy(provider = provider.copy(model = model), request = request.copy(model = model))
+    }
+}
 
 /** 外层群聊调度的检查点，等待玩家期间不会增加批数或主动耗时。 */
 data class AgentGroupSchedule(
@@ -68,3 +74,9 @@ class AgentWaitingForUser : IllegalStateException("Agent is waiting for user inp
 
 /** 稳定运行失败分类由页面映射为本地化提示，不展示内部错误原文。 */
 class AgentRuntimeException(val code: String) : IllegalStateException("Agent runtime: $code")
+
+/** 正文阶段断流且已挽救片段时，重试应覆盖原消息，仍按真实异常分类。 */
+internal class AgentPartialFailure(
+    val messageId: Long,
+    val failure: Exception,
+) : IllegalStateException("Agent reply interrupted after saving partial text", failure)

@@ -20,6 +20,7 @@ data class AgentUiState(
     val sceneHistory: List<AgentSceneRevisionItem> = emptyList(),
     val canUndoScene: Boolean = false,
     val tasks: List<AgentTaskItem> = emptyList(),
+    val running: Boolean = false,
     val expandedRunIds: Set<String> = emptySet(),
     val dismissedRunIds: Set<String> = emptySet(),
     val question: AgentQuestionItem? = null,
@@ -162,6 +163,7 @@ data class AgentQuestionItem(
     val destinationHost: String? = null,
     val parameterLines: List<Pair<String, String>> = emptyList(),
     val allowPublishToGroup: Boolean = false,
+    val invocationId: String,
 )
 
 /** Agent 控件只发送用户行为，持久化和权限收紧由协调器完成。 */
@@ -175,8 +177,11 @@ sealed interface AgentUiAction {
     data class DismissTask(val runId: String) : AgentUiAction
     data class ChangePublish(val enabled: Boolean) : AgentUiAction
     data class ChangeAnswer(val value: String) : AgentUiAction
-    data class SubmitAnswer(val confirmed: Boolean, val publishToGroup: Boolean = false) :
-        AgentUiAction
+    data class SubmitAnswer(
+        val invocationId: String,
+        val confirmed: Boolean,
+        val publishToGroup: Boolean = false,
+    ) : AgentUiAction
 
     data object Cancel : AgentUiAction
 }

@@ -74,21 +74,20 @@ class AgentReplyCommitter(
      * @param plan 本次生成使用的冻结计划。
      * @param content 模型生成的原始正文。
      * @param reasoning 独立返回的模型推理。
-     * @return 关联已提交正文的执行令牌。
      */
     suspend fun commit(
         token: AgentExecutionToken,
         plan: AgentTurnPlan,
         content: String,
         reasoning: String = "",
-    ): AgentExecutionToken {
+    ) {
         val accepted = clean(plan, content, reasoning)
         if (accepted.stripThinkBlocks()
                 .isBlank()
         ) throw AgentRuntimeException("empty_final_content")
         val proposals = mData.proposedWrites(token.runId)
         val input = plan.input
-        return mRuns.commitAuthorized(token) {
+        mRuns.completeReply(token) {
             val id = persistBody(input, accepted)
             val context = ToolExecutionContext(
                 token,
@@ -129,13 +128,15 @@ class AgentReplyCommitter(
                 }
                 mRuns.resolveProposals(token.runId, proposal.invocationIds, outcome)
             }
-            mRuns.attachMessage(token, id)
+            id
         }
     }
 
     /** 取消时只提交已知最终阶段的正文；原位重生成必须等待完整结果。 */
     internal suspend fun persistPartial(plan: AgentTurnPlan, accepted: String): Long? {
-        if (accepted.isBlank() || plan.input.replacingMessageId != null) return null
+        if (accepted.stripThinkBlocks()
+                .isBlank() || plan.input.replacingMessageId != null
+        ) return null
         return persistBody(plan.input, accepted)
     }
 

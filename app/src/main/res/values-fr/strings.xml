@@ -1708,6 +1708,7 @@
     <string name="agent_tool_get_scene_state">Lire la scène</string>
     <string name="agent_tool_update_scene_state">Mettre à jour la scène</string>
     <string name="agent_tool_ask_user">Interroger l’utilisateur</string>
+    <string name="agent_tool_tool_search">Rechercher des outils</string>
     <string name="agent_tool_capability">Appels natifs aux outils</string>
     <string name="agent_repeated_reads">Les lectures répétées n’ont fourni aucune nouvelle information. Les outils ont été désactivés pour la réponse finale.</string>
     <string name="agent_unsupported_models">Les appels d’outils sont désactivés ou non pris en charge pour : %1$s. Choisissez un autre modèle ou désactivez Agent.</string>

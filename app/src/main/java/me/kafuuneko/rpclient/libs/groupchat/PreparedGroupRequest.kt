@@ -1,6 +1,5 @@
-package me.kafuuneko.rpclient.feature.groupchat.model
+package me.kafuuneko.rpclient.libs.groupchat
 
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatPromptBuildResult
 import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatData

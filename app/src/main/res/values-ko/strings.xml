@@ -1690,6 +1690,7 @@
     <string name="agent_tool_get_scene_state">장면 상태 읽기</string>
     <string name="agent_tool_update_scene_state">장면 상태 갱신</string>
     <string name="agent_tool_ask_user">사용자에게 질문</string>
+    <string name="agent_tool_tool_search">도구 찾기</string>
     <string name="agent_tool_capability">기본 도구 호출</string>
     <string name="agent_repeated_reads">반복 읽기에서 새로운 정보를 얻지 못했습니다. 최종 답변을 위해 도구를 비활성화했습니다.</string>
     <string name="agent_unsupported_models">다음 모델은 도구 호출이 비활성화되었거나 지원되지 않습니다: %1$s. 다른 모델을 선택하거나 Agent를 끄세요.</string>

@@ -56,13 +56,15 @@ class AgentProgressStore {
 
     /** 追加已由协议层识别的文本或可展示思考，原生签名没有进入本接口的路径。 */
     fun append(conversation: ConversationRef, runId: String, text: String, reasoning: Boolean) {
-        mValues.compute(conversation.key) { _, previous ->
+        val progress = mValues.compute(conversation.key) { _, previous ->
             val current = previous?.takeIf { it.runId == runId } ?: AgentProgress(runId)
             if (reasoning) current.copy(reasoning = (current.reasoning + text)) else current.copy(
                 text = (current.text + text)
             )
         }
-        publish(conversation, false)
+        // 首段立即可见，停顿中的响应可能没有后续 Token 触发节流刷新。
+        val first = if (reasoning) progress?.reasoning == text else progress?.text == text
+        publish(conversation, force = first)
     }
 
     /** 在轮次结束时补上非流式响应的预览。 */
@@ -93,7 +95,7 @@ class AgentProgressStore {
     }
 }
 
-/** 识别到工具调用时立即丢弃本轮的正文候选。 */
+/** 仅明确进入正文阶段后才保留可挽救的流式内容。 */
 internal data class AgentPartialReply(
     val token: AgentExecutionToken,
     val plan: AgentTurnPlan,

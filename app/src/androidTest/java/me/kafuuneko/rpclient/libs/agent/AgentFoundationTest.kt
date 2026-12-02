@@ -48,6 +48,7 @@ import me.kafuuneko.rpclient.libs.room.repository.MessageImageRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.room.withTestPersonas
+import me.kafuuneko.rpclient.utils.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -214,6 +215,36 @@ class AgentFoundationTest {
                 ) { }
             }
         }
+    }
+
+    /** 正文事务中途失败必须回滚，提交后冷启动无需再完成第二次状态写入。 */
+    @Test
+    fun replyCommitAndTerminalStateShareTheRoomTransaction(): Unit = runBlocking {
+        enable(mSingle)
+        val token = mRuns.start(mSingle, mCharacterId, 1)
+        mRuns.transition(token, AgentRunState.Committing)
+        mRuns.checkpoint(token, jsonObject("fixture" to true))
+
+        val failure = runCatching {
+            mRuns.completeReply(token) {
+                mChats.createMessage(mSingle.id, ChatMessage.Source.Char, "Rolled back.")
+                error("Cannot finish verification")
+            }
+        }
+        assertTrue(failure.isFailure)
+        assertEquals(0, mChats.getMessageCountBySessionId(mSingle.id))
+        assertEquals(AgentRunState.Committing, mRuns.active(mSingle)?.state)
+        assertTrue(mRuns.readCheckpoint(token.runId) != null)
+
+        mRuns.completeReply(token) {
+            mChats.createMessage(mSingle.id, ChatMessage.Source.Char, "Committed.")
+        }
+        mRuns.recoverInterrupted()
+        val finished = requireNotNull(mRuns.get(token.runId))
+        assertEquals(AgentRunState.Completed, finished.state)
+        assertEquals(mChats.getLatestMessageBySessionId(mSingle.id)?.id, finished.messageId)
+        assertNull(mRuns.active(mSingle))
+        assertNull(mRuns.readCheckpoint(token.runId))
     }
 
     /** 本地写入完成后回放原结果，不按远程 callId 去重，也不再次提交。 */

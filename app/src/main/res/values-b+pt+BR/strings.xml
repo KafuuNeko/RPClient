@@ -1712,6 +1712,7 @@ Falhas: %2$d</string>
     <string name="agent_tool_get_scene_state">Ler estado da cena</string>
     <string name="agent_tool_update_scene_state">Atualizar estado da cena</string>
     <string name="agent_tool_ask_user">Perguntar ao usuário</string>
+    <string name="agent_tool_tool_search">Buscar ferramentas</string>
     <string name="agent_tool_capability">Chamadas nativas de ferramentas</string>
     <string name="agent_repeated_reads">As leituras repetidas não trouxeram novas informações. As ferramentas foram desativadas para a resposta final.</string>
     <string name="agent_unsupported_models">Chamadas de ferramentas desativadas ou sem suporte em: %1$s. Escolha outro modelo ou desative o Agent.</string>

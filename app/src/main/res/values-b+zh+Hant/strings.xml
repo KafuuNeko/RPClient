@@ -1690,6 +1690,7 @@
     <string name="agent_tool_get_scene_state">讀取劇情狀態</string>
     <string name="agent_tool_update_scene_state">更新劇情狀態</string>
     <string name="agent_tool_ask_user">向使用者提問</string>
+    <string name="agent_tool_tool_search">尋找工具</string>
     <string name="agent_tool_capability">原生工具呼叫</string>
     <string name="agent_repeated_reads">重複讀取未獲得新資訊，已關閉工具並產生最終回覆。</string>
     <string name="agent_unsupported_models">以下模型已停用或不支援工具呼叫：%1$s。請更換模型或關閉 Agent。</string>

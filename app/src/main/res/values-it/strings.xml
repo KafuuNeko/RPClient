@@ -1687,6 +1687,7 @@ Non riusciti: %2$d</string>
     <string name="agent_tool_get_scene_state">Leggi stato scena</string>
     <string name="agent_tool_update_scene_state">Aggiorna stato scena</string>
     <string name="agent_tool_ask_user">Chiedi all’utente</string>
+    <string name="agent_tool_tool_search">Trova strumenti</string>
     <string name="agent_tool_capability">Chiamate native agli strumenti</string>
     <string name="agent_repeated_reads">Le letture ripetute non hanno fornito nuove informazioni. Gli strumenti sono stati disattivati per la risposta finale.</string>
     <string name="agent_unsupported_models">Le chiamate agli strumenti sono disattivate o non supportate per: %1$s. Scegli un altro modello o disattiva Agent.</string>

@@ -34,6 +34,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryWriteService
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.SceneStateService
@@ -56,6 +57,8 @@ import me.kafuuneko.rpclient.libs.core.releaseObsoletePersistedUriPermissions
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGreetingPlanner
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatPromptBuilder
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyPreparer
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyScheduler
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSpeakerSelector
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryPromptBuilder
 import me.kafuuneko.rpclient.libs.json.JsonExportRepository
@@ -215,6 +218,7 @@ internal fun createAppModules() = module {
     single { ToolCatalog(getAll()) }
     singleOf(::MemoryWriteService)
     singleOf(::SceneStateService)
+    single { ToolDiscovery(get()) { get<ToolRegistry>() } }
     singleOf(::ToolServices)
     single {
         LocalProposalRegistry(get<ToolCatalog>().registrations.mapNotNull {
@@ -240,11 +244,16 @@ internal fun createAppModules() = module {
         ToolRegistry(
             mSource = {
                 val snapshot = configurations.snapshot()
-                catalog.create(
+                val externalTools = external.create(snapshot.tools, snapshot.connections)
+                val builtinTools = catalog.create(
                     snapshot.overrides.associate { it.toolId to it.configJson },
                     services
-                ) +
-                    external.create(snapshot.tools, snapshot.connections)
+                )
+                // 旧配置可能已使用 tool_search 函数名，保留其契约和策略绑定。
+                val discoveryNameTaken =
+                    externalTools.any { it.definition.name == ToolDiscovery.ID }
+                builtinTools.filterNot { discoveryNameTaken && it.definition.toolId == ToolDiscovery.ID } +
+                    externalTools
             },
             mConfigurationVersion = { configurations.version },
         )
@@ -274,7 +283,7 @@ internal fun createAppModules() = module {
         AgentUiCoordinator(
             mRuns = get(), mManager = { get<AgentRunManager>() },
             mChats = get(), mGroups = get(), mScenes = get(),
-            mProgress = get(), mToolConfigurations = get(), catalog = get(),
+            mProgress = get(), mApplication = get(), mToolConfigurations = get(), catalog = get(),
         )
     }
     singleOf(::ChatAgentRuntime)
@@ -289,6 +298,8 @@ internal fun createAppModules() = module {
     singleOf(::ChatArchiveImageStore)
     singleOf(::ChatArchiveRepository)
     singleOf(::GroupChatPromptBuilder)
+    singleOf(::GroupChatReplyPreparer)
+    singleOf(::GroupChatReplyScheduler)
     singleOf(::GroupChatGreetingPlanner)
     singleOf(::GroupChatSpeakerSelector)
     singleOf(::GroupChatSummaryPromptBuilder)

@@ -4,7 +4,7 @@
 
 本文面向执行 AI 直接实施，聚焦**本版本的核心 Agent 工具链调用能力**：五协议原生工具调用、单聊与群聊运行循环、全套本地内置工具（世界书、聊天历史、记忆读写/提升、掷骰、计算、剧情状态、`ask_user`）、80% 水位上下文压缩，以及配置化 HTTP 工具（含 `web_search` 与 `read_url`）与安全围栏。
 
-已落地能力（Room `v7` 独立记忆仓库与普通回复召回、提示词预设记忆字段与 JSON 交换、Gemini Interactions 普通客户端）和本版本暂不处理的扩展功能（生图、MCP、后台任务、DAG 工作流、记忆自动查漏维护）均已从实施规格中移除。执行 AI 动工前须先阅读 [编码规范主入口](coding-guidelines.md)，新增 Kotlin 源码交付前按 [自动代码格式化](guides/code-formatting.md) 执行范围格式化与检查。
+已落地能力（Room `v7` 独立记忆仓库与普通回复召回、提示词预设记忆字段与 JSON 交换、Gemini Interactions 普通客户端）和本版本暂不处理的扩展功能（生图、MCP、Android 前台服务、DAG 工作流、记忆自动查漏维护）均已从实施规格中移除。执行 AI 动工前须先阅读 [编码规范主入口](coding-guidelines.md)，新增 Kotlin 源码交付前按 [自动代码格式化](guides/code-formatting.md) 执行范围格式化与检查。
 
 ## 当前基线与本版本边界
 
@@ -34,7 +34,7 @@
 
 - **图片生成**：不实现 `generate_image`、`AgentArtifact`、OpenAI Images 模板及工具图片展示/备份。
 - **远程 MCP 客户端**：不实现 MCP Streamable HTTP 传输、握手、SSE 续流及 MCP 工具适配。
-- **后台任务、DAG 流程与独立任务页**：不实现 `AgentExecutionService`（Android 前台服务）、`continueInBackground` 开关、DAG 流程模板编辑器、多会话批量执行与 `feature/agenttasks` 页面。退出聊天页沿用原有停止生成规则，仅 `WaitingForUser`（`ask_user` / 写入确认）持久化挂起供回到该会话后继续处理。
+- **Android 前台服务、DAG 流程与独立任务页**。应用内的 Agent 运行可跨聊天页继续。需要用户输入或确认的任务持久化等待，系统回收进程时，活动网络请求按异常中断收尾。
 - **记忆自动查漏维护与手动历史提取**：本版本记忆写入仅由 Agent 主动调用记忆工具（或用户手动编辑）完成，不实现额外调用维护模型的 `MemoryMaintenanceRuntime`、`MemoryMaintenanceCheckpoint` 与记忆编辑页提取入口。
 - **既有独立边界**：故事编辑器（`feature/storyeditor` / `libs/story`）不接入 Agent 与全局记忆仓库；单聊 `.jsonl` 归档（`ChatArchiveRepository`）维持酒馆兼容，不混入会话记忆或 `SceneState`；不引入浏览器/Node.js 插件宿主。
 
@@ -48,10 +48,10 @@
 | 单聊与群聊提交语义互相覆盖 | 两个会话适配器分别调用原有清洗与替换规则（单聊允许流式 partial，群聊原位重生成要求完整结果），仅 Agent 分支追加原子变更提交 |
 | 运行锁死锁或长锁阻塞 | 短命令 `Mutex` 仅覆盖准入与状态切换，不跨网络或等待用户持有；会话排他性由持久化运行归属加提交版本校验维持 |
 | 预算漏算系统指令或击穿缓存 | Agent 分支在最终发送投影上计量（含系统指令、工具 Schema、剧情状态与续接载荷）；工具循环内冻结前缀字节，仅在尾部追加交换段与引导 |
-| 恢复载荷依赖日志或混入备份 | 协议续接与调用结果独立存放在 `noBackupFilesDir` 的 `AgentCheckpointStore`，不随调试日志丢失，也不进入系统备份或整库备份 |
+| 恢复载荷依赖日志或混入备份 | 协议续接与调用结果存放在独立的加密检查点表中，备份只保留任务审计元数据 |
 | 模型为未发生剧情伪造证据 | 依赖待生成剧情的变更先暂存为提案，待正文清洗并被接受后核验证据范围与指纹，无法核验的提案不自动提交 |
 | 外部读取引发内网探测或外泄 | `read_url` 及 HTTP 工具落实 DNS 解析后与每跳重定向的私网/回环拦截及解压后 2 MiB 限制；不可信外部输出后触发外发写入须显式确认 |
-| 全量恢复引发并发崩溃或旧检查点碰撞 | 整库恢复前通过 `AgentRunManager` 终止全部活动运行并调用 `ContentSearchRepository.stop()`，恢复后清空本机 `noBackupFilesDir` 旧检查点 |
+| 全量恢复引发并发崩溃或旧检查点碰撞 | 整库恢复前通过 `AgentRunManager` 终止全部活动运行并调用 `ContentSearchRepository.stop()`，恢复后清理旧预览及工具目录 |
 
 ## 当前代码对接点
 
@@ -88,7 +88,7 @@ feature/toolsettings → ToolConfigRepository / ToolCredentialRepository
 
 | 位置 | 放置内容 |
 | --- | --- |
-| `libs/agent/model/`、`libs/agent/runtime/` | 执行上下文、状态机、限额账本、控制命令、单聊/群聊适配器、`AgentPromptComposer`、`AgentCheckpointStore` |
+| `libs/agent/model/`、`libs/agent/runtime/` | 执行上下文、状态机、限额账本、控制命令、单聊/群聊适配器、`AgentPromptComposer`、`AgentCheckpointCodec` |
 | `libs/agent/tool/`、`libs/agent/connection/` | `AgentTool` 契约、`ToolRegistry`、`ToolExecutor`、全部内置工具处理器、HTTP 映射引擎、反 SSRF 校验与 `ToolCredentialRepository` |
 | `libs/llm/model/`、`libs/llm/adapter/` | 工具轮次通用模型、五协议 `ToolProtocolCodec`、受控续接载荷及 `toolCallingSetting` 能力解析 |
 | `libs/room/entity/`、`dao/`、`repository/`、`migration/` | `AgentRun`、`AgentStep`、`ToolInvocation`、`ConversationToolPolicy`、`ToolConnection`、`ToolDefinition`、`SceneState`、`SceneStateRevision`、合入 `v7` schema（维护 `v6 → v7` 迁移）与 `AgentRunRepository`/`SceneStateRepository`/`ToolConfigRepository` |
@@ -100,26 +100,27 @@ feature/toolsettings → ToolConfigRepository / ToolCredentialRepository
 
 | 组件 | 核心职责 |
 | --- | --- |
-| `AgentRunManager` | 进程内应用作用域控制入口，提供 `start`、`stop`、`answer`、`resume`、`observe` 与全局紧急停止（供全量恢复调用）；支持屏幕旋转复用订阅，页面退出调用 `stop` |
+| `AgentRunManager` | 在应用作用域执行单聊回复和群聊批次。页面订阅当前会话的预览和 Room 状态，显式停止、关闭开关及整库恢复时撤销执行资格 |
 | `ConversationGenerationActivityRegistry` | 仅记录会话普通生成/摘要/代写活动标记的轻量注册表，阻止同会话并发重入；不持有 ViewModel 或 Context |
 | `AgentRuntime` | 单次角色运行状态机，调度工具循环、轮次/Token/耗时限额、取消、重复只读拦截、等待用户及流事件发布；工具循环全局仅实现一次 |
 | `ChatAgentRuntime` / `GroupChatAgentRuntime` | 分别准备单聊/群聊 Prompt 草稿、适配清洗与取消规则；群聊适配器同时负责 Agent 分支外层成员顺序调度 |
 | `AgentTurnContext` | 冻结角色、模型、生成类型、会话开关、实际人设、历史边界与提示词快照。工具定义按请求保留指纹 |
 | `ToolRegistry` / `ToolExecutor` | 按稳定 `toolId` 注册工具、筛选本轮可用工具、强校验参数 Schema 与可见范围、执行超时/分页/幂等与受控并发 |
 | `AgentPromptComposer` | 基于 Builder 原始草稿快照构建发送投影，冻结前缀并保护工具调用/结果交换段，计入系统指令、剧情状态、Schema 与续接开销 |
-| `AgentRunRepository` | 持久化运行、步骤、调用与恢复引用；在短事务内校验运行资格并原子提交正文、世界书状态、已核验记忆提案与剧情状态 |
-| `AgentCheckpointStore` | 在 `noBackupFilesDir` 使用临时文件加原子替换保存恢复必需的协议续接与调用结果，独立于调试日志开关 |
+| `AgentRunRepository` | 持久化运行、步骤、调用与检查点。同一事务提交正文、世界书与已验证的提案，关联消息并完成任务 |
+| `AgentRunCheckpoint` | 使用本机密钥加密保存在 Room，记录等待恢复所需的协议续接与工具结果，终态清理且独立于调试日志 |
 | `ToolCredentialRepository` | 在 `noBackupFilesDir` 使用 Android Keystore AES-GCM 加密保存 HTTP 连接凭据，配置导出仅保留凭据引用 |
 | `SceneStateRepository` | 管理半结构化剧情状态、修订历史、分支快照及消息截断回滚 |
 
 ### 调度、状态机与生命周期
 
-- **结构化并发与冷启动**：应用作用域使用注入的 `CoroutineScope(SupervisorJob() + Dispatchers.Default)`，禁止 `GlobalScope`。单次运行的模型与工具调用作为子协程受控取消。启动时在后台协程异步将异常中断的未完成运行标为 `Interrupted` 并清理孤立检查点文件（不放入 [RPClientApp.onCreate](../app/src/main/java/me/kafuuneko/rpclient/RPClientApp.kt#L104) 的 `runBlocking`），`AgentRunManager` 准入等待初始化完成。
+- **结构化并发与冷启动**。应用作用域以 `SupervisorJob` 隔离会话任务。冷启动先保留未过期的等待，再收尾被中断的执行。旧版本已提交正文的 `Committing` 任务可恢复为完成。
 - **状态机**：显式表达 `Preparing`、`RequestingModel`、`ExecutingTools`、`WaitingForUser`、`Committing`、`Cancelling` 及终态（`Completed`、`Failed`、`Cancelled`、`Interrupted`、`Expired`）。
 - **高频流与持久化隔离**：流式文本增量通过有界事件流节流映射至 UiState，禁止逐 Token 写 Room；原始工具返回、凭据和协议续接 JSON 不进入 UiState。
 - **短锁与执行令牌**：`ConversationRef` 区分 `Single(chatId)` 与 `Group(groupId)`。短命令 `Mutex` 仅包裹准入与状态切换；每次根运行获发含 `runId`、`historyVersion` 与 `executionEpoch` 的执行令牌。群聊自身提交在同一事务推进历史版本并回写令牌，防止下一成员误判冲突。
 - **页面退出、等待用户与关闭撤权**：
-    - 退出发起聊天页时，若当前运行正在请求模型或执行工具，沿用现有返回处理触发 `stop` 与有界收尾（最长 5 秒）；进入 `WaitingForUser`（`ask_user` 或写入确认）时释放执行栈。退出群聊会保留已持久化的等待，用户重新进入群聊后可回答、确认或取消。按返回退出单聊会同时取消该会话的等待。
+    - 离开单聊或群聊只解除页面订阅，应用继续执行该会话的 Agent 任务。进入 `WaitingForUser` 时释放执行栈，回来后以原调用 ID 回答或确认。普通生成仍由页面完成取消和正文收尾。
+    - 等待恢复用冻结请求中的模型做能力检查、预算估算和协议发送，并验证服务地址与协议仍匹配。
     - 关闭会话开关或停止运行时，先在短事务内持久化撤权并推进 `executionEpoch`，再取消 Job 与有界本地收尾，绝不先等待长锁再撤权。用户发新普通消息前须先终止该会话的 `WaitingForUser` 运行。
     - 所有写库收尾由运行层与 `AgentRunRepository` 完成，不通过回调依赖页面存活。
 
@@ -277,6 +278,8 @@ flowchart TD
 
 - 为 [ChatPromptBuilder](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/ChatPromptBuilder.kt) 与 [GroupChatPromptBuilder](../app/src/main/java/me/kafuuneko/rpclient/libs/groupchat/GroupChatPromptBuilder.kt) 增加只读草稿输出方法，复用同一套宏、世界书激活与 Prompt Regex，原 `build`/`buildWithMetadata` 行为不变。
 - `AgentPromptComposer` 复用当次准备的草稿与世界书候选状态，工具循环内**不重复激活世界书或推进时序**，世界书下一状态只在最终正文接受提交时落库一次。
+- 内置工具和小型外部目录直接声明。外部工具多于四项或契约快照合计超过 4096 字符时，模型先通过 `tool_search` 查找已授权工具，下一轮加入相应契约，每轮最多加入四项。派发时仍复核当前策略、连接与用户确认。
+- 下一次回复可召回本轮可见历史中同会话、同角色、同人设的成功调用。摘要复用现有审计账本，最多四条回复、十二项调用和 384 Token。只提供完成状态、提案结果和可核验数值，预算不足时优先裁剪。
 - **前缀缓存友好（Prefix Caching）**：同一次角色运行的工具循环内，系统指令、角色卡、世界书、初始召回记忆、初始剧情状态与历史前缀保持**字节级冻结不变**；后续轮次在尾部追加不可被后处理合并/拆散的工具调用与结果交换段。每次模型请求按当前全局策略选取工具并绑定本次定义指纹。`agent_tool_error_guidance` 与 `agent_finalize` 仅追加在尾部，避免修改前缀击穿 OpenAI / Anthropic / Gemini 的前缀缓存。
 - **同源发送投影与双层预算**：预算涵盖 Provider 系统指令、基础消息、剧情状态块、工具 Schema、已发生交换段与协议续接估算；Prompt Inspector 与实际编码共享同一投影。单次输入满足 `contextTokens - maxResponseTokens`；运行累计账本按唯一 `requestId` 预占并在成功后按实际用量核销关联至 [LLMTokenUsageRecord](../app/src/main/java/me/kafuuneko/rpclient/libs/room/entity/LLMTokenUsageRecord.kt)（不重复计数），失败/取消保守保留估算占用。接近上限时预留 1 次禁用工具的收尾请求。
 - **80% 水位上下文压缩**：
@@ -348,7 +351,7 @@ flowchart TD
     - 单聊与群聊创建分支时，在同一事务内复制 `agentEnabled`、`ConversationToolPolicy` 及分支点 `effectiveAfterMessageId` 有效的 `SceneState` 快照。
     - 群聊消息菜单执行 [GroupChatRepository.deleteMessagesFrom](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L896) 删除截断点及后续消息时，在同一事务内将 `SceneState` 回滚至截断点前最近有效修订（无更早修订则归位初始状态）。
 - **删除 `UserPersona` 联动**：[UserPersonaRepository.delete](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/UserPersonaRepository.kt#L119) 同步取消受影响人设（含被替换默认人设的 `FOLLOW_DEFAULT` 会话）上的活动 Agent 运行。
-- **全量备份与恢复协同**：[PortableBackupRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/backup/PortableBackupRepository.kt#L39) 与 [BackupArchiveRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/backup/BackupArchiveRepository.kt) 替换数据库前必须先通过 `AgentRunManager` 终止全部活动运行并调用 `ContentSearchRepository.stop()`；替换完成后清空本机 `noBackupFilesDir` 中的旧 `AgentCheckpointStore` 载荷防止跨库 ID 碰撞。全量备份保存权威配置、策略、`SceneState` 与运行摘要元数据，不导出协议续接载荷与加密凭据，恢复暂存库校验全部外键与不变量。
+- **全量备份与恢复协同**。[PortableBackupRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/backup/PortableBackupRepository.kt#L39) 与 [BackupArchiveRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/backup/BackupArchiveRepository.kt) 替换数据库前终止活动任务和搜索工作器。暂存库清理本机检查点并校验外键与不变量，恢复完成后清理旧预览和工具目录。全量备份保存权威配置、策略、`SceneState` 与运行摘要元数据。
 - **Release R8 混淆保护**：[app/build.gradle.kts](../app/build.gradle.kts#L70) 的 `release` / `demo` 构建开启代码混淆。所有新增 Gson 序列化 DTO（检查点载荷、Schema 树、HTTP 映射与工具导出模型）均须加 `@SerializedName` 或在 [proguard-rules.pro](../app/proguard-rules.pro) 补充 keep 规则，并以 `:app:assembleDemo` 核验。
 
 ## 页面交互与样式落地
@@ -384,7 +387,7 @@ flowchart TD
 
 实施顺序：
 
-- **数据层与通用契约（Room `v7`）**。将 6 个 Agent 预设键、`LLMProvider.toolCallingSetting`、会话开关、全局策略表、会话运行状态表、`AgentRun`/`AgentStep`/`ToolInvocation`/`SceneState` 表合入 `v7` schema，并同步更新 `v6 → v7` 迁移、`7.json` 和备份校验。实现 `AgentTool`、Schema 树、`ToolRegistry`、`ToolExecutor` 与 `AgentCheckpointStore`。
+- **数据层与通用契约（Room `v7`）**。将 6 个 Agent 预设键、`LLMProvider.toolCallingSetting`、会话开关、全局策略表、会话运行状态表、`AgentRun`/`AgentStep`/`ToolInvocation`/`SceneState` 表合入 `v7` schema，并同步更新 `v6 → v7` 迁移、`7.json` 和备份校验。实现 `AgentTool`、Schema 树、`ToolRegistry`、`ToolExecutor` 与加密检查点。
 - **五协议工具调用**：扩展 `LLMClient` / `LLMRepository` 工具轮次方法，完成五协议 `ToolProtocolCodec` 与系统指令/用量装饰器适配，跑通五协议本地合成 HTTP 验收矩阵。
 - **核心运行引擎与本地内置工具**：实现 `AgentRunManager`、`AgentRuntime`、`ChatAgentRuntime`、`GroupChatAgentRuntime`、`AgentPromptComposer`（前缀字节冻结 + 80% 水位压缩）、`ConversationGenerationActivityRegistry`、全部 6 组本地内置工具、单聊/群聊设置接入及公共 `ConversationMessageBubble` 任务卡。
 

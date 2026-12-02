@@ -28,9 +28,11 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.llm.model.isTruncated
+import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
+import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 
@@ -72,7 +74,7 @@ class AgentRuntime(
     fun preparePublicAnswer(plan: AgentTurnPlan, answer: String) =
         mCommitter.preparePublicAnswer(plan, answer)
 
-    /** 停止或断流时只挽救尚未出现工具调用的正文，保留原位重生成的旧消息。 */
+    /** 停止或断流时只挽救已确定为正文的片段。 */
     internal fun partial(conversation: ConversationRef): AgentPartialReply? =
         mPartials[conversation.key]?.takeIf { it.content.isNotBlank() }
             ?.let { it.copy(content = mCommitter.clean(it.plan, it.content)) }
@@ -98,7 +100,13 @@ class AgentRuntime(
             if (pending == null) {
                 if (checkpoint.exchanges.isEmpty()) {
                     checkpoint =
-                        checkpoint.copy(plan = mComposer.selectTools(checkpoint.plan, policy))
+                        checkpoint.copy(
+                            plan = mComposer.selectTools(
+                                checkpoint.plan,
+                                policy,
+                                checkpoint.exchanges
+                            )
+                        )
                 }
             } else {
                 checkpoint = completePending(token, checkpoint, pending, policy)
@@ -117,8 +125,7 @@ class AgentRuntime(
             // 正文完成即提交消息及提案；工具调用只在非收尾轮进入待办检查点。
             if (turn.calls.isEmpty()) {
                 mRuns.transition(token, AgentRunState.Committing)
-                val committed = mCommitter.commit(token, plan, turn.content, turn.reasoning)
-                mRuns.finish(committed, AgentRunState.Completed)
+                mCommitter.commit(token, plan, turn.content, turn.reasoning)
                 return plan
             }
             if (request.choice == LLMToolChoice.None) throw AgentRuntimeException("tools_returned_after_finalize")
@@ -139,18 +146,21 @@ class AgentRuntime(
     ): AgentRuntimeCheckpoint {
         // 工具按本轮冻结契约执行，下一轮才应用新配置，并按预算回填结果。
         val results = executeTools(token, checkpoint, pending, policy)
-        val plan = mComposer.selectTools(checkpoint.plan, policy)
         val original = LLMToolExchange(pending, results, checkpoint.pendingInstruction)
+        val plan = mComposer.selectTools(checkpoint.plan, policy, checkpoint.exchanges + original)
         val exchange = mComposer.fitResultPages(plan, checkpoint.exchanges, original)
+        val history = checkpoint.exchanges + exchange
+        val nextPlan =
+            if (exchange == original) plan else mComposer.selectTools(plan, policy, history)
         return checkpoint.copy(
-            plan = plan.copy(
-                omittedItems = plan.omittedItems + mComposer.resultOmissions(
+            plan = nextPlan.copy(
+                omittedItems = nextPlan.omittedItems + mComposer.resultOmissions(
                     plan,
                     original,
                     exchange
                 )
             ),
-            exchanges = checkpoint.exchanges + exchange,
+            exchanges = history,
             pending = null,
             pendingStepId = 0,
             pendingInstruction = "",
@@ -212,8 +222,10 @@ class AgentRuntime(
             lastFailed -> plan.errorInstruction
             else -> ""
         }
+        val mayUseTools = base.tools.isNotEmpty() ||
+            ToolWireRequest.hasHostedTools(plan.input.provider.toConfig())
         val request = base.copy(
-            choice = if (finalize) LLMToolChoice.None else LLMToolChoice.Auto,
+            choice = if (finalize || !mayUseTools) LLMToolChoice.None else LLMToolChoice.Auto,
             tailInstruction = guidance
         )
         val guidedTokens = mComposer.inputTokens(plan, request)
@@ -273,9 +285,10 @@ class AgentRuntime(
             plan.input.scripts,
             plan.input.macros
         )
-        mPartials[token.conversation.key] =
-            AgentPartialReply(token, plan, "")
-        // 在剩余主动时间预算内执行模型请求，工具调用一旦出现即撤销本轮流式正文的可保存资格。
+        if (request.choice == LLMToolChoice.None && plan.input.replacingMessageId == null) {
+            mPartials[token.conversation.key] = AgentPartialReply(token, plan, "")
+        }
+        // Auto 轮可能先输出文字再调用工具，过程预览不能成为停止后保存的角色消息。
         val turn = withinActiveBudget(token, policy, plan.input.groupSchedule) {
             if (!plan.input.streaming) mLLM.generateToolTurn(plan.input.provider, request)
             else {
@@ -284,15 +297,16 @@ class AgentRuntime(
                     when (event) {
                         is LLMToolStreamEvent.Finished -> finished = event.turn
                         is LLMToolStreamEvent.Preview -> {
+                            // 可保存的正文先写入停止快照，再通知页面显示。
+                            if (!event.reasoning) mPartials.computeIfPresent(
+                                token.conversation.key
+                            ) { _, partial -> partial.copy(content = partial.content + event.text) }
                             mProgress.append(
                                 token.conversation,
                                 token.runId,
                                 event.text,
                                 event.reasoning
                             )
-                            if (!event.reasoning) mPartials.computeIfPresent(
-                                token.conversation.key
-                            ) { _, partial -> partial.copy(content = partial.content + event.text) }
                         }
 
                         LLMToolStreamEvent.ToolCallStarted -> {
@@ -305,8 +319,10 @@ class AgentRuntime(
                 finished ?: throw AgentRuntimeException("stream_interrupted")
             }
         }
-        // 清理临时预览状态，按服务端上报或同源估算核销本步用量。
-        mPartials.remove(token.conversation.key)
+        // 完整正文以协议终态为准，按服务端上报或同源估算核销本步用量。
+        if (turn.calls.isEmpty()) mPartials.computeIfPresent(token.conversation.key) { _, partial ->
+            partial.copy(content = turn.content)
+        }
         mProgress.complete(token.conversation, token.runId, turn.content, turn.reasoning)
         val usage = turn.usage.takeIf { plan.input.provider.useServerReportedUsage }
         val estimatedOutput =

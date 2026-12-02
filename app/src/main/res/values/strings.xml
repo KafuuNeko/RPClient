@@ -1708,6 +1708,7 @@
     <string name="agent_tool_get_scene_state">Read scene state</string>
     <string name="agent_tool_update_scene_state">Update scene state</string>
     <string name="agent_tool_ask_user">Ask the user</string>
+    <string name="agent_tool_tool_search">Find tools</string>
     <string name="agent_tool_capability">Native tool calling</string>
     <string name="agent_repeated_reads">Repeated reads produced no new information. Tools were disabled for the final reply.</string>
     <string name="agent_unsupported_models">Tool calling is disabled or unsupported for: %1$s. Choose another model or disable Agent.</string>

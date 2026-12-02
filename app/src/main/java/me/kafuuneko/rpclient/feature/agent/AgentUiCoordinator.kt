@@ -17,6 +17,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
@@ -43,21 +44,22 @@ class AgentUiCoordinator(
     private val mGroups: GroupChatRepository,
     private val mScenes: SceneStateRepository,
     private val mProgress: AgentProgressStore,
+    private val mApplication: AgentApplicationScope,
     private val mToolConfigurations: ToolConfigRepository? = null,
     catalog: ToolCatalog = BuiltinToolRegistrations.catalog,
     private val mPresenter: AgentTaskPresenter = AgentTaskPresenter(mRuns, mProgress, catalog),
 ) {
     private val mPrettyGson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
-    /** 返回群聊批次成本约束供外层调度使用。 */
-    suspend fun policy() = mRuns.policy()
-
     /** 观察独立于日志的运行元数据，界面只订阅低频步骤和成本变化。 */
     fun observe(conversation: ConversationRef) = mRuns.observe(conversation)
 
     /** @return 当前会话是否仍有运行占用历史，包括等待玩家回答的运行。 */
     suspend fun hasActiveRun(conversation: ConversationRef): Boolean =
-        mRuns.active(conversation) != null
+        mApplication.isRunning(conversation) || mRuns.active(conversation) != null
+
+    /** 观察包括群成员切换在内的应用任务状态，等待玩家时执行任务已释放。 */
+    internal fun running(conversation: ConversationRef) = mApplication.running(conversation)
 
     /** 流式预览只更新内存模型，不为每片正文重新读取 Room。 */
     fun progress(conversation: ConversationRef) = mProgress.observe(conversation)
@@ -69,6 +71,7 @@ class AgentUiCoordinator(
         processor: RegexMessageProcessor
     ): AgentUiState {
         return state.copy(
+            running = mApplication.isRunning(conversation),
             tasks = state.tasks.map { task ->
                 val progress = mProgress.get(conversation, task.id) ?: return@map task
                 task.copy(
@@ -121,7 +124,14 @@ class AgentUiCoordinator(
             null
         }
         val question =
-            waiting?.let { mPresenter.toQuestionItem(it.runId, it.result, it.allowPublishToGroup) }
+            waiting?.let {
+                mPresenter.toQuestionItem(
+                    it.runId,
+                    it.invocationId,
+                    it.result,
+                    it.allowPublishToGroup
+                )
+            }
         val base = previous.copy(
             enabled = enabled,
             settingsLoaded = settings || previous.settingsLoaded,
@@ -233,8 +243,8 @@ class AgentUiCoordinator(
 
         AgentUiAction.UndoScene -> undoScene(conversation, state)
         is AgentUiAction.ToggleEnabled -> {
-            if (!action.enabled) stopActive(conversation)
             mRuns.setEnabled(conversation, action.enabled)
+            if (!action.enabled) stopActive(conversation)
             load(
                 conversation,
                 state.copy(dialog = AgentDialogState.None, errorRes = null),
@@ -263,14 +273,13 @@ class AgentUiCoordinator(
         }
     }
 
-    /** 新输入只取消确实存在的 Agent 占有者，普通路径无需初始化工具运行器。 */
-    suspend fun stopActive(conversation: ConversationRef) {
-        if (mRuns.active(conversation) != null) mManager().stop(conversation)
-    }
+    /** 停止当前会话的应用任务或挂起等待。 */
+    suspend fun stopActive(conversation: ConversationRef): Boolean =
+        hasActiveRun(conversation) && mManager().stop(conversation)
 
-    /** 页面离开时保留等待任务，普通页面无需创建运行器。 */
-    suspend fun leaveActive(conversation: ConversationRef) {
-        if (mRuns.active(conversation) != null) mManager().leave(conversation)
+    /** 发送新消息可以舍弃等待中的问题，正在执行的任务保持会话独占。 */
+    internal suspend fun replaceWaiting(conversation: ConversationRef) {
+        if (hasActiveRun(conversation)) mManager().replaceWaiting(conversation)
     }
 
     /** 将紧凑 JSON 剧情状态格式化为易读多行文本，空对象返回空串以便展示空态。 */

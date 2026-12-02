@@ -92,6 +92,7 @@ class AgentTaskPresenter(
     /** 将挂起的用户提问或确认载荷转换为结构化卡片模型。 */
     fun toQuestionItem(
         runId: String,
+        invocationId: String,
         result: ToolResult.AwaitingUser,
         allowPublishToGroup: Boolean,
     ): AgentQuestionItem {
@@ -121,6 +122,7 @@ class AgentTaskPresenter(
             }
         return AgentQuestionItem(
             runId = runId,
+            invocationId = invocationId,
             question = result.question,
             options = result.options,
             confirmation = kind != AgentQuestionKind.Input,

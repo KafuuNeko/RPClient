@@ -111,6 +111,10 @@ internal fun ChatNormalPage(
     emit: ChatUiIntent.() -> Unit,
 ) {
     val conversation = state.conversationState
+    val generationState =
+        if (state.agentState.running && !conversation.generationState.isGenerating()) {
+            ChatGenerationState.Requesting
+        } else conversation.generationState
     // 活动中的 Agent 运行作为流式助手气泡自然融入消息列表，不以悬浮不透明卡片遮挡对话。
     val activeLiveAgentTask = remember(state.agentState.tasks) {
         state.agentState.tasks.firstOrNull { it.messageId == null && it.active && !it.waiting }
@@ -159,14 +163,14 @@ internal fun ChatNormalPage(
         CustomChatTopBar(
             session = state.session,
             character = state.character,
-            generationState = conversation.generationState,
+            generationState = generationState,
             loadState = state.loadState,
             streamEnabled = state.streamEnabled,
             agentEnabled = state.agentState.enabled,
             activeAgentTask = activeLiveAgentTask ?: waitingAgentTask,
             hasPromptInspection = state.hasPromptInspection,
             hasAvailableProvider = state.hasAvailableProvider,
-            settingsEnabled = !conversation.generationState.isGenerating() &&
+            settingsEnabled = !generationState.isGenerating() &&
                 state.dialogState != ChatDialogState.Summarizing,
             sessionLoreDialogVisible = state.dialogState is ChatDialogState.SessionLorebook,
             onBack = { ChatUiIntent.Back.emit() },
@@ -243,7 +247,7 @@ internal fun ChatNormalPage(
         ChatInputBar(
             draft = conversation.inputDraft,
             writingState = conversation.writingState,
-            isGenerating = conversation.generationState.isGenerating(),
+            isGenerating = generationState.isGenerating(),
             hasAssistantMessage = conversation.hasAssistantMessage,
             canRegenerateLatestReply = conversation.canRegenerateLatestReply,
             imageState = state.imageState,

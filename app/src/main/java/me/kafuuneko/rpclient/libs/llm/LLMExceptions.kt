@@ -106,7 +106,9 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
         is AgentRuntimeException -> when (throwable.code) {
             "conversation_busy" -> GenerationFailure.ConversationBusy
             "empty_final_content" -> GenerationFailure.EmptyResponse()
-            ToolErrorCode.TOOL_CONTRACT_CHANGED, ToolErrorCode.TOOL_AUTHORIZATION_REVOKED, "provider_changed", "provider_disabled", "provider_missing" -> GenerationFailure.AgentContractChanged
+            ToolErrorCode.TOOL_CONTRACT_CHANGED, ToolErrorCode.TOOL_AUTHORIZATION_REVOKED, "provider_changed", "provider_disabled", "provider_missing",
+            "waiting_call_changed", "waiting_call_missing" -> GenerationFailure.AgentContractChanged
+
             else -> GenerationFailure.AgentToolExecutionFailed
         }
 

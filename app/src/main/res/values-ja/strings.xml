@@ -1691,6 +1691,7 @@
     <string name="agent_tool_get_scene_state">シーン状態を読む</string>
     <string name="agent_tool_update_scene_state">シーン状態を更新</string>
     <string name="agent_tool_ask_user">ユーザーに質問</string>
+    <string name="agent_tool_tool_search">ツールを探す</string>
     <string name="agent_tool_capability">ネイティブツール呼び出し</string>
     <string name="agent_repeated_reads">繰り返しの読み取りで新しい情報が得られなかったため、ツールを無効にして最終返信を生成しました。</string>
     <string name="agent_unsupported_models">次のモデルではツール呼び出しが無効か未対応です：%1$s。別のモデルを選ぶか、Agent を無効にしてください。</string>

@@ -1709,6 +1709,7 @@
     <string name="agent_tool_get_scene_state">Leer estado de escena</string>
     <string name="agent_tool_update_scene_state">Actualizar estado de escena</string>
     <string name="agent_tool_ask_user">Preguntar al usuario</string>
+    <string name="agent_tool_tool_search">Buscar herramientas</string>
     <string name="agent_tool_capability">Llamadas nativas a herramientas</string>
     <string name="agent_repeated_reads">Las lecturas repetidas no aportaron información nueva. Se desactivaron las herramientas para la respuesta final.</string>
     <string name="agent_unsupported_models">Las llamadas a herramientas están desactivadas o no se admiten en: %1$s. Elige otro modelo o desactiva Agent.</string>

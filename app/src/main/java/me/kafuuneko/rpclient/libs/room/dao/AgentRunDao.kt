@@ -128,6 +128,30 @@ interface AgentRunDao {
     @Query("SELECT * FROM tool_invocations WHERE runId IN (:runIds) ORDER BY runId, stepId, ordinal")
     suspend fun invocationsForRuns(runIds: List<String>): List<ToolInvocation>
 
+    /** 读取当前角色与人设可见的已提交调用，同一条回复只使用最近完成的生成。 */
+    @Query(
+        """
+        SELECT i.* FROM tool_invocations i JOIN agent_runs r ON r.id = i.runId
+        WHERE r.conversationKey = :key AND r.messageId IN (:messageIds)
+            AND r.characterId = :characterId AND r.personaId = :personaId AND r.state = 'Completed'
+            AND i.toolId IN (:toolIds) AND i.state = 'Completed'
+            AND r.rowid = (
+                SELECT MAX(newer.rowid) FROM agent_runs newer
+                WHERE newer.conversationKey = r.conversationKey AND newer.messageId = r.messageId
+                    AND newer.state = 'Completed'
+            )
+        ORDER BY r.messageId DESC, i.stepId DESC, i.ordinal DESC
+        LIMIT 12
+        """
+    )
+    suspend fun recentReplyInvocations(
+        key: String,
+        messageIds: List<Long>,
+        characterId: Long,
+        personaId: Long,
+        toolIds: List<String>,
+    ): List<ToolInvocation>
+
     /** 读取幂等调用元数据。 */
     @Query("SELECT * FROM tool_invocations WHERE id = :id")
     suspend fun invocation(id: String): ToolInvocation?

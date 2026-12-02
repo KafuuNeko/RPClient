@@ -70,6 +70,7 @@ import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentPartialFailure
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
@@ -186,20 +187,31 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private fun observeAgent(sessionId: Long) {
         // 旧会话的订阅必须先结束，防止过期运行事件覆盖当前页面。
         mAgentObservation?.cancel()
+        val conversation = ConversationRef.Single(sessionId)
         mAgentObservation = viewModelScope.launch {
             launch {
-                mAgentCoordinator.progress(ConversationRef.Single(sessionId)).collect {
+                mAgentCoordinator.progress(conversation).collect {
                     updateAgentPanel(mAgentPanelState)
                 }
             }
-            mAgentCoordinator.observe(ConversationRef.Single(sessionId)).collect { runs ->
-                val next = withContext(Dispatchers.IO) {
-                    mAgentCoordinator.load(
-                        ConversationRef.Single(sessionId),
-                        mAgentPanelState,
-                        runs = runs,
-                    )
+            launch {
+                mAgentCoordinator.running(conversation).collect {
+                    updateAgentPanel(mAgentPanelState)
                 }
+            }
+            var attachedReplies = emptySet<Pair<String, Long>>()
+            mAgentCoordinator.observe(conversation).collect { runs ->
+                val next = withContext(Dispatchers.IO) {
+                    mAgentCoordinator.load(conversation, mAgentPanelState, runs = runs)
+                }
+                // 后台发言的气泡随 Room 中新绑定的正文刷新，流式预览仍只更新 Agent 节点。
+                val attached =
+                    runs.mapNotNull { run -> run.messageId?.let { run.id to it } }.toSet()
+                val current = getOrNull<ChatUiState.Normal>()
+                if (current != null && (attached - attachedReplies).isNotEmpty()) {
+                    refreshUiState(sessionId = sessionId, preserveLiveState = true)
+                }
+                attachedReplies = attached
                 updateAgentPanel(next, preserveLocalUi = true)
             }
         }
@@ -225,7 +237,14 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             mAgentCoordinator.withProgress(ConversationRef.Single(it), localState, mRegexProcessor)
         } ?: localState
         mAgentPanelState = next
-        getOrNull<ChatUiState.Normal>()?.let { it.copy(agentState = next).setup() }
+        getOrNull<ChatUiState.Normal>()?.let { current ->
+            val inspection = mSessionId?.takeIf { next.tasks.isNotEmpty() }
+                ?.let { mAgentManager.inspection(ConversationRef.Single(it)) }
+            current.copy(
+                agentState = next,
+                hasPromptInspection = current.hasPromptInspection || inspection != null,
+            ).setup()
+        }
     }
 
     /** Agent 控件经同一个宿主意图入口分发，长运行使用独立的生成 Job。 */
@@ -242,7 +261,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         mAgentCoordinator.local(ui.agentState, action)?.let { updateAgentPanel(it); return }
         if (action is AgentUiAction.SubmitAnswer) {
-            if (mGenerationJob?.isActive == true) return
+            if (isGenerating || ui.agentState.question?.invocationId != action.invocationId) return
             val draft = mAgentPanelState.answerDraft
             mLastGenerationUsedAgent = true
             // 恢复运行立即进入请求态，使输入栏停止按钮和顶栏状态同步生效。
@@ -255,7 +274,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             mGenerationJob = viewModelScope.launch {
                 var handledFailure = false
                 try {
-                    val resumed = mAgentRuntime.resume(sessionId, draft, action.confirmed)
+                    val resumed = mAgentRuntime.resume(
+                        sessionId,
+                        draft,
+                        action.confirmed,
+                        action.invocationId
+                    )
                     mPersonas.resolveChat(sessionId)?.let { persona ->
                         maybeAutoSummarize(sessionId, resumed.templates, persona)
                     }
@@ -314,7 +338,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if ((uiState.conversationState.generationState as? ChatGenerationState.Failed)?.canRetryReply != true) return
         val sessionId = mSessionId ?: return
         val target = mRetryTarget?.takeIf { item -> item.sessionId == sessionId } ?: return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         // 按当前会话再次校验持久化触发消息，防止目标被删除后仍沿用旧快照。
         if (target.triggerUserMessageId != null) {
             val trigger = withContext(Dispatchers.IO) {
@@ -440,25 +464,30 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         fallbackMessageResId: Int,
         inputDraft: String? = null,
     ) {
-        if (throwable is AgentWaitingForUser) {
+        val cause = if (throwable is AgentPartialFailure) {
+            mRetryTarget = mRetryTarget?.takeIf { it.sessionId == sessionId }
+                ?.copy(targetMessageId = throwable.messageId)
+            throwable.failure
+        } else throwable
+        if (cause is AgentWaitingForUser) {
             clearReplyRetry()
             refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
             return
         }
-        if (throwable is UnsupportedToolCalling) {
+        if (cause is UnsupportedToolCalling) {
             clearReplyRetry()
-            if (throwable.models.isEmpty()) AppViewEvent.PopupToastMessageByResId(R.string.agent_unsupported)
+            if (cause.models.isEmpty()) AppViewEvent.PopupToastMessageByResId(R.string.agent_unsupported)
                 .tryEmit()
             else AppViewEvent.PopupToastMessage(
                 mContext.getString(
                     R.string.agent_unsupported_models,
-                    throwable.models.joinToString(", ")
+                    cause.models.joinToString(", ")
                 )
             ).tryEmit()
             refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
             return
         }
-        val failure = throwable.toGenerationFailurePresentation(
+        val failure = cause.toGenerationFailurePresentation(
             context = mContext,
             fallbackMessageResId = fallbackMessageResId,
         ) ?: return
@@ -567,7 +596,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             || action is MessageImageAction.Remove
             || action is MessageImageAction.Move)
         if (shouldBlockImageMutation) return
-        val shouldBlockImageActionDuringGeneration = mGenerationJob?.isCompleted == false
+        val shouldBlockImageActionDuringGeneration = isGenerating
             && action !is MessageImageAction.Load
             && action !is MessageImageAction.RegisterDisplay
             && action !is MessageImageAction.ReleaseDisplay
@@ -632,6 +661,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
     /** 当前大模型生成任务协程 Job，用于防止并发重复请求及响应用户的停止生成操作。 */
     private var mGenerationJob: Job? = null
+    private val isGenerating: Boolean
+        get() = mGenerationJob?.isCompleted == false || mAgentPanelState.running
+
 
     /** 首次页面读取任务，加载期间返回时取消。 */
     private var mInitialLoadJob: Job? = null
@@ -912,7 +944,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * - 加载期间取消首次读取，保留加载画面并结束页面。
      * - 若当前正在导出聊天记录，拦截退出并提示正在导出。
      * - 设置页先关闭非阻塞弹窗，再检查未保存修改；进度弹窗期间禁止离开。
-     * - 若正在生成，安全取消生成协程并等待其 NonCancellable 收尾完成后退出页面。
+     * - 离开对话页时收尾普通流式任务，Agent 留在应用作用域继续执行。
      */
     @UiIntentObserver(ChatUiIntent.Back::class)
     private suspend fun onBack() {
@@ -928,9 +960,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             return
         }
         // 等待读取和生成任务退出，防止结束态被迟到的结果覆盖。
-        mSessionId?.let { mAgentCoordinator.leaveActive(ConversationRef.Single(it)) }
         mInitialLoadJob?.cancelAndJoin()
-        cancelActiveGeneration()
+        cancelActiveGeneration(stopAgent = false)
         ChatUiState.finished(uiStateFlow.value).setup()
     }
 
@@ -942,7 +973,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     @UiIntentObserver(ChatUiIntent.ChangeInputDraft::class)
     private suspend fun onChangeInputDraft(intent: ChatUiIntent.ChangeInputDraft) {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         if (intent.value == uiState.conversationState.inputDraft) return
         uiState.copy(
             conversationState = uiState.conversationState.copy(
@@ -985,7 +1016,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             continueLastAssistantMessage(sessionId, templates)
             return
         }
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -995,7 +1026,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         mGenerationJob = viewModelScope.launch {
             var committed = false
             runCatching {
-                mAgentCoordinator.stopActive(ConversationRef.Single(sessionId))
+                mAgentCoordinator.replaceWaiting(ConversationRef.Single(sessionId))
                 if (mChatRepository.getSessionById(sessionId)?.agentEnabled == true) {
                     val character =
                         requireNotNull(mCharacterRepository.getCharacterById(uiState.character.id))
@@ -1112,11 +1143,13 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      *
      * @return 若有活跃任务被取消返回 true，否则返回 false
      */
-    private suspend fun cancelActiveGeneration(): Boolean {
-        mSessionId?.let { mAgentCoordinator.stopActive(ConversationRef.Single(it)) }
+    private suspend fun cancelActiveGeneration(stopAgent: Boolean = true): Boolean {
+        val agentStopped = stopAgent && mSessionId?.let {
+            mAgentCoordinator.stopActive(ConversationRef.Single(it))
+        } == true
         clearReplyRetry()
-        val job = mGenerationJob ?: return false
-        if (job.isCompleted) return false
+        val job = mGenerationJob ?: return agentStopped
+        if (job.isCompleted) return agentStopped
         job.cancelAndJoin()
         return true
     }
@@ -1150,7 +1183,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun onImpersonateUser() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
-        if (mGenerationJob?.isCompleted == false || mSummaryJob?.isActive == true) return
+        if (isGenerating || mSummaryJob?.isActive == true) return
         if (uiState.dialogState.isBlocking() || mImageCoordinator.state.loadState.isBusy) return
         if (ImpersonationOutput.fromKey(AppModel.impersonationOutput) == ImpersonationOutput.Message) {
             generateUserImpersonation(sessionId)
@@ -1179,7 +1212,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun startUserWriting(originalDraft: String) {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
-        if (mGenerationJob?.isCompleted == false || mSummaryJob?.isActive == true) return
+        if (isGenerating || mSummaryJob?.isActive == true) return
         if (mImageCoordinator.state.loadState.isBusy) return
         if (!ensureProviderConfigured(sessionId, uiState.character.id)) return
         if (!saveSettingsBeforeGeneration(uiState)) return
@@ -1340,7 +1373,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val sessionId = mSessionId ?: return
         val messageId = intent.messageId.toLongOrNull() ?: return
         // 拦截并发生成
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -1713,7 +1746,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         // 生成或摘要占用会话时保留对话页，避免设置切换与正文提交并行。
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.page != ChatPage.Conversation) return
-        if (mGenerationJob?.isCompleted == false || mSummaryJob?.isActive == true) return
+        if (isGenerating || mSummaryJob?.isActive == true) return
         if (uiState.dialogState.isBlocking()) return
         updateAgentPanel(withContext(Dispatchers.IO) {
             mAgentCoordinator.load(
@@ -1737,7 +1770,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      */
     @UiIntentObserver(ChatUiIntent.OpenPromptInspector::class)
     private fun onOpenPromptInspector() {
-        if (mLastGenerationUsedAgent) mSessionId?.let {
+        if (mLastGenerationUsedAgent || mLastPromptInspection == null) mSessionId?.let {
             mAgentManager.inspection(
                 ConversationRef.Single(
                     it
@@ -1821,7 +1854,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         // 校验是否正处于忙碌或已在导出中
         if (uiState.loadState != ChatLoadState.None || mChatExportJob?.isActive == true) return
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_exporting)
                 .tryEmit()
             return
@@ -1849,7 +1882,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val sessionId = mSessionId ?: return
         // 校验前置互斥状态
         if (uiState.loadState != ChatLoadState.None || mChatExportJob?.isActive == true) return
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_exporting)
                 .tryEmit()
             return
@@ -1893,7 +1926,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking()) return
         val sessionId = mSessionId ?: return
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_summarizing)
                 .tryEmit()
             return
@@ -1912,7 +1945,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
         if (uiState.page != ChatPage.Settings) return
-        if (mGenerationJob?.isCompleted == false || mSummaryJob?.isActive == true) return
+        if (isGenerating || mSummaryJob?.isActive == true) return
         if (uiState.dialogState.isBlocking()) return
         val editor = mSummaryEditor
         // 连续输入只撤销到本轮编辑前的正文，不按每次击键回退。
@@ -1978,7 +2011,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private fun onDeleteSessionClick() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_deleting)
                 .tryEmit()
             return
@@ -2008,7 +2041,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
         // 生成中禁止删除
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_deleting)
                 .tryEmit()
             uiState.copy(dialogState = ChatDialogState.None).setup()
@@ -2037,7 +2070,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     @UiIntentObserver(ChatUiIntent.DeleteMessageClick::class)
     private fun onDeleteMessageClick(intent: ChatUiIntent.DeleteMessageClick) {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_deleting_message)
                 .tryEmit()
             return
@@ -2054,7 +2087,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun onConfirmDeleteMessage(intent: ChatUiIntent.ConfirmDeleteMessage) {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_deleting_message)
                 .tryEmit()
             uiState.copy(dialogState = ChatDialogState.None).setup()
@@ -2160,7 +2193,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun onSaveSettings() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.page != ChatPage.Settings || uiState.dialogState.isBlocking()) return
-        if (mGenerationJob?.isCompleted == false || mSummaryJob?.isActive == true) return
+        if (isGenerating || mSummaryJob?.isActive == true) return
         saveSettingsDraft(uiState, page = ChatPage.Conversation)
     }
 
@@ -2539,7 +2572,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
         // 并发拦截：若已有生成任务在运行则拒绝
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -2630,7 +2663,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
         // 并发拦截
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -2712,7 +2745,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
         // 并发拦截
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -3970,6 +4003,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             ?.coerceAtLeast(MESSAGE_PAGE_SIZE)
             ?: MESSAGE_PAGE_SIZE,
         preserveSettingsDraft: Boolean = page == ChatPage.Settings,
+        preserveLiveState: Boolean = false,
     ) {
         // 主动发送或继续生成后展示最新输出，搜索历史窗口只用于阅读。
         if (generationState is ChatGenerationState.Requesting || generationState is ChatGenerationState.Streaming) mSearchAnchorId =
@@ -4004,14 +4038,14 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         nextState.copy(
             imageState = mImageCoordinator.state,
             settingsState = settingsState,
-            dialogState = nextDialog.resolveExportDialogState(
+            dialogState = (if (preserveLiveState) latest.dialogState else nextDialog).resolveExportDialogState(
                 isExportActive = mChatExportJob?.isActive == true,
             ),
             conversationState = nextState.conversationState.copy(
                 writingState = currentConversation.writingState,
-                inputDraft = if (mActiveWritingToken != null) currentConversation.inputDraft
+                inputDraft = if (preserveLiveState || mActiveWritingToken != null) currentConversation.inputDraft
                 else nextState.conversationState.inputDraft,
-                generationState = if (mActiveWritingToken != null) currentConversation.generationState
+                generationState = if (preserveLiveState || mActiveWritingToken != null) currentConversation.generationState
                 else nextState.conversationState.generationState,
             )
         ).setup()

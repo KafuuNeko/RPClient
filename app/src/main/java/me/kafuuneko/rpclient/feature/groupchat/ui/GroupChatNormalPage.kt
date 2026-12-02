@@ -114,7 +114,9 @@ internal fun GroupChatNormalPage(
     // 生成状态继续决定输入区与续写操作的可用性。
     val generation = conversation.generationState
     val impersonating = generation as? GroupChatGenerationState.Impersonating
-    val generating = generation is GroupChatGenerationState.Generating || impersonating != null
+    val generating =
+        state.agentState.running || generation is GroupChatGenerationState.Generating ||
+            impersonating != null
     val canBranch = !generating
         && state.dialogState == GroupChatDialogState.None
         && conversation.editingMessageId == null
@@ -330,6 +332,7 @@ private fun CustomGroupChatTopBar(
     val statusText = when {
         activeAgentTask?.waiting == true -> stringResource(R.string.agent_state_waiting)
         activeAgentTask?.runState == AgentRunState.ExecutingTools -> stringResource(R.string.agent_step_tools)
+        generating && generationState is GroupChatGenerationState.Idle -> stringResource(R.string.generating)
         generationState is GroupChatGenerationState.Idle ->
             if (!hasAvailableProvider) stringResource(R.string.no_model_configured)
             else stringResource(R.string.group_chat_cast_ready)
