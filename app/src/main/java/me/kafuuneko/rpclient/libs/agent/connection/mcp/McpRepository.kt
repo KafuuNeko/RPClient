@@ -24,10 +24,12 @@ import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.ToolAuthorization
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
+import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.room.AppDatabase
@@ -44,7 +46,7 @@ data class McpListing(
 )
 
 /** 一组凭据修订对应的已编译本机目录快照。 */
-private class CompiledCatalog(
+private data class CompiledCatalog(
     val version: String,
     val expires: Long,
     val updatedAt: Long?,
@@ -57,7 +59,13 @@ private class CompiledCatalog(
     val prompts: List<McpPromptCatalogItem>,
     val resources: List<McpResourceCatalogItem>,
     val skipped: Int,
-)
+    val approvedDigests: Set<String>,
+) {
+    fun definition(contract: McpToolContract): AgentToolDefinition =
+        contract.definition.copy(
+            mcpCatalogApproved = contract.definition.configurationDigest in approvedDigests,
+        )
+}
 
 /**
  * MCP 连接、授权修订与本机工具目录的权威仓库。
@@ -206,12 +214,7 @@ class McpRepository(
     suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
         mMutex.withLock {
             val row = mDao.find(id) ?: throw McpException(McpErrorCode.ConnectionMissing)
-            if (enabled && (cached(row) == null || binding(row) == null)) {
-                throw McpException(McpErrorCode.ProtocolError)
-            }
-            mDao.save(row.copy(enabled = enabled))
-            if (!enabled) revoke(row.id)
-            mConfigurations.invalidate()
+            updateEnabled(row, enabled)
         }
     }
 
@@ -260,12 +263,7 @@ class McpRepository(
     suspend fun enable(row: McpConnection, enabled: Boolean) = withContext(Dispatchers.IO) {
         mMutex.withLock {
             require(mDao.find(row.id) == row) { "Stale MCP connection revision" }
-            require(!enabled || (cached(row) != null && binding(row) != null)) {
-                "MCP catalog is required before enabling"
-            }
-            mDao.save(row.copy(enabled = enabled))
-            if (!enabled) revoke(row.id)
-            mConfigurations.invalidate()
+            updateEnabled(row, enabled)
         }
     }
 
@@ -287,14 +285,16 @@ class McpRepository(
      * 仅针对当前策略已授权的 MCP 工具所属连接检查目录有效期。
      * - 单个服务刷新失败时跳过该服务，不影响其余已就绪连接参与本轮。
      *
-     * @param granted 当前策略已启用且定义指纹有效的工具 ID 集合。
+     * @param allows 校验当前策略的工具开关和当前定义的核准状态。
      * @return 本轮确认就绪的 MCP 工具 ID 集合。
      */
-    internal suspend fun prepare(granted: Set<String>): Set<String> = withContext(Dispatchers.IO) {
-        if (granted.none { it.startsWith("mcp.") }) return@withContext emptySet()
+    internal suspend fun prepare(
+        allows: (ToolAuthorization) -> Boolean,
+    ): Set<String> = withContext(Dispatchers.IO) {
         val rows = mMutex.withLock {
             mDao.all().filter { row ->
-                row.enabled && cached(row)?.contracts?.any { it.definition.toolId in granted } == true
+                val catalog = if (row.enabled) cached(row) else null
+                catalog != null && catalog.contracts.any { allows(catalog.definition(it)) }
             }
         }
         val ready = mutableSetOf<String>()
@@ -318,8 +318,14 @@ class McpRepository(
         withContext(Dispatchers.IO) {
             mMutex.withLock {
                 mDao.all().filter { includeDisabled || it.enabled }.flatMap { row ->
-                    cached(row)?.contracts.orEmpty().map { contract ->
-                        McpAgentTool(row, contract, this@McpRepository)
+                    val catalog = cached(row) ?: return@flatMap emptyList()
+                    catalog.contracts.map { contract ->
+                        McpAgentTool(
+                            row,
+                            contract,
+                            catalog.definition(contract),
+                            this@McpRepository
+                        )
                     }
                 }
             }
@@ -378,7 +384,8 @@ class McpRepository(
             require(client.version == tool.version && enabled(row, tool)) {
                 "MCP tool authorization changed before dispatch"
             }
-            mRuns.authorizeTool(context.token, tool.definition)
+            val definition = mMutex.withLock { cached(row)?.definition(tool) ?: tool.definition }
+            mRuns.authorizeTool(context.token, definition)
             currentCoroutineContext().ensureActive()
             try {
                 val terminal = client.call(tool, args)
@@ -435,6 +442,24 @@ class McpRepository(
             mRefreshLocks.clear()
         }
     }
+
+    /** 启用操作接纳当前凭据修订的工具定义，后续自动刷新只继承已接纳的指纹。 */
+    private suspend fun updateEnabled(row: McpConnection, enabled: Boolean) =
+        withContext(NonCancellable) {
+            if (enabled) {
+                val catalog = cached(row) ?: throw McpException(McpErrorCode.ProtocolError)
+                val ref = row.credentialRef ?: throw McpException(McpErrorCode.ProtocolError)
+                if (binding(row) == null) throw McpException(McpErrorCode.ProtocolError)
+                val raw = readSnapshot(ref) ?: throw McpException(McpErrorCode.ProtocolError)
+                val approved =
+                    catalog.contracts.mapTo(linkedSetOf()) { it.definition.configurationDigest }
+                writeSnapshot(ref, raw, approved)
+                mSnapshots[ref] = catalog.copy(approvedDigests = approved)
+            }
+            if (row.enabled != enabled) mDao.save(row.copy(enabled = enabled))
+            if (!enabled) revoke(row.id)
+            mConfigurations.invalidate()
+        }
 
     private suspend fun persistConnection(
         existing: McpConnection?,
@@ -523,13 +548,14 @@ class McpRepository(
                                     if (latest == null || latest.credentialRef != row.credentialRef) {
                                         throw McpException(McpErrorCode.ConnectionMissing)
                                     }
-                                    writeSnapshot(ref, raw)
+                                    val approved = cached(latest)?.approvedDigests.orEmpty()
+                                    writeSnapshot(ref, raw, approved)
                                     mClients.remove(ref)?.close()
                                     if (endpoint.transport == McpTransportType.StreamableHttp) {
                                         mClients[ref] = client
                                         keepClient = true
                                     }
-                                    mSnapshots[ref] = catalog
+                                    mSnapshots[ref] = catalog.copy(approvedDigests = approved)
                                     mConfigurations.invalidate()
                                 }
                             } finally {
@@ -616,11 +642,12 @@ class McpRepository(
         return AtomicFile(File(mDirectory, ref))
     }
 
-    private fun writeSnapshot(ref: String, raw: JsonObject) {
+    private fun writeSnapshot(ref: String, raw: JsonObject, approvedDigests: Set<String>) {
         check(mDirectory.isDirectory || mDirectory.mkdirs()) {
             "Failed to create MCP catalog directory"
         }
         val target = snapshotFile(ref)
+        raw.add(APPROVED_TOOL_DIGESTS, JsonArray().apply { approvedDigests.forEach { add(it) } })
         val stream = target.startWrite()
         try {
             stream.write(raw.toString().toByteArray(Charsets.UTF_8))
@@ -631,11 +658,13 @@ class McpRepository(
         }
     }
 
+    private fun readSnapshot(ref: String): JsonObject? = runCatching {
+        val text = snapshotFile(ref).openRead().bufferedReader().use { it.readText() }
+        AgentJson.parse(text, MCP_LIMIT + 4096 + MAX_APPROVAL_BYTES, 48).asJsonObject
+    }.getOrNull()
+
     private fun mergeCachedAuxiliary(ref: String, fetched: JsonObject): JsonObject {
-        val previous = runCatching {
-            val text = snapshotFile(ref).openRead().bufferedReader().use { it.readText() }
-            AgentJson.parse(text, MCP_LIMIT + 4096, 48).asJsonObject
-        }.getOrNull() ?: return fetched
+        val previous = readSnapshot(ref) ?: return fetched
         return fetched.deepCopy().apply {
             previous.arrayOrNull("prompts")?.let { add("prompts", it) }
             previous.arrayOrNull("resources")?.let { add("resources", it) }
@@ -644,10 +673,9 @@ class McpRepository(
 
     private fun cached(row: McpConnection): CompiledCatalog? {
         val ref = row.credentialRef ?: return null
-        return mSnapshots[ref] ?: runCatching {
-            val raw = snapshotFile(ref).openRead().bufferedReader().use { it.readText() }
-            compile(row, AgentJson.parse(raw, MCP_LIMIT + 4096, 48).asJsonObject)
-        }.getOrNull()?.also { mSnapshots[ref] = it }
+        return mSnapshots[ref] ?: readSnapshot(ref)?.let { raw ->
+            runCatching { compile(row, raw) }.getOrNull()?.also { mSnapshots[ref] = it }
+        }
     }
 
     private fun compile(row: McpConnection, raw: JsonObject): CompiledCatalog {
@@ -740,6 +768,9 @@ class McpRepository(
             prompts = prompts,
             resources = resources,
             skipped = entries.size() - contracts.size,
+            approvedDigests = raw.arrayOrNull(APPROVED_TOOL_DIGESTS)?.mapNotNull {
+                it.takeIf { value -> value.isJsonPrimitive && value.asJsonPrimitive.isString }?.asString
+            }?.toSet().orEmpty(),
         )
     }
 
@@ -770,6 +801,10 @@ class McpRepository(
     private companion object {
         const val MAX_NAME_LENGTH = 100
         const val REFRESH_TIMEOUT_MS = 30_000L
+        const val APPROVED_TOOL_DIGESTS = "approvedToolDigests"
+
+        // 最多 200 个工具，每个 SHA-256 指纹占 64 个字符。
+        const val MAX_APPROVAL_BYTES = 16 * 1024
     }
 }
 
@@ -779,10 +814,9 @@ class McpRepository(
 internal class McpAgentTool(
     val row: McpConnection,
     val contract: McpToolContract,
+    override val definition: AgentToolDefinition,
     private val mRepository: McpRepository,
 ) : AgentTool {
-    override val definition = contract.definition
-
     override suspend fun isEnabled(): Boolean = mRepository.enabled(row, contract)
 
     override suspend fun prepare(

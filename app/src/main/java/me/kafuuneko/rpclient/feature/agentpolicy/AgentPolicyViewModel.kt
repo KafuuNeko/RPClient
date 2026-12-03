@@ -61,7 +61,6 @@ class AgentPolicyViewModel :
                 form = form,
                 builtin = AgentPolicy.isBuiltin(source.id) && !intent.createCopy,
                 creating = intent.createCopy,
-                sourceId = source.id,
             ).setup()
         } catch (error: CancellationException) {
             throw error
@@ -240,7 +239,7 @@ class AgentPolicyViewModel :
 
     /** 复用工具配置目录及其就绪状态，保留已授权但暂停的工具供用户撤销。 */
     private suspend fun buildForm(source: AgentPolicy, creating: Boolean): AgentPolicyForm {
-        val selected = mRuns.enabledTools(source)
+        val permissions = mRuns.toolPermissions(source)
         val snapshot = mConfigurations.snapshot()
         val overrides = snapshot.overrides.associate { it.toolId to it.configJson }
         // 目录提供内置工具的稳定标签和权限属性，用户覆盖只替换展示名。
@@ -260,24 +259,26 @@ class AgentPolicyViewModel :
         // 一份连接可供多个工具共用，凭据就绪状态每个连接只读取一次。
         val connections = snapshot.connections.associateBy { it.id }
         val readiness = snapshot.connections.associate { it.id to mToolStatus.connectionState(it) }
-        val http = snapshot.tools.filter { it.enabled || "http.${it.id}" in selected }.map { tool ->
-            AgentToolItem(
-                id = "http.${tool.id}",
-                labelRes = R.string.tool_settings_title,
-                group = ToolGroup.Network,
-                label = tool.name,
-                needsConfiguration = mToolStatus.needsConfiguration(
-                    tool.kind,
-                    connections[tool.connectionId]?.enabled == true,
-                    readiness[tool.connectionId]?.needsConfiguration ?: true,
-                ),
-                globallyDisabled = !tool.enabled,
-            )
-        }
-        val grants = AgentPolicyValidator.mcpGrants(source)
+        val http =
+            snapshot.tools.filter { it.enabled || permissions.isExplicitlyEnabled("http.${it.id}") }
+                .map { tool ->
+                    AgentToolItem(
+                        id = "http.${tool.id}",
+                        labelRes = R.string.tool_settings_title,
+                        group = ToolGroup.Network,
+                        label = tool.name,
+                        needsConfiguration = mToolStatus.needsConfiguration(
+                            tool.kind,
+                            connections[tool.connectionId]?.enabled == true,
+                            readiness[tool.connectionId]?.needsConfiguration ?: true,
+                        ),
+                        globallyDisabled = !tool.enabled,
+                    )
+                }
         val prettyGson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
         val remote = mMcp.tools(includeDisabled = true)
-            .filter { it.row.enabled || it.definition.toolId in selected }.map { tool ->
+            .filter { it.row.enabled || permissions.isExplicitlyEnabled(it.definition.toolId) }
+            .map { tool ->
                 val def = tool.definition
                 val schemaJson = prettyGson.toJson(ToolSchemaCodec.encode(def.parameters))
                 AgentToolItem(
@@ -288,13 +289,17 @@ class AgentPolicyViewModel :
                     globallyDisabled = !tool.row.enabled,
                     contractPreview = "${def.description}\n\n$schemaJson",
                     mcpDigest = def.configurationDigest,
-                    reviewRequired = def.toolId in selected && grants[def.toolId] != def.configurationDigest,
+                    reviewRequired = permissions.isEnabled(def.toolId) && !permissions.isReviewed(
+                        def
+                    ),
                 )
             }
+        val tools = builtins + http + remote
         return AgentPolicyForm(
             name = if (creating) "" else source.name,
-            tools = builtins + http + remote,
-            enabledToolIds = selected - remote.filter { it.reviewRequired }.map { it.id }.toSet(),
+            tools = tools,
+            enabledToolIds = tools.filter { permissions.isEnabled(it.id) && !it.reviewRequired }
+                .mapTo(linkedSetOf()) { it.id },
             memoryReadOnly = source.memoryReadOnly,
             autoPromoteMemory = source.autoPromoteMemory,
             limits = source.toLimitDraft(),
@@ -307,18 +312,24 @@ class AgentPolicyViewModel :
         // 名称或权限的单独修改不必重新序列化原有限额和工具覆盖。
         val source =
             if (form.limits == mInitialForm.limits) mSource else form.limits.applyTo(mSource)
-        val overrides =
-            if (form.enabledToolIds == mInitialForm.enabledToolIds) source.toolOverridesJson else {
-                val visible = form.tools.mapTo(linkedSetOf()) { it.id }
-                mRuns.toolOverrides(source, visible, form.enabledToolIds)
-            }
+        // 只写入实际改动的行，待重新核准的 MCP 工具不会因编辑其他项而被显式关闭。
+        val changedTools = form.tools.filter { tool ->
+            (tool.id in form.enabledToolIds) != (tool.id in mInitialForm.enabledToolIds)
+        }
+        val overrides = if (changedTools.isEmpty()) source.toolOverridesJson else {
+            mRuns.toolOverrides(
+                source,
+                changedTools.mapTo(linkedSetOf()) { it.id },
+                form.enabledToolIds
+            )
+        }
         return source.copy(
             id = if (state.creating) 0 else source.id,
             name = form.name,
             toolOverridesJson = overrides,
             mcpGrantsJson = JsonObject().apply {
                 AgentPolicyValidator.mcpGrants(source).forEach(::addProperty)
-                form.tools.filter { it.mcpDigest != null }.forEach { item ->
+                changedTools.filter { it.mcpDigest != null }.forEach { item ->
                     if (item.id in form.enabledToolIds) addProperty(
                         item.id,
                         item.mcpDigest

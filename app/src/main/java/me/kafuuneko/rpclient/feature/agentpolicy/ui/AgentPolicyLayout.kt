@@ -50,8 +50,6 @@ import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiInten
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyUiState
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentToolItem
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
-import me.kafuuneko.rpclient.model.builtinPolicyDescription
-import me.kafuuneko.rpclient.model.builtinPolicyTitle
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentVioletColor
@@ -134,7 +132,7 @@ private fun AgentPolicyTopBar(
     // 新建页标题保持稳定，已有策略以名称标识当前编辑目标。
     val title = when {
         state !is AgentPolicyUiState.Normal -> stringResource(R.string.agent_policy_tab)
-        state.builtin -> stringResource(builtinPolicyTitle(state.sourceId))
+        state.builtin -> stringResource(R.string.agent_policy_default)
         state.creating -> stringResource(R.string.agent_policy_create)
         else -> state.form.name.ifBlank { stringResource(R.string.agent_policy_tab) }
     }
@@ -206,7 +204,7 @@ private fun AgentPolicyContent(
         item(key = "policy-identity") {
             if (state.builtin) {
                 BuiltinReadOnlyCard(
-                    description = stringResource(builtinPolicyDescription(state.sourceId)),
+                    description = stringResource(R.string.agent_balanced_desc),
                     enabled = enabled,
                     onDuplicate = { AgentPolicyUiIntent.DuplicateToCustom.emit() },
                 )

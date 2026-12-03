@@ -30,7 +30,6 @@ import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
-import me.kafuuneko.rpclient.model.builtinPolicyTitle
 
 /**
  * 两种聊天页面共用的 Agent 状态映射及设置操作，不持有页面或 Compose 状态。
@@ -183,7 +182,7 @@ class AgentUiCoordinator(
         return base.copy(
             settingsLoaded = true,
             policyName = policy.name,
-            policyNameRes = builtinPolicyTitle(policy.id).takeIf { policy.id < 0 },
+            policyNameRes = R.string.agent_policy_default.takeIf { policy.id < 0 },
             sceneSections = sceneSections(scene.stateJson),
             sceneFormatted = formatSceneJson(scene.stateJson),
             sceneRevision = scene.revision,

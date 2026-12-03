@@ -9,7 +9,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
-import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agentpolicy.AgentPolicyActivity
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentPolicyItem
@@ -905,16 +904,16 @@ class ToolSettingsViewModel :
         val remote = mMcp.tools(includeDisabled = true)
         return mRuns.policies().map { listing ->
             val policy = listing.policy
-            val enabledIds = mRuns.enabledTools(policy)
+            val permissions = mRuns.toolPermissions(policy)
             // 工具数量与详情页口径一致：统计全部内置工具及已启用或已授权的 HTTP 工具。
             val visibleHttpIds = httpTools
-                .filter { tool -> tool.enabled || "http.${tool.id}" in enabledIds }
+                .filter { tool -> tool.enabled || permissions.isExplicitlyEnabled("http.${tool.id}") }
                 .map { tool -> "http.${tool.id}" }
-            val grants = AgentPolicyValidator.mcpGrants(policy)
-            val mcp = remote.filter { it.row.enabled || it.definition.toolId in enabledIds }
+            val mcp =
+                remote.filter { it.row.enabled || permissions.isExplicitlyEnabled(it.definition.toolId) }
             val enabledCount =
-                mcp.count { it.definition.toolId in enabledIds && grants[it.definition.toolId] == it.definition.configurationDigest } + builtinIds.count { id -> id in enabledIds } +
-                    visibleHttpIds.count { id -> id in enabledIds }
+                mcp.count { permissions.allows(it.definition) } + builtinIds.count(permissions::isEnabled) +
+                    visibleHttpIds.count(permissions::isEnabled)
             AgentPolicyItem(
                 id = listing.id,
                 name = listing.name,

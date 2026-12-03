@@ -1,7 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
-import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import com.google.gson.JsonParser
 import java.util.concurrent.ConcurrentHashMap
 import me.kafuuneko.rpclient.libs.AppModel
@@ -414,15 +413,13 @@ class AgentPromptComposer(
         policy: AgentPolicy,
         history: List<LLMToolExchange>,
     ): AgentTurnPlan {
-        val enabled = mRuns.enabledTools(policy)
-        val reviewed = AgentPolicyValidator.mcpGrants(policy)
-        val ready =
-            if (plan.mcpCandidates == null) mMcp.prepare(enabled.intersect(reviewed.keys)) else plan.mcpCandidates.keys
+        val permissions = mRuns.toolPermissions(policy)
+        val ready = plan.mcpCandidates?.keys ?: mMcp.prepare(permissions::allows)
         mRegistry.refresh()
-        val authorized = mRegistry.available(enabled).filter { tool ->
+        val authorized = mRegistry.available(permissions::allows).filter { tool ->
             val def = tool.definition
             (!policy.memoryReadOnly || !def.writesMemory) && (!def.toolId.startsWith("mcp.") ||
-                (def.toolId in ready && reviewed[def.toolId] == def.configurationDigest &&
+                (def.toolId in ready &&
                     (plan.mcpCandidates == null || plan.mcpCandidates[def.toolId] == tool.digest)))
         }
         // 在首次请求时冻结全部 MCP 候选，包括尚未通过发现器激活的工具。

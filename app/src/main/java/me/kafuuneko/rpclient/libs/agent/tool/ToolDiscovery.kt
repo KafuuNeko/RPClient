@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
-import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpAgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.rankToolResults
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
@@ -26,14 +25,11 @@ class ToolDiscovery(
         // 目录更新或权限收紧后，查询只能看到当前仍获授权的外部工具。
         val registry = mRegistry()
         registry.refresh()
-        val policy = mRuns.policy()
-        val reviewed = AgentPolicyValidator.mcpGrants(policy)
-        val matches = registry.available(mRuns.enabledTools(policy))
+        val permissions = mRuns.toolPermissions(mRuns.policy())
+        val matches = registry.available(permissions::allows)
             .filter { tool ->
                 val definition = tool.definition
-                !definition.toolId.startsWith("mcp.") ||
-                    (candidates[definition.toolId] == tool.digest &&
-                        reviewed[definition.toolId] == definition.configurationDigest)
+                !definition.toolId.startsWith("mcp.") || candidates[definition.toolId] == tool.digest
             }
             .filter { it.definition.external && it.handler.isEnabled() }
             .rankToolResults(query) {

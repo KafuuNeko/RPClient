@@ -318,7 +318,8 @@ class ToolArchitectureTest {
                 "http.saved" to true,
                 "unknown" to false,
                 "read_memory" to false,
-                "requires_opt_in" to true
+                "requires_opt_in" to true,
+                "http.new" to false,
             ),
             AgentPolicyValidator.toolOverrides(edited),
         )

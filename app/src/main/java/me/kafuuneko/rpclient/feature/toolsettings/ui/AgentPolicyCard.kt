@@ -43,8 +43,6 @@ import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentPolicyItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
-import me.kafuuneko.rpclient.model.builtinPolicyDescription
-import me.kafuuneko.rpclient.model.builtinPolicyTitle
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
@@ -64,7 +62,7 @@ internal fun AgentPolicyCard(
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
     // 激活态使用主色容器与实线高亮，非激活态回落标准表面以拉开视觉层次。
-    val title = if (item.builtin) stringResource(builtinPolicyTitle(item.id)) else item.name
+    val title = if (item.builtin) stringResource(R.string.agent_policy_default) else item.name
     val containerColor = if (item.active) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
@@ -122,7 +120,7 @@ internal fun AgentPolicyCard(
             )
 
             if (item.builtin) Text(
-                stringResource(builtinPolicyDescription(item.id)),
+                stringResource(R.string.agent_balanced_desc),
                 style = MaterialTheme.typography.bodySmall
             )
             AgentPolicyMetaRow(item = item)

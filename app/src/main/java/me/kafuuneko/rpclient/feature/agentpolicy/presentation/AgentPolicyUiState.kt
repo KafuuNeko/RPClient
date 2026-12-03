@@ -13,7 +13,6 @@ sealed interface AgentPolicyUiState {
         val form: AgentPolicyForm,
         val builtin: Boolean,
         val creating: Boolean,
-        val sourceId: Long = -1L,
         val selectedTab: AgentPolicyTab = AgentPolicyTab.Permissions,
         val saving: Boolean = false,
         @param:StringRes val limitsErrorRes: Int? = null,

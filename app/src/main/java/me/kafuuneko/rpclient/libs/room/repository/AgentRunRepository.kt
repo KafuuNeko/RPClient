@@ -13,6 +13,7 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.AgentStepType
+import me.kafuuneko.rpclient.libs.agent.model.AgentToolPermissions
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolAuthorization
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
@@ -249,12 +250,8 @@ class AgentRunRepository(
     ): Pair<AgentRun, AgentPolicy> {
         val run = checkAuthorized(token, verifyHistory = true)
         val policy = policy()
-        val toolId = definition.toolId
-        val enabled = toolId in enabledTools(policy)
         val memoryBlocked = definition.writesMemory && policy.memoryReadOnly
-        val reviewed = !toolId.startsWith("mcp.") ||
-            AgentPolicyValidator.mcpGrants(policy)[toolId] == definition.configurationDigest
-        if (!enabled || memoryBlocked || !reviewed) throw AgentAuthorizationException()
+        if (memoryBlocked || !toolPermissions(policy).allows(definition)) throw AgentAuthorizationException()
         return run to policy
     }
 
@@ -861,6 +858,10 @@ class AgentRunRepository(
     /** 解析策略授权的稳定工具 ID，供请求、执行和本地提案提交共用。 */
     fun enabledTools(policy: AgentPolicy): Set<String> =
         AgentPolicyValidator.enabledTools(policy.toolOverridesJson, mDefaultToolIds)
+
+    /** 从同一策略快照解析工具开关与契约核准。 */
+    internal fun toolPermissions(policy: AgentPolicy): AgentToolPermissions =
+        AgentToolPermissions(policy, mDefaultToolIds)
 
     /** 每次提交重新读取全部时钟，界面关闭和历史编辑均可立即撤销旧资格。 */
     private fun fingerprint(conversation: ConversationRef) =

@@ -20,6 +20,7 @@ data class AgentToolDefinition(
     override val writesMemory: Boolean = false,
     override val external: Boolean = false,
     override val configurationDigest: String = "",
+    override val mcpCatalogApproved: Boolean = false,
 ) : ToolAuthorization {
     override val isLocalRead: Boolean get() = effect == ToolEffect.ReadOnly && !external
 }

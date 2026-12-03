@@ -19,7 +19,7 @@ object AgentPolicyValidator {
         }
     }
 
-    /** 合并目录默认状态与策略覆盖；目录外的 HTTP 工具需要显式启用。 */
+    /** 返回已知的内置默认项和显式启用项；运行时外部目录由 [AgentToolPermissions] 逐项判断。 */
     fun enabledTools(raw: String, defaultToolIds: Set<String>): Set<String> {
         val overrides = toolOverrides(raw)
         return defaultToolIds.filterTo(linkedSetOf()) { overrides[it] != false }
@@ -38,12 +38,16 @@ object AgentPolicyValidator {
             overrides.forEach(::addProperty)
             visibleIds.forEach { id ->
                 val enabled = id in enabledIds
-                if (enabled != (id in defaultToolIds)) addProperty(id, enabled)
+                if (enabled != defaultToolEnabled(id, defaultToolIds)) addProperty(id, enabled)
             }
         }.toString()
     }
 
-    /** 已核准的 MCP 定义按工具稳定 ID 绑定，历史或缺失授权按关闭处理。 */
+    /** 外部工具在连接具备调用资格后默认可供策略选用。 */
+    internal fun defaultToolEnabled(id: String, defaultToolIds: Set<String>): Boolean =
+        id in defaultToolIds || id.startsWith("http.") || id.startsWith("mcp.")
+
+    /** 读取这套策略中单独核准的 MCP 工具定义指纹。 */
     fun mcpGrants(policy: AgentPolicy): Map<String, String> =
         AgentJson.parse(policy.mcpGrantsJson, 256 * 1024).asJsonObject.entrySet()
             .associate { (id, value) ->
@@ -78,4 +82,29 @@ object AgentPolicyValidator {
                 AgentPolicyLimits.Watermark.accepts(policy.compactionWatermarkPercent.toLong())
         ) { "Invalid agent limits" }
     }
+}
+
+/** 将同一套策略覆盖与 MCP 核准规则用于页面、目录曝光和实际派发。 */
+internal class AgentToolPermissions(
+    policy: AgentPolicy,
+    private val mDefaultToolIds: Set<String>,
+) {
+    private val mOverrides = AgentPolicyValidator.toolOverrides(policy.toolOverridesJson)
+    private val mMcpGrants = AgentPolicyValidator.mcpGrants(policy)
+
+    /** @return 工具在当前策略中的开关状态。 */
+    fun isEnabled(id: String): Boolean =
+        mOverrides[id] ?: AgentPolicyValidator.defaultToolEnabled(id, mDefaultToolIds)
+
+    /** @return 用户在这套策略中显式启用过该工具。 */
+    fun isExplicitlyEnabled(id: String): Boolean =
+        mOverrides[id] == true || (mOverrides[id] != false && id in mMcpGrants)
+
+    /** @return 当前定义已有服务器启用时的核准，或有匹配的策略级核准。 */
+    fun isReviewed(tool: ToolAuthorization): Boolean =
+        !tool.toolId.startsWith("mcp.") || tool.mcpCatalogApproved ||
+            mMcpGrants[tool.toolId] == tool.configurationDigest
+
+    /** @return 既有策略权限，也有当前契约的核准。 */
+    fun allows(tool: ToolAuthorization): Boolean = isEnabled(tool.toolId) && isReviewed(tool)
 }

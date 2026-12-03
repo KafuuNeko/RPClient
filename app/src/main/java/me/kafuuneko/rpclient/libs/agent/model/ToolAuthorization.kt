@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.agent.model
 /** 授权存储只依赖稳定身份和副作用分类。 */
 interface ToolAuthorization {
     val configurationDigest: String get() = ""
+    val mcpCatalogApproved: Boolean get() = false
     val toolId: String
     val writesMemory: Boolean
     val external: Boolean

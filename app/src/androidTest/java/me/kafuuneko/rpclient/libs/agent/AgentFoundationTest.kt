@@ -136,13 +136,7 @@ class AgentFoundationTest {
         mRuns.deletePolicy(second)
         assertEquals(AgentPolicy.BUILTIN_ID, AppModel.activeAgentPolicyId)
         assertEquals(builtin, mRuns.policy())
-        assertEquals(
-            listOf(
-                AgentPolicy.BUILTIN_ID,
-                AgentPolicy.BUILTIN_NARRATIVE_ID,
-                AgentPolicy.BUILTIN_TRPG_ID,
-                first
-            ), mRuns.policies().map { it.id })
+        assertEquals(listOf(AgentPolicy.BUILTIN_ID, first), mRuns.policies().map { it.id })
     }
 
     /** 批量查询跨越绑定参数分块后，仍按运行和运行内序号稳定展示。 */

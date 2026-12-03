@@ -98,7 +98,11 @@ class ToolRegistry(
 
     /** 保持注册顺序并按会话白名单选择，用于冻结模型请求前缀。 */
     fun available(enabledIds: Set<String>): List<RegisteredAgentTool> =
-        mTools.filter { it.definition.toolId in enabledIds }
+        available { it.toolId in enabledIds }
+
+    /** 按调用方权限选出工具，保留注册顺序。 */
+    internal fun available(accept: (AgentToolDefinition) -> Boolean): List<RegisteredAgentTool> =
+        mTools.filter { accept(it.definition) }
 
     private fun freeze(schema: ToolSchema): ToolSchema = schema.copy(
         properties = schema.properties.mapValues { freeze(it.value) },

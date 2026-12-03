@@ -1695,7 +1695,7 @@ class AgentRuntimeIntegrationTest {
 
     /** 模拟两端的真实网络请求，确认、撤权与目录变更均走生产依赖图。 */
     @Test
-    fun mcpToolsRequireReviewedDefinitionsAndConfirmAcrossChatProtocols(): Unit = runBlocking {
+    fun enabledMcpToolsDefaultOnAndStillRequireConfirmation(): Unit = runBlocking {
         val methods = java.util.concurrent.CopyOnWriteArrayList<String>()
         var description = "Read the map"
         ToolFixtureServer { request ->
@@ -1758,13 +1758,9 @@ class AgentRuntimeIntegrationTest {
                 repo.refresh(row)
                 assertTrue(repo.tools().isEmpty())
                 repo.enable(row, true)
+                repo.reset()
                 val tool = repo.tools().single().definition
-                mRuns.updateTestPolicy {
-                    it.copy(
-                        toolOverridesJson = mRuns.onlyTestTools(tool.toolId),
-                        mcpGrantsJson = jsonObject(tool.toolId to tool.configurationDigest).toString()
-                    )
-                }
+                mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools()) }
                 val group = ConversationRef.Group(
                     mGroups.createSession(
                         title = "Group",
@@ -1793,12 +1789,29 @@ class AgentRuntimeIntegrationTest {
                         assertTrue(runCatching { mManager.run(input) }.exceptionOrNull() is AgentWaitingForUser)
                         assertEquals(index, methods.count { it == "tools/call" })
                         mManager.resume(conversation, "", true)
-                        assertTrue(model.requests.last().toString().contains("Map fixture result"))
+                        assertTrue(
+                            model.requests.last().toString().contains("Map fixture result")
+                        )
                         assertFalse(model.requests.last().toString().contains("test-token"))
                         assertEquals(index + 1, methods.count { it == "tools/call" })
                     }
                 }
+                // 策略中显式关闭后，即使连接仍开启也不再将工具交给模型。
+                mRuns.updateTestPolicy {
+                    it.copy(
+                        toolOverridesJson = mRuns.toolOverrides(
+                            it,
+                            setOf(tool.toolId),
+                            emptySet()
+                        )
+                    )
+                }
+                AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("done")) }.use { model ->
+                    mManager.run(input(provider(model)))
+                    assertFalse(model.requests.first().toString().contains(tool.name))
+                }
                 // 目录变化后稳定 ID 保留，旧指纹不再进入任何模型请求。
+                mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools()) }
                 description = "Updated map contract"
                 val enabled = repo.listings().single().connection
                 repo.refresh(enabled)
@@ -1811,7 +1824,9 @@ class AgentRuntimeIntegrationTest {
                 }
                 repo.enable(enabled, false)
                 assertTrue(repo.tools().isEmpty())
-                assertEquals(LLMProviderProtocol.entries.size, methods.count { it == "tools/call" })
+                assertEquals(
+                    LLMProviderProtocol.entries.size,
+                    methods.count { it == "tools/call" })
             } finally {
                 repo.delete(repo.listings().single().connection)
             }
@@ -1855,9 +1870,8 @@ class AgentRuntimeIntegrationTest {
                 val reader = configurations.template(true)
                 val custom = search.copy(id = UUID.randomUUID().toString(), name = "custom_http")
                 listOf(search, reader, custom).forEach { configurations.save(it) }
-                val ids = listOf(search, reader, custom).map { "http.${it.id}" }
                 mRuns.updateTestPolicy {
-                    it.copy(toolOverridesJson = mRuns.onlyTestTools(*ids.toTypedArray()))
+                    it.copy(toolOverridesJson = mRuns.onlyTestTools())
                 }
                 // 每个根运行只请求一个工具，确保后续成员不会继承其他运行的原始外部资料。
                 LLMProviderProtocol.entries.forEach { protocol ->
@@ -2443,9 +2457,10 @@ class AgentRuntimeIntegrationTest {
             val allowed = tools.filterIndexed { index, _ -> index != 1 }.map { "http.${it.id}" }
             mRuns.updateTestPolicy {
                 it.copy(
-                    toolOverridesJson = mRuns.onlyTestTools(
-                        ToolDiscovery.ID,
-                        *allowed.toTypedArray()
+                    toolOverridesJson = mRuns.toolOverrides(
+                        it.copy(toolOverridesJson = mRuns.onlyTestTools(ToolDiscovery.ID)),
+                        tools.mapTo(linkedSetOf()) { tool -> "http.${tool.id}" },
+                        allowed.toSet(),
                     )
                 )
             }
