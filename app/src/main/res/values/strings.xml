@@ -1730,7 +1730,7 @@
     <string name="agent_tool_group_chat">Chat history</string>
     <string name="agent_tool_group_memory">Memory</string>
     <string name="agent_tool_group_scene">Scene state</string>
-    <string name="agent_tool_group_utility">Dice &amp; math</string>
+    <string name="agent_tool_group_utility">Utilities</string>
     <string name="agent_tool_group_interaction">Interaction</string>
     <string name="agent_tool_read_only_blocked">Paused by read-only memory</string>
     <string name="agent_tool_status_running">Running</string>

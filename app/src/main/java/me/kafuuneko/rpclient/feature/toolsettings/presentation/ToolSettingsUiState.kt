@@ -136,7 +136,7 @@ sealed interface ToolSettingsDialogState {
         val hasCredential: Boolean = false,
         val timeoutSeconds: String = "30",
         val maxResponseBytes: Int = HttpToolConnection.MAX_RESPONSE_BYTES,
-        val allowPrivateAddresses: Boolean = false,
+        val allowPrivateAddresses: Boolean = true,
         val queryParams: List<KeyValueDraft> = emptyList(),
         val headers: List<KeyValueDraft> = emptyList(),
         val enabled: Boolean = true,

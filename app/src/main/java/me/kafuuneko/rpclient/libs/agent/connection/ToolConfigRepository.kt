@@ -7,6 +7,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.ToolBindingTarget
@@ -61,6 +62,22 @@ class ToolConfigRepository(
         mDatabase.withTransaction { block() }
         mVersion.incrementAndGet()
         Unit
+    }
+
+    /** 首次启动时保存默认搜索工具，保留用户已有的配置和删除记录。 */
+    internal suspend fun initializeDefaultSearchTools() {
+        if (AppModel.defaultSearchToolsInitialized) return
+
+        mutate {
+            // 固定 ID 与名称检查让数据库提交后、偏好落盘前中断的初始化可以安全重试。
+            val existing = mDao.tools()
+            for ((connection, tool) in DefaultSearchToolPresets.entries) {
+                if (existing.any { it.id == tool.id || it.name == tool.name }) continue
+                if (mDao.connection(connection.id) == null) saveConnection(connection)
+                saveTool(tool)
+            }
+        }
+        AppModel.defaultSearchToolsInitialized = true
     }
 
     /** 读取非敏感连接列表。 */

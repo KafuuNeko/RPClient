@@ -146,6 +146,7 @@ class RPClientApp : Application() {
         runBlocking(Dispatchers.IO) {
             contentResolver.releaseObsoletePersistedUriPermissions()
             koinApplication.koin.get<AppUpgradeManager>().upgrade()
+            koinApplication.koin.get<ToolConfigRepository>().initializeDefaultSearchTools()
             koinApplication.koin.get<FileRepository>().cleanupAbandonedFiles()
             koinApplication.koin.get<ContentSearchRepository>().restore()
         }

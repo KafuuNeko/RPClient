@@ -1712,7 +1712,7 @@
     <string name="agent_tool_group_chat">聊天歷史</string>
     <string name="agent_tool_group_memory">記憶管理</string>
     <string name="agent_tool_group_scene">劇情狀態</string>
-    <string name="agent_tool_group_utility">擲骰與計算</string>
+    <string name="agent_tool_group_utility">實用工具</string>
     <string name="agent_tool_group_interaction">使用者互動</string>
     <string name="agent_tool_read_only_blocked">已受唯讀記憶限制</string>
     <string name="agent_tool_status_running">執行中</string>

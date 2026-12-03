@@ -1712,7 +1712,7 @@
     <string name="agent_tool_group_chat">채팅 기록</string>
     <string name="agent_tool_group_memory">기억</string>
     <string name="agent_tool_group_scene">장면 상태</string>
-    <string name="agent_tool_group_utility">주사위 및 계산</string>
+    <string name="agent_tool_group_utility">유틸리티</string>
     <string name="agent_tool_group_interaction">사용자 상호작용</string>
     <string name="agent_tool_read_only_blocked">읽기 전용 기억으로 제한됨</string>
     <string name="agent_tool_status_running">실행 중</string>

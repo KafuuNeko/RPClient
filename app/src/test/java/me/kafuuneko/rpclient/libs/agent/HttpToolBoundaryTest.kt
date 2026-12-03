@@ -52,11 +52,14 @@ import org.junit.Test
 /** 公网地址、结构化映射与分页边界的算法回归，不验证简单字段传递。 */
 class HttpToolBoundaryTest {
     @Test
-    fun systemProxyConnectsToValidatedAddressWhileKeepingOriginalHost() = runBlocking {
+    fun unresolvedSystemProxyConnectsToValidatedAddressWhileKeepingOriginalHost() = runBlocking {
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { listener ->
             listener.soTimeout = 5000
-            val proxy =
-                Proxy(Proxy.Type.HTTP, InetSocketAddress(listener.inetAddress, listener.localPort))
+            val proxyAddress = InetSocketAddress.createUnresolved(
+                listener.inetAddress.hostAddress,
+                listener.localPort,
+            )
+            val proxy = Proxy(Proxy.Type.HTTP, proxyAddress)
             val selector = object : ProxySelector() {
                 override fun select(uri: URI) = listOf(proxy)
                 override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) =

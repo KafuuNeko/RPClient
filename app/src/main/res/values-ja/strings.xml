@@ -1713,7 +1713,7 @@
     <string name="agent_tool_group_chat">チャット履歴</string>
     <string name="agent_tool_group_memory">記憶</string>
     <string name="agent_tool_group_scene">シーン状態</string>
-    <string name="agent_tool_group_utility">ダイス・計算</string>
+    <string name="agent_tool_group_utility">ユーティリティ</string>
     <string name="agent_tool_group_interaction">ユーザー確認</string>
     <string name="agent_tool_read_only_blocked">読み取り専用記憶により制限中</string>
     <string name="agent_tool_status_running">実行中</string>

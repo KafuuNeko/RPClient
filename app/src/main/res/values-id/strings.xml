@@ -1719,7 +1719,7 @@ Gagal: %2$d</string>
     <string name="agent_tool_group_chat">Riwayat chat</string>
     <string name="agent_tool_group_memory">Memori</string>
     <string name="agent_tool_group_scene">Status adegan</string>
-    <string name="agent_tool_group_utility">Dadu &amp; hitung</string>
+    <string name="agent_tool_group_utility">Utilitas</string>
     <string name="agent_tool_group_interaction">Interaksi</string>
     <string name="agent_tool_read_only_blocked">Dijeda oleh memori baca-saja</string>
     <string name="agent_tool_status_running">Berjalan</string>

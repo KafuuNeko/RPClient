@@ -1731,7 +1731,7 @@
     <string name="agent_tool_group_chat">Historial del chat</string>
     <string name="agent_tool_group_memory">Memoria</string>
     <string name="agent_tool_group_scene">Estado de escena</string>
-    <string name="agent_tool_group_utility">Dados y cálculo</string>
+    <string name="agent_tool_group_utility">Utilidades</string>
     <string name="agent_tool_group_interaction">Interacción</string>
     <string name="agent_tool_read_only_blocked">Pausado por memoria de solo lectura</string>
     <string name="agent_tool_status_running">En curso</string>

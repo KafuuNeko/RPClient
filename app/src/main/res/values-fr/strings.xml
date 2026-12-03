@@ -1730,7 +1730,7 @@
     <string name="agent_tool_group_chat">Historique du chat</string>
     <string name="agent_tool_group_memory">Mémoire</string>
     <string name="agent_tool_group_scene">État de scène</string>
-    <string name="agent_tool_group_utility">Dés et calcul</string>
+    <string name="agent_tool_group_utility">Utilitaires</string>
     <string name="agent_tool_group_interaction">Interaction</string>
     <string name="agent_tool_read_only_blocked">Suspendu par la mémoire en lecture seule</string>
     <string name="agent_tool_status_running">En cours</string>

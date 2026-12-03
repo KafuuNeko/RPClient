@@ -94,6 +94,12 @@ object AppModel : KotprefModel() {
     // 默认模型配置模板是否已完成首次初始化，防止用户删除全部配置后被自动重建。
     var llmDefaultProvidersInitialized by booleanPref(default = false)
 
+    /** 默认搜索工具只在首次初始化时写入，保留用户后续的删除操作。 */
+    internal var defaultSearchToolsInitialized by booleanPref(
+        default = false,
+        commitByDefault = true
+    )
+
     // OpenRouter 会话粘性使用的匿名安装 ID；不会发送原值，只发送按会话哈希后的 ID。
     var llmRoutingInstallationId by stringPref(default = "")
 

@@ -214,7 +214,7 @@ object BuiltinToolRegistrations {
             specification = ToolSpecification(
                 ToolDiscovery.ID,
                 InteractionToolPrompts.SearchTools,
-                ToolGroup.Network,
+                ToolGroup.Utility,
             ),
             order = 150, labelRes = R.string.agent_tool_tool_search,
             factory = { config, services -> ToolDiscoveryTool(config, services.discovery) },

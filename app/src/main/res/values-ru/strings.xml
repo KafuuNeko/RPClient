@@ -1740,7 +1740,7 @@
     <string name="agent_tool_group_chat">История чата</string>
     <string name="agent_tool_group_memory">Память</string>
     <string name="agent_tool_group_scene">Состояние сцены</string>
-    <string name="agent_tool_group_utility">Кубики и расчёты</string>
+    <string name="agent_tool_group_utility">Вспомогательные инструменты</string>
     <string name="agent_tool_group_interaction">Взаимодействие</string>
     <string name="agent_tool_read_only_blocked">Ограничено режимом только чтения памяти</string>
     <string name="agent_tool_status_running">Выполняется</string>

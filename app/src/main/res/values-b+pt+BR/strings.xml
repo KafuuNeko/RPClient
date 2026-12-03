@@ -1734,7 +1734,7 @@ Falhas: %2$d</string>
     <string name="agent_tool_group_chat">Histórico do chat</string>
     <string name="agent_tool_group_memory">Memória</string>
     <string name="agent_tool_group_scene">Estado da cena</string>
-    <string name="agent_tool_group_utility">Dados e cálculo</string>
+    <string name="agent_tool_group_utility">Utilitários</string>
     <string name="agent_tool_group_interaction">Interação</string>
     <string name="agent_tool_read_only_blocked">Pausado pela memória somente leitura</string>
     <string name="agent_tool_status_running">Em execução</string>

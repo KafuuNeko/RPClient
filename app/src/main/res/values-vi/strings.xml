@@ -1719,7 +1719,7 @@ Thất bại: %2$d</string>
     <string name="agent_tool_group_chat">Lịch sử trò chuyện</string>
     <string name="agent_tool_group_memory">Ký ức</string>
     <string name="agent_tool_group_scene">Trạng thái cảnh</string>
-    <string name="agent_tool_group_utility">Xúc xắc &amp; tính toán</string>
+    <string name="agent_tool_group_utility">Tiện ích</string>
     <string name="agent_tool_group_interaction">Tương tác</string>
     <string name="agent_tool_read_only_blocked">Bị tạm dừng bởi chế độ ký ức chỉ đọc</string>
     <string name="agent_tool_status_running">Đang chạy</string>

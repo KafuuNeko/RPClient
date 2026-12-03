@@ -70,3 +70,5 @@ object AppModel : KotprefModel() {
 5. 需要事务一致性的配置。
 
 `AppModel` 的读写应由 ViewModel 或 Repository/Manager 进行，Compose 不直接读写。
+
+最新版本 Tag 之后新增的偏好直接采用最终键名。需要保留旧键、回退读取或迁移历史值时，先按 [兼容基线](../coding-guidelines.md#兼容基线) 确认旧键存在于受支持的已发布版本，并确认需要保留的值。

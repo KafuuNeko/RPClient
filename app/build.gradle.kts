@@ -86,6 +86,7 @@ android {
         }
     }
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
@@ -139,6 +140,8 @@ dependencies {
 
     // gson
     implementation(libs.gson)
+    implementation(libs.jsoup)
+    coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 
     // model-aware local tokenization
     implementation(libs.jtokkit)

@@ -1714,7 +1714,7 @@
     <string name="agent_tool_group_chat">聊天历史</string>
     <string name="agent_tool_group_memory">记忆管理</string>
     <string name="agent_tool_group_scene">剧情状态</string>
-    <string name="agent_tool_group_utility">掷骰与计算</string>
+    <string name="agent_tool_group_utility">实用工具</string>
     <string name="agent_tool_group_interaction">用户交互</string>
     <string name="agent_tool_read_only_blocked">已受只读记忆限制</string>
     <string name="agent_tool_status_running">执行中</string>

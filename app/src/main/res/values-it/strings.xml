@@ -1709,7 +1709,7 @@ Non riusciti: %2$d</string>
     <string name="agent_tool_group_chat">Cronologia chat</string>
     <string name="agent_tool_group_memory">Memoria</string>
     <string name="agent_tool_group_scene">Stato della scena</string>
-    <string name="agent_tool_group_utility">Dadi e calcoli</string>
+    <string name="agent_tool_group_utility">Utilità</string>
     <string name="agent_tool_group_interaction">Interazione</string>
     <string name="agent_tool_read_only_blocked">In pausa per memoria di sola lettura</string>
     <string name="agent_tool_status_running">In corso</string>

@@ -1723,7 +1723,7 @@
     <string name="agent_tool_group_chat">Chatverlauf</string>
     <string name="agent_tool_group_memory">Erinnerungen</string>
     <string name="agent_tool_group_scene">Szenenstatus</string>
-    <string name="agent_tool_group_utility">Würfel &amp; Rechnen</string>
+    <string name="agent_tool_group_utility">Hilfswerkzeuge</string>
     <string name="agent_tool_group_interaction">Interaktion</string>
     <string name="agent_tool_read_only_blocked">Durch schreibgeschützte Erinnerung pausiert</string>
     <string name="agent_tool_status_running">Läuft</string>

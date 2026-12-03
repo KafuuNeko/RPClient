@@ -25,8 +25,17 @@ internal class ToolProxySocketFactory(private val mProxy: Proxy) : SocketFactory
                 val address =
                     target.address?.hostAddress ?: throw IOException("Missing resolved address")
                 val authority = (if (':' in address) "[$address]" else address) + ":" + target.port
+                // Android 可能以未解析地址提供系统代理，普通 Socket 需要已解析的连接端点。
+                val proxyEndpoint = if (proxyAddress.isUnresolved) {
+                    InetSocketAddress(
+                        InetAddress.getByName(proxyAddress.hostString),
+                        proxyAddress.port
+                    )
+                } else {
+                    proxyAddress
+                }
                 // 不将域名、URL、认证或自定义头交给代理重新解释。
-                super.connect(proxyAddress, timeout)
+                super.connect(proxyEndpoint, timeout)
                 val previousTimeout = soTimeout
                 try {
                     soTimeout = timeout

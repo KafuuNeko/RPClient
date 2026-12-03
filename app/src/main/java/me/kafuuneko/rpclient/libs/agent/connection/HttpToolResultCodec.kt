@@ -8,7 +8,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 
 /**
- * 将外部 JSON 映射为有界、不可信资料页。
+ * 将外部 JSON、RSS 或已识别的搜索结果页映射为有界、不可信资料页。
  * - 分页只在完整条目边界进行，不截断 JSON 字符串。
  * - 单条超限明确报错，远端游标与本地页偏移分开返回。
  */
@@ -22,6 +22,7 @@ object HttpToolResultCodec {
      * @return 完整资料页或固定错误码。
      */
     fun map(payload: ToolHttpPayload, mapping: HttpToolMapping, offset: Int): ToolResult {
+        // HTTP 状态优先于格式错误；配置了远程错误路径时仍允许读取错误正文。
         val statusError = when (payload.status) {
             in 200..299 -> null
             401, 403 -> ToolErrorCode.HTTP_AUTH_REQUIRED
@@ -32,13 +33,34 @@ object HttpToolResultCodec {
         fun failure(code: String, detail: String? = null) =
             ToolResult.RecoverableError(code, detail, payload.status)
         if (statusError != null && mapping.errorPath == null) return failure(statusError)
-        if (payload.contentType != "application/json" && !payload.contentType.endsWith("+json")) return failure(
-            statusError ?: ToolErrorCode.HTTP_UNSUPPORTED_CONTENT
-        )
-        val root = try {
-            AgentJson.parse(payload.text, HttpToolConnection.MAX_RESPONSE_BYTES, 32)
-        } catch (_: Exception) {
-            return failure(statusError ?: ToolErrorCode.HTTP_INVALID_JSON)
+        val root = when {
+            payload.contentType == "application/json" || payload.contentType.endsWith("+json") -> try {
+                AgentJson.parse(payload.text, HttpToolConnection.MAX_RESPONSE_BYTES, 32)
+            } catch (_: Exception) {
+                return failure(statusError ?: ToolErrorCode.HTTP_INVALID_JSON)
+            }
+
+            payload.contentType in setOf(
+                "application/rss+xml",
+                "application/xml",
+                "text/xml"
+            ) -> try {
+                RssToolResponseCodec.decode(payload.text)
+                    ?: return failure(statusError ?: ToolErrorCode.HTTP_UNSUPPORTED_CONTENT)
+            } catch (_: Exception) {
+                return failure(statusError ?: ToolErrorCode.HTTP_INVALID_RESPONSE)
+            }
+
+            payload.contentType == "text/html" -> try {
+                DuckDuckGoHtmlResponseCodec.decode(payload.text)
+                    ?: return failure(statusError ?: ToolErrorCode.HTTP_UNSUPPORTED_CONTENT)
+            } catch (error: ToolHttpException) {
+                return failure(statusError ?: error.code)
+            } catch (_: Exception) {
+                return failure(statusError ?: ToolErrorCode.HTTP_INVALID_RESPONSE)
+            }
+
+            else -> return failure(statusError ?: ToolErrorCode.HTTP_UNSUPPORTED_CONTENT)
         }
         mapping.errorPath?.let { pointer ->
             val error = ToolJsonPointer.read(root, pointer)
