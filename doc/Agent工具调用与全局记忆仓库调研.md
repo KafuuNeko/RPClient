@@ -100,7 +100,7 @@ feature/toolsettings → ToolConfigRepository / ToolCredentialRepository
 
 | 组件 | 核心职责 |
 | --- | --- |
-| `AgentRunManager` | 在应用作用域执行单聊回复和群聊批次。页面订阅当前会话的预览和 Room 状态，显式停止、关闭开关及整库恢复时撤销执行资格 |
+| `AgentRunManager` | 在用户消息提交时登记单聊回复和群聊批次，在应用作用域内构建 Prompt 并执行。页面订阅当前会话的预览和 Room 状态，显式停止、关闭开关及整库恢复时撤销执行资格 |
 | `ConversationGenerationActivityRegistry` | 仅记录会话普通生成/摘要/代写活动标记的轻量注册表，阻止同会话并发重入；不持有 ViewModel 或 Context |
 | `AgentRuntime` | 单次角色运行状态机，调度工具循环、轮次/Token/耗时限额、取消、重复只读拦截、等待用户及流事件发布；工具循环全局仅实现一次 |
 | `ChatAgentRuntime` / `GroupChatAgentRuntime` | 分别准备单聊/群聊 Prompt 草稿、适配清洗与取消规则；群聊适配器同时负责 Agent 分支外层成员顺序调度 |
@@ -278,8 +278,8 @@ flowchart TD
 
 - 为 [ChatPromptBuilder](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/ChatPromptBuilder.kt) 与 [GroupChatPromptBuilder](../app/src/main/java/me/kafuuneko/rpclient/libs/groupchat/GroupChatPromptBuilder.kt) 增加只读草稿输出方法，复用同一套宏、世界书激活与 Prompt Regex，原 `build`/`buildWithMetadata` 行为不变。
 - `AgentPromptComposer` 复用当次准备的草稿与世界书候选状态，工具循环内**不重复激活世界书或推进时序**，世界书下一状态只在最终正文接受提交时落库一次。
-- 内置工具和小型外部目录直接声明。外部工具多于四项或契约快照合计超过 4096 字符时，模型先通过 `tool_search` 查找已授权工具，下一轮加入相应契约，每轮最多加入四项。派发时仍复核当前策略、连接与用户确认。
-- 下一次回复可召回本轮可见历史中同会话、同角色、同人设的成功调用。摘要复用现有审计账本，最多四条回复、十二项调用和 384 Token。只提供完成状态、提案结果和可核验数值，预算不足时优先裁剪。
+- 内置工具和小型外部目录直接声明。外部工具多于四项或契约快照合计超过 4096 字符时，模型先通过 `tool_search` 查找已授权工具，下一轮加入相应契约，每轮最多加入四项。按命中顺序核算下一次协议请求的剩余预算，过大的契约会让位给可用的后续候选，搜索结果同步反映实际声明。派发时仍复核当前策略、连接与用户确认。
+- 下一次回复可召回本轮可见历史中同会话、同角色、同人设的成功调用。摘要复用现有审计账本，最多四条回复、十二项调用和 384 Token。只提供完成状态、提案结果和可核验数值，预算不足时优先裁剪。回复被编辑或原位替换时，在同一消息事务内解除旧运行与正文的绑定，保留本地运行记录。
 - **前缀缓存友好（Prefix Caching）**：同一次角色运行的工具循环内，系统指令、角色卡、世界书、初始召回记忆、初始剧情状态与历史前缀保持**字节级冻结不变**；后续轮次在尾部追加不可被后处理合并/拆散的工具调用与结果交换段。每次模型请求按当前全局策略选取工具并绑定本次定义指纹。`agent_tool_error_guidance` 与 `agent_finalize` 仅追加在尾部，避免修改前缀击穿 OpenAI / Anthropic / Gemini 的前缀缓存。
 - **同源发送投影与双层预算**：预算涵盖 Provider 系统指令、基础消息、剧情状态块、工具 Schema、已发生交换段与协议续接估算；Prompt Inspector 与实际编码共享同一投影。单次输入满足 `contextTokens - maxResponseTokens`；运行累计账本按唯一 `requestId` 预占并在成功后按实际用量核销关联至 [LLMTokenUsageRecord](../app/src/main/java/me/kafuuneko/rpclient/libs/room/entity/LLMTokenUsageRecord.kt)（不重复计数），失败/取消保守保留估算占用。接近上限时预留 1 次禁用工具的收尾请求。
 - **80% 水位上下文压缩**：

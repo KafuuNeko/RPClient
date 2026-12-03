@@ -2,12 +2,20 @@ package me.kafuuneko.rpclient.libs.groupchat
 
 import java.util.UUID
 import kotlinx.coroutines.delay
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupSchedule
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+
+/** 外层群聊调度的检查点，等待玩家期间不会增加批数或主动耗时。 */
+data class GroupChatReplySchedule(
+    val triggerUserMessageId: Long? = null,
+    val batchNumber: Int = 1,
+    val previousActiveMillis: Long = 0,
+    val allowAuto: Boolean = false,
+    val publishedMessageIds: List<Long> = emptyList(),
+)
 
 /** 批次完成后供调用方衔接会话摘要，并报告自动发言是否达到限额。 */
 internal data class GroupChatReplyCompletion(
@@ -34,11 +42,11 @@ class GroupChatReplyScheduler(
      */
     internal suspend fun run(
         initial: GroupChatReplyBatch,
-        initialSchedule: AgentGroupSchedule,
+        initialSchedule: GroupChatReplySchedule,
         resumedBatchId: String? = null,
         resumedTemplates: PromptTemplateSnapshot? = null,
-        nextActiveMillis: suspend (String, AgentGroupSchedule) -> Long? = { _, _ -> 0L },
-        generateBatch: suspend (GroupChatReplyBatch, PromptTemplateSnapshot, String, AgentGroupSchedule) -> Unit,
+        nextActiveMillis: suspend (String, GroupChatReplySchedule) -> Long? = { _, _ -> 0L },
+        generateBatch: suspend (GroupChatReplyBatch, PromptTemplateSnapshot, String, GroupChatReplySchedule) -> Unit,
     ): GroupChatReplyCompletion {
         var batch = initial
         var schedule = initialSchedule

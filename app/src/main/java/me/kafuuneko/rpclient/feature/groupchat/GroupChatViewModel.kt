@@ -61,7 +61,7 @@ import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupSchedule
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
@@ -222,15 +222,54 @@ class GroupChatViewModel :
                     runs.mapNotNull { run -> run.messageId?.let { run.id to it } }.toSet()
                 val current = getOrNull<GroupChatUiState.Normal>()
                 if (current != null && (attached - attachedReplies).isNotEmpty()) {
-                    refreshState(
-                        preserveSettingsDraft = current.page == GroupChatPage.Settings,
-                        preserveLiveRuntimeState = true
-                    )
+                    refreshAgentReplies(sessionId, current.conversationState)
                 }
                 attachedReplies = attached
                 updateAgentPanel(next, preserveLocalUi = true)
             }
         }
+    }
+
+    /**
+     * 后台提交只刷新当前消息窗口，读取期间的导航、设置草稿和编辑状态由页面继续持有。
+     * @param sessionId 当前会话。
+     * @param before 发起读取时的阅读窗口。
+     */
+    private suspend fun refreshAgentReplies(sessionId: Long, before: GroupChatConversationState) {
+        val anchor = mSearchAnchorId
+        val limit = before.messages.size.coerceAtLeast(MESSAGE_PAGE_SIZE)
+        val older =
+            anchor?.let { id -> before.messages.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+        val (data, messages) = withContext(Dispatchers.IO) {
+            val data = mGroupChatRepository.getGroupChatPageData(sessionId, limit, anchor, older)
+                ?: return@withContext null
+            data to data.data.toMessageItems(data.messageImages, data.newerMessageCount)
+        } ?: return
+        val latest = getOrNull<GroupChatUiState.Normal>() ?: return
+        val current = latest.conversationState
+        // 用户已切换阅读窗口时，让新的分页结果决定游标。
+        if (anchor != mSearchAnchorId || current.messages !== before.messages) return
+        mUnloadedNewerMessageCount = data.newerMessageCount
+        mOldestLoadedMessageCursor = data.data.messages.firstOrNull()?.toGroupChatMessageCursor()
+        if (latest.page != GroupChatPage.Settings) {
+            mSummaryEditor = SummaryEditorState(
+                saved = data.data.summary.toSummaryVersion(),
+                latestMessageId = data.latestMessageId
+            )
+        }
+        latest.copy(
+            settingsState = latest.settingsState.copy(
+                summary = mSummaryEditor.toUiState(),
+                canContinueLatestReply = data.hasCharacterMessage,
+                canRegenerateLatestReply = latest.members.any { it.id == data.latestReplySpeakerId },
+            ),
+            conversationState = current.copy(
+                messages = messages,
+                hasCharacterMessage = data.hasCharacterMessage,
+                canLoadNewerMessages = data.canLoadNewerMessages,
+                canLoadOlderMessages = data.canLoadOlderMessages,
+            ),
+        ).setup()
     }
 
     /** 同步根状态及页面私有快照，后台刷新时保留本地展开态、输入草稿和已打开的配置弹窗。 */
@@ -279,6 +318,15 @@ class GroupChatViewModel :
         if (action is AgentUiAction.SubmitAnswer) {
             if (isGenerating || ui.agentState.question?.invocationId != action.invocationId) return
             val draft = mAgentPanelState.answerDraft
+            val task = runCatching {
+                mAgentRuntime.startResume(
+                    groupId = sessionId,
+                    answer = draft,
+                    confirmed = action.confirmed,
+                    publishToGroup = action.publishToGroup,
+                    invocationId = action.invocationId,
+                )
+            }
             val waitingSpeakerId = ui.agentState.tasks.firstOrNull { it.waiting }?.characterId
             val speakerName = ui.members.firstOrNull { it.id == waitingSpeakerId }?.name ?: ui.title
             mAgentBatchEnabled = true
@@ -296,13 +344,7 @@ class GroupChatViewModel :
             mGenerationJob = viewModelScope.launch {
                 var handledFailure = false
                 try {
-                    val completed = mAgentRuntime.resume(
-                        groupId = sessionId,
-                        answer = draft,
-                        confirmed = action.confirmed,
-                        publishToGroup = action.publishToGroup,
-                        invocationId = action.invocationId,
-                    )
+                    val completed = task.getOrThrow().await()
                     finishReplyBatches(sessionId, GroupChatGenerationMode.Normal, completed)
                 } catch (_: AgentWaitingForUser) {
                     // 新提问继续挂起，不将正常等待显示成生成失败。
@@ -936,7 +978,6 @@ class GroupChatViewModel :
         // 等待首次读取或生成任务退出，再发布保留当前画面的结束态。
         mInitialLoadJob?.cancelAndJoin()
         mGenerationJob?.cancelAndJoin()
-        clearReplyRetry()
         persistOrDeleteStreamingMessage()
         clearReplyRetry()
         GroupChatUiState.finished(uiStateFlow.value).setup()
@@ -1747,33 +1788,22 @@ class GroupChatViewModel :
             mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
             clearReplyRetry()
             // 若有用户输入则持久化一条 User 消息；保护只属于本次选出的角色。
-            val triggerUserMessageId =
-                if (isUserInput && (input.isNotBlank() || images.isNotEmpty())) {
-                    mImageCoordinator.submit { finalInputs ->
-                        mGroupChatRepository.createUserMessageWithImages(
-                            sessionId = sessionId,
-                            content = input,
-                            images = finalInputs.filterIsInstance<MessageImageInput.Prepared>(),
-                            speakerNameSnapshot = initialData.persona.name,
-                        ).key.messageId
-                    }
-                } else null
-            // 切换 UI 为生成中状态并启动多角色生成循环
-            refreshState(
-                inputDraft = "",
-                selectedSpeakerId = uiState.conversationState.selectedSpeakerId,
-                generationState = GroupChatGenerationState.Generating(
-                    speakerName = speakers.first().character.name,
-                    current = 1,
-                    total = speakers.size,
-                ),
+            suspend fun startReply(triggerId: Long?) = launchGeneration(
+                sessionId = sessionId, speakers = speakers, triggerUserMessageId = triggerId,
+                initialPersona = initialData.persona, fromSend = true,
             )
-            launchGeneration(
-                sessionId = sessionId,
-                speakers = speakers,
-                triggerUserMessageId = triggerUserMessageId,
-                initialPersona = initialData.persona,
-            )
+            if (isUserInput && (input.isNotBlank() || images.isNotEmpty())) {
+                mImageCoordinator.submit { finalInputs ->
+                    val message = mGroupChatRepository.createUserMessageWithImages(
+                        sessionId = sessionId,
+                        content = input,
+                        images = finalInputs.filterIsInstance<MessageImageInput.Prepared>(),
+                        speakerNameSnapshot = initialData.persona.name,
+                    )
+                    // 在同一次不可取消的提交收尾中登记批次，页面稍后才读取消息并展示进度。
+                    startReply(message.key.messageId)
+                }
+            } else startReply(null)
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             val failure = error.toGenerationFailurePresentation(
@@ -3073,8 +3103,9 @@ class GroupChatViewModel :
      * 生成首批角色回复并按会话设置推进自动批次。
      * @param speakers 按发言顺序选出的成员。
      * @param replacingReply 首位成员拟原位替换的完整或残缺回复。
+     * @param fromSend 本次操作已消费发送草稿，需要在本页展示新消息。
      */
-    private fun launchGeneration(
+    private suspend fun launchGeneration(
         sessionId: Long,
         speakers: List<GroupChatMemberData>,
         generationMode: GroupChatGenerationMode = GroupChatGenerationMode.Normal,
@@ -3082,35 +3113,56 @@ class GroupChatViewModel :
         initialPersona: UserPersona? = null,
         replacingReply: GroupChatMessage? = null,
         isPartialReplacement: Boolean = false,
+        fromSend: Boolean = false,
     ) {
         clearReplyRetry()
+        // 在串行意图内完成准入。页面 Job 只等待已登记的 Agent 批次或执行普通批次。
+        val batch: GroupChatReplyBatch
+        val schedule = GroupChatReplySchedule(
+            triggerUserMessageId = triggerUserMessageId,
+            allowAuto = (replacingReply == null || isPartialReplacement) && generationMode != GroupChatGenerationMode.Continue,
+        )
+        val agent = try {
+            // 发送已在消费草稿前处理旧等待，重生成等入口在此处理。
+            if (!fromSend) mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
+            val session =
+                requireNotNull(mGroupChatRepository.getSessionById(sessionId)) { "Group no longer exists" }
+            mAgentBatchEnabled =
+                session.agentEnabled && generationMode != GroupChatGenerationMode.Continue
+            batch = GroupChatReplyBatch(
+                sessionId = sessionId,
+                speakers = speakers,
+                persona = initialPersona ?: mPersonas.resolve(session),
+                generationMode = generationMode,
+                triggerUserMessageId = triggerUserMessageId,
+                replacingReply = replacingReply,
+                isPartialReplacement = isPartialReplacement,
+            )
+            if (mAgentBatchEnabled) mAgentRuntime.start(batch, schedule) else null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (fromSend) refreshState(inputDraft = "")
+            presentGenerationFailure(sessionId, error, R.string.generation_failed)
+            return
+        }
         mGenerationJob = viewModelScope.launch {
             runCatching {
-                mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
-                mAgentBatchEnabled =
-                    mGroupChatRepository.getSessionById(sessionId)?.agentEnabled == true && generationMode != GroupChatGenerationMode.Continue
-                val persona = initialPersona ?: mPersonas.resolve(
-                    requireNotNull(
-                        mGroupChatRepository.getSessionById(sessionId)
+                if (fromSend) {
+                    refreshState(
+                        inputDraft = "",
+                        generationState = GroupChatGenerationState.Generating(
+                            speakerName = speakers.first().character.name,
+                            current = 1,
+                            total = speakers.size,
+                        ),
                     )
+                }
+                val completed = agent?.await() ?: mReplyScheduler.run(
+                    batch,
+                    schedule,
+                    generateBatch = ::generateReplyBatch
                 )
-                val batch = GroupChatReplyBatch(
-                    sessionId = sessionId,
-                    speakers = speakers,
-                    persona = persona,
-                    generationMode = generationMode,
-                    triggerUserMessageId = triggerUserMessageId,
-                    replacingReply = replacingReply,
-                    isPartialReplacement = isPartialReplacement,
-                )
-                val schedule = AgentGroupSchedule(
-                    triggerUserMessageId = triggerUserMessageId,
-                    allowAuto = (replacingReply == null || isPartialReplacement) &&
-                        generationMode != GroupChatGenerationMode.Continue,
-                )
-                // Agent 批次不再持有页面回调，普通回复仍在页面任务中处理占位气泡。
-                val completed = if (mAgentBatchEnabled) mAgentRuntime.run(batch, schedule)
-                else mReplyScheduler.run(batch, schedule, generateBatch = ::generateReplyBatch)
                 finishReplyBatches(sessionId, generationMode, completed)
                 // 恢复 UI 为空闲状态
                 refreshState(generationState = GroupChatGenerationState.Idle)
@@ -3156,7 +3208,7 @@ class GroupChatViewModel :
         batch: GroupChatReplyBatch,
         templates: PromptTemplateSnapshot,
         batchId: String,
-        schedule: AgentGroupSchedule
+        schedule: GroupChatReplySchedule
     ) {
         var mode = batch.generationMode
         mReplyRetryContext = batch
@@ -3229,7 +3281,7 @@ class GroupChatViewModel :
         sessionId: Long,
         speaker: GroupChatMemberData,
         batchId: String,
-        schedule: AgentGroupSchedule,
+        schedule: GroupChatReplySchedule,
         current: Int,
         total: Int,
         generationMode: GroupChatGenerationMode = GroupChatGenerationMode.Normal,

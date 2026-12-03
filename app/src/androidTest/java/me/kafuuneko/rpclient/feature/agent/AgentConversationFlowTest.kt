@@ -255,29 +255,157 @@ class AgentConversationFlowTest {
                     withTimeout(15_000) { states.first() }
                     vm.emit(GroupChatUiIntent.ChangeInputDraft("Keep going."))
                     vm.emit(GroupChatUiIntent.SendMessage)
-                    withTimeout(15_000) { server.requested.receive() }
+                    withTimeout(15_000) { states.first { it.conversationState.generationState is GroupChatGenerationState.Generating } }
                     vm.emit(GroupChatUiIntent.Back)
                     withTimeout(15_000) { vm.uiStateFlow.first { it is GroupChatUiState.Finished } }
                 }
+                withTimeout(15_000) { server.requested.receive() }
                 assertEquals(AgentRunState.RequestingModel, mRuns.active(conversation)?.state)
                 withModel(::GroupChatViewModel) { vm ->
                     val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
                     vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
                     withTimeout(15_000) { states.first { it.agentState.running } }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Next question"))
+                    withTimeout(10_000) { states.first { it.conversationState.inputDraft == "Next question" } }
                     release.countDown()
-                    withTimeout(15_000) {
+                    val completed = withTimeout(15_000) {
                         states.first { state ->
                             !state.agentState.running &&
                                 state.agentState.tasks.count { it.messageId != null } == 2 &&
                                 state.conversationState.messages.any { it.content == "Background member 2." }
                         }
                     }
+                    assertEquals("Next question", completed.conversationState.inputDraft)
                 }
                 assertEquals(2, server.requests.size)
                 assertTrue(server.requests[1].toString().contains("Background member 1."))
             } finally {
                 release.countDown()
                 mKoin.get<AgentRunManager>().stop(conversation)
+            }
+        }
+    }
+
+    /** 请求态刚出现时退出，已写入的玩家消息仍由应用任务接续。 */
+    @Test
+    fun singleAgentReplySurvivesBackDuringPromptPreparation(): Unit = runBlocking {
+        val release = CountDownLatch(1)
+        AgentHttpServer { _, _ ->
+            check(release.await(15, TimeUnit.SECONDS)) { "Fixture was not released" }
+            AgentHttpServer.Reply(groupReply("Background answer."))
+        }.use { server ->
+            configure(server)
+            val id = mChats.createSession(
+                characterId = mCharacter,
+                title = "Early exit",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Single(id)
+            mRuns.setEnabled(conversation, true)
+            try {
+                // 只等页面确认发送即可返回，此时模型连接可能尚未建立。
+                withModel(::ChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                    vm.emit(ChatUiIntent.Init(id.toString()))
+                    withTimeout(15_000) { states.first() }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Keep going."))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    withTimeout(15_000) {
+                        states.first { it.conversationState.generationState == ChatGenerationState.Requesting }
+                    }
+                    vm.emit(ChatUiIntent.Back)
+                    withTimeout(15_000) { vm.uiStateFlow.first { it is ChatUiState.Finished } }
+                }
+                withTimeout(5_000) { server.requested.receive() }
+                release.countDown()
+                withTimeout(10_000) {
+                    mRuns.observe(conversation)
+                        .first { runs -> runs.any { it.state == AgentRunState.Completed } }
+                }
+                assertEquals("Background answer.", mChats.getLatestMessageBySessionId(id)?.content)
+            } finally {
+                release.countDown()
+                mKoin.get<AgentRunManager>().stop(conversation)
+            }
+        }
+    }
+
+    /** 重进群聊回答问题后断流，重试在原位置补全当前角色，再推进冻结队列。 */
+    @Test
+    fun restoredGroupPartialRetriesItsSpeakerAndRemainingQueue(): Unit = runBlocking {
+        AppModel.streamEnabled = true
+        mPolicy = mRuns.savePolicy(AgentPolicy(name = "Two requests", maxModelRequests = 2))
+        mRuns.activatePolicy(mPolicy)
+        AgentHttpServer { index, _ ->
+            val question = jsonObject(
+                "id" to "question", "type" to "function",
+                "function" to jsonObject(
+                    "name" to "ask_user",
+                    "arguments" to """{"question":"Where?"}"""
+                ),
+            )
+            val delta = if (index == 1) jsonObject("tool_calls" to jsonArray(listOf(question)))
+            else jsonObject("content" to if (index == 2) "Partial path" else "Finished $index")
+            val choice = jsonObject("delta" to delta)
+            if (index != 2) choice.addProperty(
+                "finish_reason",
+                if (index == 1) "tool_calls" else "stop"
+            )
+            val frame = jsonObject("choices" to jsonArray(listOf(choice)))
+            AgentHttpServer.Reply("data: $frame\n\n", stream = true)
+        }.use { server ->
+            configure(server)
+            val dao = mKoin.get<AppDatabase>().getCharacterDao()
+            mOtherCharacter = dao.insertOrReplace(
+                requireNotNull(dao.getCharacterById(mCharacter)).copy(
+                    id = 0,
+                    name = "Second guide"
+                )
+            )
+            mGroup = mGroups.createSession(
+                title = "Group interruption",
+                characterIds = listOf(mCharacter, mOtherCharacter),
+                activationStrategy = GroupChatSession.ActivationStrategy.List,
+                allowSelfResponses = false,
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Group(mGroup)
+            mRuns.setEnabled(conversation, true)
+            // 首次入页发送唯一一条用户消息，等待卡只能靠数据库检查点交给新的页面。
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                withTimeout(10_000) { states.first() }
+                vm.emit(GroupChatUiIntent.ChangeInputDraft("Find the path."))
+                vm.emit(GroupChatUiIntent.SendMessage)
+                withTimeout(15_000) { states.first { it.agentState.question != null && !it.agentState.running } }
+            }
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                val pending =
+                    withTimeout(15_000) { states.first { it.agentState.question != null } }.agentState.question!!
+                vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("North")))
+                vm.emit(
+                    GroupChatUiIntent.AgentAction(
+                        AgentUiAction.SubmitAnswer(
+                            pending.invocationId,
+                            confirmed = false
+                        )
+                    )
+                )
+                val failed =
+                    withTimeout(15_000) { states.first { it.conversationState.generationState is GroupChatGenerationState.Failed } }
+                assertTrue((failed.conversationState.generationState as GroupChatGenerationState.Failed).canRetryReply)
+                val partial = requireNotNull(mGroups.getLatestMessage(mGroup))
+                assertEquals("Partial path", partial.content)
+                // 第二次运行应覆盖原消息，成功后仍要完成另一位成员的发言。
+                vm.emit(GroupChatUiIntent.RetryGeneration)
+                withTimeout(15_000) { states.first { it.conversationState.messages.any { msg -> msg.content == "Finished 4" } } }
+                assertEquals("Finished 3", mGroups.getMessageById(partial.id)?.content)
+                assertEquals(3, mGroups.getMessageCount(mGroup))
             }
         }
     }

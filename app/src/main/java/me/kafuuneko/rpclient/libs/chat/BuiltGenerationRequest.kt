@@ -1,4 +1,4 @@
-package me.kafuuneko.rpclient.feature.chat.model
+package me.kafuuneko.rpclient.libs.chat
 
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
@@ -30,6 +30,6 @@ internal data class BuiltGenerationRequest(
     val worldInfoStateJson: String,
     /** 回复和 Prompt 共享本轮的人设与正则脚本。 */
     val regex: GenerationRegexContext,
-    val agentEligible: Boolean = false,
+    val characterId: Long,
     val retainedDrafts: List<PromptMessageDraft> = emptyList(),
 )

@@ -1,4 +1,4 @@
-package me.kafuuneko.rpclient.feature.chat.model
+package me.kafuuneko.rpclient.libs.chat
 
 import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 

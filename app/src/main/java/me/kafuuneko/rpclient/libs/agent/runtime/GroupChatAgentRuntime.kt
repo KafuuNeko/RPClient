@@ -1,12 +1,14 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyBatch
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyCompletion
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyPreparer
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyScheduler
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
@@ -34,39 +36,77 @@ class GroupChatAgentRuntime(
     private val mRequests: GroupChatReplyPreparer,
     private val mScheduler: GroupChatReplyScheduler,
 ) {
-    /** 接受已选好的首批成员，后续任务不捕获页面回调。 */
-    internal suspend fun run(
+    /**
+     * 接受已选好的首批成员，在应用作用域继续执行。
+     * @param batch 已确定的成员顺序与身份。
+     * @param schedule 自动发言与触发消息的边界。
+     * @return 已登记的批次任务。
+     */
+    internal suspend fun start(
         batch: GroupChatReplyBatch,
-        schedule: AgentGroupSchedule,
-    ): GroupChatReplyCompletion =
-        mManager.withConversation(ConversationRef.Group(batch.sessionId)) {
+        schedule: GroupChatReplySchedule,
+    ): Deferred<GroupChatReplyCompletion> =
+        mManager.startConversation(ConversationRef.Group(batch.sessionId)) {
             drive(batch, schedule)
         }
 
-    /** 在同一会话任务内恢复等待发言及其未完成队列。 */
-    internal suspend fun resume(
+    /**
+     * 在同一会话任务内恢复等待发言及其未完成队列。
+     * @param groupId 群聊身份。
+     * @param answer 普通问题的答案。
+     * @param confirmed 玩家对授权请求的决定。
+     * @param publishToGroup 玩家是否要求将答案公开给群成员。
+     * @param invocationId 玩家操作的等待卡身份。
+     * @return 已登记的批次任务。
+     */
+    internal suspend fun startResume(
         groupId: Long,
         answer: String,
         confirmed: Boolean,
         publishToGroup: Boolean,
         invocationId: String,
-    ): GroupChatReplyCompletion = mManager.withConversation(ConversationRef.Group(groupId)) {
-        // 先完成挂起回合，再为原队列解析当前有效成员及人设。
-        val resumed = mManager.resumeTurn(
-            ConversationRef.Group(groupId), answer, confirmed, publishToGroup, invocationId
-        ).input
+    ): Deferred<GroupChatReplyCompletion> =
+        mManager.startConversation(ConversationRef.Group(groupId)) {
+            // 先完成挂起回合，再为原队列解析当前有效成员及人设。
+            val resumed = try {
+                mManager.resumeTurn(
+                    ConversationRef.Group(groupId), answer, confirmed, publishToGroup, invocationId
+                ).input
+            } catch (error: AgentPartialFailure) {
+                val batch = restoredBatch(groupId, error.input, error.messageId)
+                throw GroupChatAgentBatchFailure(batch, error.failure)
+            }
+            val batch = restoredBatch(groupId, resumed)
+            drive(batch, resumed.groupSchedule, resumed.batchId, resumed.templates)
+        }
+
+    /**
+     * 重建可继续执行的队列。已提交的成员跳过，残缺回复的作者仍是重试队首。
+     * @param groupId 当前群聊。
+     * @param input 已回答问题所对应的冻结发言。
+     * @param partialId 断流时落库的残缺正文，成功完成时为空。
+     * @return 按原顺序恢复的批次。
+     */
+    private suspend fun restoredBatch(
+        groupId: Long,
+        input: AgentTurnInput,
+        partialId: Long? = null
+    ): GroupChatReplyBatch {
         val session = requireNotNull(mGroups.getSessionById(groupId)) { "Group no longer exists" }
         val persona = mPersonas.resolve(session)
-        check(persona.id == resumed.personaId) { "Group persona changed" }
+        check(persona.id == input.personaId) { "Group persona changed" }
         val members = mGroups.getMembers(groupId).associateBy { it.character.id }
-        val batch = GroupChatReplyBatch(
+        val speakers =
+            if (partialId == null) input.remainingSpeakers else listOf(input.characterId) + input.remainingSpeakers
+        return GroupChatReplyBatch(
             sessionId = groupId,
-            speakers = resumed.remainingSpeakers.map { requireNotNull(members[it]) { "Group member removed" } },
+            speakers = speakers.map { requireNotNull(members[it]) { "Group member removed" } },
             persona = persona,
             generationMode = GroupChatGenerationMode.Normal,
-            triggerUserMessageId = resumed.groupSchedule.triggerUserMessageId,
+            triggerUserMessageId = input.groupSchedule.triggerUserMessageId,
+            replacingReply = partialId?.let { requireNotNull(mGroups.getMessageById(it)) { "Partial reply no longer exists" } },
+            isPartialReplacement = partialId != null,
         )
-        drive(batch, resumed.groupSchedule, resumed.batchId, resumed.templates)
     }
 
     /** 在消费草稿前汇总本批次所有无法使用原生工具调用的模型。 */
@@ -79,7 +119,7 @@ class GroupChatAgentRuntime(
 
     private suspend fun drive(
         batch: GroupChatReplyBatch,
-        schedule: AgentGroupSchedule,
+        schedule: GroupChatReplySchedule,
         resumedBatchId: String? = null,
         resumedTemplates: PromptTemplateSnapshot? = null,
     ): GroupChatReplyCompletion = mScheduler.run(
@@ -101,7 +141,7 @@ class GroupChatAgentRuntime(
         batch: GroupChatReplyBatch,
         templates: PromptTemplateSnapshot,
         batchId: String,
-        schedule: AgentGroupSchedule,
+        schedule: GroupChatReplySchedule,
     ) {
         var remaining = batch
         try {
@@ -131,7 +171,7 @@ class GroupChatAgentRuntime(
         batch: GroupChatReplyBatch,
         templates: PromptTemplateSnapshot,
         batchId: String,
-        schedule: AgentGroupSchedule,
+        schedule: GroupChatReplySchedule,
     ): AgentTurnInput {
         val speakerId = batch.speakers.first().character.id
         val prepared = mRequests.prepare(

@@ -1,0 +1,222 @@
+package me.kafuuneko.rpclient.libs.chat
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
+import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
+import me.kafuuneko.rpclient.libs.memory.MemoryRetriever
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
+import me.kafuuneko.rpclient.libs.prompt.ChatPromptBuilder
+import me.kafuuneko.rpclient.libs.prompt.PromptBuildResult
+import me.kafuuneko.rpclient.libs.prompt.model.PromptBuildContext
+import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
+import me.kafuuneko.rpclient.libs.prompt.model.usesCharacterReplyTask
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
+import me.kafuuneko.rpclient.libs.room.entity.Character
+import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
+import me.kafuuneko.rpclient.libs.room.entity.ChatSession
+import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.entity.UserPersona
+import me.kafuuneko.rpclient.libs.room.model.MessageWithImages
+import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
+import me.kafuuneko.rpclient.libs.room.repository.ChatPromptHistoryContext
+import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
+import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
+import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+
+/**
+ * 单聊生成请求的领域入口。
+ * - 普通生成、摘要与 Agent 共用历史选择、世界书、图片和正则快照。
+ * - 仅依赖持久化配置和调用方传入的快照，页面退出后仍可构建请求。
+ */
+class ChatReplyPreparer(
+    private val mPromptPresets: PromptPresetRepository,
+    private val mChatRepository: ChatRepository,
+    private val mCharacterRepository: CharacterRepository,
+    private val mPersonas: UserPersonaRepository,
+    private val mLorebookRepository: LorebookRepository,
+    private val mProviderSelectionResolver: LLMProviderSelectionResolver,
+    private val mRegexRepository: RegexScriptRepository,
+    private val mImageRuntime: MessageImageRuntime,
+    private val mMemoryRetriever: MemoryRetriever,
+    private val mChatPromptBuilder: ChatPromptBuilder,
+) {
+    /**
+     * 收集单聊 Prompt 所需的完整上下文数据并交给 [ChatPromptBuilder] 构建大模型请求。
+     *
+     * 特殊边界处理：
+     * 如果正在执行重生成（Regenerate），且待替换的消息恰好是当前最新摘要的覆盖边界（coveredMessageId），
+     * 则需要回退一版摘要重新取上下文，避免请求中包含由待替换消息所生成的旧摘要内容。
+     *
+     * @param sessionId 会话 ID
+     * @param generationMode 生成模式（Normal, Regenerate, Continue, Impersonate）
+     * @param excludedMessageId 需要从 Prompt 历史中排除的消息 ID（如重生成时的待替换消息）
+     * @param historyOverride Classic 摘要已经校验的近期图文快照。
+     * @param providerOverride 摘要专用模型与回复预留；普通生成时自动解析角色模型。
+     * @param summaryInstruction Classic 摘要的末尾任务模板。
+     * @param templates 本次操作使用的模板快照。
+     * @param userWritingDraft 扮演用户时参考的草稿。
+     * @param personaOverride 发送或摘要开始时捕获的有效身份，省略时在构建前读取。
+     * @param keepLatestMessage 续写或回复待回答消息时保留末条原文。
+     * @param sessionOverride 手动摘要预览使用的表单配置；普通回复读取数据库。
+     * @return 构建完成的生成请求数据包装对象
+     */
+    internal suspend fun prepare(
+        sessionId: Long,
+        generationMode: PromptGenerationMode = PromptGenerationMode.Normal,
+        excludedMessageId: Long? = null,
+        templates: PromptTemplateSnapshot? = null,
+        userWritingDraft: String? = null,
+        historyOverride: ChatPromptHistoryContext? = null,
+        providerOverride: LLMProvider? = null,
+        summaryInstruction: String? = null,
+        personaOverride: UserPersona? = null,
+        keepLatestMessage: Boolean = false,
+        sessionOverride: ChatSession? = null,
+    ): BuiltGenerationRequest {
+        val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
+        // 加载会话实体与角色人设数据
+        val session = sessionOverride ?: mChatRepository.getSessionById(sessionId)
+        ?: error("Chat session does not exist")
+        val character = mCharacterRepository.getCharacterById(session.characterId)
+            ?: error("Character does not exist")
+        val persona = personaOverride ?: mPersonas.resolve(session)
+        val generationHistory = historyOverride ?: mChatRepository.getPromptHistoryContext(
+            sessionId = sessionId,
+            excludedMessageId = excludedMessageId,
+            maxHistoryMessages = AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
+            keepLatestMessage = keepLatestMessage,
+        )
+        // 收集并过滤当前会话已启用的世界书条目与递归扫描设置
+        val enabledIds = mChatRepository.getSessionLorebookEntryIds(session).toSet()
+        val books = mLorebookRepository.getAllLorebooksWithEntries()
+        val lorebookEntries = books.flatMap { it.entries }.filter { it.id in enabledIds }
+        val activeLorebookIds = lorebookEntries.map { it.lorebookId }.toSet()
+        val activeLorebooks =
+            books.map { it.lorebook }.filter { it.id in activeLorebookIds }.associateBy { it.id }
+        val recursiveLorebookIds = activeLorebooks.values
+            .filter { it.recursiveScanning }
+            .map { it.id }
+            .toSet()
+        // 解析角色绑定的模型服务提供商
+        val provider =
+            providerOverride ?: mProviderSelectionResolver.requireCharacterProvider(character)
+        // 组装 PromptBuildContext 并调用 Prompt 构建器
+        val creatorNotes = mChatRepository.getSessionCreatorNotes(session)
+        val regexScripts = mRegexRepository.activeScripts(listOf(character))
+        val imageReferences = mImageRuntime.prepareCandidates(generationHistory.messages)
+        val recallMemory = !session.agentEnabled && session.recallMemoryInNormalChat &&
+            generationMode.usesCharacterReplyTask() && summaryInstruction == null && userWritingDraft == null
+        val normalMemory = if (recallMemory) recall(
+            sessionId,
+            character,
+            persona,
+            promptTemplates,
+            generationHistory.messages,
+            excludedMessageId
+        ) else null
+
+        val buildResult = withContext(Dispatchers.Default) {
+            mChatPromptBuilder.buildWithMetadata(
+                preferences = promptTemplates,
+                context = PromptBuildContext(
+                    normalMemory = normalMemory,
+                    userName = persona.name,
+                    userDescription = persona.description,
+                    character = character,
+                    session = session.copy(creatorNotes = creatorNotes),
+                    summary = generationHistory.summary,
+                    // Builder 的正文输入也由同一图文快照投影，不再持有另一份数据库消息列表。
+                    messages = generationHistory.messages.map { it.toPromptMessage(sessionId) },
+                    messageImages = imageReferences.references,
+                    unavailableImages = imageReferences.unavailable,
+                    currentUserMessage = null,
+                    totalMessageCount = generationHistory.totalMessageCount,
+                    candidateLorebookEntries = lorebookEntries,
+                    candidateLorebooks = activeLorebooks,
+                    recursiveScanningLorebookIds = recursiveLorebookIds,
+                    provider = provider,
+                    maxContextTokens = provider.contextTokens,
+                    maxResponseTokens = provider.maxTokens,
+                    generationMode = generationMode,
+                    userWritingDraft = userWritingDraft,
+                    summaryInstruction = summaryInstruction,
+                    regexScripts = regexScripts,
+                    isReplayingTurn = excludedMessageId != null ||
+                        generationMode == PromptGenerationMode.Regenerate,
+                ),
+            )
+        }
+        return buildResult.withReplyContext(
+            character,
+            persona,
+            provider,
+            promptTemplates,
+            regexScripts
+        )
+    }
+
+    /** 将构建结果与本轮人设、模型及正则环境绑定，后续提交复用同一快照。 */
+    private fun PromptBuildResult.withReplyContext(
+        character: Character,
+        persona: UserPersona,
+        provider: LLMProvider,
+        templates: PromptTemplateSnapshot,
+        regexScripts: List<ScopedRegexScript>,
+    ) = BuiltGenerationRequest(
+        characterId = character.id,
+        retainedDrafts = retainedDrafts,
+        persona = persona,
+        regex = GenerationRegexContext(
+            scripts = regexScripts,
+            macros = RegexScriptRuntime.macros(
+                userName = persona.name,
+                characterName = character.name,
+                userDescription = persona.description,
+                scenario = character.scenario,
+            ),
+        ),
+        templates = templates,
+        provider = provider,
+        request = request,
+        inspection = inspection,
+        worldInfoStateJson = worldInfoStateJson,
+    )
+
+    /** 使用当前用户触发语句和最近两条消息召回本轮已授权的普通记忆。 */
+    private suspend fun recall(
+        sessionId: Long,
+        character: Character,
+        persona: UserPersona,
+        templates: PromptTemplateSnapshot,
+        messages: List<MessageWithImages>,
+        excludedMessageId: Long?,
+    ) = mMemoryRetriever.prepare(
+        target = MemoryTarget.Chat(sessionId),
+        speakerId = character.id,
+        personaId = persona.id,
+        texts = listOfNotNull(messages.lastOrNull { it.source == ChatMessage.Source.User.name }?.content) +
+            messages.takeLast(2).map { it.content },
+        templates = templates,
+        characterName = character.name,
+        userName = persona.name,
+        excludedMessageId = excludedMessageId ?: 0,
+        maxItems = AppModel.normalMemoryMaxItems,
+        maxTokens = AppModel.normalMemoryMaxTokens,
+    )
+
+    /** 与附件共用同一条事务快照，以原始消息 ID 保留预算来源及世界书楼层。 */
+    private fun MessageWithImages.toPromptMessage(sessionId: Long) = ChatMessage(
+        id = key.messageId,
+        sessionId = sessionId,
+        createTime = createTime,
+        source = ChatMessage.Source.valueOf(source),
+        content = content,
+        coveredMessageId = coveredMessageId,
+    )
+}

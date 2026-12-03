@@ -76,6 +76,10 @@ interface AgentRunDao {
     @Query("SELECT substr(payload, :start, :size) FROM agent_run_checkpoints WHERE runId = :runId AND slot = :slot")
     suspend fun checkpointChunk(runId: String, slot: String, start: Int, size: Int): ByteArray?
 
+    /** 回复被改写后解除原运行与正文的关联，本地账本仍保留当时的调用。 */
+    @Query("UPDATE agent_runs SET messageId = NULL WHERE conversationKey = :key AND messageId = :messageId")
+    suspend fun detachReply(key: String, messageId: Long)
+
     /** 删除消息时走复合索引清理绑定的运行及子记录。 */
     @Query("DELETE FROM agent_runs WHERE conversationKey = :key AND messageId BETWEEN :first AND :last")
     suspend fun removeMessageRuns(key: String, first: Long, last: Long)

@@ -51,6 +51,7 @@ import me.kafuuneko.rpclient.libs.backup.PortableBackupRepository
 import me.kafuuneko.rpclient.libs.character.CharacterCardRepository
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveCodec
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveImageStore
+import me.kafuuneko.rpclient.libs.chat.ChatReplyPreparer
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
 import me.kafuuneko.rpclient.libs.chat.UserWritingRuntime
 import me.kafuuneko.rpclient.libs.core.releaseObsoletePersistedUriPermissions
@@ -292,6 +293,7 @@ internal fun createAppModules() = module {
     singleOf(::MemoryRetriever)
     singleOf(::MemoryTransferRepository)
     singleOf(::PromptPresetTransferRepository)
+    singleOf(::ChatReplyPreparer)
     singleOf(::ChatPromptBuilder)
     singleOf(::SummaryPromptBuilder)
     singleOf(::ChatArchiveCodec)

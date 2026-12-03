@@ -44,6 +44,35 @@ class ToolDiscovery(
         private const val MAX_ACTIVE_EXTERNAL = 4
         private const val MAX_DIRECT_EXTERNAL_CHARS = 4_096
 
+        /**
+         * 将本次发现的目录收敛到实际可调用的工具，保留原目录的分页位置。
+         * @param exchange 尚未发送给模型的工具交换。
+         * @param names 下一次请求中真实声明的工具名。
+         * @return 面向模型的交换，完整执行记录仍独立保留。
+         */
+        internal fun offeredResults(
+            exchange: LLMToolExchange,
+            names: Set<String>
+        ): LLMToolExchange {
+            if (exchange.turn.calls.none { it.name == ID }) return exchange
+            val results = exchange.turn.calls.zip(exchange.results).map { (call, result) ->
+                if (call.name != ID || result["kind"]?.asString != "success") return@map result
+                val tools = result.getAsJsonObject("data").getAsJsonArray("tools")
+                val offered = tools.filter { it.asJsonObject["name"].asString in names }
+                if (offered.size == tools.size()) return@map result
+                result.deepCopy().apply {
+                    getAsJsonObject("data").apply {
+                        add("tools", jsonArray(offered))
+                        addProperty(
+                            "note",
+                            "Some matches are unavailable within the current permissions or context budget."
+                        )
+                    }
+                }
+            }
+            return exchange.copy(results = results)
+        }
+
         /** 小目录可直出，延迟目录只加入最近发现且仍获授权的契约。 */
         internal fun select(
             tools: List<RegisteredAgentTool>,

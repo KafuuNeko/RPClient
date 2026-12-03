@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import com.google.gson.JsonObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -16,6 +17,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
@@ -94,22 +96,18 @@ class AgentRuntime(
         var checkpoint = initial
         var mustFinalize = false
         while (true) {
-            val policy = mRuns.policy()
             // 先接续已经返回的工具，下一轮模型必须收到同一顺序的已完成结果。
             val pending = checkpoint.pending
-            if (pending == null) {
-                if (checkpoint.exchanges.isEmpty()) {
-                    checkpoint =
-                        checkpoint.copy(
-                            plan = mComposer.selectTools(
-                                checkpoint.plan,
-                                policy,
-                                checkpoint.exchanges
-                            )
-                        )
-                }
-            } else {
-                checkpoint = completePending(token, checkpoint, pending, policy)
+            if (pending == null && checkpoint.exchanges.isEmpty()) {
+                checkpoint = checkpoint.copy(
+                    plan = mComposer.selectTools(
+                        checkpoint.plan,
+                        mRuns.policy(),
+                        checkpoint.exchanges
+                    )
+                )
+            } else if (pending != null) {
+                checkpoint = completePending(token, checkpoint, pending)
                 if (repeatsWithoutProgress(checkpoint)) {
                     mustFinalize = true
                     mRuns.noteOutcome(token, "repeated_reads")
@@ -117,6 +115,7 @@ class AgentRuntime(
                 save(token, checkpoint)
             }
 
+            val policy = mRuns.policy()
             checkpoint = prepareContext(token, checkpoint, policy, mustFinalize)
             val plan = checkpoint.plan
             val (request, projectedInput) = projectRequest(token, checkpoint, policy, mustFinalize)
@@ -142,16 +141,17 @@ class AgentRuntime(
         token: AgentExecutionToken,
         checkpoint: AgentRuntimeCheckpoint,
         pending: LLMToolTurn,
-        policy: AgentPolicy,
     ): AgentRuntimeCheckpoint {
         // 工具按本轮冻结契约执行，下一轮才应用新配置，并按预算回填结果。
-        val results = executeTools(token, checkpoint, pending, policy)
+        val results = executeTools(token, checkpoint, pending, mRuns.policy())
+        val policy = mRuns.policy()
         val original = LLMToolExchange(pending, results, checkpoint.pendingInstruction)
         val plan = mComposer.selectTools(checkpoint.plan, policy, checkpoint.exchanges + original)
-        val exchange = mComposer.fitResultPages(plan, checkpoint.exchanges, original)
+        val offered = ToolDiscovery.offeredResults(original, plan.toolNames.keys)
+        val exchange = mComposer.fitResultPages(plan, checkpoint.exchanges, offered)
         val history = checkpoint.exchanges + exchange
         val nextPlan =
-            if (exchange == original) plan else mComposer.selectTools(plan, policy, history)
+            if (exchange == offered) plan else mComposer.selectTools(plan, policy, history)
         return checkpoint.copy(
             plan = nextPlan.copy(
                 omittedItems = nextPlan.omittedItems + mComposer.resultOmissions(
@@ -494,7 +494,7 @@ class AgentRuntime(
     private suspend fun <T : Any> withinActiveBudget(
         token: AgentExecutionToken,
         policy: AgentPolicy,
-        schedule: AgentGroupSchedule,
+        schedule: GroupChatReplySchedule,
         block: suspend () -> T,
     ): T {
         val remaining = activeBudget(token, policy, schedule.previousActiveMillis)

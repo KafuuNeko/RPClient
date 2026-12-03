@@ -1260,6 +1260,8 @@ class ChatRepository(
                     "Generation target must be a regular message in the same session"
                 }
                 mMemory.rollbackFloor(MemoryTarget.Chat(sessionId), messageId)
+                mAppDatabase.getAgentRunDao()
+                    .detachReply(ConversationRef.Single(sessionId).key, messageId)
                 mScenes.rollbackExactFloor(ConversationRef.Single(sessionId), messageId)
                 mMemory.chatMessageChanged(messageId)
                 mChatMessageDao.updateMessageContent(messageId, content)
@@ -1363,6 +1365,7 @@ class ChatRepository(
     /** 尾楼编辑可撤回该楼的生成结果，中段编辑只撤销相关来源及覆盖摘要。 */
     private suspend fun invalidateEditedMessage(message: ChatMessage) {
         val (sessionId, id) = message.sessionId to message.id
+        mAppDatabase.getAgentRunDao().detachReply(ConversationRef.Single(sessionId).key, id)
         mScenes.rewindForEdit(ConversationRef.Single(sessionId), id)
         if (mChatMessageDao.getMessageCountAfterId(sessionId, id) == 0) {
             mMemory.rollbackFloor(MemoryTarget.Chat(sessionId), id)

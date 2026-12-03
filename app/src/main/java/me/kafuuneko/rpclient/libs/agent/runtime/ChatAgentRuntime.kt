@@ -1,22 +1,89 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import kotlinx.coroutines.Deferred
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.chat.BuiltGenerationRequest
+import me.kafuuneko.rpclient.libs.chat.ChatReplyPreparer
+import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 
-/** 单聊适配器只限定会话域，正文规则和恢复由共用运行层管理。 */
-class ChatAgentRuntime(private val mManager: AgentRunManager) {
-    /** 在原生成入口固定本次 Agent 模式，后续设置变化只能撤权。 */
-    suspend fun run(input: AgentTurnInput) {
-        require(input.conversation is ConversationRef.Single) { "Expected single conversation" }
-        mManager.run(input)
+/**
+ * 单聊 Agent 的生成入口。
+ * - 在回复被接受时取得会话租约，Prompt 准备和提交共用应用作用域。
+ * - 只为普通角色回复和重生成启用工具。
+ */
+class ChatAgentRuntime(
+    private val mManager: AgentRunManager,
+    private val mRequests: ChatReplyPreparer,
+) {
+    /**
+     * 使用本次操作的快照启动角色回复。
+     * @param sessionId 已提交用户输入的会话。
+     * @param mode 普通角色回复或重生成。
+     * @param replacingMessageId 原位重试或重生成的目标。
+     * @param templates 发送时选定的模板，重试时可重新读取。
+     * @param persona 随用户输入固定的人设。
+     * @return 已取得会话租约的任务。
+     */
+    internal suspend fun start(
+        sessionId: Long,
+        mode: PromptGenerationMode,
+        replacingMessageId: Long?,
+        templates: PromptTemplateSnapshot?,
+        persona: UserPersona?,
+    ): Deferred<BuiltGenerationRequest> {
+        val conversation = ConversationRef.Single(sessionId)
+        val streaming = AppModel.streamEnabled
+        return mManager.startConversation(conversation) {
+            // 构建与执行均由同一租约持有，离页只会取消调用方对结果的等待。
+            val built = mRequests.prepare(
+                sessionId = sessionId,
+                generationMode = mode,
+                excludedMessageId = replacingMessageId,
+                templates = templates,
+                personaOverride = persona,
+                keepLatestMessage = mode == PromptGenerationMode.Normal,
+            )
+            mManager.runTurn(
+                AgentTurnInput(
+                    conversation = conversation,
+                    characterId = built.characterId,
+                    personaId = built.persona.id,
+                    provider = built.provider,
+                    request = built.request,
+                    drafts = built.retainedDrafts,
+                    omittedItems = built.inspection.omittedItems,
+                    templates = built.templates,
+                    scripts = built.regex.scripts,
+                    macros = built.regex.macros,
+                    worldInfoStateJson = built.worldInfoStateJson,
+                    replacingMessageId = replacingMessageId,
+                    streaming = streaming,
+                )
+            )
+            built
+        }
     }
 
-    /** 恢复同一个角色运行，不重新发送用户消息。 */
-    suspend fun resume(
+    /**
+     * 接受当前等待卡的回答，在同一运行中继续生成。
+     * @param chatId 提交回答的会话。
+     * @param answer 普通问题的答案。
+     * @param confirmed 玩家对授权请求的决定。
+     * @param invocationId 玩家操作的等待卡身份。
+     * @return 已取得会话租约的恢复任务。
+     */
+    internal suspend fun startResume(
         chatId: Long,
         answer: String,
         confirmed: Boolean,
         invocationId: String,
-    ): AgentTurnInput = mManager.resume(
-        ConversationRef.Single(chatId), answer, confirmed, expectedInvocationId = invocationId
-    ).input
+    ): Deferred<AgentTurnInput> {
+        val conversation = ConversationRef.Single(chatId)
+        return mManager.startConversation(conversation) {
+            mManager.resumeTurn(conversation, answer, confirmed, false, invocationId).input
+        }
+    }
 }

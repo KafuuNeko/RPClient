@@ -41,7 +41,7 @@
 -keepclassmembers class me.kafuuneko.rpclient.libs.room.entity.** { <fields>; }
 
 # 本机加密检查点通过 Gson 恢复这些具名值对象及枚举。
--keep class me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupSchedule { *; }
+-keep class me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule { *; }
 -keep class me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest { *; }
 -keep class me.kafuuneko.rpclient.libs.llm.model.LLMMessage { *; }
 -keep class me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock$Text { *; }

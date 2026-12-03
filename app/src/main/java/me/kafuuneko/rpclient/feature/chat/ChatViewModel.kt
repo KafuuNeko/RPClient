@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -27,7 +28,7 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.characteredit.CharacterEditActivity
 import me.kafuuneko.rpclient.feature.chat.model.ActiveStreamingGeneration
 import me.kafuuneko.rpclient.feature.chat.model.AutoSummaryData
-import me.kafuuneko.rpclient.feature.chat.model.BuiltGenerationRequest
+import me.kafuuneko.rpclient.libs.chat.BuiltGenerationRequest
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
 import me.kafuuneko.rpclient.feature.chat.model.ChatLorebookEntryData
 import me.kafuuneko.rpclient.feature.chat.model.ChatMessageCursor
@@ -35,7 +36,6 @@ import me.kafuuneko.rpclient.feature.chat.model.ChatMessageDisplayContext
 import me.kafuuneko.rpclient.feature.chat.model.ChatMessageUiModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatReplyRetryTarget
 import me.kafuuneko.rpclient.feature.chat.model.GenerationOutput
-import me.kafuuneko.rpclient.feature.chat.model.GenerationRegexContext
 import me.kafuuneko.rpclient.feature.chat.model.LoadedChatMessagePage
 import me.kafuuneko.rpclient.feature.chat.model.PreparedSummaryRequest
 import me.kafuuneko.rpclient.feature.chat.model.filterForQuery
@@ -72,11 +72,11 @@ import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPartialFailure
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.appearance.PageBackgroundProvider
+import me.kafuuneko.rpclient.libs.chat.ChatReplyPreparer
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
 import me.kafuuneko.rpclient.libs.chat.ImpersonationOutput
 import me.kafuuneko.rpclient.libs.chat.UserWritingProgress
@@ -98,12 +98,10 @@ import me.kafuuneko.rpclient.libs.llm.model.isOutputTokenLimitReached
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageCoordinator
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
-import me.kafuuneko.rpclient.libs.memory.MemoryRetriever
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
-import me.kafuuneko.rpclient.libs.prompt.ChatPromptBuilder
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
-import me.kafuuneko.rpclient.libs.prompt.model.PromptBuildContext
+import me.kafuuneko.rpclient.libs.prompt.model.usesCharacterReplyTask
 import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
@@ -209,12 +207,58 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     runs.mapNotNull { run -> run.messageId?.let { run.id to it } }.toSet()
                 val current = getOrNull<ChatUiState.Normal>()
                 if (current != null && (attached - attachedReplies).isNotEmpty()) {
-                    refreshUiState(sessionId = sessionId, preserveLiveState = true)
+                    refreshAgentReplies(sessionId, current.conversationState)
                 }
                 attachedReplies = attached
                 updateAgentPanel(next, preserveLocalUi = true)
             }
         }
+    }
+
+    /**
+     * 后台提交只刷新当前消息窗口，读取期间的导航、设置草稿和编辑状态由页面继续持有。
+     * @param sessionId 当前会话。
+     * @param before 发起读取时的阅读窗口。
+     */
+    private suspend fun refreshAgentReplies(sessionId: Long, before: ChatConversationState) {
+        val display = mMessageDisplayContext ?: return
+        val anchor = mSearchAnchorId
+        val limit = before.messages.size.coerceAtLeast(MESSAGE_PAGE_SIZE)
+        val older = anchor?.let { id ->
+            before.messages.indexOfFirst { it.id == id.toString() }.takeIf { it >= 0 }
+        }
+        val (data, messages) = withContext(Dispatchers.IO) {
+            val data = mChatRepository.getChatPageData(sessionId, limit, anchor, older)
+            val page = data.page
+            data to page.messages.toDisplayMessageItems(
+                display,
+                page.messageImages,
+                page.newerMessageCount
+            )
+        }
+        val latest = getOrNull<ChatUiState.Normal>() ?: return
+        val current = latest.conversationState
+        // 用户已切换阅读窗口时，让新的分页结果决定游标。
+        if (anchor != mSearchAnchorId || current.messages !== before.messages) return
+        mUnloadedNewerMessageCount = data.page.newerMessageCount
+        mOldestLoadedMessageCursor = data.page.messages.firstOrNull()?.toChatMessageCursor()
+        if (latest.page != ChatPage.Settings) {
+            mSummaryEditor = SummaryEditorState(
+                saved = data.summaryVersion,
+                latestMessageId = data.latestMessageId
+            )
+        }
+        latest.copy(
+            session = latest.session.copy(messageCount = data.page.totalMessageCount),
+            settingsState = latest.settingsState.copy(summary = mSummaryEditor.toUiState()),
+            conversationState = current.copy(
+                messages = messages,
+                hasAssistantMessage = data.hasCharacterMessage,
+                canRegenerateLatestReply = data.canRegenerateLatestReply,
+                canLoadNewerMessages = data.page.canLoadNewerMessages,
+                canLoadOlderMessages = data.page.canLoadOlderMessages,
+            ),
+        ).setup()
     }
 
     /** 同步根状态及页面私有快照，后台刷新时保留本地展开态、输入草稿和已打开的配置弹窗。 */
@@ -263,6 +307,14 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if (action is AgentUiAction.SubmitAnswer) {
             if (isGenerating || ui.agentState.question?.invocationId != action.invocationId) return
             val draft = mAgentPanelState.answerDraft
+            val task = runCatching {
+                mAgentRuntime.startResume(
+                    sessionId,
+                    draft,
+                    action.confirmed,
+                    action.invocationId
+                )
+            }
             mLastGenerationUsedAgent = true
             // 恢复运行立即进入请求态，使输入栏停止按钮和顶栏状态同步生效。
             ui.copy(
@@ -274,12 +326,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             mGenerationJob = viewModelScope.launch {
                 var handledFailure = false
                 try {
-                    val resumed = mAgentRuntime.resume(
-                        sessionId,
-                        draft,
-                        action.confirmed,
-                        action.invocationId
-                    )
+                    val resumed = task.getOrThrow().await()
                     mPersonas.resolveChat(sessionId)?.let { persona ->
                         maybeAutoSummarize(sessionId, resumed.templates, persona)
                     }
@@ -383,36 +430,71 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         val activeTarget = target.copy(targetMessageId = resolvedTargetId)
         mRetryTarget = activeTarget
-        val fallbackErrorResId = activeTarget.fallbackFailureResId()
-        // 立即关闭失败弹窗并切入请求态，避免点击重试后弹窗停留一帧。
-        uiState.copy(
-            dialogState = ChatDialogState.None,
-            conversationState = uiState.conversationState.copy(
-                generationState = ChatGenerationState.Requesting,
-            ),
+        launchReply(activeTarget, page = uiState.page)
+    }
+
+    /**
+     * 接受角色回复或原位重试后才向页面报告请求中，离页不会撤销已接受的 Agent 工作。
+     * @param target 触发消息和需要覆盖的目标。
+     * @param templates 续写时沿用发送入口选定的模板。
+     * @param page 保存表单后返回的页面。
+     */
+    private suspend fun launchReply(
+        target: ChatReplyRetryTarget,
+        templates: PromptTemplateSnapshot? = null,
+        page: ChatPage = ChatPage.Conversation,
+    ) {
+        val agent = runCatching {
+            if (target.generationMode.usesCharacterReplyTask()) {
+                mAgentCoordinator.replaceWaiting(ConversationRef.Single(target.sessionId))
+            }
+            startAgentReply(target, templates)
+        }
+        val current = getOrNull<ChatUiState.Normal>() ?: return
+        current.copy(
+            page = page, dialogState = ChatDialogState.None,
+            conversationState = current.conversationState.copy(generationState = ChatGenerationState.Requesting),
         ).setup()
         mGenerationJob = viewModelScope.launch {
             runCatching {
-                refreshUiState(
-                    sessionId = sessionId,
-                    generationState = ChatGenerationState.Requesting,
-                    dialogState = ChatDialogState.None,
-                )
-                val built = executeRetryTarget(activeTarget)
+                val built = executeReply(target, agent.getOrThrow(), templates)
                 clearReplyRetry()
-                maybeAutoSummarize(sessionId, built.templates, built.persona)
+                maybeAutoSummarize(target.sessionId, built.templates, built.persona)
             }.onFailure { error ->
-                presentGenerationFailure(
-                    sessionId = sessionId,
-                    throwable = error,
-                    fallbackMessageResId = fallbackErrorResId,
-                )
+                presentGenerationFailure(target.sessionId, error, target.fallbackFailureResId())
             }
         }
     }
 
+    /** 将符合条件的回复交给应用作用域，普通回复继续由页面处理。 */
+    private suspend fun startAgentReply(
+        target: ChatReplyRetryTarget,
+        templates: PromptTemplateSnapshot? = null,
+        persona: UserPersona? = null,
+        enabled: Boolean? = null,
+    ): Deferred<BuiltGenerationRequest>? {
+        mLastGenerationUsedAgent = target.generationMode.usesCharacterReplyTask() &&
+            (enabled ?: (mChatRepository.getSessionById(target.sessionId)?.agentEnabled == true))
+        if (!mLastGenerationUsedAgent) return null
+        return mAgentRuntime.start(
+            target.sessionId, target.generationMode, target.targetMessageId, templates, persona
+        )
+    }
+
     /** 按重试快照重建请求并分发输出目标；存在原位覆盖目标时排除残缺正文并更新原气泡。 */
-    private suspend fun executeRetryTarget(target: ChatReplyRetryTarget): BuiltGenerationRequest {
+    private suspend fun executeReply(
+        target: ChatReplyRetryTarget,
+        agent: Deferred<BuiltGenerationRequest>?,
+        templates: PromptTemplateSnapshot? = null,
+        persona: UserPersona? = null,
+    ): BuiltGenerationRequest {
+        if (agent != null) {
+            val built = agent.await()
+            recordPromptInspection(built.inspection)
+            refreshUiState(sessionId = target.sessionId, generationState = ChatGenerationState.Idle)
+            return built
+        }
+        // 普通生成仍由页面管理流式气泡，重试时沿用同一覆盖目标。
         val outputSource = if (target.isUserImpersonation) {
             ChatMessage.Source.User
         } else {
@@ -421,10 +503,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val keepLatest = target.generationMode == PromptGenerationMode.Normal
             || target.generationMode == PromptGenerationMode.Continue
         val built = withContext(Dispatchers.IO) {
-            buildGenerationRequest(
+            mReplyPreparer.prepare(
                 sessionId = target.sessionId,
                 generationMode = target.generationMode,
                 excludedMessageId = target.targetMessageId,
+                templates = templates, personaOverride = persona,
                 keepLatestMessage = keepLatest,
             )
         }
@@ -465,8 +548,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         inputDraft: String? = null,
     ) {
         val cause = if (throwable is AgentPartialFailure) {
-            mRetryTarget = mRetryTarget?.takeIf { it.sessionId == sessionId }
-                ?.copy(targetMessageId = throwable.messageId)
+            // 重进等待卡后页面可能没有重试快照；已保存的角色片段本身即可作为原位目标。
+            val original = mRetryTarget?.takeIf { it.sessionId == sessionId }
+                ?: ChatReplyRetryTarget(sessionId, PromptGenerationMode.Normal)
+            mRetryTarget = original.copy(targetMessageId = throwable.messageId)
             throwable.failure
         } else throwable
         if (cause is AgentWaitingForUser) {
@@ -562,7 +647,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     }
 
     private val mPersonas by inject<UserPersonaRepository>()
-    private val mMemoryRetriever by inject<MemoryRetriever>()
+    private val mReplyPreparer by inject<ChatReplyPreparer>()
     private val mPromptPresets by inject<PromptPresetRepository>()
     private val mImageCapabilities by inject<ImageInputCapabilityResolver>()
     private val mImageRuntime by inject<MessageImageRuntime>()
@@ -636,7 +721,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private val mLLMRepository by inject<LLMRepository>()
     private val mProviderSelectionResolver by inject<LLMProviderSelectionResolver>()
     private val mFileRepository by inject<FileRepository>()
-    private val mChatPromptBuilder by inject<ChatPromptBuilder>()
     private val mExampleDialogueBehaviorProvider by inject<ExampleDialogueBehaviorProvider>()
     private val mSummaryPromptBuilder by inject<SummaryPromptBuilder>()
     private val mRegexRepository by inject<RegexScriptRepository>()
@@ -1027,7 +1111,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             var committed = false
             runCatching {
                 mAgentCoordinator.replaceWaiting(ConversationRef.Single(sessionId))
-                if (mChatRepository.getSessionById(sessionId)?.agentEnabled == true) {
+                val agentEnabled = mChatRepository.getSessionById(sessionId)?.agentEnabled == true
+                if (agentEnabled) {
                     val character =
                         requireNotNull(mCharacterRepository.getCharacterById(uiState.character.id))
                     mToolCapabilities.requireSupported(
@@ -1053,19 +1138,28 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     applyUserRegex(sessionId, rawInput, personaOverride = persona)
                 }
                 // 将用户消息写入数据库
-                mImageCoordinator.submit { finalInputs ->
-                    mChatRepository.createUserMessageWithImages(
+                val (target, agent) = mImageCoordinator.submit { finalInputs ->
+                    val messageWithImages = mChatRepository.createUserMessageWithImages(
                         sessionId = sessionId,
                         content = input,
                         images = finalInputs.filterIsInstance<MessageImageInput.Prepared>(),
-                    ).also { messageWithImages ->
-                        mRetryTarget = ChatReplyRetryTarget(
-                            sessionId = sessionId,
-                            generationMode = PromptGenerationMode.Normal,
-                            triggerUserMessageId = messageWithImages.key.messageId,
+                    )
+                    val target = ChatReplyRetryTarget(
+                        sessionId = sessionId,
+                        generationMode = PromptGenerationMode.Normal,
+                        triggerUserMessageId = messageWithImages.key.messageId,
+                    )
+                    mRetryTarget = target
+                    committed = true
+                    clearSentDraft()
+                    // 用户消息和附件已经落库，在提交区间内登记回复，再让页面进入可取消的等待。
+                    target to runCatching {
+                        startAgentReply(
+                            target,
+                            templates,
+                            persona,
+                            enabled = agentEnabled
                         )
-                        committed = true
-                        clearSentDraft()
                     }
                 }
                 // 清空草稿并将 UI 切换至“请求中”状态
@@ -1074,7 +1168,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     inputDraft = "",
                     generationState = ChatGenerationState.Requesting,
                 )
-                generateCommittedReply(sessionId, templates, persona)
+                executeReply(target, agent.getOrThrow(), templates, persona)
+                clearReplyRetry()
                 // 回复和它触发的摘要复用同一模板及身份，期间切换只影响后续操作。
                 maybeAutoSummarize(sessionId, templates, persona)
             }.onFailure { throwable ->
@@ -1087,39 +1182,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 )
             }
         }
-    }
-
-    /**
-     * 为已提交的用户消息生成回复，成功后释放恢复目标。
-     * @param sessionId 当前会话 ID。
-     * @param templates 本次发送的模板快照；重试时可重新读取。
-     * @param persona 本次发送的有效身份；重试时可重新读取。
-     * @return 携带模板和身份快照的请求，供后续摘要继续复用。
-     */
-    private suspend fun generateCommittedReply(
-        sessionId: Long,
-        templates: PromptTemplateSnapshot? = null,
-        persona: UserPersona? = null,
-    ): BuiltGenerationRequest {
-        val built =
-            withContext(Dispatchers.IO) {
-                buildGenerationRequest(
-                    sessionId = sessionId,
-                    templates = templates,
-                    personaOverride = persona,
-                    keepLatestMessage = true,
-                )
-            }
-        recordPromptInspection(built.inspection)
-        val output = GenerationOutput.Create(ChatMessage.Source.Char)
-        // 首次发送和失败恢复共享相同分发，恢复时不再提交用户正文或附件。
-        if (AppModel.streamEnabled) {
-            generateStreaming(sessionId, built, output)
-        } else {
-            generateOnce(sessionId, built, output)
-        }
-        clearReplyRetry()
-        return built
     }
 
     /**
@@ -1249,7 +1311,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         try {
             // 构建独立推理通道的 Prompt，未发送文字不创建任何数据库记录。
             val built = withContext(Dispatchers.IO) {
-                buildGenerationRequest(
+                mReplyPreparer.prepare(
                     sessionId,
                     PromptGenerationMode.Impersonate,
                     userWritingDraft = originalDraft
@@ -2596,55 +2658,13 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if (!saveSettingsBeforeGeneration(uiState)) return
         // 启动重生成协程任务并记录原位重试快照
         clearReplyRetry()
-        mRetryTarget = ChatReplyRetryTarget(
+        val target = ChatReplyRetryTarget(
             sessionId = sessionId,
             generationMode = PromptGenerationMode.Regenerate,
             targetMessageId = latestAssistantMessage.id,
         )
-        mGenerationJob = viewModelScope.launch {
-            runCatching {
-                // 更新 UI 为请求中状态
-                refreshUiState(
-                    sessionId = sessionId,
-                    inputDraft = uiState.conversationState.inputDraft,
-                    page = ChatPage.Conversation,
-                    generationState = ChatGenerationState.Requesting,
-                    expandedThinkBlockIds = uiState.conversationState.expandedThinkBlockIds,
-                )
-                // 构建重生成请求，排除待被替换的消息本身
-                val built = withContext(Dispatchers.IO) {
-                    buildGenerationRequest(
-                        sessionId = sessionId,
-                        generationMode = PromptGenerationMode.Regenerate,
-                        excludedMessageId = latestAssistantMessage.id,
-                    )
-                }
-                recordPromptInspection(built.inspection)
-                // 分发调用模型生成，目标形态为 Update 覆盖已有消息
-                if (AppModel.streamEnabled) {
-                    generateStreaming(
-                        sessionId = sessionId,
-                        built = built,
-                        output = GenerationOutput.Update(latestAssistantMessage.id),
-                    )
-                } else {
-                    generateOnce(
-                        sessionId = sessionId,
-                        built = built,
-                        output = GenerationOutput.Update(latestAssistantMessage.id),
-                    )
-                }
-                clearReplyRetry()
-                // 检查自动总结
-                maybeAutoSummarize(sessionId, built.templates, built.persona)
-            }.onFailure { throwable ->
-                presentGenerationFailure(
-                    sessionId = sessionId,
-                    throwable = throwable,
-                    fallbackMessageResId = R.string.regenerate_failed,
-                )
-            }
-        }
+        mRetryTarget = target
+        launchReply(target)
     }
 
     /**
@@ -2683,55 +2703,13 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if (!saveSettingsBeforeGeneration(uiState)) return
         // 启动续写任务并记录重试快照
         clearReplyRetry()
-        mRetryTarget = ChatReplyRetryTarget(
+        val target = ChatReplyRetryTarget(
             sessionId = sessionId,
             generationMode = generationMode,
             triggerUserMessageId = latestMessage.id.takeIf { isLastUser },
         )
-        mGenerationJob = viewModelScope.launch {
-            runCatching {
-                refreshUiState(
-                    sessionId = sessionId,
-                    inputDraft = uiState.conversationState.inputDraft,
-                    generationState = ChatGenerationState.Requesting,
-                    expandedThinkBlockIds = uiState.conversationState.expandedThinkBlockIds,
-                )
-                val built = withContext(Dispatchers.IO) {
-                    buildGenerationRequest(
-                        sessionId = sessionId,
-                        generationMode = generationMode,
-                        templates = templates,
-                        keepLatestMessage = true,
-                    )
-                }
-                recordPromptInspection(built.inspection)
-                // 调用模型生成，续写结果作为新建角色消息保存
-                if (AppModel.streamEnabled) {
-                    generateStreaming(
-                        sessionId = sessionId,
-                        built = built,
-                        output = GenerationOutput.Create(ChatMessage.Source.Char),
-                    )
-                } else {
-                    generateOnce(
-                        sessionId = sessionId,
-                        built = built,
-                        output = GenerationOutput.Create(ChatMessage.Source.Char),
-                    )
-                }
-                clearReplyRetry()
-                // 检查自动总结
-                maybeAutoSummarize(sessionId, built.templates, built.persona)
-            }.onFailure { throwable ->
-                val errorResId =
-                    if (isLastUser) R.string.generation_failed else R.string.continue_generation_failed
-                presentGenerationFailure(
-                    sessionId = sessionId,
-                    throwable = throwable,
-                    fallbackMessageResId = errorResId,
-                )
-            }
-        }
+        mRetryTarget = target
+        launchReply(target, templates, page = uiState.page)
     }
 
     /**
@@ -2769,7 +2747,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 )
                 // 构建 Impersonate 模式 Prompt 请求
                 val built = withContext(Dispatchers.IO) {
-                    buildGenerationRequest(sessionId, PromptGenerationMode.Impersonate)
+                    mReplyPreparer.prepare(sessionId, PromptGenerationMode.Impersonate)
                 }
                 recordPromptInspection(built.inspection)
                 // 调用模型生成，结果作为新建用户消息保存
@@ -2799,33 +2777,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
     }
 
-    /** 将只读生成快照交给运行层；后续正文与提案提交不依赖页面回调。 */
-    private suspend fun generateAgentReply(
-        sessionId: Long,
-        built: BuiltGenerationRequest,
-        output: GenerationOutput
-    ) {
-        // 生成入口冻结预设、裁剪记录和替换目标，运行层使用同一份快照。
-        mAgentRuntime.run(
-            AgentTurnInput(
-                conversation = ConversationRef.Single(sessionId),
-                characterId = requireNotNull(mChatRepository.getSessionById(sessionId)).characterId,
-                personaId = built.persona.id,
-                provider = built.provider,
-                request = built.request,
-                drafts = built.retainedDrafts,
-                omittedItems = built.inspection.omittedItems,
-                templates = built.templates,
-                scripts = built.regex.scripts,
-                macros = built.regex.macros,
-                worldInfoStateJson = built.worldInfoStateJson,
-                replacingMessageId = (output as? GenerationOutput.Update)?.messageId,
-                streaming = AppModel.streamEnabled
-            )
-        )
-        refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
-    }
-
     /**
      * 非流式单次生成调用及结果提交。
      *
@@ -2843,11 +2794,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         built: BuiltGenerationRequest,
         output: GenerationOutput
     ) {
-        mLastGenerationUsedAgent = built.agentEligible && output.source() == ChatMessage.Source.Char
-        if (mLastGenerationUsedAgent) {
-            generateAgentReply(sessionId, built, output)
-            return
-        }
+        mLastGenerationUsedAgent = false
         mGenerationActivities.withActivity(ConversationRef.Single(sessionId)) {
             generateOnceOrdinary(
                 sessionId,
@@ -2921,11 +2868,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         built: BuiltGenerationRequest,
         output: GenerationOutput
     ) {
-        mLastGenerationUsedAgent = built.agentEligible && output.source() == ChatMessage.Source.Char
-        if (mLastGenerationUsedAgent) {
-            generateAgentReply(sessionId, built, output)
-            return
-        }
+        mLastGenerationUsedAgent = false
         mGenerationActivities.withActivity(ConversationRef.Single(sessionId)) {
             generateStreamingOrdinary(
                 sessionId,
@@ -3585,7 +3528,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             totalMessageCount = mChatRepository.getMessageCountBySessionId(sessionId),
         )
         // 复用聊天构建器的背景、Regex、图片和裁剪规则，末尾任务改为摘要。
-        val built = buildGenerationRequest(
+        val built = mReplyPreparer.prepare(
             sessionId = sessionId,
             templates = templates,
             historyOverride = history,
@@ -3603,155 +3546,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             summaryIdToUpdate = context.summaryToUpdate?.id,
             inputSnapshot = snapshot.withDependency(context.draftBase?.inputSnapshot),
             sourceSummaries = context.draftBase?.sources.orEmpty(),
-        )
-    }
-
-    /**
-     * 收集单聊 Prompt 所需的完整上下文数据并交给 [ChatPromptBuilder] 构建大模型请求。
-     *
-     * 特殊边界处理：
-     * 如果正在执行重生成（Regenerate），且待替换的消息恰好是当前最新摘要的覆盖边界（coveredMessageId），
-     * 则需要回退一版摘要重新取上下文，避免请求中包含由待替换消息所生成的旧摘要内容。
-     *
-     * @param sessionId 会话 ID
-     * @param generationMode 生成模式（Normal, Regenerate, Continue, Impersonate）
-     * @param excludedMessageId 需要从 Prompt 历史中排除的消息 ID（如重生成时的待替换消息）
-     * @param historyOverride Classic 摘要已经校验的近期图文快照。
-     * @param providerOverride 摘要专用模型与回复预留；普通生成时自动解析角色模型。
-     * @param summaryInstruction Classic 摘要的末尾任务模板。
-     * @param templates 本次操作使用的模板快照。
-     * @param userWritingDraft 扮演用户时参考的草稿。
-     * @param personaOverride 发送或摘要开始时捕获的有效身份，省略时在构建前读取。
-     * @param keepLatestMessage 续写或回复待回答消息时保留末条原文。
-     * @param sessionOverride 手动摘要预览使用的表单配置；普通回复读取数据库。
-     * @return 构建完成的生成请求数据包装对象
-     */
-    private suspend fun buildGenerationRequest(
-        sessionId: Long,
-        generationMode: PromptGenerationMode = PromptGenerationMode.Normal,
-        excludedMessageId: Long? = null,
-        templates: PromptTemplateSnapshot? = null,
-        userWritingDraft: String? = null,
-        historyOverride: ChatPromptHistoryContext? = null,
-        providerOverride: LLMProvider? = null,
-        summaryInstruction: String? = null,
-        personaOverride: UserPersona? = null,
-        keepLatestMessage: Boolean = false,
-        sessionOverride: ChatSession? = null,
-    ): BuiltGenerationRequest {
-        val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
-        // 加载会话实体与角色人设数据
-        val session = sessionOverride ?: mChatRepository.getSessionById(sessionId)
-        ?: error("Chat session does not exist")
-        val character = mCharacterRepository.getCharacterById(session.characterId)
-            ?: error("Character does not exist")
-        val persona = personaOverride ?: mPersonas.resolve(session)
-        val generationHistory = historyOverride ?: mChatRepository.getPromptHistoryContext(
-            sessionId = sessionId,
-            excludedMessageId = excludedMessageId,
-            maxHistoryMessages = AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
-            keepLatestMessage = keepLatestMessage,
-        )
-        // 收集并过滤当前会话已启用的世界书条目与递归扫描设置
-        val enabledIds = mChatRepository.getSessionLorebookEntryIds(session).toSet()
-        val lorebookData = getAllLorebookEntries()
-        val allLorebookEntries = lorebookData.entries
-        val lorebookEntries = allLorebookEntries.filter { it.id in enabledIds }
-        val activeLorebookIds = lorebookEntries.map { it.lorebookId }.toSet()
-        val activeLorebooks = lorebookData.lorebooks
-            .filterKeys { it in activeLorebookIds }
-        val recursiveLorebookIds = activeLorebooks.values
-            .filter { it.recursiveScanning }
-            .map { it.id }
-            .toSet()
-        // 解析角色绑定的模型服务提供商
-        val provider =
-            providerOverride ?: mProviderSelectionResolver.requireCharacterProvider(character)
-        // 组装 PromptBuildContext 并调用 Prompt 构建器
-        val creatorNotes = mChatRepository.getSessionCreatorNotes(session)
-        val regexScripts = mRegexRepository.activeScripts(listOf(character))
-        val imageReferences = mImageRuntime.prepareCandidates(generationHistory.messages)
-        val normalMemory = if (!session.agentEnabled && session.recallMemoryInNormalChat &&
-            generationMode in setOf(PromptGenerationMode.Normal, PromptGenerationMode.Regenerate) &&
-            summaryInstruction == null && userWritingDraft == null
-        ) {
-            mMemoryRetriever.prepare(
-                target = MemoryTarget.Chat(sessionId),
-                speakerId = character.id,
-                personaId = persona.id,
-                texts = listOfNotNull(generationHistory.messages.lastOrNull { it.source == ChatMessage.Source.User.name }?.content) + generationHistory.messages.takeLast(
-                    2
-                ).map { it.content },
-                templates = promptTemplates,
-                characterName = character.name,
-                userName = persona.name,
-                excludedMessageId = excludedMessageId ?: 0,
-                maxItems = AppModel.normalMemoryMaxItems,
-                maxTokens = AppModel.normalMemoryMaxTokens,
-            )
-        } else null
-
-        val buildResult = withContext(Dispatchers.Default) {
-            mChatPromptBuilder.buildWithMetadata(
-                preferences = promptTemplates,
-                context = PromptBuildContext(
-                    normalMemory = normalMemory,
-                    userName = persona.name,
-                    userDescription = persona.description,
-                    character = character,
-                    session = session.copy(creatorNotes = creatorNotes),
-                    summary = generationHistory.summary,
-                    // Builder 的正文输入也由同一图文快照投影，不再持有另一份数据库消息列表。
-                    messages = generationHistory.messages.map { message ->
-                        ChatMessage(
-                            id = message.key.messageId,
-                            sessionId = sessionId,
-                            createTime = message.createTime,
-                            source = ChatMessage.Source.valueOf(message.source),
-                            content = message.content,
-                            coveredMessageId = message.coveredMessageId,
-                        )
-                    },
-                    messageImages = imageReferences.references,
-                    unavailableImages = imageReferences.unavailable,
-                    currentUserMessage = null,
-                    totalMessageCount = generationHistory.totalMessageCount,
-                    candidateLorebookEntries = lorebookEntries,
-                    candidateLorebooks = activeLorebooks,
-                    recursiveScanningLorebookIds = recursiveLorebookIds,
-                    provider = provider,
-                    maxContextTokens = provider.contextTokens,
-                    maxResponseTokens = provider.maxTokens,
-                    generationMode = generationMode,
-                    userWritingDraft = userWritingDraft,
-                    summaryInstruction = summaryInstruction,
-                    regexScripts = regexScripts,
-                    isReplayingTurn = excludedMessageId != null ||
-                        generationMode == PromptGenerationMode.Regenerate,
-                ),
-            )
-        }
-        return BuiltGenerationRequest(
-            agentEligible = session.agentEnabled && generationMode in setOf(
-                PromptGenerationMode.Normal,
-                PromptGenerationMode.Regenerate
-            ) && summaryInstruction == null && userWritingDraft == null,
-            retainedDrafts = buildResult.retainedDrafts,
-            persona = persona,
-            regex = GenerationRegexContext(
-                scripts = regexScripts,
-                macros = RegexScriptRuntime.macros(
-                    userName = persona.name,
-                    characterName = character.name,
-                    userDescription = persona.description,
-                    scenario = character.scenario,
-                ),
-            ),
-            templates = promptTemplates,
-            provider = provider,
-            request = buildResult.request,
-            inspection = buildResult.inspection,
-            worldInfoStateJson = buildResult.worldInfoStateJson,
         )
     }
 
@@ -4003,7 +3797,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             ?.coerceAtLeast(MESSAGE_PAGE_SIZE)
             ?: MESSAGE_PAGE_SIZE,
         preserveSettingsDraft: Boolean = page == ChatPage.Settings,
-        preserveLiveState: Boolean = false,
     ) {
         // 主动发送或继续生成后展示最新输出，搜索历史窗口只用于阅读。
         if (generationState is ChatGenerationState.Requesting || generationState is ChatGenerationState.Streaming) mSearchAnchorId =
@@ -4038,14 +3831,14 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         nextState.copy(
             imageState = mImageCoordinator.state,
             settingsState = settingsState,
-            dialogState = (if (preserveLiveState) latest.dialogState else nextDialog).resolveExportDialogState(
+            dialogState = nextDialog.resolveExportDialogState(
                 isExportActive = mChatExportJob?.isActive == true,
             ),
             conversationState = nextState.conversationState.copy(
                 writingState = currentConversation.writingState,
-                inputDraft = if (preserveLiveState || mActiveWritingToken != null) currentConversation.inputDraft
+                inputDraft = if (mActiveWritingToken != null) currentConversation.inputDraft
                 else nextState.conversationState.inputDraft,
-                generationState = if (preserveLiveState || mActiveWritingToken != null) currentConversation.generationState
+                generationState = if (mActiveWritingToken != null) currentConversation.generationState
                 else nextState.conversationState.generationState,
             )
         ).setup()

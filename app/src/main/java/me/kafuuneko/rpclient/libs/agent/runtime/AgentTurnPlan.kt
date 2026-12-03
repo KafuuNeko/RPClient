@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
@@ -29,7 +30,7 @@ data class AgentTurnInput(
     val batchId: String? = null,
     val remainingSpeakers: List<Long> = emptyList(),
     val streaming: Boolean = true,
-    val groupSchedule: AgentGroupSchedule = AgentGroupSchedule(),
+    val groupSchedule: GroupChatReplySchedule = GroupChatReplySchedule(),
     val omittedItems: List<PromptOmittedItem> = emptyList(),
 ) {
     /** 让能力探测、预算计量和协议发送使用同一个请求模型，并将其写入待恢复请求。 */
@@ -38,15 +39,6 @@ data class AgentTurnInput(
         return copy(provider = provider.copy(model = model), request = request.copy(model = model))
     }
 }
-
-/** 外层群聊调度的检查点，等待玩家期间不会增加批数或主动耗时。 */
-data class AgentGroupSchedule(
-    val triggerUserMessageId: Long? = null,
-    val batchNumber: Int = 1,
-    val previousActiveMillis: Long = 0,
-    val allowAuto: Boolean = false,
-    val publishedMessageIds: List<Long> = emptyList(),
-)
 
 /** 运行冻结快照不保存 Provider 密钥，恢复时以配置指纹复核模型身份。 */
 data class AgentTurnPlan(
@@ -78,5 +70,6 @@ class AgentRuntimeException(val code: String) : IllegalStateException("Agent run
 /** 正文阶段断流且已挽救片段时，重试应覆盖原消息，仍按真实异常分类。 */
 internal class AgentPartialFailure(
     val messageId: Long,
+    val input: AgentTurnInput,
     val failure: Exception,
 ) : IllegalStateException("Agent reply interrupted after saving partial text", failure)

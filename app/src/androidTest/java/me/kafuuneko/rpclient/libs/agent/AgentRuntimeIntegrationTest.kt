@@ -37,7 +37,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupSchedule
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPartialFailure
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
@@ -1240,7 +1240,7 @@ class AgentRuntimeIntegrationTest {
                 speakerName = "Alice",
                 otherSpeakerNames = listOf("Bob"),
                 batchId = "batch-fixture",
-                groupSchedule = AgentGroupSchedule(19, 2, 300, true),
+                groupSchedule = GroupChatReplySchedule(19, 2, 300, true),
                 remainingSpeakers = listOf(mOtherId)
             )
             try {
@@ -2347,6 +2347,49 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 同次发现命中大小不同的契约时，仍可使用预算内的工具完成回复。 */
+    @Test
+    fun discoveredToolsShareTheRemainingContextBudget(): Unit = runBlocking {
+        val configs = get<ToolConfigRepository>()
+        val long = configs.template(readUrl = true).copy(
+            name = "atlas_full",
+            description = "Atlas reference. " + "param: A/7_$#%[]!".repeat(380),
+        )
+        val short = configs.template(readUrl = true)
+            .copy(name = "atlas_brief", description = "Atlas overview")
+        listOf(long, short).forEach { configs.save(it) }
+        mRuns.updateTestPolicy {
+            it.copy(
+                toolOverridesJson = mRuns.onlyTestTools(
+                    ToolDiscovery.ID,
+                    "http.${long.id}",
+                    "http.${short.id}"
+                )
+            )
+        }
+        // 首轮查目录，检查下一条实际协议请求中声明的契约及返回给模型的目录。
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call(ToolDiscovery.ID, jsonObject("query" to "atlas"))
+                else text("We follow the river.")
+            )
+        }.use { server ->
+            mManager.run(input(provider(server).copy(contextTokens = 3072)))
+            val next = server.requests[1]
+            val offered = next.getAsJsonArray("tools")
+                .map { it.asJsonObject.getAsJsonObject("function")["name"].asString }
+            assertEquals(setOf(ToolDiscovery.ID, short.name), offered.toSet())
+            val result = next.getAsJsonArray("messages").map { it.asJsonObject }
+                .first { it["role"].asString == "tool" }
+            assertTrue(result["content"].asString.contains(short.name))
+            assertFalse(result["content"].asString.contains(long.name))
+            assertEquals(
+                "We follow the river.",
+                mChats.getLatestMessageBySessionId(mConversation.id)?.content
+            )
+        }
+    }
+
     /** 跨轮保留有用的实际骰点，但不回填私聊提问、骰子理由或原生调用 ID。 */
     @Test
     fun nextReplyRecallsOnlyRedactedOutcomesFromVisibleHistory(): Unit = runBlocking {
@@ -2393,6 +2436,51 @@ class AgentRuntimeIntegrationTest {
             assertFalse(
                 server.requests[3].getAsJsonArray("messages")
                     .any { it.asJsonObject["role"].asString == "tool" })
+        }
+    }
+
+    /** 玩家改写角色台词后，后续 Prompt 不再以旧工具产物解释这条回复。 */
+    @Test
+    fun editingAReplyInvalidatesItsToolHistoryWithoutDeletingTheRun(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call("roll_dice", jsonObject("notation" to "1d1+4"))
+                else text("The party moves on.")
+            )
+        }.use { server ->
+            val base = input(provider(server))
+            mManager.run(base)
+            val original = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
+            val run = mRuns.observe(mConversation).first().single()
+            val editedText = "The player changed the roll to seven."
+            mChats.updateMessageContent(original.id, editedText)
+            // 重新构造包含已编辑楼层的实际历史，区分消息可见和旧工具结果可见。
+            val edited = PromptMessageDraft(
+                role = LLMMessageRole.Assistant,
+                content = editedText,
+                source = PromptSource(PromptSourceKind.ChatHistory, referenceId = original.id),
+                retentionPriority = 100,
+                canDrop = true,
+            )
+            val trigger = PromptMessageDraft(
+                role = LLMMessageRole.User,
+                content = "What happens next?",
+                source = PromptSource(PromptSourceKind.ChatHistory),
+                retentionPriority = 100,
+                canDrop = false,
+            )
+            val drafts = listOf(edited, trigger)
+            mManager.run(
+                base.copy(
+                    drafts = drafts, request = base.request.copy(
+                        messages = drafts.map { LLMMessage(it.role, it.content) },
+                    )
+                )
+            )
+            val next = server.requests.last().toString()
+            assertTrue(next.contains(editedText))
+            assertFalse(next.contains("roll_dice: 5"))
+            assertEquals(1, mRuns.invocations(run.id).size)
         }
     }
 

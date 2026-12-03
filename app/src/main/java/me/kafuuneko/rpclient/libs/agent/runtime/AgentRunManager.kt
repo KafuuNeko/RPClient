@@ -84,14 +84,14 @@ class AgentRunManager(
      * 将会话任务交给应用作用域。页面可以取消等待结果，显式停止仍通过 [stop] 撤权。
      * @param conversation 本次任务独占的会话。
      * @param execute 只包含领域逻辑的单次回复或群聊批次。
-     * @return 完整任务的结果。
+     * @return 已在应用作用域登记的任务，调用方可独立取消等待。
      */
-    internal suspend fun <T> withConversation(
+    internal suspend fun <T> startConversation(
         conversation: ConversationRef,
         execute: suspend () -> T,
-    ): T {
+    ): Deferred<T> {
         mInitialization.await()
-        val deferred = mCommands.withLock {
+        return mCommands.withLock {
             val lease = mActivities.acquire(conversation)
             val task =
                 mApplication.scope.async(Dispatchers.IO, start = CoroutineStart.LAZY) { execute() }
@@ -104,7 +104,6 @@ class AgentRunManager(
             task.start()
             task
         }
-        return deferred.await()
     }
 
     /**
@@ -114,7 +113,7 @@ class AgentRunManager(
      * @return 完成时使用的运行计划。
      */
     suspend fun run(input: AgentTurnInput): AgentTurnPlan =
-        withConversation(input.conversation) { runTurn(input) }
+        startConversation(input.conversation) { runTurn(input) }.await()
 
     /** 在已取得会话租约的任务内执行一个发言角色。 */
     internal suspend fun runTurn(input: AgentTurnInput): AgentTurnPlan {
@@ -157,9 +156,9 @@ class AgentRunManager(
         confirmed: Boolean,
         publishToGroup: Boolean = false,
         expectedInvocationId: String? = null,
-    ): AgentTurnPlan = withConversation(conversation) {
+    ): AgentTurnPlan = startConversation(conversation) {
         resumeTurn(conversation, answer, confirmed, publishToGroup, expectedInvocationId)
-    }
+    }.await()
 
     /** 在现有会话租约内恢复等待角色，群聊随后可继续原批次。 */
     internal suspend fun resumeTurn(
@@ -191,46 +190,16 @@ class AgentRunManager(
             mRuntime.beginPreview(current, checkpoint.plan.input)
             // 区分普通提问回答与显式确认，回答仅写结果而确认重新打开待派发状态。
             if (invocation.awaitingKind == ToolUserRequestKind.Input.name) {
-                require(answer.isNotBlank() && answer.length <= 4000) { "Invalid user answer" }
-                val canPublish =
-                    publishToGroup && conversation is ConversationRef.Group && checkpoint.plan.input.replacingMessageId == null
-                val publicText =
-                    if (canPublish) mRuntime.preparePublicAnswer(checkpoint.plan, answer) else null
-                val payload = mRuns.readCheckpoint(current.runId, invocation.id)
-                    ?: throw AgentRuntimeException("checkpoint_missing")
-                payload.add(
-                    "result",
-                    ToolResultCodec.encode(
-                        ToolResult.Success(
-                            jsonObject(
-                                "answer" to (publicText ?: answer)
-                            ).apply {
-                                if (canPublish) addProperty(
-                                    "published",
-                                    true
-                                )
-                            })
-                    )
+                val (updated, answered) = answerQuestion(
+                    current,
+                    invocation.id,
+                    checkpoint,
+                    answer,
+                    publishToGroup
                 )
-                val (updated, publishedId) = mRuns.answerInput(
-                    current, invocation.id, payload,
-                    publish = publicText?.let { text ->
-                        {
-                            mRuntime.publishAnswer(
-                                checkpoint.plan,
-                                text
-                            )
-                        }
-                    })
                 current = updated
                 token = updated
-                if (publishedId != null) {
-                    val input = checkpoint.plan.input
-                    val schedule =
-                        input.groupSchedule.copy(publishedMessageIds = input.groupSchedule.publishedMessageIds + publishedId)
-                    checkpoint =
-                        checkpoint.copy(plan = checkpoint.plan.copy(input = input.copy(groupSchedule = schedule)))
-                }
+                checkpoint = answered
             } else if (confirmed) {
                 mRuns.confirmInvocation(current, invocation.id)
             } else {
@@ -252,6 +221,46 @@ class AgentRunManager(
         } finally {
             mRuntime.release(conversation)
         }
+    }
+
+    /**
+     * 对同一调用原子登记答案及可选的群聊公开消息。
+     * @param token 通过调用身份复核的原运行。
+     * @param invocationId 等待回答的调用。
+     * @param checkpoint 原发言及其群聊队列。
+     * @param answer 玩家填写的文字。
+     * @param publishToGroup 玩家是否要求把回答加入群聊时间线。
+     * @return 提交后的令牌与携带公开消息 ID 的检查点。
+     */
+    private suspend fun answerQuestion(
+        token: AgentExecutionToken, invocationId: String, checkpoint: AgentRuntimeCheckpoint,
+        answer: String, publishToGroup: Boolean,
+    ): Pair<AgentExecutionToken, AgentRuntimeCheckpoint> {
+        require(answer.isNotBlank() && answer.length <= 4000) { "Invalid user answer" }
+        val input = checkpoint.plan.input
+        val canPublish =
+            publishToGroup && token.conversation is ConversationRef.Group && input.replacingMessageId == null
+        val publicText =
+            if (canPublish) mRuntime.preparePublicAnswer(checkpoint.plan, answer) else null
+        val payload = mRuns.readCheckpoint(token.runId, invocationId)
+            ?: throw AgentRuntimeException("checkpoint_missing")
+        val result = jsonObject("answer" to (publicText ?: answer))
+        if (canPublish) result.addProperty("published", true)
+        payload.add("result", ToolResultCodec.encode(ToolResult.Success(result)))
+        // 公开回答和其对应的工具结果同事务写入，接下来的成员仍能读取这条消息。
+        val (updated, publishedId) = mRuns.answerInput(
+            token, invocationId, payload,
+            publish = publicText?.let { text -> { mRuntime.publishAnswer(checkpoint.plan, text) } })
+        if (publishedId == null) return updated to checkpoint
+        val schedule =
+            input.groupSchedule.copy(publishedMessageIds = input.groupSchedule.publishedMessageIds + publishedId)
+        return updated to checkpoint.copy(
+            plan = checkpoint.plan.copy(
+                input = input.copy(
+                    groupSchedule = schedule
+                )
+            )
+        )
     }
 
     /** 新回复可以替换旧等待，正在执行的会话由显式停止按钮处理。 */
@@ -357,6 +366,10 @@ class AgentRunManager(
             }
             // 旧库或旧运行的迟到收尾只能终止自身，不能撤销之后启动的新占有者。
             mRuns.abortOwned(token, terminal, outcome)
-            if (messageId != null && !cancelled) AgentPartialFailure(messageId, error) else error
+            if (messageId != null && !cancelled) AgentPartialFailure(
+                messageId,
+                partial.plan.input,
+                error
+            ) else error
         }
 }

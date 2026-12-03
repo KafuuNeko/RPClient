@@ -894,6 +894,7 @@ class GroupChatRepository(
         if (mMessageDao.getMessageCountAfterId(message.sessionId, id) == 0) {
             mMemory.rollbackFloor(MemoryTarget.Group(message.sessionId), id)
         }
+        mAppDatabase.getAgentRunDao().detachReply(ConversationRef.Group(message.sessionId).key, id)
         mScenes.rewindForEdit(ConversationRef.Group(message.sessionId), id)
         mMemory.groupMessageChanged(id)
         mSummaryDao.deleteCovering(message.sessionId, id)
@@ -935,6 +936,8 @@ class GroupChatRepository(
             if (original.source != GroupChatMessage.Source.Character || content.isBlank()) return@withTransaction false
             if (mMessageDao.getLatestMessage(original.sessionId) != original) return@withTransaction false
             if (content == original.content) {
+                mAppDatabase.getAgentRunDao()
+                    .detachReply(ConversationRef.Group(original.sessionId).key, original.id)
                 mMemory.rollbackFloor(MemoryTarget.Group(original.sessionId), original.id)
                 mScenes.rollbackExactFloor(
                     ConversationRef.Group(original.sessionId),
