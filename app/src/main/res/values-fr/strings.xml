@@ -1425,6 +1425,7 @@
         <item quantity="other">%1$d éléments</item>
     </plurals>
     <string name="prompt_catalog_group_nudge_title">Contraintes du personnage qui parle en groupe</string>
+    <string name="prompt_catalog_character_reply_nudge_title">Instruction de secours pour la réponse du personnage</string>
     <string name="prompt_catalog_continue_title">Instructions de continuation d’une réponse</string>
     <string name="prompt_catalog_impersonation_title">Écriture pour l’utilisateur en discussion individuelle</string>
     <string name="prompt_catalog_user_writing_title">Suite du brouillon en discussion individuelle</string>

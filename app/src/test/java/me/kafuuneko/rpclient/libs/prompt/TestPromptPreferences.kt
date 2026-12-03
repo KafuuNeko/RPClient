@@ -13,6 +13,7 @@ internal class TestPromptPreferences(
     override val userWritingPrompt: String = PromptType.UserWriting.defaultValue,
     override val newChatPrompt: String = PromptType.NewChat.defaultValue,
     override val newExampleChatPrompt: String = PromptType.NewExampleChat.defaultValue,
+    override val characterReplyNudgePrompt: String = PromptType.CharacterReplyNudge.defaultValue,
     override val continueNudgePrompt: String = PromptType.ContinueNudge.defaultValue,
     override val groupNudgePrompt: String = PromptType.GroupNudge.defaultValue,
     override val groupImpersonationPrompt: String = PromptType.GroupImpersonation.defaultValue,

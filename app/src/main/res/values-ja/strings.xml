@@ -1410,6 +1410,7 @@
         <item quantity="other">%1$d 件</item>
     </plurals>
     <string name="prompt_catalog_group_nudge_title">グループ発言者の制約</string>
+    <string name="prompt_catalog_character_reply_nudge_title">キャラクター返信用の予備プロンプト</string>
     <string name="prompt_catalog_continue_title">キャラクターの返信を続ける指示</string>
     <string name="prompt_catalog_impersonation_title">個別チャットのユーザー代筆指示</string>
     <string name="prompt_catalog_user_writing_title">個別チャットの下書き継続指示</string>

@@ -1419,6 +1419,7 @@
         <item quantity="other">%1$d Einträge</item>
     </plurals>
     <string name="prompt_catalog_group_nudge_title">Sprechende Figur im Gruppenchat</string>
+    <string name="prompt_catalog_character_reply_nudge_title">Ersatzanweisung für die Figurenantwort</string>
     <string name="prompt_catalog_continue_title">Anweisung zur Fortsetzung einer Figurenantwort</string>
     <string name="prompt_catalog_impersonation_title">Benutzertext im Einzelchat</string>
     <string name="prompt_catalog_user_writing_title">Entwurf im Einzelchat fortsetzen</string>

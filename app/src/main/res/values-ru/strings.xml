@@ -1434,6 +1434,7 @@
         <item quantity="other">Элементов: %1$d</item>
     </plurals>
     <string name="prompt_catalog_group_nudge_title">Ограничения говорящего в группе</string>
+    <string name="prompt_catalog_character_reply_nudge_title">Резервная инструкция для ответа персонажа</string>
     <string name="prompt_catalog_continue_title">Инструкции продолжения ответа персонажа</string>
     <string name="prompt_catalog_impersonation_title">Текст от лица пользователя в личном чате</string>
     <string name="prompt_catalog_user_writing_title">Продолжение черновика в личном чате</string>

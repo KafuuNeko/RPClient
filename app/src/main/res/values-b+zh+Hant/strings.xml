@@ -1409,6 +1409,7 @@
         <item quantity="other">%1$d 項</item>
     </plurals>
     <string name="prompt_catalog_group_nudge_title">群聊發言角色約束</string>
+    <string name="prompt_catalog_character_reply_nudge_title">角色回覆備用提示</string>
     <string name="prompt_catalog_continue_title">角色訊息續寫指令</string>
     <string name="prompt_catalog_impersonation_title">單聊使用者代寫指令</string>
     <string name="prompt_catalog_user_writing_title">單聊草稿續寫指令</string>

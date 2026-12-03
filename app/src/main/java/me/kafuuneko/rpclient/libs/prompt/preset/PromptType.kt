@@ -246,6 +246,10 @@ enum class PromptType(val key: String, val defaultValue: String) {
     UserWriting(key = "user_writing", defaultValue = DEFAULT_USER_WRITING),
     NewChat(key = "new_chat", defaultValue = DEFAULT_NEW_CHAT),
     NewExampleChat(key = "new_example_chat", defaultValue = DEFAULT_NEW_EXAMPLE_CHAT),
+    CharacterReplyNudge(
+        key = "character_reply_nudge",
+        defaultValue = "[Write {{char}}'s next reply.]",
+    ),
     ContinueNudge(key = "continue_nudge", defaultValue = DEFAULT_CONTINUE_NUDGE),
     ReplaceEmptyMessage(
         key = "replace_empty_message",

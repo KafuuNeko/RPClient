@@ -25,6 +25,7 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptPreferences
 import me.kafuuneko.rpclient.libs.prompt.request.DEFAULT_STRICT_PROMPT_PLACEHOLDER
 import me.kafuuneko.rpclient.libs.prompt.request.PromptPostProcessingNames
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
+import me.kafuuneko.rpclient.libs.prompt.resolveCharacterReplyNudge
 import me.kafuuneko.rpclient.libs.prompt.summary.summarySafeContent
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookActivationResult
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookActivator
@@ -1099,7 +1100,7 @@ private class GroupChatPromptBuildSession(
         return draft.copy(sources = draft.sources + sources)
     }
 
-    /** 确保普通群聊在 Group Nudge 关闭时仍由明确的 user 轮次触发当前角色回复。 */
+    /** 确保普通群聊缺少末尾用户轮次时仍能触发当前角色回复。 */
     private fun ensureTerminalCharacterReplyTurn(
         drafts: List<PromptMessageDraft>,
         context: GroupChatPromptContext,
@@ -1107,9 +1108,10 @@ private class GroupChatPromptBuildSession(
         if (context.summaryInstruction != null) return drafts
         if (!context.generationMode.usesCharacterReplyTask()) return drafts
         if (drafts.lastOrNull()?.role == LLMMessageRole.User) return drafts
+        val scope = groupMacroScope(mSpeakerMacros, mOutlets::value)
         return drafts + requiredUser(
-            content = render(DEFAULT_CHARACTER_REPLY_NUDGE, mSpeakerMacros),
-            sourceKind = PromptSourceKind.GroupNudge,
+            content = resolveCharacterReplyNudge(mPreferences.characterReplyNudgePrompt, scope),
+            sourceKind = PromptSourceKind.CharacterReplyNudge,
         )
     }
 
@@ -1233,9 +1235,6 @@ private class GroupChatPromptBuildSession(
 
         /** 角色深度提示在同一深度插入时的内部排序序号。 */
         const val CHARACTER_NOTE_ORDER = Int.MIN_VALUE + 4
-
-        /** 兜底的角色回复触发引导词，当未开启指定 Nudge 时确保群聊末尾由 User 轮次触发目标角色生成。 */
-        const val DEFAULT_CHARACTER_REPLY_NUDGE = "[Write {{char}}'s next reply.]"
     }
 }
 

@@ -132,6 +132,12 @@ val promptPresetFields = listOf(
         scopes = chatScopes,
     ),
     PromptPresetField(
+        type = PromptType.CharacterReplyNudge,
+        titleRes = R.string.prompt_catalog_character_reply_nudge_title,
+        section = PromptPresetSection.Basic,
+        scopes = chatScopes,
+    ),
+    PromptPresetField(
         type = PromptType.GroupNudge,
         titleRes = R.string.prompt_catalog_group_nudge_title,
         section = PromptPresetSection.Basic,
@@ -324,6 +330,7 @@ internal fun availableMacros(type: PromptType): List<String> {
         PromptType.Auxiliary,
         PromptType.PostHistory,
         PromptType.Impersonation,
+        PromptType.CharacterReplyNudge,
         PromptType.ContinueNudge -> listOf("{{char}}", "{{user}}")
 
         PromptType.UserWriting -> listOf("{{draft}}", "{{char}}", "{{user}}")

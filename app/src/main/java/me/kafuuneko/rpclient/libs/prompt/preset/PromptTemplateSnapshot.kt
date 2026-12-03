@@ -26,6 +26,8 @@ data class PromptTemplateSnapshot(
     override val userWritingPrompt: String get() = values.getValue(PromptType.UserWriting)
     override val newChatPrompt: String get() = values.getValue(PromptType.NewChat)
     override val newExampleChatPrompt: String get() = values.getValue(PromptType.NewExampleChat)
+    override val characterReplyNudgePrompt: String
+        get() = values.getValue(PromptType.CharacterReplyNudge)
     override val continueNudgePrompt: String get() = values.getValue(PromptType.ContinueNudge)
     val replaceEmptyMessagePrompt: String get() = values.getValue(PromptType.ReplaceEmptyMessage)
     override val worldInfoFormat: String get() = values.getValue(PromptType.WorldInfoFormat)

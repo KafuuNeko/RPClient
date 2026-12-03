@@ -1426,6 +1426,7 @@
         <item quantity="other">%1$d items</item>
     </plurals>
     <string name="prompt_catalog_group_nudge_title">Group speaker constraints</string>
+    <string name="prompt_catalog_character_reply_nudge_title">Character reply fallback</string>
     <string name="prompt_catalog_continue_title">Character reply continuation</string>
     <string name="prompt_catalog_impersonation_title">Single-chat user writing</string>
     <string name="prompt_catalog_user_writing_title">Single-chat draft continuation</string>

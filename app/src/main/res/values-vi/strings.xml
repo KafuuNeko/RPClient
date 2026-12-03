@@ -1416,6 +1416,7 @@ Thất bại: %2$d</string>
         <item quantity="other">%1$d mục</item>
     </plurals>
     <string name="prompt_catalog_group_nudge_title">Ràng buộc nhân vật phát ngôn trong nhóm</string>
+    <string name="prompt_catalog_character_reply_nudge_title">Chỉ dẫn dự phòng cho phản hồi của nhân vật</string>
     <string name="prompt_catalog_continue_title">Chỉ dẫn viết tiếp phản hồi nhân vật</string>
     <string name="prompt_catalog_impersonation_title">Chỉ dẫn viết thay người dùng trong trò chuyện riêng</string>
     <string name="prompt_catalog_user_writing_title">Chỉ dẫn nối bản nháp trong trò chuyện riêng</string>

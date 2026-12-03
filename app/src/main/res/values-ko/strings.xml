@@ -1409,6 +1409,7 @@
         <item quantity="other">%1$d개</item>
     </plurals>
     <string name="prompt_catalog_group_nudge_title">그룹 발언 캐릭터 제약</string>
+    <string name="prompt_catalog_character_reply_nudge_title">캐릭터 응답용 대체 지시</string>
     <string name="prompt_catalog_continue_title">캐릭터 답변 이어 쓰기 지침</string>
     <string name="prompt_catalog_impersonation_title">개인 대화 사용자 대필 지침</string>
     <string name="prompt_catalog_user_writing_title">개인 대화 초안 이어 쓰기 지침</string>

@@ -1429,6 +1429,7 @@ Falhas: %2$d</string>
         <item quantity="other">%1$d itens</item>
     </plurals>
     <string name="prompt_catalog_group_nudge_title">Restrições de quem fala no grupo</string>
+    <string name="prompt_catalog_character_reply_nudge_title">Instrução de reserva para a resposta do personagem</string>
     <string name="prompt_catalog_continue_title">Instruções para continuar uma resposta</string>
     <string name="prompt_catalog_impersonation_title">Escrita como usuário em chat individual</string>
     <string name="prompt_catalog_user_writing_title">Continuação de rascunho em chat individual</string>

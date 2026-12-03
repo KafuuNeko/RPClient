@@ -854,12 +854,14 @@ private class ChatPromptBuildSession(
         if (context.summaryInstruction != null) return drafts
         if (!context.generationMode.usesCharacterReplyTask()) return drafts
         if (drafts.lastOrNull()?.role == LLMMessageRole.User) return drafts
-        val nudge = PromptPiece.required(
+        val nudge = resolveCharacterReplyNudge(mPreferences.characterReplyNudgePrompt, mMacroScope)
+        return drafts + PromptMessageDraft(
             role = LLMMessageRole.User,
-            content = DEFAULT_CHARACTER_REPLY_NUDGE,
-            sourceKind = PromptSourceKind.CharacterReplyNudge,
-        ).resolve()
-        return drafts + nudge
+            content = nudge.text.trim(),
+            source = PromptSource(PromptSourceKind.CharacterReplyNudge),
+            retentionPriority = PRIORITY_ESSENTIAL,
+            canDrop = false,
+        )
     }
 
     /** 特殊模式即使上下文为空，也不能回退到要求角色回复的主提示词。 */
@@ -1141,9 +1143,6 @@ private class ChatPromptBuildSession(
 
         /** 角色深度提示在同一深度插入时的内部排序序号。 */
         const val CHARACTER_NOTE_ORDER = Int.MIN_VALUE + 4
-
-        /** 兜底的角色回复触发引导词，当未开启指定 Nudge 时确保 Prompt 末尾由 User 轮次触发角色生成。 */
-        const val DEFAULT_CHARACTER_REPLY_NUDGE = "[Write {{char}}'s next reply.]"
     }
 }
 

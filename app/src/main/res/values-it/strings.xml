@@ -1404,6 +1404,7 @@ Non riusciti: %2$d</string>
         <item quantity="other">%1$d elementi</item>
     </plurals>
     <string name="prompt_catalog_group_nudge_title">Vincoli sul personaggio che parla nel gruppo</string>
+    <string name="prompt_catalog_character_reply_nudge_title">Istruzione di riserva per la risposta del personaggio</string>
     <string name="prompt_catalog_continue_title">Istruzioni per continuare una risposta</string>
     <string name="prompt_catalog_impersonation_title">Scrittura come utente nella chat singola</string>
     <string name="prompt_catalog_user_writing_title">Continuazione della bozza nella chat singola</string>
