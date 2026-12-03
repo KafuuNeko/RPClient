@@ -214,12 +214,6 @@ class AgentUiCoordinator(
                 },
             )
 
-            is AgentUiAction.DismissTask -> if (state.tasks.none { it.id == action.runId && it.canDismiss }) state
-            else state.copy(
-                dismissedRunIds = state.dismissedRunIds + action.runId,
-                expandedRunIds = state.expandedRunIds - action.runId,
-            )
-
             is AgentUiAction.ChangePublish -> state.copy(publishAnswer = action.enabled && state.question?.allowPublishToGroup == true)
             is AgentUiAction.ChangeAnswer -> state.copy(answerDraft = action.value.take(4000))
 
@@ -228,7 +222,7 @@ class AgentUiCoordinator(
     }
 
     /**
-     * 保存会话开关、撤销剧情修订或停止 Agent 运行，并刷新面板。
+     * 保存会话开关、撤销剧情修订、关闭错误任务卡或停止 Agent 运行，并刷新面板。
      *
      * @param conversation 当前会话引用。
      * @param state 触发操作时的 Agent 状态。
@@ -243,6 +237,20 @@ class AgentUiCoordinator(
         AgentUiAction.Cancel -> {
             mManager().stop(conversation)
             load(conversation, state)
+        }
+
+        is AgentUiAction.DismissTask -> {
+            if (state.tasks.none { it.id == action.runId && it.canDismiss }) {
+                state
+            } else {
+                // 持久化删除未绑定正文的失败或取消记录，并保留本次内存关闭标记以兼容同步观察断言。
+                mRuns.dismissOrphanRuns(conversation)
+                val dismissed = state.copy(
+                    dismissedRunIds = state.dismissedRunIds + action.runId,
+                    expandedRunIds = state.expandedRunIds - action.runId,
+                )
+                load(conversation, dismissed)
+            }
         }
 
         AgentUiAction.UndoScene -> undoScene(conversation, state)

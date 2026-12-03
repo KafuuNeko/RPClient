@@ -71,6 +71,7 @@ private const val HISTORY_LOAD_THRESHOLD = 4
  * @param onReturnToLatest 从搜索定位一键返回最新消息的回调
  * @param onReachLatestMessage 滚动到真实末尾时回传尾消息以退出搜索定位的回调
  * @param modifier 列表区域修饰符
+ * @param followBottomKey 可选的外部交互触发键；变化时（例如确认/提交 Agent 工具操作或弹出待处理卡）恢复贴底跟随
  * @param startHeader 没有更早历史时展示在消息顶部的可选头部内容
  * @param emptyContent 消息为空时展示的可选占位内容；为空时仍渲染包含 [startHeader] 的列表
  * @param messageContent 单条消息气泡的渲染槽位
@@ -91,6 +92,7 @@ internal fun <T> ConversationMessageList(
     onReturnToLatest: () -> Unit,
     onReachLatestMessage: (T) -> Unit,
     modifier: Modifier = Modifier,
+    followBottomKey: Any? = null,
     startHeader: (@Composable () -> Unit)? = null,
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
     messageContent: @Composable (index: Int, message: T) -> Unit,
@@ -123,6 +125,7 @@ internal fun <T> ConversationMessageList(
         headerCount = headerCount,
         searchAnchorMessageId = searchAnchorMessageId,
         expandedThinkBlockIds = expandedThinkBlockIds,
+        followBottomKey = followBottomKey,
     )
 
     if (messages.isEmpty() && emptyContent != null) {
@@ -156,9 +159,10 @@ internal fun <T> ConversationMessageList(
                         coroutineScope.launch {
                             // 尺寸回调仍处于测量阶段，下一帧再滚动以免重入布局。
                             withFrameNanos { }
-                            if (flags.shouldFollowBottom && delta > 0) {
+                            // 处于贴底跟随时，无论底栏/键盘展开还是收起都保持贴底，避免负向 delta 将列表拉回顶部。
+                            if (flags.shouldFollowBottom) {
                                 listState.scrollToItem(latestMessagesSize + latestHeaderCount)
-                            } else {
+                            } else if (delta > 0f || listState.canScrollForward) {
                                 listState.dispatchRawDelta(delta)
                             }
                         }
@@ -343,9 +347,11 @@ private fun <T> ObserveAutoScrollPosition(
     headerCount: Int,
     searchAnchorMessageId: String?,
     expandedThinkBlockIds: Set<String>,
+    followBottomKey: Any?,
 ) {
     val tailMessageId = messages.lastOrNull()?.let(itemId)
     val tailContentKey = messages.lastOrNull()?.let(itemContentKey)
+    var lastFollowBottomKey by remember { mutableStateOf(followBottomKey) }
 
     // 仅在首次加载、锚点进入或尾部消息身份变化时跳转，头部追加历史不打断当前阅读位置。
     LaunchedEffect(tailMessageId, searchAnchorMessageId) {
@@ -369,6 +375,16 @@ private fun <T> ObserveAutoScrollPosition(
         }
         flags.lastTailMessageId = tailMessageId
         flags.lastSearchAnchor = searchAnchorMessageId
+    }
+
+    // Agent 弹出或收起确认/输入面板及恢复执行时，等待本帧布局尺寸稳定后再平滑定位至最底部。
+    LaunchedEffect(followBottomKey) {
+        if (followBottomKey == lastFollowBottomKey) return@LaunchedEffect
+        lastFollowBottomKey = followBottomKey
+        if (searchAnchorMessageId != null || messages.isEmpty()) return@LaunchedEffect
+        flags.shouldFollowBottom = true
+        withFrameNanos { }
+        listState.scrollToItem(messages.size + headerCount)
     }
 
     // 内容流式生成或思考块折叠变动时，若处于跟随状态则持续贴底。

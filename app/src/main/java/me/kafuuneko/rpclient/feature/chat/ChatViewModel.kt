@@ -267,8 +267,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val localState = if (preserveLocalUi) {
             state.copy(
                 expandedRunIds = mAgentPanelState.expandedRunIds,
-                dismissedRunIds = mAgentPanelState.dismissedRunIds.intersect(state.tasks.map { it.id }
-                    .toSet()),
+                dismissedRunIds = mAgentPanelState.dismissedRunIds,
                 dialog = mAgentPanelState.dialog,
                 answerDraft = mAgentPanelState.answerDraft.takeIf { mAgentPanelState.question == state.question }
                     .orEmpty(),
@@ -316,9 +315,19 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 )
             }
             mLastGenerationUsedAgent = true
-            // 恢复运行立即进入请求态，使输入栏停止按钮和顶栏状态同步生效。
+            val submittedRunId = ui.agentState.question?.runId
+            // 提交确认或回答后立即收起等待卡并进入请求态，避免短暂闪现清除等待按钮并同步跟底。
+            mAgentPanelState = mAgentPanelState.copy(
+                question = null,
+                answerDraft = "",
+                publishAnswer = false,
+                errorRes = null,
+                tasks = mAgentPanelState.tasks.map { item ->
+                    if (item.id == submittedRunId) item.copy(waiting = false) else item
+                },
+            )
             ui.copy(
-                agentState = mAgentPanelState.copy(errorRes = null),
+                agentState = mAgentPanelState,
                 conversationState = ui.conversationState.copy(
                     generationState = ChatGenerationState.Requesting,
                 ),

@@ -197,28 +197,30 @@ internal fun GroupChatNormalPage(
                     emitIntent(GroupChatUiIntent.ImageAction(action = action))
                 },
             )
-            AgentPendingTasks(state.agentState) {
-                emitIntent(
-                    GroupChatUiIntent.AgentAction(it)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AgentPendingTasks(state.agentState) {
+                    emitIntent(
+                        GroupChatUiIntent.AgentAction(it)
+                    )
+                }
+                Composer(
+                    draft = conversation.inputDraft,
+                    generating = generating,
+                    writingState = impersonating?.writing,
+                    onToggleReasoning = { emitIntent(GroupChatUiIntent.ToggleWritingReasoning) },
+                    onImpersonate = { emitIntent(GroupChatUiIntent.ImpersonateUser) },
+                    imageState = state.imageState,
+                    onDraftChange = { text ->
+                        emitIntent(GroupChatUiIntent.ChangeInputDraft(text))
+                    },
+                    onSend = { emitIntent(GroupChatUiIntent.SendMessage) },
+                    onStop = { emitIntent(GroupChatUiIntent.StopGeneration) },
+                    onImageAction = { action -> emitIntent(GroupChatUiIntent.ImageAction(action)) },
+                    canContinue = canContinue,
+                    onContinue = { emitIntent(GroupChatUiIntent.ContinueLast) },
+                    onSummarize = { emitIntent(GroupChatUiIntent.SummarizeNow) },
                 )
             }
-            Composer(
-                draft = conversation.inputDraft,
-                generating = generating,
-                writingState = impersonating?.writing,
-                onToggleReasoning = { emitIntent(GroupChatUiIntent.ToggleWritingReasoning) },
-                onImpersonate = { emitIntent(GroupChatUiIntent.ImpersonateUser) },
-                imageState = state.imageState,
-                onDraftChange = { text ->
-                    emitIntent(GroupChatUiIntent.ChangeInputDraft(text))
-                },
-                onSend = { emitIntent(GroupChatUiIntent.SendMessage) },
-                onStop = { emitIntent(GroupChatUiIntent.StopGeneration) },
-                onImageAction = { action -> emitIntent(GroupChatUiIntent.ImageAction(action)) },
-                canContinue = canContinue,
-                onContinue = { emitIntent(GroupChatUiIntent.ContinueLast) },
-                onSummarize = { emitIntent(GroupChatUiIntent.SummarizeNow) },
-            )
         },
         content = { padding ->
             Column(
@@ -277,6 +279,11 @@ internal fun GroupChatNormalPage(
                         }
                     },
                     modifier = Modifier.weight(1f),
+                    followBottomKey = listOf(
+                        activeLiveAgentTask?.id,
+                        waitingAgentTask?.id,
+                        state.agentState.question?.invocationId,
+                    ),
                     emptyContent = { emptyModifier ->
                         EmptyConversation(modifier = emptyModifier)
                     },

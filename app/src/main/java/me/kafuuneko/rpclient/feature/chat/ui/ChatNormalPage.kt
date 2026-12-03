@@ -210,6 +210,11 @@ internal fun ChatNormalPage(
                 }
             },
             modifier = Modifier.weight(1f),
+            followBottomKey = listOf(
+                activeLiveAgentTask?.id,
+                waitingAgentTask?.id,
+                state.agentState.question?.invocationId,
+            ),
             startHeader = {
                 ConversationStartHeader(
                     session = state.session,

@@ -159,7 +159,26 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
 }
 
 /**
- * 在输入栏上方展示待处理和没有角色消息承载的终态任务。
+ * 筛选需要展示在输入栏上方的待处理任务。
+ * - 优先展示等待用户输入或确认的活动任务，不与历史错误卡混排。
+ * - 无等待任务时仅当最近一次运行是未绑定正文的异常终态且未被关闭时展示该单条记录，避免历史旧错误反复堆叠。
+ *
+ * @param state 按创建时间倒序排列的 Agent 面板状态。
+ * @return 待在输入栏上方展示的任务列表。
+ */
+internal fun selectPendingAgentTasks(state: AgentUiState): List<AgentTaskItem> {
+    val waitingTasks = state.tasks.filter { task -> task.messageId == null && task.waiting }
+    if (waitingTasks.isNotEmpty()) return waitingTasks
+    val latest = state.tasks.firstOrNull() ?: return emptyList()
+    return if (latest.canDismiss && latest.id !in state.dismissedRunIds) {
+        listOf(latest)
+    } else {
+        emptyList()
+    }
+}
+
+/**
+ * 在输入栏上方展示待处理和最近一次未绑定消息的异常终态任务。
  * - 生成中的正文与已绑定消息的任务由对应聊天气泡承载。
  */
 @Composable
@@ -167,17 +186,15 @@ fun AgentPendingTasks(
     state: AgentUiState,
     emit: (AgentUiAction) -> Unit
 ) {
-    // 隐藏玩家已关闭的终态任务，运行中的正文仍留在聊天列表。
-    val tasks = state.tasks.filter { task ->
-        task.id !in state.dismissedRunIds && task.messageId == null && (task.waiting || task.canDismiss)
-    }
+    val tasks = selectPendingAgentTasks(state)
     if (tasks.isEmpty()) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 320.dp)
+            .heightIn(max = 380.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         tasks.forEach { task ->
             AgentTaskCard(

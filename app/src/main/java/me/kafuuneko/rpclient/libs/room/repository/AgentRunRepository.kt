@@ -72,6 +72,11 @@ class AgentRunRepository(
     /** 观察指定身份域的运行摘要。 */
     fun observe(conversation: ConversationRef) = mDao.observeRuns(conversation.key)
 
+    /** 永久清理当前会话未绑定正文的终态异常运行，确保关闭错误任务卡后重进页面不再重现。 */
+    suspend fun dismissOrphanRuns(conversation: ConversationRef) {
+        mDao.deleteDismissibleRuns(conversation.key)
+    }
+
     /** 读取当前应用级策略；缺失的选择回到内置默认。 */
     suspend fun policy(): AgentPolicy =
         policy(AppModel.activeAgentPolicyId) ?: mBuiltinPolicy

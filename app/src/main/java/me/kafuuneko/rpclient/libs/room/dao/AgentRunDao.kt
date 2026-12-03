@@ -88,6 +88,18 @@ interface AgentRunDao {
     @Query("DELETE FROM agent_run_checkpoints WHERE runId = :runId")
     suspend fun clearCheckpoints(runId: String)
 
+    /** 清理当前会话未绑定正文的失败、中断、过期或取消运行，避免关闭任务卡后重进页面再次出现。 */
+    @Query(
+        """
+        DELETE FROM agent_runs
+        WHERE conversationKey = :key
+            AND messageId IS NULL
+            AND activeConversationKey IS NULL
+            AND state IN ('Failed', 'Interrupted', 'Expired', 'Cancelled')
+        """
+    )
+    suspend fun deleteDismissibleRuns(key: String)
+
     /** 读取同批次累计成本，不把后继群成员当作全新根限额。 */
     @Query("SELECT * FROM agent_runs WHERE batchId = :batchId AND conversationKey = :key")
     suspend fun batchRuns(batchId: String, key: String): List<AgentRun>
