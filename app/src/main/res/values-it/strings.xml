@@ -1550,4 +1550,7 @@ Non riusciti: %2$d</string>
     <string name="about_privacy_notice_desc">Archiviazione locale, zero telemetria e flusso dati</string>
     <string name="about_privacy_notice_action">Visualizza</string>
     <string name="story_clipboard_too_large">Il testo è troppo lungo per essere copiato.</string>
+    <string name="provider_lan_allow">Consenti l’accesso ai modelli sulla rete locale</string>
+    <string name="provider_lan_open_settings">Apri le impostazioni per consentire l’accesso alla rete locale</string>
+    <string name="generation_error_network_lan_hint">Impossibile raggiungere il servizio del modello. Verifica la connessione. Se il modello è in esecuzione su un altro dispositivo della rete, consenti l’accesso alla rete locale nella configurazione del modello.</string>
 </resources>

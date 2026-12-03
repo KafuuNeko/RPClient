@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -237,7 +236,7 @@ class JsonViewerRenderingTest {
             copyWord(word = "visiblecopy", screenshotName = "issue23-json-source-selection")
             compose.onNode(mVerticalList)
                 .performScrollToNode(hasText("latercopy", substring = true))
-            copyWord(word = "latercopy")
+            copyWord(word = "latercopy", centerInList = true)
         }
     }
 
@@ -263,16 +262,38 @@ class JsonViewerRenderingTest {
     }
 
     /** 通过排版坐标长按目标词，并核对系统复制后的实际剪贴板内容。 */
-    private fun copyWord(word: String, screenshotName: String? = null) {
+    private fun copyWord(
+        word: String,
+        screenshotName: String? = null,
+        centerInList: Boolean = false
+    ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        // Android 8 首次获取剪贴板服务时要求调用线程有 Looper。
+        val clipboard = compose.runOnIdle { context.getSystemService(ClipboardManager::class.java) }
         val layouts = mutableListOf<TextLayoutResult>()
         val text = compose.onNodeWithText(word, substring = true)
         text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         val offset = layout.layoutInput.text.text.indexOf(word) + word.length / 2
-        text.performTouchInput { longClick(layout.getBoundingBox(offset).center) }
+        val character = layout.getBoundingBox(offset).center
+        if (centerInList) {
+            // 惰性列表只保证源码块出现，目标行可能仍在屏外或被系统剪贴板预览遮挡。
+            val list = compose.onNode(mVerticalList)
+            val wordY = text.fetchSemanticsNode().positionInRoot.y + character.y
+            val scroll = wordY - list.fetchSemanticsNode().boundsInRoot.center.y
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, scroll) }
+            compose.waitForIdle()
+        }
+        // 长按和抬手分帧，确保选区已经提交后，原生浮动工具栏才计算可用动作。
+        val node = text.fetchSemanticsNode()
+        text.performTouchInput {
+            down(node.positionInRoot + character - node.boundsInRoot.topLeft)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            move()
+        }
+        compose.waitForIdle()
+        text.performTouchInput { up() }
         if (screenshotName != null) screenshot(screenshotName)
         // 浮动工具栏属于原生窗口，通过无障碍操作验证真实复制路径。
         compose.clickSelectionMenuItem(context.getString(android.R.string.copy))

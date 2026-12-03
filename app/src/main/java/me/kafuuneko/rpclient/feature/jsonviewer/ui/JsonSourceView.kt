@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -18,6 +17,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,7 +68,10 @@ internal fun JsonSourceView(state: JsonSourceState, scrollState: LazyListState) 
             contentPadding = PaddingValues(14.dp),
         ) {
             if (state.isRaw) item { SourceNotice(R.string.json_source_invalid) }
-            items(items = state.blocks) { block -> SourceBlock(block) }
+            items(count = state.blocks.size) { index ->
+                // 列表回收节点时重建选择容器，使工具栏和当前文本共享选区。
+                key(index) { SourceBlock(state.blocks[index]) }
+            }
         }
     }
 }

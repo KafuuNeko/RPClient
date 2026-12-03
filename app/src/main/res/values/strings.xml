@@ -1571,4 +1571,7 @@
     <string name="about_privacy_notice_desc">Local storage, zero telemetry, and data flow</string>
     <string name="about_privacy_notice_action">View</string>
     <string name="story_clipboard_too_large">The text is too large to copy.</string>
+    <string name="provider_lan_allow">Allow access to models on the local network</string>
+    <string name="provider_lan_open_settings">Open settings to allow local network access</string>
+    <string name="generation_error_network_lan_hint">Could not reach the model service. Check your connection. If the model runs on another device on your network, allow local network access in the model configuration.</string>
 </resources>

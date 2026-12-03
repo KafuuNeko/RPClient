@@ -1560,4 +1560,7 @@ Thất bại: %2$d</string>
     <string name="about_privacy_notice_desc">Lưu trữ cục bộ, không theo dõi và luồng dữ liệu</string>
     <string name="about_privacy_notice_action">Xem</string>
     <string name="story_clipboard_too_large">Văn bản quá dài để sao chép.</string>
+    <string name="provider_lan_allow">Cho phép truy cập mô hình trên mạng cục bộ</string>
+    <string name="provider_lan_open_settings">Mở phần cài đặt để cho phép truy cập mạng cục bộ</string>
+    <string name="generation_error_network_lan_hint">Không thể kết nối với dịch vụ mô hình. Hãy kiểm tra kết nối mạng. Nếu mô hình chạy trên thiết bị khác trong mạng của bạn, hãy cho phép truy cập mạng cục bộ trong phần cấu hình mô hình.</string>
 </resources>

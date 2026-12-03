@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.llmprovideredit.presentation
 
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.ProviderPreset
+import me.kafuuneko.rpclient.libs.core.IViewEvent
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.ImageQuality
 import me.kafuuneko.rpclient.libs.llm.model.ImageTokenEstimatorType
@@ -31,6 +32,13 @@ sealed class LLMProviderEditUiIntent {
     data class ChangeProtocol(val value: LLMProviderProtocol) : LLMProviderEditUiIntent()
 
     data class ChangeBaseUrl(val value: String) : LLMProviderEditUiIntent()
+
+    data class LocalNetworkPermissionChanged(
+        val missing: Boolean,
+        val requiresSettings: Boolean = false,
+    ) : LLMProviderEditUiIntent()
+
+    data object AllowLocalNetwork : LLMProviderEditUiIntent()
 
     data object ShowApiKeyEditor : LLMProviderEditUiIntent()
 
@@ -108,3 +116,6 @@ sealed class LLMProviderEditUiIntent {
 
     data object DismissDialog : LLMProviderEditUiIntent()
 }
+
+/** 用户主动授权时，由编辑页宿主打开系统权限弹窗或应用设置。 */
+internal data class RequestLocalNetworkAccess(val openSettings: Boolean) : IViewEvent

@@ -1,6 +1,9 @@
 package me.kafuuneko.rpclient
 
+import android.app.ActivityManager
 import android.app.Application
+import android.os.Build
+import android.os.Process
 import androidx.room.Room
 import com.chibatching.kotpref.Kotpref
 import com.google.gson.Gson
@@ -91,6 +94,14 @@ class RPClientApp : Application() {
     /** 按原有启动顺序初始化偏好、业务数据和文件回收服务。 */
     override fun onCreate() {
         super.onCreate()
+        // 恢复后的前台重启页运行在独立进程，只有主进程可以打开偏好和数据库。
+        val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            getProcessName()
+        } else {
+            getSystemService(ActivityManager::class.java).runningAppProcesses
+                ?.firstOrNull { it.pid == Process.myPid() }?.processName
+        }
+        if (processName != applicationInfo.processName) return
         Kotpref.init(this)
         val koinApplication = startKoin {
             androidContext(this@RPClientApp)

@@ -1553,4 +1553,7 @@
     <string name="about_privacy_notice_desc">로컬 저장, 텔레메트리 없음 및 데이터 흐름</string>
     <string name="about_privacy_notice_action">보기</string>
     <string name="story_clipboard_too_large">텍스트가 너무 길어 복사할 수 없습니다.</string>
+    <string name="provider_lan_allow">로컬 네트워크의 모델에 연결 허용</string>
+    <string name="provider_lan_open_settings">설정을 열어 로컬 네트워크 접근 허용</string>
+    <string name="generation_error_network_lan_hint">모델 서비스에 연결할 수 없습니다. 네트워크 연결을 확인하세요. 같은 네트워크의 다른 기기에서 모델을 실행 중이라면 모델 설정에서 로컬 네트워크 접근을 허용하세요.</string>
 </resources>

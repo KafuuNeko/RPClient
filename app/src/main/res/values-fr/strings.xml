@@ -1571,4 +1571,7 @@
     <string name="about_privacy_notice_desc">Stockage local, zéro télémétrie et flux de données</string>
     <string name="about_privacy_notice_action">Voir</string>
     <string name="story_clipboard_too_large">Le texte est trop long pour être copié.</string>
+    <string name="provider_lan_allow">Autoriser les connexions aux modèles du réseau local</string>
+    <string name="provider_lan_open_settings">Ouvrir les paramètres pour autoriser l’accès au réseau local</string>
+    <string name="generation_error_network_lan_hint">Connexion au service du modèle impossible. Vérifiez votre connexion. Si le modèle fonctionne sur un autre appareil de votre réseau, autorisez l’accès au réseau local dans la configuration du modèle.</string>
 </resources>

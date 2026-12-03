@@ -1575,4 +1575,7 @@ Falhas: %2$d</string>
     <string name="about_privacy_notice_desc">Armazenamento local, zero telemetria e fluxo de dados</string>
     <string name="about_privacy_notice_action">Ver</string>
     <string name="story_clipboard_too_large">O texto é grande demais para copiar.</string>
+    <string name="provider_lan_allow">Permitir acesso a modelos na rede local</string>
+    <string name="provider_lan_open_settings">Abrir as configurações para permitir o acesso à rede local</string>
+    <string name="generation_error_network_lan_hint">Não foi possível conectar ao serviço do modelo. Verifique a conexão. Se o modelo estiver em outro dispositivo da sua rede, permita o acesso à rede local na configuração do modelo.</string>
 </resources>

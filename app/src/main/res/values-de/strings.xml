@@ -1564,4 +1564,7 @@
     <string name="about_privacy_notice_desc">Lokale Speicherung, keine Telemetrie, Datenfluss</string>
     <string name="about_privacy_notice_action">Ansehen</string>
     <string name="story_clipboard_too_large">Der Text ist zu lang, um ihn zu kopieren.</string>
+    <string name="provider_lan_allow">Zugriff auf Modelle im lokalen Netzwerk erlauben</string>
+    <string name="provider_lan_open_settings">Einstellungen für den lokalen Netzwerkzugriff öffnen</string>
+    <string name="generation_error_network_lan_hint">Der Modelldienst ist nicht erreichbar. Prüfe die Verbindung. Läuft das Modell auf einem anderen Gerät im lokalen Netzwerk, erlaube den lokalen Netzwerkzugriff in der Modellkonfiguration.</string>
 </resources>

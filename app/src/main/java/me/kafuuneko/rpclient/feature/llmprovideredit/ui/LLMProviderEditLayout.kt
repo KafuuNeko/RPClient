@@ -102,6 +102,7 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEdi
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditTestState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiIntent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiState
+import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LocalNetworkAccess
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogFailure
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
@@ -212,6 +213,7 @@ private fun LLMProviderEditNormal(
             item {
                 BasicPanel(
                     form = state.form,
+                    localNetworkAccess = state.localNetworkAccess,
                     modelCatalogState = state.modelCatalogState,
                     emit = emit
                 )
@@ -298,6 +300,7 @@ private fun ProviderPresetsSection(
 @Composable
 private fun BasicPanel(
     form: LLMProviderEditForm,
+    localNetworkAccess: LocalNetworkAccess,
     modelCatalogState: LLMProviderEditModelCatalogState,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
@@ -313,6 +316,19 @@ private fun BasicPanel(
             value = form.baseUrl,
             onChange = { text -> LLMProviderEditUiIntent.ChangeBaseUrl(text).emit() },
         )
+        if (localNetworkAccess != LocalNetworkAccess.Available) {
+            TextButton(onClick = { LLMProviderEditUiIntent.AllowLocalNetwork.emit() }) {
+                Text(
+                    stringResource(
+                        if (localNetworkAccess == LocalNetworkAccess.SettingsRequired) {
+                            R.string.provider_lan_open_settings
+                        } else {
+                            R.string.provider_lan_allow
+                        }
+                    )
+                )
+            }
+        }
         ModernCredentialControl(
             title = stringResource(R.string.api_key),
             icon = Icons.Rounded.Key,

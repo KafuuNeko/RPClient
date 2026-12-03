@@ -1555,4 +1555,7 @@
     <string name="about_privacy_notice_desc">本地存储、零遥测与数据流向</string>
     <string name="about_privacy_notice_action">查看</string>
     <string name="story_clipboard_too_large">文本太长，无法复制。</string>
+    <string name="provider_lan_allow">允许连接局域网模型</string>
+    <string name="provider_lan_open_settings">打开系统设置以允许局域网访问</string>
+    <string name="generation_error_network_lan_hint">无法连接模型服务。请检查网络连接。如果模型运行在局域网内的其他设备上，请在模型配置中允许局域网访问。</string>
 </resources>

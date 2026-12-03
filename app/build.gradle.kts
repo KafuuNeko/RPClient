@@ -31,7 +31,7 @@ android {
             if (isForkRelease) "me.kafuuneko.rpclient.third" else "me.kafuuneko.rpclient"
 
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 20260405
         versionName = "2026.4.5"
 

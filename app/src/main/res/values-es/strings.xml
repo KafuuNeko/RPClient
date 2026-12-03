@@ -1572,4 +1572,7 @@
     <string name="about_privacy_notice_desc">Almacenamiento local, cero telemetría y flujo de datos</string>
     <string name="about_privacy_notice_action">Ver</string>
     <string name="story_clipboard_too_large">El texto es demasiado largo para copiarlo.</string>
+    <string name="provider_lan_allow">Permitir el acceso a modelos de la red local</string>
+    <string name="provider_lan_open_settings">Abrir los ajustes para permitir el acceso a la red local</string>
+    <string name="generation_error_network_lan_hint">No se pudo conectar con el servicio del modelo. Comprueba la conexión. Si el modelo se ejecuta en otro dispositivo de tu red, permite el acceso a la red local en la configuración del modelo.</string>
 </resources>

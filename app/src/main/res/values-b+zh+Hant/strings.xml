@@ -1553,4 +1553,7 @@
     <string name="about_privacy_notice_desc">本地儲存、零遙測與資料流向</string>
     <string name="about_privacy_notice_action">查看</string>
     <string name="story_clipboard_too_large">文字過長，無法複製。</string>
+    <string name="provider_lan_allow">允許連線至區域網路模型</string>
+    <string name="provider_lan_open_settings">開啟系統設定以允許區域網路存取</string>
+    <string name="generation_error_network_lan_hint">無法連線至模型服務。請檢查網路連線。如果模型在區域網路的其他裝置上執行，請在模型設定中允許區域網路存取。</string>
 </resources>

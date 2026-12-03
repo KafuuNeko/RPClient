@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- 允许选择菜单发现翻译、朗读等第三方文本处理入口。 -->
     <queries>
@@ -39,6 +40,10 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".feature.backuprestore.RestoreRestartActivity"
+            android:exported="false"
+            android:process=":restore_restart" />
         <activity
             android:name=".feature.backuprestore.BackupRestoreActivity"
             android:exported="false"

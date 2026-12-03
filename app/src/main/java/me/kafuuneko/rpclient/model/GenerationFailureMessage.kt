@@ -8,6 +8,7 @@ import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
 import me.kafuuneko.rpclient.libs.llm.LLMProviderRequestException
 import me.kafuuneko.rpclient.libs.llm.UnavailableLLMProviderSelectionException
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
+import me.kafuuneko.rpclient.libs.llm.isLocalNetworkPermissionMissing
 
 /** 模型配置引导对话框所需的脱敏展示内容。 */
 internal data class ModelSettingsGuideContent(
@@ -192,7 +193,11 @@ private fun GenerationFailure.toGenerationFailureMessage(
         context.getString(R.string.generation_error_http_named, text, statusCode)
     } ?: context.getString(R.string.generation_error_http, statusCode)
 
-    GenerationFailure.Network -> context.getString(R.string.generation_error_network)
+    GenerationFailure.Network -> context.getString(
+        if (context.isLocalNetworkPermissionMissing()) R.string.generation_error_network_lan_hint
+        else R.string.generation_error_network,
+    )
+
     is GenerationFailure.EmptyResponse -> context.getString(R.string.generation_error_empty_response)
     GenerationFailure.Unknown -> context.getString(fallbackMessageResId)
 }

@@ -1560,4 +1560,7 @@ Gagal: %2$d</string>
     <string name="about_privacy_notice_desc">Penyimpanan lokal, tanpa telemetri, dan alur data</string>
     <string name="about_privacy_notice_action">Lihat</string>
     <string name="story_clipboard_too_large">Teks terlalu panjang untuk disalin.</string>
+    <string name="provider_lan_allow">Izinkan akses ke model di jaringan lokal</string>
+    <string name="provider_lan_open_settings">Buka setelan untuk mengizinkan akses jaringan lokal</string>
+    <string name="generation_error_network_lan_hint">Tidak dapat terhubung ke layanan model. Periksa koneksi Anda. Jika model berjalan di perangkat lain di jaringan Anda, izinkan akses jaringan lokal di konfigurasi model.</string>
 </resources>

@@ -24,6 +24,8 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEdi
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditTestState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiIntent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiState
+import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LocalNetworkAccess
+import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.RequestLocalNetworkAccess
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
@@ -95,6 +97,27 @@ class LLMProviderEditViewModel :
             showImageTokenEstimator = form.canEstimateImages(),
             requestExtensionsState = form.toRequestExtensionsState(),
         ).setup()
+    }
+
+    /** 同步系统权限；从系统弹窗返回时保留已确认的应用设置入口。 */
+    @UiIntentObserver(LLMProviderEditUiIntent.LocalNetworkPermissionChanged::class)
+    private fun onLocalNetworkPermissionChanged(intent: LLMProviderEditUiIntent.LocalNetworkPermissionChanged) {
+        val state = getOrNull<LLMProviderEditUiState.Normal>() ?: return
+        val access = when {
+            !intent.missing -> LocalNetworkAccess.Available
+            intent.requiresSettings -> LocalNetworkAccess.SettingsRequired
+            state.localNetworkAccess == LocalNetworkAccess.Available -> LocalNetworkAccess.Requestable
+            else -> state.localNetworkAccess
+        }
+        state.copy(localNetworkAccess = access).setup()
+    }
+
+    /** 仅在用户选择连接局域网模型时请求授权。 */
+    @UiIntentObserver(LLMProviderEditUiIntent.AllowLocalNetwork::class)
+    private fun onAllowLocalNetwork() {
+        val state = getOrNull<LLMProviderEditUiState.Normal>() ?: return
+        if (state.localNetworkAccess == LocalNetworkAccess.Available) return
+        RequestLocalNetworkAccess(openSettings = state.localNetworkAccess == LocalNetworkAccess.SettingsRequired).tryEmit()
     }
 
     /** 处理返回操作，检查未保存修改并弹出二次确认弹窗。 */
