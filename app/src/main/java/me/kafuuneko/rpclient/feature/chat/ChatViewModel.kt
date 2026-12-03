@@ -324,7 +324,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 ),
             ).setup()
             mGenerationJob = viewModelScope.launch {
-                var handledFailure = false
+                var failure: Exception? = null
                 try {
                     val resumed = task.getOrThrow().await()
                     mPersonas.resolveChat(sessionId)?.let { persona ->
@@ -335,16 +335,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    handledFailure = true
-                    presentGenerationFailure(
-                        sessionId = sessionId,
-                        throwable = error,
-                        fallbackMessageResId = R.string.generation_failed,
-                    )
+                    failure = error
                 } finally {
                     withContext(NonCancellable) {
                         mAgentPanelState = mAgentPanelState.copy(answerDraft = "")
-                        if (!handledFailure) {
+                        if (failure == null) {
                             refreshUiState(
                                 sessionId = sessionId,
                                 generationState = ChatGenerationState.Idle,
@@ -358,6 +353,14 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                             preserveLocalUi = true,
                         )
                     }
+                }
+                // 面板收尾完成后再开放重试，避免用户操作被生成任务的并发守卫拦下。
+                failure?.let { error ->
+                    presentGenerationFailure(
+                        sessionId = sessionId,
+                        throwable = error,
+                        fallbackMessageResId = R.string.generation_failed,
+                    )
                 }
             }
             return

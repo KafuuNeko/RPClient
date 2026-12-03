@@ -342,7 +342,7 @@ class GroupChatViewModel :
                 ),
             ).setup()
             mGenerationJob = viewModelScope.launch {
-                var handledFailure = false
+                var failure: Exception? = null
                 try {
                     val completed = task.getOrThrow().await()
                     finishReplyBatches(sessionId, GroupChatGenerationMode.Normal, completed)
@@ -351,16 +351,11 @@ class GroupChatViewModel :
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    handledFailure = true
-                    presentGenerationFailure(
-                        sessionId = sessionId,
-                        throwable = error,
-                        fallbackMessageResId = R.string.generation_failed,
-                    )
+                    failure = error
                 } finally {
                     withContext(NonCancellable) {
                         mAgentPanelState = mAgentPanelState.copy(answerDraft = "")
-                        if (!handledFailure) {
+                        if (failure == null) {
                             refreshState(generationState = GroupChatGenerationState.Idle)
                         }
                         updateAgentPanel(
@@ -371,6 +366,14 @@ class GroupChatViewModel :
                             preserveLocalUi = true,
                         )
                     }
+                }
+                // 面板收尾完成后再开放重试，避免用户操作被生成任务的并发守卫拦下。
+                failure?.let { error ->
+                    presentGenerationFailure(
+                        sessionId = sessionId,
+                        throwable = error,
+                        fallbackMessageResId = R.string.generation_failed,
+                    )
                 }
             }
             return
