@@ -143,7 +143,7 @@ class AgentTaskPresenter(
     ): AgentToolCallItem {
         // 优先从目录或当前 HTTP 配置取展示名，已删除外部工具统一回退中性标签。
         val labelRes = mCatalog.find(invocation.toolId)?.labelRes
-            ?: if (invocation.toolId.startsWith("http.") && invocation.toolId !in customLabels) {
+            ?: if ((invocation.toolId.startsWith("http.") || invocation.toolId.startsWith("mcp.")) && invocation.toolId !in customLabels) {
                 R.string.tool_settings_deleted_external_tool
             } else R.string.agent_step_tools
         val label = customLabels[invocation.toolId]

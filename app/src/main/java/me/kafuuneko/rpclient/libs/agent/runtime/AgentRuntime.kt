@@ -364,6 +364,7 @@ class AgentRuntime(
                 registered?.digest.orEmpty(),
                 call.arguments,
                 call.remoteId,
+                mcpCandidates = plan.mcpCandidates.orEmpty(),
                 independent = registered?.definition?.let { it.effect == ToolEffect.ReadOnly && it.parallelSafe } == true)
         }
         // 在剩余主动预算内执行工具批次并记录主动耗时。

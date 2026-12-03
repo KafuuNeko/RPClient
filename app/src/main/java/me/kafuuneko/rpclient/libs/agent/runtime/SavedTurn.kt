@@ -31,6 +31,7 @@ internal data class SavedTurn(
     val pending: LLMToolTurn?,
     val pendingStep: Long,
     val pendingInstruction: String,
+    val mcpCandidates: Map<String, String>?,
 )
 
 @Keep

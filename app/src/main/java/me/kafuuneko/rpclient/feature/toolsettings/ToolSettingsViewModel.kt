@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
+import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agentpolicy.AgentPolicyActivity
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentPolicyItem
@@ -56,6 +58,7 @@ class ToolSettingsViewModel :
     private val mRuns by inject<AgentRunRepository>()
     private val mCredentials by inject<ToolCredentialRepository>()
     private val mTools by inject<HttpAgentTools>()
+    private val mMcp by inject<McpRepository>()
     private val mEditor by inject<ToolSettingsEditor>()
     private val mTransfer by inject<ToolConfigTransferRepository>()
     private var mPendingExport: String? = null
@@ -899,6 +902,7 @@ class ToolSettingsViewModel :
         httpTools: List<HttpToolListItem>,
     ): List<AgentPolicyItem> {
         val builtinIds = builtins.map { it.id }
+        val remote = mMcp.tools(includeDisabled = true)
         return mRuns.policies().map { listing ->
             val policy = listing.policy
             val enabledIds = mRuns.enabledTools(policy)
@@ -906,15 +910,18 @@ class ToolSettingsViewModel :
             val visibleHttpIds = httpTools
                 .filter { tool -> tool.enabled || "http.${tool.id}" in enabledIds }
                 .map { tool -> "http.${tool.id}" }
-            val enabledCount = builtinIds.count { id -> id in enabledIds } +
-                visibleHttpIds.count { id -> id in enabledIds }
+            val grants = AgentPolicyValidator.mcpGrants(policy)
+            val mcp = remote.filter { it.row.enabled || it.definition.toolId in enabledIds }
+            val enabledCount =
+                mcp.count { it.definition.toolId in enabledIds && grants[it.definition.toolId] == it.definition.configurationDigest } + builtinIds.count { id -> id in enabledIds } +
+                    visibleHttpIds.count { id -> id in enabledIds }
             AgentPolicyItem(
                 id = listing.id,
                 name = listing.name,
                 builtin = AgentPolicy.isBuiltin(listing.id),
                 active = listing.active,
                 enabledToolCount = enabledCount,
-                totalToolCount = builtinIds.size + visibleHttpIds.size,
+                totalToolCount = builtinIds.size + visibleHttpIds.size + mcp.size,
                 memoryReadOnly = policy.memoryReadOnly,
                 autoPromoteMemory = policy.autoPromoteMemory,
                 maxToolRounds = policy.maxToolRounds,

@@ -14,7 +14,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
 import me.kafuuneko.rpclient.libs.prompt.tool.ToolPromptSpec
 
 /** 共享领域分组，页面之间不互相引用展示模型。 */
-enum class ToolGroup { Lore, Chat, Memory, Scene, Utility, Interaction, Network }
+enum class ToolGroup { Lore, Chat, Memory, Scene, Utility, Interaction, Network, Mcp }
 
 /** 可编辑默认参数规格，实际值必须通过对应 Schema 的完整校验。 */
 data class EditableDefaultSpec(

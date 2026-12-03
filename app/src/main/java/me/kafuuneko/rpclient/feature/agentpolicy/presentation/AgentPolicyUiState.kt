@@ -79,6 +79,9 @@ data class AgentToolItem(
     val label: String? = null,
     val needsConfiguration: Boolean = false,
     val globallyDisabled: Boolean = false,
+    val mcpDigest: String? = null,
+    val contractPreview: String? = null,
+    val reviewRequired: Boolean = false,
 )
 
 /** 单次运行成本与压缩水位的可编辑草稿。 */

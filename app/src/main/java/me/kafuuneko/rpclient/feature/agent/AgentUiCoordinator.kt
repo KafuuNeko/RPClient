@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneChange
@@ -45,6 +46,7 @@ class AgentUiCoordinator(
     private val mScenes: SceneStateRepository,
     private val mProgress: AgentProgressStore,
     private val mApplication: AgentApplicationScope,
+    private val mMcp: McpRepository? = null,
     private val mToolConfigurations: ToolConfigRepository? = null,
     catalog: ToolCatalog = BuiltinToolRegistrations.catalog,
     private val mPresenter: AgentTaskPresenter = AgentTaskPresenter(mRuns, mProgress, catalog),
@@ -154,7 +156,9 @@ class AgentUiCoordinator(
             label?.let { entry.toolId to it }
         }.toMap()
         val configuredTools = mToolConfigurations?.tools().orEmpty()
-        return overrideDisplayNames + configuredTools.associate { tool ->
+        val remote = mMcp?.tools(includeDisabled = true).orEmpty()
+            .associate { it.definition.toolId to (it.row.name + " · " + it.contract.name) }
+        return remote + overrideDisplayNames + configuredTools.associate { tool ->
             "http.${tool.id}" to tool.name
         }
     }

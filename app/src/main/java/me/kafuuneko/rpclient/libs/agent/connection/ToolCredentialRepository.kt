@@ -19,8 +19,9 @@ import me.kafuuneko.rpclient.libs.security.DeviceKey
  * - Keystore 生成随机 IV 的 AES-GCM 密钥，引用作为 AAD 防止密文调包。
  * - 密文仅写 noBackupFilesDir；配置、导出和运行快照只保存不可重用的引用。
  */
-class ToolCredentialRepository(context: Context) {
-    private val mDirectory = File(context.noBackupFilesDir, "tool_credentials")
+class ToolCredentialRepository private constructor(private val mDirectory: File) {
+    constructor(context: Context) : this(File(context.noBackupFilesDir, "tool_credentials"))
+
     private val mMutex = Mutex()
 
     /**
@@ -113,7 +114,11 @@ class ToolCredentialRepository(context: Context) {
         return File(mDirectory, reference)
     }
 
-    private companion object {
-        const val KEY_ALIAS = "rpclient.http.tools.v1"
+    companion object {
+        /** MCP 密文使用独立目录，HTTP 凭据清理不会删除 MCP 修订。 */
+        fun forMcp(context: Context) =
+            ToolCredentialRepository(File(context.noBackupFilesDir, "mcp_credentials"))
+
+        private const val KEY_ALIAS = "rpclient.http.tools.v1"
     }
 }

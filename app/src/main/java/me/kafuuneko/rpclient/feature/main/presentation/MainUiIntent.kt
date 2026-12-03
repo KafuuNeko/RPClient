@@ -190,6 +190,8 @@ sealed class MainUiIntent {
 
     data object OpenToolSettings : MainUiIntent()
 
+    data object OpenMcpSettings : MainUiIntent()
+
     data object OpenRegexScripts : MainUiIntent()
 
     data object OpenRequestLogs : MainUiIntent()

@@ -1,8 +1,12 @@
 package me.kafuuneko.rpclient.feature.agentpolicy
 
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyDialogState
 import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentPolicyForm
@@ -33,6 +37,7 @@ import org.koin.core.component.inject
 class AgentPolicyViewModel :
     CoreViewModelWithEvent<AgentPolicyUiIntent, AgentPolicyUiState>(AgentPolicyUiState.Loading),
     KoinComponent {
+    private val mMcp by inject<McpRepository>()
     private val mRuns by inject<AgentRunRepository>()
     private val mConfigurations by inject<ToolConfigRepository>()
     private val mToolStatus by inject<ToolConfigurationStatus>()
@@ -269,10 +274,27 @@ class AgentPolicyViewModel :
                 globallyDisabled = !tool.enabled,
             )
         }
+        val grants = AgentPolicyValidator.mcpGrants(source)
+        val prettyGson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+        val remote = mMcp.tools(includeDisabled = true)
+            .filter { it.row.enabled || it.definition.toolId in selected }.map { tool ->
+                val def = tool.definition
+                val schemaJson = prettyGson.toJson(ToolSchemaCodec.encode(def.parameters))
+                AgentToolItem(
+                    id = def.toolId,
+                    labelRes = R.string.mcp_servers,
+                    group = ToolGroup.Mcp,
+                    label = "${tool.row.name} · ${tool.contract.name}",
+                    globallyDisabled = !tool.row.enabled,
+                    contractPreview = "${def.description}\n\n$schemaJson",
+                    mcpDigest = def.configurationDigest,
+                    reviewRequired = def.toolId in selected && grants[def.toolId] != def.configurationDigest,
+                )
+            }
         return AgentPolicyForm(
             name = if (creating) "" else source.name,
-            tools = builtins + http,
-            enabledToolIds = selected,
+            tools = builtins + http + remote,
+            enabledToolIds = selected - remote.filter { it.reviewRequired }.map { it.id }.toSet(),
             memoryReadOnly = source.memoryReadOnly,
             autoPromoteMemory = source.autoPromoteMemory,
             limits = source.toLimitDraft(),
@@ -294,6 +316,15 @@ class AgentPolicyViewModel :
             id = if (state.creating) 0 else source.id,
             name = form.name,
             toolOverridesJson = overrides,
+            mcpGrantsJson = JsonObject().apply {
+                AgentPolicyValidator.mcpGrants(source).forEach(::addProperty)
+                form.tools.filter { it.mcpDigest != null }.forEach { item ->
+                    if (item.id in form.enabledToolIds) addProperty(
+                        item.id,
+                        item.mcpDigest
+                    ) else remove(item.id)
+                }
+            }.toString(),
             memoryReadOnly = form.memoryReadOnly,
             autoPromoteMemory = form.autoPromoteMemory,
         )

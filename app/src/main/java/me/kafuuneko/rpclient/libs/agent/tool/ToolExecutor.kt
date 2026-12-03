@@ -30,6 +30,7 @@ data class ToolCallRequest(
     val argumentsJson: String,
     val remoteCallId: String? = null,
     val independent: Boolean = false,
+    val mcpCandidates: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -114,7 +115,13 @@ class ToolExecutor(
             }
             if (claim.invocation.state != ToolInvocationState.Prepared) return replay(claim.invocation)
             val result = withTimeoutOrNull(claim.policy.toolTimeoutMillis) {
-                executePrepared(token, tool, claim.invocation, arguments, claim.context) {
+                executePrepared(
+                    token,
+                    tool,
+                    claim.invocation,
+                    arguments,
+                    claim.context.copy(mcpCandidates = call.mcpCandidates)
+                ) {
                     dispatched = true
                 }
             }
@@ -210,7 +217,9 @@ class ToolExecutor(
             is ToolAction.LocalWrite -> action.result
             is ToolAction.AwaitingUser -> error("Unexpected waiting action")
         }
-        if (action is ToolAction.ExternalWrite && result !is ToolResult.Success) {
+        if (action is ToolAction.ExternalWrite && result !is ToolResult.Success &&
+            !(result is ToolResult.RecoverableError && result.confirmedTerminal)
+        ) {
             // 请求已发出后的失败无法证明远端没有提交，终止并保留 UnknownOutcome，禁止自动重发。
             mRuns.markUnknown(invocation.id)
             return ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)

@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
+import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import com.google.gson.JsonParser
 import java.util.concurrent.ConcurrentHashMap
 import me.kafuuneko.rpclient.libs.AppModel
@@ -54,6 +56,7 @@ import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
  * - 系统指令和工具 Schema 先计量，后续交换段只向冻结前缀尾部追加。
  */
 class AgentPromptComposer(
+    private val mMcp: McpRepository,
     private val mRuns: AgentRunRepository,
     private val mRegistry: ToolRegistry,
     private val mScenes: SceneStateRepository,
@@ -411,23 +414,40 @@ class AgentPromptComposer(
         policy: AgentPolicy,
         history: List<LLMToolExchange>,
     ): AgentTurnPlan {
+        val enabled = mRuns.enabledTools(policy)
+        val reviewed = AgentPolicyValidator.mcpGrants(policy)
+        val ready =
+            if (plan.mcpCandidates == null) mMcp.prepare(enabled.intersect(reviewed.keys)) else plan.mcpCandidates.keys
         mRegistry.refresh()
-        val authorized = mRegistry.available(mRuns.enabledTools(policy))
-            .filterNot { policy.memoryReadOnly && it.definition.writesMemory }
+        val authorized = mRegistry.available(enabled).filter { tool ->
+            val def = tool.definition
+            (!policy.memoryReadOnly || !def.writesMemory) && (!def.toolId.startsWith("mcp.") ||
+                (def.toolId in ready && reviewed[def.toolId] == def.configurationDigest &&
+                    (plan.mcpCandidates == null || plan.mcpCandidates[def.toolId] == tool.digest)))
+        }
+        // 在首次请求时冻结全部 MCP 候选，包括尚未通过发现器激活的工具。
+        val frozen = if (plan.mcpCandidates != null) plan else plan.copy(
+            mcpCandidates =
+                authorized.filter { it.definition.toolId.startsWith("mcp.") }
+                    .associate { it.definition.toolId to it.digest })
         val tools = ToolDiscovery.select(authorized, history)
-        if (tools.none { it.definition.toolId == ToolDiscovery.ID } || tools.none { it.definition.external }) {
-            return plan.withTools(tools)
+        if (tools.none {
+                it.definition.toolId == ToolDiscovery.ID || it.definition.toolId.startsWith(
+                    "mcp."
+                )
+            } || tools.none { it.definition.external }) {
+            return frozen.withTools(tools)
         }
         // 按命中次序核算实际协议开销。跳过大契约后，保留后续候选使用剩余预算的机会。
         var accepted = tools.filterNot { it.definition.external }
         val budget = plan.input.provider.contextTokens - plan.input.provider.maxTokens
         for (tool in tools.filter { it.definition.external }) {
-            val candidate = plan.withTools(accepted + tool)
+            val candidate = frozen.withTools(accepted + tool)
             val projection = request(candidate).copy(exchanges = history)
             if (inputTokens(candidate, projection) + MIN_EXCHANGE_TOKENS < budget) accepted =
                 accepted + tool
         }
-        return plan.withTools(accepted)
+        return frozen.withTools(accepted)
     }
 
     /** 请求的名称与指纹取自同一组已选契约，供执行与恢复校验。 */

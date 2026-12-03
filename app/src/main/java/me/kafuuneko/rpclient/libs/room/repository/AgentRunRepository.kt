@@ -244,7 +244,12 @@ class AgentRunRepository(
     ): Pair<AgentRun, AgentPolicy> {
         val run = checkAuthorized(token, verifyHistory = true)
         val policy = policy()
-        if (definition.toolId !in enabledTools(policy) || (definition.writesMemory && policy.memoryReadOnly)) throw AgentAuthorizationException()
+        val toolId = definition.toolId
+        val enabled = toolId in enabledTools(policy)
+        val memoryBlocked = definition.writesMemory && policy.memoryReadOnly
+        val reviewed = !toolId.startsWith("mcp.") ||
+            AgentPolicyValidator.mcpGrants(policy)[toolId] == definition.configurationDigest
+        if (!enabled || memoryBlocked || !reviewed) throw AgentAuthorizationException()
         return run to policy
     }
 
@@ -374,7 +379,9 @@ class AgentRunRepository(
                 )
             )
             val updatedRun = when {
-                definition.external && state == ToolInvocationState.Completed -> run.copy(
+                definition.external && (state == ToolInvocationState.Completed || (definition.toolId.startsWith(
+                    "mcp."
+                ) && state == ToolInvocationState.Failed)) -> run.copy(
                     untrustedExternalOutput = true
                 )
 

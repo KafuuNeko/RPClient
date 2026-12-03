@@ -117,6 +117,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpEndpoint
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1690,6 +1692,131 @@ class AgentRuntimeIntegrationTest {
                 )
             }
         }
+
+    /** 模拟两端的真实网络请求，确认、撤权与目录变更均走生产依赖图。 */
+    @Test
+    fun mcpToolsRequireReviewedDefinitionsAndConfirmAcrossChatProtocols(): Unit = runBlocking {
+        val methods = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var description = "Read the map"
+        ToolFixtureServer { request ->
+            val msg = AgentJson.parse(request.body, maxDepth = 32).asJsonObject
+            val method = msg["method"].asString
+            methods.add(method)
+            val result = when (method) {
+                "server/discover" -> jsonObject(
+                    "supportedVersions" to JsonArray().apply { add("2026-07-28") },
+                    "capabilities" to jsonObject("tools" to JsonObject())
+                )
+
+                "tools/list" -> jsonObject(
+                    "ttlMs" to 300000, "tools" to jsonArray(
+                        listOf(
+                            jsonObject(
+                                "name" to "map.lookup",
+                                "description" to description,
+                                "inputSchema" to jsonObject("type" to "object")
+                            )
+                        )
+                    )
+                )
+
+                else -> {
+                    require(msg.getAsJsonObject("params")["name"].asString == "map.lookup")
+                    jsonObject(
+                        "content" to jsonArray(
+                            listOf(
+                                jsonObject(
+                                    "type" to "text",
+                                    "text" to "Map fixture result test-token"
+                                )
+                            )
+                        )
+                    )
+                }
+            }
+            ToolFixtureServer.Reply(
+                jsonObject(
+                    "jsonrpc" to "2.0",
+                    "id" to msg["id"],
+                    "result" to result
+                ).toString()
+            )
+        }.use { endpoint ->
+            val repo = get<McpRepository>()
+            repo.save(
+                null,
+                "Map server",
+                McpEndpoint.binding(
+                    endpoint.url.replace("tool.fixture", "127.0.0.1"),
+                    "test-token",
+                    "",
+                    true
+                )
+            )
+            val row = repo.listings().single().connection
+            try {
+                repo.refresh(row)
+                assertTrue(repo.tools().isEmpty())
+                repo.enable(row, true)
+                val tool = repo.tools().single().definition
+                mRuns.updateTestPolicy {
+                    it.copy(
+                        toolOverridesJson = mRuns.onlyTestTools(tool.toolId),
+                        mcpGrantsJson = jsonObject(tool.toolId to tool.configurationDigest).toString()
+                    )
+                }
+                val group = ConversationRef.Group(
+                    mGroups.createSession(
+                        title = "Group",
+                        characterIds = listOf(mCharacterId, mOtherId),
+                        activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                        allowSelfResponses = false,
+                        userPersonaId = 1
+                    )
+                )
+                mRuns.setEnabled(group, true)
+                // 五种模型协议分别发起调用，群聊和单聊都必须等到玩家确认。
+                LLMProviderProtocol.entries.forEachIndexed { index, protocol ->
+                    val conversation = if (index % 2 == 0) mConversation else group
+                    AgentHttpServer { round, _ ->
+                        AgentHttpServer.Reply(
+                            toolModelReply(
+                                protocol,
+                                tool.name,
+                                JsonObject().takeIf { round == 1 })
+                        )
+                    }.use { model ->
+                        val input = input(provider(model, protocol)).copy(
+                            conversation = conversation,
+                            speakerName = "Alice"
+                        )
+                        assertTrue(runCatching { mManager.run(input) }.exceptionOrNull() is AgentWaitingForUser)
+                        assertEquals(index, methods.count { it == "tools/call" })
+                        mManager.resume(conversation, "", true)
+                        assertTrue(model.requests.last().toString().contains("Map fixture result"))
+                        assertFalse(model.requests.last().toString().contains("test-token"))
+                        assertEquals(index + 1, methods.count { it == "tools/call" })
+                    }
+                }
+                // 目录变化后稳定 ID 保留，旧指纹不再进入任何模型请求。
+                description = "Updated map contract"
+                val enabled = repo.listings().single().connection
+                repo.refresh(enabled)
+                val changed = repo.tools().single().definition
+                assertEquals(tool.toolId, changed.toolId)
+                assertFalse(tool.configurationDigest == changed.configurationDigest)
+                AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("done")) }.use { model ->
+                    mManager.run(input(provider(model)))
+                    assertFalse(model.requests.first().toString().contains(tool.name))
+                }
+                repo.enable(enabled, false)
+                assertTrue(repo.tools().isEmpty())
+                assertEquals(LLMProviderProtocol.entries.size, methods.count { it == "tools/call" })
+            } finally {
+                repo.delete(repo.listings().single().connection)
+            }
+        }
+    }
 
     /** 三类 HTTP 工具经五协议真实客户端和运行器完成读取、映射、分页与正文提交。 */
     @Test

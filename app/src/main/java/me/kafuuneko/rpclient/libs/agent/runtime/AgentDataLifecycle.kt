@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
@@ -16,6 +17,7 @@ import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
  */
 class AgentDataLifecycle(
     private val mManager: () -> AgentRunManager,
+    private val mMcp: McpRepository,
     private val mRuns: AgentRunRepository,
     private val mChats: ChatRepository,
     private val mGroups: GroupChatRepository,
@@ -27,11 +29,13 @@ class AgentDataLifecycle(
     /** 暂存备份验证成功后调用，不能在 Room 事务或文件变更锁内等待运行退出。 */
     suspend fun beforeRestore() {
         mManager().stopAll()
+        mMcp.reset()
         mSearch.stop()
     }
 
     /** 数据库替换成功后清理旧库 ID 对应的本机检查点。 */
     suspend fun afterRestore() {
+        mMcp.clearLocalBindings()
         mConfigurations.invalidate()
         mManager().clearCheckpoints()
     }

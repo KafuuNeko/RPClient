@@ -1,0 +1,715 @@
+package me.kafuuneko.rpclient.feature.mcpsettings.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.mcpsettings.presentation.McpSettingsPageState
+import me.kafuuneko.rpclient.feature.mcpsettings.presentation.McpSettingsUiIntent
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpSecretEditMode
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpTransportType
+import me.kafuuneko.rpclient.ui.widgets.AppSurface
+import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.PageSwitch
+import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
+import me.kafuuneko.rpclient.ui.widgets.RpPanel
+import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
+import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
+import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
+import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
+
+/**
+ * MCP 服务器新增/编辑全屏表单页，遵循模型配置编辑页的分组卡片范式。
+ * - API 密钥与自定义请求头值仅留存于本地瞬态 remember，不进入 UiState 或 SavedState。
+ * - 显式支持 Streamable HTTP 与旧版 SSE 传输方式选择。
+ *
+ * @param state 当前编辑表单子状态。
+ * @param busy 是否有进行中的保存任务。
+ * @param emit 用户交互意图回调。
+ */
+@Composable
+internal fun McpServerEditorScreen(
+    state: McpSettingsPageState.Editor,
+    busy: Boolean,
+    emit: McpSettingsUiIntent.() -> Unit,
+) {
+    // 敏感认证输入仅存活于当前组合实例，离开编辑页即释放。
+    var bearerInput by remember(state.existingId) { mutableStateOf("") }
+    var bearerVisible by remember(state.existingId) { mutableStateOf(false) }
+    var headerRows by remember(state.existingId) {
+        mutableStateOf<List<Pair<String, String>>>(emptyList())
+    }
+    var headersExpanded by remember(state.existingId) {
+        mutableStateOf(state.existingHeaderNames.isNotEmpty())
+    }
+
+    val canSave = !busy && state.name.isNotBlank() && state.url.isNotBlank()
+    val submitSave = {
+        val nonEmptyHeaders = headerRows
+            .filter { (key, value) -> key.isNotBlank() || value.isNotBlank() }
+            .map { (key, value) -> key.trim() to value }
+        McpSettingsUiIntent.SaveEditor(
+            bearerValue = bearerInput,
+            customHeaders = nonEmptyHeaders,
+        ).emit()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(pageCanvasColor()),
+    ) {
+        AppTopBar(
+            title = stringResource(
+                if (state.isEditing) R.string.mcp_edit_server else R.string.mcp_add_server,
+            ),
+            onBack = { McpSettingsUiIntent.Back.emit() },
+            actions = {
+                TextButton(
+                    onClick = submitSave,
+                    enabled = canSave,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.save),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
+        )
+        if (busy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
+        RpLazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(
+                    insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
+                ),
+            contentPadding = PaddingValues(
+                start = 18.dp,
+                top = 14.dp,
+                end = 18.dp,
+                bottom = 32.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            state.validationError?.let { error ->
+                item(key = "editor-error") {
+                    McpErrorBanner(error = error)
+                }
+            }
+
+            item(key = "editor-basic") {
+                EditorBasicPanel(
+                    state = state,
+                    busy = busy,
+                    emit = emit,
+                )
+            }
+
+            item(key = "editor-auth") {
+                EditorAuthAndHeadersPanel(
+                    state = state,
+                    busy = busy,
+                    bearerInput = bearerInput,
+                    bearerVisible = bearerVisible,
+                    onBearerChange = { bearerInput = it },
+                    onToggleBearerVisible = { bearerVisible = !bearerVisible },
+                    headersExpanded = headersExpanded,
+                    onToggleHeadersExpanded = { headersExpanded = !headersExpanded },
+                    headerRows = headerRows,
+                    onHeaderRowsChange = { headerRows = it },
+                    emit = emit,
+                )
+            }
+
+            item(key = "editor-network") {
+                EditorNetworkSafetyPanel(
+                    state = state,
+                    busy = busy,
+                    emit = emit,
+                )
+            }
+        }
+    }
+}
+
+/** 基本信息面板：名称、传输方式选择器与服务器地址。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditorBasicPanel(
+    state: McpSettingsPageState.Editor,
+    busy: Boolean,
+    emit: McpSettingsUiIntent.() -> Unit,
+) {
+    val urlPlaceholder = when (state.transport) {
+        McpTransportType.StreamableHttp -> "https://example.com/mcp"
+        McpTransportType.LegacySse -> "https://example.com/sse"
+    }
+    val transportHintRes = when (state.transport) {
+        McpTransportType.StreamableHttp -> R.string.mcp_transport_streamable_hint
+        McpTransportType.LegacySse -> R.string.mcp_transport_sse_hint
+    }
+
+    RpPanel {
+        RpSectionHeader(title = stringResource(R.string.basic_info))
+
+        PageOutlinedTextField(
+            value = state.name,
+            onValueChange = { text -> McpSettingsUiIntent.ChangeEditorName(text).emit() },
+            label = { Text(stringResource(R.string.name)) },
+            placeholder = { Text("DeepWiki") },
+            singleLine = true,
+            enabled = !busy,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .generalContentBackground(shape = RoundedCornerShape(12.dp), hasLabel = true),
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.mcp_transport_label),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                McpTransportType.entries.forEach { option ->
+                    PageFilterChip(
+                        selected = state.transport == option,
+                        onClick = { McpSettingsUiIntent.SelectEditorTransport(option).emit() },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(10.dp),
+                        label = {
+                            Text(
+                                text = option.label(),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        colors = pageFilterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+                                alpha = 0.72f,
+                            ),
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                }
+            }
+            Text(
+                text = stringResource(transportHintRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+            )
+        }
+
+        PageOutlinedTextField(
+            value = state.url,
+            onValueChange = { text -> McpSettingsUiIntent.ChangeEditorUrl(text).emit() },
+            label = { Text(stringResource(R.string.mcp_server_url_label)) },
+            placeholder = { Text(urlPlaceholder) },
+            singleLine = true,
+            enabled = !busy,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .generalContentBackground(shape = RoundedCornerShape(12.dp), hasLabel = true),
+        )
+    }
+}
+
+/** 认证与请求头面板：隔离已有密钥正文，同时支持新增/替换与结构化自定义头编辑。 */
+@Composable
+private fun EditorAuthAndHeadersPanel(
+    state: McpSettingsPageState.Editor,
+    busy: Boolean,
+    bearerInput: String,
+    bearerVisible: Boolean,
+    onBearerChange: (String) -> Unit,
+    onToggleBearerVisible: () -> Unit,
+    headersExpanded: Boolean,
+    onToggleHeadersExpanded: () -> Unit,
+    headerRows: List<Pair<String, String>>,
+    onHeaderRowsChange: (List<Pair<String, String>>) -> Unit,
+    emit: McpSettingsUiIntent.() -> Unit,
+) {
+    RpPanel {
+        RpSectionHeader(title = stringResource(R.string.mcp_auth_and_headers_section))
+
+        BearerCredentialSection(
+            hasExistingBearer = state.hasExistingBearer,
+            bearerMode = state.bearerMode,
+            bearerInput = bearerInput,
+            bearerVisible = bearerVisible,
+            busy = busy,
+            onBearerChange = onBearerChange,
+            onToggleBearerVisible = onToggleBearerVisible,
+            emit = emit,
+        )
+
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+        )
+
+        CustomHeadersSection(
+            existingHeaderNames = state.existingHeaderNames,
+            headersMode = state.headersMode,
+            expanded = headersExpanded,
+            busy = busy,
+            headerRows = headerRows,
+            onToggleExpanded = onToggleHeadersExpanded,
+            onHeaderRowsChange = onHeaderRowsChange,
+            emit = emit,
+        )
+    }
+}
+
+/** Bearer API 密钥控件：编辑已有连接时支持保留、替换或清除，新建时直接输入。 */
+@Composable
+private fun BearerCredentialSection(
+    hasExistingBearer: Boolean,
+    bearerMode: McpSecretEditMode,
+    bearerInput: String,
+    bearerVisible: Boolean,
+    busy: Boolean,
+    onBearerChange: (String) -> Unit,
+    onToggleBearerVisible: () -> Unit,
+    emit: McpSettingsUiIntent.() -> Unit,
+) {
+    if (hasExistingBearer && bearerMode != McpSecretEditMode.Replace) {
+        AppSurface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            border = BorderStroke(
+                width = 0.6.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+            ),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Key,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.mcp_api_key_label),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        if (bearerMode == McpSecretEditMode.Clear) {
+                            R.string.mcp_api_key_cleared_hint
+                        } else {
+                            R.string.mcp_api_key_keep_hint
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PageOutlinedButton(
+                        onClick = { McpSettingsUiIntent.StartReplaceBearer.emit() },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(text = stringResource(R.string.credential_replace))
+                    }
+                    if (bearerMode == McpSecretEditMode.KeepExisting) {
+                        TextButton(
+                            onClick = { McpSettingsUiIntent.ClearBearer.emit() },
+                            enabled = !busy,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.credential_clear),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    } else {
+                        TextButton(
+                            onClick = { McpSettingsUiIntent.KeepExistingBearer.emit() },
+                            enabled = !busy,
+                        ) {
+                            Text(text = stringResource(R.string.credential_undo_change))
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        PageOutlinedTextField(
+            value = bearerInput,
+            onValueChange = onBearerChange,
+            label = { Text(stringResource(R.string.mcp_api_key_label)) },
+            placeholder = { Text(stringResource(R.string.mcp_api_key_placeholder)) },
+            singleLine = true,
+            enabled = !busy,
+            visualTransformation = if (bearerVisible) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            trailingIcon = {
+                IconButton(onClick = onToggleBearerVisible, enabled = !busy) {
+                    Icon(
+                        imageVector = if (bearerVisible) {
+                            Icons.Rounded.VisibilityOff
+                        } else {
+                            Icons.Rounded.Visibility
+                        },
+                        contentDescription = null,
+                    )
+                }
+            },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .generalContentBackground(shape = RoundedCornerShape(12.dp), hasLabel = true),
+        )
+        if (hasExistingBearer) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.mcp_api_key_keep_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = {
+                        onBearerChange("")
+                        McpSettingsUiIntent.KeepExistingBearer.emit()
+                    },
+                    enabled = !busy,
+                ) {
+                    Text(text = stringResource(R.string.credential_undo_change))
+                }
+            }
+        }
+    }
+}
+
+/** 可折叠结构化自定义请求头编辑器，避免要求用户手写 JSON。 */
+@Composable
+private fun CustomHeadersSection(
+    existingHeaderNames: List<String>,
+    headersMode: McpSecretEditMode,
+    expanded: Boolean,
+    busy: Boolean,
+    headerRows: List<Pair<String, String>>,
+    onToggleExpanded: () -> Unit,
+    onHeaderRowsChange: (List<Pair<String, String>>) -> Unit,
+    emit: McpSettingsUiIntent.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleExpanded)
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.mcp_custom_headers_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (existingHeaderNames.isNotEmpty() && headersMode != McpSecretEditMode.Replace) {
+                    AppSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        border = BorderStroke(
+                            width = 0.6.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = if (headersMode == McpSecretEditMode.Clear) {
+                                    stringResource(R.string.mcp_custom_headers_cleared_hint)
+                                } else {
+                                    stringResource(
+                                        R.string.mcp_custom_headers_saved_summary,
+                                        existingHeaderNames.size,
+                                        existingHeaderNames.joinToString(", "),
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PageOutlinedButton(
+                                    onClick = {
+                                        if (headerRows.isEmpty()) {
+                                            onHeaderRowsChange(listOf("" to ""))
+                                        }
+                                        McpSettingsUiIntent.StartReplaceHeaders.emit()
+                                    },
+                                    enabled = !busy,
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text(text = stringResource(R.string.mcp_custom_headers_replace))
+                                }
+                                if (headersMode == McpSecretEditMode.KeepExisting) {
+                                    TextButton(
+                                        onClick = { McpSettingsUiIntent.ClearHeaders.emit() },
+                                        enabled = !busy,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.credential_clear),
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                } else {
+                                    TextButton(
+                                        onClick = { McpSettingsUiIntent.KeepExistingHeaders.emit() },
+                                        enabled = !busy,
+                                    ) {
+                                        Text(text = stringResource(R.string.credential_undo_change))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    headerRows.forEachIndexed { index, (key, value) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PageOutlinedTextField(
+                                value = key,
+                                onValueChange = { nextKey ->
+                                    onHeaderRowsChange(
+                                        headerRows.toMutableList().apply {
+                                            this[index] = nextKey to value
+                                        }
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.tool_settings_key_label)) },
+                                singleLine = true,
+                                enabled = !busy,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                            PageOutlinedTextField(
+                                value = value,
+                                onValueChange = { nextValue ->
+                                    onHeaderRowsChange(
+                                        headerRows.toMutableList().apply {
+                                            this[index] = key to nextValue
+                                        }
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.tool_settings_value_label)) },
+                                singleLine = true,
+                                enabled = !busy,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    onHeaderRowsChange(
+                                        headerRows.toMutableList().apply { removeAt(index) }
+                                    )
+                                },
+                                enabled = !busy,
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = stringResource(R.string.delete),
+                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.80f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TextButton(
+                            onClick = { onHeaderRowsChange(headerRows + ("" to "")) },
+                            enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(text = stringResource(R.string.tool_settings_add_entry))
+                        }
+                        if (existingHeaderNames.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    onHeaderRowsChange(emptyList())
+                                    McpSettingsUiIntent.KeepExistingHeaders.emit()
+                                },
+                                enabled = !busy,
+                            ) {
+                                Text(text = stringResource(R.string.credential_undo_change))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 网络与安全面板：显式控制局域网/HTTP 放行与修订重置提示。 */
+@Composable
+private fun EditorNetworkSafetyPanel(
+    state: McpSettingsPageState.Editor,
+    busy: Boolean,
+    emit: McpSettingsUiIntent.() -> Unit,
+) {
+    RpPanel {
+        RpSectionHeader(title = stringResource(R.string.mcp_network_security_section))
+        AppSurface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !busy) {
+                        McpSettingsUiIntent.ToggleEditorAllowLocal(!state.allowLocal).emit()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.tool_settings_allow_private),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(R.string.mcp_allow_local_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                PageSwitch(
+                    checked = state.allowLocal,
+                    enabled = !busy,
+                    onCheckedChange = { checked ->
+                        McpSettingsUiIntent.ToggleEditorAllowLocal(checked).emit()
+                    },
+                )
+            }
+        }
+        if (state.isEditing) {
+            Text(
+                text = stringResource(R.string.mcp_save_retest_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+            )
+        }
+    }
+}

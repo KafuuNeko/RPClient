@@ -14,5 +14,9 @@ class ToolDiscoveryTool(
 ) : AbstractReadTool(config) {
     /** @return 当前策略中的一页工具名称和说明。 */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult =
-        mDiscovery.search(arguments["query"].asString, arguments["offset"]?.asInt ?: 0)
+        mDiscovery.search(
+            arguments["query"].asString,
+            arguments["offset"]?.asInt ?: 0,
+            context.mcpCandidates
+        )
 }

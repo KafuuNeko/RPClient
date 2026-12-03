@@ -5,6 +5,8 @@ import me.kafuuneko.rpclient.libs.room.dao.MemoryDao
 import me.kafuuneko.rpclient.libs.room.entity.MemoryEntity
 import me.kafuuneko.rpclient.libs.room.entity.MemoryRevisionEntity
 import me.kafuuneko.rpclient.libs.room.entity.MemorySourceEntity
+import me.kafuuneko.rpclient.libs.room.dao.McpConnectionDao
+import me.kafuuneko.rpclient.libs.room.entity.McpConnection
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
@@ -84,6 +86,7 @@ import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration3To4Spe
 /** RPClient 的 Room 数据库入口，集中声明实体、类型转换器和 DAO。 */
 @Database(
     entities = [
+        McpConnection::class,
         ToolConnection::class,
         ToolDefinition::class,
         BuiltinToolOverride::class,
@@ -141,6 +144,9 @@ import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration3To4Spe
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
+    /** MCP 连接的非敏感索引。 */
+    abstract fun getMcpConnectionDao(): McpConnectionDao
+
     /** HTTP 工具、连接与内置工具覆盖的配置入口。 */
     abstract fun getToolConfigDao(): ToolConfigDao
 

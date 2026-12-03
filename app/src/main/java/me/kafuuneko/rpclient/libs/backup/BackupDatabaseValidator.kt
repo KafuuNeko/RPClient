@@ -56,6 +56,8 @@ internal object BackupDatabaseValidator {
     internal fun finishAgentRestore(db: SupportSQLiteDatabase) {
         db.beginTransaction()
         try {
+            db.execSQL("UPDATE mcp_connections SET enabled = 0, credentialRef = NULL, allowLocal = 0")
+            db.execSQL("UPDATE agent_policy SET mcpGrantsJson = '{}'")
             db.execSQL("DELETE FROM agent_run_checkpoints")
             db.execSQL(
                 """UPDATE agent_runs SET state = 'Interrupted' WHERE state NOT IN
@@ -64,7 +66,7 @@ internal object BackupDatabaseValidator {
             db.execSQL("UPDATE agent_runs SET activeConversationKey = NULL, expiresAt = NULL")
             db.execSQL("UPDATE tool_invocations SET state = 'UnknownOutcome' WHERE state = 'Dispatching'")
             db.execSQL("UPDATE tool_invocations SET state = 'Failed' WHERE state IN ('Prepared','AwaitingUser')")
-            db.execSQL("UPDATE tool_invocations SET displaySummary = NULL WHERE toolId LIKE 'http.%' OR length(displaySummary) > 240")
+            db.execSQL("UPDATE tool_invocations SET displaySummary = NULL WHERE toolId LIKE 'http.%' OR toolId LIKE 'mcp.%' OR length(displaySummary) > 240")
             db.execSQL(
                 """UPDATE agent_runs SET messageId = NULL WHERE messageId IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM conversation_agent_states c WHERE c.conversationKey = agent_runs.conversationKey AND

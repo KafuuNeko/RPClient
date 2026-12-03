@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.agent.model
 
 /** 授权存储只依赖稳定身份和副作用分类。 */
 interface ToolAuthorization {
+    val configurationDigest: String get() = ""
     val toolId: String
     val writesMemory: Boolean
     val external: Boolean
@@ -15,6 +16,7 @@ data class ToolExecutionContext(
     val invocationId: String,
     val characterId: Long,
     val personaId: Long,
+    val mcpCandidates: Map<String, String> = emptyMap(),
 )
 
 /** 确认与普通提问分别处理，不能把 ask_user 的回答当作外部写入授权。 */

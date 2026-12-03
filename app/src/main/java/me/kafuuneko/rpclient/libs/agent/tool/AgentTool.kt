@@ -19,7 +19,7 @@ data class AgentToolDefinition(
     val parallelSafe: Boolean = false,
     override val writesMemory: Boolean = false,
     override val external: Boolean = false,
-    val configurationDigest: String = "",
+    override val configurationDigest: String = "",
 ) : ToolAuthorization {
     override val isLocalRead: Boolean get() = effect == ToolEffect.ReadOnly && !external
 }
@@ -47,7 +47,9 @@ sealed interface ToolResult {
     data class RecoverableError(
         val code: String,
         val hint: String? = null,
-        val httpStatus: Int? = null
+        val httpStatus: Int? = null,
+        /** 已收到匹配调用的协议终态，可安全记录为执行失败。 */
+        val confirmedTerminal: Boolean = false
     ) : ToolResult
 
     data class FatalError(val code: String) : ToolResult

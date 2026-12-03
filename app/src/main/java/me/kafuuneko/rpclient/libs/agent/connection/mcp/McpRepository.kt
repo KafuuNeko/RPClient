@@ -1,0 +1,808 @@
+package me.kafuuneko.rpclient.libs.agent.connection.mcp
+
+import android.content.Context
+import android.util.AtomicFile
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
+import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
+import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.entity.McpConnection
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.utils.jsonObject
+
+/** 兼容旧调用方的连接列表快照模型。 */
+data class McpListing(
+    val connection: McpConnection,
+    val version: String?,
+    val tools: List<String>,
+    val skipped: Int,
+)
+
+/** 一组凭据修订对应的已编译本机目录快照。 */
+private class CompiledCatalog(
+    val version: String,
+    val expires: Long,
+    val updatedAt: Long?,
+    val serverName: String?,
+    val serverVersion: String?,
+    val instructions: String?,
+    val capabilities: McpCapabilities,
+    val contracts: List<McpToolContract>,
+    val toolItems: List<McpToolCatalogItem>,
+    val prompts: List<McpPromptCatalogItem>,
+    val resources: List<McpResourceCatalogItem>,
+    val skipped: Int,
+)
+
+/**
+ * MCP 连接、授权修订与本机工具目录的权威仓库。
+ * - 配置互斥锁保护密文引用、快照发布与撤权，网络 I/O 始终在锁外执行。
+ * - 设备私有目录与 Room 索引只通过不可复用的随机凭据引用关联。
+ * - 向上层暴露脱敏领域模型（[McpServerSummary] / [McpServerDetail]），屏蔽 Room 实体与密文细节。
+ */
+class McpRepository(
+    context: Context,
+    db: AppDatabase,
+    private val mConfigurations: ToolConfigRepository,
+    private val mRuns: AgentRunRepository,
+) {
+    private val mDao = db.getMcpConnectionDao()
+    private val mCredentials = ToolCredentialRepository.forMcp(context)
+    private val mDirectory = File(context.noBackupFilesDir, "mcp_catalogs")
+    private val mMutex = Mutex()
+    private val mRefreshLocks = ConcurrentHashMap<String, Mutex>()
+    private val mSnapshots = mutableMapOf<String, CompiledCatalog>()
+    private val mClients = mutableMapOf<String, McpClient>()
+    private val mActiveJobs = mutableMapOf<String, MutableSet<Job>>()
+
+    /**
+     * 读取全部 MCP 服务器摘要，供管理列表页渲染；打开页面不发起任何网络请求。
+     *
+     * @return 按名称排序的脱敏服务器摘要列表。
+     */
+    suspend fun summaries(): List<McpServerSummary> = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            mDao.all().map { row -> toSummary(row, cached(row)) }
+        }
+    }
+
+    /**
+     * 读取指定 MCP 服务器的完整详情（概览、指令、能力、工具、提示词与资源）。
+     *
+     * @param id MCP 连接 ID。
+     * @return 对应服务器详情；连接不存在时返回 null。
+     */
+    suspend fun detail(id: String): McpServerDetail? = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            val row = mDao.find(id) ?: return@withContext null
+            val catalog = cached(row)
+            McpServerDetail(
+                summary = toSummary(row, catalog),
+                instructions = catalog?.instructions,
+                capabilities = catalog?.capabilities ?: McpCapabilities(),
+                tools = catalog?.toolItems.orEmpty(),
+                prompts = catalog?.prompts.orEmpty(),
+                resources = catalog?.resources.orEmpty(),
+            )
+        }
+    }
+
+    /**
+     * 读取已有连接的编辑表单非敏感元数据，不向页面暴露 API 密钥与自定义请求头值。
+     *
+     * @param id MCP 连接 ID。
+     * @return 编辑表单元数据；连接不存在时返回 null。
+     */
+    suspend fun editorMeta(id: String): McpEditorBindingMeta? = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            val row = mDao.find(id) ?: return@withContext null
+            val secret = binding(row)
+            val headers = secret?.objectOrNull("headers")
+            McpEditorBindingMeta(
+                id = row.id,
+                name = row.name,
+                url = secret?.stringOrNull("url") ?: row.displayUrl,
+                transport = McpTransportType.fromPersisted(
+                    secret?.stringOrNull("transport") ?: row.transport
+                ),
+                allowLocal = secret?.booleanOrNull("local") ?: row.allowLocal,
+                hasBearer = !secret?.stringOrNull("bearer").isNullOrEmpty(),
+                headerNames = headers?.keySet()?.toList()?.sorted().orEmpty(),
+            )
+        }
+    }
+
+    /**
+     * 保存新增或编辑后的 MCP 服务器配置；凭据与传输变更会自动撤销旧修订并要求重新刷新。
+     *
+     * @param input 结构化保存输入，敏感字段按 [McpSecretEditMode] 决定保留、替换或清除。
+     * @return 保存后的连接 ID。
+     */
+    suspend fun saveServer(input: McpServerSaveInput): String = withContext(Dispatchers.IO) {
+        val trimmedName = input.name.trim()
+        if (trimmedName.isEmpty() || trimmedName.length > MAX_NAME_LENGTH) {
+            throw McpException(McpErrorCode.InvalidName)
+        }
+        // 读取旧连接与已有密文以合并保留中的密钥或请求头。
+        val existingRow = input.existingId?.let { id ->
+            mMutex.withLock { mDao.find(id) }
+                ?: throw McpException(McpErrorCode.ConnectionMissing)
+        }
+        val existingSecret = existingRow?.let { mMutex.withLock { binding(it) } }
+        val resolvedBearer = when (input.bearerMode) {
+            McpSecretEditMode.KeepExisting -> existingSecret?.stringOrNull("bearer").orEmpty()
+            McpSecretEditMode.Replace -> input.bearerValue.trim()
+            McpSecretEditMode.Clear -> ""
+        }
+        val resolvedHeaders = when (input.headersMode) {
+            McpSecretEditMode.KeepExisting -> existingSecret?.objectOrNull("headers")
+                ?.entrySet()
+                ?.mapNotNull { (key, value) ->
+                    if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
+                        key to value.asString
+                    } else {
+                        null
+                    }
+                }
+                .orEmpty()
+
+            McpSecretEditMode.Replace -> input.customHeaders
+            McpSecretEditMode.Clear -> emptyList()
+        }
+
+        // 严格校验目标地址、传输方式和请求头后再写入本机密文与 Room。
+        val nextBinding = McpEndpoint.binding(
+            url = input.url,
+            bearer = resolvedBearer,
+            customHeaders = resolvedHeaders,
+            local = input.allowLocal,
+            transport = input.transport,
+        )
+        return@withContext persistConnection(existingRow, trimmedName, nextBinding)
+    }
+
+    /**
+     * 按连接 ID 手动刷新服务器元信息与完整目录，永远不触发 tools/call。
+     *
+     * @param id MCP 连接 ID。
+     */
+    suspend fun refreshById(id: String) = withContext(Dispatchers.IO) {
+        val row = mMutex.withLock { mDao.find(id) }
+            ?: throw McpException(McpErrorCode.ConnectionMissing)
+        load(row, force = true)
+    }
+
+    /**
+     * 按连接 ID 启用或停用 MCP 服务器；停用时立即取消该连接所有在途请求。
+     *
+     * @param id MCP 连接 ID。
+     * @param enabled 目标启用状态。
+     */
+    suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            val row = mDao.find(id) ?: throw McpException(McpErrorCode.ConnectionMissing)
+            if (enabled && (cached(row) == null || binding(row) == null)) {
+                throw McpException(McpErrorCode.ProtocolError)
+            }
+            mDao.save(row.copy(enabled = enabled))
+            if (!enabled) revoke(row.id)
+            mConfigurations.invalidate()
+        }
+    }
+
+    /**
+     * 按连接 ID 删除连接及其本机密文与目录缓存，旧 ID 永不复用。
+     *
+     * @param id MCP 连接 ID。
+     */
+    suspend fun deleteById(id: String) = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            val row = mDao.find(id) ?: return@withContext
+            mDao.delete(row.id)
+            revoke(row.id)
+            row.credentialRef?.let { removeFiles(it) }
+            mConfigurations.invalidate()
+        }
+    }
+
+    /** 兼容集成测试读取已发布目录索引。 */
+    suspend fun listings(): List<McpListing> = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            mDao.all().map { row ->
+                val catalog = cached(row)
+                McpListing(
+                    connection = row,
+                    version = catalog?.version,
+                    tools = catalog?.contracts.orEmpty().map { it.name },
+                    skipped = catalog?.skipped ?: 0,
+                )
+            }
+        }
+    }
+
+    /** 仅在本机解密读取连接绑定，备份恢复后缺失的绑定返回 null。 */
+    internal suspend fun binding(row: McpConnection): JsonObject? =
+        row.credentialRef
+            ?.let { ref -> mCredentials.read(ref) }
+            ?.let { raw -> runCatching { AgentJson.parse(raw).asJsonObject }.getOrNull() }
+
+    /** 兼容集成测试保存已构造绑定。 */
+    internal suspend fun save(existing: McpConnection?, name: String, binding: JsonObject) {
+        persistConnection(existing, name.trim(), binding)
+    }
+
+    /** 兼容集成测试按实体启停连接。 */
+    suspend fun enable(row: McpConnection, enabled: Boolean) = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            require(mDao.find(row.id) == row) { "Stale MCP connection revision" }
+            require(!enabled || (cached(row) != null && binding(row) != null)) {
+                "MCP catalog is required before enabling"
+            }
+            mDao.save(row.copy(enabled = enabled))
+            if (!enabled) revoke(row.id)
+            mConfigurations.invalidate()
+        }
+    }
+
+    /** 兼容集成测试按实体删除连接。 */
+    suspend fun delete(row: McpConnection) = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            require(mDao.find(row.id) == row) { "Stale MCP connection revision" }
+            mDao.delete(row.id)
+            revoke(row.id)
+            row.credentialRef?.let { removeFiles(it) }
+            mConfigurations.invalidate()
+        }
+    }
+
+    /** 兼容集成测试手动刷新目录。 */
+    suspend fun refresh(row: McpConnection) = load(row, force = true)
+
+    /**
+     * 仅针对当前策略已授权的 MCP 工具所属连接检查目录有效期。
+     * - 单个服务刷新失败时跳过该服务，不影响其余已就绪连接参与本轮。
+     *
+     * @param granted 当前策略已启用且定义指纹有效的工具 ID 集合。
+     * @return 本轮确认就绪的 MCP 工具 ID 集合。
+     */
+    internal suspend fun prepare(granted: Set<String>): Set<String> = withContext(Dispatchers.IO) {
+        if (granted.none { it.startsWith("mcp.") }) return@withContext emptySet()
+        val rows = mMutex.withLock {
+            mDao.all().filter { row ->
+                row.enabled && cached(row)?.contracts?.any { it.definition.toolId in granted } == true
+            }
+        }
+        val ready = mutableSetOf<String>()
+        for (row in rows) {
+            try {
+                load(row, force = false)
+                mMutex.withLock {
+                    cached(row)?.contracts?.mapTo(ready) { it.definition.toolId }
+                }
+            } catch (error: CancellationException) {
+                currentCoroutineContext().ensureActive()
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        ready
+    }
+
+    /** 返回当前已发布的 MCP 工具句柄，供 [me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry] 统一编入目录。 */
+    internal suspend fun tools(includeDisabled: Boolean = false): List<McpAgentTool> =
+        withContext(Dispatchers.IO) {
+            mMutex.withLock {
+                mDao.all().filter { includeDisabled || it.enabled }.flatMap { row ->
+                    cached(row)?.contracts.orEmpty().map { contract ->
+                        McpAgentTool(row, contract, this@McpRepository)
+                    }
+                }
+            }
+        }
+
+    /** 派发前实时复核连接启用状态、凭据修订与工具定义指纹是否仍有效。 */
+    internal suspend fun enabled(row: McpConnection, tool: McpToolContract): Boolean =
+        withContext(Dispatchers.IO) {
+            mMutex.withLock {
+                val current = mDao.find(row.id)
+                current?.enabled == true &&
+                    current.credentialRef == row.credentialRef &&
+                    matches(current, tool)
+            }
+        }
+
+    /**
+     * 在连接级授权保护下向远端 MCP 服务派发一次工具调用。
+     * - 派发前复查连接启用态、协议版本及会话策略授权，绝不在失败后自动重发。
+     * - 收到可验证的 RPC 错误或协议结果异常时返回已确认终态错误，网络中断则返回未知终态。
+     *
+     * @param row 目标连接索引记录。
+     * @param tool 已审核的工具契约。
+     * @param args 已校验的参数对象。
+     * @param context 当前 Agent 执行上下文。
+     * @return 规范化且已脱敏的 [ToolResult]。
+     */
+    internal suspend fun call(
+        row: McpConnection,
+        tool: McpToolContract,
+        args: JsonObject,
+        context: ToolExecutionContext,
+    ): ToolResult = operation(row, requireEnabled = true) {
+        val ref = requireNotNull(row.credentialRef) { "Missing MCP credential reference" }
+        // 复用仍存活的连接客户端，旧版 SSE 断开或缓存缺失时按需重建并重新握手。
+        val existingClient = mMutex.withLock { mClients[ref]?.takeIf(McpClient::isAlive) }
+        val endpoint = McpEndpoint.decode(
+            requireNotNull(binding(row)) { "Missing MCP credential binding" }
+        )
+        val client = existingClient ?: McpClient(endpoint).also { created ->
+            try {
+                created.connect()
+            } catch (error: Exception) {
+                created.close()
+                throw error
+            }
+            if (endpoint.transport == McpTransportType.StreamableHttp) {
+                mMutex.withLock { mClients[ref] = created }
+            }
+        }
+        val shouldCloseAfterCall = existingClient == null &&
+            endpoint.transport == McpTransportType.LegacySse
+
+        try {
+            // 握手期间若发生策略变更、停用或版本变化，立即中止派发。
+            require(client.version == tool.version && enabled(row, tool)) {
+                "MCP tool authorization changed before dispatch"
+            }
+            mRuns.authorizeTool(context.token, tool.definition)
+            currentCoroutineContext().ensureActive()
+            try {
+                val terminal = client.call(tool, args)
+                runCatching { client.result(tool, terminal) }.getOrElse {
+                    ToolResult.RecoverableError(
+                        code = "mcp_invalid_result",
+                        confirmedTerminal = true,
+                    )
+                }
+            } catch (error: McpRpcError) {
+                ToolResult.RecoverableError(
+                    code = "mcp_rpc_error",
+                    hint = error.code.toString(),
+                    confirmedTerminal = true,
+                )
+            } catch (error: McpException) {
+                // HTTP 200 终态响应体积超过本机读取上限时转为可恢复终态错误，避免误判为状态未知。
+                if (error.code == McpErrorCode.CatalogLimitExceeded) {
+                    ToolResult.RecoverableError(
+                        code = "mcp_result_too_large",
+                        confirmedTerminal = true,
+                    )
+                } else {
+                    evictClient(ref, client)
+                    return@operation ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)
+                }
+            } catch (_: IOException) {
+                evictClient(ref, client)
+                return@operation ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)
+            }
+        } finally {
+            if (shouldCloseAfterCall) {
+                client.close()
+            }
+        }
+    }
+
+    /** 恢复整库前中止全部在途请求并清空内存客户端与快照缓存。 */
+    suspend fun reset() = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            mActiveJobs.keys.toList().forEach(::revoke)
+            mClients.values.forEach { client -> runCatching { client.close() } }
+            mSnapshots.clear()
+            mClients.clear()
+            mConfigurations.invalidate()
+        }
+    }
+
+    /** 数据库替换完成后清理旧库的本机加密凭据与目录快照文件。 */
+    suspend fun clearLocalBindings() = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            mCredentials.prune(emptySet())
+            mDirectory.listFiles().orEmpty().forEach { it.delete() }
+            mRefreshLocks.clear()
+        }
+    }
+
+    private suspend fun persistConnection(
+        existing: McpConnection?,
+        name: String,
+        binding: JsonObject,
+    ): String = withContext(Dispatchers.IO) {
+        val endpoint = McpEndpoint.decode(binding)
+        if (name.isEmpty() || name.length > MAX_NAME_LENGTH) {
+            throw McpException(McpErrorCode.InvalidName)
+        }
+        mMutex.withLock {
+            val old = existing?.let { target ->
+                mDao.find(target.id) ?: throw McpException(McpErrorCode.ConnectionMissing)
+            }
+            // 仅修改名称且连接绑定未变化时保留原修订、启用状态与目录快照。
+            if (old != null && binding(old) == binding) {
+                mDao.save(
+                    old.copy(
+                        name = name,
+                        displayUrl = endpoint.displayUrl,
+                        transport = endpoint.transport.persistedValue,
+                        allowLocal = endpoint.allowLocal,
+                    )
+                )
+                mConfigurations.invalidate()
+                return@withLock old.id
+            }
+            // 完整绑定先写入本机密文再提交 Room；取消或写库失败时回收新密文。
+            withContext(NonCancellable) {
+                val ref = mCredentials.save(binding.toString())
+                val row = McpConnection(
+                    id = old?.id ?: UUID.randomUUID().toString(),
+                    name = name,
+                    host = endpoint.url.host,
+                    enabled = false,
+                    credentialRef = ref,
+                    displayUrl = endpoint.displayUrl,
+                    transport = endpoint.transport.persistedValue,
+                    allowLocal = endpoint.allowLocal,
+                )
+                try {
+                    mDao.save(row)
+                } catch (error: Exception) {
+                    mCredentials.delete(ref)
+                    throw error
+                }
+                revoke(row.id)
+                old?.credentialRef?.let { removeFiles(it) }
+                mConfigurations.invalidate()
+                row.id
+            }
+        }
+    }
+
+    private suspend fun load(row: McpConnection, force: Boolean): Unit =
+        withContext(Dispatchers.IO) {
+            val ref = row.credentialRef ?: throw McpException(McpErrorCode.ConnectionMissing)
+            mRefreshLocks.getOrPut(row.id) { Mutex() }.withLock {
+                if (!force && mMutex.withLock {
+                        (cached(row)?.expires ?: 0L) > System.currentTimeMillis()
+                    }
+                ) {
+                    return@withLock
+                }
+                operation(row, requireEnabled = false) {
+                    try {
+                        withTimeout(REFRESH_TIMEOUT_MS) {
+                            val secret = binding(row)
+                                ?: throw McpException(McpErrorCode.ConnectionMissing)
+                            val endpoint = McpEndpoint.decode(secret)
+                            val client = McpClient(endpoint)
+                            var keepClient = false
+                            try {
+                                client.connect()
+                                val fetched = client.fetchCatalog(includeAuxiliary = force)
+                                val raw = if (force) {
+                                    fetched
+                                } else {
+                                    mergeCachedAuxiliary(ref, fetched)
+                                }
+                                val catalog = compile(row, raw)
+                                // 发布前再次比对连接修订，防止迟到的刷新覆盖新配置或已删除记录。
+                                mMutex.withLock {
+                                    currentCoroutineContext().ensureActive()
+                                    val latest = mDao.find(row.id)
+                                    if (latest == null || latest.credentialRef != row.credentialRef) {
+                                        throw McpException(McpErrorCode.ConnectionMissing)
+                                    }
+                                    writeSnapshot(ref, raw)
+                                    mClients.remove(ref)?.close()
+                                    if (endpoint.transport == McpTransportType.StreamableHttp) {
+                                        mClients[ref] = client
+                                        keepClient = true
+                                    }
+                                    mSnapshots[ref] = catalog
+                                    mConfigurations.invalidate()
+                                }
+                            } finally {
+                                if (!keepClient) {
+                                    client.close()
+                                }
+                            }
+                        }
+                    } catch (error: TimeoutCancellationException) {
+                        throw McpException(McpErrorCode.Timeout, cause = error)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: McpException) {
+                        throw error
+                    } catch (error: McpHttpError) {
+                        val code = if (error.status in setOf(401, 403)) {
+                            McpErrorCode.AuthFailed
+                        } else {
+                            McpErrorCode.HttpError
+                        }
+                        throw McpException(code, httpStatus = error.status, cause = error)
+                    } catch (error: McpRpcError) {
+                        throw McpException(
+                            McpErrorCode.ProtocolError,
+                            rpcCode = error.code,
+                            cause = error,
+                        )
+                    } catch (error: IOException) {
+                        throw McpException(McpErrorCode.NetworkError, cause = error)
+                    }
+                }
+            }
+        }
+
+    private suspend fun <T> operation(
+        row: McpConnection,
+        requireEnabled: Boolean,
+        block: suspend () -> T,
+    ): T = coroutineScope {
+        val job = currentCoroutineContext().job
+        mMutex.withLock {
+            val current = mDao.find(row.id)
+            if (current == null || current.credentialRef != row.credentialRef || (requireEnabled && !current.enabled)) {
+                throw McpException(McpErrorCode.ConnectionMissing)
+            }
+            mActiveJobs.getOrPut(row.id) { mutableSetOf() }.add(job)
+        }
+        try {
+            block()
+        } finally {
+            withContext(NonCancellable) {
+                mMutex.withLock { mActiveJobs[row.id]?.remove(job) }
+            }
+        }
+    }
+
+    private suspend fun evictClient(ref: String, target: McpClient) {
+        mMutex.withLock {
+            if (mClients[ref] === target) {
+                mClients.remove(ref)?.close()
+            }
+        }
+    }
+
+    private fun revoke(id: String) {
+        mActiveJobs.remove(id)?.forEach { it.cancel() }
+    }
+
+    private suspend fun removeFiles(ref: String) {
+        mSnapshots.remove(ref)
+        mClients.remove(ref)?.close()
+        snapshotFile(ref).delete()
+        mCredentials.delete(ref)
+    }
+
+    private fun matches(row: McpConnection, tool: McpToolContract): Boolean =
+        cached(row)?.contracts?.any { existing ->
+            existing.definition.toolId == tool.definition.toolId &&
+                existing.definition.configurationDigest == tool.definition.configurationDigest
+        } == true
+
+    private fun snapshotFile(ref: String): AtomicFile {
+        require(UUID.fromString(ref).toString() == ref) { "Invalid MCP snapshot reference" }
+        return AtomicFile(File(mDirectory, ref))
+    }
+
+    private fun writeSnapshot(ref: String, raw: JsonObject) {
+        check(mDirectory.isDirectory || mDirectory.mkdirs()) {
+            "Failed to create MCP catalog directory"
+        }
+        val target = snapshotFile(ref)
+        val stream = target.startWrite()
+        try {
+            stream.write(raw.toString().toByteArray(Charsets.UTF_8))
+            target.finishWrite(stream)
+        } catch (error: Exception) {
+            target.failWrite(stream)
+            throw error
+        }
+    }
+
+    private fun mergeCachedAuxiliary(ref: String, fetched: JsonObject): JsonObject {
+        val previous = runCatching {
+            val text = snapshotFile(ref).openRead().bufferedReader().use { it.readText() }
+            AgentJson.parse(text, MCP_LIMIT + 4096, 48).asJsonObject
+        }.getOrNull() ?: return fetched
+        return fetched.deepCopy().apply {
+            previous.arrayOrNull("prompts")?.let { add("prompts", it) }
+            previous.arrayOrNull("resources")?.let { add("resources", it) }
+        }
+    }
+
+    private fun cached(row: McpConnection): CompiledCatalog? {
+        val ref = row.credentialRef ?: return null
+        return mSnapshots[ref] ?: runCatching {
+            val raw = snapshotFile(ref).openRead().bufferedReader().use { it.readText() }
+            compile(row, AgentJson.parse(raw, MCP_LIMIT + 4096, 48).asJsonObject)
+        }.getOrNull()?.also { mSnapshots[ref] = it }
+    }
+
+    private fun compile(row: McpConnection, raw: JsonObject): CompiledCatalog {
+        val version = raw.stringOrNull("version")
+            ?: throw McpException(McpErrorCode.ProtocolError)
+        val entries = raw.arrayOrNull("tools") ?: JsonArray()
+        val contracts = mutableListOf<McpToolContract>()
+        val toolItems = mutableListOf<McpToolCatalogItem>()
+
+        // 逐条编译工具契约：可用工具加入 Agent 注册列表，不兼容工具仍保留展示元数据供用户排查。
+        for (element in entries) {
+            if (!element.isJsonObject) continue
+            val toolObj = element.asJsonObject
+            val compiled = runCatching { McpToolContract(row, version, toolObj) }.getOrNull()
+            val inputSchema = toolObj.objectOrNull("inputSchema")
+            if (compiled != null) {
+                contracts.add(compiled)
+                toolItems.add(
+                    McpToolCatalogItem(
+                        name = compiled.name,
+                        title = compiled.title,
+                        description = compiled.description,
+                        compatible = true,
+                        parameters = McpToolContract.extractParameters(inputSchema),
+                        inputSchemaJson = McpToolContract.formatSchemaPreview(inputSchema),
+                    )
+                )
+            } else {
+                val fallbackName = toolObj.stringOrNull("name").orEmpty()
+                if (fallbackName.isNotBlank()) {
+                    toolItems.add(
+                        McpToolCatalogItem(
+                            name = fallbackName,
+                            title = toolObj.stringOrNull("title"),
+                            description = toolObj.stringOrNull("description").orEmpty(),
+                            compatible = false,
+                            parameters = McpToolContract.extractParameters(inputSchema),
+                            inputSchemaJson = McpToolContract.formatSchemaPreview(inputSchema),
+                        )
+                    )
+                }
+            }
+        }
+
+        // 编译提示词与资源摘要，供详情页标签页展示。
+        val prompts = raw.arrayOrNull("prompts").orEmptyObjects().mapNotNull { obj ->
+            val name = obj.stringOrNull("name") ?: return@mapNotNull null
+            val args = obj.arrayOrNull("arguments").orEmptyObjects().mapNotNull { argObj ->
+                val argName = argObj.stringOrNull("name") ?: return@mapNotNull null
+                McpPromptArgumentInfo(
+                    name = argName,
+                    description = argObj.stringOrNull("description").orEmpty(),
+                    required = argObj.booleanOrNull("required") == true,
+                )
+            }
+            McpPromptCatalogItem(
+                name = name,
+                title = obj.stringOrNull("title"),
+                description = obj.stringOrNull("description").orEmpty(),
+                arguments = args,
+            )
+        }
+        val resources = raw.arrayOrNull("resources").orEmptyObjects().mapNotNull { obj ->
+            val uri = obj.stringOrNull("uri") ?: return@mapNotNull null
+            McpResourceCatalogItem(
+                uri = uri,
+                name = obj.stringOrNull("name") ?: uri,
+                title = obj.stringOrNull("title"),
+                description = obj.stringOrNull("description").orEmpty(),
+                mimeType = obj.stringOrNull("mimeType"),
+            )
+        }
+        val capsObj = raw.objectOrNull("capabilities")
+        val capabilities = McpCapabilities(
+            tools = capsObj?.booleanOrNull("tools") ?: contracts.isNotEmpty(),
+            prompts = capsObj?.booleanOrNull("prompts") ?: prompts.isNotEmpty(),
+            resources = capsObj?.booleanOrNull("resources") ?: resources.isNotEmpty(),
+            logging = capsObj?.booleanOrNull("logging") == true,
+        )
+        return CompiledCatalog(
+            version = version,
+            expires = raw.longOrNull("expires") ?: 0L,
+            updatedAt = raw.longOrNull("updatedAt"),
+            serverName = raw.stringOrNull("serverName"),
+            serverVersion = raw.stringOrNull("serverVersion"),
+            instructions = raw.stringOrNull("instructions"),
+            capabilities = capabilities,
+            contracts = contracts,
+            toolItems = toolItems,
+            prompts = prompts,
+            resources = resources,
+            skipped = entries.size() - contracts.size,
+        )
+    }
+
+    private fun toSummary(row: McpConnection, catalog: CompiledCatalog?): McpServerSummary =
+        McpServerSummary(
+            id = row.id,
+            name = row.name,
+            host = row.host,
+            displayUrl = row.displayUrl.ifBlank { row.host },
+            transport = McpTransportType.fromPersisted(row.transport),
+            allowLocal = row.allowLocal,
+            enabled = row.enabled,
+            hasCredential = row.credentialRef != null,
+            protocolVersion = catalog?.version,
+            serverName = catalog?.serverName,
+            serverVersion = catalog?.serverVersion,
+            compatibleToolCount = catalog?.contracts?.size ?: 0,
+            incompatibleToolCount = catalog?.skipped ?: 0,
+            promptCount = catalog?.prompts?.size ?: 0,
+            resourceCount = catalog?.resources?.size ?: 0,
+            updatedAtMillis = catalog?.updatedAt,
+        )
+
+    private fun JsonArray?.orEmptyObjects(): List<JsonObject> =
+        this?.mapNotNull { element -> if (element.isJsonObject) element.asJsonObject else null }
+            .orEmpty()
+
+    private companion object {
+        const val MAX_NAME_LENGTH = 100
+        const val REFRESH_TIMEOUT_MS = 30_000L
+    }
+}
+
+/**
+ * 面向 Agent 运行时的远程 MCP 工具适配器，统一走外发写入确认和有界脱敏结果通道。
+ */
+internal class McpAgentTool(
+    val row: McpConnection,
+    val contract: McpToolContract,
+    private val mRepository: McpRepository,
+) : AgentTool {
+    override val definition = contract.definition
+
+    override suspend fun isEnabled(): Boolean = mRepository.enabled(row, contract)
+
+    override suspend fun prepare(
+        context: ToolExecutionContext,
+        arguments: JsonObject,
+    ): ToolAction {
+        try {
+            contract.headerValues(arguments)
+        } catch (_: Exception) {
+            throw ToolPreparationException(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
+        }
+        return ToolAction.ExternalWrite(
+            destinationHost = row.host,
+            parameterSummary = jsonObject(
+                "server" to row.name,
+                "tool" to contract.name,
+                "arguments" to arguments,
+            ),
+        ) {
+            mRepository.call(row, contract, arguments, context)
+        }
+    }
+}

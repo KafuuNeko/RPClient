@@ -87,8 +87,12 @@ object ToolSchemaValidator {
     }
 
     /** 返回有限错误列表；调用方只在无错误时派发工具。 */
-    fun validate(schema: ToolSchema, value: JsonElement): List<ToolSchemaViolation> {
-        if (value.toString().toByteArray(Charsets.UTF_8).size > MAX_ARGUMENT_BYTES) {
+    fun validate(
+        schema: ToolSchema,
+        value: JsonElement,
+        maxBytes: Int = MAX_ARGUMENT_BYTES,
+    ): List<ToolSchemaViolation> {
+        if (value.toString().toByteArray(Charsets.UTF_8).size > maxBytes) {
             return listOf(ToolSchemaViolation("$", "arguments_too_large"))
         }
         val errors = mutableListOf<ToolSchemaViolation>()

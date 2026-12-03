@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient
 
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import android.app.Application
 import androidx.room.Room
 import com.chibatching.kotpref.Kotpref
@@ -233,7 +234,8 @@ internal fun createAppModules() = module {
     singleOf(::ToolConfigurationStatus)
     singleOf(::ToolSettingsEditor)
     singleOf(::ToolConfigRepository)
-    singleOf(::ToolCredentialRepository)
+    single { ToolCredentialRepository(get()) }
+    singleOf(::McpRepository)
     singleOf(::ToolConfigTransferRepository)
     single { ToolHttpEngine() }
     singleOf(::HttpAgentTools)
@@ -242,6 +244,7 @@ internal fun createAppModules() = module {
         val catalog = get<ToolCatalog>()
         val services = get<ToolServices>()
         val external = get<HttpAgentTools>()
+        val mcp = get<McpRepository>()
         ToolRegistry(
             mSource = {
                 val snapshot = configurations.snapshot()
@@ -254,7 +257,8 @@ internal fun createAppModules() = module {
                 val discoveryNameTaken =
                     externalTools.any { it.definition.name == ToolDiscovery.ID }
                 builtinTools.filterNot { discoveryNameTaken && it.definition.toolId == ToolDiscovery.ID } +
-                    externalTools
+                    externalTools + mcp.tools()
+                    .filterNot { remote -> externalTools.any { it.definition.name == remote.definition.name } }
             },
             mConfigurationVersion = { configurations.version },
         )
@@ -276,15 +280,23 @@ internal fun createAppModules() = module {
             get(),
             get(),
             get(),
+            get(),
             get()
         )
     }
     singleOf(::AgentRunManager)
     single {
         AgentUiCoordinator(
-            mRuns = get(), mManager = { get<AgentRunManager>() },
-            mChats = get(), mGroups = get(), mScenes = get(),
-            mProgress = get(), mApplication = get(), mToolConfigurations = get(), catalog = get(),
+            mRuns = get(),
+            mManager = { get<AgentRunManager>() },
+            mChats = get(),
+            mGroups = get(),
+            mScenes = get(),
+            mProgress = get(),
+            mApplication = get(),
+            mMcp = get(),
+            mToolConfigurations = get(),
+            catalog = get(),
         )
     }
     singleOf(::ChatAgentRuntime)

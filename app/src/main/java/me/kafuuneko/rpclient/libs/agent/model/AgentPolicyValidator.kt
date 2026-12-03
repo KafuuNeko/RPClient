@@ -43,6 +43,14 @@ object AgentPolicyValidator {
         }.toString()
     }
 
+    /** 已核准的 MCP 定义按工具稳定 ID 绑定，历史或缺失授权按关闭处理。 */
+    fun mcpGrants(policy: AgentPolicy): Map<String, String> =
+        AgentJson.parse(policy.mcpGrantsJson, 256 * 1024).asJsonObject.entrySet()
+            .associate { (id, value) ->
+                require(id.matches(Regex("mcp\\.[a-f0-9]{64}")) && value.asString.matches(Regex("[a-f0-9]{64}")))
+                id to value.asString
+            }
+
     /** 校验自定义策略名称。 */
     fun validName(name: String): Boolean =
         name.isNotBlank() && name.length <= AgentPolicy.MAX_NAME_LENGTH
@@ -50,6 +58,7 @@ object AgentPolicyValidator {
     /** 校验工具覆盖、成本限额和水位。 */
     fun validate(policy: AgentPolicy) {
         toolOverrides(policy.toolOverridesJson)
+        mcpGrants(policy)
         validateLimits(policy)
     }
 

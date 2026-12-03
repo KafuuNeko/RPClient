@@ -50,6 +50,7 @@ data class AgentTurnPlan(
     val prefixMessageCount: Int = 0,
     val omittedItems: List<PromptOmittedItem> = input.omittedItems,
     val toolNames: Map<String, String> = emptyMap(),
+    val mcpCandidates: Map<String, String>? = null,
 )
 
 /** 每轮模型和工具完成后发布一次检查点，流式 Token 不写 Room。 */

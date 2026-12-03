@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image as ImageIcon
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
@@ -234,7 +235,9 @@ internal fun MainSettingsPage(
         item {
             ToolSettingsEntryCard(
                 onClick = { MainUiIntent.OpenToolSettings.emit() },
-                onPolicy = { MainUiIntent.OpenAgentPolicies.emit() })
+                onPolicy = { MainUiIntent.OpenAgentPolicies.emit() },
+                onMcp = { MainUiIntent.OpenMcpSettings.emit() },
+            )
         }
         item { PromptBehaviorPanel(state.promptBehaviorState, emit) }
         item { MainUserWritingSettings(state.impersonationOutput, emit) }
@@ -1050,7 +1053,11 @@ private fun MemoryCenterEntryCard(onClick: () -> Unit) {
 }
 
 @Composable
-private fun ToolSettingsEntryCard(onClick: () -> Unit, onPolicy: () -> Unit) {
+private fun ToolSettingsEntryCard(
+    onClick: () -> Unit,
+    onPolicy: () -> Unit,
+    onMcp: () -> Unit,
+) {
     RpSettingsGroup {
         RpSettingsTile(
             icon = Icons.Rounded.Tune,
@@ -1067,6 +1074,15 @@ private fun ToolSettingsEntryCard(onClick: () -> Unit, onPolicy: () -> Unit) {
             iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
             title = stringResource(R.string.tool_settings_title),
             onClick = onClick,
+            trailing = { ToolSettingsEntryArrow() },
+        )
+        RpSettingsDivider()
+        RpSettingsTile(
+            icon = Icons.Rounded.Hub,
+            iconColor = AccentBlueColor,
+            iconContainerColor = AccentBlueColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.mcp_servers),
+            onClick = onMcp,
             trailing = { ToolSettingsEntryArrow() },
         )
     }

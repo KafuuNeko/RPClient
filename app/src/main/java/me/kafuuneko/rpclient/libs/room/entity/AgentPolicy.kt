@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.room.entity
 
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyLimits
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -23,6 +24,7 @@ data class AgentPolicy(
     val maxGroupTotalTokens: Long = AgentPolicyLimits.GroupTokens.storedDefault,
     val maxAutoBatches: Int = AgentPolicyLimits.AutoBatches.default,
     val maxGroupActiveMillis: Long = AgentPolicyLimits.GroupSeconds.storedDefault,
+    @ColumnInfo(defaultValue = "'{}'") val mcpGrantsJson: String = "{}",
 ) {
     companion object {
         const val BUILTIN_ID = -1L

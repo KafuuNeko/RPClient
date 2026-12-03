@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
+import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpAgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.rankToolResults
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
@@ -16,13 +18,31 @@ class ToolDiscovery(
     private val mRegistry: () -> ToolRegistry,
 ) {
     /** 返回有界的可用工具索引，不读取调用参数、连接地址和凭据。 */
-    internal suspend fun search(query: String, offset: Int): ToolResult.Success {
+    internal suspend fun search(
+        query: String,
+        offset: Int,
+        candidates: Map<String, String> = emptyMap()
+    ): ToolResult.Success {
         // 目录更新或权限收紧后，查询只能看到当前仍获授权的外部工具。
         val registry = mRegistry()
         registry.refresh()
-        val matches = registry.available(mRuns.enabledTools(mRuns.policy()))
+        val policy = mRuns.policy()
+        val reviewed = AgentPolicyValidator.mcpGrants(policy)
+        val matches = registry.available(mRuns.enabledTools(policy))
+            .filter { tool ->
+                val definition = tool.definition
+                !definition.toolId.startsWith("mcp.") ||
+                    (candidates[definition.toolId] == tool.digest &&
+                        reviewed[definition.toolId] == definition.configurationDigest)
+            }
             .filter { it.definition.external && it.handler.isEnabled() }
-            .rankToolResults(query) { listOf(it.definition.name, it.definition.description) }
+            .rankToolResults(query) {
+                listOf(
+                    it.definition.name,
+                    it.definition.description,
+                    (it.handler as? McpAgentTool)?.row?.name.orEmpty()
+                )
+            }
         val start = offset.coerceAtMost(matches.size)
         val results = matches.drop(start).take(MAX_ACTIVE_EXTERNAL)
         val next = (start + results.size).takeIf { it < matches.size }
@@ -83,7 +103,12 @@ class ToolDiscovery(
             val external = tools.filter { it.definition.external }
             val shouldDefer = discovery != null && (external.size > MAX_ACTIVE_EXTERNAL ||
                 external.sumOf { it.snapshotJson.length } > MAX_DIRECT_EXTERNAL_CHARS)
-            if (!shouldDefer) return direct + external
+            if (!shouldDefer) {
+                if (discovery != null) return direct + external
+                // 缺少发现器时限制 MCP 的直接声明数量，保留既有 HTTP 目录行为。
+                val (mcp, http) = external.partition { it.definition.toolId.startsWith("mcp.") }
+                return direct + http + mcp.take(MAX_ACTIVE_EXTERNAL)
+            }
 
             // 只认已经通过预算裁剪、实际回传给模型的候选，并限制每轮暴露的外部契约数量。
             val byName = external.associateBy { it.definition.name }

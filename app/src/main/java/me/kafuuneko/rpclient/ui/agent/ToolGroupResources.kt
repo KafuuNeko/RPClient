@@ -13,5 +13,6 @@ fun ToolGroup.titleRes(): Int = when (this) {
     ToolGroup.Scene -> R.string.agent_tool_group_scene
     ToolGroup.Utility -> R.string.agent_tool_group_utility
     ToolGroup.Interaction -> R.string.agent_tool_group_interaction
+    ToolGroup.Mcp -> R.string.mcp_servers
     ToolGroup.Network -> R.string.tool_settings_tools
 }

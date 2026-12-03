@@ -24,6 +24,7 @@ import me.kafuuneko.rpclient.feature.groupchat.GroupChatActivity
 import me.kafuuneko.rpclient.feature.groupchatcreate.GroupChatCreateActivity
 import me.kafuuneko.rpclient.feature.llmprovideredit.LLMProviderEditActivity
 import me.kafuuneko.rpclient.feature.llmproviderlist.LLMProviderListActivity
+import me.kafuuneko.rpclient.feature.mcpsettings.McpSettingsActivity
 import me.kafuuneko.rpclient.feature.main.model.ImageSendField
 import me.kafuuneko.rpclient.feature.main.model.MainChatSessionGroup
 import me.kafuuneko.rpclient.feature.main.model.MainHomeContentTab
@@ -1181,6 +1182,13 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     private fun onOpenToolSettings() {
         getOrNull<MainUiState.Normal>() ?: return
         AppViewEvent.StartActivity(ToolSettingsActivity::class.java).tryEmit()
+    }
+
+    /** 打开独立的 MCP 服务器管理页。 */
+    @UiIntentObserver(MainUiIntent.OpenMcpSettings::class)
+    private fun onOpenMcpSettings() {
+        getOrNull<MainUiState.Normal>() ?: return
+        AppViewEvent.StartActivity(McpSettingsActivity::class.java).tryEmit()
     }
 
     /** 打开正则脚本管理器页面。 */
