@@ -85,6 +85,9 @@ internal fun LLMToolGenerationRequest.checkExchanges() {
 /** 可空 Schema 用原生 JSON Schema 表示；不把可选参数改写为必填 null。 */
 internal fun wireSchema(schema: ToolSchema): JsonObject {
     fun convert(node: JsonObject) {
+        // 模型供应商的 Schema 子集不同，新约束随本地快照保留并在执行入口校验。
+        node.remove("pattern")
+        node.remove("exclusiveMinimum")
         node.objectOrNull("properties")?.entrySet()
             ?.forEach { (_, value) -> convert(value.asJsonObject) }
         node.objectOrNull("items")?.let(::convert)

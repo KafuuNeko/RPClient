@@ -1,6 +1,8 @@
 package me.kafuuneko.rpclient.feature.agent
 
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -8,7 +10,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.JsonArray
@@ -17,6 +19,7 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.mcpsettings.McpSettingsActivity
 import me.kafuuneko.rpclient.libs.agent.ToolFixtureServer
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -39,7 +42,11 @@ class McpSettingsFlowTest {
                     "instructions" to "Fixture server ready",
                 )
 
-                "tools/list" -> jsonObject("tools" to JsonArray(), "ttlMs" to 0)
+                "tools/list" -> jsonObject(
+                    "tools" to jsonArray(listOf(toolWithParameterConstraints())),
+                    "ttlMs" to 0
+                )
+
                 else -> error("Unexpected method")
             }
             ToolFixtureServer.Reply(
@@ -59,9 +66,9 @@ class McpSettingsFlowTest {
             val fields = rule.onAllNodes(hasSetTextAction())
             fields[0].performTextInput(name)
             fields[1].performTextInput(endpoint.url.replace("tool.fixture", "127.0.0.1"))
-            rule.onNodeWithText(context.getString(R.string.tool_settings_allow_private))
-                .performScrollTo()
-                .performClick()
+            val allowLocalText = context.getString(R.string.tool_settings_allow_private)
+            rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(allowLocalText))
+            rule.onNodeWithText(allowLocalText).performClick()
             rule.onNodeWithText(context.getString(R.string.save)).performClick()
 
             // 保存不会隐式联网，只有用户点击刷新后才会出现协商版本与工具统计。
@@ -69,6 +76,7 @@ class McpSettingsFlowTest {
             assertEquals(0, endpoint.requests.size)
             rule.onNodeWithText(context.getString(R.string.content_search_refresh)).performClick()
             waitFor("2026-07-28")
+            waitFor(context.getString(R.string.mcp_tools_count, 1))
             assertEquals(2, endpoint.requests.size)
             rule.onNode(isToggleable()).performClick()
             rule.onNodeWithContentDescription(context.getString(R.string.delete)).performClick()
@@ -78,6 +86,17 @@ class McpSettingsFlowTest {
             }
         }
     }
+
+    private fun toolWithParameterConstraints(): JsonObject = jsonObject(
+        "name" to "lookup",
+        "inputSchema" to jsonObject(
+            "type" to "object",
+            "properties" to jsonObject(
+                "language" to jsonObject("type" to "string", "pattern" to "^[A-Za-z]{2}$"),
+                "storyId" to jsonObject("type" to "integer", "exclusiveMinimum" to 0),
+            ),
+        ),
+    )
 
     private fun waitFor(text: String) = rule.waitUntil(8000) {
         rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()

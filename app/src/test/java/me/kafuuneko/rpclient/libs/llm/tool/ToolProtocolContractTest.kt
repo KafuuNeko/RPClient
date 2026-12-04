@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.llm.tool
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import java.math.BigDecimal
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -78,6 +79,32 @@ class ToolProtocolContractTest {
             val encoded = ToolWireRequest.encode(provider(protocol), mRequest, false) { it.uuid }
             assertTrue(encoded.contains("lookup"))
             assertTrue(encoded.contains("required"))
+        }
+    }
+
+    /** 本地校验关键字不会扩展供应商共用的请求格式。 */
+    @Test
+    fun localSchemaConstraintsAreOmittedFromProviderProjection() {
+        val definition = mDefinition.copy(
+            parameters = mDefinition.parameters.copy(
+                properties = mapOf(
+                    "query" to ToolSchema(ToolSchema.Type.String, pattern = "abc"),
+                    "optional" to ToolSchema(
+                        ToolSchema.Type.Integer,
+                        nullable = true,
+                        exclusiveMinimum = BigDecimal.ZERO,
+                    ),
+                ),
+            ),
+        )
+        // 供应商声明保留参数类型与可空语义，参数解析仍按完整定义拒绝非法输入。
+        val remote = wireSchema(definition.parameters).getAsJsonObject("properties")
+        assertEquals("string", remote.getAsJsonObject("query")["type"].asString)
+        assertFalse(remote.getAsJsonObject("query").has("pattern"))
+        assertFalse(remote.getAsJsonObject("optional").has("exclusiveMinimum"))
+        assertEquals("null", remote.getAsJsonObject("optional").getAsJsonArray("type")[1].asString)
+        assertThrows(ToolPreparationException::class.java) {
+            ToolInputParser.parse("""{"query":"abc","optional":0}""", definition.parameters)
         }
     }
 

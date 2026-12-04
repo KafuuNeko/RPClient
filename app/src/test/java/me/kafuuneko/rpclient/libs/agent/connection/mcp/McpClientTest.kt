@@ -16,6 +16,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
@@ -290,7 +292,12 @@ class McpClientTest {
                         callResult.getAsJsonArray("content")[0].asJsonObject["text"].asString,
                     )
                     assertEquals(
-                        listOf("initialize", "notifications/initialized", "tools/list", "tools/call"),
+                        listOf(
+                            "initialize",
+                            "notifications/initialized",
+                            "tools/list",
+                            "tools/call"
+                        ),
                         methods.toList(),
                     )
                 } finally {
@@ -571,8 +578,10 @@ class McpClientTest {
                 ToolResultCodec.encode(shortResult)
 
                 // 仅返回超大 structuredContent 且无 content 块时仍提供有界文本预览而非空对象。
-                val structuredOnlyRaw = client.call(toolContract, jsonObject("mode" to "structured_only"))
-                val structuredOnlyResult = client.result(toolContract, structuredOnlyRaw) as ToolResult.Success
+                val structuredOnlyRaw =
+                    client.call(toolContract, jsonObject("mode" to "structured_only"))
+                val structuredOnlyResult =
+                    client.result(toolContract, structuredOnlyRaw) as ToolResult.Success
                 assertTrue(structuredOnlyResult.truncated)
                 assertEquals(
                     6500,
@@ -640,6 +649,121 @@ class McpClientTest {
         assertFalse(mcpHeaderValue("=?base64?raw?=") == "=?base64?raw?=")
     }
 
+    /** 发现目录时接受天气和新闻 Schema，只有通过本地校验的参数才进入调用请求。 */
+    @Test
+    fun remoteWeatherAndNewsConstraintsHoldBeforeDispatch(): Unit = runBlocking {
+        val definitions = AgentJson.parse(
+            """
+            [
+              {
+                "name": "current_weather",
+                "inputSchema": {
+                  "${'$'}schema": "http://json-schema.org/draft-07/schema#",
+                  "type": "object",
+                  "properties": {
+                    "timezone": {
+                      "type": "string",
+                      "pattern": "^(?:auto|[A-Za-z][A-Za-z0-9_+-]{0,40}(?:/[A-Za-z0-9_+-]{1,40}){0,2})$"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "hn_search",
+                "inputSchema": {
+                  "${'$'}schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "storyId": {"type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991},
+                    "dateRange": {
+                      "type": "object",
+                      "properties": {"start": {"type": "string", "pattern": "^[0-9]{4}(?:-[0-9]{2})?$"}}
+                    }
+                  }
+                }
+              }
+            ]
+            """.trimIndent(),
+            maxDepth = 16,
+        ).asJsonArray
+        val requests = CopyOnWriteArrayList<JsonObject>()
+        // 通过本地 HTTP 服务覆盖目录解析和参数原样派发，测试无需公网连接。
+        fixture({ exchange, message ->
+            val result = when (message["method"].asString) {
+                "server/discover" -> jsonObject(
+                    "supportedVersions" to jsonArray(
+                        listOf(
+                            JsonPrimitive(MODERN_MCP)
+                        )
+                    )
+                )
+
+                "tools/list" -> jsonObject("tools" to definitions)
+                "tools/call" -> {
+                    requests += message.getAsJsonObject("params")
+                    jsonObject(
+                        "content" to jsonArray(
+                            listOf(
+                                jsonObject(
+                                    "type" to "text",
+                                    "text" to "ok"
+                                )
+                            )
+                        )
+                    )
+                }
+
+                else -> error("Unexpected fixture request")
+            }
+            exchange.respond(rpcResult(message["id"], result))
+        }) { client ->
+            client.connect()
+            val contracts = client.listTools().getAsJsonArray("tools").associate { item ->
+                val compiled = contract(item.asJsonObject)
+                compiled.name to compiled
+            }
+            val weather = contracts.getValue("current_weather")
+            val news = contracts.getValue("hn_search")
+            // 按执行器相同的入口验证错误路径和排他边界，显式合法的参数不做重写。
+            assertArgumentRejected(
+                weather,
+                """{"timezone":"Europe Berlin"}""",
+                "$.timezone:pattern"
+            )
+            assertArgumentRejected(
+                news,
+                """{"dateRange":{"start":"next month"}}""",
+                "$.dateRange.start:pattern"
+            )
+            assertArgumentRejected(news, """{"storyId":0}""", "$.storyId:number_range")
+            assertTrue(requests.isEmpty())
+
+            val newsArguments = """{"storyId":1,"dateRange":{"start":"2026-12"}}"""
+            client.call(
+                weather,
+                ToolInputParser.parse(
+                    """{"timezone":"Europe/Berlin"}""",
+                    weather.definition.parameters
+                )
+            )
+            client.call(news, ToolInputParser.parse(newsArguments, news.definition.parameters))
+            assertEquals(
+                listOf("current_weather", "hn_search"),
+                requests.map { it["name"].asString })
+            assertEquals(
+                AgentJson.parse(newsArguments),
+                requests.last().getAsJsonObject("arguments")
+            )
+        }
+    }
+
+    private fun assertArgumentRejected(contract: McpToolContract, raw: String, hint: String) {
+        val failure = assertThrows(ToolPreparationException::class.java) {
+            ToolInputParser.parse(raw, contract.definition.parameters)
+        }
+        assertEquals(hint, failure.hint)
+    }
+
     private fun rpcResult(id: JsonElement, result: JsonObject): String =
         jsonObject("jsonrpc" to "2.0", "id" to id, "result" to result).toString()
 
@@ -677,7 +801,8 @@ class McpClientTest {
         }
         server.start()
         try {
-            val binding = McpEndpoint.binding("http://127.0.0.1:${server.address.port}", "", "", true)
+            val binding =
+                McpEndpoint.binding("http://127.0.0.1:${server.address.port}", "", "", true)
             val client = McpClient(McpEndpoint.decode(binding))
             try {
                 test(client)

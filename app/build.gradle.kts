@@ -140,6 +140,7 @@ dependencies {
 
     // gson
     implementation(libs.gson)
+    implementation(libs.re2j)
     implementation(libs.jsoup)
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 

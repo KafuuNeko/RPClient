@@ -2,6 +2,9 @@ package me.kafuuneko.rpclient.libs.agent.tool
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.re2j.Pattern
+import com.google.re2j.PatternSyntaxException
+import java.math.BigDecimal
 
 /**
  * 跨协议公共参数 Schema，缺省属性与显式 null 分别校验。
@@ -23,8 +26,27 @@ data class ToolSchema(
     val maxLength: Int? = null,
     val minItems: Int? = null,
     val maxItems: Int? = null,
+    val pattern: String? = null,
+    val exclusiveMinimum: BigDecimal? = null,
 ) {
     enum class Type { Object, Array, String, Integer, Number, Boolean, Null, Any }
+
+    // 目录编译时拒绝无效表达式，调用时复用线性时间匹配器处理远端定义。
+    internal val compiledPattern: Pattern? = pattern?.let { expression ->
+        require(expression.length <= MAX_PATTERN_LENGTH) { "Tool schema pattern is too long" }
+        val compiled = try {
+            Pattern.compile(expression)
+        } catch (_: PatternSyntaxException) {
+            throw IllegalArgumentException("Invalid or unsupported tool schema pattern")
+        }
+        require(compiled.programSize() <= MAX_PATTERN_INSTRUCTIONS) { "Tool schema pattern is too complex" }
+        compiled
+    }
+
+    private companion object {
+        const val MAX_PATTERN_LENGTH = 512
+        const val MAX_PATTERN_INSTRUCTIONS = 4096
+    }
 }
 
 /** 只暴露路径和稳定错误码，不将模型参数正文拼入诊断或页面状态。 */
@@ -60,11 +82,16 @@ object ToolSchemaValidator {
             validateRange(node.minItems, node.maxItems)
             require(
                 node.type in setOf(ToolSchema.Type.Integer, ToolSchema.Type.Number) ||
-                    (node.minimum == null && node.maximum == null)
+                    (node.minimum == null && node.maximum == null && node.exclusiveMinimum == null)
             ) { "Numeric constraints on non-number schema" }
+            val inclusiveUpperBound = node.maximum?.toBigDecimal()
+            require(
+                node.exclusiveMinimum == null || inclusiveUpperBound == null ||
+                    node.exclusiveMinimum < inclusiveUpperBound
+            ) { "Invalid exclusive numeric minimum" }
             require(
                 node.type == ToolSchema.Type.String ||
-                    (node.minLength == null && node.maxLength == null)
+                    (node.minLength == null && node.maxLength == null && node.pattern == null)
             ) { "String constraints on non-string schema" }
             require(
                 node.type == ToolSchema.Type.Array ||
@@ -159,6 +186,10 @@ object ToolSchemaValidator {
 
             ToolSchema.Type.String -> {
                 val string = value.asString
+                // JSON Schema 的 pattern 搜索子串，只有表达式显式声明锚点才限制整串。
+                if (schema.compiledPattern?.matcher(string)?.find() == false) {
+                    errors += ToolSchemaViolation(path, "pattern")
+                }
                 if (!inRange(
                         string.codePointCount(0, string.length),
                         schema.minLength,
@@ -170,6 +201,7 @@ object ToolSchemaValidator {
             ToolSchema.Type.Number, ToolSchema.Type.Integer -> {
                 val number = value.asBigDecimal
                 if ((schema.minimum != null && number < schema.minimum.toBigDecimal()) ||
+                    (schema.exclusiveMinimum != null && number <= schema.exclusiveMinimum) ||
                     (schema.maximum != null && number > schema.maximum.toBigDecimal())
                 ) errors += ToolSchemaViolation(path, "number_range")
             }

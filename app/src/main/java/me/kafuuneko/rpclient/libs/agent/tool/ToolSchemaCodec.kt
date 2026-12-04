@@ -32,7 +32,9 @@ object ToolSchemaCodec {
             "minLength",
             "maxLength",
             "minItems",
-            "maxItems"
+            "maxItems",
+            "pattern",
+            "exclusiveMinimum",
         )
         require(value.keySet().all { it in allowed }) { "Unsupported tool schema keyword" }
         // 关键字类型必须明确，拒绝把字符串或小数隐式转成布尔值及整数限制。
@@ -42,6 +44,12 @@ object ToolSchemaCodec {
         listOf("minLength", "maxLength", "minItems", "maxItems").forEach { key ->
             if (value.has(key)) require(value[key].asBigDecimal.intValueExact() >= 0) { "Invalid schema length" }
         }
+        val pattern = value.getAsJsonPrimitive("pattern")?.also { keyword ->
+            require(keyword.isString) { "Invalid schema pattern" }
+        }?.asString
+        val exclusiveMinimum = value.getAsJsonPrimitive("exclusiveMinimum")?.also { keyword ->
+            require(keyword.isNumber) { "Invalid schema exclusive minimum" }
+        }?.asBigDecimal
         val required = value.getAsJsonArray("required")?.map { it.asString }.orEmpty()
         require(required.distinct().size == required.size) { "Duplicate required property" }
         return ToolSchema(
@@ -61,6 +69,8 @@ object ToolSchemaCodec {
             maxLength = value["maxLength"]?.asInt,
             minItems = value["minItems"]?.asInt,
             maxItems = value["maxItems"]?.asInt,
+            pattern = pattern,
+            exclusiveMinimum = exclusiveMinimum,
         )
     }
 
@@ -94,5 +104,7 @@ object ToolSchemaCodec {
         schema.maxLength?.let { addProperty("maxLength", it) }
         schema.minItems?.let { addProperty("minItems", it) }
         schema.maxItems?.let { addProperty("maxItems", it) }
+        schema.pattern?.let { addProperty("pattern", it) }
+        schema.exclusiveMinimum?.let { addProperty("exclusiveMinimum", it) }
     }
 }

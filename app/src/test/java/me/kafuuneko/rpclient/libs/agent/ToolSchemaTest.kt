@@ -6,6 +6,7 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -145,6 +146,49 @@ class ToolSchemaTest {
             ToolSchemaValidator.validateDefinition(
                 ToolSchema(ToolSchema.Type.String, minimum = 0.0)
             )
+        }
+    }
+
+    /** 子串匹配、数值精度和两类约束的持久化均保持协议语义。 */
+    @Test
+    fun patternAndExclusiveMinimumSurviveSchemaRoundTrip() {
+        val raw = """
+            {
+              "type":"object",
+              "properties":{
+                "label":{"type":"string","pattern":"abc"},
+                "value":{"type":"number","exclusiveMinimum":9007199254740992.5}
+              }
+            }
+        """.trimIndent()
+        // 从编码后的快照重新构建契约，以覆盖重载时的正则与数值还原。
+        val restored = ToolSchemaCodec.decode(ToolSchemaCodec.encode(ToolSchemaCodec.decode(raw)))
+        assertTrue(
+            ToolSchemaValidator.validate(
+                restored,
+                AgentJson.parse("""{"label":"xabcx","value":9007199254740992.6}"""),
+            ).isEmpty()
+        )
+        val errors = ToolSchemaValidator.validate(
+            restored,
+            AgentJson.parse("""{"label":"xyz","value":9007199254740992.5}"""),
+        )
+        assertEquals(listOf("pattern", "number_range"), errors.map { it.code })
+    }
+
+    /** 无效或超限的约束在工具曝光前拒绝，避免远端规则在执行时失效。 */
+    @Test
+    fun rejectsMalformedOrUnsupportedConstraints() {
+        val schemas = listOf(
+            """{"type":"string","pattern":123}""",
+            """{"type":"string","pattern":"("}""",
+            """{"type":"string","pattern":"(?=abc)"}""",
+            """{"type":"string","pattern":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""",
+            """{"type":"integer","exclusiveMinimum":"0"}""",
+            """{"type":"integer","exclusiveMinimum":true}""",
+        )
+        schemas.forEach { schema ->
+            assertThrows(IllegalArgumentException::class.java) { ToolSchemaCodec.decode(schema) }
         }
     }
 
