@@ -1989,4 +1989,14 @@
     <string name="mcp_delete_server_message">MCP サーバー「%1$s」とローカル認証情報を削除しますか？許可済みのエージェントポリシーからこのツールを呼び出せなくなります。</string>
     <string name="mcp_enable_requires_refresh">有効にする前にサーバーカタログを更新してください。</string>
     <string name="mcp_save_retest_hint">URL・通信方式・認証情報・ローカル許可を変更するとカタログがリセットされ、再有効化前に更新が必要です。</string>
+    <string name="mcp_review_required_readonly">MCP サーバー設定でこのツールの現在の定義を承認してください。</string>
+    <string name="mcp_status_pending_review">承認待ち</string>
+    <string name="mcp_pending_review_count">%1$d 件の承認待ち</string>
+    <string name="mcp_pending_review_list_hint">未承認のツール定義があります。タップして詳細を確認・承認してください。</string>
+    <string name="mcp_pending_review_detail_hint">%1$d 件のツール定義が新規追加または変更されています。「ツール」タブで確認し、承認すると Agent ポリシーで利用可能になります。</string>
+    <string name="mcp_approve_current_definitions">現在の定義を承認</string>
+    <string name="mcp_view_tools">ツールを確認</string>
+    <string name="mcp_tool_pending_review">承認待ち</string>
+    <string name="mcp_tool_pending_review_reason">このツールの現在の定義は未承認のため、承認されるまで Agent ポリシーでは使用されません。</string>
+    <string name="mcp_catalog_approved">現在のツール定義を承認しました。</string>
 </resources>

@@ -236,6 +236,7 @@ private fun McpServerCard(
             width = if (server.enabled) 1.dp else 0.8.dp,
             color = when {
                 !server.hasCredential -> MaterialTheme.colorScheme.error.copy(alpha = 0.40f)
+                server.hasPendingReview -> AccentAmberColor.copy(alpha = 0.45f)
                 server.enabled -> MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
                 else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
             },
@@ -344,6 +345,15 @@ private fun McpServerCard(
                         )
                     }
                 }
+                if (server.hasPendingReview) {
+                    McpStatusPill(
+                        text = stringResource(
+                            R.string.mcp_pending_review_count,
+                            server.unapprovedToolCount,
+                        ),
+                        color = AccentAmberColor,
+                    )
+                }
                 if (server.incompatibleToolCount > 0) {
                     McpStatusPill(
                         text = stringResource(
@@ -359,6 +369,14 @@ private fun McpServerCard(
                         color = AccentAmberColor,
                     )
                 }
+            }
+
+            if (server.hasPendingReview) {
+                Text(
+                    text = stringResource(R.string.mcp_pending_review_list_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AccentAmberColor,
+                )
             }
 
             HorizontalDivider(

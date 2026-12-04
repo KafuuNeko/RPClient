@@ -1985,4 +1985,14 @@ Non riusciti: %2$d</string>
     <string name="mcp_delete_server_message">Eliminare il server MCP \"%1$s\" e le sue credenziali locali? Le policy autorizzate non potranno più chiamarne gli strumenti.</string>
     <string name="mcp_enable_requires_refresh">Aggiorna il catalogo del server prima di attivarlo.</string>
     <string name="mcp_save_retest_hint">Modificare URL, trasporto, credenziali o accesso locale reimposta il catalogo e richiede un nuovo aggiornamento prima di riattivare.</string>
+    <string name="mcp_review_required_readonly">Approva la definizione attuale di questo strumento in Server MCP.</string>
+    <string name="mcp_status_pending_review">Revisione richiesta</string>
+    <string name="mcp_pending_review_count">%1$d da rivedere</string>
+    <string name="mcp_pending_review_list_hint">Alcune definizioni degli strumenti richiedono approvazione. Tocca per rivedere e approvare.</string>
+    <string name="mcp_pending_review_detail_hint">%1$d strumenti hanno definizioni nuove o aggiornate. Rivedili nella scheda Strumenti e approvali per renderli disponibili alle politiche Agent.</string>
+    <string name="mcp_approve_current_definitions">Approva definizioni attuali</string>
+    <string name="mcp_view_tools">Vedi strumenti</string>
+    <string name="mcp_tool_pending_review">Da rivedere</string>
+    <string name="mcp_tool_pending_review_reason">La definizione attuale di questo strumento non è ancora stata approvata ed è bloccata nelle politiche Agent fino all\'approvazione.</string>
+    <string name="mcp_catalog_approved">Definizioni attuali degli strumenti approvate.</string>
 </resources>

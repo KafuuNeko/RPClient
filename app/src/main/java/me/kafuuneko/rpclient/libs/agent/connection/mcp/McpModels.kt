@@ -86,6 +86,7 @@ data class McpToolCatalogItem(
     val title: String?,
     val description: String,
     val compatible: Boolean,
+    val approved: Boolean = false,
     val parameters: List<McpToolParameterInfo>,
     val inputSchemaJson: String,
 )
@@ -129,12 +130,16 @@ data class McpServerSummary(
     val serverVersion: String?,
     val compatibleToolCount: Int,
     val incompatibleToolCount: Int,
+    val unapprovedToolCount: Int = 0,
     val promptCount: Int,
     val resourceCount: Int,
     val updatedAtMillis: Long?,
 ) {
     /** 已成功拉取目录快照且本机凭据存在时允许启用。 */
     val canEnable: Boolean get() = hasCredential && protocolVersion != null
+
+    /** 已启用服务器中存在尚未核准的兼容工具定义，需要用户复核后生效。 */
+    val hasPendingReview: Boolean get() = enabled && unapprovedToolCount > 0
 }
 
 /** 详情页展示的完整 MCP 服务器能力、指令与目录快照。 */

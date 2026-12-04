@@ -2007,4 +2007,14 @@
     <string name="mcp_delete_server_message">¿Eliminar el servidor MCP \"%1$s\" y sus credenciales locales? Las políticas autorizadas dejarán de poder llamar a sus herramientas.</string>
     <string name="mcp_enable_requires_refresh">Actualiza el catálogo del servidor antes de activarlo.</string>
     <string name="mcp_save_retest_hint">Cambiar URL, transporte, credenciales o acceso local reinicia el catálogo y requiere actualizar antes de volver a activar.</string>
+    <string name="mcp_review_required_readonly">Autoriza la definición actual de esta herramienta en Servidores MCP.</string>
+    <string name="mcp_status_pending_review">Revisión necesaria</string>
+    <string name="mcp_pending_review_count">%1$d pendientes de revisión</string>
+    <string name="mcp_pending_review_list_hint">Algunas definiciones de herramientas necesitan autorización. Toca para revisar y autorizar.</string>
+    <string name="mcp_pending_review_detail_hint">%1$d herramientas tienen definiciones nuevas o actualizadas. Revísalas en la pestaña Herramientas y autorízalas para las políticas del agente.</string>
+    <string name="mcp_approve_current_definitions">Autorizar definiciones actuales</string>
+    <string name="mcp_view_tools">Ver herramientas</string>
+    <string name="mcp_tool_pending_review">Pendiente</string>
+    <string name="mcp_tool_pending_review_reason">La definición actual de esta herramienta aún no ha sido autorizada y permanecerá bloqueada para las políticas del agente hasta su autorización.</string>
+    <string name="mcp_catalog_approved">Definiciones actuales de herramientas autorizadas.</string>
 </resources>

@@ -32,6 +32,7 @@ sealed interface McpSettingsUiIntent {
     ) : McpSettingsUiIntent
 
     data class RefreshServer(val serverId: String) : McpSettingsUiIntent
+    data class ApproveServerCatalog(val serverId: String) : McpSettingsUiIntent
     data class ToggleServerEnabled(val serverId: String, val enabled: Boolean) : McpSettingsUiIntent
     data class ShowDeleteDialog(val serverId: String, val serverName: String) : McpSettingsUiIntent
     data object ConfirmDeleteServer : McpSettingsUiIntent

@@ -2010,4 +2010,14 @@ Falhas: %2$d</string>
     <string name="mcp_delete_server_message">Excluir o servidor MCP \"%1$s\" e suas credenciais locais? Políticas autorizadas não poderão mais chamar suas ferramentas.</string>
     <string name="mcp_enable_requires_refresh">Atualize o catálogo do servidor antes de ativá-lo.</string>
     <string name="mcp_save_retest_hint">Alterar URL, transporte, credenciais ou rede local limpa o catálogo e exige nova atualização antes de reativar.</string>
+    <string name="mcp_review_required_readonly">Aprove a definição atual desta ferramenta em Servidores MCP.</string>
+    <string name="mcp_status_pending_review">Revisão necessária</string>
+    <string name="mcp_pending_review_count">%1$d pendentes de revisão</string>
+    <string name="mcp_pending_review_list_hint">Algumas definições de ferramentas precisam de aprovação. Toque para revisar e aprovar.</string>
+    <string name="mcp_pending_review_detail_hint">%1$d ferramentas têm definições novas ou atualizadas. Revise-as na aba Ferramentas e aprove para disponibilizá-las às políticas do Agente.</string>
+    <string name="mcp_approve_current_definitions">Aprovar definições atuais</string>
+    <string name="mcp_view_tools">Ver ferramentas</string>
+    <string name="mcp_tool_pending_review">Pendente</string>
+    <string name="mcp_tool_pending_review_reason">A definição atual desta ferramenta ainda não foi aprovada e fica bloqueada nas políticas do Agente até ser aprovada.</string>
+    <string name="mcp_catalog_approved">Definições atuais das ferramentas aprovadas.</string>
 </resources>

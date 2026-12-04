@@ -2006,4 +2006,14 @@
     <string name="mcp_delete_server_message">Delete MCP server \"%1$s\" and its local credentials? Authorized Agent policies will no longer be able to call its tools.</string>
     <string name="mcp_enable_requires_refresh">Refresh the server catalog before enabling it.</string>
     <string name="mcp_save_retest_hint">Changing the URL, transport, credentials, or local network setting resets the catalog and requires refreshing before re-enabling.</string>
+    <string name="mcp_review_required_readonly">Approve this tool\'s current definition in MCP servers.</string>
+    <string name="mcp_status_pending_review">Review required</string>
+    <string name="mcp_pending_review_count">%1$d pending review</string>
+    <string name="mcp_pending_review_list_hint">Some tool definitions need approval. Tap to review and approve.</string>
+    <string name="mcp_pending_review_detail_hint">%1$d tools have new or updated definitions. Review them in the Tools tab and approve to make them available to Agent policies.</string>
+    <string name="mcp_approve_current_definitions">Approve current definitions</string>
+    <string name="mcp_view_tools">View tools</string>
+    <string name="mcp_tool_pending_review">Pending review</string>
+    <string name="mcp_tool_pending_review_reason">This tool\'s current definition has not been approved yet and is blocked from Agent policies until approved.</string>
+    <string name="mcp_catalog_approved">Current tool definitions approved.</string>
 </resources>

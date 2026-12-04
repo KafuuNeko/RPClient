@@ -312,6 +312,7 @@ private fun McpSettingsDetailPreview() {
                                 title = "Ask Wiki Question",
                                 description = "Ask any question about a GitHub repository codebase.",
                                 compatible = true,
+                                approved = true,
                                 parameters = listOf(
                                     McpToolParameterInfo("repoName", "string | array", true, "owner/repo"),
                                     McpToolParameterInfo("question", "string", true, "Question to ask"),

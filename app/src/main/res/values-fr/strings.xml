@@ -2006,4 +2006,14 @@
     <string name="mcp_delete_server_message">Supprimer le serveur MCP « %1$s » et ses identifiants locaux ? Les politiques Agent autorisées ne pourront plus appeler ses outils.</string>
     <string name="mcp_enable_requires_refresh">Actualisez le catalogue du serveur avant de l\'activer.</string>
     <string name="mcp_save_retest_hint">Modifier l\'URL, le transport, les identifiants ou l\'accès local réinitialise le catalogue et exige une nouvelle actualisation.</string>
+    <string name="mcp_review_required_readonly">Approuvez la définition actuelle de cet outil dans Serveurs MCP.</string>
+    <string name="mcp_status_pending_review">Vérification requise</string>
+    <string name="mcp_pending_review_count">%1$d à vérifier</string>
+    <string name="mcp_pending_review_list_hint">Certaines définitions d\'outils doivent être approuvées. Touchez pour vérifier et approuver.</string>
+    <string name="mcp_pending_review_detail_hint">%1$d outils ont des définitions nouvelles ou modifiées. Vérifiez-les dans l\'onglet Outils puis approuvez-les pour les politiques d\'agent.</string>
+    <string name="mcp_approve_current_definitions">Approuver les définitions actuelles</string>
+    <string name="mcp_view_tools">Voir les outils</string>
+    <string name="mcp_tool_pending_review">À vérifier</string>
+    <string name="mcp_tool_pending_review_reason">La définition actuelle de cet outil n\'a pas encore été approuvée et reste bloquée dans les politiques d\'agent jusqu\'à son approbation.</string>
+    <string name="mcp_catalog_approved">Définitions actuelles des outils approuvées.</string>
 </resources>

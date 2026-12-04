@@ -1995,4 +1995,14 @@ Gagal: %2$d</string>
     <string name="mcp_delete_server_message">Hapus server MCP \"%1$s\" beserta kredensial lokalnya? Kebijakan Agen terkait tidak lagi dapat memanggil alatnya.</string>
     <string name="mcp_enable_requires_refresh">Segarkan katalog server sebelum mengaktifkannya.</string>
     <string name="mcp_save_retest_hint">Mengubah URL, transportasi, kredensial, atau akses lokal mereset katalog dan memerlukan penyegaran ulang sebelum diaktifkan kembali.</string>
+    <string name="mcp_review_required_readonly">Setujui definisi alat ini saat ini di pengaturan Server MCP.</string>
+    <string name="mcp_status_pending_review">Perlu ditinjau</string>
+    <string name="mcp_pending_review_count">%1$d perlu ditinjau</string>
+    <string name="mcp_pending_review_list_hint">Beberapa definisi alat perlu disetujui. Ketuk untuk meninjau dan menyetujui.</string>
+    <string name="mcp_pending_review_detail_hint">%1$d alat memiliki definisi baru atau diperbarui. Tinjau di tab Alat lalu setujui agar tersedia untuk kebijakan Agent.</string>
+    <string name="mcp_approve_current_definitions">Setujui definisi saat ini</string>
+    <string name="mcp_view_tools">Lihat alat</string>
+    <string name="mcp_tool_pending_review">Perlu ditinjau</string>
+    <string name="mcp_tool_pending_review_reason">Definisi alat ini saat ini belum disetujui dan diblokir dari kebijakan Agent hingga disetujui.</string>
+    <string name="mcp_catalog_approved">Definisi alat saat ini telah disetujui.</string>
 </resources>

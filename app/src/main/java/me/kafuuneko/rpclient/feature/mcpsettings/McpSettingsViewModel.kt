@@ -352,6 +352,24 @@ class McpSettingsViewModel :
     }
 
     /**
+     * 核准已启用 MCP 服务器当前本机快照中的全部兼容工具定义，不触发网络请求。
+     *
+     * @param intent 指向目标服务器 ID 的核准意图。
+     */
+    @UiIntentObserver(McpSettingsUiIntent.ApproveServerCatalog::class)
+    private fun onApproveServerCatalog(intent: McpSettingsUiIntent.ApproveServerCatalog) {
+        val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
+        if (uiState.busy) return
+        launchAction(
+            onError = { error -> emitErrorToast(mapError(error)) },
+        ) {
+            mMcpRepository.approveCatalogById(intent.serverId)
+            syncCurrentState(targetDetailId = intent.serverId)
+            AppViewEvent.PopupToastMessageByResId(R.string.mcp_catalog_approved).tryEmit()
+        }
+    }
+
+    /**
      * 开启或停用指定 MCP 服务器；尚未刷新目录时给出明确提示而不隐式联网。
      *
      * @param intent 包含目标服务器 ID 与目标开关状态的意图。

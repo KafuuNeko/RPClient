@@ -1818,9 +1818,23 @@ class AgentRuntimeIntegrationTest {
                 val changed = repo.tools().single().definition
                 assertEquals(tool.toolId, changed.toolId)
                 assertFalse(tool.configurationDigest == changed.configurationDigest)
+                val pendingSummary = repo.summaries().single()
+                assertTrue(pendingSummary.hasPendingReview)
+                assertEquals(1, pendingSummary.unapprovedToolCount)
+                assertFalse(requireNotNull(repo.detail(enabled.id)).tools.single().approved)
                 AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("done")) }.use { model ->
                     mManager.run(input(provider(model)))
                     assertFalse(model.requests.first().toString().contains(tool.name))
+                }
+                // 手动核准当前目录后，无需关闭重开即可恢复进入模型请求。
+                repo.approveCatalogById(enabled.id)
+                val approvedSummary = repo.summaries().single()
+                assertFalse(approvedSummary.hasPendingReview)
+                assertEquals(0, approvedSummary.unapprovedToolCount)
+                assertTrue(requireNotNull(repo.detail(enabled.id)).tools.single().approved)
+                AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("done")) }.use { model ->
+                    mManager.run(input(provider(model)))
+                    assertTrue(model.requests.first().toString().contains(changed.name))
                 }
                 repo.enable(enabled, false)
                 assertTrue(repo.tools().isEmpty())

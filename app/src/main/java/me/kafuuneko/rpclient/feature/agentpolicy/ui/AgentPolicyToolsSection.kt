@@ -280,7 +280,13 @@ private fun AgentPolicyToolRow(
             }
             if (tool.reviewRequired && !selected) {
                 Text(
-                    text = stringResource(R.string.mcp_review_required),
+                    text = stringResource(
+                        if (editable) {
+                            R.string.mcp_review_required
+                        } else {
+                            R.string.mcp_review_required_readonly
+                        },
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = AccentAmberColor,
                 )

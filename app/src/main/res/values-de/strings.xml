@@ -1999,4 +1999,14 @@
     <string name="mcp_delete_server_message">MCP-Server „%1$s“ samt lokaler Zugangsdaten löschen? Zugewiesene Agent-Richtlinien können seine Werkzeuge dann nicht mehr aufrufen.</string>
     <string name="mcp_enable_requires_refresh">Aktualisiere zuerst den Serverkatalog, bevor du den Server aktivierst.</string>
     <string name="mcp_save_retest_hint">Änderungen an URL, Übertragung, Zugangsdaten oder LAN-Zugriff setzen den Katalog zurück und erfordern eine neue Aktualisierung.</string>
+    <string name="mcp_review_required_readonly">Gib die aktuelle Definition dieses Werkzeugs unter MCP-Server frei.</string>
+    <string name="mcp_status_pending_review">Prüfung erforderlich</string>
+    <string name="mcp_pending_review_count">%1$d zur Prüfung</string>
+    <string name="mcp_pending_review_list_hint">Einige Werkzeugdefinitionen müssen freigegeben werden. Tippe zum Prüfen und Freigeben.</string>
+    <string name="mcp_pending_review_detail_hint">%1$d Werkzeuge haben neue oder geänderte Definitionen. Prüfe sie im Tab Werkzeuge und gib sie für Agent-Richtlinien frei.</string>
+    <string name="mcp_approve_current_definitions">Aktuelle Definitionen freigeben</string>
+    <string name="mcp_view_tools">Werkzeuge ansehen</string>
+    <string name="mcp_tool_pending_review">Prüfung offen</string>
+    <string name="mcp_tool_pending_review_reason">Die aktuelle Definition dieses Werkzeugs wurde noch nicht freigegeben und ist bis zur Freigabe für Agent-Richtlinien gesperrt.</string>
+    <string name="mcp_catalog_approved">Aktuelle Werkzeugdefinitionen freigegeben.</string>
 </resources>

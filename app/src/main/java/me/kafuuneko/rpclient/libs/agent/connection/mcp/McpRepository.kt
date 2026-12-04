@@ -45,6 +45,12 @@ data class McpListing(
     val skipped: Int,
 )
 
+/** 详情展示工具条目及其对应的契约指纹（不兼容工具无指纹）。 */
+private data class CompiledToolItem(
+    val item: McpToolCatalogItem,
+    val digest: String?,
+)
+
 /** 一组凭据修订对应的已编译本机目录快照。 */
 private data class CompiledCatalog(
     val version: String,
@@ -55,7 +61,7 @@ private data class CompiledCatalog(
     val instructions: String?,
     val capabilities: McpCapabilities,
     val contracts: List<McpToolContract>,
-    val toolItems: List<McpToolCatalogItem>,
+    val toolItems: List<CompiledToolItem>,
     val prompts: List<McpPromptCatalogItem>,
     val resources: List<McpResourceCatalogItem>,
     val skipped: Int,
@@ -65,6 +71,13 @@ private data class CompiledCatalog(
         contract.definition.copy(
             mcpCatalogApproved = contract.definition.configurationDigest in approvedDigests,
         )
+
+    fun catalogTools(): List<McpToolCatalogItem> = toolItems.map { entry ->
+        entry.item.copy(approved = entry.digest != null && entry.digest in approvedDigests)
+    }
+
+    fun unapprovedCount(): Int =
+        contracts.count { it.definition.configurationDigest !in approvedDigests }
 }
 
 /**
@@ -113,7 +126,7 @@ class McpRepository(
                 summary = toSummary(row, catalog),
                 instructions = catalog?.instructions,
                 capabilities = catalog?.capabilities ?: McpCapabilities(),
-                tools = catalog?.toolItems.orEmpty(),
+                tools = catalog?.catalogTools().orEmpty(),
                 prompts = catalog?.prompts.orEmpty(),
                 resources = catalog?.resources.orEmpty(),
             )
@@ -215,6 +228,20 @@ class McpRepository(
         mMutex.withLock {
             val row = mDao.find(id) ?: throw McpException(McpErrorCode.ConnectionMissing)
             updateEnabled(row, enabled)
+        }
+    }
+
+    /**
+     * 核准指定已启用 MCP 服务器当前本机快照中的全部兼容工具定义，不触发网络请求。
+     *
+     * @param id MCP 连接 ID。
+     */
+    suspend fun approveCatalogById(id: String) = withContext(Dispatchers.IO) {
+        mMutex.withLock {
+            val row = mDao.find(id) ?: throw McpException(McpErrorCode.ConnectionMissing)
+            if (!row.enabled) return@withLock
+            approveSnapshot(row)
+            mConfigurations.invalidate()
         }
     }
 
@@ -443,19 +470,22 @@ class McpRepository(
         }
     }
 
-    /** 启用操作接纳当前凭据修订的工具定义，后续自动刷新只继承已接纳的指纹。 */
+    /** 将当前本机快照中的全部兼容工具指纹写入已核准列表，供启用或手动核准复用。 */
+    private suspend fun approveSnapshot(row: McpConnection) = withContext(NonCancellable) {
+        val catalog = cached(row) ?: throw McpException(McpErrorCode.ProtocolError)
+        val ref = row.credentialRef ?: throw McpException(McpErrorCode.ProtocolError)
+        if (binding(row) == null) throw McpException(McpErrorCode.ProtocolError)
+        val raw = readSnapshot(ref) ?: throw McpException(McpErrorCode.ProtocolError)
+        val approved =
+            catalog.contracts.mapTo(linkedSetOf()) { it.definition.configurationDigest }
+        writeSnapshot(ref, raw, approved)
+        mSnapshots[ref] = catalog.copy(approvedDigests = approved)
+    }
+
+    /** 启用操作接纳当前凭据修订的工具定义，后续刷新只继承已接纳的指纹直到用户显式核准。 */
     private suspend fun updateEnabled(row: McpConnection, enabled: Boolean) =
         withContext(NonCancellable) {
-            if (enabled) {
-                val catalog = cached(row) ?: throw McpException(McpErrorCode.ProtocolError)
-                val ref = row.credentialRef ?: throw McpException(McpErrorCode.ProtocolError)
-                if (binding(row) == null) throw McpException(McpErrorCode.ProtocolError)
-                val raw = readSnapshot(ref) ?: throw McpException(McpErrorCode.ProtocolError)
-                val approved =
-                    catalog.contracts.mapTo(linkedSetOf()) { it.definition.configurationDigest }
-                writeSnapshot(ref, raw, approved)
-                mSnapshots[ref] = catalog.copy(approvedDigests = approved)
-            }
+            if (enabled) approveSnapshot(row)
             if (row.enabled != enabled) mDao.save(row.copy(enabled = enabled))
             if (!enabled) revoke(row.id)
             mConfigurations.invalidate()
@@ -683,7 +713,7 @@ class McpRepository(
             ?: throw McpException(McpErrorCode.ProtocolError)
         val entries = raw.arrayOrNull("tools") ?: JsonArray()
         val contracts = mutableListOf<McpToolContract>()
-        val toolItems = mutableListOf<McpToolCatalogItem>()
+        val toolItems = mutableListOf<CompiledToolItem>()
 
         // 逐条编译工具契约：可用工具加入 Agent 注册列表，不兼容工具仍保留展示元数据供用户排查。
         for (element in entries) {
@@ -694,26 +724,32 @@ class McpRepository(
             if (compiled != null) {
                 contracts.add(compiled)
                 toolItems.add(
-                    McpToolCatalogItem(
-                        name = compiled.name,
-                        title = compiled.title,
-                        description = compiled.description,
-                        compatible = true,
-                        parameters = McpToolContract.extractParameters(inputSchema),
-                        inputSchemaJson = McpToolContract.formatSchemaPreview(inputSchema),
+                    CompiledToolItem(
+                        item = McpToolCatalogItem(
+                            name = compiled.name,
+                            title = compiled.title,
+                            description = compiled.description,
+                            compatible = true,
+                            parameters = McpToolContract.extractParameters(inputSchema),
+                            inputSchemaJson = McpToolContract.formatSchemaPreview(inputSchema),
+                        ),
+                        digest = compiled.definition.configurationDigest,
                     )
                 )
             } else {
                 val fallbackName = toolObj.stringOrNull("name").orEmpty()
                 if (fallbackName.isNotBlank()) {
                     toolItems.add(
-                        McpToolCatalogItem(
-                            name = fallbackName,
-                            title = toolObj.stringOrNull("title"),
-                            description = toolObj.stringOrNull("description").orEmpty(),
-                            compatible = false,
-                            parameters = McpToolContract.extractParameters(inputSchema),
-                            inputSchemaJson = McpToolContract.formatSchemaPreview(inputSchema),
+                        CompiledToolItem(
+                            item = McpToolCatalogItem(
+                                name = fallbackName,
+                                title = toolObj.stringOrNull("title"),
+                                description = toolObj.stringOrNull("description").orEmpty(),
+                                compatible = false,
+                                parameters = McpToolContract.extractParameters(inputSchema),
+                                inputSchemaJson = McpToolContract.formatSchemaPreview(inputSchema),
+                            ),
+                            digest = null,
                         )
                     )
                 }
@@ -789,6 +825,7 @@ class McpRepository(
             serverVersion = catalog?.serverVersion,
             compatibleToolCount = catalog?.contracts?.size ?: 0,
             incompatibleToolCount = catalog?.skipped ?: 0,
+            unapprovedToolCount = if (row.enabled) catalog?.unapprovedCount() ?: 0 else 0,
             promptCount = catalog?.prompts?.size ?: 0,
             resourceCount = catalog?.resources?.size ?: 0,
             updatedAtMillis = catalog?.updatedAt,

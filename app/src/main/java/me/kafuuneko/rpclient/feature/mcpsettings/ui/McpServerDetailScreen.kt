@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -71,6 +72,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.PageButton
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.PageSwitch
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
@@ -172,6 +174,15 @@ internal fun McpServerDetailScreen(
                         emit = emit,
                     )
                 }
+            } else if (summary.hasPendingReview) {
+                item(key = "detail-pending-review") {
+                    ServerPendingReviewCard(
+                        summary = summary,
+                        selectedTab = state.selectedTab,
+                        busy = busy,
+                        emit = emit,
+                    )
+                }
             }
 
             item(key = "detail-tabs") {
@@ -210,6 +221,7 @@ internal fun McpServerDetailScreen(
                         ) { tool ->
                             McpToolDetailCard(
                                 tool = tool,
+                                pendingReview = summary.enabled && tool.compatible && !tool.approved,
                                 expanded = tool.name in state.expandedToolNames,
                                 onToggleExpand = {
                                     McpSettingsUiIntent.ToggleToolExpanded(tool.name).emit()
@@ -268,6 +280,7 @@ private fun ServerSummaryCard(
 ) {
     val (statusColor, statusLabel) = when {
         !summary.hasCredential -> MaterialTheme.colorScheme.error to stringResource(R.string.mcp_status_reconfigure)
+        summary.hasPendingReview -> AccentAmberColor to stringResource(R.string.mcp_status_pending_review)
         summary.enabled -> AccentEmeraldColor to stringResource(R.string.mcp_status_enabled)
         summary.protocolVersion != null -> AccentBlueColor to stringResource(R.string.mcp_status_ready)
         else -> AccentAmberColor to stringResource(R.string.mcp_status_not_connected)
@@ -453,6 +466,80 @@ private fun ServerConnectCalloutCard(
     }
 }
 
+/** 已启用服务器存在未核准的新增或变更工具定义时的复核引导卡片。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ServerPendingReviewCard(
+    summary: McpServerSummary,
+    selectedTab: McpDetailTab,
+    busy: Boolean,
+    emit: McpSettingsUiIntent.() -> Unit,
+) {
+    // 使用琥珀色底板突出未核准提醒，窄屏下操作按钮自动折行避免拥挤。
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = AccentAmberColor.copy(alpha = 0.10f),
+        ),
+        border = BorderStroke(
+            width = 0.7.dp,
+            color = AccentAmberColor.copy(alpha = 0.35f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.mcp_pending_review_detail_hint,
+                    summary.unapprovedToolCount,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PageButton(
+                    onClick = { McpSettingsUiIntent.ApproveServerCatalog(summary.id).emit() },
+                    enabled = !busy,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = stringResource(R.string.mcp_approve_current_definitions))
+                }
+                if (selectedTab != McpDetailTab.Tools) {
+                    PageOutlinedButton(
+                        onClick = {
+                            McpSettingsUiIntent.SelectDetailTab(McpDetailTab.Tools).emit()
+                        },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Build,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = stringResource(R.string.mcp_view_tools))
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** 详情页四段分段选项卡，动态展示工具、提示词与资源计数。 */
 @Composable
 private fun McpDetailSegmentedTabs(
@@ -509,6 +596,15 @@ private fun ServerCapabilitiesCard(
                 McpStatusPill(
                     text = stringResource(R.string.mcp_tab_tools_count, summary.compatibleToolCount),
                     color = AccentEmeraldColor,
+                )
+            }
+            if (summary.hasPendingReview) {
+                McpStatusPill(
+                    text = stringResource(
+                        R.string.mcp_pending_review_count,
+                        summary.unapprovedToolCount,
+                    ),
+                    color = AccentAmberColor,
                 )
             }
             if (summary.incompatibleToolCount > 0) {
@@ -570,9 +666,18 @@ private fun ServerInstructionsCard(instructions: String?) {
 @Composable
 private fun McpToolDetailCard(
     tool: McpToolCatalogItem,
+    pendingReview: Boolean,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
 ) {
+    val needsAttention = !tool.compatible || pendingReview
+    val statusLabelRes = when {
+        !tool.compatible -> R.string.mcp_tool_incompatible
+        pendingReview -> R.string.mcp_tool_pending_review
+        else -> R.string.mcp_tool_compatible
+    }
+    val statusColor = if (needsAttention) AccentAmberColor else AccentEmeraldColor
+
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -582,10 +687,10 @@ private fun McpToolDetailCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
             width = 0.6.dp,
-            color = if (tool.compatible) {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-            } else {
+            color = if (needsAttention) {
                 AccentAmberColor.copy(alpha = 0.40f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
             },
         ),
     ) {
@@ -621,10 +726,8 @@ private fun McpToolDetailCard(
                     }
                 }
                 McpStatusPill(
-                    text = stringResource(
-                        if (tool.compatible) R.string.mcp_tool_compatible else R.string.mcp_tool_incompatible,
-                    ),
-                    color = if (tool.compatible) AccentEmeraldColor else AccentAmberColor,
+                    text = stringResource(statusLabelRes),
+                    color = statusColor,
                 )
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
@@ -653,6 +756,12 @@ private fun McpToolDetailCard(
                     if (!tool.compatible) {
                         Text(
                             text = stringResource(R.string.mcp_tool_incompatible_reason),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AccentAmberColor,
+                        )
+                    } else if (pendingReview) {
+                        Text(
+                            text = stringResource(R.string.mcp_tool_pending_review_reason),
                             style = MaterialTheme.typography.labelSmall,
                             color = AccentAmberColor,
                         )

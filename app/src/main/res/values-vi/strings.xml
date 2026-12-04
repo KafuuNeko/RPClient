@@ -1995,4 +1995,14 @@ Thất bại: %2$d</string>
     <string name="mcp_delete_server_message">Xóa máy chủ MCP \"%1$s\" cùng thông tin xác thực cục bộ? Chính sách tác nhân liên quan sẽ không thể gọi công cụ này nữa.</string>
     <string name="mcp_enable_requires_refresh">Hãy làm mới danh mục máy chủ trước khi bật.</string>
     <string name="mcp_save_retest_hint">Thay đổi URL, phương thức truyền, xác thực hoặc quyền mạng cục bộ sẽ đặt lại danh mục và cần làm mới trước khi bật lại.</string>
+    <string name="mcp_review_required_readonly">Hãy phê duyệt định nghĩa hiện tại của công cụ này trong phần Máy chủ MCP.</string>
+    <string name="mcp_status_pending_review">Cần phê duyệt</string>
+    <string name="mcp_pending_review_count">%1$d chờ phê duyệt</string>
+    <string name="mcp_pending_review_list_hint">Một số định nghĩa công cụ cần được phê duyệt. Nhấn để xem và phê duyệt.</string>
+    <string name="mcp_pending_review_detail_hint">%1$d công cụ có định nghĩa mới hoặc đã thay đổi. Hãy xem trong mục Công cụ rồi phê duyệt để áp dụng cho chính sách tác nhân.</string>
+    <string name="mcp_approve_current_definitions">Phê duyệt định nghĩa hiện tại</string>
+    <string name="mcp_view_tools">Xem công cụ</string>
+    <string name="mcp_tool_pending_review">Chờ phê duyệt</string>
+    <string name="mcp_tool_pending_review_reason">Định nghĩa hiện tại của công cụ này chưa được phê duyệt và tạm thời bị chặn trong chính sách tác nhân.</string>
+    <string name="mcp_catalog_approved">Đã phê duyệt định nghĩa công cụ hiện tại.</string>
 </resources>

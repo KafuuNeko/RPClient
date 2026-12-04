@@ -1988,4 +1988,14 @@
     <string name="mcp_delete_server_message">MCP 서버 \"%1$s\" 및 로컬 자격 증명을 삭제할까요? 승인된 에이전트 정책에서 더 이상 도구를 호출할 수 없습니다.</string>
     <string name="mcp_enable_requires_refresh">서버를 활성화하기 전에 먼저 카탈로그를 새로 고치세요.</string>
     <string name="mcp_save_retest_hint">주소, 전송 방식, 자격 증명 또는 로컬 네트워크 설정을 변경하면 카탈로그가 초기화되며 다시 활성화하기 전에 새로 고침이 필요합니다.</string>
+    <string name="mcp_review_required_readonly">MCP 서버 설정에서 이 도구의 현재 정의를 승인하세요.</string>
+    <string name="mcp_status_pending_review">승인 필요</string>
+    <string name="mcp_pending_review_count">%1$d개 승인 대기</string>
+    <string name="mcp_pending_review_list_hint">승인되지 않은 도구 정의가 있습니다. 탭하여 확인하고 승인하세요.</string>
+    <string name="mcp_pending_review_detail_hint">%1$d개 도구의 정의가 새로 추가되었거나 변경되었습니다. 도구 탭에서 확인한 뒤 승인하면 에이전트 정책에서 사용할 수 있습니다.</string>
+    <string name="mcp_approve_current_definitions">현재 정의 승인</string>
+    <string name="mcp_view_tools">도구 보기</string>
+    <string name="mcp_tool_pending_review">승인 대기</string>
+    <string name="mcp_tool_pending_review_reason">이 도구의 현재 정의는 아직 승인되지 않아 승인 전까지 에이전트 정책에서 차단됩니다.</string>
+    <string name="mcp_catalog_approved">현재 도구 정의를 승인했습니다.</string>
 </resources>

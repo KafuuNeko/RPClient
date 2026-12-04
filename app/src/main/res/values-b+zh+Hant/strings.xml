@@ -1988,4 +1988,14 @@
     <string name="mcp_delete_server_message">確定刪除 MCP 伺服器「%1$s」及其本機憑證？已授權的 Agent 策略將無法繼續呼叫其工具。</string>
     <string name="mcp_enable_requires_refresh">請先重新整理伺服器目錄後再啟用。</string>
     <string name="mcp_save_retest_hint">變更位址、傳輸方式、憑證或區域網路權限後，需重新整理目錄才能再次啟用。</string>
+    <string name="mcp_review_required_readonly">請前往 MCP 服務頁面核准此工具的目前定義。</string>
+    <string name="mcp_status_pending_review">待核准</string>
+    <string name="mcp_pending_review_count">%1$d 個待核准</string>
+    <string name="mcp_pending_review_list_hint">有工具定義尚未核准，點擊進入詳情檢視並核准。</string>
+    <string name="mcp_pending_review_detail_hint">有 %1$d 個工具的定義為新增或已變更。請在「工具」頁檢視定義，核准後才可供 Agent 策略使用。</string>
+    <string name="mcp_approve_current_definitions">核准目前定義</string>
+    <string name="mcp_view_tools">檢視工具</string>
+    <string name="mcp_tool_pending_review">待核准</string>
+    <string name="mcp_tool_pending_review_reason">此工具的目前定義尚未核准，核准前不會提供給 Agent 策略使用。</string>
+    <string name="mcp_catalog_approved">已核准目前工具定義。</string>
 </resources>

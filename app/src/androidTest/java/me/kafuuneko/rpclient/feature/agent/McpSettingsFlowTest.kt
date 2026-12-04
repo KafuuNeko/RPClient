@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.agent
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -25,7 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
-/** 从真实管理页新建、测试、查看详情并删除连接；刷新行为只允许协议探测和目录查询。 */
+/** 从真实管理页新建、测试、查看详情、复核变更并删除连接；刷新行为只允许协议探测和目录查询。 */
 class McpSettingsFlowTest {
     @get:Rule
     val rule = createAndroidComposeRule<McpSettingsActivity>()
@@ -33,6 +34,7 @@ class McpSettingsFlowTest {
 
     @Test
     fun manageRealEndpointWithoutInvokingTools() {
+        var toolDescription = "Initial lookup contract"
         ToolFixtureServer { request ->
             val msg = AgentJson.parse(request.body, maxDepth = 24).asJsonObject
             val result = when (msg["method"].asString) {
@@ -43,7 +45,7 @@ class McpSettingsFlowTest {
                 )
 
                 "tools/list" -> jsonObject(
-                    "tools" to jsonArray(listOf(toolWithParameterConstraints())),
+                    "tools" to jsonArray(listOf(toolWithParameterConstraints(toolDescription))),
                     "ttlMs" to 0
                 )
 
@@ -79,6 +81,24 @@ class McpSettingsFlowTest {
             waitFor(context.getString(R.string.mcp_tools_count, 1))
             assertEquals(2, endpoint.requests.size)
             rule.onNode(isToggleable()).performClick()
+            rule.waitUntil(5000) {
+                rule.onAllNodes(isOn()).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // 已启用服务刷新后工具定义变更时，列表与详情应提示待核准并支持原地核准。
+            toolDescription = "Updated lookup contract"
+            rule.onNodeWithText(context.getString(R.string.content_search_refresh)).performClick()
+            waitFor(context.getString(R.string.mcp_pending_review_count, 1))
+            rule.onNodeWithText(name).performClick()
+            waitFor(context.getString(R.string.mcp_approve_current_definitions))
+            rule.onNodeWithText(context.getString(R.string.mcp_view_tools)).performClick()
+            waitFor(context.getString(R.string.mcp_tool_pending_review))
+            rule.onNodeWithText(context.getString(R.string.mcp_approve_current_definitions))
+                .performClick()
+            waitFor(context.getString(R.string.mcp_tool_compatible))
+            rule.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
+            waitFor(name)
+
             rule.onNodeWithContentDescription(context.getString(R.string.delete)).performClick()
             rule.onAllNodesWithText(context.getString(R.string.delete)).onLast().performClick()
             rule.waitUntil(5000) {
@@ -87,8 +107,9 @@ class McpSettingsFlowTest {
         }
     }
 
-    private fun toolWithParameterConstraints(): JsonObject = jsonObject(
+    private fun toolWithParameterConstraints(description: String): JsonObject = jsonObject(
         "name" to "lookup",
+        "description" to description,
         "inputSchema" to jsonObject(
             "type" to "object",
             "properties" to jsonObject(

@@ -2016,4 +2016,14 @@
     <string name="mcp_delete_server_message">Удалить сервер MCP «%1$s» и его локальные учётные данные? Авторизованные политики агента больше не смогут вызывать его инструменты.</string>
     <string name="mcp_enable_requires_refresh">Обновите каталог сервера перед его включением.</string>
     <string name="mcp_save_retest_hint">Изменение URL, транспорта, учётных данных или доступа к LAN сбрасывает каталог и требует повторного обновления.</string>
+    <string name="mcp_review_required_readonly">Одобрите текущее определение этого инструмента в разделе «Серверы MCP».</string>
+    <string name="mcp_status_pending_review">Требуется одобрение</string>
+    <string name="mcp_pending_review_count">%1$d на проверке</string>
+    <string name="mcp_pending_review_list_hint">Некоторые определения инструментов ожидают одобрения. Нажмите, чтобы проверить и одобрить.</string>
+    <string name="mcp_pending_review_detail_hint">У %1$d инструментов появились новые или обновлённые определения. Проверьте их во вкладке «Инструменты» и одобрите для политик агента.</string>
+    <string name="mcp_approve_current_definitions">Одобрить текущие определения</string>
+    <string name="mcp_view_tools">Показать инструменты</string>
+    <string name="mcp_tool_pending_review">На проверке</string>
+    <string name="mcp_tool_pending_review_reason">Текущее определение этого инструмента ещё не одобрено и заблокировано в политиках агента до одобрения.</string>
+    <string name="mcp_catalog_approved">Текущие определения инструментов одобрены.</string>
 </resources>
