@@ -1915,6 +1915,8 @@
     <string name="agent_policy_load_failed">Не удалось открыть эту политику.</string>
     <string name="agent_policy_save_failed">Не удалось сохранить политику.</string>
     <string name="agent_policy_tab_permissions">Права и инструменты</string>
+    <string name="agent_policy_skip_external_confirmation">Пропускать подтверждение сетевых инструментов</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Агент может напрямую использовать разрешённые сетевые инструменты, в том числе для изменения удалённых данных.</string>
     <string name="agent_policy_view">Просмотр</string>
     <string name="agent_active_time_limit">Достигнут предел активного времени агента</string>
     <string name="agent_proposal_evidence">Отклонено · нет подтверждения</string>

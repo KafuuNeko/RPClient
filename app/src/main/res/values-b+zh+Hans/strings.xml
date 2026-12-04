@@ -1889,6 +1889,8 @@
     <string name="agent_policy_load_failed">无法打开此策略。</string>
     <string name="agent_policy_save_failed">无法保存策略。</string>
     <string name="agent_policy_tab_permissions">权限与工具</string>
+    <string name="agent_policy_skip_external_confirmation">联网工具免确认</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Agent 可直接调用已授权的联网工具，包括会修改远端数据的操作。</string>
     <string name="agent_policy_view">查看</string>
     <string name="agent_active_time_limit">Agent 主动执行时间已达上限</string>
     <string name="agent_proposal_evidence">已舍弃 · 正文缺少证据</string>

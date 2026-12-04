@@ -1905,6 +1905,8 @@
     <string name="agent_policy_load_failed">Impossible d’ouvrir cette politique.</string>
     <string name="agent_policy_save_failed">Impossible d’enregistrer la politique.</string>
     <string name="agent_policy_tab_permissions">Droits et outils</string>
+    <string name="agent_policy_skip_external_confirmation">Ignorer les confirmations des outils réseau</string>
+    <string name="agent_policy_skip_external_confirmation_desc">L’agent peut utiliser directement les outils réseau autorisés, y compris pour modifier des données distantes.</string>
     <string name="agent_policy_view">Voir</string>
     <string name="agent_active_time_limit">Temps actif maximal de l’agent atteint</string>
     <string name="agent_proposal_evidence">Écartée · preuve absente</string>

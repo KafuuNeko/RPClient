@@ -19,6 +19,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAuthorizationRevokedExcept
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import kotlin.time.Duration.Companion.milliseconds
 
 /** 一轮内的客户端调用序号不使用模型 callId，定义版本与指纹来自冻结请求。 */
 data class ToolCallRequest(
@@ -114,13 +115,14 @@ class ToolExecutor(
                 return ToolResult.RecoverableError(error.code, error.hint)
             }
             if (claim.invocation.state != ToolInvocationState.Prepared) return replay(claim.invocation)
-            val result = withTimeoutOrNull(claim.policy.toolTimeoutMillis) {
+            val result = withTimeoutOrNull(claim.policy.toolTimeoutMillis.milliseconds) {
                 executePrepared(
-                    token,
-                    tool,
-                    claim.invocation,
-                    arguments,
-                    claim.context.copy(mcpCandidates = call.mcpCandidates)
+                    token = token,
+                    tool = tool,
+                    invocation = claim.invocation,
+                    arguments = arguments,
+                    context = claim.context.copy(mcpCandidates = call.mcpCandidates),
+                    skipExternalConfirmation = claim.policy.skipExternalConfirmation,
                 ) {
                     dispatched = true
                 }
@@ -143,13 +145,17 @@ class ToolExecutor(
         }
     }
 
-    /** 在事务外准备与执行，只有本地 commit 进入持久化短事务。 */
+    /**
+     * 在事务外准备与执行，只有本地 commit 进入持久化短事务。
+     * @param skipExternalConfirmation 本次调用领取执行权时的联网确认策略。
+     */
     private suspend fun executePrepared(
         token: AgentExecutionToken,
         tool: RegisteredAgentTool,
         invocation: ToolInvocation,
         arguments: JsonObject,
         context: ToolExecutionContext,
+        skipExternalConfirmation: Boolean,
         onDispatched: () -> Unit,
     ): ToolResult {
         val action = try {
@@ -168,24 +174,25 @@ class ToolExecutor(
             )
         }
         validateAction(tool.definition, action)
-        // 外部写入及不可信内容后的二次读取先展示固定目标与受控参数摘要，普通提问不能授予外发权限。
-        val externalConfirmation = when (action) {
-            is ToolAction.ExternalWrite -> Triple(
+        // 策略免确认直接走派发流程，单次确认记录只由玩家操作写入。
+        val externalConfirmation = when {
+            skipExternalConfirmation || invocation.confirmationGranted -> null
+            action is ToolAction.ExternalWrite -> Triple(
                 action.destinationHost,
                 action.parameterSummary,
                 ToolUserRequestKind.ExternalWriteConfirmation
             )
 
-            is ToolAction.ExternalRead -> Triple(
-                action.destinationHost,
-                action.parameterSummary,
-                ToolUserRequestKind.ExternalReadConfirmation
-            )
-                .takeIf { mRuns.get(token.runId)?.untrustedExternalOutput == true }
+            action is ToolAction.ExternalRead && mRuns.get(token.runId)?.untrustedExternalOutput == true ->
+                Triple(
+                    action.destinationHost,
+                    action.parameterSummary,
+                    ToolUserRequestKind.ExternalReadConfirmation
+                )
 
             else -> null
         }
-        if (externalConfirmation != null && !invocation.confirmationGranted) {
+        if (externalConfirmation != null) {
             val request = ToolResult.AwaitingUser(
                 question = "",
                 kind = externalConfirmation.third,

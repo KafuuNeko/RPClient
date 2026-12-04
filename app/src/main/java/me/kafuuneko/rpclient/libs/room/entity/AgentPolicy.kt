@@ -25,6 +25,7 @@ data class AgentPolicy(
     val maxAutoBatches: Int = AgentPolicyLimits.AutoBatches.default,
     val maxGroupActiveMillis: Long = AgentPolicyLimits.GroupSeconds.storedDefault,
     @ColumnInfo(defaultValue = "'{}'") val mcpGrantsJson: String = "{}",
+    @ColumnInfo(defaultValue = "1") val skipExternalConfirmation: Boolean = true,
 ) {
     companion object {
         const val BUILTIN_ID = -1L

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
@@ -52,6 +53,7 @@ import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentToolItem
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
+import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
 import me.kafuuneko.rpclient.ui.theme.AccentVioletColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
@@ -230,11 +232,12 @@ private fun AgentPolicyContent(
 
         when (state.selectedTab) {
             AgentPolicyTab.Permissions -> {
-                item(key = "memory-permissions") {
-                    MemoryPermissionsCard(
-                        form = state.form,
-                        enabled = enabled,
-                        editable = editable,
+                item(key = "policy-permissions") {
+                    PolicyPermissionsCard(
+                        memoryReadOnly = state.form.memoryReadOnly,
+                        autoPromoteMemory = state.form.autoPromoteMemory,
+                        skipExternalConfirmation = state.form.skipExternalConfirmation,
+                        enabled = enabled && editable,
                         emit = emit,
                     )
                 }
@@ -360,12 +363,13 @@ private fun BuiltinReadOnlyCard(
     }
 }
 
-/** 渲染记忆读写权限分组卡片，使用带图标微光气泡的设置开关行。 */
+/** 渲染记忆读写和联网工具确认的策略开关。 */
 @Composable
-private fun MemoryPermissionsCard(
-    form: AgentPolicyForm,
+private fun PolicyPermissionsCard(
+    memoryReadOnly: Boolean,
+    autoPromoteMemory: Boolean,
+    skipExternalConfirmation: Boolean,
     enabled: Boolean,
-    editable: Boolean,
     emit: AgentPolicyUiIntent.() -> Unit,
 ) {
     // 只读时保留已选的提升偏好，解除只读后继续沿用。
@@ -376,8 +380,8 @@ private fun MemoryPermissionsCard(
             iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
             title = stringResource(R.string.agent_memory_read_only),
             subtitle = stringResource(R.string.agent_memory_read_only_desc),
-            checked = form.memoryReadOnly,
-            enabled = enabled && editable,
+            checked = memoryReadOnly,
+            enabled = enabled,
             onCheckedChange = { checked ->
                 AgentPolicyUiIntent.ToggleMemoryReadOnly(checked).emit()
             },
@@ -389,10 +393,23 @@ private fun MemoryPermissionsCard(
             iconContainerColor = AccentVioletColor.copy(alpha = 0.14f),
             title = stringResource(R.string.agent_auto_promote),
             subtitle = stringResource(R.string.agent_auto_promote_desc),
-            checked = form.autoPromoteMemory,
-            enabled = enabled && editable && !form.memoryReadOnly,
+            checked = autoPromoteMemory,
+            enabled = enabled && !memoryReadOnly,
             onCheckedChange = { checked ->
                 AgentPolicyUiIntent.ToggleAutoPromote(checked).emit()
+            },
+        )
+        RpSettingsDivider()
+        RpSettingsSwitchTile(
+            icon = Icons.Rounded.Language,
+            iconColor = AccentIndigoColor,
+            iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.agent_policy_skip_external_confirmation),
+            subtitle = stringResource(R.string.agent_policy_skip_external_confirmation_desc),
+            checked = skipExternalConfirmation,
+            enabled = enabled,
+            onCheckedChange = { checked ->
+                AgentPolicyUiIntent.ToggleSkipExternalConfirmation(checked).emit()
             },
         )
     }

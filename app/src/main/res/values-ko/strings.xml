@@ -1887,6 +1887,8 @@
     <string name="agent_policy_load_failed">이 정책을 열 수 없습니다.</string>
     <string name="agent_policy_save_failed">정책을 저장할 수 없습니다.</string>
     <string name="agent_policy_tab_permissions">권한 및 도구</string>
+    <string name="agent_policy_skip_external_confirmation">네트워크 도구 확인 건너뛰기</string>
+    <string name="agent_policy_skip_external_confirmation_desc">에이전트가 허용된 네트워크 도구를 바로 실행합니다. 원격 데이터를 변경하는 작업도 포함됩니다.</string>
     <string name="agent_policy_view">보기</string>
     <string name="agent_active_time_limit">에이전트 실행 시간이 한도에 도달했습니다</string>
     <string name="agent_proposal_evidence">폐기됨 · 근거 없음</string>

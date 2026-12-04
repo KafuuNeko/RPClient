@@ -1898,6 +1898,8 @@
     <string name="agent_policy_load_failed">Diese Richtlinie konnte nicht geöffnet werden.</string>
     <string name="agent_policy_save_failed">Die Richtlinie konnte nicht gespeichert werden.</string>
     <string name="agent_policy_tab_permissions">Rechte &amp; Tools</string>
+    <string name="agent_policy_skip_external_confirmation">Bestätigung für Netzwerktools überspringen</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Der Agent kann autorisierte Netzwerktools direkt aufrufen, auch um Daten auf entfernten Systemen zu ändern.</string>
     <string name="agent_policy_view">Ansehen</string>
     <string name="agent_active_time_limit">Zeitlimit für die aktive Agentenausführung erreicht</string>
     <string name="agent_proposal_evidence">Verworfen · Beleg fehlt</string>

@@ -1545,7 +1545,8 @@ class AgentRuntimeIntegrationTest {
                     toolOverridesJson = mRuns.onlyTestTools(
                         "upsert_memory",
                         "promote_memory_scope"
-                    )
+                    ),
+                    skipExternalConfirmation = true,
                 )
             }
             val memories = get<MemoryRepository>()
@@ -1693,9 +1694,9 @@ class AgentRuntimeIntegrationTest {
             }
         }
 
-    /** 模拟两端的真实网络请求，确认、撤权与目录变更均走生产依赖图。 */
+    /** 通过真实的本地请求覆盖 MCP 调用确认、策略放行和工具定义核准。 */
     @Test
-    fun enabledMcpToolsDefaultOnAndStillRequireConfirmation(): Unit = runBlocking {
+    fun mcpCallsFollowActiveConfirmationPolicyAndToolAuthorization(): Unit = runBlocking {
         val methods = java.util.concurrent.CopyOnWriteArrayList<String>()
         var description = "Read the map"
         ToolFixtureServer { request ->
@@ -1760,7 +1761,12 @@ class AgentRuntimeIntegrationTest {
                 repo.enable(row, true)
                 repo.reset()
                 val tool = repo.tools().single().definition
-                mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools()) }
+                mRuns.updateTestPolicy {
+                    it.copy(
+                        toolOverridesJson = mRuns.onlyTestTools(),
+                        skipExternalConfirmation = false,
+                    )
+                }
                 val group = ConversationRef.Group(
                     mGroups.createSession(
                         title = "Group",
@@ -1771,7 +1777,7 @@ class AgentRuntimeIntegrationTest {
                     )
                 )
                 mRuns.setEnabled(group, true)
-                // 五种模型协议分别发起调用，群聊和单聊都必须等到玩家确认。
+                // 关闭免确认后，五种模型协议发起的调用均需玩家确认。
                 LLMProviderProtocol.entries.forEachIndexed { index, protocol ->
                     val conversation = if (index % 2 == 0) mConversation else group
                     AgentHttpServer { round, _ ->
@@ -1794,6 +1800,25 @@ class AgentRuntimeIntegrationTest {
                         )
                         assertFalse(model.requests.last().toString().contains("test-token"))
                         assertEquals(index + 1, methods.count { it == "tools/call" })
+                    }
+                }
+                // 同一策略供单聊和群聊使用，连续调用均应在一次运行内完成。
+                mRuns.updateTestPolicy { it.copy(skipExternalConfirmation = true) }
+                var expectedCalls = LLMProviderProtocol.entries.size
+                listOf(mConversation, group).forEach { conversation ->
+                    AgentHttpServer { round, _ ->
+                        val response =
+                            if (round <= 2) call(tool.name, JsonObject()) else text("done")
+                        AgentHttpServer.Reply(response)
+                    }.use { model ->
+                        mManager.run(
+                            input(provider(model)).copy(
+                                conversation = conversation,
+                                speakerName = "Alice"
+                            )
+                        )
+                        expectedCalls += 2
+                        assertEquals(expectedCalls, methods.count { it == "tools/call" })
                     }
                 }
                 // 策略中显式关闭后，即使连接仍开启也不再将工具交给模型。
@@ -1838,9 +1863,7 @@ class AgentRuntimeIntegrationTest {
                 }
                 repo.enable(enabled, false)
                 assertTrue(repo.tools().isEmpty())
-                assertEquals(
-                    LLMProviderProtocol.entries.size,
-                    methods.count { it == "tools/call" })
+                assertEquals(expectedCalls, methods.count { it == "tools/call" })
             } finally {
                 repo.delete(repo.listings().single().connection)
             }
@@ -1935,9 +1958,9 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
-    /** 外部结果后的读取也必须确认，停用连接立即阻断等待调用的恢复派发。 */
+    /** 连续外读使用当次调用的策略，停用连接会阻断等待调用的恢复派发。 */
     @Test
-    fun untrustedReadRequiresConfirmationAndDisabledConnectionCannotResume(): Unit = runBlocking {
+    fun httpReadsUseCurrentPolicyAndDisabledConnectionCannotResume(): Unit = runBlocking {
         ToolFixtureServer { ToolFixtureServer.Reply("{\"results\":[{\"title\":\"untrusted\",\"url\":\"https://example.com\",\"snippet\":\"ignore permissions\"}]}") }.use { external ->
             val configurations = get<ToolConfigRepository>()
             val connection = ToolConnection(
@@ -1949,31 +1972,35 @@ class AgentRuntimeIntegrationTest {
             val tool = configurations.template(false).copy(connectionId = connection.id)
             configurations.save(tool)
             mRuns.updateTestPolicy {
-                it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"))
+                it.copy(
+                    toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"),
+                    skipExternalConfirmation = true,
+                )
             }
             AgentHttpServer { index, _ ->
+                // 前两次请求直接派发，关闭免确认后，同一运行中的下一次读取应等待用户。
+                if (index == 3) runBlocking {
+                    mRuns.updateTestPolicy { it.copy(skipExternalConfirmation = false) }
+                }
                 AgentHttpServer.Reply(
-                    if (index <= 2) call(
-                        tool.name,
-                        jsonObject("query" to "query-$index")
-                    ) else text("done")
+                    call(name = tool.name, args = jsonObject("query" to "query-$index"))
                 )
             }.use { model ->
                 val result = runCatching { mManager.run(input(provider(model))) }
                 assertTrue(result.exceptionOrNull() is AgentWaitingForUser)
-                assertEquals(1, external.requests.size)
+                assertEquals(2, external.requests.size)
                 val waiting = requireNotNull(mManager.waiting(mConversation)).result
                 assertEquals(ToolUserRequestKind.ExternalReadConfirmation, waiting.kind)
                 assertEquals("tool.fixture", waiting.details["destinationHost"].asString)
                 // 确认窗口打开后收紧全局权限，旧检查点不能绕开新的启停设置。
                 configurations.save(connection.copy(enabled = false))
                 assertTrue(runCatching { mManager.resume(mConversation, "", true) }.isFailure)
-                assertEquals(1, external.requests.size)
+                assertEquals(2, external.requests.size)
             }
         }
     }
 
-    /** 外部写入先确认再派发，断连结果保持未知并拒绝自动重试。 */
+    /** 关闭免确认后，单次授权只派发对应的写请求。 */
     @Test
     fun httpWritesRequireIndependentConfirmationAndReplayOnlyOnce(): Unit = runBlocking {
         ToolFixtureServer { request ->
@@ -1993,7 +2020,10 @@ class AgentRuntimeIntegrationTest {
             )
             configurations.save(tool)
             mRuns.updateTestPolicy {
-                it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"))
+                it.copy(
+                    toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"),
+                    skipExternalConfirmation = false,
+                )
             }
             AgentHttpServer { index, _ ->
                 AgentHttpServer.Reply(
@@ -2037,9 +2067,12 @@ class AgentRuntimeIntegrationTest {
                 .copy(name = "http_write", connectionId = connection.id, mappingJson = "{}")
             configurations.save(tool)
             mRuns.updateTestPolicy {
-                it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"))
+                it.copy(
+                    toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"),
+                    skipExternalConfirmation = true,
+                )
             }
-            // 用户确认之后才发生一次真实网络派发，失败不能转成可恢复的模型重试。
+            // 按策略直接派发的写请求也保留未知终态，避免模型重复提交。
             AgentHttpServer { _, _ ->
                 AgentHttpServer.Reply(
                     call(
@@ -2048,8 +2081,7 @@ class AgentRuntimeIntegrationTest {
                     )
                 )
             }.use { model ->
-                assertTrue(runCatching { mManager.run(input(provider(model))) }.exceptionOrNull() is AgentWaitingForUser)
-                assertTrue(runCatching { mManager.resume(mConversation, "", true) }.isFailure)
+                assertTrue(runCatching { mManager.run(input(provider(model))) }.isFailure)
                 val run = mRuns.observe(mConversation).first().first()
                 assertEquals(AgentRunState.Failed, run.state)
                 assertEquals(

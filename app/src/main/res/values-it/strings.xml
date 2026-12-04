@@ -1884,6 +1884,8 @@ Non riusciti: %2$d</string>
     <string name="agent_policy_load_failed">Impossibile aprire questi criteri.</string>
     <string name="agent_policy_save_failed">Impossibile salvare i criteri.</string>
     <string name="agent_policy_tab_permissions">Permessi e strumenti</string>
+    <string name="agent_policy_skip_external_confirmation">Salta le conferme per gli strumenti di rete</string>
+    <string name="agent_policy_skip_external_confirmation_desc">L’agente può usare direttamente gli strumenti di rete autorizzati, anche per modificare dati remoti.</string>
     <string name="agent_policy_view">Visualizza</string>
     <string name="agent_active_time_limit">Tempo attivo massimo per l’agente raggiunto</string>
     <string name="agent_proposal_evidence">Scartata · prova assente</string>

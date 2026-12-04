@@ -1894,6 +1894,8 @@ Gagal: %2$d</string>
     <string name="agent_policy_load_failed">Kebijakan ini tidak dapat dibuka.</string>
     <string name="agent_policy_save_failed">Kebijakan tidak dapat disimpan.</string>
     <string name="agent_policy_tab_permissions">Izin &amp; alat</string>
+    <string name="agent_policy_skip_external_confirmation">Lewati konfirmasi alat jaringan</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Agen dapat langsung menggunakan alat jaringan yang diizinkan, termasuk untuk mengubah data jarak jauh.</string>
     <string name="agent_policy_view">Lihat</string>
     <string name="agent_active_time_limit">Batas waktu aktif agen tercapai</string>
     <string name="agent_proposal_evidence">Diabaikan · bukti tidak ada</string>

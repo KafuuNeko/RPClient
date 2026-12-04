@@ -1894,6 +1894,8 @@ Thất bại: %2$d</string>
     <string name="agent_policy_load_failed">Không thể mở chính sách này.</string>
     <string name="agent_policy_save_failed">Không thể lưu chính sách.</string>
     <string name="agent_policy_tab_permissions">Quyền &amp; công cụ</string>
+    <string name="agent_policy_skip_external_confirmation">Bỏ qua xác nhận công cụ mạng</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Tác nhân có thể dùng trực tiếp các công cụ mạng đã được cấp quyền, kể cả để sửa đổi dữ liệu từ xa.</string>
     <string name="agent_policy_view">Xem</string>
     <string name="agent_active_time_limit">Đã hết thời gian hoạt động của tác tử</string>
     <string name="agent_proposal_evidence">Đã bỏ · thiếu bằng chứng</string>

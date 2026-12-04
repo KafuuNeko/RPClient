@@ -1905,6 +1905,8 @@
     <string name="agent_policy_load_failed">Could not open this policy.</string>
     <string name="agent_policy_save_failed">Could not save the policy.</string>
     <string name="agent_policy_tab_permissions">Permissions &amp; tools</string>
+    <string name="agent_policy_skip_external_confirmation">Skip network tool confirmations</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Agent can run authorized network tools directly, including operations that change remote data.</string>
     <string name="agent_policy_view">View</string>
     <string name="agent_active_time_limit">Agent active time limit reached</string>
     <string name="agent_proposal_evidence">Skipped · evidence missing</string>

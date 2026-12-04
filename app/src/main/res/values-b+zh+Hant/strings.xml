@@ -1887,6 +1887,8 @@
     <string name="agent_policy_load_failed">無法開啟此策略。</string>
     <string name="agent_policy_save_failed">無法儲存策略。</string>
     <string name="agent_policy_tab_permissions">權限與工具</string>
+    <string name="agent_policy_skip_external_confirmation">連網工具免確認</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Agent 可直接呼叫已授權的連網工具，包括會修改遠端資料的操作。</string>
     <string name="agent_policy_view">檢視</string>
     <string name="agent_active_time_limit">Agent 主動執行時間已達上限</string>
     <string name="agent_proposal_evidence">已捨棄 · 正文缺少證據</string>

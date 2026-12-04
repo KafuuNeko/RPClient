@@ -1888,6 +1888,8 @@
     <string name="agent_policy_load_failed">このポリシーを開けませんでした。</string>
     <string name="agent_policy_save_failed">ポリシーを保存できませんでした。</string>
     <string name="agent_policy_tab_permissions">権限とツール</string>
+    <string name="agent_policy_skip_external_confirmation">ネットワークツールの確認を省略</string>
+    <string name="agent_policy_skip_external_confirmation_desc">エージェントは許可済みのネットワークツールを、外部データを変更する操作も含めて直接実行できます。</string>
     <string name="agent_policy_view">表示</string>
     <string name="agent_active_time_limit">エージェントの実行時間が上限に達しました</string>
     <string name="agent_proposal_evidence">破棄 · 本文に根拠なし</string>

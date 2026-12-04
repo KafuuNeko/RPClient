@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "fcbad59e2ac4e4ae1b634648eb0dbb83",
+    "identityHash": "d00eacf3b64f4a8d9587f1d824956ab5",
     "entities": [
       {
         "tableName": "mcp_connections",
@@ -725,7 +725,7 @@
       },
       {
         "tableName": "agent_policy",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `toolOverridesJson` TEXT NOT NULL, `memoryReadOnly` INTEGER NOT NULL, `autoPromoteMemory` INTEGER NOT NULL, `maxToolRounds` INTEGER NOT NULL, `maxToolCalls` INTEGER NOT NULL, `maxModelRequests` INTEGER NOT NULL, `maxTotalTokens` INTEGER NOT NULL, `toolTimeoutMillis` INTEGER NOT NULL, `maxActiveMillis` INTEGER NOT NULL, `compactionWatermarkPercent` INTEGER NOT NULL, `maxGroupModelRequests` INTEGER NOT NULL, `maxGroupTotalTokens` INTEGER NOT NULL, `maxAutoBatches` INTEGER NOT NULL, `maxGroupActiveMillis` INTEGER NOT NULL, `mcpGrantsJson` TEXT NOT NULL DEFAULT '{}')",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `toolOverridesJson` TEXT NOT NULL, `memoryReadOnly` INTEGER NOT NULL, `autoPromoteMemory` INTEGER NOT NULL, `maxToolRounds` INTEGER NOT NULL, `maxToolCalls` INTEGER NOT NULL, `maxModelRequests` INTEGER NOT NULL, `maxTotalTokens` INTEGER NOT NULL, `toolTimeoutMillis` INTEGER NOT NULL, `maxActiveMillis` INTEGER NOT NULL, `compactionWatermarkPercent` INTEGER NOT NULL, `maxGroupModelRequests` INTEGER NOT NULL, `maxGroupTotalTokens` INTEGER NOT NULL, `maxAutoBatches` INTEGER NOT NULL, `maxGroupActiveMillis` INTEGER NOT NULL, `mcpGrantsJson` TEXT NOT NULL DEFAULT '{}', `skipExternalConfirmation` INTEGER NOT NULL DEFAULT 1)",
         "fields": [
           {
             "fieldPath": "id",
@@ -829,6 +829,13 @@
             "affinity": "TEXT",
             "notNull": true,
             "defaultValue": "'{}'"
+          },
+          {
+            "fieldPath": "skipExternalConfirmation",
+            "columnName": "skipExternalConfirmation",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
           }
         ],
         "primaryKey": {
@@ -4490,7 +4497,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'fcbad59e2ac4e4ae1b634648eb0dbb83')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd00eacf3b64f4a8d9587f1d824956ab5')"
     ]
   }
 }

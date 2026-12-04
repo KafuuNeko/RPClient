@@ -337,6 +337,7 @@ class AgentFoundationTest {
         val registry = ToolRegistry(listOf(tool))
         val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
+        mRuns.updateTestPolicy { it.copy(skipExternalConfirmation = false) }
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
         val waiting = executor.execute(token, call) as ToolResult.AwaitingUser
@@ -367,6 +368,7 @@ class AgentFoundationTest {
         val registry = ToolRegistry(listOf(tool))
         val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
+        mRuns.updateTestPolicy { it.copy(skipExternalConfirmation = false) }
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val step = mRuns.appendStep(token, "Tools")
         // 首次外发结果建立不可信输入边界，随后读取必须先持久化等待态。

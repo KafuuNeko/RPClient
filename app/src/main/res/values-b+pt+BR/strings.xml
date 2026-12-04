@@ -1909,6 +1909,8 @@ Falhas: %2$d</string>
     <string name="agent_policy_load_failed">Não foi possível abrir esta política.</string>
     <string name="agent_policy_save_failed">Não foi possível salvar a política.</string>
     <string name="agent_policy_tab_permissions">Permissões e ferramentas</string>
+    <string name="agent_policy_skip_external_confirmation">Dispensar confirmação de ferramentas de rede</string>
+    <string name="agent_policy_skip_external_confirmation_desc">O agente pode usar diretamente ferramentas de rede autorizadas, inclusive para alterar dados remotos.</string>
     <string name="agent_policy_view">Visualizar</string>
     <string name="agent_active_time_limit">O tempo ativo do agente atingiu o limite</string>
     <string name="agent_proposal_evidence">Descartada · sem evidência</string>

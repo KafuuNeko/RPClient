@@ -139,6 +139,14 @@ class AgentPolicyViewModel :
     private fun onToggleAutoPromote(intent: AgentPolicyUiIntent.ToggleAutoPromote) =
         updateForm { if (it.memoryReadOnly) it else it.copy(autoPromoteMemory = intent.enabled) }
 
+    /**
+     * 修改联网工具免确认草稿，随整份策略保存。
+     * @param intent 包含开关的新状态。
+     */
+    @UiIntentObserver(AgentPolicyUiIntent.ToggleSkipExternalConfirmation::class)
+    private fun onToggleSkipExternalConfirmation(intent: AgentPolicyUiIntent.ToggleSkipExternalConfirmation) =
+        updateForm { it.copy(skipExternalConfirmation = intent.enabled) }
+
     /** 直接切换本页草稿中指定可见工具的授权状态。 */
     @UiIntentObserver(AgentPolicyUiIntent.ToggleTool::class)
     private fun onToggleTool(intent: AgentPolicyUiIntent.ToggleTool) {
@@ -302,6 +310,7 @@ class AgentPolicyViewModel :
                 .mapTo(linkedSetOf()) { it.id },
             memoryReadOnly = source.memoryReadOnly,
             autoPromoteMemory = source.autoPromoteMemory,
+            skipExternalConfirmation = source.skipExternalConfirmation,
             limits = source.toLimitDraft(),
         )
     }
@@ -338,6 +347,7 @@ class AgentPolicyViewModel :
             }.toString(),
             memoryReadOnly = form.memoryReadOnly,
             autoPromoteMemory = form.autoPromoteMemory,
+            skipExternalConfirmation = form.skipExternalConfirmation,
         )
     }
 }

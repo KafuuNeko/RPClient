@@ -32,6 +32,7 @@ data class AgentPolicyForm(
     val enabledToolIds: Set<String> = emptySet(),
     val memoryReadOnly: Boolean = false,
     val autoPromoteMemory: Boolean = false,
+    val skipExternalConfirmation: Boolean = true,
     val limits: AgentLimitDraft = AgentLimitDraft(),
 ) {
     val enabledVisibleCount: Int = tools.count { it.id in enabledToolIds }
