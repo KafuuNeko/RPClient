@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.prompt.request
 
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
@@ -12,6 +13,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptRetentionPolicy
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.PromptTokenizerStrategy
+import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import org.junit.Assert.assertEquals
@@ -138,6 +140,46 @@ class PromptRequestFinalizerTest {
         assertEquals(
             PromptOmissionReason.ContextBudget,
             result.inspection.omittedItems.first().reason,
+        )
+    }
+
+    @Test
+    fun contextThresholdUsesUntrimmedInputEvenWhenRetainedMessagesAreSmall() {
+        val provider =
+            provider(LLMProviderType.Custom, LLMProviderProtocol.OpenAICompatible, "test")
+                .copy(systemPrompt = "Model instructions")
+        val drafts = listOf(
+            draft(content = "Required", priority = 100, canDrop = false),
+            draft(content = "old ".repeat(45), priority = 1, canDrop = true),
+        )
+        // 两条统计路径都要保留第一次计算的输入，同时保持最终裁剪结果一致。
+        val inspections = listOf(true, false).map { incremental ->
+            finalizer.finalize(
+                drafts = drafts,
+                provider = provider,
+                model = provider.model,
+                options = LLMGenerationOptions(maxTokens = 10),
+                includeReasoningInContent = false,
+                maxContextTokens = 110,
+                maxResponseTokens = 10,
+                postProcessingMode = PromptPostProcessingMode.None,
+                strictPromptPlaceholder = "[Start]",
+                tokenizer = LengthPromptTokenizer(incremental),
+            ).inspection
+        }
+        assertEquals(inspections[0], inspections[1])
+        val inspection = inspections.first()
+        val expected = tokenizer.countMessages(drafts.map { LLMMessage(it.role, it.content) }) +
+            tokenizer.countMessage(LLMMessage(LLMMessageRole.System, provider.systemPrompt))
+        assertEquals(expected, inspection.inputTokensBeforeTrimming)
+        assertTrue(inspection.finalTokenCount < 80)
+        assertTrue(inspection.reachesSummaryContextThreshold(80))
+
+        // 百万级窗口的阈值计算精确比较整数边界。
+        val edge = inspection.copy(promptBudget = 1_000_000, inputTokensBeforeTrimming = 800_000)
+        assertTrue(edge.reachesSummaryContextThreshold(80))
+        assertFalse(
+            edge.copy(inputTokensBeforeTrimming = 799_999).reachesSummaryContextThreshold(80)
         )
     }
 

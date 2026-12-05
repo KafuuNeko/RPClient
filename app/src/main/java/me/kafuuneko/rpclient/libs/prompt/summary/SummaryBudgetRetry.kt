@@ -34,13 +34,13 @@ internal class SummaryBudgetRetry(
 
     /**
      * 每次尝试都用新预算重建完整请求。仅当翻倍后仍为输入留下超过一半的上下文时询问。
-     * @param onPrompt 展示建议值，传入 null 时恢复摘要进行中的界面。
+     * @param onPrompt 展示预算建议或恢复摘要界面；回调为空时，额度耗尽直接终止本次摘要。
      * @param generate 根据本次输出预算重新选择输入并生成摘要。
      */
     suspend fun <T> run(
         initialBudget: Int,
         contextTokens: Int,
-        onPrompt: (Int?) -> Unit,
+        onPrompt: ((Int?) -> Unit)?,
         generate: suspend (Int) -> T,
     ): T {
         var budget = initialBudget
@@ -54,11 +54,12 @@ internal class SummaryBudgetRetry(
                     if (failure !is GenerationFailure.EmptyResponse || !failure.outputTokenLimitReached) throw error
                 }
             }
+            val prompt = onPrompt ?: throw SummaryOutputTruncatedException()
             // 用整数交叉相乘保留奇数上下文的精确边界。
             val doubled = budget.toLong() * 2
             if (doubled <= 0 || doubled * 2 >= contextTokens) throw SummaryOutputTruncatedException()
             val proposed = doubled.toInt()
-            if (!awaitDecision(proposed, onPrompt)) throw SummaryOutputTruncatedException()
+            if (!awaitDecision(proposed, prompt)) throw SummaryOutputTruncatedException()
             currentCoroutineContext().ensureActive()
             persistBudget(proposed)
             budget = proposed

@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.llm.catalog.adapter
 
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimitKind
+
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -30,7 +32,8 @@ class GeminiModelCatalogClientTest {
         val model = page.models.single()
         assertEquals("gemini-chat", model.id)
         assertEquals("Gemini Chat", model.displayName)
-        assertEquals(1000000, model.contextTokens)
+        assertEquals(1000000, model.contextLimit?.tokens)
+        assertEquals(LLMModelContextLimitKind.Input, model.contextLimit?.kind)
         assertEquals(65536, model.maxOutputTokens)
         assertEquals("next-page", page.nextPageToken)
     }

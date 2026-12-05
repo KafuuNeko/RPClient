@@ -88,6 +88,10 @@ sealed class LLMProviderEditUiIntent {
 
     data class ChangeContextTokens(val value: String) : LLMProviderEditUiIntent()
 
+    data object DetectContextLimit : LLMProviderEditUiIntent()
+
+    data object ApplyDetectedContextLimit : LLMProviderEditUiIntent()
+
     data class ChangeTokenEstimateReservePercent(val value: Int) : LLMProviderEditUiIntent()
 
     data class SelectLocalTokenEstimator(

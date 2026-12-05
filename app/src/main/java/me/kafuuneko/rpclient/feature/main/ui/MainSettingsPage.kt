@@ -117,6 +117,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionRole
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
+import me.kafuuneko.rpclient.libs.prompt.summary.SUMMARY_CONTEXT_PERCENT_RANGE
 import me.kafuuneko.rpclient.libs.search.SearchIndexState
 import me.kafuuneko.rpclient.model.AppThemeMode
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
@@ -1162,11 +1163,32 @@ private fun ConversationSummarySettings(
             checked = state.autoSummaryEnabled,
             onCheckedChange = { enabled -> MainUiIntent.ToggleAutoSummaryEnabled(enabled).emit() },
         )
-        NumberSettingRow(
-            title = stringResource(R.string.summary_update_every_messages),
-            value = state.triggerMessageCount.toString(),
-            onValueChange = { text -> MainUiIntent.ChangeSummaryTriggerMessageCount(text).emit() },
+        SettingSwitchRow(
+            icon = Icons.Rounded.Tune,
+            title = stringResource(R.string.summary_by_context),
+            checked = state.summaryByContextEnabled,
+            onCheckedChange = { enabled -> MainUiIntent.ToggleSummaryByContext(enabled).emit() },
         )
+        // 两种阈值各自保存，切换触发依据时仅展示当前生效的设置。
+        if (state.summaryByContextEnabled) {
+            RpPercentageSlider(
+                title = stringResource(R.string.summary_context_percent),
+                value = state.triggerContextPercent,
+                helper = stringResource(R.string.summary_context_percent_helper),
+                valueRange = SUMMARY_CONTEXT_PERCENT_RANGE,
+                onValueChange = { value ->
+                    MainUiIntent.ChangeSummaryTriggerContextPercent(value).emit()
+                },
+            )
+        } else {
+            NumberSettingRow(
+                title = stringResource(R.string.summary_update_every_messages),
+                value = state.triggerMessageCount.toString(),
+                onValueChange = { text ->
+                    MainUiIntent.ChangeSummaryTriggerMessageCount(text).emit()
+                },
+            )
+        }
         SettingsDropdown(
             label = stringResource(R.string.summary_mode),
             selected = state.mode,

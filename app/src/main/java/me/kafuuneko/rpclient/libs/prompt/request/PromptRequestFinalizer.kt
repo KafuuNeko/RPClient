@@ -6,6 +6,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.messageWithBlocks
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
@@ -94,6 +95,10 @@ class PromptRequestFinalizer(
             "Response token reserve must be smaller than the context token limit."
         }
 
+        // 模型级系统指令在发送时追加，用于占比估算；裁剪仍使用现有预算口径。
+        val modelSystemTokens = provider?.systemPrompt?.takeIf(String::isNotBlank)?.let { text ->
+            tokenizer.countMessage(LLMMessage(role = LLMMessageRole.System, content = text))
+        } ?: 0
         val environment = PromptFinalizationEnvironment(
             tokenizer = tokenizer,
             model = model,
@@ -104,6 +109,7 @@ class PromptRequestFinalizer(
             maxResponseTokens = maxResponseTokens,
             promptBudget = promptBudget,
             postProcessingMode = postProcessingMode,
+            modelSystemTokens = modelSystemTokens,
         )
         val filteredDrafts =
             drafts.filter { it.content.isNotBlank() || it.images.isNotEmpty() || it.unavailableImages.isNotEmpty() }
@@ -122,6 +128,7 @@ class PromptRequestFinalizer(
             )
         }
         val kept = filteredDrafts.toMutableList()
+        var inputTokensBeforeTrimming: Int? = null
 
         // 迭代裁剪循环：每次淘汰消息后重新执行后处理与统计（因合并可能改变 Token 总数）
         while (true) {
@@ -137,6 +144,8 @@ class PromptRequestFinalizer(
             val unavailable = processed.flatMap { it.unavailableImages }
             val finalTokenCount = (environment.tokenizer.countMessages(messages).toLong() +
                 environment.tokenizer.countUnavailableImages(unavailable.size)).toTokenInt()
+            val untrimmedTokens = inputTokensBeforeTrimming ?: finalTokenCount
+            inputTokensBeforeTrimming = untrimmedTokens
             // 满足输入预算，构建最终请求与检查报告
             val imageCount = messages.sumOf { it.images.size } + unavailable.size
             val requestBytes = estimateImageRequestBytes(
@@ -157,6 +166,7 @@ class PromptRequestFinalizer(
                     processed = processed,
                     messages = messages,
                     finalTokenCount = finalTokenCount,
+                    inputTokensBeforeTrimming = untrimmedTokens,
                     omitted = omitted,
                     environment = environment,
                 )
@@ -222,6 +232,7 @@ class PromptRequestFinalizer(
                 messages = listOf(countedDrafts.first().message),
             ) - countedDrafts.first().messageTokenCount
         }
+        val inputTokensBeforeTrimming = currentTokenCount.toTokenInt()
         val removedIndexes = BooleanArray(countedDrafts.size)
         val removalOrder = countedDrafts
             .filter { it.draft.canDrop }
@@ -265,6 +276,7 @@ class PromptRequestFinalizer(
             processed = processed,
             messages = retained.map { it.message },
             finalTokenCount = currentTokenCount.toTokenInt(),
+            inputTokensBeforeTrimming = inputTokensBeforeTrimming,
             omitted = omitted,
             environment = environment,
             itemTokenCounts = retained.map { it.messageTokenCount },
@@ -277,6 +289,7 @@ class PromptRequestFinalizer(
         processed: List<TrackedPromptMessage>,
         messages: List<LLMMessage>,
         finalTokenCount: Int,
+        inputTokensBeforeTrimming: Int,
         omitted: List<PromptOmittedItem>,
         environment: PromptFinalizationEnvironment,
         itemTokenCounts: List<Int>? = null,
@@ -325,6 +338,7 @@ class PromptRequestFinalizer(
                     )
                 },
                 omittedItems = omitted,
+                inputTokensBeforeTrimming = (inputTokensBeforeTrimming.toLong() + environment.modelSystemTokens).toTokenInt(),
             ),
         )
     }
@@ -411,5 +425,7 @@ private data class PromptFinalizationEnvironment(
     /** 扣除回复预留后的 Prompt 可用预算。 */
     val promptBudget: Int,
     /** 本次最终化使用的消息后处理模式。 */
-    val postProcessingMode: PromptPostProcessingMode
+    val postProcessingMode: PromptPostProcessingMode,
+    /** 发送前模型级系统指令的额外输入成本。 */
+    val modelSystemTokens: Int,
 )

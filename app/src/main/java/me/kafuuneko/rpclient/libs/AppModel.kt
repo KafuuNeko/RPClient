@@ -4,6 +4,7 @@ import com.chibatching.kotpref.KotprefModel
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
+import me.kafuuneko.rpclient.libs.prompt.summary.DEFAULT_SUMMARY_CONTEXT_PERCENT
 import me.kafuuneko.rpclient.model.AppThemeMode
 import me.kafuuneko.rpclient.model.HomeRecentMode
 
@@ -92,6 +93,10 @@ object AppModel : KotprefModel() {
 
     // 自动摘要触发消息数，未摘要消息达到该数量后触发。
     var summaryTriggerMessageCount by intPref(default = 20)
+
+    // 占比模式在回复前检查；老配置默认仍按未摘要消息数触发。
+    var summaryByContextEnabled by booleanPref(default = false)
+    var summaryTriggerContextPercent by intPref(default = DEFAULT_SUMMARY_CONTEXT_PERCENT)
 
     // 单次摘要最多纳入的未摘要消息数；0 表示由上下文预算自动裁剪。
     var summaryMaxMessagesPerRequest by intPref(default = 0)

@@ -104,6 +104,20 @@ class SummaryBudgetRetryTest {
     }
 
     @Test
+    fun replyPreflightStopsAfterTruncatedSummaryWithoutChangingTheBudget() = runBlocking {
+        val retry = SummaryBudgetRetry { error("Preflight must preserve settings") }
+        val attempts = mutableListOf<Int>()
+        val error = runCatching {
+            retry.run(initialBudget = 128, contextTokens = 1024, onPrompt = null) { budget ->
+                attempts.add(budget)
+                response("length").requireCompleteSummaryOutput()
+            }
+        }.exceptionOrNull()
+        assertTrue(error is SummaryOutputTruncatedException)
+        assertEquals(listOf(128), attempts)
+    }
+
+    @Test
     fun unrelatedIncompleteAndEmptyResultsKeepOriginalFailure() = runBlocking {
         val retry = SummaryBudgetRetry { error("Unexpected change") }
         val incomplete =

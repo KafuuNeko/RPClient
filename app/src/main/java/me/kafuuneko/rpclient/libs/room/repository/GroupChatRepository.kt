@@ -68,12 +68,14 @@ data class GroupChatPromptData(
  * @property hasMoreCandidateMessages 当前窗口之后是否还有可继续扩展的候选消息。
  * @property summaryToUpdate 重做时用于限制覆盖范围的当前快照，手动草稿不直接写回。
  * @property draftBase 本次生成继承的内存记忆与依赖，自动摘要不使用。
+ * @property protectedMessageId 回复前摘要不可覆盖的当前批次触发消息。
  */
 data class GroupChatSummaryGenerationData(
     val data: GroupChatData,
     val hasMoreCandidateMessages: Boolean,
     val summaryToUpdate: GroupChatSummary?,
     val draftBase: SummaryDraftVersion? = null,
+    val protectedMessageId: Long? = null,
 )
 
 /**
@@ -252,6 +254,7 @@ class GroupChatRepository(
      * @param maxCandidateMessages 本轮最多读取的可摘要消息数；0 表示读取完整范围。
      * @param mode Raw 读取增量前缀，Classic 读取与旧摘要边界无关的近期窗口。
      * @param draft 手动生成使用的当前记忆与先前草稿。
+     * @param protectedMessageId 回复前自动摘要的边界，消息本身及其之后的图文仍供这批成员使用。
      * @param editSession 手动摘要预览的表单配置，不修改数据库。
      * @return 群聊摘要聚合数据；会话不存在时返回 null。
      */
@@ -261,12 +264,16 @@ class GroupChatRepository(
         mode: SummaryMode = SummaryMode.Raw,
         manual: Boolean = false,
         draft: SummaryDraftContext? = null,
+        protectedMessageId: Long? = null,
         editSession: (GroupChatSession) -> GroupChatSession = { it },
     ): GroupChatSummaryGenerationData? {
         require(maxCandidateMessages >= 0) { "maxCandidateMessages must not be negative" }
         return mAppDatabase.withTransaction {
             // 会话、成员和摘要必须与候选消息共享同一数据库快照。
             val persisted = mSessionDao.getSessionById(sessionId) ?: return@withTransaction null
+            if (protectedMessageId != null && mMessageDao.getMessageById(protectedMessageId)?.sessionId != sessionId) {
+                return@withTransaction null
+            }
             val session = editSession(persisted)
             val persistedSummary = mSummaryDao.getLatest(sessionId)
             if (draft != null && persistedSummary.toSummaryVersion() != draft.baseline) {
@@ -289,20 +296,31 @@ class GroupChatRepository(
             val queryLimit = if (maxCandidateMessages == 0) -1
             else maxCandidateMessages.coerceAtMost(Int.MAX_VALUE - 1) + 1
 
-            // Classic 复用最近窗口；Raw 直接查询可摘要的连续前缀。
+            // 本批触发消息必须在摘要之外，避免第二个发言者丢失用户提交的原文或附件。
             val candidates = if (mode == SummaryMode.Classic) {
-                val recent = mMessageDao.getLatestMessagePage(sessionId, queryLimit).asReversed()
-                val canAdvance =
-                    (recent.getOrNull(recent.lastIndex - 1)?.id ?: 0L) > coveredMessageId
+                val recent = if (protectedMessageId == null) {
+                    mMessageDao.getLatestMessagePage(sessionId, queryLimit)
+                } else {
+                    mMessageDao.getLatestMessagePageBeforeId(
+                        sessionId = sessionId,
+                        protectedMessageId = protectedMessageId,
+                        // 受保护的消息已排除，查询无需为保留原文多读取一条。
+                        limit = if (maxCandidateMessages == 0) -1 else maxCandidateMessages,
+                    )
+                }.asReversed()
+                val boundaryIndex =
+                    if (protectedMessageId == null) recent.lastIndex - 1 else recent.lastIndex
+                val canAdvance = (recent.getOrNull(boundaryIndex)?.id ?: 0L) > coveredMessageId
                 if (manual || canAdvance) recent else emptyList()
             } else {
-                val excludedMessageId = if (manual) null else {
+                val excludedMessageId = if (manual || protectedMessageId != null) null else {
                     mMessageDao.getLatestMessageAfterId(sessionId, coveredMessageId)?.id
                 }
                 mMessageDao.getSummaryMessageCandidates(
                     sessionId = sessionId,
                     afterMessageId = coveredMessageId,
-                    throughMessageId = replayBoundary ?: draft?.throughMessageId ?: Long.MAX_VALUE,
+                    throughMessageId = replayBoundary ?: draft?.throughMessageId
+                    ?: protectedMessageId?.minus(1) ?: Long.MAX_VALUE,
                     excludedMessageId = excludedMessageId,
                     limit = queryLimit,
                 )
@@ -320,6 +338,7 @@ class GroupChatRepository(
                 hasMoreCandidateMessages = hasMore,
                 summaryToUpdate = summaryToUpdate,
                 draftBase = draftBase,
+                protectedMessageId = protectedMessageId,
             )
         }
     }

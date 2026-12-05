@@ -97,6 +97,7 @@ import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighExcep
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputTruncatedException
 import me.kafuuneko.rpclient.libs.prompt.summary.requireCompleteSummaryOutput
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPromptBuilder
+import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
 import me.kafuuneko.rpclient.libs.prompt.summary.classicSummaryInstruction
 import me.kafuuneko.rpclient.libs.prompt.summary.nextSummaryCandidateWindowSize
 import me.kafuuneko.rpclient.libs.prompt.summary.summaryCandidateMessageLimit
@@ -247,7 +248,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         val keepLatest = target.generationMode == PromptGenerationMode.Normal
             || target.generationMode == PromptGenerationMode.Continue
-        val built = withContext(Dispatchers.IO) {
+        val built = if (keepLatest && target.targetMessageId == null) {
+            prepareNewReply(sessionId = target.sessionId, generationMode = target.generationMode)
+        } else withContext(Dispatchers.IO) {
             buildGenerationRequest(
                 sessionId = target.sessionId,
                 generationMode = target.generationMode,
@@ -875,15 +878,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         templates: PromptTemplateSnapshot? = null,
         persona: UserPersona? = null,
     ): BuiltGenerationRequest {
-        val built =
-            withContext(Dispatchers.IO) {
-                buildGenerationRequest(
-                    sessionId = sessionId,
-                    templates = templates,
-                    personaOverride = persona,
-                    keepLatestMessage = true,
-                )
-            }
+        val built = prepareNewReply(
+            sessionId = sessionId,
+            templates = templates,
+            persona = persona,
+        )
         recordPromptInspection(built.inspection)
         val output = GenerationOutput.Create(ChatMessage.Source.Char)
         // 首次发送和失败恢复共享相同分发，恢复时不再提交用户正文或附件。
@@ -894,6 +893,62 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         clearReplyRetry()
         return built
+    }
+
+    /**
+     * 为发送、接话或续写准备请求，并在输入预算吃紧时先进行一次摘要。
+     * @param sessionId 当前会话 ID。
+     * @param generationMode 原始回复模式。
+     * @param templates 本轮固定的预设快照。
+     * @param persona 本轮固定的用户身份。
+     * @return 成功摘要时使用新记忆重建的请求，否则返回首次构建的请求。
+     */
+    private suspend fun prepareNewReply(
+        sessionId: Long,
+        generationMode: PromptGenerationMode = PromptGenerationMode.Normal,
+        templates: PromptTemplateSnapshot? = null,
+        persona: UserPersona? = null,
+    ): BuiltGenerationRequest {
+        // 使用本轮实际回复模型的裁剪前用量，摘要前不发送首次构建结果。
+        val built = withContext(Dispatchers.IO) {
+            buildGenerationRequest(
+                sessionId = sessionId,
+                generationMode = generationMode,
+                templates = templates,
+                personaOverride = persona,
+                keepLatestMessage = true,
+            )
+        }
+        if (!AppModel.autoSummaryEnabled || !AppModel.summaryByContextEnabled) return built
+        if (!built.inspection.reachesSummaryContextThreshold(AppModel.summaryTriggerContextPercent)) return built
+        if (mSummaryJob?.isActive == true) return built
+
+        // 自动摘要保留末条原文，只有更早的未摘要历史存在时才发起请求。
+        val hasHistory = withContext(Dispatchers.IO) {
+            mChatRepository.getSessionById(sessionId)?.autoSummaryPaused == false &&
+                mChatRepository.getUnsummarizedMessageCount(sessionId) > 1
+        }
+        if (!hasHistory) return built
+        val summarized = summarizeSession(
+            sessionId = sessionId,
+            manual = false,
+            templates = built.templates,
+            persona = built.persona,
+            beforeReply = true,
+        )
+        if (!summarized) return built
+
+        // 摘要和回复属于同一任务，成功后更新历史窗口并复用原回复模型和预设。
+        return withContext(Dispatchers.IO) {
+            buildGenerationRequest(
+                sessionId = sessionId,
+                generationMode = generationMode,
+                templates = built.templates,
+                personaOverride = built.persona,
+                providerOverride = built.provider,
+                keepLatestMessage = true,
+            )
+        }
     }
 
     /**
@@ -2496,14 +2551,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     generationState = ChatGenerationState.Requesting,
                     expandedThinkBlockIds = uiState.conversationState.expandedThinkBlockIds,
                 )
-                val built = withContext(Dispatchers.IO) {
-                    buildGenerationRequest(
-                        sessionId = sessionId,
-                        generationMode = generationMode,
-                        templates = templates,
-                        keepLatestMessage = true,
-                    )
-                }
+                val built = prepareNewReply(
+                    sessionId = sessionId,
+                    generationMode = generationMode,
+                    templates = templates,
+                )
                 recordPromptInspection(built.inspection)
                 // 调用模型生成，续写结果作为新建角色消息保存
                 if (AppModel.streamEnabled) {
@@ -2836,7 +2888,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         persona: UserPersona,
     ) {
         // 只重新检查摘要触发条件，人设沿用已完成回复的快照。
-        if (!AppModel.autoSummaryEnabled) return
+        if (!AppModel.autoSummaryEnabled || AppModel.summaryByContextEnabled) return
         val shouldSummarize = withContext(Dispatchers.IO) {
             val session = mChatRepository.getSessionById(sessionId)
             if (session?.autoSummaryPaused != false) return@withContext false
@@ -2868,17 +2920,20 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * @param manual 是否由用户主动触发。
      * @param templates 调用方固定的预设快照，为空时读取当前预设。
      * @param persona 自动摘要复用的回复身份；为空时捕获当次身份。
+     * @param beforeReply 是否由回复前的上下文用量触发。
+     * @return 成功保存摘要或发布手动草稿时为 true。
      */
     private suspend fun summarizeSession(
         sessionId: Long,
         manual: Boolean,
         templates: PromptTemplateSnapshot?,
         persona: UserPersona? = null,
-    ) {
-        runCatching {
+        beforeReply: Boolean = false,
+    ): Boolean {
+        return runCatching {
             val settings = if (manual) {
-                val current = getOrNull<ChatUiState.Normal>() ?: return
-                if (current.page != ChatPage.Settings) return
+                val current = getOrNull<ChatUiState.Normal>() ?: return false
+                if (current.page != ChatPage.Settings) return false
                 current.settingsState
             } else null
             val summaryEditor = mSummaryEditor.takeIf { manual }
@@ -2898,18 +2953,18 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     character = character,
                     provider = provider,
                 )
-            } ?: return
-            // 自动摘要使用计数查询复核触发条件，不再反序列化完整历史
-            if (!manual) {
+            } ?: return false
+            // 按条数触发才复核条数，回复前的摘要已按输入预算检查。
+            if (!manual && !beforeReply) {
                 val unsummarizedCount = withContext(Dispatchers.IO) {
                     mChatRepository.getUnsummarizedMessageCount(sessionId)
                 }
-                if (unsummarizedCount < AppModel.summaryTriggerMessageCount) return
+                if (unsummarizedCount < AppModel.summaryTriggerMessageCount) return false
             }
             val (prepared, summaryContent) = mSummaryBudgetRetry.run(
                 initialBudget = data.provider.maxTokens,
                 contextTokens = data.provider.contextTokens,
-                onPrompt = ::showSummaryBudgetPrompt,
+                onPrompt = if (beforeReply) null else ::showSummaryBudgetPrompt,
             ) { budget ->
                 val attemptProvider = data.provider.copy(maxTokens = budget)
                 val prepared = prepareSummaryForBudget(
@@ -2922,7 +2977,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 ) ?: return@run null
                 currentCoroutineContext().ensureActive()
                 prepared to generateSummaryContent(sessionId, attemptProvider, prepared.request)
-            } ?: return
+            } ?: return false
 
             currentCoroutineContext().ensureActive()
 
@@ -2944,7 +2999,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     }
                 }
                 currentCoroutineContext().ensureActive()
-                val current = getOrNull<ChatUiState.Normal>() ?: return
+                val current = getOrNull<ChatUiState.Normal>() ?: return false
                 publishSummaryEditor(current, editor)
             } else withContext(NonCancellable) {
                 // 自动摘要仍直接提交；提交与基线同步统一收尾，避免取消留下过期回显。
@@ -2961,7 +3016,23 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 refreshSummaryState(sessionId)
             }
             if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_updated).tryEmit()
+            true
         }.onFailure { throwable ->
+            if (throwable is CancellationException) throw throwable
+            val imageFailure = classifyGenerationFailure(throwable) is GenerationFailure.Image
+            if (!manual && imageFailure) {
+                mChatRepository.updateAutoSummaryPaused(id = sessionId, paused = true)
+                getOrNull<ChatUiState.Normal>()?.let { current ->
+                    current.copy(session = current.session.copy(autoSummaryPaused = true)).setup()
+                }
+                AppViewEvent.PopupToastMessageByResId(R.string.image_summary_paused).tryEmit()
+            }
+            // 回复前的摘要失败后继续使用首次请求，避免在回复任务中打开预算确认框。
+            if (beforeReply) {
+                if (!imageFailure) AppViewEvent.PopupToastMessageByResId(R.string.summary_failed)
+                    .tryEmit()
+                return@onFailure
+            }
             if (throwable is SummaryDraftConflictException) {
                 AppViewEvent.PopupToastMessageByResId(R.string.summary_draft_conflict).tryEmit()
                 return@onFailure
@@ -2981,14 +3052,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 uiState.copy(dialogState = ChatDialogState.SummaryTokenLimit).setup()
                 return@onFailure
             }
-            val imageFailure = classifyGenerationFailure(throwable) is GenerationFailure.Image
-            if (!manual && imageFailure) {
-                mChatRepository.updateAutoSummaryPaused(id = sessionId, paused = true)
-                getOrNull<ChatUiState.Normal>()?.let { current ->
-                    current.copy(session = current.session.copy(autoSummaryPaused = true)).setup()
-                }
-                AppViewEvent.PopupToastMessageByResId(R.string.image_summary_paused).tryEmit()
-            }
             val failure = throwable.toGenerationFailurePresentation(
                 context = mContext, fallbackMessageResId = R.string.summary_failed,
             ) ?: throw throwable
@@ -2999,7 +3062,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             } else {
                 AppViewEvent.PopupToastMessage(failure.message).tryEmit()
             }
-        }
+        }.getOrDefault(false)
     }
 
     /** 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。 */

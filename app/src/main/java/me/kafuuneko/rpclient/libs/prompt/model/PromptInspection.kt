@@ -184,7 +184,9 @@ data class PromptInspection(
     /** 本次 Prompt 构建实际执行的正则脚本记录。 */
     val regexExecutions: List<RegexExecutionHit> = emptyList(),
     /** 本次 Prompt 构建收集的正则脚本错误。 */
-    val regexErrors: List<RegexExecutionError> = emptyList()
+    val regexErrors: List<RegexExecutionError> = emptyList(),
+    /** 裁剪前的输入 token 估算，含发送时追加的模型系统指令。 */
+    val inputTokensBeforeTrimming: Int = finalTokenCount,
 ) {
     val hasOmissions: Boolean
         get() = omittedItems.isNotEmpty()

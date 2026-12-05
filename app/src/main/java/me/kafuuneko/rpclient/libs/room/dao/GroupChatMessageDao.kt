@@ -71,6 +71,27 @@ interface GroupChatMessageDao : MutableDao<GroupChatMessage> {
         limit: Int,
     ): List<GroupChatMessage>
 
+    /**
+     * 读取本轮受保护消息之前的近期窗口，按摘要使用的 ID 边界限定覆盖范围。
+     * @param sessionId 群聊会话 ID。
+     * @param protectedMessageId 本轮需要保留原文的消息 ID。
+     * @param limit 最多读取的条数，负数表示不限。
+     * @return 按时间及 ID 倒序排列的历史。
+     */
+    @Query(
+        """
+        SELECT * FROM group_chat_messages
+        WHERE sessionId = :sessionId AND id < :protectedMessageId
+        ORDER BY createTime DESC, id DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getLatestMessagePageBeforeId(
+        sessionId: Long,
+        protectedMessageId: Long,
+        limit: Int,
+    ): List<GroupChatMessage>
+
     /** 使用创建时间和消息 ID 组成的稳定游标向前读取一页群聊消息。 */
     @Query(
         """

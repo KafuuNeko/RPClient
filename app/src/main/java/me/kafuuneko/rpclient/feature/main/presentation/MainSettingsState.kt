@@ -12,6 +12,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionRole
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
+import me.kafuuneko.rpclient.libs.prompt.summary.DEFAULT_SUMMARY_CONTEXT_PERCENT
 import me.kafuuneko.rpclient.libs.llm.model.supportsSampling
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
@@ -169,7 +170,11 @@ data class MainSummarySettingsState(
     /** 摘要注入 Prompt 的角色与深度设置。 */
     val injectionState: MainSummaryInjectionState,
     /** 当前界面选中的标签页。 */
-    val selectedTab: MainSummarySettingsTab = MainSummarySettingsTab.General
+    val selectedTab: MainSummarySettingsTab = MainSummarySettingsTab.General,
+    /** 自动摘要根据回复前的输入预算占比触发。 */
+    val summaryByContextEnabled: Boolean = false,
+    /** 用户配置的输入预算占比阈值。 */
+    val triggerContextPercent: Int = DEFAULT_SUMMARY_CONTEXT_PERCENT,
 )
 
 /** 摘要注入位置；只有聊天历史内注入需要额外的深度和角色。 */

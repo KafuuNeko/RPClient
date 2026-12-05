@@ -63,6 +63,71 @@ class GroupChatRepositorySummaryTest {
         database.close()
     }
 
+    /** 本批次后续发言仍需读取触发消息，摘要窗口须在它之前结束。 */
+    @Test
+    fun contextSummaryKeepsTheTriggerForLaterSpeakersInTheBatch() = runBlocking {
+        val earlier = (1L..3L).map { time ->
+            repository.createMessage(
+                sessionId = sessionId,
+                source = GroupChatMessage.Source.User,
+                content = "history-$time",
+                speakerCharacterId = null,
+                speakerNameSnapshot = "User",
+                createTime = time,
+            )
+        }
+        val trigger = repository.createMessage(
+            sessionId = sessionId,
+            source = GroupChatMessage.Source.User,
+            content = "Current question",
+            speakerCharacterId = null,
+            speakerNameSnapshot = "User",
+            createTime = 5L,
+        )
+        // 较晚插入的消息即使时间戳更早，也不能推进覆盖边界越过本批次触发消息。
+        val firstReply = repository.createMessage(
+            sessionId = sessionId,
+            source = GroupChatMessage.Source.Character,
+            content = "First reply",
+            speakerCharacterId = 1L,
+            speakerNameSnapshot = "First",
+            createTime = 4L,
+        )
+        for (mode in SummaryMode.entries) {
+            val request = requireNotNull(
+                repository.getGroupChatSummaryData(
+                    sessionId = sessionId,
+                    mode = mode,
+                    protectedMessageId = trigger,
+                )
+            )
+            assertEquals(earlier, request.data.messages.map { it.id })
+            val limited = requireNotNull(
+                repository.getGroupChatSummaryData(
+                    sessionId = sessionId,
+                    mode = mode,
+                    maxCandidateMessages = 2,
+                    protectedMessageId = trigger,
+                )
+            )
+            val expected = if (mode == SummaryMode.Raw) earlier.take(2) else earlier.takeLast(2)
+            assertEquals(expected, limited.data.messages.map { it.id })
+            assertEquals(mode == SummaryMode.Raw, limited.hasMoreCandidateMessages)
+        }
+
+        // 即时应用记忆后，重新构建后续发言的上下文仍能取到触发原文。
+        repository.saveSummary(sessionId, "Earlier discussion", earlier.last())
+        val next = requireNotNull(
+            repository.getGroupChatPromptData(
+                sessionId = sessionId,
+                maxHistoryMessages = 2,
+                protectedUserMessageId = trigger,
+            )
+        )
+        assertEquals(earlier.last(), next.data.summary?.coveredMessageId)
+        assertEquals(listOf(firstReply, trigger), next.data.messages.map { it.id })
+    }
+
     /** 群聊使用相同草稿栈，增量与重做不入库，恢复和清空在设置事务内提交正确边界。 */
     @Test
     fun draftHistoryAndRestoreOnlyPersistTheSelectedMemoryOnSave() = runBlocking {

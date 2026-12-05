@@ -5,9 +5,11 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.CredentialEditMode
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.LLMProviderCredentialResolver
@@ -17,6 +19,7 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.model.filterForSearch
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.hasUnsavedChangesFrom
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.toEditForm
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.toRequestExtensionsState
+import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditContextLimitState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditDialogState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditLoadState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditMode
@@ -38,8 +41,10 @@ import me.kafuuneko.rpclient.libs.llm.adapter.withImageQuality
 import me.kafuuneko.rpclient.libs.llm.adapter.withOpenRouterFallbacks
 import me.kafuuneko.rpclient.libs.llm.adapter.withOpenRouterPreferredProvider
 import me.kafuuneko.rpclient.libs.llm.adapter.withOpenRouterPreferredProviderEnabled
+import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogFailure
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogRepository
 import me.kafuuneko.rpclient.libs.llm.catalog.classifyModelCatalogFailure
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.ImageTokenEstimatorType
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderCapabilities
@@ -60,7 +65,7 @@ import org.koin.core.component.inject
  * 核心职责：
  * - 管理模型提供商全量配置（基础信息、协议类型、Base URL、认证凭据、模型名称、生成参数、Token 预算等）；
  * - 维护预设模板（Provider Preset）的一键套用与能力参数（Capabilities）自动适配；
- * - 调度在线可用模型列表（Model Catalog）的异步查询、分类错误提示与模糊搜索弹窗；
+ * - 调度模型目录与上下文检测，用户可以将服务声明填入预算字段。
  * - 提供即时连通性测试（Test Connectivity）及结果渲染；
  * - 管理请求头与请求体补丁（RequestBodyPatch）JSON 格式校验与 OpenRouter 路由偏好快捷配置；
  * - 安全管理 API Key 临时替换态与敏感内存清理。
@@ -79,6 +84,7 @@ class LLMProviderEditViewModel :
     /** 模型目录查询与生成测试互不替代，因此使用独立任务管理取消。 */
     private val mImageCapabilities by inject<ImageInputCapabilityResolver>()
     private var mModelCatalogJob: Job? = null
+    private var mContextDetectionJob: Job? = null
     private var mApiKeyReplacement: String? = null
     private var mInitialApiKey = ""
     private var mInitialCustomHeaders = ""
@@ -125,7 +131,7 @@ class LLMProviderEditViewModel :
     private fun onBack() {
         val uiState = getOrNull<LLMProviderEditUiState.Normal>() ?: return
         if (uiState.loadState is LLMProviderEditLoadState.Saving) return
-        // 取消正在进行的网络测试与目录拉取任务
+        // 页面退出确认期间不继续执行网络操作，已完成的建议仍可采用。
         cancelNetworkTasks()
         // 存在未保存修改时弹出防误退确认弹窗
         if (uiState.form.hasUnsavedChangesFrom(uiState.initialForm)) {
@@ -137,6 +143,11 @@ class LLMProviderEditViewModel :
                     LLMProviderEditModelCatalogState.Idle
                 } else {
                     uiState.modelCatalogState
+                },
+                contextLimitState = if (uiState.contextLimitState == LLMProviderEditContextLimitState.Loading) {
+                    LLMProviderEditContextLimitState.Idle
+                } else {
+                    uiState.contextLimitState
                 },
                 dialogState = LLMProviderEditDialogState.UnsavedChangesConfirm,
             ).setup()
@@ -330,10 +341,17 @@ class LLMProviderEditViewModel :
                     mModelCatalogRepository.listModels(provider)
                 }
                 val latestState = getOrNull<LLMProviderEditUiState.Normal>() ?: return@launch
-                // 更新加载成功的模型列表
+                // 已选模型可以立即显示目录建议，专门检测得到的运行值优先保留。
+                val contextLimitState =
+                    if (latestState.contextLimitState == LLMProviderEditContextLimitState.Idle) {
+                        catalogContextLimitState(models, latestState.form.model)
+                    } else {
+                        latestState.contextLimitState
+                    }
                 latestState.copy(
                     showImageTokenEstimator = latestState.form.canEstimateImages(),
                     modelCatalogState = LLMProviderEditModelCatalogState.Loaded(models = models),
+                    contextLimitState = contextLimitState,
                 ).setup()
             } catch (_: CancellationException) {
                 // 用户主动取消或修改连接配置时，不应显示查询失败
@@ -541,6 +559,72 @@ class LLMProviderEditViewModel :
     private fun onChangeContextTokens(intent: LLMProviderEditUiIntent.ChangeContextTokens) =
         updateForm { copy(contextTokens = intent.value) }
 
+    /** 查询表单当前模型的上下文来源与上限，用户确认后才会采用。 */
+    @UiIntentObserver(LLMProviderEditUiIntent.DetectContextLimit::class)
+    private fun onDetectContextLimit() {
+        val uiState = getOrNull<LLMProviderEditUiState.Normal>() ?: return
+        if (mContextDetectionJob?.isActive == true) return
+        val provider = uiState.form.toCatalogConfigOrNullWithToast() ?: return
+        if (provider.model.isBlank()) {
+            AppViewEvent.PopupToastMessageByResId(R.string.model_name_required).tryEmit()
+            return
+        }
+
+        // 限制候选接口的总等待时长，表单仍可编辑或保存。
+        uiState.copy(contextLimitState = LLMProviderEditContextLimitState.Loading).setup()
+        mContextDetectionJob = viewModelScope.launch {
+            val runningJob = currentCoroutineContext()[Job]
+            try {
+                val state = detectContextLimit(provider)
+                val current = getOrNull<LLMProviderEditUiState.Normal>() ?: return@launch
+                // 切换模型、连接身份或离开页面时，旧结果不能写回当前表单。
+                if (mContextDetectionJob === runningJob) current.copy(contextLimitState = state)
+                    .setup()
+            } finally {
+                if (mContextDetectionJob === runningJob) mContextDetectionJob = null
+            }
+        }
+    }
+
+    /**
+     * 读取上下文建议并把网络结果折叠为可渲染的编辑状态。
+     * @param provider 启动检测时的连接与模型快照。
+     * @return 建议值、未提供或经过分类的失败。
+     */
+    private suspend fun detectContextLimit(provider: LLMProviderConfig): LLMProviderEditContextLimitState {
+        return try {
+            val limit = withTimeout(15_000) {
+                withContext(Dispatchers.IO) { mModelCatalogRepository.detectContextLimit(provider) }
+            }
+            if (limit == null) LLMProviderEditContextLimitState.Unavailable
+            else LLMProviderEditContextLimitState.Available(limit)
+        } catch (_: TimeoutCancellationException) {
+            LLMProviderEditContextLimitState.Failed(LLMModelCatalogFailure.Network)
+        } catch (error: Exception) {
+            val failure = classifyModelCatalogFailure(error) ?: throw error
+            if (failure == LLMModelCatalogFailure.UnsupportedEndpoint) {
+                LLMProviderEditContextLimitState.Unavailable
+            } else {
+                LLMProviderEditContextLimitState.Failed(failure)
+            }
+        }
+    }
+
+    /** 用选定建议填充预算，保留用户单独设置的输出预留。 */
+    @UiIntentObserver(LLMProviderEditUiIntent.ApplyDetectedContextLimit::class)
+    private fun onApplyDetectedContextLimit() {
+        val state = getOrNull<LLMProviderEditUiState.Normal>() ?: return
+        val available =
+            state.contextLimitState as? LLMProviderEditContextLimitState.Available ?: return
+        val replyTokens = state.form.maxTokens.trim().toIntOrNull()
+        if (replyTokens != null && replyTokens >= available.limit.tokens) {
+            AppViewEvent.PopupToastMessageByResId(R.string.max_tokens_must_be_less_than_context)
+                .tryEmit()
+            return
+        }
+        updateForm { copy(contextTokens = available.limit.tokens.toString()) }
+    }
+
     /** 修改 Token 估算预留比例（Token Estimate Reserve Percent）。 */
     @UiIntentObserver(LLMProviderEditUiIntent.ChangeTokenEstimateReservePercent::class)
     private fun onChangeTokenEstimateReservePercent(
@@ -685,8 +769,17 @@ class LLMProviderEditViewModel :
     ) {
         val uiState = getOrNull<LLMProviderEditUiState.Normal>() ?: return
         cancelTest()
-        if (invalidateModelCatalog) cancelModelCatalogQuery()
         val updatedForm = uiState.form.block()
+        if (invalidateModelCatalog) cancelModelCatalogQuery()
+        // 目录只依赖连接身份，单个模型的运行窗口还随模型 ID 变化。
+        val modelChanged = updatedForm.model.trim() != uiState.form.model.trim()
+        if (invalidateModelCatalog || modelChanged) cancelContextDetection()
+        val catalog = uiState.modelCatalogState as? LLMProviderEditModelCatalogState.Loaded
+        val contextLimitState = when {
+            invalidateModelCatalog -> LLMProviderEditContextLimitState.Idle
+            modelChanged -> catalogContextLimitState(catalog?.models.orEmpty(), updatedForm.model)
+            else -> uiState.contextLimitState
+        }
         uiState.copy(
             form = updatedForm,
             showImageTokenEstimator = updatedForm.canEstimateImages(),
@@ -697,7 +790,18 @@ class LLMProviderEditViewModel :
             } else {
                 uiState.modelCatalogState
             },
+            contextLimitState = contextLimitState,
         ).setup()
+    }
+
+    /** 从当前目录查找所选模型的元数据，作为预算输入框旁的建议。 */
+    private fun catalogContextLimitState(
+        models: List<LLMAvailableModel>,
+        modelId: String,
+    ): LLMProviderEditContextLimitState {
+        val limit = models.singleOrNull { it.id == modelId.trim() }?.contextLimit
+            ?: return LLMProviderEditContextLimitState.Idle
+        return LLMProviderEditContextLimitState.Available(limit)
     }
 
     /** 使用与模型目录查询相同的连接身份，不让无关数字表单错误影响能力显示。 */
@@ -817,10 +921,17 @@ class LLMProviderEditViewModel :
         mModelCatalogJob = null
     }
 
-    /** 取消所有网络异步任务（连通性测试与模型目录查询）。 */
+    /** 丢弃正在读取旧模型上下文的任务。 */
+    private fun cancelContextDetection() {
+        mContextDetectionJob?.cancel()
+        mContextDetectionJob = null
+    }
+
+    /** 统一取消编辑表单发起的网络任务。 */
     private fun cancelNetworkTasks() {
         cancelTest()
         cancelModelCatalogQuery()
+        cancelContextDetection()
     }
 
     /** 显示指定弹窗。 */

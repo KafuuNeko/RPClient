@@ -161,6 +161,10 @@ sealed class MainUiIntent {
 
     data class ChangeSummaryTriggerMessageCount(val value: String) : MainUiIntent()
 
+    data class ToggleSummaryByContext(val enabled: Boolean) : MainUiIntent()
+
+    data class ChangeSummaryTriggerContextPercent(val value: Int) : MainUiIntent()
+
     data class ChangeSummaryWordsLimit(val value: String) : MainUiIntent()
 
     data class ChangeSummaryMaxMessagesPerRequest(val value: String) : MainUiIntent()

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -36,16 +37,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -79,6 +83,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -97,6 +104,7 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.model.ProviderPreset
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditDialogState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditLoadState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditMode
+import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditContextLimitState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditModelCatalogState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditRequestExtensionsState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditTestState
@@ -105,6 +113,8 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEdi
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LocalNetworkAccess
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogFailure
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimit
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimitKind
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.ImageTokenEstimatorType
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
@@ -120,12 +130,14 @@ import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.dialog.AppInputDialog
 import me.kafuuneko.rpclient.ui.dialog.DialogBadgeTone
+import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
+import me.kafuuneko.rpclient.ui.widgets.RpMetaRow
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
 import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
@@ -218,7 +230,13 @@ private fun LLMProviderEditNormal(
                     emit = emit
                 )
             }
-            item { ParameterPanel(state.form, emit) }
+            item {
+                ParameterPanel(
+                    form = state.form,
+                    contextLimitState = state.contextLimitState,
+                    emit = emit,
+                )
+            }
             item {
                 CollapsibleAdvancedPanel(
                     form = state.form,
@@ -311,21 +329,16 @@ private fun BasicPanel(
             value = form.name,
             onChange = { text -> LLMProviderEditUiIntent.ChangeName(text).emit() },
         )
-        FormTextField(
-            label = stringResource(R.string.base_url),
-            value = form.baseUrl,
-            onChange = { text -> LLMProviderEditUiIntent.ChangeBaseUrl(text).emit() },
-        )
-        if (localNetworkAccess != LocalNetworkAccess.Available) {
-            TextButton(onClick = { LLMProviderEditUiIntent.AllowLocalNetwork.emit() }) {
-                Text(
-                    stringResource(
-                        if (localNetworkAccess == LocalNetworkAccess.SettingsRequired) {
-                            R.string.provider_lan_open_settings
-                        } else {
-                            R.string.provider_lan_allow
-                        }
-                    )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FormTextField(
+                label = stringResource(R.string.base_url),
+                value = form.baseUrl,
+                onChange = { text -> LLMProviderEditUiIntent.ChangeBaseUrl(text).emit() },
+            )
+            if (localNetworkAccess != LocalNetworkAccess.Available) {
+                LocalNetworkAccessBanner(
+                    localNetworkAccess = localNetworkAccess,
+                    onClick = { LLMProviderEditUiIntent.AllowLocalNetwork.emit() },
                 )
             }
         }
@@ -351,6 +364,7 @@ private fun BasicPanel(
                 ).emit()
             },
         )
+        PanelSectionDivider()
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -371,6 +385,58 @@ private fun BasicPanel(
                 onCheckedChange = { enabled ->
                     LLMProviderEditUiIntent.ToggleEnabled(enabled).emit()
                 },
+            )
+        }
+    }
+}
+
+/** 紧贴 Base URL 下方的局域网访问授权提示条，保持字段左缘对齐。 */
+@Composable
+private fun LocalNetworkAccessBanner(
+    localNetworkAccess: LocalNetworkAccess,
+    onClick: () -> Unit,
+) {
+    // 根据系统权限状态切换直接授权或跳转应用设置的引导文案。
+    val labelResId = if (localNetworkAccess == LocalNetworkAccess.SettingsRequired) {
+        R.string.provider_lan_open_settings
+    } else {
+        R.string.provider_lan_allow
+    }
+    AppSurface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.40f),
+        border = BorderStroke(
+            width = 0.5.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Dns,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(id = labelResId),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -683,6 +749,7 @@ private fun ModernCredentialControl(
 @Composable
 private fun ParameterPanel(
     form: LLMProviderEditForm,
+    contextLimitState: LLMProviderEditContextLimitState,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
     Panel {
@@ -690,52 +757,64 @@ private fun ParameterPanel(
 
         // 稳定版 Interactions 没有采样字段，表单仅展示可发送的生成参数。
         if (form.protocol.supportsSampling) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FormTextField(
-                    label = stringResource(R.string.temperature),
-                    value = form.temperature,
-                    modifier = Modifier.weight(1f),
-                    enabled = form.sendTemperature,
-                    keyboardType = KeyboardType.Decimal,
-                    onChange = { text -> LLMProviderEditUiIntent.ChangeTemperature(text).emit() },
-                )
-                FormTextField(
-                    label = stringResource(R.string.top_p),
-                    value = form.topP,
-                    modifier = Modifier.weight(1f),
-                    enabled = form.sendTopP,
-                    keyboardType = KeyboardType.Decimal,
-                    onChange = { text -> LLMProviderEditUiIntent.ChangeTopP(text).emit() },
-                )
-            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FormTextField(
+                        label = stringResource(R.string.temperature),
+                        value = form.temperature,
+                        modifier = Modifier.weight(1f),
+                        enabled = form.sendTemperature,
+                        keyboardType = KeyboardType.Decimal,
+                        onChange = { text ->
+                            LLMProviderEditUiIntent.ChangeTemperature(text).emit()
+                        },
+                    )
+                    FormTextField(
+                        label = stringResource(R.string.top_p),
+                        value = form.topP,
+                        modifier = Modifier.weight(1f),
+                        enabled = form.sendTopP,
+                        keyboardType = KeyboardType.Decimal,
+                        onChange = { text -> LLMProviderEditUiIntent.ChangeTopP(text).emit() },
+                    )
+                }
 
-            ParameterSwitchRow(
-                title = stringResource(R.string.provider_send_temperature),
-                checked = form.sendTemperature,
-                onCheckedChange = { enabled ->
-                    LLMProviderEditUiIntent.ToggleSendTemperature(enabled).emit()
-                },
-            )
-            ParameterSwitchRow(
-                title = stringResource(R.string.provider_send_top_p),
-                checked = form.sendTopP,
-                onCheckedChange = { enabled ->
-                    LLMProviderEditUiIntent.ToggleSendTopP(enabled).emit()
-                },
-            )
-        }
-        // 推理模型可能忽略已勾选的采样开关，需要在参数旁说明实际发送行为。
-        if (form.protocol == LLMProviderProtocol.OpenAIResponses) {
+                // 两个发送开关收纳在同一轻量底板中，避免在输入框之间松散漂浮。
+                SamplingToggleGroup(
+                    sendTemperature = form.sendTemperature,
+                    sendTopP = form.sendTopP,
+                    onToggleTemperature = { enabled ->
+                        LLMProviderEditUiIntent.ToggleSendTemperature(enabled).emit()
+                    },
+                    onToggleTopP = { enabled ->
+                        LLMProviderEditUiIntent.ToggleSendTopP(enabled).emit()
+                    },
+                )
+
+                // 推理模型可能忽略已勾选的采样开关，需要在参数旁说明实际发送行为。
+                if (form.protocol == LLMProviderProtocol.OpenAIResponses) {
+                    Text(
+                        text = stringResource(R.string.provider_responses_parameters_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                    )
+                }
+            }
+            PanelSectionDivider()
+        } else if (form.protocol == LLMProviderProtocol.OpenAIResponses) {
             Text(
                 text = stringResource(R.string.provider_responses_parameters_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            PanelSectionDivider()
         }
 
+        // Token 预算区紧随采样区之后，上下文检测控件直接归属在上下文输入框内部。
         TokenPresetField(
             label = stringResource(R.string.max_tokens),
             value = form.maxTokens,
@@ -745,8 +824,366 @@ private fun ParameterPanel(
             label = stringResource(R.string.context) + " " + stringResource(R.string.tokens),
             value = form.contextTokens,
             onChange = { text -> LLMProviderEditUiIntent.ChangeContextTokens(text).emit() },
+            leadingPresetItem = {
+                ContextDetectChip(
+                    state = contextLimitState,
+                    onClick = { LLMProviderEditUiIntent.DetectContextLimit.emit() },
+                )
+            },
+            supportingContent = {
+                ContextLimitFeedback(
+                    state = contextLimitState,
+                    currentContextTokens = form.contextTokens,
+                    emit = emit,
+                )
+            },
         )
     }
+}
+
+/** 将温度与 Top P 的显式发送开关收纳在统一的轻量容器中，减少参数面板纵向噪音。 */
+@Composable
+private fun SamplingToggleGroup(
+    sendTemperature: Boolean,
+    sendTopP: Boolean,
+    onToggleTemperature: (Boolean) -> Unit,
+    onToggleTopP: (Boolean) -> Unit,
+) {
+    // 复用浅色嵌套底板与细分割线，使两项发送开关在亮暗及透明壁纸下形成独立分组。
+    AppSurface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
+        border = BorderStroke(
+            width = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            ParameterSwitchRow(
+                title = stringResource(R.string.provider_send_temperature),
+                checked = sendTemperature,
+                onCheckedChange = onToggleTemperature,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
+            )
+            ParameterSwitchRow(
+                title = stringResource(R.string.provider_send_top_p),
+                checked = sendTopP,
+                onCheckedChange = onToggleTopP,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/** 放在上下文预设行首位的在线检测芯片，等待期间禁用重复触发并展示进度指示。 */
+@Composable
+private fun ContextDetectChip(
+    state: LLMProviderEditContextLimitState,
+    onClick: () -> Unit,
+) {
+    val isLoading = state == LLMProviderEditContextLimitState.Loading
+    val hasDetectedOnce = state is LLMProviderEditContextLimitState.Available ||
+        state == LLMProviderEditContextLimitState.Unavailable ||
+        state is LLMProviderEditContextLimitState.Failed
+    // 无障碍描述保留完整动作语义，视觉标签保持短促以适配多语言窄屏。
+    val detectDescription = stringResource(
+        id = if (isLoading) R.string.model_context_detecting else R.string.model_context_detect,
+    )
+    FilterChip(
+        selected = false,
+        enabled = !isLoading,
+        onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = detectDescription },
+        leadingIcon = {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                Icon(
+                    imageVector = if (hasDetectedOnce) Icons.Rounded.Refresh else Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        },
+        label = {
+            Text(
+                text = stringResource(
+                    id = if (isLoading) {
+                        R.string.model_context_detecting
+                    } else {
+                        R.string.model_context_detect_action
+                    },
+                ),
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+            )
+        },
+        shape = RoundedCornerShape(8.dp),
+        colors = pageFilterChipColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f),
+            labelColor = MaterialTheme.colorScheme.primary,
+            iconColor = MaterialTheme.colorScheme.primary,
+            disabledContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
+            disabledLabelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+            disabledLeadingIconColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+        ),
+        border = BorderStroke(
+            width = 0.6.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isLoading) 0.22f else 0.35f),
+        ),
+    )
+}
+
+/** 在上下文预算字段下方渲染检测结果或失败原因，填入动作由用户确认。 */
+@Composable
+private fun ContextLimitFeedback(
+    state: LLMProviderEditContextLimitState,
+    currentContextTokens: String,
+    emit: LLMProviderEditUiIntent.() -> Unit,
+) {
+    val hasFeedback = state is LLMProviderEditContextLimitState.Available ||
+        state == LLMProviderEditContextLimitState.Unavailable ||
+        state is LLMProviderEditContextLimitState.Failed
+    // 退场动画期间保留上一条反馈内容，避免卡片收起前内容提前清空闪烁。
+    var lastFeedback by remember { mutableStateOf<LLMProviderEditContextLimitState?>(null) }
+    if (hasFeedback) {
+        lastFeedback = state
+    }
+
+    AnimatedVisibility(
+        visible = hasFeedback,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        when (val feedback = lastFeedback) {
+            is LLMProviderEditContextLimitState.Available -> ContextLimitAvailableBanner(
+                limit = feedback.limit,
+                isApplied = currentContextTokens.trim().toIntOrNull() == feedback.limit.tokens,
+                onApply = { LLMProviderEditUiIntent.ApplyDetectedContextLimit.emit() },
+            )
+
+            LLMProviderEditContextLimitState.Unavailable -> ContextLimitStatusBanner(
+                icon = Icons.Rounded.Info,
+                text = stringResource(R.string.model_context_unavailable),
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f),
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            is LLMProviderEditContextLimitState.Failed -> ContextLimitStatusBanner(
+                icon = Icons.Rounded.ErrorOutline,
+                text = modelCatalogFailureText(feedback.failure),
+                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.25f),
+                contentColor = MaterialTheme.colorScheme.error,
+            )
+
+            else -> Unit
+        }
+    }
+}
+
+/** 突出展示服务端上报的上下文数值与来源类型，并区分未采用与已采用态。 */
+@Composable
+private fun ContextLimitAvailableBanner(
+    limit: LLMModelContextLimit,
+    isApplied: Boolean,
+    onApply: () -> Unit,
+) {
+    // 表单已与建议值一致时切换为柔和确认态，避免重复高亮干扰视线。
+    val containerColor = if (isApplied) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+    }
+    val borderColor = if (isApplied) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+    }
+    val accentColor = if (isApplied) AccentEmeraldColor else MaterialTheme.colorScheme.primary
+
+    AppSurface(
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        border = BorderStroke(width = 0.5.dp, color = borderColor),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = if (isApplied) {
+                    Icons.Rounded.CheckCircleOutline
+                } else {
+                    Icons.Rounded.Memory
+                },
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.model_context_token_count, limit.tokens),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isApplied) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    },
+                )
+                Text(
+                    text = contextLimitKindText(limit.kind),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (isApplied) {
+                ContextLimitAppliedBadge()
+            } else {
+                ContextLimitApplyButton(onClick = onApply)
+            }
+        }
+    }
+}
+
+/** 建议条右侧的紧凑主色胶囊动作，通过裁剪点击保持视觉高度协调。 */
+@Composable
+private fun ContextLimitApplyButton(onClick: () -> Unit) {
+    // 使用 surface 底板搭配主色边框，避免半透明壁纸下实心主色按钮对比度衰减。
+    AppSurface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 0.6.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+        ),
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Text(
+            text = stringResource(R.string.model_context_use),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/** 表单值已匹配检测上限时的静默确认标记。 */
+@Composable
+private fun ContextLimitAppliedBadge() {
+    // 使用不可点击的语义确认标签，明确告知当前输入值已与建议上限同步。
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = null,
+            tint = AccentEmeraldColor,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = stringResource(R.string.model_context_applied),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = AccentEmeraldColor,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/** 用于呈现上下文不可用或网络失败的轻量状态横幅。 */
+@Composable
+private fun ContextLimitStatusBanner(
+    icon: ImageVector,
+    text: String,
+    containerColor: Color,
+    borderColor: Color,
+    contentColor: Color,
+) {
+    // 统一不可用与错误提示的容器圆角与左缘对齐，避免裸文本在输入框下漂移。
+    AppSurface(
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        border = BorderStroke(width = 0.5.dp, color = borderColor),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor,
+            )
+        }
+    }
+}
+
+/** 卡片内部通用的极细分组分割线。 */
+@Composable
+private fun PanelSectionDivider() {
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
+    )
+}
+
+@Composable
+private fun contextLimitKindText(kind: LLMModelContextLimitKind): String {
+    val label = when (kind) {
+        LLMModelContextLimitKind.Runtime -> R.string.model_context_kind_runtime
+        LLMModelContextLimitKind.Model -> R.string.model_context_kind_model
+        LLMModelContextLimitKind.Input -> R.string.model_context_kind_input
+    }
+    return stringResource(label)
+}
+
+@Composable
+private fun contextLimitText(limit: LLMModelContextLimit): String {
+    val label = when (limit.kind) {
+        LLMModelContextLimitKind.Runtime -> R.string.model_context_runtime
+        LLMModelContextLimitKind.Model -> R.string.model_context_tokens
+        LLMModelContextLimitKind.Input -> R.string.model_context_input
+    }
+    return stringResource(label, limit.tokens)
 }
 
 @Composable
@@ -817,10 +1254,7 @@ private fun CollapsibleAdvancedPanel(
                         .padding(bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
-                    )
+                    PanelSectionDivider()
 
                     ProviderSystemPromptField(
                         value = form.systemPrompt,
@@ -828,6 +1262,8 @@ private fun CollapsibleAdvancedPanel(
                             LLMProviderEditUiIntent.ChangeSystemPrompt(text).emit()
                         },
                     )
+
+                    PanelSectionDivider()
 
                     Text(
                         text = stringResource(R.string.provider_type),
@@ -865,6 +1301,8 @@ private fun CollapsibleAdvancedPanel(
                             ).emit()
                         },
                     )
+
+                    PanelSectionDivider()
 
                     ParameterSwitchRow(
                         title = stringResource(R.string.provider_use_server_reported_usage),
@@ -945,6 +1383,8 @@ private fun CollapsibleAdvancedPanel(
                             onEditClick = { LLMProviderEditUiIntent.ShowRequestBodyPatchDialog.emit() },
                         )
                     }
+
+                    PanelSectionDivider()
 
                     LocalTokenEstimatorSelector(
                         selected = form.localTokenEstimatorType,
@@ -1169,7 +1609,10 @@ private fun TokenPresetField(
     label: String,
     value: String,
     onChange: (String) -> Unit,
+    leadingPresetItem: (@Composable () -> Unit)? = null,
+    supportingContent: (@Composable () -> Unit)? = null,
 ) {
+    // 数值输入框、快捷预设与辅助反馈收纳在同一紧凑列中，确保字段归属清晰。
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FormTextField(
             label = label,
@@ -1181,8 +1624,14 @@ private fun TokenPresetField(
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items(TokenPreset.entries) { preset ->
+            if (leadingPresetItem != null) {
+                item(key = "leading_preset_action") {
+                    leadingPresetItem()
+                }
+            }
+            items(items = TokenPreset.entries, key = { preset -> preset.name }) { preset ->
                 FilterChip(
                     selected = value.toIntOrNull() == preset.value,
                     onClick = { onChange(preset.value.toString()) },
@@ -1191,6 +1640,7 @@ private fun TokenPresetField(
                 )
             }
         }
+        supportingContent?.invoke()
     }
 }
 
@@ -1199,8 +1649,12 @@ private fun ParameterSwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             text = title,
             modifier = Modifier.weight(1f),
@@ -1224,7 +1678,7 @@ private fun TestPanel(
             }
             val testStatusColor = when (testState) {
                 is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.error
-                is LLMProviderEditTestState.Success -> Color(0xFF10B981)
+                is LLMProviderEditTestState.Success -> AccentEmeraldColor
                 else -> MaterialTheme.colorScheme.primary
             }
             val testStatusContainerColor = when (testState) {
@@ -1232,7 +1686,7 @@ private fun TestPanel(
                     alpha = 0.45f
                 )
 
-                is LLMProviderEditTestState.Success -> Color(0xFF10B981).copy(alpha = 0.15f)
+                is LLMProviderEditTestState.Success -> AccentEmeraldColor.copy(alpha = 0.15f)
                 else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
             }
             RpIconBubble(
@@ -1261,7 +1715,7 @@ private fun TestPanel(
                 }
                 val testStatusTextColor = when (testState) {
                     is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.error
-                    is LLMProviderEditTestState.Success -> Color(0xFF059669)
+                    is LLMProviderEditTestState.Success -> AccentEmeraldColor
                     else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                 }
                 Text(
@@ -1481,6 +1935,7 @@ private fun ModelPickerItem(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = model.displayName,
@@ -1494,23 +1949,21 @@ private fun ModelPickerItem(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
                 )
             }
-            ModelMetadataText(model)
+            ModelMetadataPills(model)
         }
     }
 }
 
+/** 在模型选择列表项中以紧凑元信息胶囊展示上下文上限与最大输出额度。 */
 @Composable
-private fun ModelMetadataText(model: LLMAvailableModel) {
+private fun ModelMetadataPills(model: LLMAvailableModel) {
     val metadata = listOfNotNull(
-        model.contextTokens?.let { stringResource(R.string.model_context_tokens, it) },
+        model.contextLimit?.let { contextLimitText(it) },
         model.maxOutputTokens?.let { stringResource(R.string.model_max_output_tokens, it) },
     )
     if (metadata.isEmpty()) return
-    Text(
-        text = metadata.joinToString(" · "),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-    )
+    Spacer(modifier = Modifier.height(4.dp))
+    RpMetaRow(items = metadata)
 }
 
 @Composable
@@ -1565,8 +2018,9 @@ private fun ProviderSystemPromptField(value: String, onChange: (String) -> Unit)
         OutlinedTextField(
             value = value,
             onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.provider_system_prompt)) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .generalContentBackground(shape = RoundedCornerShape(12.dp), hasLabel = false),
             placeholder = { Text(stringResource(R.string.provider_system_prompt_placeholder)) },
             minLines = 4,
             maxLines = 8,
@@ -1793,6 +2247,40 @@ private fun ModernRequestBodyPatchControl(
     }
 }
 
+@Preview(name = "Parameter panel context states", widthDp = 390, showBackground = true)
+@Composable
+private fun ParameterPanelContextStatesPreview() {
+    AppTheme(dynamicColor = false) {
+        Column(
+            modifier = Modifier
+                .background(pageCanvasColor())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            ParameterPanel(
+                form = LLMProviderEditForm(contextTokens = "32768"),
+                contextLimitState = LLMProviderEditContextLimitState.Available(
+                    LLMModelContextLimit(
+                        tokens = 131072,
+                        kind = LLMModelContextLimitKind.Runtime,
+                    ),
+                ),
+                emit = {},
+            )
+            ParameterPanel(
+                form = LLMProviderEditForm(contextTokens = "131072"),
+                contextLimitState = LLMProviderEditContextLimitState.Available(
+                    LLMModelContextLimit(
+                        tokens = 131072,
+                        kind = LLMModelContextLimitKind.Runtime,
+                    ),
+                ),
+                emit = {},
+            )
+        }
+    }
+}
+
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun LLMProviderEditLayoutPreview() {
@@ -1806,6 +2294,12 @@ private fun LLMProviderEditLayoutPreview() {
                     baseUrl = "https://openrouter.ai/api/v1",
                     model = "~anthropic/claude-sonnet-latest",
                     requestBodyPatchJson = "{\n  \"session_id\": \"\$rpclient.routing_session_id\",\n  \"reasoning\": {\n    \"effort\": \"low\"\n  }\n}",
+                ),
+                contextLimitState = LLMProviderEditContextLimitState.Available(
+                    LLMModelContextLimit(
+                        tokens = 200000,
+                        kind = LLMModelContextLimitKind.Input,
+                    ),
                 ),
                 requestExtensionsState = LLMProviderEditRequestExtensionsState(isOpenRouter = true),
             ),
