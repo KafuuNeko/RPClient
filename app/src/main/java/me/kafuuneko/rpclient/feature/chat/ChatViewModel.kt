@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.chat
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.os.Bundle
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -1914,7 +1915,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         refreshUiState(sessionId = sessionId)
     }
 
-    /** 弹窗的确认与取消均交还给发起本次摘要的协程处理。 */
+    /**
+     * 将弹窗决定交还给发起本次摘要的协程。
+     * @param intent 用户是否确认试用新预算。
+     */
     @UiIntentObserver(ChatUiIntent.ResolveSummaryBudgetIncrease::class)
     private fun onResolveSummaryBudgetIncrease(intent: ChatUiIntent.ResolveSummaryBudgetIncrease) {
         if (getOrNull<ChatUiState.Normal>()?.dialogState is ChatDialogState.ConfirmSummaryBudgetIncrease) {
@@ -1922,7 +1926,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
     }
 
-    /** 在预算确认与摘要生成状态之间切换，保留用户当前的编辑内容。 */
+    /**
+     * 在预算确认与摘要生成状态之间切换，保留用户当前的编辑内容。
+     * @param proposed 建议预算，值为空时结束当前确认。
+     */
     private fun showSummaryBudgetPrompt(proposed: Int?) {
         val current = getOrNull<ChatUiState.Normal>() ?: run {
             mSummaryBudgetRetry.resolve(false)
@@ -2133,13 +2140,21 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     @UiIntentObserver(ChatUiIntent.OpenSummarySettings::class)
     private fun onOpenSummarySettings() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
-        when (uiState.dialogState) {
+        val hasSettingsEntry = when (uiState.dialogState) {
             ChatDialogState.SummaryTokenLimit,
-            is ChatDialogState.SummaryOutputBudgetTooHigh -> Unit
+            is ChatDialogState.SummaryOutputBudgetTooHigh -> true
 
-            else -> return
+            ChatDialogState.None -> uiState.page == ChatPage.Conversation &&
+                uiState.conversationState.summaryBudgetNoticeResId != null
+
+            else -> false
         }
-        uiState.copy(dialogState = ChatDialogState.None).setup()
+        if (!hasSettingsEntry) return
+        // 清除当前提示，返回会话后由下一次摘要重新检查预算。
+        uiState.copy(
+            dialogState = ChatDialogState.None,
+            conversationState = uiState.conversationState.copy(summaryBudgetNoticeResId = null),
+        ).setup()
         AppViewEvent.StartActivity(
             activity = MainActivity::class.java,
             extras = Bundle().apply {
@@ -2149,6 +2164,22 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 )
             },
         ).tryEmit()
+    }
+
+    /** 关闭回复前摘要的预算提示。 */
+    @UiIntentObserver(ChatUiIntent.DismissSummaryBudgetNotice::class)
+    private fun onDismissSummaryBudgetNotice() {
+        setSummaryBudgetNotice(messageResId = null)
+    }
+
+    /** 独立更新会话提示，避免与正在进行的回复或弹窗争用状态。 */
+    private fun setSummaryBudgetNotice(@StringRes messageResId: Int?) {
+        val uiState = getOrNull<ChatUiState.Normal>() ?: return
+        val conversation = uiState.conversationState
+        if (conversation.summaryBudgetNoticeResId == messageResId) return
+        uiState.copy(
+            conversationState = conversation.copy(summaryBudgetNoticeResId = messageResId),
+        ).setup()
     }
 
     /**
@@ -2930,7 +2961,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         persona: UserPersona? = null,
         beforeReply: Boolean = false,
     ): Boolean {
-        return runCatching {
+        try {
             val settings = if (manual) {
                 val current = getOrNull<ChatUiState.Normal>() ?: return false
                 if (current.page != ChatPage.Settings) return false
@@ -2982,25 +3013,13 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             currentCoroutineContext().ensureActive()
 
             if (summaryEditor != null) {
-                // 手动结果只进入版本栈，保存前再次校验，期间不会改变当前生效的记忆。
-                val editor = summaryEditor.generated(
-                    content = summaryContent,
-                    coveredMessageId = prepared.coveredMessageId,
-                    inputSnapshot = prepared.inputSnapshot,
-                    sources = prepared.sourceSummaries,
-                    intermediateVersions = prepared.intermediateVersions,
-                )
-                editor.toCommit()?.let { commit ->
-                    withContext(Dispatchers.IO) {
-                        mChatRepository.validateSummaryDraft(
-                            sessionId = sessionId,
-                            draft = commit,
-                        )
-                    }
-                }
-                currentCoroutineContext().ensureActive()
-                val current = getOrNull<ChatUiState.Normal>() ?: return false
-                publishSummaryEditor(current, editor)
+                if (!publishGeneratedSummaryDraft(
+                        sessionId,
+                        summaryEditor,
+                        prepared,
+                        summaryContent
+                    )
+                ) return false
             } else withContext(NonCancellable) {
                 // 自动摘要仍直接提交；提交与基线同步统一收尾，避免取消留下过期回显。
                 withContext(Dispatchers.IO) {
@@ -3015,54 +3034,120 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 // 其他未保存的设置草稿和基线保持原样。
                 refreshSummaryState(sessionId)
             }
+            setSummaryBudgetNotice(messageResId = null)
             if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_updated).tryEmit()
-            true
-        }.onFailure { throwable ->
-            if (throwable is CancellationException) throw throwable
-            val imageFailure = classifyGenerationFailure(throwable) is GenerationFailure.Image
-            if (!manual && imageFailure) {
-                mChatRepository.updateAutoSummaryPaused(id = sessionId, paused = true)
-                getOrNull<ChatUiState.Normal>()?.let { current ->
-                    current.copy(session = current.session.copy(autoSummaryPaused = true)).setup()
+            return true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            presentSummaryFailure(
+                sessionId = sessionId,
+                error = error,
+                manual = manual,
+                beforeReply = beforeReply,
+            )
+            return false
+        }
+    }
+
+    /**
+     * 验证摘要覆盖快照后发布手动草稿，留待用户保存。
+     * @param sessionId 当前会话 ID。
+     * @param summaryEditor 发起摘要时的编辑状态。
+     * @param prepared 实际发送批次的覆盖边界。
+     * @param summaryContent 已验证完整的摘要。
+     * @return 当前页面仍可显示生成草稿时为 true。
+     */
+    private suspend fun publishGeneratedSummaryDraft(
+        sessionId: Long,
+        summaryEditor: SummaryEditorState,
+        prepared: PreparedSummaryRequest,
+        summaryContent: String,
+    ): Boolean {
+        val editor = summaryEditor.generated(
+            content = summaryContent,
+            coveredMessageId = prepared.coveredMessageId,
+            inputSnapshot = prepared.inputSnapshot,
+            sources = prepared.sourceSummaries,
+            intermediateVersions = prepared.intermediateVersions,
+        )
+        // 本次生成期间可能有其他页面推进覆盖边界，发布前复核草稿基线。
+        editor.toCommit()?.let { commit ->
+            withContext(Dispatchers.IO) {
+                mChatRepository.validateSummaryDraft(sessionId = sessionId, draft = commit)
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        val current = getOrNull<ChatUiState.Normal>() ?: return false
+        publishSummaryEditor(current, editor)
+        return true
+    }
+
+    /**
+     * 根据摘要的触发位置展示失败，回复前的预算提示保留独立设置入口。
+     * @param sessionId 当前会话 ID。
+     * @param error 摘要请求或提交失败的原始异常。
+     * @param manual 是否由用户主动发起。
+     * @param beforeReply 是否在发送普通回复前触发。
+     */
+    private suspend fun presentSummaryFailure(
+        sessionId: Long,
+        error: Exception,
+        manual: Boolean,
+        beforeReply: Boolean,
+    ) {
+        val imageFailure = classifyGenerationFailure(error) is GenerationFailure.Image
+        if (!manual && imageFailure) {
+            mChatRepository.updateAutoSummaryPaused(id = sessionId, paused = true)
+            getOrNull<ChatUiState.Normal>()?.let { current ->
+                current.copy(session = current.session.copy(autoSummaryPaused = true)).setup()
+            }
+            AppViewEvent.PopupToastMessageByResId(R.string.image_summary_paused).tryEmit()
+        }
+        // 回复前失败时仍要发送已构建的请求，提示条可与回复同时显示。
+        if (beforeReply) {
+            when (error) {
+                is SummaryOutputBudgetTooHighException ->
+                    setSummaryBudgetNotice(R.string.summary_output_budget_too_high_title)
+
+                is SummaryOutputTruncatedException ->
+                    setSummaryBudgetNotice(R.string.summary_token_limit_title)
+
+                else -> if (!imageFailure) {
+                    AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
                 }
-                AppViewEvent.PopupToastMessageByResId(R.string.image_summary_paused).tryEmit()
             }
-            // 回复前的摘要失败后继续使用首次请求，避免在回复任务中打开预算确认框。
-            if (beforeReply) {
-                if (!imageFailure) AppViewEvent.PopupToastMessageByResId(R.string.summary_failed)
-                    .tryEmit()
-                return@onFailure
-            }
-            if (throwable is SummaryDraftConflictException) {
-                AppViewEvent.PopupToastMessageByResId(R.string.summary_draft_conflict).tryEmit()
-                return@onFailure
-            }
-            if (throwable is SummaryOutputBudgetTooHighException) {
-                val uiState = getOrNull<ChatUiState.Normal>() ?: return@onFailure
-                uiState.copy(
-                    dialogState = ChatDialogState.SummaryOutputBudgetTooHigh(
-                        responseTokens = throwable.responseTokens,
-                        contextTokens = throwable.contextTokens,
-                    ),
-                ).setup()
-                return@onFailure
-            }
-            if (throwable is SummaryOutputTruncatedException) {
-                val uiState = getOrNull<ChatUiState.Normal>() ?: return@onFailure
-                uiState.copy(dialogState = ChatDialogState.SummaryTokenLimit).setup()
-                return@onFailure
-            }
-            val failure = throwable.toGenerationFailurePresentation(
-                context = mContext, fallbackMessageResId = R.string.summary_failed,
-            ) ?: throw throwable
-            val guideDialog = failure.modelSettingsGuide?.toChatDialogState()
-            if (guideDialog != null) {
-                val uiState = getOrNull<ChatUiState.Normal>() ?: return@onFailure
-                uiState.copy(dialogState = guideDialog).setup()
-            } else {
-                AppViewEvent.PopupToastMessage(failure.message).tryEmit()
-            }
-        }.getOrDefault(false)
+            return
+        }
+        if (error is SummaryDraftConflictException) {
+            AppViewEvent.PopupToastMessageByResId(R.string.summary_draft_conflict).tryEmit()
+            return
+        }
+        // 其他入口沿用可包含具体上下文额度的设置引导弹窗。
+        val budgetDialog = when (error) {
+            is SummaryOutputBudgetTooHighException -> ChatDialogState.SummaryOutputBudgetTooHigh(
+                responseTokens = error.responseTokens,
+                contextTokens = error.contextTokens,
+            )
+
+            is SummaryOutputTruncatedException -> ChatDialogState.SummaryTokenLimit
+            else -> null
+        }
+        if (budgetDialog != null) {
+            val uiState = getOrNull<ChatUiState.Normal>() ?: return
+            uiState.copy(dialogState = budgetDialog).setup()
+            return
+        }
+        val failure = error.toGenerationFailurePresentation(
+            context = mContext, fallbackMessageResId = R.string.summary_failed,
+        ) ?: throw error
+        val guideDialog = failure.modelSettingsGuide?.toChatDialogState()
+        if (guideDialog != null) {
+            val uiState = getOrNull<ChatUiState.Normal>() ?: return
+            uiState.copy(dialogState = guideDialog).setup()
+        } else {
+            AppViewEvent.PopupToastMessage(failure.message).tryEmit()
+        }
     }
 
     /** 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。 */
@@ -3824,6 +3909,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 isExportActive = mChatExportJob?.isActive == true,
             ),
             conversationState = nextState.conversationState.copy(
+                summaryBudgetNoticeResId = latest.conversationState.summaryBudgetNoticeResId,
                 writingState = currentConversation.writingState,
                 inputDraft = if (mActiveWritingToken != null) currentConversation.inputDraft
                 else nextState.conversationState.inputDraft,

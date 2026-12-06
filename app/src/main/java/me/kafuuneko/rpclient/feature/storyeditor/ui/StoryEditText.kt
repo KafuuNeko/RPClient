@@ -27,22 +27,23 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.view.doOnPreDraw
 import androidx.core.widget.TextViewCompat
 import me.kafuuneko.rpclient.R
-import me.kafuuneko.rpclient.feature.storyeditor.canCopyStoryText
-import me.kafuuneko.rpclient.feature.storyeditor.handleStoryClipboardSizeError
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryDraftSnapshot
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditedTextRange
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorDocument
-import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorEdit
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryStreamingTail
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryTextPatch
+import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorInputIntent
+import me.kafuuneko.rpclient.libs.utils.canCopyClipboardText
+import me.kafuuneko.rpclient.libs.utils.handleClipboardSizeError
 import me.kafuuneko.rpclient.ui.widgets.PixelScrollIndicatorState
+import kotlin.math.abs
 
 /** 故事页的主线程正文通道，原生输入可在回调返回前确认草稿版本。 */
 internal class StoryDraftAccess(
     val read: (chapterId: Long) -> StoryDraftSnapshot?,
     val acceptsInput: (chapterId: Long, version: Long) -> Boolean,
-    val submitEdit: (StoryEditorEdit) -> Long?,
-    val submitComposition: (chapterId: Long, version: Long, composing: Boolean) -> Unit,
+    val emitEdit: (StoryEditorInputIntent.EditDraft) -> Long?,
+    val emitComposition: (StoryEditorInputIntent.ChangeComposition) -> Unit,
 )
 
 internal val LocalStoryDraftAccess = staticCompositionLocalOf<StoryDraftAccess?> { null }
@@ -68,41 +69,61 @@ internal data class StoryNativeTextStyle(
 
 /** 映射原生滚动范围到 Compose 可拖动滑块，滚动只失效绘制层。 */
 internal class StoryNativeScroll : PixelScrollIndicatorState {
-    private val metrics = mutableStateOf(StoryScrollMetrics(0, 0, 0))
-    private val scrolling = mutableStateOf(false)
+    private val mMetrics = mutableStateOf(StoryScrollMetrics(0, 0, 0))
+    private val mScrolling = mutableStateOf(false)
     var view: StoryEditText? = null
         private set
 
-    override val value get() = metrics.value.offset
-    override val maxValue get() = metrics.value.maxOffset
-    override val viewportSize get() = metrics.value.viewport
-    override val isScrolling get() = scrolling.value
+    override val value get() = mMetrics.value.offset
+    override val maxValue get() = mMetrics.value.maxOffset
+    override val viewportSize get() = mMetrics.value.viewport
+    override val isScrolling get() = mScrolling.value
 
+    /**
+     * 将滑块选择的目标位置交给当前挂载的编辑器。
+     * @param offset 目标像素偏移。
+     */
     override suspend fun scrollTo(offset: Int) {
         view?.scrollVerticallyTo(offset)
     }
 
+    /**
+     * 绑定当前原生视图并发布其初始滚动范围。
+     * @param editor 新挂载的原生视图。
+     */
     fun attach(editor: StoryEditText) {
         view = editor
         update(editor)
     }
 
+    /**
+     * 释放当前视图，忽略先前视图迟到的释放回调。
+     * @param editor 正在卸载的原生视图。
+     */
     fun detach(editor: StoryEditText) {
         if (view !== editor) return
         view = null
-        metrics.value = StoryScrollMetrics(0, 0, 0)
-        scrolling.value = false
+        mMetrics.value = StoryScrollMetrics(0, 0, 0)
+        mScrolling.value = false
     }
 
+    /**
+     * 同步当前视图报告的偏移和可滚动范围。
+     * @param editor 触发滚动或布局变化的原生视图。
+     */
     fun update(editor: StoryEditText) {
         if (view !== editor) return
         val next = editor.scrollMetrics()
-        if (next.offset != metrics.value.offset) scrolling.value = true
-        metrics.value = next
+        if (next.offset != mMetrics.value.offset) mScrolling.value = true
+        mMetrics.value = next
     }
 
+    /**
+     * 只结束当前视图的滚动状态。
+     * @param editor 已停止滚动的原生视图。
+     */
     fun stop(editor: StoryEditText) {
-        if (view === editor) scrolling.value = false
+        if (view === editor) mScrolling.value = false
     }
 }
 
@@ -116,11 +137,11 @@ internal data class StoryScrollMetrics(val offset: Int, val maxOffset: Int, val 
  */
 internal class StoryEditText(
     context: Context,
-    private val chapterId: Long,
-    private val access: StoryDraftAccess?,
-    private val nativeScroll: StoryNativeScroll,
-    private val onUndo: () -> Unit,
-    private val onRedo: () -> Unit,
+    private val mChapterId: Long,
+    private val mDraftAccess: StoryDraftAccess?,
+    private val mNativeScroll: StoryNativeScroll,
+    private val mOnUndo: () -> Unit,
+    private val mOnRedo: () -> Unit,
 ) : EditText(ContextThemeWrapper(context, R.style.ThemeOverlay_RPClient_StoryEditor)) {
     private var mVersion = UNBOUND_VERSION
     private var mApplying = false
@@ -135,7 +156,7 @@ internal class StoryEditText(
     private var mHighlightForeground: ForegroundColorSpan? = null
     private var mResync = false
     private var mScrollRequest = 0L
-    private val mStopScrolling = Runnable { nativeScroll.stop(this) }
+    private val mStopScrolling = Runnable { mNativeScroll.stop(this) }
     private val mReportComposition = Runnable { reportComposition() }
 
     init {
@@ -155,11 +176,10 @@ internal class StoryEditText(
         // 在外部修订还未送达视图时，输入法不能编辑旧版本。
         filters = arrayOf(
             InputFilter { _, _, _, destination, start, end ->
-                if (mApplying || mEditable && access?.acceptsInput?.invoke(
-                        chapterId,
-                        mVersion
-                    ) != false
-                ) {
+                if (mApplying) return@InputFilter null
+                val acceptsInput = mEditable &&
+                    mDraftAccess?.acceptsInput?.invoke(mChapterId, mVersion) != false
+                if (acceptsInput) {
                     null
                 } else {
                     destination.subSequence(start, end)
@@ -169,7 +189,11 @@ internal class StoryEditText(
         addTextChangedListener(createTextWatcher())
     }
 
-    /** 更新样式，同一个外观在输入期间不会触发 TextView 属性修改。 */
+    /**
+     * 应用正文样式，仅在实际设置变化时刷新原生排版。
+     * @param appearance 当前窗口字号、间距与配色。
+     * @param placeholder 正文为空时的提示。
+     */
     fun applyAppearance(appearance: StoryNativeTextStyle, placeholder: String) {
         if (mAppearance == appearance && hint == placeholder) return
         mAppearance = appearance
@@ -184,10 +208,17 @@ internal class StoryEditText(
         if (Build.VERSION.SDK_INT >= 29) {
             textCursorDrawable = textCursorDrawable?.mutate()?.apply { setTint(appearance.accent) }
         }
+        // 高亮跨度持有旧配色，主题变化时需要重新创建。
         applyHighlight(mHighlight, force = true)
     }
 
-    /** 同步锁定状态、外部修订、生成尾部和绝对偏移定位请求。 */
+    /**
+     * 同步锁定状态、外部修订、生成尾部和绝对偏移定位请求。
+     * @param document 当前章节的正文版本与定位信息。
+     * @param editable 当前是否允许输入。
+     * @param viewport 重新挂载视图时使用的原文位置。
+     * @return 原生视图是否已更新到目标版本。
+     */
     fun sync(
         document: StoryEditorDocument,
         editable: Boolean,
@@ -215,6 +246,7 @@ internal class StoryEditText(
         return true
     }
 
+    /** 优先应用可验证的外部补丁，缺少连续版本时再读取全文。 */
     private fun syncDraft(document: StoryEditorDocument, viewport: StoryNativeViewport?) {
         val update = document.update
         if (!mResync && update != null && update.previousVersion == mVersion && update.patch.matches(
@@ -225,10 +257,10 @@ internal class StoryEditText(
             mVersion = document.draftVersion
             return
         }
-        val snapshot = if (access == null) {
+        val snapshot = if (mDraftAccess == null) {
             StoryDraftSnapshot(document.draftVersion, document.content)
         } else {
-            access.read(chapterId) ?: return
+            mDraftAccess.read(mChapterId) ?: return
         }
         if (snapshot.version != document.draftVersion) return
 
@@ -262,6 +294,7 @@ internal class StoryEditText(
         mTail = null
     }
 
+    /** 将尚未落库的流式片段同步到原稿之后，独立于手动编辑版本。 */
     private fun syncTail(tail: StoryStreamingTail?) {
         val old = mTail
         if (old == tail) return
@@ -291,6 +324,7 @@ internal class StoryEditText(
         mTail = null
     }
 
+    /** 将搜索命中或最近编辑范围映射为只影响绘制的原生跨度。 */
     private fun applyHighlight(range: StoryEditedTextRange?, force: Boolean = false) {
         val valid = range?.takeIf { it.end <= length() }
         val spanMatches = valid == null || mHighlightBackground?.let {
@@ -314,6 +348,7 @@ internal class StoryEditText(
         }
     }
 
+    /** 按搜索、生成和恢复视口的优先级处理当前定位。 */
     private fun updateLocation(
         document: StoryEditorDocument,
         mounting: Boolean,
@@ -321,6 +356,7 @@ internal class StoryEditText(
     ) {
         val search = document.searchRange
         val generated = document.generatedRange
+        // 重挂载存在快照时保留用户实际浏览的位置，后续的新搜索仍可覆盖该位置。
         when {
             search != null && search != mSearchRange && search.end <= length() && (!mounting || viewport == null) -> {
                 setSelection(search.start, search.end)
@@ -365,6 +401,10 @@ internal class StoryEditText(
         doOnPreDraw { if (mScrollRequest == request) action() }
     }
 
+    /**
+     * 读取共享滚动滑块所需的原生滚动信息。
+     * @return 当前偏移、可滚动范围和视口高度，单位为像素。
+     */
     fun scrollMetrics(): StoryScrollMetrics {
         val viewport = computeVerticalScrollExtent()
         return StoryScrollMetrics(
@@ -374,15 +414,21 @@ internal class StoryEditText(
         )
     }
 
+    /**
+     * 将视图滚动至有效范围内的绝对像素位置。
+     * @param y 用户请求的纵向像素偏移。
+     */
     fun scrollVerticallyTo(y: Int) {
         scrollTo(scrollX, y.coerceIn(0, scrollMetrics().maxOffset))
     }
 
+    /** 结束输入法组合并报告最新版本，允许后续文档操作。 */
     fun finishComposition() {
         BaseInputConnection.removeComposingSpans(text)
         reportComposition()
     }
 
+    /** 切离原文视图前先结束组合，再释放输入焦点。 */
     fun hideKeyboard() {
         finishComposition()
         context.getSystemService(InputMethodManager::class.java)
@@ -390,28 +436,37 @@ internal class StoryEditText(
         clearFocus()
     }
 
+    /** 移除原生视图回调，解除仍属于本视图的滚动绑定。 */
     fun release() {
         removeCallbacks(mStopScrolling)
         removeCallbacks(mReportComposition)
-        access?.submitComposition?.invoke(chapterId, mVersion, false)
-        nativeScroll.detach(this)
+        mDraftAccess?.emitComposition?.invoke(
+            StoryEditorInputIntent.ChangeComposition(
+                chapterId = mChapterId,
+                version = mVersion,
+                isComposing = false,
+            )
+        )
+        mNativeScroll.detach(this)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        nativeScroll.update(this)
+        mNativeScroll.update(this)
     }
 
     override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
         super.onScrollChanged(left, top, oldLeft, oldTop)
-        nativeScroll.update(this)
+        mNativeScroll.update(this)
         removeCallbacks(mStopScrolling)
         postDelayed(mStopScrolling, SCROLL_IDLE_DELAY_MILLIS)
     }
 
+    /** 同步 IME 组合操作，覆盖文本未变化时也需要结束组合保存的场景。 */
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!mEditable) return null
         val connection = super.onCreateInputConnection(outAttrs) ?: return null
+        // Android 可能只改组合跨度，不会触发 TextWatcher。
         return object : InputConnectionWrapper(connection, false) {
             override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean =
                 super.setComposingText(text, newCursorPosition).also { reportComposition() }
@@ -430,46 +485,50 @@ internal class StoryEditText(
         }
     }
 
+    /** 让物理键盘的撤销和重做沿用故事的版本历史。 */
     override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
         if (mEditable && event.isCtrlPressed) {
             if (keyCode == KeyEvent.KEYCODE_Z) {
-                if (event.isShiftPressed) onRedo() else onUndo()
+                if (event.isShiftPressed) mOnRedo() else mOnUndo()
                 return true
             }
             if (keyCode == KeyEvent.KEYCODE_Y) {
-                onRedo()
+                mOnRedo()
                 return true
             }
         }
         return super.onKeyShortcut(keyCode, event)
     }
 
+    /** 将系统文本编辑动作接到故事撤销记录与剪贴板保护。 */
     override fun onTextContextMenuItem(id: Int): Boolean {
         when (id) {
             android.R.id.undo -> {
-                if (mEditable) onUndo()
+                if (mEditable) mOnUndo()
                 return true
             }
 
             android.R.id.redo -> {
-                if (mEditable) onRedo()
+                if (mEditable) mOnRedo()
                 return true
             }
 
             android.R.id.cut, android.R.id.copy -> {
-                if (!context.canCopyStoryText(kotlin.math.abs(selectionEnd - selectionStart))) return true
+                // 剪切前先校验剪贴板大小，超限时保留正文。
+                if (!context.canCopyClipboardText(abs(selectionEnd - selectionStart))) return true
                 if (id == android.R.id.cut && !mEditable) return true
             }
 
             android.R.id.paste, android.R.id.pasteAsPlainText -> {
+                // 原稿仅保存纯文本，沿用系统的纯文本粘贴入口。
                 return !mEditable || super.onTextContextMenuItem(android.R.id.pasteAsPlainText)
             }
         }
         return try {
             super.onTextContextMenuItem(id)
-        } catch (error: RuntimeException) {
+        } catch (error: Exception) {
             if (id != android.R.id.copy && id != android.R.id.cut) throw error
-            context.handleStoryClipboardSizeError(error)
+            context.handleClipboardSizeError(error)
             true
         }
     }
@@ -480,13 +539,13 @@ internal class StoryEditText(
         }
 
         override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
-            if (mApplying || access == null) return
+            if (mApplying || mDraftAccess == null) return
             val insertedText = s.subSequence(start, start + count).toString()
             if (mRemovedText == insertedText) return
             // 只复制实际替换的旧文本和新文本；同步返回已接收的版本。
-            val version = access.submitEdit(
-                StoryEditorEdit(
-                    chapterId = chapterId,
+            val version = mDraftAccess.emitEdit(
+                StoryEditorInputIntent.EditDraft(
+                    chapterId = mChapterId,
                     version = mVersion,
                     patch = StoryTextPatch(start, mRemovedText, insertedText),
                     isComposing = (s as? Spannable)?.let {
@@ -517,7 +576,7 @@ internal class StoryEditText(
     }
 
     private fun recoverRejectedEdit() {
-        val snapshot = access?.read?.invoke(chapterId) ?: return
+        val snapshot = mDraftAccess?.read?.invoke(mChapterId) ?: return
         val start = selectionStart.coerceIn(0, snapshot.content.length)
         val end = selectionEnd.coerceIn(0, snapshot.content.length)
         mApplying = true
@@ -535,10 +594,12 @@ internal class StoryEditText(
 
     private fun reportComposition() {
         if (mApplying || mVersion == UNBOUND_VERSION) return
-        access?.submitComposition?.invoke(
-            chapterId,
-            mVersion,
-            BaseInputConnection.getComposingSpanStart(text) >= 0
+        mDraftAccess?.emitComposition?.invoke(
+            StoryEditorInputIntent.ChangeComposition(
+                chapterId = mChapterId,
+                version = mVersion,
+                isComposing = BaseInputConnection.getComposingSpanStart(text) >= 0,
+            )
         )
     }
 }

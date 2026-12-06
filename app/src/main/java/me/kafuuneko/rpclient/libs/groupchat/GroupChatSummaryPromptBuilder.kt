@@ -6,6 +6,8 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.modelSystemMessage
+import me.kafuuneko.rpclient.libs.llm.withModelSystemMessage
 import me.kafuuneko.rpclient.libs.prompt.model.UnavailablePromptImage
 import me.kafuuneko.rpclient.libs.prompt.model.requireAvailable
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
@@ -38,8 +40,17 @@ class GroupChatSummaryPromptBuilder(
     /**
      * 使用已有摘要和候选消息构建群聊摘要请求。
      *
+     * @param session 提供用户身份默认值的群聊快照。
+     * @param memberNames 本轮素材涉及的成员名。
+     * @param existingSummary 已有的累计摘要。
+     * @param messages 按时间排序的候选历史窗口。
      * @param provider 冻结了摘要输出预算的模型配置。
+     * @param messageImages 候选消息关联的已准备图片。
+     * @param unavailableImages 用于预算探测与失败提示的不可用候选附件。
+     * @param templates 本轮冻结的摘要指令和素材格式。
+     * @param userName 用于历史署名的本轮用户身份。
      * @param includeLastMessage 候选窗口已在数据层选定时，保留窗口中的末条消息。
+     * @return 摘要请求和它能覆盖的连续历史。
      */
     fun buildWithSelection(
         session: GroupChatSession,
@@ -65,49 +76,40 @@ class GroupChatSummaryPromptBuilder(
             message.copy(content = message.content.summarySafeContent())
         }
         val tokenizer = mRequestFinalizer.tokenizerFor(provider)
+        val modelInstruction = provider.systemPrompt.modelSystemMessage()
+        fun render(prefix: List<GroupChatMessage>) = renderRequestMessages(
+            templates = templates,
+            userName = userName,
+            memberNames = memberNames,
+            existingSummary = safeExistingSummary,
+            messages = prefix,
+            messageImages = messageImages,
+        )
+
+        // 用实际发送的指令和素材统计最长可用前缀，后续批次仍从未覆盖的消息开始。
         val selected = selectSummaryPrefix(limited, promptBudget) { prefix ->
-            val requestMessages = renderRequestMessages(
-                templates = templates,
-                userName = userName,
-                memberNames = memberNames,
-                existingSummary = safeExistingSummary,
-                messages = sanitized.subList(fromIndex = 0, toIndex = prefix.size),
-                messageImages = messageImages,
-            )
             countSummaryTokens(
                 tokenizer = tokenizer,
-                messages = requestMessages,
+                messages = render(sanitized.subList(fromIndex = 0, toIndex = prefix.size))
+                    .withModelSystemMessage(modelInstruction),
                 budget = promptBudget,
                 unavailableCount = prefix.sumOf { message -> unavailableImages[message.id].orEmpty().size },
             )
         }
         if (limited.isNotEmpty() && selected.isEmpty()) {
-            val requestMessages = renderRequestMessages(
-                templates = templates,
-                userName = userName,
-                memberNames = memberNames,
-                existingSummary = safeExistingSummary,
-                messages = listOf(sanitized.first()),
-                messageImages = messageImages,
-            )
+            val requestMessages =
+                render(listOf(sanitized.first())).withModelSystemMessage(modelInstruction)
             throw PromptBudgetExceededException(
                 requiredTokens = (tokenizer.countMessages(requestMessages).toLong() +
                     tokenizer.countUnavailableImages(unavailableImages[limited.first().id].orEmpty().size)).toTokenInt(),
                 promptBudget = promptBudget,
             )
         }
-        val requestMessages = renderRequestMessages(
-            templates = templates,
-            userName = userName,
-            memberNames = memberNames,
-            existingSummary = safeExistingSummary,
-            messages = sanitized.take(selected.size),
-            messageImages = messageImages,
-        )
+        // 摘要只提交选中的任务和素材，模型指令由发送入口前置一次。
         selected.flatMap { unavailableImages[it.id].orEmpty() }.requireAvailable()
         return GroupChatSummaryBuildResult(
             request = LLMGenerationRequest(
-                messages = requestMessages,
+                messages = render(sanitized.take(selected.size)),
                 model = provider.model,
                 options = LLMGenerationOptions(
                     temperature = provider.temperature,

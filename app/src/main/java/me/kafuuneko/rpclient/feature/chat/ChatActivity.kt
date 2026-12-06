@@ -1,11 +1,7 @@
 package me.kafuuneko.rpclient.feature.chat
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -22,6 +18,7 @@ import me.kafuuneko.rpclient.feature.chat.presentation.ChatViewEvent
 import me.kafuuneko.rpclient.feature.chat.ui.ChatLayout
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
+import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
 import me.kafuuneko.rpclient.libs.core.deferFirstDrawUntil
 import me.kafuuneko.rpclient.libs.media.CreateImageDocumentContract
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
@@ -114,7 +111,7 @@ class ChatActivity : CoreActivityWithEvent() {
             )
 
             is ChatViewEvent.SaveImage -> mImageSaver.launch(viewEvent.metadata)
-            is ChatViewEvent.CopyText -> copyText(viewEvent.text)
+            is ChatViewEvent.CopyText -> copyTextToClipboard(viewEvent.text, R.string.message)
             is ChatViewEvent.OpenSession -> openSession(viewEvent.sessionId)
             is ChatViewEvent.OpenChatExporter -> {
                 mChatExporterLauncher.launch(viewEvent.fileName)
@@ -122,12 +119,6 @@ class ChatActivity : CoreActivityWithEvent() {
 
             else -> super.onReceivedViewEvent(viewEvent)
         }
-    }
-
-    private fun copyText(text: String) {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.message), text))
-        Toast.makeText(this, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
     }
 
     private fun openSession(sessionId: String) {

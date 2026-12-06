@@ -13,6 +13,9 @@ sealed class GroupChatUiIntent {
     /** 从摘要额度提示前往全局设置。 */
     data object OpenSummarySettings : GroupChatUiIntent()
 
+    /** 关闭群聊中回复前摘要的预算提示。 */
+    data object DismissSummaryBudgetNotice : GroupChatUiIntent()
+
     /** 从生成失败弹窗重试当前生成批次。 */
     data object RetryGeneration : GroupChatUiIntent()
 

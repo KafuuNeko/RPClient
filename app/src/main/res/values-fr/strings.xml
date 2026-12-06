@@ -1154,7 +1154,7 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
-    <string name="summary_budget_increase_message">Le modèle a épuisé ses tokens de sortie avant de terminer le résumé. Augmenter le budget à %1$d tokens et réessayer ? Les prochains résumés utiliseront aussi ce budget.</string>
+    <string name="summary_budget_increase_message">Le modèle a épuisé ses tokens de sortie avant de terminer le résumé. Augmenter le budget à %1$d tokens et réessayer ? Si le résumé est terminé, le nouveau budget sera utilisé pour les prochains résumés.</string>
     <string name="summary_budget_increase_retry">Augmenter et réessayer</string>
     <string name="summary_token_limit_title">Limite de sortie du résumé atteinte</string>
     <string name="summary_token_limit_message">Le résumé a atteint la limite de tokens de sortie et n’a pas été enregistré. Le raisonnement consomme aussi cette limite. Dans Paramètres → “%1$s” → “%2$s”, augmentez “%3$s”, puis réessayez.</string>
@@ -1320,7 +1320,7 @@
     <string name="backup_restart_required">RPClient doit redémarrer pour rouvrir ses données. Consultez les détails ci-dessous, puis redémarrez.</string>
     <string name="backup_restart_now">Redémarrer RPClient</string>
     <string name="provider_system_prompt">Prompt système du modèle</string>
-    <string name="provider_system_prompt_description">Toujours placé en premier dans chaque requête avec ce modèle, y compris les résumés et les tests de connexion. Non comptabilisé dans le budget de contexte ; prévoyez une marge. Laissez vide pour désactiver.</string>
+    <string name="provider_system_prompt_description">Toujours placé en premier dans chaque requête avec ce modèle, y compris les résumés et les tests de connexion. Ces instructions sont comptabilisées dans le budget d’entrée des discussions, des histoires et des résumés. Laissez vide pour désactiver.</string>
     <string name="provider_system_prompt_placeholder">Instructions facultatives pour ce modèle</string>
     <string name="json_export_label">Exporter</string>
     <string name="json_export_working">Exportation du fichier…</string>
@@ -1585,7 +1585,7 @@
     <string name="about_privacy_notice">Avis de confidentialité et données</string>
     <string name="about_privacy_notice_desc">Stockage local, zéro télémétrie et flux de données</string>
     <string name="about_privacy_notice_action">Voir</string>
-    <string name="story_clipboard_too_large">Le texte est trop long pour être copié.</string>
+    <string name="clipboard_text_too_large">Le texte est trop long pour être copié.</string>
     <string name="provider_lan_allow">Autoriser les connexions aux modèles du réseau local</string>
     <string name="provider_lan_open_settings">Ouvrir les paramètres pour autoriser l’accès au réseau local</string>
     <string name="generation_error_network_lan_hint">Connexion au service du modèle impossible. Vérifiez votre connexion. Si le modèle fonctionne sur un autre appareil de votre réseau, autorisez l’accès au réseau local dans la configuration du modèle.</string>

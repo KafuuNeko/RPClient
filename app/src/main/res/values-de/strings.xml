@@ -1153,7 +1153,7 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
-    <string name="summary_budget_increase_message">Das Ausgabelimit wurde erreicht, bevor die Zusammenfassung fertig war. Das Budget auf %1$d Token erhöhen und erneut versuchen? Der neue Wert gilt auch für künftige Zusammenfassungen.</string>
+    <string name="summary_budget_increase_message">Das Ausgabelimit wurde erreicht, bevor die Zusammenfassung fertig war. Das Budget auf %1$d Token erhöhen und erneut versuchen? Wenn die Zusammenfassung vollständig erstellt wird, gilt das neue Limit auch für künftige Zusammenfassungen.</string>
     <string name="summary_budget_increase_retry">Erhöhen und erneut versuchen</string>
     <string name="summary_token_limit_title">Ausgabelimit der Zusammenfassung erreicht</string>
     <string name="summary_token_limit_message">Die Zusammenfassung hat das Ausgabelimit für Tokens erreicht und wurde nicht gespeichert. Auch das Nachdenken verbraucht dieses Budget. Erhöhen Sie unter Einstellungen → “%1$s” → “%2$s” “%3$s” und versuchen Sie es erneut.</string>
@@ -1319,7 +1319,7 @@
     <string name="backup_restart_required">RPClient muss neu starten, um seine Daten wieder zu öffnen. Prüfe die Details unten und starte dann neu.</string>
     <string name="backup_restart_now">RPClient neu starten</string>
     <string name="provider_system_prompt">System-Prompt des Modells</string>
-    <string name="provider_system_prompt_description">Steht bei jeder Anfrage mit diesem Modell an erster Stelle, auch bei Zusammenfassungen und Verbindungstests. Wird nicht ins Kontextbudget eingerechnet; planen Sie selbst Platz ein. Zum Deaktivieren leer lassen.</string>
+    <string name="provider_system_prompt_description">Steht bei jeder Anfrage mit diesem Modell an erster Stelle, auch bei Zusammenfassungen und Verbindungstests. Die Anweisungen werden beim Eingabebudget für Chats, Geschichten und Zusammenfassungen berücksichtigt. Zum Deaktivieren leer lassen.</string>
     <string name="provider_system_prompt_placeholder">Optionale Anweisungen für dieses Modell</string>
     <string name="json_export_label">Exportieren</string>
     <string name="json_export_working">Datei wird exportiert…</string>
@@ -1578,7 +1578,7 @@
     <string name="about_privacy_notice">Datenschutz- &amp; Datenhinweis</string>
     <string name="about_privacy_notice_desc">Lokale Speicherung, keine Telemetrie, Datenfluss</string>
     <string name="about_privacy_notice_action">Ansehen</string>
-    <string name="story_clipboard_too_large">Der Text ist zu lang, um ihn zu kopieren.</string>
+    <string name="clipboard_text_too_large">Der Text ist zu lang, um ihn zu kopieren.</string>
     <string name="provider_lan_allow">Zugriff auf Modelle im lokalen Netzwerk erlauben</string>
     <string name="provider_lan_open_settings">Einstellungen für den lokalen Netzwerkzugriff öffnen</string>
     <string name="generation_error_network_lan_hint">Der Modelldienst ist nicht erreichbar. Prüfe die Verbindung. Läuft das Modell auf einem anderen Gerät im lokalen Netzwerk, erlaube den lokalen Netzwerkzugriff in der Modellkonfiguration.</string>

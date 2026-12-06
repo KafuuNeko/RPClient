@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.ui.widgets
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -23,7 +22,6 @@ import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,13 +31,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -60,15 +54,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.utils.MarkdownBlock
 import me.kafuuneko.rpclient.utils.MarkdownHighlightMapper
 import me.kafuuneko.rpclient.utils.MarkdownInline
 import me.kafuuneko.rpclient.utils.MarkdownParser
-
-private const val CODE_COPY_FEEDBACK_DURATION_MILLIS = 1500L
 
 /**
  * 渲染聊天消息支持的轻量 Markdown 子集。
@@ -225,7 +216,6 @@ internal fun MarkdownBlockContent(
             content = block.content,
             language = block.language,
             color = textColor,
-            copiedColor = linkColor,
             backgroundColor = blockColor,
             highlightedRanges = highlightedRanges + highlightedSourceRanges,
             onCopyCode = onCopyCodeBlock,
@@ -343,7 +333,6 @@ private fun MarkdownInlineText(
  * @param content 代码块纯文本内容
  * @param language 围栏声明的语言标签，可为 null 或空白
  * @param color 正文前景色
- * @param copiedColor 复制成功短时反馈图标颜色
  * @param backgroundColor 代码块卡片底色
  * @param highlightedRanges 正文内需要高亮的字符范围列表
  * @param onCopyCode 点击复制图标的回调，为 null 时不展示复制按钮
@@ -353,7 +342,6 @@ private fun MarkdownCodeBlock(
     content: String,
     language: String?,
     color: Color,
-    copiedColor: Color,
     backgroundColor: Color,
     highlightedRanges: List<IntRange> = emptyList(),
     onCopyCode: ((String) -> Unit)? = null,
@@ -387,7 +375,6 @@ private fun MarkdownCodeBlock(
                     MarkdownCodeBlockHeader(
                         language = language,
                         color = color,
-                        copiedColor = copiedColor,
                         content = copyText,
                         onCopyCode = if (canCopy) onCopyCode else null,
                     )
@@ -422,7 +409,6 @@ private fun MarkdownCodeBlock(
 private fun MarkdownCodeBlockHeader(
     language: String?,
     color: Color,
-    copiedColor: Color,
     content: String,
     onCopyCode: ((String) -> Unit)?,
 ) {
@@ -459,52 +445,17 @@ private fun MarkdownCodeBlockHeader(
             Spacer(modifier = Modifier.weight(1f))
         }
         if (onCopyCode != null) {
-            MarkdownCodeBlockCopyButton(
-                content = content,
-                iconColor = headerTextColor,
-                copiedColor = copiedColor,
-                onCopyCode = onCopyCode,
-            )
-        }
-    }
-}
-
-/** 渲染代码块复制图标按钮，并在点击后提供短时对勾反馈。 */
-@Composable
-private fun MarkdownCodeBlockCopyButton(
-    content: String,
-    iconColor: Color,
-    copiedColor: Color,
-    onCopyCode: (String) -> Unit,
-) {
-    // 使用递增版本号重置延时，连续点击或内容流式变化时都能保持反馈准确。
-    var copyFeedbackVersion by remember(content) { mutableIntStateOf(0) }
-    val showCopied = copyFeedbackVersion > 0
-
-    LaunchedEffect(copyFeedbackVersion) {
-        if (copyFeedbackVersion == 0) return@LaunchedEffect
-        delay(CODE_COPY_FEEDBACK_DURATION_MILLIS)
-        copyFeedbackVersion = 0
-    }
-
-    // 点击后触发外层复制链路并切换短时对勾反馈，保持按钮紧凑不撑高顶栏。
-    IconButton(
-        onClick = {
-            onCopyCode(content)
-            copyFeedbackVersion += 1
-        },
-        modifier = Modifier.size(30.dp),
-    ) {
-        Crossfade(
-            targetState = showCopied,
-            label = "CodeBlockCopyIcon",
-        ) { copied ->
-            Icon(
-                imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                contentDescription = stringResource(R.string.copy),
-                tint = if (copied) copiedColor else iconColor,
-                modifier = Modifier.size(15.dp),
-            )
+            IconButton(
+                onClick = { onCopyCode(content) },
+                modifier = Modifier.size(30.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = stringResource(R.string.copy),
+                    tint = headerTextColor,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
         }
     }
 }

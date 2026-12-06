@@ -257,11 +257,11 @@ private fun StoryNativeEditor(
             factory = { context ->
                 StoryEditText(
                     context = context,
-                    chapterId = document.chapterId,
-                    access = access,
-                    nativeScroll = controller.nativeScroll,
-                    onUndo = { StoryEditorUiIntent.UndoLastEdit.emit() },
-                    onRedo = { StoryEditorUiIntent.RedoLastEdit.emit() },
+                    mChapterId = document.chapterId,
+                    mDraftAccess = access,
+                    mNativeScroll = controller.nativeScroll,
+                    mOnUndo = { StoryEditorUiIntent.UndoLastEdit.emit() },
+                    mOnRedo = { StoryEditorUiIntent.RedoLastEdit.emit() },
                 ).also(controller::attach)
             },
             onReset = null,

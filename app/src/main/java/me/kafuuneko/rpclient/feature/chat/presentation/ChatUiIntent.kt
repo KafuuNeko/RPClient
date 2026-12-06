@@ -10,6 +10,9 @@ sealed class ChatUiIntent {
     /** 从摘要额度提示前往全局设置。 */
     data object OpenSummarySettings : ChatUiIntent()
 
+    /** 关闭会话中回复前摘要的预算提示。 */
+    data object DismissSummaryBudgetNotice : ChatUiIntent()
+
     /** 从生成失败弹窗重试当前生成任务。 */
     data object RetryGeneration : ChatUiIntent()
 

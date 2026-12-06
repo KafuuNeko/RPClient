@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.llm.catalog.adapter
 
 import kotlinx.coroutines.runBlocking
+import me.kafuuneko.rpclient.libs.llm.LLMHttpStatusException
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimit
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimitKind
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
@@ -47,6 +48,32 @@ class LocalModelContextClientTest {
             LLMModelContextLimit(131072, LLMModelContextLimitKind.Model),
             client.detectContextLimit("owner/model"),
         )
+    }
+
+    @Test
+    fun restrictedLlamaPropsKeepsTheTrainingLimitFromThePublicDirectory() = runBlocking {
+        for (status in listOf(401, 403)) {
+            val client = catalogClient(
+                responses = mapOf("/proxy/v1/models" to llamaCatalog),
+                responseCodes = mapOf("/proxy/props" to status),
+            )
+            assertEquals(
+                LLMModelContextLimit(131072, LLMModelContextLimitKind.Model),
+                client.detectContextLimit("owner/model"),
+            )
+        }
+    }
+
+    @Test
+    fun restrictedLlamaPropsWithoutCatalogMetadataReportsTheAuthFailure() = runBlocking {
+        val client = catalogClient(
+            responses = mapOf(
+                "/proxy/v1/models" to """{"data":[{"id":"owner/model","owned_by":"llamacpp"}]}""",
+            ),
+            responseCodes = mapOf("/proxy/props" to 403),
+        )
+        val error = runCatching { client.detectContextLimit("owner/model") }.exceptionOrNull()
+        assertEquals(403, (error as? LLMHttpStatusException)?.statusCode)
     }
 
     @Test
@@ -134,16 +161,20 @@ class LocalModelContextClientTest {
     private fun catalogClient(
         responses: Map<String, String>,
         requests: MutableList<Request> = mutableListOf(),
+        responseCodes: Map<String, Int> = emptyMap(),
     ): OpenAICompatibleModelCatalogClient {
+        // 原生端点和兼容目录可由代理配置成不同的权限。
         val http = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests.add(request)
-            val body = responses[request.url.encodedPath]
+            val path = request.url.encodedPath
+            val body = responses[path]
+            val statusCode = responseCodes[path] ?: if (body == null) 404 else 200
             Response.Builder()
                 .request(request)
                 .protocol(Protocol.HTTP_1_1)
-                .code(if (body == null) 404 else 200)
-                .message(if (body == null) "Not found" else "OK")
+                .code(statusCode)
+                .message("HTTP $statusCode")
                 .body(body.orEmpty().toResponseBody())
                 .build()
         }.build()

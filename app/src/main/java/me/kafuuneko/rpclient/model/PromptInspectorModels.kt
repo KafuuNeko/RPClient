@@ -359,6 +359,7 @@ internal fun PromptSourceKind.baseLabel(): String {
     // 统一维护全部 Prompt 来源枚举与多语言资源映射，供归组胶囊和分段标题复用
     val sourceLabelResId = when (this) {
         PromptSourceKind.MainPrompt -> R.string.prompt_source_main
+        PromptSourceKind.ModelSystemPrompt -> R.string.provider_system_prompt
         PromptSourceKind.WorldInfo -> R.string.prompt_source_world_info
         PromptSourceKind.UserPersona -> R.string.prompt_source_user_persona
         PromptSourceKind.CharacterDescription -> R.string.prompt_source_character_description

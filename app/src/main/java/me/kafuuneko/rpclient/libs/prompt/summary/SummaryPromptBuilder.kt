@@ -7,6 +7,8 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.modelSystemMessage
+import me.kafuuneko.rpclient.libs.llm.withModelSystemMessage
 import me.kafuuneko.rpclient.libs.prompt.FormattedHistoryBuilder
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
@@ -117,44 +119,37 @@ class SummaryPromptBuilder(
         val sanitized = limited.map { message ->
             message.copy(content = message.content.summarySafeContent())
         }
-        // 使用有界 Token 统计定位符合预算的最长连续前缀
+        val modelInstruction = provider?.systemPrompt.modelSystemMessage()
+        fun render(prefix: List<ChatMessage>) = renderRequestMessages(
+            templates = templates,
+            userName = userName,
+            userDescription = userDescription,
+            character = character,
+            session = session,
+            existingSummary = safeExistingSummary,
+            messages = prefix,
+            provider = provider,
+            responseTokens = responseTokens,
+            messageImages = messageImages,
+        )
+
+        // 用实际发送的指令和素材统计最长可用前缀，不能把未发送的历史标为已覆盖。
         val selected = selectSummaryPrefix(
             items = limited,
             promptBudget = promptBudget,
         ) { prefix ->
             countSummaryTokens(
                 tokenizer = tokenizer,
-                messages = renderRequestMessages(
-                    templates = templates,
-                    userName = userName,
-                    userDescription = userDescription,
-                    character = character,
-                    session = session,
-                    existingSummary = safeExistingSummary,
-                    messages = sanitized.subList(fromIndex = 0, toIndex = prefix.size),
-                    provider = provider,
-                    responseTokens = responseTokens,
-                    messageImages = messageImages,
-                ),
+                messages = render(sanitized.subList(fromIndex = 0, toIndex = prefix.size))
+                    .withModelSystemMessage(modelInstruction),
                 budget = promptBudget,
                 unavailableCount = prefix.sumOf { message -> unavailableImages[message.id].orEmpty().size },
             )
         }
-        // 若存在候选消息但连单条都超出预算则抛出异常
+        // 无法覆盖首条消息时保留完整所需预算，便于调整模型设置后重试。
         if (limited.isNotEmpty() && selected.isEmpty()) {
             val required = tokenizer.countMessages(
-                messages = renderRequestMessages(
-                    templates = templates,
-                    userName = userName,
-                    userDescription = userDescription,
-                    character = character,
-                    session = session,
-                    existingSummary = safeExistingSummary,
-                    messages = listOf(sanitized.first()),
-                    provider = provider,
-                    responseTokens = responseTokens,
-                    messageImages = messageImages,
-                ),
+                messages = render(listOf(sanitized.first())).withModelSystemMessage(modelInstruction),
             )
             throw PromptBudgetExceededException(
                 requiredTokens = (required.toLong() + tokenizer.countUnavailableImages(
@@ -163,21 +158,9 @@ class SummaryPromptBuilder(
                 promptBudget = promptBudget,
             )
         }
-        val sanitizedSelected = sanitized.take(selected.size)
-        // 组装最终的总结生成请求
+        // 发送入口统一前置模型指令，摘要此处只提交选中的任务和素材。
         val request = LLMGenerationRequest(
-            messages = renderRequestMessages(
-                templates = templates,
-                userName = userName,
-                userDescription = userDescription,
-                character = character,
-                session = session,
-                existingSummary = safeExistingSummary,
-                messages = sanitizedSelected,
-                provider = provider,
-                responseTokens = responseTokens,
-                messageImages = messageImages,
-            ),
+            messages = render(sanitized.take(selected.size)),
             model = provider?.model,
             options = LLMGenerationOptions(
                 temperature = provider?.temperature,

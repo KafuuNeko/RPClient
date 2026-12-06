@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.chat.ChatActivity
 import me.kafuuneko.rpclient.feature.chat.ChatViewModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
@@ -41,6 +42,7 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_LLM_MAX_TOKENS
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
@@ -67,6 +69,7 @@ import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,6 +86,133 @@ import kotlin.concurrent.thread
 /** 在真实页面、MVI 和持久化链路上回归发送与失败重试，模型服务仅使用设备本机合成响应。 */
 @RunWith(AndroidJUnit4::class)
 class ImageConversationFlowTest {
+
+    /** 摘要预算已用尽上下文时保留设置指引，本轮单聊回复仍能落库。 */
+    @Test
+    fun chatReplyContinuesWhenTheSummaryBudgetLeavesNoInputSpace() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val id = fixture.db.getChatSessionDao().insertOrReplace(
+                ChatSession(
+                    characterId = fixture.characters.first(),
+                    createTime = 1,
+                    latestTime = 1,
+                    lorebookEntrySet = "[]",
+                    title = "Summary budget",
+                    userNote = "",
+                ),
+            )
+            try {
+                // 保留可摘要历史，但摘要输出配置恰好占满当前模型的上下文。
+                configureReplySummary(responseTokens = 8_192)
+                chats.createMessage(
+                    sessionId = id,
+                    source = ChatMessage.Source.User,
+                    content = "An earlier turn. ".repeat(80),
+                )
+                ActivityScenario.launch<ChatActivity>(
+                    Intent(fixture.context, ChatActivity::class.java)
+                        .putExtra(ChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: ChatViewModel
+                    scenario.onActivity { vm = ViewModelProvider(it)[ChatViewModel::class.java] }
+                    await("chat initialization") { vm.uiStateFlow.value is ChatUiState.Normal }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Send the next reply"))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    // 请求只发送普通回复，刷新后的会话仍提供可关闭的摘要设置提示。
+                    await("reply and summary budget notice") {
+                        val state =
+                            vm.uiStateFlow.value as? ChatUiState.Normal ?: return@await false
+                        state.conversationState.generationState == ChatGenerationState.Idle &&
+                            state.conversationState.summaryBudgetNoticeResId ==
+                            R.string.summary_output_budget_too_high_title
+                    }
+                    assertEquals(1, fixture.server.requests.size)
+                    assertTrue(
+                        chats.getAllChatMessagesBySessionId(id)
+                            .any { it.source == ChatMessage.Source.Char })
+                    vm.emit(ChatUiIntent.DismissSummaryBudgetNotice)
+                    await("notice dismissed") {
+                        (vm.uiStateFlow.value as? ChatUiState.Normal)?.conversationState?.summaryBudgetNoticeResId == null
+                    }
+                }
+            } finally {
+                chats.deleteSession(id)
+            }
+        }
+    }
+
+    /** 截断的自动摘要不能写入群聊记忆，也不能拦截成员回复。 */
+    @Test
+    fun groupReplyContinuesAfterASummaryIsTruncated() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val groups = GlobalContext.get().get<GroupChatRepository>()
+            val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
+                data = GroupChatSession(
+                    title = "Summary truncation",
+                    createTime = 1,
+                    latestTime = 1,
+                    userName = "User",
+                    userDescription = "",
+                    activationStrategy = GroupChatSession.ActivationStrategy.List,
+                ),
+            )
+            try {
+                // 只让摘要请求返回额度终止，下一条请求使用正常的成员回复。
+                configureReplySummary(responseTokens = 400)
+                fixture.server.truncateAtRequest = 1
+                fixture.db.getGroupChatMemberDao().insertOrReplace(
+                    data = GroupChatMember(
+                        sessionId = id,
+                        characterId = fixture.characters.first(),
+                        sortOrder = 0,
+                    ),
+                )
+                groups.createMessage(
+                    sessionId = id,
+                    source = GroupChatMessage.Source.User,
+                    content = "An earlier turn. ".repeat(80),
+                    speakerCharacterId = null,
+                    speakerNameSnapshot = "User",
+                )
+                ActivityScenario.launch<GroupChatActivity>(
+                    Intent(fixture.context, GroupChatActivity::class.java)
+                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Send the next group reply"))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    // 群聊刷新后仍应保留可处理的失败原因，原对话历史和回复均可读取。
+                    await("group reply and summary token notice") {
+                        val state =
+                            vm.uiStateFlow.value as? GroupChatUiState.Normal ?: return@await false
+                        state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            state.conversationState.summaryBudgetNoticeResId == R.string.summary_token_limit_title
+                    }
+                    assertEquals(2, fixture.server.requests.size)
+                    val messages = requireNotNull(groups.getGroupChatData(id)).messages
+                    assertTrue(messages.any { it.source == GroupChatMessage.Source.Character })
+                    assertNull(fixture.db.getGroupChatSummaryDao().getLatest(id))
+                    assertEquals(400, AppModel.summaryResponseTokens)
+                }
+            } finally {
+                groups.deleteSession(id)
+            }
+        }
+    }
+
+    /** 让本机测试请求在当前回合按占比触发 Raw 摘要。 */
+    private fun configureReplySummary(responseTokens: Int) {
+        AppModel.autoSummaryEnabled = true
+        AppModel.summaryByContextEnabled = true
+        AppModel.summaryTriggerContextPercent = 1
+        AppModel.summaryMode = SummaryMode.Raw.persistedValue
+        AppModel.summaryResponseTokens = responseTokens
+    }
 
     /** 输入落库时切换身份，Raw 摘要仍应复用发送开始时的身份。 */
     @Test
@@ -1042,6 +1172,7 @@ class ImageConversationFlowTest {
     /** 测试仅创建并清理自己拥有的实体，所有偏好在 finally 中恢复。 */
     private suspend fun withFixture(
         protocol: LLMProviderProtocol = LLMProviderProtocol.OpenAICompatible,
+        contextTokens: Int = 100_000,
         block: suspend (Fixture) -> Unit,
     ) {
         val koin = GlobalContext.get()
@@ -1057,7 +1188,8 @@ class ImageConversationFlowTest {
                 protocol = protocol,
                 baseUrl = if (protocol == LLMProviderProtocol.GeminiInteractions) "http://127.0.0.1:${server.port}/gateway/v1" else "http://127.0.0.1:${server.port}",
                 model = "fixture",
-                contextTokens = 100_000,
+                contextTokens = contextTokens,
+                maxTokens = minOf(DEFAULT_LLM_MAX_TOKENS, contextTokens / 4),
             ),
         )
         val characters = mutableListOf<Long>()
@@ -1086,6 +1218,10 @@ class ImageConversationFlowTest {
             AppModel.maxPromptHistoryMessages,
             AppModel.imageSendSettings,
         )
+        val previousSummaryByContext = AppModel.summaryByContextEnabled
+        val previousSummaryContextPercent = AppModel.summaryTriggerContextPercent
+        val previousSummaryMode = AppModel.summaryMode
+        val previousSummaryResponseTokens = AppModel.summaryResponseTokens
         try {
             repeat(times = 2) { index ->
                 val id = db.getCharacterDao().insertOrReplace(
@@ -1119,6 +1255,7 @@ class ImageConversationFlowTest {
             AppModel.summaryLLMProvider = providerId
             AppModel.streamEnabled = false
             AppModel.autoSummaryEnabled = false
+            AppModel.summaryByContextEnabled = false
             AppModel.maxPromptHistoryMessages = 100
             AppModel.imageSendSettings = ImageSendSettings().encode()
             block(
@@ -1138,6 +1275,10 @@ class ImageConversationFlowTest {
             AppModel.autoSummaryEnabled = old[3] as Boolean
             AppModel.maxPromptHistoryMessages = old[4] as Int
             AppModel.imageSendSettings = old[5] as String
+            AppModel.summaryByContextEnabled = previousSummaryByContext
+            AppModel.summaryTriggerContextPercent = previousSummaryContextPercent
+            AppModel.summaryMode = previousSummaryMode
+            AppModel.summaryResponseTokens = previousSummaryResponseTokens
             characters.forEach { koin.get<CharacterRepository>().deleteCharacter(it) }
             llm.deleteProvider(providerId)
             image.delete()
@@ -1161,6 +1302,9 @@ class ImageConversationFlowTest {
 
         @Volatile
         var failAtRequest = -1
+
+        @Volatile
+        var truncateAtRequest = -1
 
         @Volatile
         var stallAfterDelta: String? = null
@@ -1217,8 +1361,10 @@ class ImageConversationFlowTest {
                         }
                         val failure =
                             failNext.also { failNext = false } || requests.size == failAtRequest
+                        val finishReason =
+                            if (requests.size == truncateAtRequest) "length" else "stop"
                         val response =
-                            if (failure) """{"error":{"message":"fixture failure"}}""" else """{"choices":[{"message":{"content":"A blue square is visible."},"finish_reason":"stop"}]}"""
+                            if (failure) """{"error":{"message":"fixture failure"}}""" else """{"choices":[{"message":{"content":"A blue square is visible."},"finish_reason":"$finishReason"}]}"""
                         // 仅匹配新协议的完整网关路径；走错端点会收到不兼容的响应。
                         val interactions = route == "POST /gateway/v1/interactions HTTP/1.1"
                         val streaming =

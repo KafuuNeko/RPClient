@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.groupchat.presentation
 
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.ImageBitmap
 import me.kafuuneko.rpclient.model.ModelSettingsGuideContent
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatAvailableCharacterItem
@@ -97,6 +98,8 @@ data class GroupChatConversationState(
     /** 搜索历史位置；非空时禁止流式更新抢回底部。 */
     val searchAnchorMessageId: Long? = null,
     val canLoadNewerMessages: Boolean = false,
+    /** 回复前摘要失败后可关闭的预算提示。 */
+    @param:StringRes val summaryBudgetNoticeResId: Int? = null,
 )
 
 /** 群聊设置草稿、候选成员与世界书选择子状态。 */
@@ -171,7 +174,7 @@ sealed class GroupChatDialogState {
 
     data object Summarizing : GroupChatDialogState()
 
-    /** 展示确认后将写入全局设置的翻倍预算。 */
+    /** 展示本次可试用、完成摘要后可写入全局设置的翻倍预算。 */
     data class ConfirmSummaryBudgetIncrease(val proposedTokens: Int) : GroupChatDialogState()
 
     /** 摘要被输出额度截断，等待用户前往全局设置调整。 */

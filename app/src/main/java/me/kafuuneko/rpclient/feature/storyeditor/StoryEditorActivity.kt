@@ -2,7 +2,6 @@ package me.kafuuneko.rpclient.feature.storyeditor
 
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import me.kafuuneko.rpclient.feature.storyeditor.ui.StoryEditorLayout
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
 import me.kafuuneko.rpclient.libs.search.SearchNavigation
+import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
 
 /** 分卷/章节编辑器宿主，负责页面生命周期与剪贴板系统能力。 */
 class StoryEditorActivity : CoreActivityWithEvent() {
@@ -29,8 +29,8 @@ class StoryEditorActivity : CoreActivityWithEvent() {
         StoryDraftAccess(
             read = mViewModel::readDraft,
             acceptsInput = mViewModel::acceptsEditorInput,
-            submitEdit = mViewModel::submitEditorEdit,
-            submitComposition = mViewModel::submitEditorComposition,
+            emitEdit = mViewModel::emitEditorInput,
+            emitComposition = mViewModel::emitEditorInput,
         )
     }
     private val mBackgroundFlow by lazy { mViewModel.backgroundFlow.flowWithLifecycle(lifecycle) }
@@ -55,8 +55,10 @@ class StoryEditorActivity : CoreActivityWithEvent() {
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri -> uri?.let { uri -> mViewModel.emit(StoryEditorUiIntent.ExportStoryResult(uri)) } }
 
+    /** 将编辑器的一次性系统操作交给宿主处理。 */
     override fun getViewEventFlow() = mViewModel.viewEventFlow
 
+    /** 组合编辑页及其原生输入通道，并在完成编辑后结束页面。 */
     @Composable
     override fun ViewContent() {
         val uiState by mViewModel.uiStateFlow.collectAsState()
@@ -67,6 +69,7 @@ class StoryEditorActivity : CoreActivityWithEvent() {
             if (uiState is StoryEditorUiState.Finished) finish()
         }
 
+        // 原生输入回调需要同步拿到已接收版本，普通页面操作仍可排队。
         CompositionLocalProvider(LocalStoryDraftAccess provides mDraftAccess) {
             StoryEditorLayout(
                 uiState = uiState,
@@ -77,6 +80,7 @@ class StoryEditorActivity : CoreActivityWithEvent() {
         }
     }
 
+    /** 从导航参数恢复打开故事或定位搜索结果的意图。 */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val storyId = intent.getLongExtra(EXTRA_STORY_ID, 0L)
@@ -90,32 +94,36 @@ class StoryEditorActivity : CoreActivityWithEvent() {
         )
     }
 
+    /** 恢复时刷新编辑器可用的模型及预览设置。 */
     override fun onResume() {
         super.onResume()
         mViewModel.emit(StoryEditorUiIntent.Resume)
     }
 
+    /** 页面退到后台前启动草稿保存，覆盖尚在防抖窗口内的编辑。 */
     override fun onStop() {
         mViewModel.flushEditorDraft()
         super.onStop()
     }
 
+    /**
+     * 执行故事编辑器的剪贴板、文档选择与页面跳转操作。
+     * @param viewEvent ViewModel 提交的单次宿主操作。
+     */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
+        // 复制统一使用宿主剪贴板保护，导入导出则按文档格式选择系统合约。
         when (viewEvent) {
             is StoryEditorViewEvent.CopyDraft ->
-                copyStoryText(viewEvent.content, R.string.story_draft_clip_label)
+                copyTextToClipboard(viewEvent.content, R.string.story_draft_clip_label)
 
             is StoryEditorViewEvent.CopyGeneratedText ->
-                copyStoryText(viewEvent.content, R.string.story_generated_text_clip_label)
+                copyTextToClipboard(viewEvent.content, R.string.story_generated_text_clip_label)
 
             is StoryEditorViewEvent.CopyPromptText ->
-                copyStoryText(viewEvent.content, R.string.prompt_inspector_title)
+                copyTextToClipboard(viewEvent.content, R.string.prompt_inspector_title)
 
-            is StoryEditorViewEvent.CopyCodeBlock -> {
-                if (copyStoryText(viewEvent.content, R.string.story_draft_clip_label)) {
-                    Toast.makeText(this, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
-                }
-            }
+            is StoryEditorViewEvent.CopyCodeBlock ->
+                copyTextToClipboard(viewEvent.content, R.string.story_draft_clip_label)
 
             StoryEditorViewEvent.OpenTextImporter -> mTextImporter.launch(
                 input = arrayOf("text/plain", "text/markdown", "text/x-markdown"),

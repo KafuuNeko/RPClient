@@ -10,6 +10,7 @@ import me.kafuuneko.rpclient.libs.llm.LLMResponseException
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationResponse
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,32 +22,28 @@ class SummaryBudgetRetryTest {
     )
 
     @Test
-    fun confirmedTruncationsRebuildWithSavedBudgetUntilComplete() = runBlocking {
+    fun confirmedRetriesOnlySaveTheBudgetThatCompletesTheSummary() = runBlocking {
         val saved = mutableListOf<Int>()
         val attempts = mutableListOf<Int>()
         val prompts = mutableListOf<Int?>()
-        val retry = SummaryBudgetRetry { saved.add(it) }
+        val retry = SummaryBudgetRetry { _, confirmed -> saved.add(confirmed) }
 
-        // 依次模拟有部分正文和推理耗尽预算导致的空正文，两次确认均须先写设置。
+        // 部分正文和推理耗尽预算导致的空正文均需重试，只有完整结果才更新设置。
         val result = retry.run(128, 2049, { proposed ->
             prompts.add(proposed)
             if (proposed != null) retry.resolve(true)
         }) { budget ->
             attempts.add(budget)
+            assertTrue(saved.isEmpty())
             when (budget) {
                 128 -> response("length").requireCompleteSummaryOutput()
-                256 -> {
-                    assertEquals(256, saved.last())
-                    throw LLMProviderRequestException("summary", LLMEmptyResponseException(true))
-                }
-
-                else -> assertEquals(512, saved.last())
+                256 -> throw LLMProviderRequestException("summary", LLMEmptyResponseException(true))
             }
             "complete"
         }
         assertEquals("complete", result)
         assertEquals(listOf(128, 256, 512), attempts)
-        assertEquals(listOf(256, 512), saved)
+        assertEquals(listOf(512), saved)
         assertEquals(listOf(256, null, 512, null), prompts)
     }
 
@@ -54,7 +51,7 @@ class SummaryBudgetRetryTest {
     fun doubledBudgetMustBeStrictlyBelowHalfOfActualContext() = runBlocking {
         for (context in listOf(1023, 1024, 1025)) {
             val proposals = mutableListOf<Int>()
-            val retry = SummaryBudgetRetry { error("Declining must preserve settings") }
+            val retry = SummaryBudgetRetry { _, _ -> error("Declining must preserve settings") }
             val error = runCatching {
                 retry.run(256, context, { proposed ->
                     if (proposed != null) {
@@ -72,7 +69,7 @@ class SummaryBudgetRetryTest {
     fun secondTruncationAtThresholdEndsWithoutAnotherOffer() = runBlocking {
         val saved = mutableListOf<Int>()
         val attempts = mutableListOf<Int>()
-        val retry = SummaryBudgetRetry { saved.add(it) }
+        val retry = SummaryBudgetRetry { _, confirmed -> saved.add(confirmed) }
         val error = runCatching {
             retry.run(128, 1024, { if (it != null) retry.resolve(true) }) {
                 attempts.add(it)
@@ -81,12 +78,42 @@ class SummaryBudgetRetryTest {
         }.exceptionOrNull()
         assertTrue(error is SummaryOutputTruncatedException)
         assertEquals(listOf(128, 256), attempts)
-        assertEquals(listOf(256), saved)
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test
+    fun rejectedBudgetAndEmptyRetryLeaveTheSettingUntouched() = runBlocking {
+        val retry =
+            SummaryBudgetRetry { _, _ -> error("An unsuccessful retry must preserve settings") }
+        val rejection = LLMResponseException("invalid max_tokens")
+        val confirm: (Int?) -> Unit = { if (it != null) retry.resolve(true) }
+        // 两次试用均未生成完整摘要，服务拒绝与候选为空都不能提交新设置。
+        val failure = runCatching {
+            retry.run<String>(
+                initialBudget = 128,
+                contextTokens = 1024,
+                onPrompt = confirm
+            ) { budget ->
+                if (budget == 128) throw SummaryOutputTruncatedException()
+                throw rejection
+            }
+        }.exceptionOrNull()
+        assertSame(rejection, failure)
+
+        val absent = retry.run<String>(
+            initialBudget = 128,
+            contextTokens = 1024,
+            onPrompt = confirm
+        ) { budget ->
+            if (budget == 128) throw SummaryOutputTruncatedException()
+            null
+        }
+        assertNull(absent)
     }
 
     @Test
     fun decliningDoesNotPersistOrRetry() = runBlocking {
-        val retry = SummaryBudgetRetry { error("Unexpected change") }
+        val retry = SummaryBudgetRetry { _, _ -> error("Unexpected change") }
         val attempts = mutableListOf<Int>()
         val error = runCatching {
             retry.run(128, 1024, { proposed ->
@@ -105,7 +132,7 @@ class SummaryBudgetRetryTest {
 
     @Test
     fun replyPreflightStopsAfterTruncatedSummaryWithoutChangingTheBudget() = runBlocking {
-        val retry = SummaryBudgetRetry { error("Preflight must preserve settings") }
+        val retry = SummaryBudgetRetry { _, _ -> error("Preflight must preserve settings") }
         val attempts = mutableListOf<Int>()
         val error = runCatching {
             retry.run(initialBudget = 128, contextTokens = 1024, onPrompt = null) { budget ->
@@ -119,7 +146,7 @@ class SummaryBudgetRetryTest {
 
     @Test
     fun unrelatedIncompleteAndEmptyResultsKeepOriginalFailure() = runBlocking {
-        val retry = SummaryBudgetRetry { error("Unexpected change") }
+        val retry = SummaryBudgetRetry { _, _ -> error("Unexpected change") }
         val incomplete =
             runCatching { response("incomplete").requireCompleteSummaryOutput() }.exceptionOrNull()
         assertTrue(incomplete is LLMResponseException)
@@ -133,7 +160,7 @@ class SummaryBudgetRetryTest {
 
     @Test
     fun cancellingWhilePromptIsOpenReleasesTaskWithoutSaving() = runBlocking {
-        val retry = SummaryBudgetRetry { error("Unexpected change") }
+        val retry = SummaryBudgetRetry { _, _ -> error("Unexpected change") }
         val shown = CompletableDeferred<Unit>()
         val prompts = mutableListOf<Int?>()
         val job = launch {

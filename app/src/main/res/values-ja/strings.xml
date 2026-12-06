@@ -1149,7 +1149,7 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
-    <string name="summary_budget_increase_message">出力トークンを使い切ったため、要約が途中で終了しました。要約の出力上限を %1$d トークンに増やして再試行しますか？ 今後の要約にも新しい上限が適用されます。</string>
+    <string name="summary_budget_increase_message">出力トークンを使い切ったため、要約が途中で終了しました。要約の出力上限を %1$d トークンに増やして再試行しますか？ 要約が完了した場合は、今後の要約にも新しい上限が適用されます。</string>
     <string name="summary_budget_increase_retry">上限を増やして再試行</string>
     <string name="summary_token_limit_title">要約の出力上限に達しました</string>
     <string name="summary_token_limit_message">要約が出力トークンの上限に達したため、今回の結果は保存されていません。モデルの思考もこの上限に含まれます。設定 → “%1$s” → “%2$s”で“%3$s”を増やしてから、もう一度お試しください。</string>
@@ -1315,7 +1315,7 @@
     <string name="backup_restart_required">データを開き直すには RPClient の再起動が必要です。下の詳細を確認してから再起動してください。</string>
     <string name="backup_restart_now">RPClient を再起動</string>
     <string name="provider_system_prompt">モデルのシステムプロンプト</string>
-    <string name="provider_system_prompt_description">要約や接続テストを含む、このモデルのすべてのリクエストの先頭に追加されます。コンテキスト予算には含まれないため、ご自身で余裕を確保してください。空欄の場合は追加されません。</string>
+    <string name="provider_system_prompt_description">要約や接続テストを含む、このモデルのすべてのリクエストの先頭に追加されます。チャット、ストーリー、要約の入力トークン予算に含まれます。空欄の場合は追加されません。</string>
     <string name="provider_system_prompt_placeholder">このモデル専用の指示（任意）</string>
     <string name="json_export_label">エクスポート</string>
     <string name="json_export_working">ファイルをエクスポート中…</string>
@@ -1568,7 +1568,7 @@
     <string name="about_privacy_notice">プライバシーとデータに関する声明</string>
     <string name="about_privacy_notice_desc">ローカル保存・ゼロテレメトリ・データ送信経路</string>
     <string name="about_privacy_notice_action">表示</string>
-    <string name="story_clipboard_too_large">テキストが長すぎるため、コピーできません。</string>
+    <string name="clipboard_text_too_large">テキストが長すぎるため、コピーできません。</string>
     <string name="provider_lan_allow">ローカルネットワーク上のモデルへの接続を許可</string>
     <string name="provider_lan_open_settings">設定を開いてローカルネットワークへのアクセスを許可</string>
     <string name="generation_error_network_lan_hint">モデルサービスに接続できません。ネットワーク接続を確認してください。同じネットワークの別の端末でモデルを実行している場合は、モデル設定でローカルネットワークへのアクセスを許可してください。</string>

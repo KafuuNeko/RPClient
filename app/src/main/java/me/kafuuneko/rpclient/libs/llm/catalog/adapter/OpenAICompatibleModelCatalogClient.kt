@@ -25,7 +25,10 @@ class OpenAICompatibleModelCatalogClient(
     private val mOkHttpClient: OkHttpClient,
     private val mProvider: LLMProviderConfig
 ) : LLMModelCatalogClient {
-    /** @return 服务的兼容模型列表及可识别的声明。 */
+    /**
+     * 通过配置的兼容接口读取模型目录。
+     * @return 服务的模型列表及可识别的元数据。
+     */
     override suspend fun listModels(): List<LLMAvailableModel> {
         return parseOpenAIModelCatalog(
             raw = readModels(),
@@ -56,9 +59,17 @@ class OpenAICompatibleModelCatalogClient(
         val catalogLimit = model?.contextLimit(includeExtendedMetadata = false)
         if (catalogLimit?.kind == LLMModelContextLimitKind.Runtime) return catalogLimit
 
-        // 原生接口读取的是瞬时运行状态，只有查不到时才使用目录声明。
+        // 反向代理可能只开放兼容接口。已匹配的模型目录声明仍可作为建议。
         val nativeClient = LocalModelContextClient(mOkHttpClient, mProvider)
-        return nativeClient.detect(modelId, model?.stringOrNull("owned_by")) ?: catalogLimit
+        return try {
+            nativeClient.detect(modelId, model?.stringOrNull("owned_by")) ?: catalogLimit
+        } catch (error: LLMHttpStatusException) {
+            if (catalogLimit != null && (error.statusCode == 401 || error.statusCode == 403)) {
+                catalogLimit
+            } else {
+                throw error
+            }
+        }
     }
 
     /** 复用兼容模型目录的鉴权和地址规则。 */
@@ -71,7 +82,11 @@ class OpenAICompatibleModelCatalogClient(
     }
 }
 
-/** 让同一个模型服务的兼容目录和原生检测共用用户配置的鉴权。 */
+/**
+ * 为同一个模型服务的兼容目录和原生检测设置鉴权。
+ * @param provider 本次使用的模型服务配置。
+ * @return 设置鉴权后的请求构建器。
+ */
 internal fun Request.Builder.applyOpenAIModelCatalogHeaders(
     provider: LLMProviderConfig,
 ): Request.Builder {
@@ -84,6 +99,10 @@ internal fun Request.Builder.applyOpenAIModelCatalogHeaders(
  *
  * 只有已知提供扩展元数据的模型服务才读取上下文、输出上限和参数列表；普通兼容网关
  * 的同名非标准字段不会被误当成可靠能力声明。
+ *
+ * @param raw 模型列表响应正文。
+ * @param includeExtendedMetadata 当前目录是否使用 OpenRouter 扩展字段。
+ * @return 可识别的模型及能力声明。
  */
 internal fun parseOpenAIModelCatalog(
     raw: String,

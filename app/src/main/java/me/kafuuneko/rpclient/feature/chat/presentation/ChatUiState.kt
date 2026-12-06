@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.chat.presentation
 
+import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.model.ModelSettingsGuideContent
 import me.kafuuneko.rpclient.feature.chat.model.ChatCharacterItem
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
@@ -107,6 +108,8 @@ data class ChatConversationState(
     /** 搜索历史位置；非空时禁止流式更新抢回底部。 */
     val searchAnchorMessageId: String? = null,
     val canLoadNewerMessages: Boolean = false,
+    /** 回复前摘要失败后可关闭的预算提示。 */
+    @param:StringRes val summaryBudgetNoticeResId: Int? = null,
 )
 
 /** 单聊设置页与会话快捷弹窗共用的世界书分组状态。 */
@@ -138,7 +141,7 @@ sealed class ChatDialogState {
     /** 代写失败后保留错误原因，直到用户关闭提示。 */
     data class WritingFailure(val message: String) : ChatDialogState()
 
-    /** 展示确认后将写入全局设置的翻倍预算。 */
+    /** 展示本次可试用、完成摘要后可写入全局设置的翻倍预算。 */
     data class ConfirmSummaryBudgetIncrease(val proposedTokens: Int) : ChatDialogState()
 
     /** 摘要被输出额度截断，等待用户前往全局设置调整。 */

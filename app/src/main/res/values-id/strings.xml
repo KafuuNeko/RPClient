@@ -1154,7 +1154,7 @@ Buka Pengaturan Model untuk memeriksa kunci API, URL dasar, nama model, dan izin
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
-    <string name="summary_budget_increase_message">Token keluaran habis sebelum ringkasan selesai. Naikkan anggaran keluaran ringkasan menjadi %1$d token dan coba lagi? Ringkasan berikutnya juga akan menggunakan anggaran baru ini.</string>
+    <string name="summary_budget_increase_message">Token keluaran habis sebelum ringkasan selesai. Naikkan anggaran keluaran ringkasan menjadi %1$d token dan coba lagi? Jika ringkasan selesai, anggaran baru akan digunakan untuk ringkasan berikutnya.</string>
     <string name="summary_budget_increase_retry">Naikkan dan coba lagi</string>
     <string name="summary_token_limit_title">Batas keluaran ringkasan tercapai</string>
     <string name="summary_token_limit_message">Ringkasan mencapai batas token keluaran dan tidak disimpan. Penalaran juga menggunakan kuota ini. Buka Pengaturan → “%1$s” → “%2$s”, naikkan “%3$s”, lalu coba lagi.</string>
@@ -1320,7 +1320,7 @@ Buka Pengaturan Model untuk memeriksa kunci API, URL dasar, nama model, dan izin
     <string name="backup_restart_required">RPClient harus dimulai ulang untuk membuka kembali datanya. Periksa detail di bawah, lalu mulai ulang.</string>
     <string name="backup_restart_now">Mulai ulang RPClient</string>
     <string name="provider_system_prompt">Prompt Sistem Model</string>
-    <string name="provider_system_prompt_description">Selalu ditempatkan paling awal dalam setiap permintaan dengan model ini, termasuk ringkasan dan uji koneksi. Tidak dihitung dalam anggaran konteks; sisihkan ruang sendiri. Kosongkan untuk menonaktifkan.</string>
+    <string name="provider_system_prompt_description">Selalu ditempatkan paling awal dalam setiap permintaan dengan model ini, termasuk ringkasan dan uji koneksi. Instruksi ini dihitung dalam anggaran masukan untuk obrolan, cerita, dan ringkasan. Kosongkan untuk menonaktifkan.</string>
     <string name="provider_system_prompt_placeholder">Instruksi opsional untuk model ini</string>
     <string name="json_export_label">Ekspor</string>
     <string name="json_export_working">Mengekspor file…</string>
@@ -1574,7 +1574,7 @@ Gagal: %2$d</string>
     <string name="about_privacy_notice">Pemberitahuan Privasi &amp; Data</string>
     <string name="about_privacy_notice_desc">Penyimpanan lokal, tanpa telemetri, dan alur data</string>
     <string name="about_privacy_notice_action">Lihat</string>
-    <string name="story_clipboard_too_large">Teks terlalu panjang untuk disalin.</string>
+    <string name="clipboard_text_too_large">Teks terlalu panjang untuk disalin.</string>
     <string name="provider_lan_allow">Izinkan akses ke model di jaringan lokal</string>
     <string name="provider_lan_open_settings">Buka setelan untuk mengizinkan akses jaringan lokal</string>
     <string name="generation_error_network_lan_hint">Tidak dapat terhubung ke layanan model. Periksa koneksi Anda. Jika model berjalan di perangkat lain di jaringan Anda, izinkan akses jaringan lokal di konfigurasi model.</string>

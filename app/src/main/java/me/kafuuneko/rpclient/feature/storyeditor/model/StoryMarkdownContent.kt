@@ -37,10 +37,10 @@ internal data class StoryMarkdownBlock(
 /** 可重用的解析快照，包含稳定的语法块及其有界展示项。 */
 internal class StoryMarkdownContent(
     val draft: StoryDraftSnapshot,
-    private val blocks: List<StoryMarkdownBlock>,
+    private val mBlocks: List<StoryMarkdownBlock>,
     val tail: StoryStreamingTail? = null,
 ) {
-    val items = blocks.flatMap { it.items }
+    val items = mBlocks.flatMap { it.items }
 
     /** 以 UTF-16 偏移定位展示项，分隔空行定位到下一项。 */
     fun indexAt(offset: Int): Int {
@@ -53,7 +53,12 @@ internal class StoryMarkdownContent(
         return insertionPoint.coerceAtMost(items.lastIndex)
     }
 
-    /** 只重新解析可能被追加内容改变的后缀，重用稳定前缀和已切片的展示项。 */
+    /**
+     * 只重新解析可能被追加内容改变的后缀，重用稳定前缀和已切片的展示项。
+     * @param next 本轮生成的完整流式尾部。
+     * @param checkCancelled 后台解析任务的取消检查。
+     * @return 新尾部对应的章节预览快照。
+     */
     fun append(
         next: StoryStreamingTail,
         checkCancelled: () -> Unit,
@@ -65,30 +70,44 @@ internal class StoryMarkdownContent(
             if (previousLength == 0) draft.content.lastOrNull() else next.text[previousLength - 1]
         val boundary = draft.content.length + previousLength
         // 空行或已结束的围栏使之前的块稳定。仍在写入的最后一行可能改为分隔符或列表。
-        val last = blocks.lastOrNull()?.source
+        val last = mBlocks.lastOrNull()?.source
         val separateBlock = hasBlankLineAtAppend(beforeNew, next.text, previousLength) ||
             last?.block is MarkdownBlock.Code && !last.hasOpenFence && beforeNew.isLineBreak()
         val reusableCount = when {
             last == null -> 0
-            !last.hasOpenFence && separateBlock -> blocks.size
-            !beforeNew.isLineBreak() && !firstNew.isLineBreak() -> (blocks.size - 2).coerceAtLeast(0)
-            else -> blocks.lastIndex
+            !last.hasOpenFence && separateBlock -> mBlocks.size
+            !beforeNew.isLineBreak() && !firstNew.isLineBreak() -> (mBlocks.size - 2).coerceAtLeast(
+                0
+            )
+
+            else -> mBlocks.lastIndex
         }
-        val restart = blocks.getOrNull(reusableCount)?.source?.sourceStart ?: boundary
+        // 重新解析的片段以原文偏移为起点，已保留的展示项仍可用原位置定位。
+        val restart = mBlocks.getOrNull(reusableCount)?.source?.sourceStart ?: boundary
         val suffix = if (restart < draft.content.length) {
             draft.content.substring(restart) + next.text
         } else {
             next.text.substring(restart - draft.content.length)
         }
         val revised = parseBlocks(suffix, restart, checkCancelled)
-        return StoryMarkdownContent(draft, blocks.take(reusableCount) + revised, next)
+        return StoryMarkdownContent(draft, mBlocks.take(reusableCount) + revised, next)
     }
 
-    /** 生成提交与已显示的尾部相同时，只切换草稿版本。 */
+    /**
+     * 生成提交与已显示的尾部相同时，只切换草稿版本。
+     * @param snapshot 包含已提交尾部的新版本快照。
+     * @return 复用完整解析结果的新版本。
+     */
     fun committed(snapshot: StoryDraftSnapshot): StoryMarkdownContent =
-        StoryMarkdownContent(snapshot, blocks)
+        StoryMarkdownContent(snapshot, mBlocks)
 
     companion object {
+        /**
+         * 解析当前已提交的草稿，并为预览划分展示项。
+         * @param draft 待解析的原稿快照。
+         * @param checkCancelled 后台解析任务的取消检查。
+         * @return 保留原文位置的预览快照。
+         */
         fun parse(draft: StoryDraftSnapshot, checkCancelled: () -> Unit): StoryMarkdownContent {
             return StoryMarkdownContent(draft, parseBlocks(draft.content, 0, checkCancelled))
         }
@@ -248,13 +267,14 @@ private data class StoryInlineLeaf(
 
 private class StoryInlineProjection(
     val source: MarkdownSourceText,
-    private val leaves: List<StoryInlineLeaf>,
+    private val mLeaves: List<StoryInlineLeaf>,
 ) {
+    /** 从已解析的行内节点中截取展示范围，保留跨项样式。 */
     fun slice(start: Int, end: Int): List<MarkdownInline> {
-        val first = leaves.binarySearchBy(start + 1) { it.end }.let { if (it < 0) -it - 1 else it }
+        val first = mLeaves.binarySearchBy(start + 1) { it.end }.let { if (it < 0) -it - 1 else it }
         return buildList {
-            for (index in first until leaves.size) {
-                val leaf = leaves[index]
+            for (index in first until mLeaves.size) {
+                val leaf = mLeaves[index]
                 if (leaf.start >= end) break
                 add(leaf.slice(start, end))
             }
@@ -262,11 +282,13 @@ private class StoryInlineProjection(
     }
 }
 
+/** 递归保留文本叶子所属的外层样式，用于预览分片后恢复格式。 */
 private fun collectInlineLeaves(
     parts: List<MarkdownInline>,
     wrappers: List<InlineWrapper>,
     addLeaf: (String, Boolean, List<InlineWrapper>) -> Unit,
 ) {
+    // 叶子记录当前样式栈，分片时据此重建行内节点。
     parts.forEach { part ->
         when (part) {
             is MarkdownInline.Text -> addLeaf(part.content, false, wrappers)

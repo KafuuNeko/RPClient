@@ -46,14 +46,6 @@ data class StoryDocumentUpdate(val previousVersion: Long, val patch: StoryTextPa
 /** 流式写作对原稿的暂时追加；同一任务中该文本只增长。 */
 data class StoryStreamingTail(val token: Any, val start: Int, val text: String)
 
-/** 由原生编辑器在主线程有序提交的一次正文变更。 */
-internal data class StoryEditorEdit(
-    val chapterId: Long,
-    val version: Long,
-    val patch: StoryTextPatch,
-    val isComposing: Boolean,
-)
-
 /** 章节结构页中的轻量章节项；正文只通过 [StoryEditorDocument] 交给编辑器。 */
 data class StoryChapterOutlineItem(
     /** 当前记录或列表项的唯一标识。 */

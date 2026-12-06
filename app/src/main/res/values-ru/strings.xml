@@ -1158,7 +1158,7 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
-    <string name="summary_budget_increase_message">Модель исчерпала лимит выходных токенов до завершения сводки. Увеличить лимит до %1$d и повторить попытку? Новый лимит будет действовать и для следующих сводок.</string>
+    <string name="summary_budget_increase_message">Модель исчерпала лимит выходных токенов до завершения сводки. Увеличить лимит до %1$d и повторить попытку? Если сводка будет завершена, новый лимит будет действовать и для следующих сводок.</string>
     <string name="summary_budget_increase_retry">Увеличить и повторить</string>
     <string name="summary_token_limit_title">Достигнут лимит вывода сводки</string>
     <string name="summary_token_limit_message">Сводка достигла лимита выходных токенов и не была сохранена. Рассуждения модели тоже расходуют этот лимит. Откройте Настройки → “%1$s” → “%2$s”, увеличьте “%3$s” и повторите попытку.</string>
@@ -1324,7 +1324,7 @@
     <string name="backup_restart_required">RPClient необходимо перезапустить, чтобы заново открыть данные. Просмотрите подробности ниже и перезапустите.</string>
     <string name="backup_restart_now">Перезапустить RPClient</string>
     <string name="provider_system_prompt">Системный промпт модели</string>
-    <string name="provider_system_prompt_description">Всегда добавляется в начало каждого запроса к этой модели, включая сводки и проверки подключения. Не учитывается в бюджете контекста; самостоятельно оставьте запас. Оставьте пустым, чтобы отключить.</string>
+    <string name="provider_system_prompt_description">Всегда добавляется в начало каждого запроса к этой модели, включая сводки и проверки подключения. Инструкции учитываются в бюджете входных токенов для чатов, историй и сводок. Оставьте пустым, чтобы отключить.</string>
     <string name="provider_system_prompt_placeholder">Необязательные инструкции для этой модели</string>
     <string name="json_export_label">Экспорт</string>
     <string name="json_export_working">Экспорт файла…</string>
@@ -1595,7 +1595,7 @@
     <string name="about_privacy_notice">Уведомление о конфиденциальности</string>
     <string name="about_privacy_notice_desc">Локальное хранение, без телеметрии и передача данных</string>
     <string name="about_privacy_notice_action">Открыть</string>
-    <string name="story_clipboard_too_large">Текст слишком длинный для копирования.</string>
+    <string name="clipboard_text_too_large">Текст слишком длинный для копирования.</string>
     <string name="provider_lan_allow">Разрешить доступ к моделям в локальной сети</string>
     <string name="provider_lan_open_settings">Открыть настройки доступа к локальной сети</string>
     <string name="generation_error_network_lan_hint">Не удалось подключиться к сервису модели. Проверьте соединение. Если модель работает на другом устройстве в вашей сети, разрешите доступ к локальной сети в настройках модели.</string>

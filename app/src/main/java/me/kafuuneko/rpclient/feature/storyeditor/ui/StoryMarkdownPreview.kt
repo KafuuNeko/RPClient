@@ -6,14 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -38,6 +36,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryDraftSnapshot
+import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditedTextRange
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorDocument
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryMarkdownContent
 import me.kafuuneko.rpclient.ui.widgets.MarkdownBlockContent
@@ -50,6 +49,58 @@ internal fun StoryMarkdownPreview(
     controller: StoryMarkdownEditorController,
     isStreaming: Boolean,
     onCopyCodeBlock: (String) -> Unit,
+) {
+    StoryMarkdownParsingEffect(
+        document = document,
+        controller = controller,
+        isStreaming = isStreaming,
+    )
+    val parsed = controller.markdown
+    val scroll = controller.previewScroll
+    val target = controller.previewTarget
+    // 定位始终绑定已完成解析的草稿，避免滚动到旧版本的段落。
+    LaunchedEffect(parsed, target, document.generatedRange, document.draftVersion) {
+        if (parsed?.draft?.version != document.draftVersion || parsed.items.isEmpty()) return@LaunchedEffect
+        val generated = document.generatedRange
+        if (generated != null && controller.positionedGenerationVersion != document.draftVersion) {
+            scroll.scrollToItem(parsed.indexAt(generated.start))
+            controller.positionedGenerationVersion = document.draftVersion
+            controller.previewTarget = null
+        } else if (target != null) {
+            // 首次解析期间的跳转也保留为待处理定位，在新列表挂载后完成。
+            if (target == PREVIEW_END_OFFSET) {
+                scroll.scrollToEnd(parsed.items.lastIndex)
+            } else {
+                scroll.scrollToItem(parsed.indexAt(target), controller.previewTargetInItem)
+            }
+            controller.previewTarget = null
+        }
+    }
+
+    val range = (document.searchRange ?: document.latestEditedRange).takeIf {
+        parsed?.draft?.version == document.draftVersion
+    }
+    Box(Modifier.fillMaxSize()) {
+        StoryMarkdownList(
+            parsed = parsed,
+            range = range,
+            scroll = scroll,
+            onCopyCodeBlock = onCopyCodeBlock,
+        )
+        if (parsed == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        StoryMarkdownScrollControls(
+            controller = controller,
+            modifier = Modifier.fillMaxHeight().align(Alignment.TopEnd),
+        )
+    }
+}
+
+/** 在后台维护当前草稿的解析结果，保留可复用的已解析前缀。 */
+@Composable
+private fun StoryMarkdownParsingEffect(
+    document: StoryEditorDocument,
+    controller: StoryMarkdownEditorController,
+    isStreaming: Boolean,
 ) {
     val access = LocalStoryDraftAccess.current
     val currentDocument by rememberUpdatedState(document)
@@ -106,40 +157,27 @@ internal fun StoryMarkdownPreview(
             }
         }
     }
+}
 
-    val parsed = controller.markdown
+/** 可见 Markdown 段落共享选区，离开视口的内容仍交由惰性列表回收。 */
+@Composable
+private fun StoryMarkdownList(
+    parsed: StoryMarkdownContent?,
+    range: StoryEditedTextRange?,
+    scroll: LazyListState,
+    onCopyCodeBlock: (String) -> Unit,
+) {
     val items = parsed?.items.orEmpty()
-    val range = (document.searchRange ?: document.latestEditedRange).takeIf {
-        parsed?.draft?.version == document.draftVersion
-    }
     val indices = remember(parsed, range) {
         if (parsed == null || range == null) IntRange.EMPTY
         else parsed.indexAt(range.start)..parsed.indexAt(range.end - 1)
     }
-    val target = controller.previewTarget
-    LaunchedEffect(parsed, target, document.generatedRange, document.draftVersion) {
-        if (parsed?.draft?.version != document.draftVersion || items.isEmpty()) return@LaunchedEffect
-        val generated = document.generatedRange
-        if (generated != null && controller.positionedGenerationVersion != document.draftVersion) {
-            scroll.scrollToItem(parsed.indexAt(generated.start))
-            controller.positionedGenerationVersion = document.draftVersion
-            controller.previewTarget = null
-        } else if (target != null) {
-            // 首次解析期间的跳转也保留为待处理定位，在新列表挂载后完成。
-            if (target == PREVIEW_END_OFFSET) {
-                scroll.scrollToEnd(items.lastIndex)
-            } else {
-                scroll.scrollToItem(parsed.indexAt(target), controller.previewTargetInItem)
-            }
-            controller.previewTarget = null
-        }
-    }
-
     val accent = MaterialTheme.colorScheme.primary
     val selectionColors =
         remember(accent) { TextSelectionColors(accent, accent.copy(alpha = 0.35f)) }
-    Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
+    CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
+        // 跨段落与代码分片拖选需要共用选择协调器。列表仍只组合可见区域。
+        SelectionContainer(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -156,57 +194,59 @@ internal fun StoryMarkdownPreview(
                     key = { _, item -> item.sourceStart },
                     contentType = { _, item -> item.block::class },
                 ) { index, item ->
-                    // 每个展示项独立选择，回收时只释放本项的选择和 Android 文本处理菜单。
-                    SelectionContainer(
-                        state = remember { SelectionState() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val highlight =
-                            if (index in indices && range != null) item.localHighlight(range) else emptyList()
-                        MarkdownBlockContent(
-                            block = item.block,
-                            isUser = false,
-                            highlightedSourceRanges = if (item.inlineContent == null) highlight else emptyList(),
-                            highlightedRanges = if (item.inlineContent != null) highlight else emptyList(),
-                            inlineContent = item.inlineContent,
-                            fullCodeText = item.fullCodeText,
-                            showCodeHeader = item.showCodeHeader,
-                            onCopyCodeBlock = onCopyCodeBlock,
-                        )
-                    }
+                    val highlight =
+                        if (index in indices && range != null) item.localHighlight(range) else emptyList()
+                    MarkdownBlockContent(
+                        block = item.block,
+                        isUser = false,
+                        highlightedSourceRanges = if (item.inlineContent == null) highlight else emptyList(),
+                        highlightedRanges = if (item.inlineContent != null) highlight else emptyList(),
+                        inlineContent = item.inlineContent,
+                        fullCodeText = item.fullCodeText,
+                        showCodeHeader = item.showCodeHeader,
+                        onCopyCodeBlock = onCopyCodeBlock,
+                    )
                 }
             }
         }
-        if (parsed == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-        Column(
-            modifier = Modifier.fillMaxHeight().align(Alignment.TopEnd),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                StoryPreviewScrollButton(
-                    icon = Icons.Rounded.Edit,
-                    description = R.string.story_markdown_edit,
-                    onClick = controller::openSource,
-                )
-                StoryPreviewScrollButton(
-                    icon = Icons.Rounded.ArrowUpward,
-                    description = R.string.scroll_to_top,
-                    onClick = {
-                        controller.previewTargetInItem = 0
-                        controller.previewTarget = 0
-                    },
-                )
-            }
+    }
+}
+
+/** 保持原文切换与首尾定位按钮独立于可选正文。 */
+@Composable
+private fun StoryMarkdownScrollControls(
+    controller: StoryMarkdownEditorController,
+    modifier: Modifier = Modifier,
+) {
+    // 定位请求交给当前解析结果处理，按钮不直接依赖惰性列表的已加载段落。
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StoryPreviewScrollButton(
-                icon = Icons.Rounded.ArrowDownward,
-                description = R.string.scroll_to_bottom,
+                icon = Icons.Rounded.Edit,
+                description = R.string.story_markdown_edit,
+                onClick = controller::openSource,
+            )
+            StoryPreviewScrollButton(
+                icon = Icons.Rounded.ArrowUpward,
+                description = R.string.scroll_to_top,
                 onClick = {
                     controller.previewTargetInItem = 0
-                    controller.previewTarget = PREVIEW_END_OFFSET
+                    controller.previewTarget = 0
                 },
             )
         }
+        StoryPreviewScrollButton(
+            icon = Icons.Rounded.ArrowDownward,
+            description = R.string.scroll_to_bottom,
+            onClick = {
+                controller.previewTargetInItem = 0
+                controller.previewTarget = PREVIEW_END_OFFSET
+            },
+        )
     }
 }
 

@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.groupchat
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.os.Bundle
+import androidx.annotation.StringRes
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1207,13 +1208,21 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.OpenSummarySettings::class)
     private fun onOpenSummarySettings() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        when (uiState.dialogState) {
+        val hasSettingsEntry = when (uiState.dialogState) {
             GroupChatDialogState.SummaryTokenLimit,
-            is GroupChatDialogState.SummaryOutputBudgetTooHigh -> Unit
+            is GroupChatDialogState.SummaryOutputBudgetTooHigh -> true
 
-            else -> return
+            GroupChatDialogState.None -> uiState.page == GroupChatPage.Conversation &&
+                uiState.conversationState.summaryBudgetNoticeResId != null
+
+            else -> false
         }
-        uiState.copy(dialogState = GroupChatDialogState.None).setup()
+        if (!hasSettingsEntry) return
+        // 清除当前提示，返回群聊后由下一次摘要重新检查预算。
+        uiState.copy(
+            dialogState = GroupChatDialogState.None,
+            conversationState = uiState.conversationState.copy(summaryBudgetNoticeResId = null),
+        ).setup()
         AppViewEvent.StartActivity(
             activity = MainActivity::class.java,
             extras = Bundle().apply {
@@ -1223,6 +1232,22 @@ class GroupChatViewModel :
                 )
             },
         ).tryEmit()
+    }
+
+    /** 关闭回复前摘要的预算提示。 */
+    @UiIntentObserver(GroupChatUiIntent.DismissSummaryBudgetNotice::class)
+    private fun onDismissSummaryBudgetNotice() {
+        setSummaryBudgetNotice(messageResId = null)
+    }
+
+    /** 独立更新会话提示，避免干扰当前成员的生成状态。 */
+    private fun setSummaryBudgetNotice(@StringRes messageResId: Int?) {
+        val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
+        val conversation = uiState.conversationState
+        if (conversation.summaryBudgetNoticeResId == messageResId) return
+        uiState.copy(
+            conversationState = conversation.copy(summaryBudgetNoticeResId = messageResId),
+        ).setup()
     }
 
     /**
@@ -2770,7 +2795,10 @@ class GroupChatViewModel :
         GroupChatUiState.finished(uiStateFlow.value).setup()
     }
 
-    /** 弹窗的确认与取消均交还给发起本次摘要的协程处理。 */
+    /**
+     * 将弹窗决定交还给发起本次摘要的协程。
+     * @param intent 用户是否确认试用新预算。
+     */
     @UiIntentObserver(GroupChatUiIntent.ResolveSummaryBudgetIncrease::class)
     private fun onResolveSummaryBudgetIncrease(intent: GroupChatUiIntent.ResolveSummaryBudgetIncrease) {
         if (getOrNull<GroupChatUiState.Normal>()?.dialogState is GroupChatDialogState.ConfirmSummaryBudgetIncrease) {
@@ -2778,7 +2806,11 @@ class GroupChatViewModel :
         }
     }
 
-    /** 在预算确认与摘要生成状态之间切换，保留用户当前的编辑内容。 */
+    /**
+     * 在预算确认与摘要生成状态之间切换，保留用户当前的编辑内容。
+     * @param proposed 建议预算，值为空时结束当前确认。
+     * @param manual 是否由用户主动发起摘要。
+     */
     private fun showSummaryBudgetPrompt(proposed: Int?, manual: Boolean) {
         val current = getOrNull<GroupChatUiState.Normal>() ?: run {
             mSummaryBudgetRetry.resolve(false)
@@ -3392,7 +3424,7 @@ class GroupChatViewModel :
         beforeReply: Boolean = false,
         protectedMessageId: Long? = null,
     ): Boolean {
-        return runCatching {
+        try {
             val settings = if (manual) {
                 val current = getOrNull<GroupChatUiState.Normal>() ?: return false
                 if (current.page != GroupChatPage.Settings) return false
@@ -3410,10 +3442,7 @@ class GroupChatViewModel :
                 initialBudget = provider.maxTokens,
                 contextTokens = provider.contextTokens,
                 onPrompt = if (beforeReply) null else { value ->
-                    showSummaryBudgetPrompt(
-                        value,
-                        manual
-                    )
+                    showSummaryBudgetPrompt(proposed = value, manual = manual)
                 },
             ) { budget ->
                 val attemptProvider = provider.copy(maxTokens = budget)
@@ -3432,25 +3461,13 @@ class GroupChatViewModel :
             } ?: return false
             currentCoroutineContext().ensureActive()
             if (summaryEditor != null) {
-                // 只发布完整草稿，取消、失败或额度截断均不会追加回退版本。
-                val editor = summaryEditor.generated(
-                    content = summaryContent,
-                    coveredMessageId = prepared.coveredMessageId,
-                    inputSnapshot = prepared.inputSnapshot,
-                    sources = prepared.sourceSummaries,
-                    intermediateVersions = prepared.intermediateVersions,
-                )
-                editor.toCommit()?.let { commit ->
-                    withContext(Dispatchers.IO) {
-                        mGroupChatRepository.validateSummaryDraft(
-                            sessionId = sessionId,
-                            draft = commit,
-                        )
-                    }
-                }
-                currentCoroutineContext().ensureActive()
-                val current = getOrNull<GroupChatUiState.Normal>() ?: return false
-                publishSummaryEditor(current, editor)
+                if (!publishGeneratedSummaryDraft(
+                        sessionId,
+                        summaryEditor,
+                        prepared,
+                        summaryContent
+                    )
+                ) return false
                 AppViewEvent.PopupToastMessageByResId(R.string.summary_updated).tryEmit()
             } else withContext(NonCancellable + Dispatchers.IO) {
                 // 自动摘要仍即时持久化，不创建设置页的内存版本。
@@ -3462,50 +3479,116 @@ class GroupChatViewModel :
                     expectedSnapshot = prepared.inputSnapshot,
                 )
             }
-            true
-        }.onFailure { throwable ->
-            if (throwable is CancellationException) throw throwable
-            val imageFailure = classifyGenerationFailure(throwable) is GenerationFailure.Image
-            if (!manual && imageFailure) {
-                mGroupChatRepository.updateAutoSummaryPaused(sessionId = sessionId, paused = true)
-                AppViewEvent.PopupToastMessageByResId(R.string.image_summary_paused).tryEmit()
+            setSummaryBudgetNotice(messageResId = null)
+            return true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            presentSummaryFailure(
+                sessionId = sessionId,
+                error = error,
+                manual = manual,
+                beforeReply = beforeReply,
+            )
+            return false
+        }
+    }
+
+    /**
+     * 验证摘要覆盖快照后发布手动草稿，留待用户保存。
+     * @param sessionId 当前群聊 ID。
+     * @param summaryEditor 发起摘要时的编辑状态。
+     * @param prepared 实际发送批次的覆盖边界。
+     * @param summaryContent 已验证完整的摘要。
+     * @return 当前群聊页面仍可显示生成草稿时为 true。
+     */
+    private suspend fun publishGeneratedSummaryDraft(
+        sessionId: Long,
+        summaryEditor: SummaryEditorState,
+        prepared: PreparedGroupSummaryRequest,
+        summaryContent: String,
+    ): Boolean {
+        val editor = summaryEditor.generated(
+            content = summaryContent,
+            coveredMessageId = prepared.coveredMessageId,
+            inputSnapshot = prepared.inputSnapshot,
+            sources = prepared.sourceSummaries,
+            intermediateVersions = prepared.intermediateVersions,
+        )
+        // 确认本次请求所用的覆盖边界仍有效，防止旧结果进入可保存状态。
+        editor.toCommit()?.let { commit ->
+            withContext(Dispatchers.IO) {
+                mGroupChatRepository.validateSummaryDraft(sessionId = sessionId, draft = commit)
             }
-            // 回复前的摘要允许失败，首次构建的 Prompt 仍按原预算发送。
-            if (beforeReply) {
-                if (!imageFailure) AppViewEvent.PopupToastMessageByResId(R.string.summary_failed)
-                    .tryEmit()
-                return@onFailure
+        }
+        currentCoroutineContext().ensureActive()
+        val current = getOrNull<GroupChatUiState.Normal>() ?: return false
+        publishSummaryEditor(current, editor)
+        return true
+    }
+
+    /**
+     * 根据摘要的触发位置展示失败，回复前的预算提示保留独立设置入口。
+     * @param sessionId 当前群聊 ID。
+     * @param error 摘要请求或提交失败的原始异常。
+     * @param manual 是否由用户主动发起。
+     * @param beforeReply 是否在成员回复前触发。
+     */
+    private suspend fun presentSummaryFailure(
+        sessionId: Long,
+        error: Exception,
+        manual: Boolean,
+        beforeReply: Boolean,
+    ) {
+        val imageFailure = classifyGenerationFailure(error) is GenerationFailure.Image
+        if (!manual && imageFailure) {
+            mGroupChatRepository.updateAutoSummaryPaused(sessionId = sessionId, paused = true)
+            AppViewEvent.PopupToastMessageByResId(R.string.image_summary_paused).tryEmit()
+        }
+        // 回复前失败时仍要发送已构建的请求，提示条可与成员的回复同时显示。
+        if (beforeReply) {
+            when (error) {
+                is SummaryOutputBudgetTooHighException ->
+                    setSummaryBudgetNotice(R.string.summary_output_budget_too_high_title)
+
+                is SummaryOutputTruncatedException ->
+                    setSummaryBudgetNotice(R.string.summary_token_limit_title)
+
+                else -> if (!imageFailure) {
+                    AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
+                }
             }
-            if (throwable is SummaryDraftConflictException) {
-                AppViewEvent.PopupToastMessageByResId(R.string.summary_draft_conflict).tryEmit()
-                return@onFailure
-            }
-            if (throwable is SummaryOutputBudgetTooHighException) {
-                val uiState = getOrNull<GroupChatUiState.Normal>() ?: return@onFailure
-                uiState.copy(
-                    dialogState = GroupChatDialogState.SummaryOutputBudgetTooHigh(
-                        responseTokens = throwable.responseTokens,
-                        contextTokens = throwable.contextTokens,
-                    ),
-                ).setup()
-                return@onFailure
-            }
-            if (throwable is SummaryOutputTruncatedException) {
-                val uiState = getOrNull<GroupChatUiState.Normal>() ?: return@onFailure
-                uiState.copy(dialogState = GroupChatDialogState.SummaryTokenLimit).setup()
-                return@onFailure
-            }
-            val failure = throwable.toGenerationFailurePresentation(
-                context = mContext, fallbackMessageResId = R.string.summary_failed,
-            ) ?: throw throwable
-            val guideDialog = failure.modelSettingsGuide?.toGroupChatDialogState()
-            if (guideDialog != null) {
-                val uiState = getOrNull<GroupChatUiState.Normal>() ?: return@onFailure
-                uiState.copy(dialogState = guideDialog).setup()
-            } else if (manual) {
-                AppViewEvent.PopupToastMessage(failure.message).tryEmit()
-            }
-        }.getOrDefault(false)
+            return
+        }
+        if (error is SummaryDraftConflictException) {
+            AppViewEvent.PopupToastMessageByResId(R.string.summary_draft_conflict).tryEmit()
+            return
+        }
+        // 其他入口沿用可包含具体上下文额度的设置引导弹窗。
+        val budgetDialog = when (error) {
+            is SummaryOutputBudgetTooHighException -> GroupChatDialogState.SummaryOutputBudgetTooHigh(
+                responseTokens = error.responseTokens,
+                contextTokens = error.contextTokens,
+            )
+
+            is SummaryOutputTruncatedException -> GroupChatDialogState.SummaryTokenLimit
+            else -> null
+        }
+        if (budgetDialog != null) {
+            val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
+            uiState.copy(dialogState = budgetDialog).setup()
+            return
+        }
+        val failure = error.toGenerationFailurePresentation(
+            context = mContext, fallbackMessageResId = R.string.summary_failed,
+        ) ?: throw error
+        val guideDialog = failure.modelSettingsGuide?.toGroupChatDialogState()
+        if (guideDialog != null) {
+            val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
+            uiState.copy(dialogState = guideDialog).setup()
+        } else if (manual) {
+            AppViewEvent.PopupToastMessage(failure.message).tryEmit()
+        }
     }
 
     /** 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。 */
@@ -4042,7 +4125,9 @@ class GroupChatViewModel :
         mPendingMemberOrder = null
         if (!preserveSettingsDraft) mSummaryEditor = loaded.summaryEditor
         next.copy(
-            conversationState = conversation,
+            conversationState = conversation.copy(
+                summaryBudgetNoticeResId = current.summaryBudgetNoticeResId,
+            ),
             settingsState = mergedSettings,
             imageState = mImageCoordinator.state,
             dialogState = nextDialog,

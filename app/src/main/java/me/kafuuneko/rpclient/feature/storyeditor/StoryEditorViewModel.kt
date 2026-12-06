@@ -34,7 +34,6 @@ import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorDocument
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryDocumentUpdate
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryDraft
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryDraftSnapshot
-import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorEdit
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryStreamingTail
 import me.kafuuneko.rpclient.feature.storyeditor.model.toPatch
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryImportPreview
@@ -55,6 +54,7 @@ import me.kafuuneko.rpclient.feature.storyeditor.model.withCurrentAsSavedSnapsho
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryContinuationInputState
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorContentState
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorDialogState
+import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorInputIntent
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorPageState
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorReferenceState
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorTopBarState
@@ -340,25 +340,33 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     /**
      * 在 TextWatcher 返回前接收一次正文替换，保证后续页面动作读取的是同一版本的草稿。
      *
-     * @param edit 原生视图提交的局部替换与组成状态。
+     * @param intent 原生视图提交的局部替换与组合状态。
      * @return 接收后的草稿版本，过期或锁定时返回 null。
      */
     @MainThread
-    internal fun submitEditorEdit(edit: StoryEditorEdit): Long? {
-        if (!acceptsEditorInput(edit.chapterId, edit.version)) return null
+    internal fun emitEditorInput(intent: StoryEditorInputIntent.EditDraft): Long? =
+        onEditDraft(intent)
+
+    /**
+     * 接受当前草稿的增量，并同步更新版本、撤销记录和保存计划。
+     * @param intent 依据原生视图所持草稿版本构造的替换。
+     * @return 已接受的草稿版本，无法接受时为空。
+     */
+    private fun onEditDraft(intent: StoryEditorInputIntent.EditDraft): Long? {
+        if (!acceptsEditorInput(intent.chapterId, intent.version)) return null
         val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return null
         val story = mStory ?: return null
         val wasComposing = mIsComposing
         // 正文直接在主线程依序修改，整章字符串只在保存或切换显示方式时生成。
-        if (!mDraft.apply(edit.patch)) return null
-        mIsComposing = edit.isComposing
-        if (mDraft.version == edit.version) {
+        if (!mDraft.apply(intent.patch)) return null
+        mIsComposing = intent.isComposing
+        if (mDraft.version == intent.version) {
             updateCompositionSave(wasComposing)
             return mDraft.version
         }
 
         mEditHistory.recordManualEdit(
-            patch = edit.patch,
+            patch = intent.patch,
             worldInfoStates = mWorldInfoStates,
             worldInfoGenerationStep = story.worldInfoGenerationStep,
             continuingComposition = wasComposing,
@@ -388,12 +396,21 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         return mDraft.version
     }
 
-    /** 接收没有替换正文的输入法状态变化，例如结束组合。 */
+    /**
+     * 与正文替换在同一主线程及时处理组合状态，防止延迟的组合事件改写新版本。
+     * @param intent 当前原生视图的输入法组合状态。
+     */
     @MainThread
-    internal fun submitEditorComposition(chapterId: Long, version: Long, isComposing: Boolean) {
-        if (chapterId != mChapter?.id || version != mDraft.version || mIsComposing == isComposing) return
+    internal fun emitEditorInput(intent: StoryEditorInputIntent.ChangeComposition) {
+        onChangeComposition(intent)
+    }
+
+    /** 更新当前版本的组合状态，组合结束后恢复防抖保存。 */
+    private fun onChangeComposition(intent: StoryEditorInputIntent.ChangeComposition) {
+        if (intent.chapterId != mChapter?.id || intent.version != mDraft.version) return
+        if (mIsComposing == intent.isComposing) return
         val wasComposing = mIsComposing
-        mIsComposing = isComposing
+        mIsComposing = intent.isComposing
         updateCompositionSave(wasComposing)
     }
 
@@ -1763,7 +1780,10 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             export { mStoryArchiveRepository.exportArchiveToUri(uiState.storyId, intent.uri) }
         }
 
-    /** 弹窗的确认与取消均交还给发起本次摘要的协程处理。 */
+    /**
+     * 将弹窗决定交还给发起本次摘要的协程。
+     * @param intent 用户是否确认试用新预算。
+     */
     @UiIntentObserver(StoryEditorUiIntent.ResolveSummaryBudgetIncrease::class)
     private fun onResolveSummaryBudgetIncrease(intent: StoryEditorUiIntent.ResolveSummaryBudgetIncrease) {
         if (getOrNull<StoryEditorUiState.Normal>()?.dialogState is StoryEditorDialogState.ConfirmSummaryBudgetIncrease) {
@@ -1771,7 +1791,10 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         }
     }
 
-    /** 在预算确认与摘要生成状态之间切换，保留用户当前的编辑内容。 */
+    /**
+     * 在预算确认与摘要生成状态之间切换，保留用户当前的编辑内容。
+     * @param proposed 建议预算，值为空时结束当前确认。
+     */
     private fun showSummaryBudgetPrompt(proposed: Int?) {
         val current = getOrNull<StoryEditorUiState.Normal>() ?: run {
             mSummaryBudgetRetry.resolve(false)
@@ -1809,13 +1832,15 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
      *
      * 取消上一个运行中的摘要任务，并在 viewModelScope 中启动新协程执行。
      *
-     * @param storyId 故事 ID
-     * @param memory 当前记忆设定
-     * @param currentSummary 当前已有摘要
-     * @param sourceContent 待总结正文源文本
-     * @param sourceRevision 当前正文版本号
-     * @param provider LLM 服务提供商配置
-     * @param primaryCharacterName Story 主角名，无主角时为 null
+     * @param storyId 故事 ID。
+     * @param chapterId 参与本次摘要的章节 ID。
+     * @param memory 当前记忆设定。
+     * @param currentSummary 当前已有摘要。
+     * @param sourceContent 待总结的原稿快照。
+     * @param sourceStoryRevision 故事设置版本。
+     * @param sourceChapterRevision 章节正文版本。
+     * @param provider 本轮冻结的摘要模型配置。
+     * @param primaryCharacterName 主角名，未配置主角时为空。
      */
     private fun launchSummaryJob(
         storyId: Long,
@@ -1853,7 +1878,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
      * - 调用 [StorySummaryPromptBuilder.build] 构建结构化 Prompt；
      * - 调用 LLM 服务生成摘要正文，并做安全字符清洗（`summarySafeContent`）；
      * - 生成完成后将结果包装为预览状态 [StoryEditorDialogState.StorySummaryPreview] 供用户确认；
-     * - 异常处理与状态重置。
+     * - 请求失败时根据原因显示设置引导或错误提示。
      */
     private suspend fun runStorySummary(
         storyId: Long,
@@ -1867,6 +1892,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         primaryCharacterName: String?,
     ) {
         try {
+            // 冻结本轮使用的模板和人设，预算重试沿用同一份业务输入。
             val templates = mPromptPresets.getActiveSnapshot()
             val userName = withContext(Dispatchers.IO) {
                 val story = mStoryRepository.getStory(storyId) ?: return@withContext null
@@ -1899,9 +1925,10 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
                     )
                 }
                 response.requireCompleteSummaryOutput()
-                response.content.summarySafeContent().trim()
-            }
-            if (summary.isBlank()) error("Story summary response is empty")
+                response.content.summarySafeContent().trim().ifBlank {
+                    error("Story summary response is empty")
+                }
+            } ?: return
             val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
             if (uiState.dialogState != StoryEditorDialogState.SummarizingStory) return
             // 弹窗展示生成的摘要预览，并记录关联的正文版本号
@@ -1916,33 +1943,37 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            // 发生异常时关闭加载弹窗，配置类错误改为展示可跳转的引导
-            val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
-            if (uiState.dialogState != StoryEditorDialogState.SummarizingStory) return
-            if (error is SummaryOutputBudgetTooHighException) {
-                uiState.copy(
-                    dialogState = StoryEditorDialogState.SummaryOutputBudgetTooHigh(
-                        responseTokens = error.responseTokens,
-                        contextTokens = error.contextTokens,
-                    ),
-                ).setup()
-                return
-            }
-            if (error is SummaryOutputTruncatedException) {
-                uiState.copy(dialogState = StoryEditorDialogState.SummaryTokenLimit).setup()
-                return
-            }
-            val failure = error.toGenerationFailurePresentation(
-                context = mContext, fallbackMessageResId = R.string.story_summary_failed,
-            ) ?: throw error
-            val guideDialog = failure.modelSettingsGuide?.toStoryDialogState()
-            uiState.copy(dialogState = guideDialog ?: StoryEditorDialogState.None).setup()
-            if (guideDialog == null) {
-                AppViewEvent.PopupToastMessage(failure.message).tryEmit()
-            }
+            presentStorySummaryFailure(error)
         } finally {
             mSummaryJob = null
         }
+    }
+
+    /** 关闭摘要进度，按失败原因提供设置入口或本地化提示。 */
+    private fun presentStorySummaryFailure(error: Exception) {
+        val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
+        if (uiState.dialogState != StoryEditorDialogState.SummarizingStory) return
+        // 额度和模型设置错误保留直接跳转入口，用户可以调整后重新生成。
+        val budgetDialog = when (error) {
+            is SummaryOutputBudgetTooHighException -> StoryEditorDialogState.SummaryOutputBudgetTooHigh(
+                responseTokens = error.responseTokens,
+                contextTokens = error.contextTokens,
+            )
+
+            is SummaryOutputTruncatedException -> StoryEditorDialogState.SummaryTokenLimit
+            else -> null
+        }
+        if (budgetDialog != null) {
+            uiState.copy(dialogState = budgetDialog).setup()
+            return
+        }
+        val failure = error.toGenerationFailurePresentation(
+            context = mContext,
+            fallbackMessageResId = R.string.story_summary_failed,
+        ) ?: throw error
+        val guideDialog = failure.modelSettingsGuide?.toStoryDialogState()
+        uiState.copy(dialogState = guideDialog ?: StoryEditorDialogState.None).setup()
+        if (guideDialog == null) AppViewEvent.PopupToastMessage(failure.message).tryEmit()
     }
 
     /**

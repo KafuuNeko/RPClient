@@ -1150,7 +1150,7 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
-    <string name="summary_budget_increase_message">模型已用完输出 Token，摘要尚未完成。要将摘要输出预算提高到 %1$d Token 并重新生成吗？后续摘要也会使用新预算。</string>
+    <string name="summary_budget_increase_message">模型已用完输出 Token，摘要尚未完成。要将摘要输出预算提高到 %1$d Token 并重新生成吗？生成完整摘要后，新预算会用于后续摘要。</string>
     <string name="summary_budget_increase_retry">提高预算并重试</string>
     <string name="summary_token_limit_title">摘要输出额度不足</string>
     <string name="summary_token_limit_message">摘要已达到输出 Token 上限，未保存本次结果。模型思考也会占用该额度。请前往设置页的“%1$s”→“%2$s”，提高“%3$s”后重试。</string>
@@ -1316,7 +1316,7 @@
     <string name="backup_restart_required">RPClient 需要重启才能重新打开数据。请查看下方详情，然后重启。</string>
     <string name="backup_restart_now">重启 RPClient</string>
     <string name="provider_system_prompt">模型 System Prompt</string>
-    <string name="provider_system_prompt_description">使用此模型的每次请求都会置顶添加，包括摘要与连接测试。不计入上下文预算，请自行预留额度；留空则不添加。</string>
+    <string name="provider_system_prompt_description">使用此模型的每次请求都会置顶添加，包括摘要与连接测试。单聊、群聊、故事和摘要的输入预算会计入这段指令。留空则不添加。</string>
     <string name="provider_system_prompt_placeholder">输入此模型专用的系统指令（可选）</string>
     <string name="json_export_label">导出</string>
     <string name="json_export_working">正在导出文件…</string>
@@ -1569,7 +1569,7 @@
     <string name="about_privacy_notice">隐私与数据声明</string>
     <string name="about_privacy_notice_desc">本地存储、零遥测与数据流向</string>
     <string name="about_privacy_notice_action">查看</string>
-    <string name="story_clipboard_too_large">文本太长，无法复制。</string>
+    <string name="clipboard_text_too_large">文本太长，无法复制。</string>
     <string name="provider_lan_allow">允许连接局域网模型</string>
     <string name="provider_lan_open_settings">打开系统设置以允许局域网访问</string>
     <string name="generation_error_network_lan_hint">无法连接模型服务。请检查网络连接。如果模型运行在局域网内的其他设备上，请在模型配置中允许局域网访问。</string>

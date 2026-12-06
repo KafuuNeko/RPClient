@@ -32,7 +32,11 @@ internal fun SummaryOutputBudgetDialog(
     )
 }
 
-/** 展示实际的新预算，关闭或返回均作为拒绝本次调整处理。 */
+/**
+ * 询问是否用更高预算重试当前摘要。
+ * @param proposedTokens 本次重试建议使用的输出 Token 数。
+ * @param onDecision 用户是否确认重试，关闭弹窗时也会报告拒绝。
+ */
 @Composable
 internal fun SummaryBudgetIncreaseDialog(proposedTokens: Int, onDecision: (Boolean) -> Unit) {
     AppConfirmDialog(
