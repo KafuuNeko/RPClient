@@ -205,6 +205,147 @@ class ImageConversationFlowTest {
         }
     }
 
+    /** Classic 摘要放不下覆盖边界时，正式回复仍发送原有历史。 */
+    @Test
+    fun classicSummaryBeforeReplyRequiresEarlierHistoryInItsBudget() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val sessionId = chats.createSession(
+                characterId = fixture.characters.first(),
+                title = "Classic summary before reply",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+            )
+            try {
+                // 正式回复的预算可容纳历史，摘要模型的输出预留只给短消息留下空间。
+                configureReplySummary(responseTokens = 5_800)
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                val earlier = "Earlier story clue"
+                val pending = "Current user turn"
+                chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = earlier + " Earlier scene.".repeat(1_200),
+                )
+
+                // 无有效摘要可提交时，直接发送先前构建且保留原文的回复。
+                sendChatMessageAndAwaitReply(fixture, chats, sessionId, pending)
+                assertNull(chats.getLatestSummary(sessionId))
+                val replyRequest = fixture.server.requests.single()
+                assertTrue(earlier in replyRequest)
+                assertTrue(pending in replyRequest)
+            } finally {
+                chats.deleteSession(sessionId)
+            }
+        }
+    }
+
+    /** 有效的 Classic 摘要覆盖已发送的历史，待回复消息只进入正式回复。 */
+    @Test
+    fun classicSummaryBeforeReplySavesCoveredHistoryAndKeepsThePendingTurn() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val sessionId = chats.createSession(
+                characterId = fixture.characters.first(),
+                title = "Classic summary coverage",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+            )
+            try {
+                // 为摘要留出可用输入空间，让覆盖边界和待回复消息能在两次请求中区分。
+                configureReplySummary(responseTokens = 400)
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                val earlier = "Earlier story clue"
+                val pending = "Current user turn"
+                val earlierId = chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = earlier + " An earlier turn.".repeat(80),
+                )
+
+                // 覆盖位置推进到进入摘要的原文，正式回复使用新摘要和待回复消息。
+                sendChatMessageAndAwaitReply(fixture, chats, sessionId, pending)
+                assertEquals(2, fixture.server.requests.size)
+                val (summaryRequest, replyRequest) = fixture.server.requests
+                assertTrue(earlier in summaryRequest)
+                assertFalse(pending in summaryRequest)
+                assertTrue(pending in replyRequest)
+                assertFalse(earlier in replyRequest)
+                assertEquals(earlierId, chats.getLatestSummary(sessionId)?.coveredMessageId)
+            } finally {
+                chats.deleteSession(sessionId)
+            }
+        }
+    }
+
+    /** 内容过滤终止的 Responses 摘要不提交记忆，原有历史仍用于正式回复。 */
+    @Test
+    fun filteredResponsesSummaryDoesNotAdvanceCoverageBeforeReply() = runBlocking {
+        withFixture(
+            protocol = LLMProviderProtocol.OpenAIResponses,
+            contextTokens = 8_192
+        ) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val sessionId = chats.createSession(
+                characterId = fixture.characters.first(),
+                title = "Filtered summary before reply",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+            )
+            try {
+                // 第一次请求返回带部分正文的过滤终态，第二次交付正常回复。
+                configureReplySummary(responseTokens = 400)
+                fixture.server.filterResponsesAtRequest = 1
+                val earlier = "Earlier story clue"
+                chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = earlier + " An earlier turn.".repeat(80),
+                )
+
+                // 验证过滤只影响摘要，正常回复沿用摘要之前的历史窗口。
+                sendChatMessageAndAwaitReply(fixture, chats, sessionId, "Send the normal reply")
+                assertEquals(2, fixture.server.requests.size)
+                assertTrue(earlier in fixture.server.requests.first())
+                assertTrue(earlier in fixture.server.requests.last())
+                assertNull(chats.getLatestSummary(sessionId))
+            } finally {
+                chats.deleteSession(sessionId)
+            }
+        }
+    }
+
+    /**
+     * 通过单聊发送意图等待正式回复落库。
+     * @param fixture 提供设备上下文的测试环境。
+     * @param chats 查询本轮回复的仓库。
+     * @param sessionId 测试会话 ID。
+     * @param text 用户本轮输入。
+     */
+    private suspend fun sendChatMessageAndAwaitReply(
+        fixture: Fixture,
+        chats: ChatRepository,
+        sessionId: Long,
+        text: String,
+    ) {
+        val intent = Intent(fixture.context, ChatActivity::class.java)
+            .putExtra(ChatActivity.EXTRA_SESSION_ID, sessionId.toString())
+        ActivityScenario.launch<ChatActivity>(intent).use { scenario ->
+            // 等页面恢复会话后从同一入口提交输入及发送意图。
+            lateinit var viewModel: ChatViewModel
+            scenario.onActivity { viewModel = ViewModelProvider(it)[ChatViewModel::class.java] }
+            await("chat initialization") { viewModel.uiStateFlow.value is ChatUiState.Normal }
+            viewModel.emit(ChatUiIntent.ChangeInputDraft(text))
+            viewModel.emit(ChatUiIntent.SendMessage)
+
+            // 等待角色回复落库后再关闭页面，避免生命周期取消仍在执行的请求。
+            await("assistant reply") {
+                chats.getAllChatMessagesBySessionId(sessionId)
+                    .any { it.source == ChatMessage.Source.Char && it.content.isNotBlank() }
+            }
+        }
+    }
+
     /** 让本机测试请求在当前回合按占比触发 Raw 摘要。 */
     private fun configureReplySummary(responseTokens: Int) {
         AppModel.autoSummaryEnabled = true
@@ -1307,6 +1448,9 @@ class ImageConversationFlowTest {
         var truncateAtRequest = -1
 
         @Volatile
+        var filterResponsesAtRequest = -1
+
+        @Volatile
         var stallAfterDelta: String? = null
 
         @Volatile
@@ -1365,12 +1509,19 @@ class ImageConversationFlowTest {
                             if (requests.size == truncateAtRequest) "length" else "stop"
                         val response =
                             if (failure) """{"error":{"message":"fixture failure"}}""" else """{"choices":[{"message":{"content":"A blue square is visible."},"finish_reason":"$finishReason"}]}"""
-                        // 仅匹配新协议的完整网关路径；走错端点会收到不兼容的响应。
+                        // 按真实协议端点返回对应格式，走错端点时解码会失败。
                         val interactions = route == "POST /gateway/v1/interactions HTTP/1.1"
                         val streaming =
                             interactions && JSONObject(body.toString(Charsets.UTF_8)).getBoolean("stream")
-                        val bytes =
-                            if (interactions && !failure) interactionsReply(streaming).toByteArray() else response.toByteArray()
+                        val responseBody = when {
+                            failure -> response
+                            interactions -> interactionsReply(streaming)
+                            route == "POST /responses HTTP/1.1" ->
+                                responsesReply(filtered = requests.size == filterResponsesAtRequest)
+
+                            else -> response
+                        }
+                        val bytes = responseBody.toByteArray()
                         val mimeType =
                             if (streaming && !failure) "text/event-stream" else "application/json"
                         client.getOutputStream().apply {
@@ -1384,6 +1535,25 @@ class ImageConversationFlowTest {
                     if (socket.isClosed) break
                 }
             }
+        }
+
+        /**
+         * 构造非空的模型输出，覆盖内容部分返回时的终态检查。
+         * @param filtered 是否返回内容过滤终态。
+         * @return Responses 协议的 JSON 响应正文。
+         */
+        private fun responsesReply(filtered: Boolean): String {
+            val status = if (filtered) "incomplete" else "completed"
+            val details =
+                if (filtered) ""","incomplete_details":{"reason":"content_filter"}""" else ""
+            val text = if (filtered) "Partial filtered summary." else "Normal fixture reply."
+            return """
+                {
+                    "id":"resp_fixture",
+                    "status":"$status"$details,
+                    "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"$text"}]}]
+                }
+            """.trimIndent()
         }
 
         /** 相同的合成回复经原生 JSON 和有终态的 SSE 两条链路交付。 */

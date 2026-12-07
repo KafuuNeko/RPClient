@@ -162,7 +162,18 @@ fun MarkdownMessageText(
     }
 }
 
-/** 渲染一个 Markdown 块，由消息列和故事惰性列表共用。 */
+/**
+ * 渲染一个 Markdown 块，由消息列和故事惰性列表共用。
+ * @param block 当前待渲染的 Markdown 块。
+ * @param isUser 是否沿用用户气泡的配色。
+ * @param highlightedRanges 当前文本展示坐标中的高亮范围。
+ * @param highlightedRangesByItem 按列表项下标组织的展示高亮。
+ * @param highlightedSourceRanges 尚需映射到渲染文字的原文高亮。
+ * @param inlineContent 故事长段落预先解析并已切片的行内节点。
+ * @param fullCodeText 分片代码块使用的完整复制文本。
+ * @param showCodeHeader 当前分片是否展示代码块标题和操作。
+ * @param onCopyCodeBlock 复制代码块的回调。
+ */
 @Composable
 internal fun MarkdownBlockContent(
     block: MarkdownBlock,
@@ -175,6 +186,7 @@ internal fun MarkdownBlockContent(
     showCodeHeader: Boolean = true,
     onCopyCodeBlock: ((String) -> Unit)? = null,
 ) {
+    // 消息气泡与故事页面沿用各自前景色，引用和代码背景随容器透明度变化。
     val textColor =
         if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.onSurface
     val linkColor = if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.primary
@@ -187,6 +199,7 @@ internal fun MarkdownBlockContent(
     } else {
         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f * LocalPageBubbleOpacity.current)
     }
+    // 按块类型保留排版；长块分片沿用传入的行内节点、原文高亮和完整复制内容。
     when (block) {
         is MarkdownBlock.Paragraph -> MarkdownInlineText(
             content = block.content,

@@ -14,7 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.net.toUri
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiIntent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiState
-import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.RequestLocalNetworkAccess
+import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditViewEvent
 import me.kafuuneko.rpclient.feature.llmprovideredit.ui.LLMProviderEditLayout
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
@@ -65,13 +65,17 @@ class LLMProviderEditActivity : CoreActivityWithEvent() {
         mViewModel.emit(LLMProviderEditUiIntent.LocalNetworkPermissionChanged(missing = isLocalNetworkPermissionMissing()))
     }
 
-    /** 处理模型配置页发起的系统授权操作。 */
+    /**
+     * 处理模型配置页发起的系统授权操作。
+     * @param viewEvent 当前需要执行的宿主操作。
+     */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
-        if (viewEvent !is RequestLocalNetworkAccess) {
+        if (viewEvent !is LLMProviderEditViewEvent.RequestLocalNetworkAccess) {
             super.onReceivedViewEvent(viewEvent)
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) return
+        // 系统拒绝再次弹出授权时，用户仍可从应用设置更改权限。
         if (viewEvent.openSettings) {
             startActivity(
                 Intent(

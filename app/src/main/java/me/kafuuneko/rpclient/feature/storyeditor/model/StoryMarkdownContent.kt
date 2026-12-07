@@ -216,11 +216,17 @@ private fun MarkdownSourceText.toItems(
     return items
 }
 
-/** 大段落先解析语法，再分割文字和样式，格式定界符不会在切片边缘泄露。 */
+/**
+ * 为大段落生成可分片的行内样式和位置映射。
+ * @param source 带原文映射的行内 Markdown。
+ * @param checkCancelled 在后台解析过程中检查取消的回调。
+ * @return 可切片的渲染文本、原文位置和行内样式。
+ */
 private fun compileStoryInline(
     source: MarkdownSourceText,
     checkCancelled: () -> Unit,
 ): StoryInlineProjection {
+    // 在语法解析时记录实际可见字符的位置，使分片边界不包含格式定界符。
     val visible = StringBuilder()
     val mapping = mutableListOf<MarkdownSourceSpan>()
     val parsed = MarkdownParser.parseInlineWithSource(source.text) { start, end ->
@@ -229,6 +235,7 @@ private fun compileStoryInline(
         mapping += part.spans.map { it.copy(textStart = visible.length + it.textStart) }
         visible.append(part.text)
     }
+    // 样式沿用完整节点的嵌套关系，跨分片的加粗和链接仍可正确恢复。
     val leaves = mutableListOf<StoryInlineLeaf>()
     var offset = 0
     collectInlineLeaves(parsed, emptyList()) { text, isCode, wrappers ->

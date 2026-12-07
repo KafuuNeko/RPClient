@@ -10,9 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -29,6 +34,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -42,12 +48,20 @@ import me.kafuuneko.rpclient.feature.storyeditor.model.StoryMarkdownContent
 import me.kafuuneko.rpclient.ui.widgets.MarkdownBlockContent
 import me.kafuuneko.rpclient.ui.widgets.draggableLazyListScrollIndicator
 
-/** 只组合可见的 Markdown 展示项，以原文偏移同步编辑器与阅读位置。 */
+/**
+ * 只组合可见的 Markdown 展示项，以原文偏移同步编辑器与阅读位置。
+ * @param document 当前章节的文档版本与定位信息。
+ * @param controller 编辑和预览共用的定位控制器。
+ * @param isStreaming 是否正在接收续写片段。
+ * @param onCopyChapterDraft 请求复制整章原文。
+ * @param onCopyCodeBlock 请求复制一个代码块的原文。
+ */
 @Composable
 internal fun StoryMarkdownPreview(
     document: StoryEditorDocument,
     controller: StoryMarkdownEditorController,
     isStreaming: Boolean,
+    onCopyChapterDraft: () -> Unit,
     onCopyCodeBlock: (String) -> Unit,
 ) {
     StoryMarkdownParsingEffect(
@@ -85,6 +99,7 @@ internal fun StoryMarkdownPreview(
             parsed = parsed,
             range = range,
             scroll = scroll,
+            onCopyChapterDraft = onCopyChapterDraft,
             onCopyCodeBlock = onCopyCodeBlock,
         )
         if (parsed == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -165,6 +180,7 @@ private fun StoryMarkdownList(
     parsed: StoryMarkdownContent?,
     range: StoryEditedTextRange?,
     scroll: LazyListState,
+    onCopyChapterDraft: () -> Unit,
     onCopyCodeBlock: (String) -> Unit,
 ) {
     val items = parsed?.items.orEmpty()
@@ -175,9 +191,22 @@ private fun StoryMarkdownList(
     val accent = MaterialTheme.colorScheme.primary
     val selectionColors =
         remember(accent) { TextSelectionColors(accent, accent.copy(alpha = 0.35f)) }
+    val selection = rememberSelectionState()
+    val copyDraftLabel = stringResource(R.string.story_copy_draft)
+    // 惰性列表的全选只包含已组合段落。整章复制由草稿负责，手动选区仍可单独复制。
+    val selectionModifier = Modifier
+        .fillMaxSize()
+        .filterTextContextMenuComponents { it.key != TextContextMenuKeys.SelectAllKey }
+        .appendTextContextMenuComponents {
+            item(key = R.string.story_copy_draft, label = copyDraftLabel) {
+                onCopyChapterDraft()
+                selection.clear()
+                close()
+            }
+        }
     CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
         // 跨段落与代码分片拖选需要共用选择协调器。列表仍只组合可见区域。
-        SelectionContainer(modifier = Modifier.fillMaxSize()) {
+        SelectionContainer(state = selection, modifier = selectionModifier) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()

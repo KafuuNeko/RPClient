@@ -90,6 +90,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptBuildContext
 import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
@@ -3001,6 +3002,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 val prepared = prepareSummaryForBudget(
                     sessionId = sessionId,
                     manual = manual,
+                    beforeReply = beforeReply,
                     templates = promptTemplates,
                     summaryMode = summaryMode,
                     data = data.copy(provider = attemptProvider),
@@ -3150,15 +3152,27 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
     }
 
-    /** 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。 */
+    /**
+     * 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。
+     * @param sessionId 当前会话 ID。
+     * @param manual 是否由用户主动触发。
+     * @param beforeReply 是否需要将待回复的末条原文留给正式回复。
+     * @param templates 本轮固定的预设快照。
+     * @param summaryMode 本轮固定的历史选择策略。
+     * @param data 会话、角色和本次尝试的摘要模型配置。
+     * @param draft 手动操作使用的当前草稿和历史版本。
+     * @return 本次预算下可发送的请求，无候选时返回 null。
+     */
     private suspend fun prepareSummaryForBudget(
         sessionId: Long,
         manual: Boolean,
+        beforeReply: Boolean,
         templates: PromptTemplateSnapshot,
         summaryMode: SummaryMode,
         data: AutoSummaryData,
         draft: SummaryDraftContext?,
     ): PreparedSummaryRequest? {
+        // Raw 按预算逐步扩窗，Classic 直接读取受历史条数设置约束的近期窗口。
         val maximumCandidates = summaryCandidateMessageLimit(
             maxContextTokens = data.provider.contextTokens,
             responseTokens = data.provider.maxTokens,
@@ -3191,6 +3205,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             templates = templates,
             sessionId = sessionId,
             manual = manual,
+            beforeReply = beforeReply,
             data = data,
             initialContext = initialContext,
             initialWindowSize = initialWindowSize,
@@ -3264,6 +3279,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * 返回连续前缀。重做范围超出单次预算时，先用临时记忆处理前缀，直到末批覆盖原末尾。
      * @param sessionId 单聊会话 ID。
      * @param manual 是否允许覆盖末条消息或重做当前摘要。
+     * @param beforeReply 是否在正式回复前准备摘要。
      * @param data 固定的会话、角色和模型配置。
      * @param initialContext 初次读取的摘要窗口。
      * @param initialWindowSize 初次读取窗口的条数上限。
@@ -3276,13 +3292,14 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun prepareSummaryRequest(
         sessionId: Long,
         manual: Boolean,
+        beforeReply: Boolean,
         data: AutoSummaryData,
         initialContext: ChatSummaryGenerationContext,
         initialWindowSize: Int,
         maximumCandidates: Int,
         templates: PromptTemplateSnapshot,
         mode: SummaryMode,
-        draft: SummaryDraftContext? = null,
+        draft: SummaryDraftContext?,
     ): PreparedSummaryRequest? {
         if (mode == SummaryMode.Classic) {
             return buildClassicSummaryRequest(
@@ -3292,6 +3309,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 windowSize = initialWindowSize,
                 templates = templates,
                 manual = manual,
+                beforeReply = beforeReply,
                 draft = draft,
             )
         }
@@ -3438,6 +3456,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * 使用近期普通聊天上下文生成 Classic 摘要请求。
      *
      * - 手动摘要覆盖末条原文；自动摘要保留末条作为后续回复的直接上下文。
+     * - 回复前摘要只发送待回复消息之前的历史，且覆盖边界必须进入实际请求。
      * - 乐观快照仍校验原始消息和旧摘要，网络失败或输入变更不会推进位置。
      * @param sessionId 单聊会话 ID。
      * @param data 会话、角色及摘要模型。
@@ -3445,8 +3464,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * @param windowSize 查询使用的近期窗口大小。
      * @param templates 本轮预设快照。
      * @param manual 是否允许覆盖末条消息或重做当前摘要。
+     * @param beforeReply 是否在正式回复前准备摘要。
      * @param draft 手动操作使用的当前草稿和历史版本。
-     * @return 可以提交的摘要请求；未找到可覆盖的消息时返回 null。
+     * @return 可以提交的摘要请求；无法覆盖目标消息时返回 null。
      */
     private suspend fun buildClassicSummaryRequest(
         sessionId: Long,
@@ -3455,14 +3475,19 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         windowSize: Int,
         templates: PromptTemplateSnapshot,
         manual: Boolean,
-        draft: SummaryDraftContext? = null,
+        beforeReply: Boolean,
+        draft: SummaryDraftContext?,
     ): PreparedSummaryRequest? {
+        // 普通 Prompt 会保护末条历史。回复前将这份预算留给可覆盖的历史消息。
+        val candidates = if (beforeReply) context.messages.dropLast(1) else context.messages
         val boundaryIndex =
-            if (manual) context.messages.lastIndex else context.messages.lastIndex - 1
-        val boundary = context.messages.getOrNull(boundaryIndex)?.id ?: return null
+            if (manual || beforeReply) candidates.lastIndex else candidates.lastIndex - 1
+        val boundary = candidates.getOrNull(boundaryIndex)?.id ?: return null
         // 读取原始图文快照后复核摘要基线，避免预算构建和写回使用不同版本。
-        val snapshot =
-            mChatRepository.getSummaryInputSnapshot(sessionId, context.messages.map { it.id })
+        val snapshot = mChatRepository.getSummaryInputSnapshot(
+            sessionId = sessionId,
+            messageIds = candidates.map { it.id },
+        )
         require(
             mChatRepository.getSummaryGenerationContext(
                 sessionId = sessionId,
@@ -3492,6 +3517,15 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 AppModel.summaryWordsLimit
             ),
         )
+        if (beforeReply) {
+            // Prompt 正则可能移除边界消息，只有实际发送该消息才能推进覆盖位置。
+            val coversBoundary = built.inspection.items.any { item ->
+                item.sources.any { source ->
+                    source.kind == PromptSourceKind.ChatHistory && source.referenceId == boundary
+                }
+            }
+            if (!coversBoundary) return null
+        }
         return PreparedSummaryRequest(
             request = built.request,
             coveredMessageId = boundary,

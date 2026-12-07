@@ -228,6 +228,9 @@ internal fun StoryTextEditor(
                     document = shownDocument,
                     controller = controller,
                     isStreaming = streaming,
+                    onCopyChapterDraft = {
+                        StoryEditorUiIntent.CopyChapterDraft(document.chapterId).emit()
+                    },
                     onCopyCodeBlock = { StoryEditorUiIntent.CopyCodeBlock(it).emit() },
                 )
             } else {
@@ -294,8 +297,10 @@ private fun StoryNativeEditor(
     }
 }
 
+/** 将 Compose 正文样式转换成原生编辑器所需的像素尺寸和配色。 */
 @Composable
 private fun storyNativeTextStyle(): StoryNativeTextStyle {
+    // 通过当前字体解析器跟随 Compose 预览所用的字重、字形和字体回退。
     val typography = MaterialTheme.typography.bodyLarge
     val density = LocalDensity.current
     val colors = MaterialTheme.colorScheme
@@ -305,6 +310,7 @@ private fun storyNativeTextStyle(): StoryNativeTextStyle {
         fontStyle = typography.fontStyle ?: FontStyle.Normal,
         fontSynthesis = typography.fontSynthesis ?: FontSynthesis.All,
     ).value as? Typeface
+    // 原生字距以 em 为单位，主题中用绝对尺寸定义的字距需要按实际字号换算。
     return with(density) {
         val fontSize = typography.fontSize.toPx()
         val spacing = typography.letterSpacing

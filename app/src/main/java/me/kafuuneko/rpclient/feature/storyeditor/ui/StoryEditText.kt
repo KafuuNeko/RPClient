@@ -1,7 +1,9 @@
 package me.kafuuneko.rpclient.feature.storyeditor.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
+import android.graphics.text.LineBreaker
 import android.os.Build
 import android.text.Editable
 import android.text.InputFilter
@@ -16,6 +18,8 @@ import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.ViewStructure
+import android.view.autofill.AutofillValue
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -134,7 +138,9 @@ internal data class StoryScrollMetrics(val offset: Int, val maxOffset: Int, val 
  *
  * - Android 按受影响的段落更新 DynamicLayout，文档变化通过原生 Editable 做局部替换。
  * - 输入、外部修订和未落库的 AI 文本分别跟踪版本，程序化更新不会写回手动编辑历史。
+ * - 使用系统 Material 主题的原生控件，正文样式由编辑器统一设置。
  */
+@SuppressLint("AppCompatCustomView")
 internal class StoryEditText(
     context: Context,
     private val mChapterId: Long,
@@ -160,7 +166,7 @@ internal class StoryEditText(
     private val mReportComposition = Runnable { reportComposition() }
 
     init {
-        // 文档由 Room 恢复，避免把正文交给 Autofill 或 Activity 状态事务。
+        // 正文由 Room 恢复，自动填充回调单独隔离正文的读取和写入。
         importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         isSaveEnabled = false
         background = null
@@ -170,7 +176,7 @@ internal class StoryEditText(
         setHorizontallyScrolling(false)
         setPadding(0, 0, 0, 0)
         includeFontPadding = false
-        breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+        breakStrategy = SIMPLE_BREAK_STRATEGY
         hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
 
         // 在外部修订还未送达视图时，输入法不能编辑旧版本。
@@ -450,6 +456,34 @@ internal class StoryEditText(
         mNativeScroll.detach(this)
     }
 
+    /**
+     * 声明正文控件不接受系统自动填充。
+     * @return 无自动填充类型。
+     */
+    override fun getAutofillType(): Int = AUTOFILL_TYPE_NONE
+
+    /**
+     * 禁止系统读取正文作为自动填充值。
+     * @return 始终为空，正文由故事草稿管理。
+     */
+    override fun getAutofillValue(): AutofillValue? = null
+
+    /**
+     * 显式请求自动填充时也只提供节点标识，避免 TextView 收集整章正文。
+     * @param structure 系统请求填充的视图结构。
+     * @param flags 本次结构收集的标志。
+     */
+    override fun dispatchProvideAutofillStructure(structure: ViewStructure, flags: Int) {
+        structure.setAutofillId(autofillId)
+        structure.setDataIsSensitive(true)
+    }
+
+    /**
+     * 忽略可能仍由系统送达的填充结果，保护当前草稿。
+     * @param value 系统建议填入的值。
+     */
+    override fun autofill(value: AutofillValue) = Unit
+
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         mNativeScroll.update(this)
@@ -606,3 +640,7 @@ internal class StoryEditText(
 
 private const val UNBOUND_VERSION = -1L
 private const val SCROLL_IDLE_DELAY_MILLIS = 120L
+
+// 简单断行在旧版 TextView 中使用相同的常量值，编译后也不需要加载 LineBreaker。
+@Suppress("InlinedApi")
+private const val SIMPLE_BREAK_STRATEGY = LineBreaker.BREAK_STRATEGY_SIMPLE

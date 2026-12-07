@@ -137,6 +137,9 @@ sealed class StoryEditorUiIntent {
 
     data class CopyPromptItem(val text: String) : StoryEditorUiIntent()
 
+    /** 复制当前章节的完整草稿原文。 */
+    data class CopyChapterDraft(val chapterId: Long) : StoryEditorUiIntent()
+
     /** 复制 Markdown 预览中单个代码块的纯文本内容。 */
     data class CopyCodeBlock(val content: String) : StoryEditorUiIntent()
 

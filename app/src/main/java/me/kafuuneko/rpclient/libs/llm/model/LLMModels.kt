@@ -329,8 +329,9 @@ fun LLMGenerationResponse.isOutputTokenLimitReached(): Boolean {
 
 /**
  * 判断正文是否被服务端标为不完整；摘要不能使用此类正文推进记忆覆盖边界。
- * @return 已达到输出上限或服务端明确返回不完整终态时为 true。
+ * @return 已达到输出上限、被内容过滤截断或收到其他明确的不完整终态时为 true。
  */
 fun LLMGenerationResponse.isOutputIncomplete(): Boolean {
-    return isOutputTokenLimitReached() || finishReason?.trim()?.lowercase() == "incomplete"
+    val reason = finishReason?.trim()?.lowercase()
+    return isOutputTokenLimitReached() || reason == "incomplete" || reason == "content_filter"
 }

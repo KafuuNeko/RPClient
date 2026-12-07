@@ -27,8 +27,8 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEdi
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditTestState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiIntent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiState
+import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditViewEvent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LocalNetworkAccess
-import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.RequestLocalNetworkAccess
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
@@ -123,7 +123,9 @@ class LLMProviderEditViewModel :
     private fun onAllowLocalNetwork() {
         val state = getOrNull<LLMProviderEditUiState.Normal>() ?: return
         if (state.localNetworkAccess == LocalNetworkAccess.Available) return
-        RequestLocalNetworkAccess(openSettings = state.localNetworkAccess == LocalNetworkAccess.SettingsRequired).tryEmit()
+        LLMProviderEditViewEvent.RequestLocalNetworkAccess(
+            openSettings = state.localNetworkAccess == LocalNetworkAccess.SettingsRequired,
+        ).tryEmit()
     }
 
     /** 处理返回操作，检查未保存修改并弹出二次确认弹窗。 */

@@ -57,16 +57,29 @@ internal class StoryDraft {
     val length: Int
         get() = mBuffer?.length ?: requireNotNull(mSnapshot).length
 
+    /**
+     * 按需生成正文快照，同一版本内复用已有的不可变全文。
+     * @return 当前草稿的正文。
+     */
     fun snapshot(): String {
         return mSnapshot ?: requireNotNull(mBuffer).toString().also { mSnapshot = it }
     }
 
+    /**
+     * 在换章或重载时用新正文建立独立的草稿版本。
+     * @param content 新版本的完整正文。
+     */
     fun reset(content: String) {
         mBuffer = null
         mSnapshot = content
         version++
     }
 
+    /**
+     * 在原文仍匹配时应用局部补丁，正文变化后使全文快照失效。
+     * @param patch 基于当前正文坐标的替换。
+     * @return 已接受补丁时为 true，原文已变化或范围不匹配时为 false。
+     */
     fun apply(patch: StoryTextPatch): Boolean {
         if (!patch.matches(mBuffer ?: requireNotNull(mSnapshot))) return false
         if (patch.replacedText == patch.insertedText) return true

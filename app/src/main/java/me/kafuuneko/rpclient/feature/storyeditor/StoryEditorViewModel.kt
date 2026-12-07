@@ -180,7 +180,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     private var mStoryRevision = 0L
 
     private val mDraft = StoryDraft()
-    private val draftContent: String
+    private val mDraftContent: String
         get() = mDraft.snapshot()
 
     private var mPersistedDraftVersion = 0L
@@ -326,7 +326,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     @MainThread
     internal fun readDraft(chapterId: Long): StoryDraftSnapshot? {
         if (chapterId != mChapter?.id) return null
-        return StoryDraftSnapshot(mDraft.version, draftContent)
+        return StoryDraftSnapshot(mDraft.version, mDraftContent)
     }
 
     /** 输入过滤器与提交入口共用版本及锁校验，覆盖 Compose 尚未重绘的间隔。 */
@@ -570,7 +570,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     private fun onCopyConflictDraft() {
         val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
         if (uiState.topBarState.saveState != StorySaveState.Conflict) return
-        StoryEditorViewEvent.CopyDraft(draftContent).tryEmit()
+        StoryEditorViewEvent.CopyDraft(mDraftContent).tryEmit()
     }
 
     /**
@@ -1108,7 +1108,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         val settings = uiState.pageState as? StoryEditorPageState.Settings ?: return
         if (settings.isSaving || uiState.dialogState != StoryEditorDialogState.None) return
         // 校验正文是否为空
-        if (draftContent.isBlank()) {
+        if (mDraftContent.isBlank()) {
             AppViewEvent.PopupToastMessageByResId(R.string.story_summary_empty_document).tryEmit()
             return
         }
@@ -1139,7 +1139,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             chapterId = requireNotNull(mChapter).id,
             memory = currentSettings.memory,
             currentSummary = currentSettings.summary,
-            sourceContent = draftContent,
+            sourceContent = mDraftContent,
             sourceStoryRevision = mStoryRevision,
             sourceChapterRevision = mRevision,
             provider = provider,
@@ -1582,6 +1582,19 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     private fun onCopyPromptItem(intent: StoryEditorUiIntent.CopyPromptItem) {
         if (!isStateOf<StoryEditorUiState.Normal>()) return
         StoryEditorViewEvent.CopyPromptText(intent.text).tryEmit()
+    }
+
+    /**
+     * 将当前章节的完整草稿交给宿主复制，章节切换后忽略旧预览发出的操作。
+     * @param intent 用户操作时看到的章节 ID。
+     */
+    @UiIntentObserver(StoryEditorUiIntent.CopyChapterDraft::class)
+    private fun onCopyChapterDraft(intent: StoryEditorUiIntent.CopyChapterDraft) {
+        val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
+        if (uiState.pageState != StoryEditorPageState.Editor) return
+        val content = readDraft(intent.chapterId)?.content ?: return
+        if (content.isEmpty()) return
+        StoryEditorViewEvent.CopyDraft(content).tryEmit()
     }
 
     /**
@@ -2034,7 +2047,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             return
         }
         // 将不可变正文交给后台 Prompt 构建，草稿容器由主线程独占。
-        val sourceContent = draftContent
+        val sourceContent = mDraftContent
         val buildResult = try {
             val provider = withContext(Dispatchers.IO) {
                 mProviderSelectionResolver.requireDefaultProvider()
@@ -2790,7 +2803,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             return@withLock true
         }
         val versionToSave = mDraft.version
-        val contentToSave = draftContent
+        val contentToSave = mDraftContent
         val guidanceToSave = mDraftGuidance
         val expectedRevision = mRevision
         val chapter = mChapter ?: return@withLock false
