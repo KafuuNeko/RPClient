@@ -86,7 +86,7 @@ import me.kafuuneko.rpclient.ui.theme.NarratorAvatarColor
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.LocalPageBubbleOpacity
 import me.kafuuneko.rpclient.ui.widgets.LocalPageTopBarOpacity
-import me.kafuuneko.rpclient.ui.widgets.NoProviderBanner
+import me.kafuuneko.rpclient.ui.widgets.ProviderStatusBanner
 import me.kafuuneko.rpclient.ui.widgets.SummaryBudgetNotice
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.RpAvatar
@@ -125,9 +125,11 @@ internal fun ChatNormalPage(
             onBack = { ChatUiIntent.Back.emit() },
             emit = emit,
         )
-        if (!state.hasAvailableProvider) {
-            NoProviderBanner(onClick = { ChatUiIntent.OpenProviderSettings.emit() })
-        }
+        ProviderStatusBanner(
+            bannerState = state.providerBannerState,
+            onOpenProviderSettings = { ChatUiIntent.OpenProviderSettings.emit() },
+            onAllowLocalNetwork = { ChatUiIntent.AllowLocalNetwork.emit() },
+        )
         conversation.summaryBudgetNoticeResId?.let { messageResId ->
             SummaryBudgetNotice(
                 messageResId = messageResId,

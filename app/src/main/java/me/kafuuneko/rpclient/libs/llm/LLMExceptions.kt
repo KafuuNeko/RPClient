@@ -37,10 +37,11 @@ class LLMResponseException(val code: String? = null) : IllegalStateException(
     "The model service could not complete the response"
 )
 
-/** 为模型调用异常附加可安全展示的配置名称，不包含凭据或请求内容。 */
+/** 为模型调用异常附加可安全展示的配置名称与网络类型标记，不包含凭据、地址或请求内容。 */
 class LLMProviderRequestException(
     val providerName: String,
-    val requestCause: Throwable
+    val requestCause: Throwable,
+    val mayRequireLocalNetwork: Boolean = true,
 ) : IllegalStateException(
     "The model request failed for the selected configuration",
     requestCause
@@ -118,7 +119,9 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
             throwable.cause!!
         ) else GenerationFailure.RequestFailure
 
-        is IOException -> GenerationFailure.Network
+        is IOException,
+        is SecurityException -> GenerationFailure.Network
+
         is LLMEmptyResponseException -> GenerationFailure.EmptyResponse(throwable.outputTokenLimitReached)
         else -> GenerationFailure.Unknown
     }

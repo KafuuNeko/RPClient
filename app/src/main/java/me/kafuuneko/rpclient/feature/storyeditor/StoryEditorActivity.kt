@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.storyeditor
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -19,6 +20,8 @@ import me.kafuuneko.rpclient.feature.storyeditor.ui.StoryDraftAccess
 import me.kafuuneko.rpclient.feature.storyeditor.ui.StoryEditorLayout
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
+import me.kafuuneko.rpclient.libs.llm.launchLocalNetworkAccessRequest
+import me.kafuuneko.rpclient.libs.llm.shouldShowLocalNetworkPermissionRationale
 import me.kafuuneko.rpclient.libs.search.SearchNavigation
 import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
 
@@ -54,6 +57,11 @@ class StoryEditorActivity : CoreActivityWithEvent() {
     private val mStoryExporter = registerForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri -> uri?.let { uri -> mViewModel.emit(StoryEditorUiIntent.ExportStoryResult(uri)) } }
+
+    private val mLocalNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            publishLocalNetworkPermission()
+        }
 
     /** 将编辑器的一次性系统操作交给宿主处理。 */
     override fun getViewEventFlow() = mViewModel.viewEventFlow
@@ -94,10 +102,21 @@ class StoryEditorActivity : CoreActivityWithEvent() {
         )
     }
 
-    /** 恢复时刷新编辑器可用的模型及预览设置。 */
+    /** 恢复时刷新编辑器可用的模型、局域网权限及预览设置。 */
     override fun onResume() {
         super.onResume()
+        publishLocalNetworkPermission()
         mViewModel.emit(StoryEditorUiIntent.Resume)
+    }
+
+    /** 在授权弹窗结束或从设置返回时读取系统的权限说明标记。 */
+    private fun publishLocalNetworkPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) return
+        mViewModel.emit(
+            StoryEditorUiIntent.LocalNetworkPermissionChanged(
+                showRationale = shouldShowLocalNetworkPermissionRationale(),
+            ),
+        )
     }
 
     /** 页面退到后台前启动草稿保存，覆盖尚在防抖窗口内的编辑。 */
@@ -150,6 +169,11 @@ class StoryEditorActivity : CoreActivityWithEvent() {
                 )
                 finish()
             }
+
+            is StoryEditorViewEvent.RequestLocalNetworkAccess -> launchLocalNetworkAccessRequest(
+                openSettings = viewEvent.openSettings,
+                launcher = mLocalNetworkPermission,
+            )
 
             else -> super.onReceivedViewEvent(viewEvent)
         }

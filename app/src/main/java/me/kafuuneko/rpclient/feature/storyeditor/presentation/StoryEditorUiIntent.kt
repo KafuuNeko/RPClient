@@ -171,4 +171,12 @@ sealed class StoryEditorUiIntent {
     data object Resume : StoryEditorUiIntent()
 
     data object DismissDialog : StoryEditorUiIntent()
+
+    /** 同步 Android 17 局域网访问权限的实时状态与说明弹窗标记。 */
+    data class LocalNetworkPermissionChanged(
+        val showRationale: Boolean,
+    ) : StoryEditorUiIntent()
+
+    /** 用户点击故事编辑器顶部局域网授权横幅。 */
+    data object AllowLocalNetwork : StoryEditorUiIntent()
 }

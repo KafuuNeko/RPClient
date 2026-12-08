@@ -71,6 +71,8 @@ import me.kafuuneko.rpclient.feature.storyeditor.presentation.canEditStructure
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.moveChapterForDrag
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.toStoryDialogState
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.toStoryGenerationFailure
+import me.kafuuneko.rpclient.model.ProviderBannerState
+import me.kafuuneko.rpclient.model.resolveProviderBannerState
 import me.kafuuneko.rpclient.model.toGenerationFailurePresentation
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.appearance.BackgroundPage
@@ -80,6 +82,9 @@ import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.defaults.DefaultNames
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
+import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
 import me.kafuuneko.rpclient.libs.prompt.macro.resolveCharacterUserMacros
@@ -188,6 +193,9 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
 
     /** 当前章节内存中的持续续写引导草稿。 */
     private var mDraftGuidance = ""
+    private val mLocalNetworkPermissionStore by inject<LocalNetworkPermissionStore>()
+    private var mLocalNetworkAccess = LocalNetworkAccess.Available
+    private var mHasExplicitLocalNetworkProvider = false
 
     /** 上一次成功持久化落库的章节续写引导。 */
     private var mPersistedGuidance = ""
@@ -298,10 +306,9 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
                 ?.let { intRange -> StoryEditedTextRange(intRange.first, intRange.last + 1) }
         }
         publishDocument(content = chapter.content, searchRange = searchRange)
-        // 检查全局是否存在已启用的模型服务配置
-        val hasAvailableProvider = withContext(Dispatchers.IO) {
-            mLLMRepository.getSelectedProvider() != null
-        }
+        // 检查全局与摘要模型配置的可用性及明确局域网地址
+        val (hasAvailableProvider, hasExplicitLocalNetworkProvider) = loadProviderAvailability()
+        mHasExplicitLocalNetworkProvider = hasExplicitLocalNetworkProvider
         // 建立初始 UI 状态
         StoryEditorUiState.Normal(
             storyId = story.id,
@@ -318,7 +325,11 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
                 lorebookEntryCount = lorebookEntryCount,
             ),
             continuationInputState = StoryContinuationInputState(guidanceDraft = chapter.continuationGuidance),
-            hasAvailableProvider = hasAvailableProvider,
+            providerBannerState = resolveProviderBannerState(
+                hasAvailableProvider = hasAvailableProvider,
+                hasExplicitLocalNetworkProvider = hasExplicitLocalNetworkProvider,
+                localNetworkAccess = mLocalNetworkAccess,
+            ),
         ).setup()
     }
 
@@ -450,24 +461,71 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     }
 
     /**
-     * 页面从后台恢复时的刷新处理，更新模型服务配置可用状态。
+     * 同步系统局域网权限状态并刷新故事编辑器顶部授权横幅。
+     * @param intent 页面宿主上报的系统权限说明标记。
+     */
+    @UiIntentObserver(StoryEditorUiIntent.LocalNetworkPermissionChanged::class)
+    private suspend fun onLocalNetworkPermissionChanged(
+        intent: StoryEditorUiIntent.LocalNetworkPermissionChanged,
+    ) {
+        // 权限回调可能先于页面初始化，加载完成后也使用这份快照。
+        val access = mLocalNetworkPermissionStore.sync(showRationale = intent.showRationale)
+        mLocalNetworkAccess = access
+        val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
+        // 权限回调只刷新横幅，沿用当前的模型选择与编辑状态。
+        uiState.copy(
+            providerBannerState = resolveProviderBannerState(
+                hasAvailableProvider = uiState.hasAvailableProvider,
+                hasExplicitLocalNetworkProvider = mHasExplicitLocalNetworkProvider,
+                localNetworkAccess = access,
+            ),
+        ).setup()
+    }
+
+    /** 在故事编辑器中直接发起局域网访问授权。 */
+    @UiIntentObserver(StoryEditorUiIntent.AllowLocalNetwork::class)
+    private fun onAllowLocalNetwork() {
+        val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
+        val banner = uiState.providerBannerState as? ProviderBannerState.LocalNetworkPermission
+            ?: return
+        StoryEditorViewEvent.RequestLocalNetworkAccess(openSettings = banner.openSettings).tryEmit()
+    }
+
+    /**
+     * 页面从后台恢复时的刷新处理，更新模型服务配置可用状态与局域网授权提示。
      */
     @UiIntentObserver(StoryEditorUiIntent.Resume::class)
     private suspend fun onResume() {
+        if (!isStateOf<StoryEditorUiState.Normal>()) return
+        val (hasAvailableProvider, hasExplicitLocalNetworkProvider) = loadProviderAvailability()
+        // 模型查询期间可能仍在生成，合并到查询完成时的编辑器状态。
         val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
-        val hasAvailableProvider = withContext(Dispatchers.IO) {
-            mLLMRepository.getSelectedProvider() != null
-        }
+        mHasExplicitLocalNetworkProvider = hasExplicitLocalNetworkProvider
+        val bannerState = resolveProviderBannerState(
+            hasAvailableProvider = hasAvailableProvider,
+            hasExplicitLocalNetworkProvider = hasExplicitLocalNetworkProvider,
+            localNetworkAccess = mLocalNetworkAccess,
+        )
         val markdownEnabled = AppModel.storyMarkdownRenderingEnabled
-        if (uiState.hasAvailableProvider != hasAvailableProvider
+        if (uiState.providerBannerState != bannerState
             || uiState.contentState.markdownRenderingEnabled != markdownEnabled
         ) {
             uiState.copy(
-                hasAvailableProvider = hasAvailableProvider,
+                providerBannerState = bannerState,
                 contentState = uiState.contentState.copy(markdownRenderingEnabled = markdownEnabled),
             ).setup()
         }
     }
+
+    /** 查询故事续写与摘要生效的模型配置，返回是否可用及是否明确指向局域网主机。 */
+    private suspend fun loadProviderAvailability(): Pair<Boolean, Boolean> =
+        withContext(Dispatchers.IO) {
+            val selectedProvider = mLLMRepository.getSelectedProvider()
+            val summaryProvider = mProviderSelectionResolver.getSummaryProviderOrNull()
+            val hasExplicitLocalNetworkProvider = listOfNotNull(selectedProvider, summaryProvider)
+                .any { provider -> isExplicitLocalNetworkHost(provider.baseUrl) }
+            (selectedProvider != null) to hasExplicitLocalNetworkProvider
+        }
 
     /** 关闭摘要预算提示并打开通用摘要设置，返回后可重新发起摘要。 */
     @UiIntentObserver(StoryEditorUiIntent.OpenSummarySettings::class)

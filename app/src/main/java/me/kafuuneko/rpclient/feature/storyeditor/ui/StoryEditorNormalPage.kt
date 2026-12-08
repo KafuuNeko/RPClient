@@ -67,7 +67,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -115,7 +115,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.LocalPageBottomBarOpacity
 import me.kafuuneko.rpclient.ui.widgets.LocalPageContentOpacity
 import me.kafuuneko.rpclient.ui.widgets.LocalPageTopBarOpacity
-import me.kafuuneko.rpclient.ui.widgets.NoProviderBanner
+import me.kafuuneko.rpclient.ui.widgets.ProviderStatusBanner
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
@@ -148,7 +148,7 @@ internal fun StoryEditorNormalPage(
     val markdownController =
         rememberStoryMarkdownController(document, state.contentState.markdownRenderingEnabled)
     // 窗口等级不随 IME 开合变化，避免输入时切换布局并打断焦点。
-    val layoutMode = storyEditorLayoutMode(currentWindowAdaptiveInfo().windowSizeClass)
+    val layoutMode = storyEditorLayoutMode(currentWindowAdaptiveInfoV2().windowSizeClass)
     CompositionLocalProvider(LocalStoryMarkdownEditorController provides markdownController) {
         StoryEditorScaffold(
             state = state,
@@ -172,8 +172,8 @@ private fun StoryEditorScaffold(
     onContinue: (() -> Unit)?,
     emit: StoryEditorUiIntent.() -> Unit,
 ) {
-    val showProviderBanner = !state.hasAvailableProvider
-        && (layoutMode == StoryEditorLayoutMode.Regular || !WindowInsets.isImeVisible)
+    val showTopBanner =
+        layoutMode == StoryEditorLayoutMode.Regular || !WindowInsets.isImeVisible
     AppPageScaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = Color.Transparent,
@@ -207,8 +207,12 @@ private fun StoryEditorScaffold(
                     .consumeWindowInsets(paddingValues),
             ) {
                 // 模型提示与对话页一致，置于内容留白之外；紧凑窗口输入时仍收起提示。
-                if (showProviderBanner) {
-                    NoProviderBanner(onClick = { StoryEditorUiIntent.OpenProviderSettings.emit() })
+                if (showTopBanner) {
+                    ProviderStatusBanner(
+                        bannerState = state.providerBannerState,
+                        onOpenProviderSettings = { StoryEditorUiIntent.OpenProviderSettings.emit() },
+                        onAllowLocalNetwork = { StoryEditorUiIntent.AllowLocalNetwork.emit() },
+                    )
                 }
                 when (layoutMode) {
                     StoryEditorLayoutMode.Regular -> StoryEditorRegularContent(

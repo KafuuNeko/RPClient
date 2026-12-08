@@ -150,4 +150,12 @@ sealed class ChatUiIntent {
     data class ConfirmDeleteMessage(val messageId: String) : ChatUiIntent()
 
     data object OpenProviderSettings : ChatUiIntent()
+
+    /** 同步 Android 17 局域网访问权限的实时状态与说明弹窗标记。 */
+    data class LocalNetworkPermissionChanged(
+        val showRationale: Boolean,
+    ) : ChatUiIntent()
+
+    /** 用户点击单聊顶部局域网授权横幅。 */
+    data object AllowLocalNetwork : ChatUiIntent()
 }

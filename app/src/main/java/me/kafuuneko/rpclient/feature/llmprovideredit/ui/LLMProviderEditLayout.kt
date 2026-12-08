@@ -37,7 +37,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
@@ -110,7 +109,6 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEdi
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditTestState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiIntent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiState
-import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LocalNetworkAccess
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogFailure
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimit
@@ -124,6 +122,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LocalTokenEstimatorType
 import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.room.entity.MAX_TOKEN_ESTIMATE_RESERVE_PERCENT
 import me.kafuuneko.rpclient.libs.room.entity.MIN_TOKEN_ESTIMATE_RESERVE_PERCENT
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.model.TokenPreset
 import me.kafuuneko.rpclient.ui.dialog.AppCodeEditorDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
@@ -135,6 +134,7 @@ import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.LocalNetworkAccessBanner
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpMetaRow
@@ -225,15 +225,16 @@ private fun LLMProviderEditNormal(
             item {
                 BasicPanel(
                     form = state.form,
-                    localNetworkAccess = state.localNetworkAccess,
+                    localNetworkBannerState = state.localNetworkBannerState,
                     modelCatalogState = state.modelCatalogState,
-                    emit = emit
+                    emit = emit,
                 )
             }
             item {
                 ParameterPanel(
                     form = state.form,
                     contextLimitState = state.contextLimitState,
+                    localNetworkBannerState = state.localNetworkBannerState,
                     emit = emit,
                 )
             }
@@ -245,7 +246,13 @@ private fun LLMProviderEditNormal(
                     emit = emit,
                 )
             }
-            item { TestPanel(state.testState, emit) }
+            item {
+                TestPanel(
+                    testState = state.testState,
+                    localNetworkBannerState = state.localNetworkBannerState,
+                    emit = emit,
+                )
+            }
         }
     }
 }
@@ -318,7 +325,7 @@ private fun ProviderPresetsSection(
 @Composable
 private fun BasicPanel(
     form: LLMProviderEditForm,
-    localNetworkAccess: LocalNetworkAccess,
+    localNetworkBannerState: LocalNetworkBannerState,
     modelCatalogState: LLMProviderEditModelCatalogState,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
@@ -335,10 +342,13 @@ private fun BasicPanel(
                 value = form.baseUrl,
                 onChange = { text -> LLMProviderEditUiIntent.ChangeBaseUrl(text).emit() },
             )
-            if (localNetworkAccess != LocalNetworkAccess.Available) {
+            if (localNetworkBannerState is LocalNetworkBannerState.Visible) {
                 LocalNetworkAccessBanner(
-                    localNetworkAccess = localNetworkAccess,
-                    onClick = { LLMProviderEditUiIntent.AllowLocalNetwork.emit() },
+                    bannerState = localNetworkBannerState,
+                    onClick = { LLMProviderEditUiIntent.AllowLocalNetwork().emit() },
+                    onOpenSettings = {
+                        LLMProviderEditUiIntent.AllowLocalNetwork(openSettings = true).emit()
+                    },
                 )
             }
         }
@@ -354,6 +364,7 @@ private fun BasicPanel(
         ModelField(
             value = form.model,
             catalogState = modelCatalogState,
+            showLocalNetworkHint = localNetworkBannerState is LocalNetworkBannerState.Visible,
             emit = emit,
         )
         ImageInputCapabilityField(
@@ -385,58 +396,6 @@ private fun BasicPanel(
                 onCheckedChange = { enabled ->
                     LLMProviderEditUiIntent.ToggleEnabled(enabled).emit()
                 },
-            )
-        }
-    }
-}
-
-/** 紧贴 Base URL 下方的局域网访问授权提示条，保持字段左缘对齐。 */
-@Composable
-private fun LocalNetworkAccessBanner(
-    localNetworkAccess: LocalNetworkAccess,
-    onClick: () -> Unit,
-) {
-    // 根据系统权限状态切换直接授权或跳转应用设置的引导文案。
-    val labelResId = if (localNetworkAccess == LocalNetworkAccess.SettingsRequired) {
-        R.string.provider_lan_open_settings
-    } else {
-        R.string.provider_lan_allow
-    }
-    AppSurface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.40f),
-        border = BorderStroke(
-            width = 0.5.dp,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Dns,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = stringResource(id = labelResId),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -495,6 +454,7 @@ private fun ImageInputCapabilityField(
 private fun ModelField(
     value: String,
     catalogState: LLMProviderEditModelCatalogState,
+    showLocalNetworkHint: Boolean,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -536,13 +496,18 @@ private fun ModelField(
             },
             shape = RoundedCornerShape(12.dp),
         )
-        ModelCatalogSupportingView(catalogState, emit)
+        ModelCatalogSupportingView(
+            state = catalogState,
+            showLocalNetworkHint = showLocalNetworkHint,
+            emit = emit,
+        )
     }
 }
 
 @Composable
 private fun ModelCatalogSupportingView(
     state: LLMProviderEditModelCatalogState,
+    showLocalNetworkHint: Boolean,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
     when (state) {
@@ -628,7 +593,10 @@ private fun ModelCatalogSupportingView(
 
         is LLMProviderEditModelCatalogState.Failed -> {
             Text(
-                text = modelCatalogFailureText(state.failure),
+                text = modelCatalogFailureText(
+                    failure = state.failure,
+                    showLocalNetworkHint = showLocalNetworkHint,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(start = 4.dp),
@@ -638,13 +606,23 @@ private fun ModelCatalogSupportingView(
 }
 
 @Composable
-private fun modelCatalogFailureText(failure: LLMModelCatalogFailure): String {
+private fun modelCatalogFailureText(
+    failure: LLMModelCatalogFailure,
+    showLocalNetworkHint: Boolean,
+): String {
     return when (failure) {
         LLMModelCatalogFailure.Unauthorized -> stringResource(R.string.generation_error_unauthorized)
         LLMModelCatalogFailure.Forbidden -> stringResource(R.string.generation_error_forbidden)
         LLMModelCatalogFailure.RateLimited -> stringResource(R.string.generation_error_rate_limited)
         LLMModelCatalogFailure.UnsupportedEndpoint -> stringResource(R.string.model_query_unsupported)
-        LLMModelCatalogFailure.Network -> stringResource(R.string.generation_error_network)
+        LLMModelCatalogFailure.Network -> stringResource(
+            id = if (showLocalNetworkHint) {
+                R.string.generation_error_network_lan_hint
+            } else {
+                R.string.generation_error_network
+            },
+        )
+
         LLMModelCatalogFailure.InvalidResponse -> stringResource(R.string.model_query_invalid_response)
         is LLMModelCatalogFailure.HttpFailure -> stringResource(
             R.string.generation_error_http,
@@ -750,6 +728,7 @@ private fun ModernCredentialControl(
 private fun ParameterPanel(
     form: LLMProviderEditForm,
     contextLimitState: LLMProviderEditContextLimitState,
+    localNetworkBannerState: LocalNetworkBannerState = LocalNetworkBannerState.Hidden,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
     Panel {
@@ -834,6 +813,7 @@ private fun ParameterPanel(
                 ContextLimitFeedback(
                     state = contextLimitState,
                     currentContextTokens = form.contextTokens,
+                    localNetworkBannerState = localNetworkBannerState,
                     emit = emit,
                 )
             },
@@ -950,6 +930,7 @@ private fun ContextDetectChip(
 private fun ContextLimitFeedback(
     state: LLMProviderEditContextLimitState,
     currentContextTokens: String,
+    localNetworkBannerState: LocalNetworkBannerState,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
     val hasFeedback = state is LLMProviderEditContextLimitState.Available ||
@@ -981,13 +962,34 @@ private fun ContextLimitFeedback(
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            is LLMProviderEditContextLimitState.Failed -> ContextLimitStatusBanner(
-                icon = Icons.Rounded.ErrorOutline,
-                text = modelCatalogFailureText(feedback.failure),
-                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
-                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.25f),
-                contentColor = MaterialTheme.colorScheme.error,
-            )
+            is LLMProviderEditContextLimitState.Failed -> {
+                val lanBanner = localNetworkBannerState as? LocalNetworkBannerState.Visible
+                val lanActionBanner = lanBanner.takeIf {
+                    feedback.failure == LLMModelCatalogFailure.Network
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ContextLimitStatusBanner(
+                        icon = Icons.Rounded.ErrorOutline,
+                        text = modelCatalogFailureText(
+                            failure = feedback.failure,
+                            showLocalNetworkHint = lanBanner != null,
+                        ),
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                        borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.25f),
+                        contentColor = MaterialTheme.colorScheme.error,
+                    )
+                    if (lanActionBanner != null) {
+                        LocalNetworkAccessBanner(
+                            bannerState = lanActionBanner,
+                            onClick = { LLMProviderEditUiIntent.AllowLocalNetwork().emit() },
+                            onOpenSettings = {
+                                LLMProviderEditUiIntent.AllowLocalNetwork(openSettings = true)
+                                    .emit()
+                            },
+                        )
+                    }
+                }
+            }
 
             else -> Unit
         }
@@ -1667,8 +1669,12 @@ private fun ParameterSwitchRow(
 @Composable
 private fun TestPanel(
     testState: LLMProviderEditTestState,
+    localNetworkBannerState: LocalNetworkBannerState,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
+    val lanActionBanner = (localNetworkBannerState as? LocalNetworkBannerState.Visible).takeIf {
+        testState is LLMProviderEditTestState.Failed && testState.isNetworkFailure
+    }
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val testStatusIcon = when (testState) {
@@ -1711,7 +1717,13 @@ private fun TestPanel(
                     is LLMProviderEditTestState.Success -> testState.message
                         ?: stringResource(R.string.test_success)
 
-                    LLMProviderEditTestState.Failed -> stringResource(R.string.test_failed)
+                    is LLMProviderEditTestState.Failed -> stringResource(
+                        id = if (lanActionBanner != null) {
+                            R.string.generation_error_network_lan_hint
+                        } else {
+                            R.string.test_failed
+                        },
+                    )
                 }
                 val testStatusTextColor = when (testState) {
                     is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.error
@@ -1743,6 +1755,15 @@ private fun TestPanel(
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(stringResource(if (isTesting) R.string.cancel else R.string.test))
             }
+        }
+        if (lanActionBanner != null) {
+            LocalNetworkAccessBanner(
+                bannerState = lanActionBanner,
+                onClick = { LLMProviderEditUiIntent.AllowLocalNetwork().emit() },
+                onOpenSettings = {
+                    LLMProviderEditUiIntent.AllowLocalNetwork(openSettings = true).emit()
+                },
+            )
         }
     }
 }

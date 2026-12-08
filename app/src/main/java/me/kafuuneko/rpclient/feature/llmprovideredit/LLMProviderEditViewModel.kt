@@ -28,12 +28,16 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEdi
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiIntent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditViewEvent
-import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LocalNetworkAccess
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
+import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMClientFactory
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
+import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
+import me.kafuuneko.rpclient.libs.llm.mayRequireLocalNetworkAccess
 import me.kafuuneko.rpclient.libs.llm.adapter.CLIENT_IMAGE_OPTIONS_KEY
 import me.kafuuneko.rpclient.libs.llm.adapter.hasValidOpenRouterRoutingPreferences
 import me.kafuuneko.rpclient.libs.llm.adapter.validateRequestBodyPatch
@@ -55,6 +59,8 @@ import me.kafuuneko.rpclient.libs.room.entity.MAX_TOKEN_ESTIMATE_RESERVE_PERCENT
 import me.kafuuneko.rpclient.libs.room.entity.MIN_TOKEN_ESTIMATE_RESERVE_PERCENT
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
+import me.kafuuneko.rpclient.model.resolveLocalNetworkBannerState
 import me.kafuuneko.rpclient.utils.formatJsonPretty
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -88,6 +94,8 @@ class LLMProviderEditViewModel :
     private var mApiKeyReplacement: String? = null
     private var mInitialApiKey = ""
     private var mInitialCustomHeaders = ""
+    private val mLocalNetworkPermissionStore by inject<LocalNetworkPermissionStore>()
+    private var mLocalNetworkAccess = LocalNetworkAccess.Available
 
     /** 初始化编辑页，依据传入的提供商 ID 读取配置或展示空白创建表单。 */
     @UiIntentObserver(LLMProviderEditUiIntent.Init::class)
@@ -101,30 +109,38 @@ class LLMProviderEditViewModel :
             mode = if (provider == null) LLMProviderEditMode.Create else LLMProviderEditMode.Edit,
             form = form,
             showImageTokenEstimator = form.canEstimateImages(),
+            localNetworkBannerState = form.toLocalNetworkBannerState(mLocalNetworkAccess),
             requestExtensionsState = form.toRequestExtensionsState(),
         ).setup()
     }
 
-    /** 同步系统权限；从系统弹窗返回时保留已确认的应用设置入口。 */
+    /**
+     * 同步系统局域网权限并刷新模型编辑页的授权入口。
+     * @param intent 页面宿主上报的系统权限说明标记。
+     */
     @UiIntentObserver(LLMProviderEditUiIntent.LocalNetworkPermissionChanged::class)
-    private fun onLocalNetworkPermissionChanged(intent: LLMProviderEditUiIntent.LocalNetworkPermissionChanged) {
+    private suspend fun onLocalNetworkPermissionChanged(
+        intent: LLMProviderEditUiIntent.LocalNetworkPermissionChanged,
+    ) {
+        // 权限回调可能先于页面初始化，加载完成后也使用这份快照。
+        val access = mLocalNetworkPermissionStore.sync(showRationale = intent.showRationale)
+        mLocalNetworkAccess = access
         val state = getOrNull<LLMProviderEditUiState.Normal>() ?: return
-        val access = when {
-            !intent.missing -> LocalNetworkAccess.Available
-            intent.requiresSettings -> LocalNetworkAccess.SettingsRequired
-            state.localNetworkAccess == LocalNetworkAccess.Available -> LocalNetworkAccess.Requestable
-            else -> state.localNetworkAccess
-        }
-        state.copy(localNetworkAccess = access).setup()
+        state.copy(
+            localNetworkBannerState = state.form.toLocalNetworkBannerState(access),
+        ).setup()
     }
 
-    /** 仅在用户选择连接局域网模型时请求授权。 */
+    /**
+     * 根据授权记录及用户选择，发起局域网权限请求或打开系统设置。
+     * @param intent 用户选择的授权入口。
+     */
     @UiIntentObserver(LLMProviderEditUiIntent.AllowLocalNetwork::class)
-    private fun onAllowLocalNetwork() {
+    private fun onAllowLocalNetwork(intent: LLMProviderEditUiIntent.AllowLocalNetwork) {
         val state = getOrNull<LLMProviderEditUiState.Normal>() ?: return
-        if (state.localNetworkAccess == LocalNetworkAccess.Available) return
+        val banner = state.localNetworkBannerState as? LocalNetworkBannerState.Visible ?: return
         LLMProviderEditViewEvent.RequestLocalNetworkAccess(
-            openSettings = state.localNetworkAccess == LocalNetworkAccess.SettingsRequired,
+            openSettings = intent.openSettings || banner.openSettings,
         ).tryEmit()
     }
 
@@ -712,10 +728,15 @@ class LLMProviderEditViewModel :
                 ).setup()
             } catch (_: CancellationException) {
                 // 用户主动取消测试属于正常操作，不展示失败
-            } catch (_: Throwable) {
+            } catch (throwable: Throwable) {
+                val failure = classifyGenerationFailure(throwable) ?: return@launch
                 val latestState = getOrNull<LLMProviderEditUiState.Normal>() ?: return@launch
-                // 测试失败，展示错误状态
-                latestState.copy(testState = LLMProviderEditTestState.Failed).setup()
+                // 测试失败，保留网络故障标记以便 Android 17 提示局域网权限
+                latestState.copy(
+                    testState = LLMProviderEditTestState.Failed(
+                        isNetworkFailure = failure == GenerationFailure.Network,
+                    ),
+                ).setup()
             } finally {
                 if (mTestJob === runningJob) mTestJob = null
             }
@@ -785,6 +806,7 @@ class LLMProviderEditViewModel :
         uiState.copy(
             form = updatedForm,
             showImageTokenEstimator = updatedForm.canEstimateImages(),
+            localNetworkBannerState = updatedForm.toLocalNetworkBannerState(mLocalNetworkAccess),
             requestExtensionsState = updatedForm.toRequestExtensionsState(),
             testState = LLMProviderEditTestState.None,
             modelCatalogState = if (invalidateModelCatalog) {
@@ -795,6 +817,17 @@ class LLMProviderEditViewModel :
             contextLimitState = contextLimitState,
         ).setup()
     }
+
+    /** 结合系统权限状态与当前服务地址解析局域网授权横幅状态。 */
+    private fun LLMProviderEditForm.toLocalNetworkBannerState(
+        access: LocalNetworkAccess,
+    ): LocalNetworkBannerState = resolveLocalNetworkBannerState(
+        mayRequireLocalNetwork = mayRequireLocalNetworkAccess(
+            providerType = providerType,
+            baseUrl = baseUrl,
+        ),
+        localNetworkAccess = access,
+    )
 
     /** 从当前目录查找所选模型的元数据，作为预算输入框旁的建议。 */
     private fun catalogContextLimitState(

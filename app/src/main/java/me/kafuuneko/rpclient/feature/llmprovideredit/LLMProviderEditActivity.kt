@@ -1,40 +1,28 @@
 package me.kafuuneko.rpclient.feature.llmprovideredit
 
-import android.Manifest
-import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.core.net.toUri
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiIntent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditViewEvent
 import me.kafuuneko.rpclient.feature.llmprovideredit.ui.LLMProviderEditLayout
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
-import me.kafuuneko.rpclient.libs.llm.isLocalNetworkPermissionMissing
+import me.kafuuneko.rpclient.libs.llm.launchLocalNetworkAccessRequest
+import me.kafuuneko.rpclient.libs.llm.shouldShowLocalNetworkPermissionRationale
 
 /** 模型配置创建与编辑页面宿主。 */
 class LLMProviderEditActivity : CoreActivityWithEvent() {
     private val mViewModel by viewModels<LLMProviderEditViewModel>()
     private val mLocalNetworkPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-                mViewModel.emit(
-                    LLMProviderEditUiIntent.LocalNetworkPermissionChanged(
-                        missing = !granted,
-                        requiresSettings = !granted && !shouldShowRequestPermissionRationale(
-                            Manifest.permission.ACCESS_LOCAL_NETWORK
-                        ),
-                    ),
-                )
-            }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            publishLocalNetworkPermission()
         }
 
     override fun getViewEventFlow() = mViewModel.viewEventFlow
@@ -62,7 +50,17 @@ class LLMProviderEditActivity : CoreActivityWithEvent() {
     /** 从系统设置返回或编辑页重建时重新读取实际权限。 */
     override fun onResume() {
         super.onResume()
-        mViewModel.emit(LLMProviderEditUiIntent.LocalNetworkPermissionChanged(missing = isLocalNetworkPermissionMissing()))
+        publishLocalNetworkPermission()
+    }
+
+    /** 在授权弹窗结束或从设置返回时读取系统的权限说明标记。 */
+    private fun publishLocalNetworkPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) return
+        mViewModel.emit(
+            LLMProviderEditUiIntent.LocalNetworkPermissionChanged(
+                showRationale = shouldShowLocalNetworkPermissionRationale(),
+            ),
+        )
     }
 
     /**
@@ -74,18 +72,10 @@ class LLMProviderEditActivity : CoreActivityWithEvent() {
             super.onReceivedViewEvent(viewEvent)
             return
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) return
-        // 系统拒绝再次弹出授权时，用户仍可从应用设置更改权限。
-        if (viewEvent.openSettings) {
-            startActivity(
-                Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    "package:$packageName".toUri()
-                )
-            )
-        } else {
-            mLocalNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-        }
+        launchLocalNetworkAccessRequest(
+            openSettings = viewEvent.openSettings,
+            launcher = mLocalNetworkPermission,
+        )
     }
 
     companion object {

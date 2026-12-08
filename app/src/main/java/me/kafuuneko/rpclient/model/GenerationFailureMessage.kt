@@ -28,7 +28,7 @@ internal enum class GenerationFailureAction {
     DismissOnly,
 }
 
-/** 一次生成失败的脱敏提示、推荐处理动作及可选模型配置引导。 */
+/** 一次生成失败的脱敏提示，重试和模型配置入口可以同时提供。 */
 internal data class GenerationFailurePresentation(
     val message: String,
     val modelSettingsGuide: ModelSettingsGuideContent?,
@@ -46,10 +46,15 @@ internal fun Throwable.toGenerationFailurePresentation(
         is UnavailableLLMProviderSelectionException -> providerName
         else -> null
     }
+    val mayRequireLocalNetwork = when (this) {
+        is LLMProviderRequestException -> mayRequireLocalNetwork
+        else -> true
+    }
     return failure.toGenerationFailurePresentation(
         context = context,
         fallbackMessageResId = fallbackMessageResId,
         providerName = providerName,
+        mayRequireLocalNetwork = mayRequireLocalNetwork,
     )
 }
 
@@ -61,7 +66,10 @@ internal fun noProviderModelSettingsGuide(context: Context): ModelSettingsGuideC
     )
 }
 
-/** 根据失败根因划分弹窗动作，将模型配置问题与瞬时重试及内容约束分离。 */
+/**
+ * 根据失败根因划分主要弹窗动作，网络失败始终允许恢复本次请求。
+ * @return 当前失败应呈现的下一步引导动作。
+ */
 internal fun GenerationFailure.toFailureAction(): GenerationFailureAction = when (this) {
     GenerationFailure.NoProvider,
     GenerationFailure.CharacterProviderUnavailable,
@@ -89,9 +97,9 @@ internal fun GenerationFailure.toFailureAction(): GenerationFailureAction = when
         ImageRequestFailure.TooMany -> GenerationFailureAction.DismissOnly
     }
 
+    GenerationFailure.Network,
     GenerationFailure.RateLimited,
     GenerationFailure.RequestFailure,
-    GenerationFailure.Network,
     is GenerationFailure.EmptyResponse,
     GenerationFailure.Unknown -> GenerationFailureAction.Retry
 }
@@ -101,17 +109,28 @@ private fun GenerationFailure.toGenerationFailurePresentation(
     context: Context,
     @StringRes fallbackMessageResId: Int,
     providerName: String?,
+    mayRequireLocalNetwork: Boolean,
 ): GenerationFailurePresentation {
+    val needsLocalNetworkGuide =
+        this == GenerationFailure.Network
+            && mayRequireLocalNetwork
+            && context.isLocalNetworkPermissionMissing()
     // 页面正文始终使用固定本地化文案，不读取供应商原始响应。
     val message = toGenerationFailureMessage(
         context = context,
         fallbackMessageResId = fallbackMessageResId,
         providerName = providerName?.takeIf { it.isNotBlank() },
+        needsLocalNetworkGuide = needsLocalNetworkGuide,
     )
     val action = toFailureAction()
-    // 只有模型配置与能力类错误生成配置引导，瞬时故障与附件问题不误导至模型设置页。
+    // 自定义地址可能只是暂时断网，局域网提示只作为补充入口，继续保留重试动作。
     val guide = when {
         this == GenerationFailure.NoProvider -> noProviderModelSettingsGuide(context)
+
+        needsLocalNetworkGuide -> ModelSettingsGuideContent(
+            title = context.getString(R.string.model_request_failed_title),
+            message = message,
+        )
 
         this is GenerationFailure.PromptBudget || this is GenerationFailure.Image -> {
             if (action == GenerationFailureAction.ConfigureModel) {
@@ -143,6 +162,7 @@ private fun GenerationFailure.toGenerationFailureMessage(
     context: Context,
     @StringRes fallbackMessageResId: Int,
     providerName: String?,
+    needsLocalNetworkGuide: Boolean,
 ): String = when (this) {
     is GenerationFailure.Image -> context.getString(
         when (kind) {
@@ -194,8 +214,11 @@ private fun GenerationFailure.toGenerationFailureMessage(
     } ?: context.getString(R.string.generation_error_http, statusCode)
 
     GenerationFailure.Network -> context.getString(
-        if (context.isLocalNetworkPermissionMissing()) R.string.generation_error_network_lan_hint
-        else R.string.generation_error_network,
+        if (needsLocalNetworkGuide) {
+            R.string.generation_error_network_lan_hint
+        } else {
+            R.string.generation_error_network
+        },
     )
 
     is GenerationFailure.EmptyResponse -> context.getString(R.string.generation_error_empty_response)

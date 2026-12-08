@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.groupchat
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,8 @@ import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
 import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
 import me.kafuuneko.rpclient.libs.core.deferFirstDrawUntil
+import me.kafuuneko.rpclient.libs.llm.launchLocalNetworkAccessRequest
+import me.kafuuneko.rpclient.libs.llm.shouldShowLocalNetworkPermissionRationale
 import me.kafuuneko.rpclient.libs.media.CreateImageDocumentContract
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.search.SearchNavigation
@@ -45,6 +48,10 @@ class GroupChatActivity : CoreActivityWithEvent() {
             )
         }
     }
+    private val mLocalNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            publishLocalNetworkPermission()
+        }
 
 
     /**
@@ -97,7 +104,18 @@ class GroupChatActivity : CoreActivityWithEvent() {
 
     override fun onResume() {
         super.onResume()
+        publishLocalNetworkPermission()
         mViewModel.emit(GroupChatUiIntent.Resume)
+    }
+
+    /** 在授权弹窗结束或从设置返回时读取系统的权限说明标记。 */
+    private fun publishLocalNetworkPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) return
+        mViewModel.emit(
+            GroupChatUiIntent.LocalNetworkPermissionChanged(
+                showRationale = shouldShowLocalNetworkPermissionRationale(),
+            ),
+        )
     }
 
     /**
@@ -114,6 +132,11 @@ class GroupChatActivity : CoreActivityWithEvent() {
 
             is GroupChatViewEvent.SaveImage -> mImageSaver.launch(viewEvent.metadata)
             is GroupChatViewEvent.CopyText -> copyTextToClipboard(viewEvent.text, R.string.message)
+            is GroupChatViewEvent.RequestLocalNetworkAccess -> launchLocalNetworkAccessRequest(
+                openSettings = viewEvent.openSettings,
+                launcher = mLocalNetworkPermission,
+            )
+
             else -> super.onReceivedViewEvent(viewEvent)
         }
     }

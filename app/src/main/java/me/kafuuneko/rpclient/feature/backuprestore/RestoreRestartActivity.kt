@@ -28,6 +28,7 @@ class RestoreRestartActivity : Activity() {
     private fun openRestoredData() {
         if (isFinishing || isDestroyed) return
         startActivity(Intent.makeRestartActivityTask(ComponentName(this, MainActivity::class.java)))
+        finish()
     }
 
     internal companion object {

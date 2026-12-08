@@ -77,7 +77,10 @@ import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
+import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
@@ -131,7 +134,9 @@ import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.model.ChatWritingState
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
+import me.kafuuneko.rpclient.model.ProviderBannerState
 import me.kafuuneko.rpclient.model.SummaryEditorState
+import me.kafuuneko.rpclient.model.resolveProviderBannerState
 import me.kafuuneko.rpclient.model.toUiState
 import me.kafuuneko.rpclient.utils.MessageEditPolicy
 import me.kafuuneko.rpclient.utils.formatTimestamp
@@ -306,25 +311,18 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if (!canRetry) {
             mRetryTarget = null
         }
-        val dialogState = when (failure.action) {
-            GenerationFailureAction.ConfigureModel ->
-                failure.modelSettingsGuide?.toChatDialogState()
-                    ?: ChatDialogState.GenerationFailure(
-                        title = mContext.getString(fallbackMessageResId),
-                        message = failure.message,
-                        canRetry = false,
-                    )
-
-            GenerationFailureAction.Retry -> ChatDialogState.GenerationFailure(
+        val guide = failure.modelSettingsGuide
+        // 无法原地重试但存在模型配置引导时，直接复用配置引导弹窗状态，避免主次动作倒挂。
+        val shouldGuideModelSettingsOnly =
+            guide != null && (failure.action == GenerationFailureAction.ConfigureModel || !canRetry)
+        val dialogState = if (shouldGuideModelSettingsOnly) {
+            guide.toChatDialogState()
+        } else {
+            ChatDialogState.GenerationFailure(
                 title = mContext.getString(fallbackMessageResId),
                 message = failure.message,
                 canRetry = canRetry,
-            )
-
-            GenerationFailureAction.DismissOnly -> ChatDialogState.GenerationFailure(
-                title = mContext.getString(fallbackMessageResId),
-                message = failure.message,
-                canRetry = false,
+                showModelSettings = guide != null,
             )
         }
         val currentDraft =
@@ -488,11 +486,15 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
     /** 摘要输入快照及版本栈只在 ViewModel 内持有。 */
     private var mSummaryEditor = SummaryEditorState()
+    private val mLocalNetworkPermissionStore by inject<LocalNetworkPermissionStore>()
+    private var mLocalNetworkAccess = LocalNetworkAccess.Available
+    private var mHasExplicitLocalNetworkProvider = false
 
     /** 页面和编辑基线在加载后一起发布。 */
     private data class LoadedChat(
         val state: ChatUiState.Normal,
         val summaryEditor: SummaryEditorState,
+        val hasExplicitLocalNetworkProvider: Boolean,
     )
 
     /**
@@ -528,8 +530,33 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             }
             // 完整会话状态准备好后再开放交互。
             mSummaryEditor = loaded.summaryEditor
-            loaded.state.setup()
+            mHasExplicitLocalNetworkProvider = loaded.hasExplicitLocalNetworkProvider
+            loaded.state.withCurrentLocalNetworkState().setup()
         }
+    }
+
+    /**
+     * 同步系统局域网权限状态并刷新单聊顶部授权横幅。
+     * @param intent 页面宿主上报的系统权限说明标记。
+     */
+    @UiIntentObserver(ChatUiIntent.LocalNetworkPermissionChanged::class)
+    private suspend fun onLocalNetworkPermissionChanged(
+        intent: ChatUiIntent.LocalNetworkPermissionChanged,
+    ) {
+        // 权限回调可能先于页面初始化，加载完成后也使用这份快照。
+        val access = mLocalNetworkPermissionStore.sync(showRationale = intent.showRationale)
+        mLocalNetworkAccess = access
+        val uiState = getOrNull<ChatUiState.Normal>() ?: return
+        uiState.withCurrentLocalNetworkState().setup()
+    }
+
+    /** 在单聊页直接发起局域网访问授权，避免老用户发送后等待连接超时。 */
+    @UiIntentObserver(ChatUiIntent.AllowLocalNetwork::class)
+    private fun onAllowLocalNetwork() {
+        val uiState = getOrNull<ChatUiState.Normal>() ?: return
+        val banner = uiState.providerBannerState as? ProviderBannerState.LocalNetworkPermission
+            ?: return
+        ChatViewEvent.RequestLocalNetworkAccess(openSettings = banner.openSettings).tryEmit()
     }
 
     /**
@@ -569,6 +596,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val refreshed = loaded.state
         val current = getOrNull<ChatUiState.Normal>() ?: return
         if (current.page != ChatPage.Settings) mSummaryEditor = loaded.summaryEditor
+        mHasExplicitLocalNetworkProvider = loaded.hasExplicitLocalNetworkProvider
         // 结合当前导出任务状态更新弹窗状态并刷新 UI
         refreshed.copy(
             // 选择图片的回调可能在读取人设和会话期间完成，发布前取最新附件草稿。
@@ -587,7 +615,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 ?: refreshed.dialogState).resolveExportDialogState(
                 isExportActive = mChatExportJob?.isActive == true,
             ),
-        ).setup()
+        ).withCurrentLocalNetworkState().setup()
     }
 
     /** 历史定位后继续向较新消息分页，保留现有历史窗口与阅读位置。 */
@@ -2190,19 +2218,22 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private fun onOpenProviderSettings() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
-        mRetryTarget = null
-        val nextGenerationState =
-            if (uiState.conversationState.generationState is ChatGenerationState.Failed) {
-                ChatGenerationState.Idle
-            } else {
-                uiState.conversationState.generationState
-            }
-        uiState.copy(
-            dialogState = ChatDialogState.None,
-            conversationState = uiState.conversationState.copy(
-                generationState = nextGenerationState,
-            ),
-        ).setup()
+        // 从网络故障弹窗前往授权时，保留原弹窗和重试目标，返回后可继续本轮。
+        val failureDialog = uiState.dialogState as? ChatDialogState.GenerationFailure
+        if (failureDialog?.showModelSettings != true) {
+            mRetryTarget = null
+            val conversation = uiState.conversationState
+            val nextGenerationState =
+                if (conversation.generationState is ChatGenerationState.Failed) {
+                    ChatGenerationState.Idle
+                } else {
+                    conversation.generationState
+                }
+            uiState.copy(
+                dialogState = ChatDialogState.None,
+                conversationState = conversation.copy(generationState = nextGenerationState),
+            ).setup()
+        }
         AppViewEvent.StartActivity(LLMProviderListActivity::class.java).tryEmit()
     }
 
@@ -3755,8 +3786,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val avatarImage = character.avatar.takeIf { it.isNotBlank() }?.let { text ->
             mFileRepository.loadAvatarBitmap(text)?.asImageBitmap()
         }
-        val hasAvailableProvider =
-            mProviderSelectionResolver.getCharacterProviderOrNull(character) != null
+        val characterProvider = mProviderSelectionResolver.getCharacterProviderOrNull(character)
+        val summaryProvider = mProviderSelectionResolver.getSummaryProviderOrNull()
+        val hasAvailableProvider = characterProvider != null
+        val hasExplicitLocalNetworkProvider = listOfNotNull(characterProvider, summaryProvider)
+            .any { provider -> isExplicitLocalNetworkHost(provider.baseUrl) }
         val sessionItem = session.toChatSessionItem(
             summary = pageData.summary,
             canResummarize = pageData.canResummarize,
@@ -3816,11 +3850,28 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             showCharacterExamplesSwitch =
                 mExampleDialogueBehaviorProvider.current() != ExampleDialogueBehavior.Disabled,
             hasPromptInspection = mLastPromptInspection != null,
-            hasAvailableProvider = hasAvailableProvider,
+            providerBannerState = if (hasAvailableProvider) {
+                ProviderBannerState.None
+            } else {
+                ProviderBannerState.NoProvider
+            },
             dialogState = dialogState,
         )
-        return LoadedChat(state = state, summaryEditor = summaryEditor)
+        return LoadedChat(
+            state = state,
+            summaryEditor = summaryEditor,
+            hasExplicitLocalNetworkProvider = hasExplicitLocalNetworkProvider,
+        )
     }
+
+    /** 按主线程最新权限快照与明确局域网配置标记收敛顶部互斥提示条状态。 */
+    private fun ChatUiState.Normal.withCurrentLocalNetworkState(): ChatUiState.Normal = copy(
+        providerBannerState = resolveProviderBannerState(
+            hasAvailableProvider = hasAvailableProvider,
+            hasExplicitLocalNetworkProvider = mHasExplicitLocalNetworkProvider,
+            localNetworkAccess = mLocalNetworkAccess,
+        ),
+    )
 
     /**
      * 将一段连续的数据库消息转换为单聊页面展示模型。
@@ -3928,6 +3979,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val currentConversation = currentState.conversationState
         val nextState = loaded.state
         if (!preserveSettingsDraft) mSummaryEditor = loaded.summaryEditor
+        mHasExplicitLocalNetworkProvider = loaded.hasExplicitLocalNetworkProvider
         // 即时世界书操作或后台恢复只刷新持久化数据，保留原表单草稿及其脏检测基线。
         val settingsState = if (preserveSettingsDraft) {
             currentState.settingsState.withRefreshedPersona(nextState.settingsState)
@@ -3949,8 +4001,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 else nextState.conversationState.inputDraft,
                 generationState = if (mActiveWritingToken != null) currentConversation.generationState
                 else nextState.conversationState.generationState,
-            )
-        ).setup()
+            ),
+        ).withCurrentLocalNetworkState().setup()
     }
 
     /**

@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.chat
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,8 @@ import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
 import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
 import me.kafuuneko.rpclient.libs.core.deferFirstDrawUntil
+import me.kafuuneko.rpclient.libs.llm.launchLocalNetworkAccessRequest
+import me.kafuuneko.rpclient.libs.llm.shouldShowLocalNetworkPermissionRationale
 import me.kafuuneko.rpclient.libs.media.CreateImageDocumentContract
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.search.SearchNavigation
@@ -47,6 +50,10 @@ class ChatActivity : CoreActivityWithEvent() {
     ) { uri ->
         uri?.let { uri -> mViewModel.emit(ChatUiIntent.ExportChatResult(uri)) }
     }
+    private val mLocalNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            publishLocalNetworkPermission()
+        }
 
     override fun getViewEventFlow() = mViewModel.viewEventFlow
 
@@ -95,7 +102,18 @@ class ChatActivity : CoreActivityWithEvent() {
 
     override fun onResume() {
         super.onResume()
+        publishLocalNetworkPermission()
         mViewModel.emit(ChatUiIntent.Resume)
+    }
+
+    /** 在授权弹窗结束或从设置返回时读取系统的权限说明标记。 */
+    private fun publishLocalNetworkPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) return
+        mViewModel.emit(
+            ChatUiIntent.LocalNetworkPermissionChanged(
+                showRationale = shouldShowLocalNetworkPermissionRationale(),
+            ),
+        )
     }
 
     /**
@@ -116,6 +134,11 @@ class ChatActivity : CoreActivityWithEvent() {
             is ChatViewEvent.OpenChatExporter -> {
                 mChatExporterLauncher.launch(viewEvent.fileName)
             }
+
+            is ChatViewEvent.RequestLocalNetworkAccess -> launchLocalNetworkAccessRequest(
+                openSettings = viewEvent.openSettings,
+                launcher = mLocalNetworkPermission,
+            )
 
             else -> super.onReceivedViewEvent(viewEvent)
         }

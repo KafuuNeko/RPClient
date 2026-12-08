@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogFailure
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimit
 import me.kafuuneko.rpclient.libs.llm.model.ImageQuality
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 
 /** 模型配置创建/编辑页面状态树。 */
 sealed class LLMProviderEditUiState {
@@ -20,8 +21,8 @@ sealed class LLMProviderEditUiState {
         val showImageTokenEstimator: Boolean = true,
         /** 进入编辑页时保存的初始表单快照。 */
         val initialForm: LLMProviderEditForm = form,
-        /** 系统授权入口随页面恢复和授权结果更新，独立于模型表单。 */
-        val localNetworkAccess: LocalNetworkAccess = LocalNetworkAccess.Available,
+        /** 局域网访问授权提示条状态，随页面权限与当前服务地址实时收敛。 */
+        val localNetworkBannerState: LocalNetworkBannerState = LocalNetworkBannerState.Hidden,
         /** 当前页面数据库或资源操作的加载状态。 */
         val loadState: LLMProviderEditLoadState = LLMProviderEditLoadState.None,
         /** 正则脚本编辑页测试区域的状态。 */
@@ -47,9 +48,6 @@ sealed class LLMProviderEditUiState {
         }
     }
 }
-
-/** 局域网连接可用，或用户可以通过系统弹窗、应用设置授权。 */
-enum class LocalNetworkAccess { Available, Requestable, SettingsRequired }
 
 /** 请求扩展面板的可渲染状态，避免 Compose 直接解析模型配置 JSON。 */
 data class LLMProviderEditRequestExtensionsState(
@@ -93,7 +91,10 @@ sealed class LLMProviderEditTestState {
 
     data class Success(val message: String?) : LLMProviderEditTestState()
 
-    data object Failed : LLMProviderEditTestState()
+    data class Failed(
+        /** 失败是否属于网络连接错误，用于按需展示局域网授权引导。 */
+        val isNetworkFailure: Boolean = false,
+    ) : LLMProviderEditTestState()
 }
 
 /** 模型目录查询的生命周期与可渲染结果。 */

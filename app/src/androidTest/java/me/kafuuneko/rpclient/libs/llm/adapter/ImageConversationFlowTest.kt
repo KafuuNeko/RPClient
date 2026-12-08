@@ -26,6 +26,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.R
@@ -38,6 +39,7 @@ import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatActivity
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatGenerationState
+import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatDialogState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
@@ -200,6 +202,176 @@ class ImageConversationFlowTest {
                     assertEquals(400, AppModel.summaryResponseTokens)
                 }
             } finally {
+                groups.deleteSession(id)
+            }
+        }
+    }
+
+    /** 群聊续写前的 Classic 摘要保留当前角色卡，末条原文供正式回复使用。 */
+    @Test
+    fun groupClassicSummaryBeforeContinueExcludesLatestMessageAndChecksBudget() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val groups = GlobalContext.get().get<GroupChatRepository>()
+            val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
+                data = GroupChatSession(
+                    title = "Group classic summary before continue",
+                    createTime = 1,
+                    latestTime = 1,
+                    userName = "User",
+                    userDescription = "",
+                    activationStrategy = GroupChatSession.ActivationStrategy.List,
+                ),
+            )
+            try {
+                // 使用 Classic 摘要并预留足够空间，验证无触发用户消息的续写也会保护末条原文。
+                configureReplySummary(responseTokens = 400)
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                fixture.characters.forEachIndexed { index, characterId ->
+                    fixture.db.getGroupChatMemberDao().insertOrReplace(
+                        data = GroupChatMember(
+                            sessionId = id,
+                            characterId = characterId,
+                            sortOrder = index,
+                        ),
+                    )
+                }
+                val earlier = "Earlier group clue"
+                val latest = "Latest assistant opening"
+                val earlierId = groups.createMessage(
+                    sessionId = id,
+                    source = GroupChatMessage.Source.User,
+                    content = earlier + " An earlier group turn.".repeat(80),
+                    speakerCharacterId = null,
+                    speakerNameSnapshot = "User",
+                )
+                groups.createMessage(
+                    sessionId = id,
+                    source = GroupChatMessage.Source.Character,
+                    content = latest,
+                    speakerCharacterId = fixture.characters.last(),
+                    speakerNameSnapshot = "Fixture 1",
+                )
+                ActivityScenario.launch<GroupChatActivity>(
+                    Intent(fixture.context, GroupChatActivity::class.java)
+                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
+                    vm.emit(GroupChatUiIntent.ContinueLast)
+                    await("group continue reply") {
+                        val state =
+                            vm.uiStateFlow.value as? GroupChatUiState.Normal ?: return@await false
+                        state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            fixture.server.requests.size == 2
+                    }
+                    val (summaryRequest, replyRequest) = fixture.server.requests
+                    // 默认 Swap 模式应继续使用原发言者的卡片，即使末条原文已移出摘要历史。
+                    assertTrue("Fixture 1 character description" in summaryRequest)
+                    assertFalse("Fixture 0 character description" in summaryRequest)
+                    assertTrue(earlier in summaryRequest)
+                    assertFalse(latest in summaryRequest)
+                    assertTrue(latest in replyRequest)
+                    assertFalse(earlier in replyRequest)
+                    assertEquals(
+                        earlierId,
+                        fixture.db.getGroupChatSummaryDao().getLatest(id)?.coveredMessageId,
+                    )
+                }
+            } finally {
+                groups.deleteSession(id)
+            }
+        }
+    }
+
+    /** 按条数和手动触发的群聊 Classic 摘要都不能覆盖被 Prompt 正则移除的消息。 */
+    @Test
+    fun groupClassicSummaryRejectsFilteredBoundaryForMessageCountAndManualTriggers() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val koin = GlobalContext.get()
+            val groups = koin.get<GroupChatRepository>()
+            val regex = koin.get<RegexScriptRepository>()
+            val id = groups.createSession(
+                title = "Group classic summary coverage",
+                characterIds = fixture.characters,
+                activationStrategy = GroupChatSession.ActivationStrategy.Pooled,
+                allowSelfResponses = false,
+            )
+            val previousTrigger = AppModel.summaryTriggerMessageCount
+            val statusOnly = "STATUS_ONLY"
+            try {
+                // 保留本地状态消息，仅在构建模型请求时过滤正文。
+                val characterId = fixture.characters.first()
+                regex.updateScripts(
+                    target = RegexScriptTarget(RegexScriptScope.Character, characterId),
+                ) {
+                    listOf(
+                        RegexScript(
+                            id = "remove-status-only",
+                            scriptName = "Remove status message from prompt",
+                            findRegex = "^STATUS_ONLY$",
+                            replaceString = "",
+                            placement = listOf(RegexPlacement.UserInput.value),
+                            promptOnly = true,
+                        ),
+                    )
+                }
+                regex.setCharacterAuthorized(characterId = characterId, authorized = true)
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                AppModel.summaryTriggerMessageCount = 3
+                AppModel.autoSummaryEnabled = true
+                groups.createMessage(
+                    sessionId = id,
+                    source = GroupChatMessage.Source.User,
+                    content = "Earlier group clue",
+                    speakerCharacterId = null,
+                    speakerNameSnapshot = "User",
+                )
+                ActivityScenario.launch<GroupChatActivity>(
+                    Intent(fixture.context, GroupChatActivity::class.java)
+                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    fun state() = vm.uiStateFlow.value as? GroupChatUiState.Normal
+                    await("group chat initialization") { state() != null }
+
+                    // 首次发送把状态消息放在自动摘要的目标边界，成员回复仍应正常完成。
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft(statusOnly))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    await("group reply and message-count summary check") {
+                        groups.getMessageCount(id) == 3 &&
+                            state()?.conversationState?.generationState == GroupChatGenerationState.Idle
+                    }
+                    assertEquals(1, fixture.server.requests.size)
+                    assertNull(fixture.db.getGroupChatSummaryDao().getLatest(id))
+
+                    // 手动摘要以末条消息为边界，等本轮提示发出再检查草稿和请求记录。
+                    groups.createMessage(
+                        sessionId = id,
+                        source = GroupChatMessage.Source.User,
+                        content = statusOnly,
+                        speakerCharacterId = null,
+                        speakerNameSnapshot = "User",
+                    )
+                    withTimeout(timeMillis = 30_000) {
+                        vm.viewEventFlow.onSubscription {
+                            vm.emit(GroupChatUiIntent.SummarizeNow)
+                        }.first()
+                    }
+                    await("manual summary completion") {
+                        state()?.page == GroupChatPage.Settings &&
+                            state()?.dialogState == GroupChatDialogState.None
+                    }
+                    assertFalse(checkNotNull(state()).settingsState.summary.hasChanges)
+                    assertEquals(1, fixture.server.requests.size)
+                }
+            } finally {
+                AppModel.summaryTriggerMessageCount = previousTrigger
                 groups.deleteSession(id)
             }
         }
@@ -1370,7 +1542,7 @@ class ImageConversationFlowTest {
                         name = "Fixture $index",
                         avatar = "",
                         characterTags = "[]",
-                        description = "Test character",
+                        description = "Fixture $index character description",
                         personality = "",
                         scenario = "",
                         firstMessages = "",

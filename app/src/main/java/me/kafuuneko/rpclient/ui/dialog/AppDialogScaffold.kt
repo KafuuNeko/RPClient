@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.ui.dialog
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -65,6 +67,8 @@ enum class DialogBadgeTone {
  * 现代化 Dialog 容器脚手架。
  *
  * 统一处理 28.dp 圆角、柔和微边框、分层 Elevation、Hero 状态徽标与自适应多语言操作按钮排版。
+ * @param neutralText 可选的第三辅助动作文案，与 [onNeutral] 同时传入时在底部动作区纵向展示。
+ * @param onNeutral 可选的第三辅助动作回调。
  * @param subtitleMaxLines 辅助文本的最大行数，统计信息可限制为单行。
  */
 @Composable
@@ -78,12 +82,14 @@ fun AppDialogScaffold(
     compactHeader: Boolean = false,
     confirmText: String = stringResource(R.string.confirm),
     dismissText: String? = stringResource(R.string.cancel),
+    neutralText: String? = null,
     confirmEnabled: Boolean = true,
     isConfirmLoading: Boolean = false,
     confirmIsDestructive: Boolean = false,
     stackButtons: Boolean? = null,
     onConfirm: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = onDismissRequest,
+    onNeutral: (() -> Unit)? = null,
     properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = true),
     windowInset: Dp = 0.dp,
     fillMaxHeight: Boolean = false,
@@ -91,7 +97,8 @@ fun AppDialogScaffold(
     subtitleMaxLines: Int = Int.MAX_VALUE,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
-    // 正文统一受剩余高度约束，避免键盘展开后先测量的内容挤掉底部操作区。
+    val hasNeutralAction = neutralText != null && onNeutral != null
+    val scrollHeaderAndContent = hasNeutralAction && !fillMaxHeight && !scrollableContent
     AppDialogWindow(
         onDismissRequest = onDismissRequest,
         properties = properties,
@@ -119,32 +126,57 @@ fun AppDialogScaffold(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                AppDialogHeader(
-                    title = title,
-                    subtitle = subtitle,
-                    subtitleMaxLines = subtitleMaxLines,
-                    badgeIcon = badgeIcon,
-                    badgeTone = badgeTone,
-                    compact = compactHeader,
-                )
-                AppDialogContent(
-                    scrollable = scrollableContent,
-                    fillHeight = fillMaxHeight,
-                    content = content,
-                )
-                if (onConfirm != null || onDismiss != null) {
+                // 按钮先占据所需高度，长说明在剩余空间内滚动，编辑器保留自己的滚动视口。
+                val sectionModifier = Modifier
+                    .weight(weight = 1f, fill = fillMaxHeight)
+                    .fillMaxWidth()
+                val viewportModifier = if (scrollHeaderAndContent) {
+                    val scrollState = rememberScrollState()
+                    sectionModifier
+                        .draggableScrollIndicator(scrollState)
+                        .verticalScroll(scrollState)
+                } else {
+                    sectionModifier
+                }
+                Column(
+                    modifier = viewportModifier,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    AppDialogHeader(
+                        title = title,
+                        subtitle = subtitle,
+                        subtitleMaxLines = subtitleMaxLines,
+                        badgeIcon = badgeIcon,
+                        badgeTone = badgeTone,
+                        compact = compactHeader,
+                    )
+                    if (scrollHeaderAndContent) {
+                        Column(modifier = Modifier.fillMaxWidth(), content = content)
+                    } else {
+                        AppDialogContent(
+                            scrollable = scrollableContent,
+                            fillHeight = fillMaxHeight,
+                            content = content,
+                        )
+                    }
+                }
+                if (onConfirm != null || onDismiss != null || hasNeutralAction) {
+                    // 双按钮按文案宽度排布，第三动作的排列由操作区统一处理。
                     AppDialogActions(
                         confirmText = confirmText,
                         dismissText = dismissText,
+                        neutralText = neutralText,
                         confirmEnabled = confirmEnabled,
                         isConfirmLoading = isConfirmLoading,
                         confirmIsDestructive = confirmIsDestructive,
                         stacked = stackButtons ?: shouldStackActionButtons(
-                            confirmText,
-                            dismissText
+                            confirmText = confirmText,
+                            dismissText = dismissText,
                         ),
                         onConfirm = onConfirm,
                         onDismiss = onDismiss,
+                        onNeutral = onNeutral,
                     )
                 }
             }
@@ -310,14 +342,17 @@ private fun ColumnScope.AppDialogContent(
 private fun AppDialogActions(
     confirmText: String,
     dismissText: String?,
+    neutralText: String?,
     confirmEnabled: Boolean,
     isConfirmLoading: Boolean,
     confirmIsDestructive: Boolean,
     stacked: Boolean,
     onConfirm: (() -> Unit)?,
     onDismiss: (() -> Unit)?,
+    onNeutral: (() -> Unit)?,
 ) {
     val haptic = LocalHapticFeedback.current
+    // 破坏性确认操作附加长按触觉反馈，防止误触。
     val confirmAction = onConfirm?.let { confirmCallback ->
         {
             if (confirmIsDestructive) {
@@ -326,7 +361,9 @@ private fun AppDialogActions(
             confirmCallback()
         }
     }
-    if (stacked) {
+    val hasNeutralAction = neutralText != null && onNeutral != null
+    // 存在第三动作或文字过长时按主次顺序全宽纵向排布，否则保持左右等分。
+    if (stacked || hasNeutralAction) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -343,11 +380,18 @@ private fun AppDialogActions(
                     onClick = callback,
                 )
             }
+            if (hasNeutralAction) {
+                DialogNeutralButton(
+                    text = neutralText,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onNeutral,
+                )
+            }
             if (dismissText != null && onDismiss != null) {
                 DialogDismissButton(
                     text = dismissText,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = onDismiss
+                    onClick = onDismiss,
                 )
             }
         }
@@ -363,7 +407,7 @@ private fun AppDialogActions(
                 DialogDismissButton(
                     text = dismissText,
                     modifier = Modifier.weight(1f),
-                    onClick = onDismiss
+                    onClick = onDismiss,
                 )
             }
             confirmAction?.let { callback ->
@@ -422,6 +466,37 @@ private fun DialogConfirmButton(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DialogNeutralButton(
+    text: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val resolvedBorder = dialogControlColor(MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+    // 高透明弹窗下保留最低描边可见度，避免第三辅助动作退化成无边界纯文字。
+    val borderColor = resolvedBorder.copy(alpha = resolvedBorder.alpha.coerceAtLeast(0.20f))
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = dialogButtonColors(
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.primary,
+            ),
+            fadedContentColor = MaterialTheme.colorScheme.primary,
+        ),
+        border = BorderStroke(width = 1.dp, color = borderColor),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -550,6 +625,26 @@ private fun AppDialogScaffoldStackedPreview() {
                 confirmText = "跟随全局",
                 dismissText = "保留导入预算",
                 onConfirm = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "AppDialogScaffold - Three Actions", showBackground = true)
+@Composable
+private fun AppDialogScaffoldThreeActionsPreview() {
+    AppTheme(dynamicColor = false) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AppDialogScaffold(
+                onDismissRequest = {},
+                badgeTone = DialogBadgeTone.Danger,
+                title = "生成失败",
+                subtitle = "无法连接模型服务。若服务部署在局域网内，请先前往配置允许局域网访问。",
+                confirmText = "重试",
+                neutralText = "前往配置",
+                dismissText = "取消",
+                onConfirm = {},
+                onNeutral = {},
             )
         }
     }

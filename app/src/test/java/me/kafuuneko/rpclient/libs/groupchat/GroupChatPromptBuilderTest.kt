@@ -87,6 +87,61 @@ class GroupChatPromptBuilderTest {
         })
     }
 
+    /** 正则清空摘要边界后，署名不能代表历史正文，真实附件仍是可摘要素材。 */
+    @Test
+    fun classicGroupSummaryRequiresBodyOrAttachmentsForHistorySources() {
+        val lyra = character(id = 1, name = "Lyra")
+        val earlier = message(GroupChatMessage.Source.User, "Alex", "Keep this event").copy(id = 1)
+        val boundary =
+            message(GroupChatMessage.Source.Character, "Lyra", "STATUS_ONLY").copy(id = 2)
+        // 使用常见的 Prompt 专用正则移除独立状态栏，保留原消息在会话中的展示。
+        val context = GroupChatPromptContext(
+            session = GroupChatSession(title = "Crew", createTime = 1, latestTime = 1),
+            members = listOf(member(character = lyra, order = 0)),
+            speaker = lyra,
+            messages = listOf(earlier, boundary),
+            provider = provider(contextTokens = 100_000),
+            regexScripts = listOf(
+                ScopedRegexScript(
+                    script = RegexScript(
+                        id = "hide-status",
+                        scriptName = "Hide status",
+                        findRegex = "/^STATUS_ONLY$/",
+                        replaceString = "",
+                        placement = listOf(RegexPlacement.AiResponse.value),
+                        promptOnly = true,
+                    ),
+                    scope = RegexScriptScope.Global,
+                ),
+            ),
+            summaryInstruction = "Summarize the conversation",
+        )
+        val builder = GroupChatPromptBuilder(mPreferences = TestPromptPreferences())
+        val summary = builder.buildWithMetadata(context)
+        val historySources = summary.inspection.items.flatMap { it.sources }
+            .filter { it.kind == PromptSourceKind.ChatHistory }
+        // 用于保存覆盖位置的来源只指向确实进入请求的消息。
+        assertEquals(listOf(earlier.id), historySources.map { it.referenceId })
+        assertThrows(IllegalArgumentException::class.java) {
+            builder.buildWithMetadata(context.copy(messages = listOf(boundary)))
+        }
+
+        val image = LLMImageReference(
+            uuid = "status-picture",
+            mimeType = "image/png",
+            width = 64,
+            height = 64,
+            byteCount = 1_000,
+        )
+        val imageSummary = builder.buildWithMetadata(
+            context.copy(messageImages = mapOf(boundary.id to listOf(image))),
+        )
+        assertEquals(listOf(image), imageSummary.request.messages.flatMap { it.images })
+        assertTrue(imageSummary.inspection.items.flatMap { it.sources }.any { source ->
+            source.kind == PromptSourceKind.ChatHistory && source.referenceId == boundary.id
+        })
+    }
+
     @Test
     fun userPersonaUsesSharedFormatAndCurrentSpeakerMacros() {
         val lyra = character(id = 1, name = "Lyra")

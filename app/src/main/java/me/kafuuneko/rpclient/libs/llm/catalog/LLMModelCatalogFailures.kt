@@ -42,7 +42,9 @@ fun classifyModelCatalogFailure(
             else -> LLMModelCatalogFailure.HttpFailure(throwable.statusCode)
         }
 
-        is IOException -> LLMModelCatalogFailure.Network
+        is IOException,
+        is SecurityException -> LLMModelCatalogFailure.Network
+
         is LLMModelCatalogInvalidResponseException -> {
             LLMModelCatalogFailure.InvalidResponse
         }

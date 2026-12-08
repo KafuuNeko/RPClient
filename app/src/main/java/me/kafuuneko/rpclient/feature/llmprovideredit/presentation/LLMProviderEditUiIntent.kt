@@ -33,11 +33,10 @@ sealed class LLMProviderEditUiIntent {
     data class ChangeBaseUrl(val value: String) : LLMProviderEditUiIntent()
 
     data class LocalNetworkPermissionChanged(
-        val missing: Boolean,
-        val requiresSettings: Boolean = false,
+        val showRationale: Boolean,
     ) : LLMProviderEditUiIntent()
 
-    data object AllowLocalNetwork : LLMProviderEditUiIntent()
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : LLMProviderEditUiIntent()
 
     data object ShowApiKeyEditor : LLMProviderEditUiIntent()
 

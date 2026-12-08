@@ -22,4 +22,7 @@ sealed class StoryEditorViewEvent : IViewEvent {
     data class OpenStoryExporter(val fileName: String) : StoryEditorViewEvent()
 
     data class OpenStory(val storyId: Long) : StoryEditorViewEvent()
+
+    /** 请求 Android 17 局域网访问权限，或永久拒绝后跳转应用详情页。 */
+    data class RequestLocalNetworkAccess(val openSettings: Boolean) : StoryEditorViewEvent()
 }

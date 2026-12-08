@@ -198,4 +198,12 @@ sealed class GroupChatUiIntent {
     data object OpenProviderSettings : GroupChatUiIntent()
 
     data object DismissDialog : GroupChatUiIntent()
+
+    /** 同步 Android 17 局域网访问权限的实时状态与说明弹窗标记。 */
+    data class LocalNetworkPermissionChanged(
+        val showRationale: Boolean,
+    ) : GroupChatUiIntent()
+
+    /** 用户点击群聊顶部局域网授权横幅。 */
+    data object AllowLocalNetwork : GroupChatUiIntent()
 }

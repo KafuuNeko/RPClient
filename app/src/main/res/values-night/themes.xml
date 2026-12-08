@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 暗色模式下使用深色无标题主题，避免恢复重启过渡页短暂闪白。 -->
+    <style name="Theme.RPClient.RestoreRestart" parent="android:Theme.Material.NoActionBar" />
+</resources>

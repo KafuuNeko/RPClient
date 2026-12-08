@@ -63,6 +63,16 @@ class LLMProviderSelectionResolver(
         return provider.copy(maxTokens = responseTokens)
     }
 
+    /**
+     * 查询页面授权引导所需的摘要模型配置。
+     * @return 当前生效且已启用的摘要模型，配置不可用时为空。
+     */
+    suspend fun getSummaryProviderOrNull(): LLMProvider? {
+        val providerId = AppModel.summaryLLMProvider
+        if (providerId == 0L) return mLLMRepository.getSelectedProvider()
+        return mLLMRepository.getProviderById(providerId)?.takeIf { it.isEnabled }
+    }
+
     private suspend fun requireExplicitProvider(
         providerId: Long,
         scope: LLMProviderSelectionScope,

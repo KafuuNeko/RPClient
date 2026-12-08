@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.llmproviderlist.presentation
 
 import me.kafuuneko.rpclient.feature.llmproviderlist.model.LLMProviderListItem
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 
 /** 模型配置列表页状态。 */
 sealed class LLMProviderListUiState {
@@ -9,6 +10,8 @@ sealed class LLMProviderListUiState {
     data class Normal(
         /** 当前页面或设置允许选择的模型配置列表。 */
         val providers: List<LLMProviderListItem>,
+        /** 列表顶部局域网访问授权提示条状态。 */
+        val localNetworkBannerState: LocalNetworkBannerState = LocalNetworkBannerState.Hidden,
         /** 当前页面数据库或资源操作的加载状态。 */
         val loadState: LLMProviderListLoadState = LLMProviderListLoadState.None,
         /** 当前页面互斥展示的对话框状态。 */

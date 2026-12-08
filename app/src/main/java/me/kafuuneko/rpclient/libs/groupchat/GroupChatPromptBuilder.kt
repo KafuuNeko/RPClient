@@ -266,28 +266,33 @@ private class GroupChatPromptBuildSession(
         // 构建待按深度插入的 In-Chat 注入项
         val inChatPieces = buildInChatPieces(context, worldInfo)
         // 过滤推理块并对群聊历史消息执行 Regex 替换
-        val history = sanitizeHistory(
-            context.messages,
-            (context.messageImages.keys + context.unavailableImages.keys)
-        ).mapIndexed { index, message ->
-            val source = when (message.source) {
-                GroupChatMessage.Source.User -> RegexMessageSource.User
-                GroupChatMessage.Source.Character -> RegexMessageSource.Character
-                GroupChatMessage.Source.System -> return@mapIndexed message
+        val imageMessageIds = context.messageImages.keys + context.unavailableImages.keys
+        val history =
+            sanitizeHistory(context.messages, imageMessageIds).mapIndexed { index, message ->
+                val source = when (message.source) {
+                    GroupChatMessage.Source.User -> RegexMessageSource.User
+                    GroupChatMessage.Source.Character -> RegexMessageSource.Character
+                    GroupChatMessage.Source.System -> return@mapIndexed message
+                }
+                val result = mRegexProcessor.applyPrompt(
+                    input = message.content,
+                    source = source,
+                    scripts = context.regexScripts,
+                    macros = mMacros.forMessage(message),
+                    depth = context.messages.lastIndex - index,
+                )
+                regexHits += result.hits
+                regexErrors += result.errors
+                message.copy(content = result.text)
             }
-            val result = mRegexProcessor.applyPrompt(
-                input = message.content,
-                source = source,
-                scripts = context.regexScripts,
-                macros = mMacros.forMessage(message),
-                depth = context.messages.lastIndex - index,
-            )
-            regexHits += result.hits
-            regexErrors += result.errors
-            message.copy(content = result.text)
+        // 仅有署名的行无法作为摘要素材。保留附件，交给原有的图片能力和可用性校验。
+        val promptHistory = if (context.summaryInstruction != null) {
+            history.filter { message -> message.content.isNotBlank() || message.id in imageMessageIds }
+        } else {
+            history
         }
         // 将历史消息转换为带发言者前缀的 Prompt 草稿
-        val historyMessages = history.mapIndexed { index, message ->
+        val historyMessages = promptHistory.mapIndexed { index, message ->
             val hasImages = !context.messageImages[message.id].isNullOrEmpty()
                 || !context.unavailableImages[message.id].isNullOrEmpty()
             // 只保护明确触发本批次的用户图文，旧批次图片恢复普通历史裁剪规则。
@@ -296,7 +301,7 @@ private class GroupChatPromptBuildSession(
             message.toPromptDraft(
                 userName = context.persona.name,
                 retentionPriority = PromptRetentionPolicy.HISTORY,
-                canDrop = index != history.lastIndex && !protectsUserImages,
+                canDrop = index != promptHistory.lastIndex && !protectsUserImages,
             ).copy(
                 images = context.messageImages[message.id].orEmpty(),
                 unavailableImages = context.unavailableImages[message.id].orEmpty(),

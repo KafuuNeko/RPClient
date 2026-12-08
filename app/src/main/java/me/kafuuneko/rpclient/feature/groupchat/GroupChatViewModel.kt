@@ -88,7 +88,10 @@ import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
 import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
+import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
@@ -102,6 +105,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
@@ -143,7 +147,9 @@ import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.model.ChatWritingState
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
+import me.kafuuneko.rpclient.model.ProviderBannerState
 import me.kafuuneko.rpclient.model.SummaryEditorState
+import me.kafuuneko.rpclient.model.resolveProviderBannerState
 import me.kafuuneko.rpclient.model.toUiState
 import me.kafuuneko.rpclient.model.toMessageContentParts
 import me.kafuuneko.rpclient.utils.MessageEditPolicy
@@ -305,25 +311,18 @@ class GroupChatViewModel :
         } else {
             mContext.getString(fallbackMessageResId)
         }
-        val dialogState = when (failure.action) {
-            GenerationFailureAction.ConfigureModel ->
-                failure.modelSettingsGuide?.toGroupChatDialogState()
-                    ?: GroupChatDialogState.GenerationFailure(
-                        title = dialogTitle,
-                        message = failure.message,
-                        canRetry = false,
-                    )
-
-            GenerationFailureAction.Retry -> GroupChatDialogState.GenerationFailure(
+        val guide = failure.modelSettingsGuide
+        // 无法原地重试但存在模型配置引导时，直接复用配置引导弹窗状态，避免主次动作倒挂。
+        val shouldGuideModelSettingsOnly =
+            guide != null && (failure.action == GenerationFailureAction.ConfigureModel || !canRetry)
+        val dialogState = if (shouldGuideModelSettingsOnly) {
+            guide.toGroupChatDialogState()
+        } else {
+            GroupChatDialogState.GenerationFailure(
                 title = dialogTitle,
                 message = failure.message,
                 canRetry = canRetry,
-            )
-
-            GenerationFailureAction.DismissOnly -> GroupChatDialogState.GenerationFailure(
-                title = dialogTitle,
-                message = failure.message,
-                canRetry = false,
+                showModelSettings = guide != null,
             )
         }
         refreshState(
@@ -496,6 +495,10 @@ class GroupChatViewModel :
     /** 摘要历史、原始输入和保存基线由页面任务持有。 */
     private var mSummaryEditor = SummaryEditorState()
 
+    private val mLocalNetworkPermissionStore by inject<LocalNetworkPermissionStore>()
+    private var mLocalNetworkAccess = LocalNetworkAccess.Available
+    private var mHasExplicitLocalNetworkProvider = false
+
     /** 加载结果在主线程统一更新页面和编辑基线。 */
     private data class LoadedGroupChat(
         val state: GroupChatUiState.Normal,
@@ -505,6 +508,7 @@ class GroupChatViewModel :
         val messageDisplayContext: GroupChatData,
         val oldestLoadedMessageCursor: GroupChatMessageCursor?,
         val searchAnchorMissing: Boolean,
+        val hasExplicitLocalNetworkProvider: Boolean,
     )
 
     /**
@@ -540,8 +544,32 @@ class GroupChatViewModel :
             // 完整聚合状态准备好后再开放会话交互。
             applyLoadedContext(loaded)
             mSummaryEditor = loaded.summaryEditor
-            loaded.state.setup()
+            loaded.state.withCurrentLocalNetworkState().setup()
         }
+    }
+
+    /**
+     * 同步系统局域网权限状态并刷新群聊顶部授权横幅。
+     * @param intent 页面宿主上报的系统权限说明标记。
+     */
+    @UiIntentObserver(GroupChatUiIntent.LocalNetworkPermissionChanged::class)
+    private suspend fun onLocalNetworkPermissionChanged(
+        intent: GroupChatUiIntent.LocalNetworkPermissionChanged,
+    ) {
+        // 权限回调可能先于页面初始化，加载完成后也使用这份快照。
+        val access = mLocalNetworkPermissionStore.sync(showRationale = intent.showRationale)
+        mLocalNetworkAccess = access
+        val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
+        uiState.withCurrentLocalNetworkState().setup()
+    }
+
+    /** 在群聊页直接发起局域网访问授权，避免老用户发送后等待连接超时。 */
+    @UiIntentObserver(GroupChatUiIntent.AllowLocalNetwork::class)
+    private fun onAllowLocalNetwork() {
+        val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
+        val banner = uiState.providerBannerState as? ProviderBannerState.LocalNetworkPermission
+            ?: return
+        GroupChatViewEvent.RequestLocalNetworkAccess(openSettings = banner.openSettings).tryEmit()
     }
 
     /**
@@ -1257,19 +1285,22 @@ class GroupChatViewModel :
     private fun onOpenProviderSettings() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
-        mReplyRetryContext = null
-        val nextGenerationState =
-            if (uiState.conversationState.generationState is GroupChatGenerationState.Failed) {
-                GroupChatGenerationState.Idle
-            } else {
-                uiState.conversationState.generationState
-            }
-        uiState.copy(
-            dialogState = GroupChatDialogState.None,
-            conversationState = uiState.conversationState.copy(
-                generationState = nextGenerationState,
-            ),
-        ).setup()
+        // 从网络故障弹窗前往授权时，保留原弹窗和重试目标，返回后可继续本轮。
+        val failureDialog = uiState.dialogState as? GroupChatDialogState.GenerationFailure
+        if (failureDialog?.showModelSettings != true) {
+            mReplyRetryContext = null
+            val conversation = uiState.conversationState
+            val nextGenerationState =
+                if (conversation.generationState is GroupChatGenerationState.Failed) {
+                    GroupChatGenerationState.Idle
+                } else {
+                    conversation.generationState
+                }
+            uiState.copy(
+                dialogState = GroupChatDialogState.None,
+                conversationState = conversation.copy(generationState = nextGenerationState),
+            ).setup()
+        }
         AppViewEvent.StartActivity(LLMProviderListActivity::class.java).tryEmit()
     }
 
@@ -3449,6 +3480,7 @@ class GroupChatViewModel :
                 val prepared = prepareGroupSummaryForBudget(
                     sessionId = sessionId,
                     manual = manual,
+                    beforeReply = beforeReply,
                     templates = promptTemplates,
                     summaryMode = summaryMode,
                     provider = attemptProvider,
@@ -3591,10 +3623,23 @@ class GroupChatViewModel :
         }
     }
 
-    /** 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。 */
+    /**
+     * 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。
+     * @param sessionId 当前群聊会话 ID。
+     * @param manual 是否由用户主动触发。
+     * @param beforeReply 是否需要将待回复的末条原文留给正式回复。
+     * @param templates 本轮固定的预设快照。
+     * @param summaryMode 本轮固定的历史选择策略。
+     * @param provider 本次尝试的摘要模型配置。
+     * @param settings 手动操作捕获的表单草稿。
+     * @param draft 手动操作使用的当前草稿和历史版本。
+     * @param protectedMessageId 本批成员仍需保留的触发用户消息 ID。
+     * @return 本次预算下可发送的请求，无候选时返回 null。
+     */
     private suspend fun prepareGroupSummaryForBudget(
         sessionId: Long,
         manual: Boolean,
+        beforeReply: Boolean,
         templates: PromptTemplateSnapshot,
         summaryMode: SummaryMode,
         provider: LLMProvider,
@@ -3602,6 +3647,7 @@ class GroupChatViewModel :
         draft: SummaryDraftContext?,
         protectedMessageId: Long?,
     ): PreparedGroupSummaryRequest? {
+        // Raw 按预算逐步扩窗，Classic 直接读取受历史条数设置约束的近期窗口。
         val maximumCandidates = summaryCandidateMessageLimit(
             maxContextTokens = provider.contextTokens,
             responseTokens = provider.maxTokens,
@@ -3645,6 +3691,7 @@ class GroupChatViewModel :
             maximumCandidates = maximumCandidates,
             mode = summaryMode,
             manual = manual,
+            beforeReply = beforeReply,
             settings = settings,
             draft = draft,
         )
@@ -3691,6 +3738,7 @@ class GroupChatViewModel :
      * @param templates 本轮预设快照。
      * @param mode 本轮固定的摘要历史策略。
      * @param manual 是否允许覆盖末条消息或重做当前摘要。
+     * @param beforeReply 是否在成员正式回复前准备摘要。
      * @param settings 手动操作捕获的表单草稿，自动摘要为空。
      * @param draft 手动操作捕获的摘要草稿，在本轮内固定。
      * @return 可提交的摘要请求，没有稳定候选时返回 null。
@@ -3704,6 +3752,7 @@ class GroupChatViewModel :
         templates: PromptTemplateSnapshot,
         mode: SummaryMode,
         manual: Boolean,
+        beforeReply: Boolean,
         settings: GroupChatSettingsState?,
         draft: SummaryDraftContext?,
     ): PreparedGroupSummaryRequest? {
@@ -3715,6 +3764,7 @@ class GroupChatViewModel :
                 windowSize = initialWindowSize,
                 templates = templates,
                 manual = manual,
+                beforeReply = beforeReply,
                 settings = settings,
                 draft = draft,
             )
@@ -3870,15 +3920,19 @@ class GroupChatViewModel :
     /**
      * 用近期群聊上下文构建 Classic 摘要，手动摘要可覆盖末条原文。
      *
+     * - 手动摘要覆盖末条原文；自动摘要保留末条或受保护触发消息供后续发言使用。
+     * - 回复前摘要只发送待回复消息之前的历史。
+     * - 手动和自动摘要都要求覆盖边界实际进入请求。
      * @param sessionId 群聊会话 ID。
      * @param provider 摘要模型。
      * @param generationData 已读取的会话、成员、摘要与近期消息。
      * @param windowSize 近期消息查询上限。
      * @param templates 本轮预设快照。
      * @param manual 是否允许覆盖末条消息或重做当前摘要。
+     * @param beforeReply 是否在成员正式回复前准备摘要。
      * @param settings 手动操作捕获的表单草稿。
      * @param draft 与初次读取相同的摘要草稿。
-     * @return 可以提交的摘要请求；缺少稳定消息或成员时返回 null。
+     * @return 可以提交的摘要请求；无法覆盖目标消息或缺少成员时返回 null。
      */
     private suspend fun buildClassicGroupSummaryRequest(
         sessionId: Long,
@@ -3887,22 +3941,32 @@ class GroupChatViewModel :
         windowSize: Int,
         templates: PromptTemplateSnapshot,
         manual: Boolean,
+        beforeReply: Boolean,
         settings: GroupChatSettingsState?,
         draft: SummaryDraftContext?,
     ): PreparedGroupSummaryRequest? {
         val data = generationData.data
-        val boundaryIndex = if (manual || generationData.protectedMessageId != null) {
-            data.messages.lastIndex
+        // 无独立触发消息的回复前摘要不把末条带入窗口，把预算留给可覆盖历史。
+        val candidates = if (beforeReply && generationData.protectedMessageId == null) {
+            data.messages.dropLast(1)
         } else {
-            data.messages.lastIndex - 1
+            data.messages
         }
-        val boundary = data.messages.getOrNull(boundaryIndex)?.id ?: return null
+        val boundaryIndex =
+            if (manual || beforeReply || generationData.protectedMessageId != null) {
+                candidates.lastIndex
+            } else {
+                candidates.lastIndex - 1
+            }
+        val boundary = candidates.getOrNull(boundaryIndex)?.id ?: return null
+        // 将末条原文留给续写时，仍沿用裁剪前的角色卡、宏和绑定世界书。
+        val contextSpeakerId = data.messages.lastOrNull()?.speakerCharacterId
         val speaker = data.members.firstOrNull { member ->
-            member.character.id == data.messages.lastOrNull()?.speakerCharacterId
+            member.character.id == contextSpeakerId
         } ?: data.members.firstOrNull() ?: return null
         // 校验原始快照；旧摘要或输入消息变更时拒绝提交失效结果。
         val snapshot =
-            mGroupChatRepository.getSummaryInputSnapshot(sessionId, data.messages.map { it.id })
+            mGroupChatRepository.getSummaryInputSnapshot(sessionId, candidates.map { it.id })
         require(
             mGroupChatRepository.getGroupChatSummaryData(
                 sessionId = sessionId,
@@ -3914,8 +3978,8 @@ class GroupChatViewModel :
                 editSession = { settings?.applyToSession(it) ?: it },
             ) == generationData
         ) { "Summary input changed, retry" }
-        val historyLimit = AppModel.maxPromptHistoryMessages.takeIf { it > 0 } ?: data.messages.size
-        val messages = data.messages.takeLast(historyLimit)
+        val historyLimit = AppModel.maxPromptHistoryMessages.takeIf { it > 0 } ?: candidates.size
+        val messages = candidates.takeLast(historyLimit)
         val lorebookContext = loadLorebookContext(data, speaker)
         val images = mImageRuntime.prepareCandidates(snapshot.messages.takeLast(historyLimit))
         val scripts = mRegexRepository.activeScripts(data.members.map { it.character })
@@ -3945,6 +4009,16 @@ class GroupChatViewModel :
                     ),
                 ),
             )
+        }
+        // 正则或预算可能移除边界消息，提交摘要后该条原文将退出普通回复的历史窗口。
+        val coversBoundary = built.inspection.items.any { item ->
+            item.sources.any { source ->
+                source.kind == PromptSourceKind.ChatHistory && source.referenceId == boundary
+            }
+        }
+        if (!coversBoundary) {
+            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
+            return null
         }
         return PreparedGroupSummaryRequest(
             request = built.request,
@@ -4131,7 +4205,7 @@ class GroupChatViewModel :
             settingsState = mergedSettings,
             imageState = mImageCoordinator.state,
             dialogState = nextDialog,
-        ).setup()
+        ).withCurrentLocalNetworkState().setup()
         return true
     }
 
@@ -4142,10 +4216,21 @@ class GroupChatViewModel :
         mMessageDisplayContext = loaded.messageDisplayContext
         mOldestLoadedMessageCursor = loaded.oldestLoadedMessageCursor
         mAvailableCharacterAvatarUuids = loaded.availableCharacterAvatarUuids
+        mHasExplicitLocalNetworkProvider = loaded.hasExplicitLocalNetworkProvider
         if (loaded.searchAnchorMissing) {
             AppViewEvent.PopupToastMessageByResId(R.string.content_search_missing).tryEmit()
         }
     }
+
+    /** 按主线程最新权限快照与明确局域网配置标记收敛顶部互斥提示条状态。 */
+    private fun GroupChatUiState.Normal.withCurrentLocalNetworkState(): GroupChatUiState.Normal =
+        copy(
+            providerBannerState = resolveProviderBannerState(
+                hasAvailableProvider = hasAvailableProvider,
+                hasExplicitLocalNetworkProvider = mHasExplicitLocalNetworkProvider,
+                localNetworkAccess = mLocalNetworkAccess,
+            ),
+        )
 
     /**
      * 同步外部人设编辑和删除，保留仍有效的显式选择及名称、描述草稿。
@@ -4296,11 +4381,16 @@ class GroupChatViewModel :
                 },
             )
         }.filter { it.entries.isNotEmpty() }
-        // 检查全局或关联成员是否存在可用的模型服务配置
-        val hasAvailableProvider =
-            mLLMRepository.getSelectedProvider() != null || data.members.any { member ->
-                mProviderSelectionResolver.getCharacterProviderOrNull(member.character) != null
-            }
+        // 检查全局、摘要或关联成员是否存在可用的模型服务配置及明确局域网地址
+        val selectedProvider = mLLMRepository.getSelectedProvider()
+        val summaryProvider = mProviderSelectionResolver.getSummaryProviderOrNull()
+        val memberProviders = data.members.mapNotNull { member ->
+            mProviderSelectionResolver.getCharacterProviderOrNull(member.character)
+        }
+        val hasAvailableProvider = selectedProvider != null || memberProviders.isNotEmpty()
+        val hasExplicitLocalNetworkProvider =
+            (listOfNotNull(selectedProvider, summaryProvider) + memberProviders)
+                .any { provider -> isExplicitLocalNetworkHost(provider.baseUrl) }
         // 构建并返回群聊完整 UI 状态
         val summaryEditor = SummaryEditorState(
             saved = data.summary.toSummaryVersion(),
@@ -4366,7 +4456,11 @@ class GroupChatViewModel :
                 enabledLorebookGroups = lorebookGroups.filter { group -> group.enabledCount > 0 },
             ).withCurrentAsSavedSnapshot(),
             hasPromptInspection = mLastPromptInspection != null,
-            hasAvailableProvider = hasAvailableProvider,
+            providerBannerState = if (hasAvailableProvider) {
+                ProviderBannerState.None
+            } else {
+                ProviderBannerState.NoProvider
+            },
             dialogState = dialogState,
         )
         return LoadedGroupChat(
@@ -4377,6 +4471,7 @@ class GroupChatViewModel :
             messageDisplayContext = data.copy(messages = emptyList()),
             oldestLoadedMessageCursor = data.messages.firstOrNull()?.toGroupChatMessageCursor(),
             searchAnchorMissing = searchAnchorMissing,
+            hasExplicitLocalNetworkProvider = hasExplicitLocalNetworkProvider,
         )
     }
 

@@ -165,12 +165,22 @@ private fun DialogSwitch(
             badgeTone = DialogBadgeTone.Danger,
             confirmText = stringResource(if (dialogState.canRetry) R.string.retry else R.string.close),
             dismissText = if (dialogState.canRetry) stringResource(R.string.cancel) else null,
+            neutralText = if (dialogState.showModelSettings) {
+                stringResource(R.string.go_to_model_settings)
+            } else {
+                null
+            },
             onConfirm = {
                 if (dialogState.canRetry) {
                     ChatUiIntent.RetryGeneration.emit()
                 } else {
                     ChatUiIntent.DismissDialog.emit()
                 }
+            },
+            onNeutral = if (dialogState.showModelSettings) {
+                { ChatUiIntent.OpenProviderSettings.emit() }
+            } else {
+                null
             },
             properties = DialogProperties(dismissOnClickOutside = false),
         )

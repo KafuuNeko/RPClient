@@ -85,7 +85,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.LocalPageBubbleOpacity
 import me.kafuuneko.rpclient.ui.widgets.LocalPageTopBarOpacity
-import me.kafuuneko.rpclient.ui.widgets.NoProviderBanner
+import me.kafuuneko.rpclient.ui.widgets.ProviderStatusBanner
 import me.kafuuneko.rpclient.ui.widgets.SummaryBudgetNotice
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.RpAvatar
@@ -165,9 +165,11 @@ internal fun GroupChatNormalPage(
                     .fillMaxSize()
                     .padding(padding),
             ) {
-                if (!state.hasAvailableProvider) {
-                    NoProviderBanner(onClick = { emitIntent(GroupChatUiIntent.OpenProviderSettings) })
-                }
+                ProviderStatusBanner(
+                    bannerState = state.providerBannerState,
+                    onOpenProviderSettings = { emitIntent(GroupChatUiIntent.OpenProviderSettings) },
+                    onAllowLocalNetwork = { emitIntent(GroupChatUiIntent.AllowLocalNetwork) },
+                )
                 conversation.summaryBudgetNoticeResId?.let { messageResId ->
                     SummaryBudgetNotice(
                         messageResId = messageResId,
