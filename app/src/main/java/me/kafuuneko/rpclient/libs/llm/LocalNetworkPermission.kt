@@ -175,8 +175,13 @@ internal fun isExplicitLocalNetworkHost(baseUrl: String): Boolean {
 private fun extractNormalizedHost(baseUrl: String): String? {
     val trimmed = baseUrl.trim()
     if (trimmed.isEmpty()) return null
-    val parsed = trimmed.toHttpUrlOrNull() ?: "http://$trimmed".toHttpUrlOrNull()
-    return parsed?.host?.trim()?.lowercase()?.removeSuffix(".")?.takeIf { it.isNotEmpty() }
+    val hasScheme = "://" in trimmed ||
+        trimmed.startsWith("http:", ignoreCase = true) ||
+        trimmed.startsWith("https:", ignoreCase = true)
+    val parsed = trimmed.toHttpUrlOrNull() ?: if (hasScheme) null else {
+        "http://$trimmed".toHttpUrlOrNull()
+    }
+    return parsed?.host?.removeSuffix(".")?.takeIf { it.isNotEmpty() }
 }
 
 /** 判断规范化后的主机名是否指向本机回环接口。 */

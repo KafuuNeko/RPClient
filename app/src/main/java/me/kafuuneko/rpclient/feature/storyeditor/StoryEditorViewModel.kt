@@ -531,12 +531,14 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     @UiIntentObserver(StoryEditorUiIntent.OpenSummarySettings::class)
     private fun onOpenSummarySettings() {
         val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
+        // 只接受当前预算提示的操作，避免旧弹窗的点击关闭其他对话框。
         when (uiState.dialogState) {
             StoryEditorDialogState.SummaryTokenLimit,
             is StoryEditorDialogState.SummaryOutputBudgetTooHigh -> Unit
 
             else -> return
         }
+        // 先清除提示，返回编辑器时允许用户用新预算重新发起摘要。
         uiState.copy(dialogState = StoryEditorDialogState.None).setup()
         AppViewEvent.StartActivity(
             activity = MainActivity::class.java,
@@ -682,6 +684,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     /** 保存当前章节后打开轻量大纲；大纲状态不携带任何章节正文。 */
     @UiIntentObserver(StoryEditorUiIntent.OpenStoryOutline::class)
     private suspend fun onOpenStoryOutline() = withDraftLocked {
+        // 切离正文前完成保存，避免大纲读取的章节覆盖尚未持久化的输入。
         val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
         if (uiState.pageState != StoryEditorPageState.Editor) return
         if (uiState.generationState !is StoryGenerationState.Idle) return
@@ -694,9 +697,12 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             finishMissingStory()
             return
         }
-        adoptStructureData(editorData)
+        val draftReset = adoptStructureData(editorData)
         val current = getOrNull<StoryEditorUiState.Normal>() ?: return
-        current.copy(
+        // 大纲与可能回退的新章节正文使用同一份状态。
+        val editorState =
+            if (draftReset) current.withResetChapterDraft(editorData.currentChapter) else current
+        editorState.copy(
             structureState = buildStructureState(editorData),
             pageState = StoryEditorPageState.Outline,
         ).setup()
@@ -2996,11 +3002,13 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             finishMissingStory()
             return
         }
-        adoptStructureData(editorData)
+        val draftReset = adoptStructureData(editorData)
         mPendingChapterPlacements = null
         val current = getOrNull<StoryEditorUiState.Normal>() ?: return
-        // 更新大纲 UI 状态
-        current.copy(
+        // 大纲更新可能改变当前章节，正文计数、引导与撤销状态一起刷新。
+        val editorState =
+            if (draftReset) current.withResetChapterDraft(editorData.currentChapter) else current
+        editorState.copy(
             structureState = buildStructureState(editorData),
             dialogState = if (closeDialog) {
                 StoryEditorDialogState.None
@@ -3010,15 +3018,21 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         ).setup()
     }
 
-    /** 同步更新 ViewModel 内部持有的故事与章节内存镜像。 */
-    private fun adoptStructureData(editorData: StoryEditorData) {
+    /**
+     * 同步故事结构，必要时以持久化章节重置当前草稿。
+     * @param editorData 最新故事及当前章节快照。
+     * @return 章节或正文版本发生变化，需要同步重置界面草稿状态时为 true。
+     */
+    private fun adoptStructureData(editorData: StoryEditorData): Boolean {
         val chapterChanged = mChapter?.id != editorData.currentChapter.id ||
             mRevision != editorData.currentChapter.contentRevision
         mStory = editorData.story
         mChapter = editorData.currentChapter
         mStoryRevision = editorData.story.revision
         mRevision = editorData.currentChapter.contentRevision
-        if (!chapterChanged) return
+        if (!chapterChanged) return false
+
+        // 新章节或外部版本使用独立的草稿与撤销历史。
         clearEditHistory()
         mIsComposing = false
         mDraft.reset(editorData.currentChapter.content)
@@ -3026,7 +3040,21 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         mDraftGuidance = editorData.currentChapter.continuationGuidance
         mPersistedGuidance = editorData.currentChapter.continuationGuidance
         publishDocument(editorData.currentChapter.content)
+        return true
     }
+
+    /**
+     * 将已重置草稿的界面状态与持久化章节对齐。
+     * @param chapter 当前章节的持久化内容。
+     * @return 已同步保存状态、正文计数、引导与撤销状态的界面快照。
+     */
+    private fun StoryEditorUiState.Normal.withResetChapterDraft(chapter: StoryChapter) = copy(
+        topBarState = topBarState.copy(saveState = StorySaveState.Saved),
+        contentState = contentState.copy(characterCount = chapter.content.length),
+        continuationInputState = continuationInputState.copy(guidanceDraft = chapter.continuationGuidance),
+        canUndoEdit = false,
+        canRedoEdit = false,
+    )
 
     /** 统一封装故事结构变更事务与加载状态维护。 */
     private suspend fun mutateStructure(

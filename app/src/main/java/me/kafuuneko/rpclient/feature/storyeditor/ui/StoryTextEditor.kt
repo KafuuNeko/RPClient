@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.listSaver
@@ -252,40 +253,43 @@ private fun StoryNativeEditor(
     val placeholder = stringResource(R.string.story_editor_placeholder)
     // 末端滚动滑块覆盖原生滚动视图的留白，正文仍接收触摸及选择手势。
     Box(Modifier.fillMaxSize()) {
-        AndroidView(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(end = if (controller.enabled) 40.dp else 0.dp)
-                .draggableScrollIndicator(controller.nativeScroll),
-            factory = { context ->
-                StoryEditText(
-                    context = context,
-                    mChapterId = document.chapterId,
-                    mDraftAccess = access,
-                    mNativeScroll = controller.nativeScroll,
-                    mOnUndo = { StoryEditorUiIntent.UndoLastEdit.emit() },
-                    mOnRedo = { StoryEditorUiIntent.RedoLastEdit.emit() },
-                ).also(controller::attach)
-            },
-            onReset = null,
-            onRelease = controller::release,
-            update = { editor ->
-                editor.applyAppearance(style, placeholder)
-                val navigationPending = document.generatedRange != null &&
-                    controller.positionedGenerationVersion != document.draftVersion
-                val nativeDocument =
-                    if (navigationPending) document else document.copy(generatedRange = null)
-                if (editor.sync(nativeDocument, editable, controller.nativeViewport)) {
-                    if (navigationPending) controller.positionedGenerationVersion =
-                        document.draftVersion
-                    val target = controller.sourceTarget
-                    if (target != null && document.searchRange == null && !navigationPending) {
-                        editor.scrollToOffset(target)
+        // 原生视图在构造时绑定章节和滚动控制器，任一变化都必须重新挂载。
+        key(document.chapterId, controller) {
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(end = if (controller.enabled) 40.dp else 0.dp)
+                    .draggableScrollIndicator(controller.nativeScroll),
+                factory = { context ->
+                    StoryEditText(
+                        context = context,
+                        mChapterId = document.chapterId,
+                        mDraftAccess = access,
+                        mNativeScroll = controller.nativeScroll,
+                        mOnUndo = { StoryEditorUiIntent.UndoLastEdit.emit() },
+                        mOnRedo = { StoryEditorUiIntent.RedoLastEdit.emit() },
+                    ).also(controller::attach)
+                },
+                onReset = null,
+                onRelease = controller::release,
+                update = { editor ->
+                    editor.applyAppearance(style, placeholder)
+                    val navigationPending = document.generatedRange != null &&
+                        controller.positionedGenerationVersion != document.draftVersion
+                    val nativeDocument =
+                        if (navigationPending) document else document.copy(generatedRange = null)
+                    if (editor.sync(nativeDocument, editable, controller.nativeViewport)) {
+                        if (navigationPending) controller.positionedGenerationVersion =
+                            document.draftVersion
+                        val target = controller.sourceTarget
+                        if (target != null && document.searchRange == null && !navigationPending) {
+                            editor.scrollToOffset(target)
+                        }
+                        controller.sourceTarget = null
                     }
-                    controller.sourceTarget = null
-                }
-            },
-        )
+                },
+            )
+        }
         if (controller.enabled) {
             StoryPreviewScrollButton(
                 icon = Icons.Rounded.Visibility,

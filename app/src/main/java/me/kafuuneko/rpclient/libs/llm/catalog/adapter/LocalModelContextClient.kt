@@ -94,11 +94,13 @@ internal class LocalModelContextClient(
     ): JsonObject? {
         val builder = Request.Builder().url(url).applyOpenAIModelCatalogHeaders(mProvider)
         if (payload != null) builder.post(payload.toString().toRequestBody(JsonMediaType))
-        // 猜测的端点可能被代理拦截，已确认端点的鉴权错误仍交给页面展示。
         return try {
             parseCatalogJsonObject(mClient.await(builder.build()))
         } catch (error: LLMHttpStatusException) {
-            val unsupported = error.statusCode in setOf(400, 404, 405, 501, 503)
+            // 代理可能把原生端点重定向到首页或登录页，保持同源探测并继续回退。
+            val unsupported = error.statusCode in 300..399 ||
+                error.statusCode in setOf(400, 404, 405, 501, 503)
+            // 已确认端点的鉴权错误仍交给调用方处理。
             val restricted = optionalEndpoint && error.statusCode in setOf(401, 403)
             if (unsupported || restricted) null else throw error
         } catch (_: LLMModelCatalogInvalidResponseException) {

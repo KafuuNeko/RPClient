@@ -333,5 +333,18 @@ fun LLMGenerationResponse.isOutputTokenLimitReached(): Boolean {
  */
 fun LLMGenerationResponse.isOutputIncomplete(): Boolean {
     val reason = finishReason?.trim()?.lowercase()
-    return isOutputTokenLimitReached() || reason == "incomplete" || reason == "content_filter"
+    return isOutputTokenLimitReached() || reason in INCOMPLETE_SUMMARY_FINISH_REASONS
 }
+
+private val INCOMPLETE_SUMMARY_FINISH_REASONS = setOf(
+    "incomplete",
+    "content_filter",
+    "safety",
+    "recitation",
+    "blocklist",
+    "prohibited_content",
+    "spii",
+    "language",
+    "refusal",
+    "model_context_window_exceeded",
+)

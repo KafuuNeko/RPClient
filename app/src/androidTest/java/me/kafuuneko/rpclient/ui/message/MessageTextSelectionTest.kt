@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -37,7 +39,6 @@ class MessageTextSelectionTest {
     fun shareOnlySelectedTextWithoutChangingClipboard() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
         val outgoing = LinkedBlockingQueue<Intent>()
         val monitor = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
@@ -48,7 +49,15 @@ class MessageTextSelectionTest {
         }
         instrumentation.addMonitor(monitor)
         try {
-            selectRenderedWord()
+            // 系统智能选区可能也提供同名分享项，此用例只保留真实的文本处理入口。
+            selectRenderedWord(
+                selectionModifier = Modifier.filterTextContextMenuComponents { component ->
+                    component.key is ProcessTextKey
+                },
+            )
+            val clipboard = compose.runOnIdle {
+                context.getSystemService(ClipboardManager::class.java)
+            }
             val originalClipboard = compose.runOnIdle { clipboard.primaryClip }
             // 从系统浮动菜单进入，覆盖 Compose 截取文本和内部 Activity 的完整调用路径。
             compose.clickSelectionMenuItem(context.getString(R.string.text_selection_share))
@@ -106,13 +115,18 @@ class MessageTextSelectionTest {
         }
     }
 
-    private fun selectRenderedWord() {
+    /**
+     * 在聊天正文中长按同一个渲染词。
+     * @param selectionModifier 用于限定当前用例可点击的选择菜单项。
+     */
+    private fun selectRenderedWord(selectionModifier: Modifier = Modifier) {
         compose.setContent {
             AppTheme {
                 Box(Modifier.padding(48.dp)) {
                     MarkdownMessageText(
                         content = "Before **selected** after.\n\nOther paragraph.",
-                        isUser = false
+                        isUser = false,
+                        modifier = selectionModifier,
                     )
                 }
             }

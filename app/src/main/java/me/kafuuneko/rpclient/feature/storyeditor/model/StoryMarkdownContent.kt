@@ -140,8 +140,14 @@ private fun hasBlankLineAtAppend(before: Char?, tail: String, start: Int): Boole
 
 private fun Char?.isLineBreak(): Boolean = this == '\n' || this == '\r'
 
+/**
+ * 将带原文位置的 Markdown 块转换成故事预览列表条目。
+ * @param checkCancelled 分段时检查当前解析任务是否取消。
+ * @return 保留原文范围、可用于滚动和定位的预览条目。
+ */
 private fun LocatedMarkdownBlock.toStoryItems(checkCancelled: () -> Unit): List<StoryMarkdownItem> {
     val currentBlock = block
+    // 列表项分别切分，保留各项原文位置，标记只显示在首段。
     if (currentBlock is MarkdownBlock.ListBlock) {
         return currentBlock.items.zip(listSources).flatMap { (item, source) ->
             checkCancelled()
@@ -154,6 +160,7 @@ private fun LocatedMarkdownBlock.toStoryItems(checkCancelled: () -> Unit): List<
             }
         }
     }
+    // 其余文本块沿用原样式分段，无法按原文映射切分的块作为单项保留。
     val textSource =
         sourceText ?: return listOf(StoryMarkdownItem(currentBlock, sourceStart, sourceEnd))
     return textSource.toItems(

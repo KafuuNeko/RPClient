@@ -41,6 +41,7 @@ internal fun Throwable.toGenerationFailurePresentation(
     @StringRes fallbackMessageResId: Int,
 ): GenerationFailurePresentation? {
     val failure = classifyGenerationFailure(this) ?: return null
+    // 仅从已知异常包装读取厂商显示名与网络提示条件，避免展示原始异常详情。
     val providerName = when (this) {
         is LLMProviderRequestException -> providerName
         is UnavailableLLMProviderSelectionException -> providerName
@@ -50,6 +51,7 @@ internal fun Throwable.toGenerationFailurePresentation(
         is LLMProviderRequestException -> mayRequireLocalNetwork
         else -> true
     }
+    // 根据安全分类生成本地化文案和对应动作。
     return failure.toGenerationFailurePresentation(
         context = context,
         fallbackMessageResId = fallbackMessageResId,
@@ -164,6 +166,7 @@ private fun GenerationFailure.toGenerationFailureMessage(
     providerName: String?,
     needsLocalNetworkGuide: Boolean,
 ): String = when (this) {
+    // 附件失败给出可处理的限制提示，避免引用文件路径或请求内容。
     is GenerationFailure.Image -> context.getString(
         when (kind) {
             ImageRequestFailure.Unsupported -> R.string.image_error_unsupported
@@ -193,6 +196,7 @@ private fun GenerationFailure.toGenerationFailureMessage(
         promptBudget,
     )
 
+    // 服务商显示名和 HTTP 状态码足以帮助定位服务端失败。
     GenerationFailure.Unauthorized -> providerName?.let { text ->
         context.getString(R.string.generation_error_unauthorized_named, text)
     } ?: context.getString(R.string.generation_error_unauthorized)
@@ -213,6 +217,7 @@ private fun GenerationFailure.toGenerationFailureMessage(
         context.getString(R.string.generation_error_http_named, text, statusCode)
     } ?: context.getString(R.string.generation_error_http, statusCode)
 
+    // 仅在当前系统缺少权限且服务可能走局域网时提示授权。
     GenerationFailure.Network -> context.getString(
         if (needsLocalNetworkGuide) {
             R.string.generation_error_network_lan_hint

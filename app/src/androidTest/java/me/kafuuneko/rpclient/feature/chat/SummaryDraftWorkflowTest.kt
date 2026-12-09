@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -451,7 +452,7 @@ class SummaryDraftWorkflowTest {
         val replayCancelRequest = CountDownLatch(1)
         val releaseCanceled = CountDownLatch(1)
         val releaseReplayCanceled = CountDownLatch(1)
-        val requests = mutableListOf<String>()
+        val requests = CopyOnWriteArrayList<String>()
         val finished = CompletableFuture<Unit>()
 
         init {

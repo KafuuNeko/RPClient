@@ -41,6 +41,49 @@ class LocalModelContextClientTest {
         assertEquals("Bearer test-key", probe.header("Authorization"))
     }
 
+    /** llama.cpp 原生端点被代理重定向时，回退到同源目录中的模型上限。 */
+    @Test
+    fun redirectedLlamaPropsFallsBackToCatalogLimit() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = catalogClient(
+            responses = mapOf("/proxy/v1/models" to llamaCatalog),
+            requests = requests,
+            responseCodes = mapOf("/proxy/props" to 302),
+        )
+
+        assertEquals(
+            LLMModelContextLimit(131072, LLMModelContextLimitKind.Model),
+            client.detectContextLimit("owner/model"),
+        )
+        assertEquals(
+            listOf("/proxy/v1/models", "/proxy/props"),
+            requests.map { it.url.encodedPath })
+    }
+
+    /** Ollama 猜测端点被重定向时，继续探测原地址上的 LM Studio 原生目录。 */
+    @Test
+    fun redirectedOllamaProbeContinuesToLmStudio() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = catalogClient(
+            responses = mapOf(
+                "/proxy/api/v1/models" to """
+                    {"models":[{"type":"llm","key":"model","max_context_length":131072}]}
+                """.trimIndent(),
+            ),
+            requests = requests,
+            responseCodes = mapOf("/proxy/api/ps" to 302),
+        )
+
+        assertEquals(
+            LLMModelContextLimit(131072, LLMModelContextLimitKind.Model),
+            client.detectContextLimit("model"),
+        )
+        assertEquals(
+            listOf("/proxy/v1/models", "/proxy/api/ps", "/proxy/api/v1/models"),
+            requests.map { it.url.encodedPath },
+        )
+    }
+
     @Test
     fun missingLlamaInstanceOnlyOffersTrainingLimit() = runBlocking {
         val client = catalogClient(responses = mapOf("/proxy/v1/models" to llamaCatalog))
@@ -175,6 +218,9 @@ class LocalModelContextClientTest {
                 .protocol(Protocol.HTTP_1_1)
                 .code(statusCode)
                 .message("HTTP $statusCode")
+                .apply {
+                    if (statusCode in 300..399) header("Location", "https://login.example/")
+                }
                 .body(body.orEmpty().toResponseBody())
                 .build()
         }.build()

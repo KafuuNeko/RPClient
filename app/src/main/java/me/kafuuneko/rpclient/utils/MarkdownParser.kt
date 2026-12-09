@@ -346,11 +346,13 @@ internal object MarkdownParser {
         parsed: ParsedInline,
         onVisibleText: ((Int, Int) -> Unit)?,
     ): MarkdownInline {
+        // 行内代码按字面显示，选区映射只记录标记内部的原文。
         val text = source.substring(parsed.start, parsed.end)
         if (parsed.style == InlineStyle.Code) {
             onVisibleText?.invoke(offset + parsed.start, offset + parsed.end)
             return MarkdownInline.Code(text)
         }
+        // 递归解析嵌套样式时累加偏移，确保可见文字仍能定位到完整原文。
         val children = parseInline(text, offset + parsed.start, onVisibleText)
         return when (parsed.style) {
             InlineStyle.StrongEmphasis -> MarkdownInline.Strong(

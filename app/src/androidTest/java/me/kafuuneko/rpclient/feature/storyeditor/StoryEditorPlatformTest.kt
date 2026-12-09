@@ -95,7 +95,9 @@ class StoryEditorPlatformTest {
                 compose.onAllNodesWithText(first).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText(last).assertDoesNotExist()
-            val clipboard = mContext.getSystemService(ClipboardManager::class.java)
+            val clipboard = compose.runOnIdle {
+                mContext.getSystemService(ClipboardManager::class.java)
+            }
             val previous = compose.runOnIdle { clipboard.primaryClip }
             try {
                 // 普通复制保留所选渲染文字，整章操作则读取当前草稿的原文。

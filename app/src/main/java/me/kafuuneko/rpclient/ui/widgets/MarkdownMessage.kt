@@ -339,7 +339,7 @@ private fun MarkdownInlineText(
 /**
  * 渲染 Markdown 围栏代码块，支持顶部语言标签与独立复制图标按钮。
  *
- * - 当存在语言标签或允许复制非空代码时展示顶部栏，并用细分割线与代码正文分隔；
+ * - 允许显示顶部栏且有语言标签或可复制正文时，用细分割线分隔顶部栏与代码。
  * - 顶部栏包裹在 [DisableSelection] 中，避免跨段落划词时误选中语言名称；
  * - 代码正文支持横向滚动，并在空内容流式占位期间维持稳定高度。
  *
@@ -349,6 +349,8 @@ private fun MarkdownInlineText(
  * @param backgroundColor 代码块卡片底色
  * @param highlightedRanges 正文内需要高亮的字符范围列表
  * @param onCopyCode 点击复制图标的回调，为 null 时不展示复制按钮
+ * @param copyText 复制动作使用的完整代码，预览分段时可以长于当前展示的正文
+ * @param showCodeHeader 是否允许展示顶部栏，拆分显示时只对首段启用
  */
 @Composable
 private fun MarkdownCodeBlock(

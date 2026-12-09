@@ -597,22 +597,21 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val current = getOrNull<ChatUiState.Normal>() ?: return
         if (current.page != ChatPage.Settings) mSummaryEditor = loaded.summaryEditor
         mHasExplicitLocalNetworkProvider = loaded.hasExplicitLocalNetworkProvider
-        // 结合当前导出任务状态更新弹窗状态并刷新 UI
+        val settingsState = if (current.page == ChatPage.Settings) {
+            current.settingsState.withRefreshedPersona(refreshed.settingsState)
+        } else refreshed.settingsState
+        // 人设刷新可能挂起，发布前保留用户最新的草稿、提示及弹窗状态。
+        val latest = getOrNull<ChatUiState.Normal>() ?: return
         refreshed.copy(
-            // 选择图片的回调可能在读取人设和会话期间完成，发布前取最新附件草稿。
             imageState = mImageCoordinator.state,
-            settingsState = if (current.page == ChatPage.Settings) {
-                current.settingsState.withRefreshedPersona(refreshed.settingsState)
-            } else refreshed.settingsState,
+            settingsState = settingsState,
             conversationState = refreshed.conversationState.copy(
-                inputDraft = getOrNull<ChatUiState.Normal>()?.conversationState?.inputDraft
-                    ?: refreshed.conversationState.inputDraft,
-                writingState = getOrNull<ChatUiState.Normal>()?.conversationState?.writingState,
-                generationState = getOrNull<ChatUiState.Normal>()?.conversationState?.generationState
-                    ?: refreshed.conversationState.generationState,
+                summaryBudgetNoticeResId = latest.conversationState.summaryBudgetNoticeResId,
+                inputDraft = latest.conversationState.inputDraft,
+                writingState = latest.conversationState.writingState,
+                generationState = latest.conversationState.generationState,
             ),
-            dialogState = (getOrNull<ChatUiState.Normal>()?.dialogState
-                ?: refreshed.dialogState).resolveExportDialogState(
+            dialogState = latest.dialogState.resolveExportDialogState(
                 isExportActive = mChatExportJob?.isActive == true,
             ),
         ).withCurrentLocalNetworkState().setup()
@@ -3487,7 +3486,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * 使用近期普通聊天上下文生成 Classic 摘要请求。
      *
      * - 手动摘要覆盖末条原文；自动摘要保留末条作为后续回复的直接上下文。
-     * - 回复前摘要只发送待回复消息之前的历史，且覆盖边界必须进入实际请求。
+     * - 回复前摘要只发送待回复消息之前的历史。
+     * - 所有入口都要求覆盖边界进入实际请求。手动触发时会提示边界缺失。
      * - 乐观快照仍校验原始消息和旧摘要，网络失败或输入变更不会推进位置。
      * @param sessionId 单聊会话 ID。
      * @param data 会话、角色及摘要模型。
@@ -3548,14 +3548,15 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 AppModel.summaryWordsLimit
             ),
         )
-        if (beforeReply) {
-            // Prompt 正则可能移除边界消息，只有实际发送该消息才能推进覆盖位置。
-            val coversBoundary = built.inspection.items.any { item ->
-                item.sources.any { source ->
-                    source.kind == PromptSourceKind.ChatHistory && source.referenceId == boundary
-                }
+        // 正则或预算可能移除边界消息，提交后该条原文将退出普通回复的历史窗口。
+        val coversBoundary = built.inspection.items.any { item ->
+            item.sources.any { source ->
+                source.kind == PromptSourceKind.ChatHistory && source.referenceId == boundary
             }
-            if (!coversBoundary) return null
+        }
+        if (!coversBoundary) {
+            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
+            return null
         }
         return PreparedSummaryRequest(
             request = built.request,

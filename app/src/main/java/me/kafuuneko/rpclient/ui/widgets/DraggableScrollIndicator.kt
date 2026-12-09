@@ -66,6 +66,13 @@ internal interface PixelScrollIndicatorState {
     suspend fun scrollTo(offset: Int)
 }
 
+/**
+ * 为提供像素滚动范围的容器安装可拖动指示器。
+ * @param state 视口尺寸、滚动范围及定位动作。
+ * @param color 滑块颜色。
+ * @param thumbThickness 滑块宽度。
+ * @return 绘制指示器并响应拖动的 Modifier。
+ */
 @Composable
 internal fun Modifier.draggableScrollIndicator(
     state: PixelScrollIndicatorState,

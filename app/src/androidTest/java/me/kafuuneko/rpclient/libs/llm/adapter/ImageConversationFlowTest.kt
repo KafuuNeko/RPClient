@@ -34,6 +34,7 @@ import me.kafuuneko.rpclient.feature.chat.ChatActivity
 import me.kafuuneko.rpclient.feature.chat.ChatViewModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatDialogState
+import me.kafuuneko.rpclient.feature.chat.presentation.ChatPage
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiIntent
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatActivity
@@ -373,6 +374,99 @@ class ImageConversationFlowTest {
             } finally {
                 AppModel.summaryTriggerMessageCount = previousTrigger
                 groups.deleteSession(id)
+            }
+        }
+    }
+
+    /** 单聊按条数与手动触发的 Classic 摘要都不能覆盖被正则移除的消息。 */
+    @Test
+    fun chatClassicSummaryRejectsFilteredBoundaryForMessageCountAndManualTriggers() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val koin = GlobalContext.get()
+            val chats = koin.get<ChatRepository>()
+            val regex = koin.get<RegexScriptRepository>()
+            val characterId = fixture.characters.first()
+            val sessionId = chats.createSession(
+                characterId = characterId,
+                title = "Chat classic summary coverage",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+            )
+            val previousTrigger = AppModel.summaryTriggerMessageCount
+            val statusOnly = "STATUS_ONLY"
+            try {
+                // 保留一条能通过 Prompt 校验的历史，使被过滤的目标边界成为唯一拒绝原因。
+                regex.updateScripts(
+                    target = RegexScriptTarget(
+                        RegexScriptScope.Character,
+                        characterId
+                    )
+                ) {
+                    listOf(
+                        RegexScript(
+                            id = "remove-status-only",
+                            scriptName = "Remove status message from prompt",
+                            findRegex = "^STATUS_ONLY$",
+                            replaceString = "",
+                            placement = listOf(RegexPlacement.UserInput.value),
+                            promptOnly = true,
+                        ),
+                    )
+                }
+                regex.setCharacterAuthorized(characterId = characterId, authorized = true)
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                AppModel.summaryTriggerMessageCount = 3
+                AppModel.autoSummaryEnabled = true
+                chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = "Earlier chat clue",
+                )
+
+                val intent = Intent(fixture.context, ChatActivity::class.java)
+                    .putExtra(ChatActivity.EXTRA_SESSION_ID, sessionId.toString())
+                ActivityScenario.launch<ChatActivity>(intent).use { scenario ->
+                    lateinit var vm: ChatViewModel
+                    scenario.onActivity { vm = ViewModelProvider(it)[ChatViewModel::class.java] }
+                    fun state() = vm.uiStateFlow.value as? ChatUiState.Normal
+                    await("chat initialization") { state() != null }
+
+                    // 先观察到按条数摘要已启动，再等待结束，避免把回复完成误判为摘要完成。
+                    withTimeout(timeMillis = 30_000) {
+                        vm.uiStateFlow.onSubscription {
+                            vm.emit(ChatUiIntent.ChangeInputDraft(statusOnly))
+                            vm.emit(ChatUiIntent.SendMessage)
+                        }.filterIsInstance<ChatUiState.Normal>()
+                            .first { it.dialogState == ChatDialogState.Summarizing }
+                    }
+                    await("message-count summary completion") {
+                        state()?.dialogState == ChatDialogState.None
+                    }
+                    assertEquals(1, fixture.server.requests.size)
+                    assertTrue("Earlier chat clue" in fixture.server.requests.single())
+                    assertNull(chats.getLatestSummary(sessionId))
+
+                    // 手动摘要以末条为边界，必须给出错误提示并保持已保存摘要和草稿不变。
+                    chats.createMessage(
+                        sessionId = sessionId,
+                        source = ChatMessage.Source.User,
+                        content = statusOnly,
+                    )
+                    withTimeout(timeMillis = 30_000) {
+                        vm.viewEventFlow.onSubscription {
+                            vm.emit(ChatUiIntent.SummarizeNow)
+                        }.first()
+                    }
+                    await("manual summary completion") {
+                        state()?.page == ChatPage.Settings && state()?.dialogState == ChatDialogState.None
+                    }
+                    assertFalse(checkNotNull(state()).settingsState.summary.hasChanges)
+                    assertEquals(1, fixture.server.requests.size)
+                    assertNull(chats.getLatestSummary(sessionId))
+                }
+            } finally {
+                AppModel.summaryTriggerMessageCount = previousTrigger
+                chats.deleteSession(sessionId)
             }
         }
     }
@@ -1535,7 +1629,9 @@ class ImageConversationFlowTest {
         val previousSummaryContextPercent = AppModel.summaryTriggerContextPercent
         val previousSummaryMode = AppModel.summaryMode
         val previousSummaryResponseTokens = AppModel.summaryResponseTokens
+        val previousSummaryMaxMessages = AppModel.summaryMaxMessagesPerRequest
         try {
+            // 准备隔离的角色、模型和图片，不依赖设备上现有的测试资料。
             repeat(times = 2) { index ->
                 val id = db.getCharacterDao().insertOrReplace(
                     data = Character(
@@ -1568,7 +1664,11 @@ class ImageConversationFlowTest {
             AppModel.summaryLLMProvider = providerId
             AppModel.streamEnabled = false
             AppModel.autoSummaryEnabled = false
+            // 默认使用可容纳于测试模型窗口的 Raw 摘要，个别用例可覆盖这些配置。
             AppModel.summaryByContextEnabled = false
+            AppModel.summaryMode = SummaryMode.Raw.persistedValue
+            AppModel.summaryMaxMessagesPerRequest = 0
+            AppModel.summaryResponseTokens = minOf(1_000, contextTokens / 4)
             AppModel.maxPromptHistoryMessages = 100
             AppModel.imageSendSettings = ImageSendSettings().encode()
             block(
@@ -1592,6 +1692,7 @@ class ImageConversationFlowTest {
             AppModel.summaryTriggerContextPercent = previousSummaryContextPercent
             AppModel.summaryMode = previousSummaryMode
             AppModel.summaryResponseTokens = previousSummaryResponseTokens
+            AppModel.summaryMaxMessagesPerRequest = previousSummaryMaxMessages
             characters.forEach { koin.get<CharacterRepository>().deleteCharacter(it) }
             llm.deleteProvider(providerId)
             image.delete()

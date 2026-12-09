@@ -359,13 +359,21 @@ class LLMProviderEditViewModel :
                     mModelCatalogRepository.listModels(provider)
                 }
                 val latestState = getOrNull<LLMProviderEditUiState.Normal>() ?: return@launch
-                // 已选模型可以立即显示目录建议，专门检测得到的运行值优先保留。
-                val contextLimitState =
-                    if (latestState.contextLimitState == LLMProviderEditContextLimitState.Idle) {
+                // 目录提供有效建议时可替换旧失败，进行中的检测和已有建议优先保留。
+                val contextLimitState = when (val previous = latestState.contextLimitState) {
+                    LLMProviderEditContextLimitState.Idle ->
                         catalogContextLimitState(models, latestState.form.model)
-                    } else {
-                        latestState.contextLimitState
+
+                    LLMProviderEditContextLimitState.Unavailable,
+                    is LLMProviderEditContextLimitState.Failed -> {
+                        val catalogLimit = catalogContextLimitState(models, latestState.form.model)
+                        if (catalogLimit is LLMProviderEditContextLimitState.Available) catalogLimit
+                        else previous
                     }
+
+                    LLMProviderEditContextLimitState.Loading,
+                    is LLMProviderEditContextLimitState.Available -> previous
+                }
                 latestState.copy(
                     showImageTokenEstimator = latestState.form.canEstimateImages(),
                     modelCatalogState = LLMProviderEditModelCatalogState.Loaded(models = models),
@@ -611,6 +619,7 @@ class LLMProviderEditViewModel :
      */
     private suspend fun detectContextLimit(provider: LLMProviderConfig): LLMProviderEditContextLimitState {
         return try {
+            // 多个候选端点共用一次检测时限，避免逐个等待拖住表单。
             val limit = withTimeout(15_000) {
                 withContext(Dispatchers.IO) { mModelCatalogRepository.detectContextLimit(provider) }
             }
@@ -619,6 +628,7 @@ class LLMProviderEditViewModel :
         } catch (_: TimeoutCancellationException) {
             LLMProviderEditContextLimitState.Failed(LLMModelCatalogFailure.Network)
         } catch (error: Exception) {
+            // 未实现探测端点等同于未提供建议，连接和鉴权失败仍需提示。
             val failure = classifyModelCatalogFailure(error) ?: throw error
             if (failure == LLMModelCatalogFailure.UnsupportedEndpoint) {
                 LLMProviderEditContextLimitState.Unavailable

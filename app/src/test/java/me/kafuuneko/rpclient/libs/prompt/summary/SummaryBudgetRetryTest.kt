@@ -9,14 +9,17 @@ import me.kafuuneko.rpclient.libs.llm.LLMProviderRequestException
 import me.kafuuneko.rpclient.libs.llm.LLMResponseException
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationResponse
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.llm.model.isOutputIncomplete
+import me.kafuuneko.rpclient.libs.llm.model.isOutputTokenLimitReached
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SummaryBudgetRetryTest {
-    private fun response(reason: String) = LLMGenerationResponse(
+    private fun response(reason: String?) = LLMGenerationResponse(
         content = "partial", model = "test", provider = LLMProviderType.Custom,
         finishReason = reason, rawResponse = "",
     )
@@ -142,6 +145,47 @@ class SummaryBudgetRetryTest {
         }.exceptionOrNull()
         assertTrue(error is SummaryOutputTruncatedException)
         assertEquals(listOf(128), attempts)
+    }
+
+    /** 被过滤或因上下文窗口而停止的正文不能进入摘要，也不会触发预算重试。 */
+    @Test
+    fun providerInterruptionReasonsRejectPartialSummaryWithoutIncreasingBudget() = runBlocking {
+        val reasons = listOf(
+            "incomplete",
+            "content_filter",
+            " SAFETY ",
+            "RECITATION",
+            "BLOCKLIST",
+            "PROHIBITED_CONTENT",
+            "SPII",
+            "LANGUAGE",
+            "refusal",
+            "model_context_window_exceeded",
+        )
+        val retry = SummaryBudgetRetry { _, _ -> error("Unexpected budget change") }
+        // 逐项通过实际摘要校验，预算有空间翻倍时也不得询问或重试。
+        for (reason in reasons) {
+            val partial = response(reason)
+            assertTrue(reason, partial.isOutputIncomplete())
+            assertFalse(reason, partial.isOutputTokenLimitReached())
+            val error = runCatching {
+                retry.run(128, 1024, { error("Unexpected budget prompt for $reason") }) {
+                    partial.requireCompleteSummaryOutput()
+                }
+            }.exceptionOrNull()
+            assertTrue(reason, error is LLMResponseException)
+        }
+    }
+
+    /** 正常结束或兼容服务省略原因时可保存摘要。 */
+    @Test
+    fun normalAndUnspecifiedStopReasonsAllowSummary() {
+        for (reason in listOf("stop", "STOP", "end_turn", "completed", null)) {
+            val complete = response(reason)
+            assertFalse(complete.isOutputIncomplete())
+            assertFalse(complete.isOutputTokenLimitReached())
+            complete.requireCompleteSummaryOutput()
+        }
     }
 
     @Test

@@ -164,6 +164,7 @@ internal class StoryEditText(
     private var mScrollRequest = 0L
     private val mStopScrolling = Runnable { mNativeScroll.stop(this) }
     private val mReportComposition = Runnable { reportComposition() }
+    private val mRecoverRejectedEdit = Runnable { if (mResync) recoverRejectedEdit() }
 
     init {
         // 正文由 Room 恢复，自动填充回调单独隔离正文的读取和写入。
@@ -234,6 +235,10 @@ internal class StoryEditText(
             mEditable = editable
             isCursorVisible = editable
             if (!editable) finishComposition()
+            // 持焦点的输入法需要重新获取连接，解除编辑锁时才能继续输入。
+            if (hasFocus()) {
+                context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+            }
         }
         if (document.draftVersion < mVersion) return false
         val mounting = mVersion == UNBOUND_VERSION
@@ -438,7 +443,7 @@ internal class StoryEditText(
     fun hideKeyboard() {
         finishComposition()
         context.getSystemService(InputMethodManager::class.java)
-            .hideSoftInputFromWindow(windowToken, 0)
+            ?.hideSoftInputFromWindow(windowToken, 0)
         clearFocus()
     }
 
@@ -446,6 +451,7 @@ internal class StoryEditText(
     fun release() {
         removeCallbacks(mStopScrolling)
         removeCallbacks(mReportComposition)
+        removeCallbacks(mRecoverRejectedEdit)
         mDraftAccess?.emitComposition?.invoke(
             StoryEditorInputIntent.ChangeComposition(
                 chapterId = mChapterId,
@@ -592,10 +598,8 @@ internal class StoryEditText(
             if (version == null) {
                 // 过滤器通常已拦截迟到的输入；重入回调外恢复被拒的修改。
                 mResync = true
-                post {
-                    if (!mResync) return@post
-                    recoverRejectedEdit()
-                }
+                removeCallbacks(mRecoverRejectedEdit)
+                post(mRecoverRejectedEdit)
             } else {
                 mVersion = version
             }

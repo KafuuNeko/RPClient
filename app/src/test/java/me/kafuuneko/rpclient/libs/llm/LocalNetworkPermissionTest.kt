@@ -157,6 +157,30 @@ class LocalNetworkPermissionTest {
         assertFalse(isExplicitLocalNetworkHost("   "))
     }
 
+    /** 损坏的带协议地址不会变成单标签主机，仍接受省略协议的局域网地址。 */
+    @Test
+    fun malformedOrUnsupportedSchemesDoNotTriggerLanHintsForCloudProviders() {
+        val invalid = listOf(
+            "https:",
+            "https://",
+            "http:",
+            "http://",
+            "https://api.openai.com:99999/v1",
+            "http://[::1]:bad",
+            "ftp://example.com/v1",
+        )
+        // 官方配置编辑中遇到残缺地址时，不提前展示局域网授权。
+        for (url in invalid) {
+            assertFalse(url, isExplicitLocalNetworkHost(url))
+            assertFalse(url, mayRequireLocalNetworkAccess(LLMProviderType.ChatGPT, url))
+        }
+        // 自定义本地服务仍可省略协议头。
+        for (url in listOf("192.168.1.8:11434/v1", "ollama.local:11434")) {
+            assertTrue(url, isExplicitLocalNetworkHost(url))
+            assertTrue(url, mayRequireLocalNetworkAccess(LLMProviderType.Custom, url))
+        }
+    }
+
     /** 永久拒绝后重进页面直接引导至系统设置，已授予或允许说明弹窗时保持原入口。 */
     @Test
     fun localNetworkAccessStateDistinguishesFirstPromptAndPermanentDenial() {

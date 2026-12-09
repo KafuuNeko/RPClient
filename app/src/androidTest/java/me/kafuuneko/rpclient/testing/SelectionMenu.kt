@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
 
@@ -32,10 +33,16 @@ internal fun ComposeTestRule.clickSelectionMenuItem(label: String) {
             timeoutMillis = 5_000
         ) {
             if (SystemClock.uptimeMillis() < nextActionAt) return@waitUntil false
+            // 目标与溢出按钮使用同一次节点遍历，避免菜单动画期间读取到不同布局。
             val nodes = automation.windows.asSequence()
-                .filter { window -> overflowWindowId == null || window.id == overflowWindowId }
+                .filter { window ->
+                    // 浮动工具栏属于应用窗口，排除带有同名操作的系统剪贴板浮层。
+                    window.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                        (overflowWindowId == null || window.id == overflowWindowId)
+                }
                 .mapNotNull { window -> window.root }
                 .flatMap { root -> root.visibleNodes() }
+                .toList()
             val target = nodes.findClickableItem(label)
             if (target != null) return@waitUntil target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
 
@@ -67,11 +74,11 @@ private fun AccessibilityNodeInfo.visibleNodes(): Sequence<AccessibilityNodeInfo
     }
 }
 
-private fun Sequence<AccessibilityNodeInfo>.findClickableItem(label: String): AccessibilityNodeInfo? =
-    mapNotNull { node ->
+private fun List<AccessibilityNodeInfo>.findClickableItem(label: String): AccessibilityNodeInfo? =
+    firstNotNullOfOrNull { node ->
         val matchesLabel =
             node.text?.toString() == label || node.contentDescription?.toString() == label
-        if (!matchesLabel) return@mapNotNull null
+        if (!matchesLabel) return@firstNotNullOfOrNull null
         val clickable = if (node.isClickable) node else node.parent
         clickable?.takeIf { it.isVisibleToUser && it.isEnabled && it.isClickable }
-    }.firstOrNull()
+    }
