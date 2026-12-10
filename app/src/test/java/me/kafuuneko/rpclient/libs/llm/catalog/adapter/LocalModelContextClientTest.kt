@@ -95,7 +95,7 @@ class LocalModelContextClientTest {
 
     @Test
     fun restrictedLlamaPropsKeepsTheTrainingLimitFromThePublicDirectory() = runBlocking {
-        for (status in listOf(401, 403)) {
+        for (status in listOf(401, 403, 502, 504)) {
             val client = catalogClient(
                 responses = mapOf("/proxy/v1/models" to llamaCatalog),
                 responseCodes = mapOf("/proxy/props" to status),
@@ -109,14 +109,16 @@ class LocalModelContextClientTest {
 
     @Test
     fun restrictedLlamaPropsWithoutCatalogMetadataReportsTheAuthFailure() = runBlocking {
-        val client = catalogClient(
-            responses = mapOf(
-                "/proxy/v1/models" to """{"data":[{"id":"owner/model","owned_by":"llamacpp"}]}""",
-            ),
-            responseCodes = mapOf("/proxy/props" to 403),
-        )
-        val error = runCatching { client.detectContextLimit("owner/model") }.exceptionOrNull()
-        assertEquals(403, (error as? LLMHttpStatusException)?.statusCode)
+        for (status in listOf(403, 502, 504)) {
+            val client = catalogClient(
+                responses = mapOf(
+                    "/proxy/v1/models" to """{"data":[{"id":"owner/model","owned_by":"llamacpp"}]}""",
+                ),
+                responseCodes = mapOf("/proxy/props" to status),
+            )
+            val error = runCatching { client.detectContextLimit("owner/model") }.exceptionOrNull()
+            assertEquals(status, (error as? LLMHttpStatusException)?.statusCode)
+        }
     }
 
     @Test

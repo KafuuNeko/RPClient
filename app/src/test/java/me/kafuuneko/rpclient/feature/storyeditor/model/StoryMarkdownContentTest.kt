@@ -75,4 +75,28 @@ class StoryMarkdownContentTest {
         )
     }
 
+    @Test
+    fun preservesLeadingListIndentationWhenEmptyChapterStreamsSpacesFirst() {
+        val token = Any()
+        val fullText = "    - 分镜提示"
+        val expected = StoryMarkdownContent.parse(StoryDraftSnapshot(1L, fullText)) {}
+
+        // 空章节先收到前导空格再收到列表项，流式预览与提交后的复用快照都应与完整解析一致。
+        val empty = StoryMarkdownContent.parse(StoryDraftSnapshot(1L, "")) {}
+        val spacesOnly = empty.append(StoryStreamingTail(token, 0, "    ")) {}
+        val streamed = spacesOnly.append(StoryStreamingTail(token, 0, fullText)) {}
+        val committed = streamed.committed(StoryDraftSnapshot(2L, fullText))
+
+        assertEquals(expected.items, streamed.items)
+        assertEquals(expected.items, committed.items)
+        val listBlock = streamed.items.single().block as MarkdownBlock.ListBlock
+        assertEquals(2, listBlock.items.single().indentLevel)
+        assertEquals(0, streamed.items.single().sourceStart)
+
+        // 仅含空白草稿继续流式追加列表项时，同样从原文起点重解析。
+        val whitespaceDraft = StoryMarkdownContent.parse(StoryDraftSnapshot(1L, "    ")) {}
+        val appended = whitespaceDraft.append(StoryStreamingTail(token, 4, "- 分镜提示")) {}
+        assertEquals(expected.items, appended.items)
+    }
+
 }

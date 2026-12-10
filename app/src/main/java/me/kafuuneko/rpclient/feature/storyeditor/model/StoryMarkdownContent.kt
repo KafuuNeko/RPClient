@@ -82,8 +82,12 @@ internal class StoryMarkdownContent(
 
             else -> mBlocks.lastIndex
         }
-        // 重新解析的片段以原文偏移为起点，已保留的展示项仍可用原位置定位。
-        val restart = mBlocks.getOrNull(reusableCount)?.source?.sourceStart ?: boundary
+        // 尚无已解析块时从原文起点重解析，避免跳过此前收到的缩进空格；已有块则从重解析边界起步。
+        val restart = if (last == null) {
+            0
+        } else {
+            mBlocks.getOrNull(reusableCount)?.source?.sourceStart ?: boundary
+        }
         val suffix = if (restart < draft.content.length) {
             draft.content.substring(restart) + next.text
         } else {

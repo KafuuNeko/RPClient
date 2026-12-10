@@ -14,3 +14,16 @@ internal data class PreparedSummaryRequest(
     val sourceSummaries: List<SummaryVersion> = emptyList(),
     val intermediateVersions: List<SummaryDraftVersion> = emptyList(),
 )
+
+/** 已生成但尚未提交的候选摘要，供回复前通过回复预算校验后再落库。 */
+internal data class GeneratedSummaryCandidate(
+    val prepared: PreparedSummaryRequest,
+    val content: String,
+) {
+    /** 转换为可供历史查询试算的摘要正文与覆盖边界。 */
+    fun toSummaryVersion(): SummaryVersion = SummaryVersion(
+        content = content,
+        coveredMessageId = prepared.coveredMessageId,
+        id = prepared.summaryIdToUpdate,
+    )
+}

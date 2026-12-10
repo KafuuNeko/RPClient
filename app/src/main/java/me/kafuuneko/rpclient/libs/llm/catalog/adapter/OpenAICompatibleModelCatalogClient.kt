@@ -59,16 +59,14 @@ class OpenAICompatibleModelCatalogClient(
         val catalogLimit = model?.contextLimit(includeExtendedMetadata = false)
         if (catalogLimit?.kind == LLMModelContextLimitKind.Runtime) return catalogLimit
 
-        // 反向代理可能只开放兼容接口。已匹配的模型目录声明仍可作为建议。
+        // 反向代理可能只开放兼容接口；原生端点返回鉴权或网关错误时保留已取得的目录声明。
         val nativeClient = LocalModelContextClient(mOkHttpClient, mProvider)
         return try {
             nativeClient.detect(modelId, model?.stringOrNull("owned_by")) ?: catalogLimit
         } catch (error: LLMHttpStatusException) {
-            if (catalogLimit != null && (error.statusCode == 401 || error.statusCode == 403)) {
-                catalogLimit
-            } else {
-                throw error
-            }
+            val nativeProbeUnavailable = error.statusCode in setOf(401, 403, 502, 504)
+            if (catalogLimit == null || !nativeProbeUnavailable) throw error
+            catalogLimit
         }
     }
 

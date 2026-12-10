@@ -47,6 +47,40 @@ class StreamPartParserTest {
     }
 
     @Test
+    fun openAIStreamPartsPreferNonBlankReasoningAliasOverWhitespacePlaceholder() {
+        // 网关在同一分片混用别名且首选字段仅为空白占位时，应回退到有效推理，同时保留纯空白分片。
+        val lines = listOf(
+            """data: {"choices":[{"delta":{"reasoning_content":"\n","reasoning":"Plan A"}}]}""",
+            """data: {"choices":[{"delta":{"reasoning_content":"\n","reasoning":" ","reasoningContent":""}}]}""",
+            """data: {"choices":[{"delta":{"reasoning_content":"\n","reasoning":" ","reasoningContent":"Plan B"}}]}""",
+            """data: {"choices":[{"delta":{"content":"Reply"}}]}""",
+            """data: {"choices":[{"delta":{},"finish_reason":"stop"}]}""",
+            """data: [DONE]""",
+        )
+
+        val mergedEvents = collectEvents(
+            lines = lines,
+            parser = ::parseOpenAIStreamParts,
+            mapper = LLMStreamPartMapper(includeReasoningInContent = true, captureReasoning = true),
+        )
+        val combined = mergedEvents.filterIsInstance<LLMStreamEvent.Delta>()
+            .joinToString(separator = "") { event -> event.content }
+        assertEquals("<think>\nPlan A\nPlan B\n</think>\n\nReply", combined)
+
+        val separatedEvents = collectEvents(
+            lines = lines,
+            parser = ::parseOpenAIStreamParts,
+            mapper = LLMStreamPartMapper(includeReasoningInContent = false, captureReasoning = true),
+        )
+        val reasoning = separatedEvents.filterIsInstance<LLMStreamEvent.ReasoningDelta>()
+            .joinToString(separator = "") { event -> event.content }
+        val body = separatedEvents.filterIsInstance<LLMStreamEvent.Delta>()
+            .joinToString(separator = "") { event -> event.content }
+        assertEquals("Plan A\nPlan B", reasoning)
+        assertEquals("Reply", body)
+    }
+
+    @Test
     fun whitespaceOnlyReasoningDoesNotAddThinkTagsToTheReply() {
         val lines = listOf(
             """data: {"choices":[{"delta":{"reasoning_content":"\n\n"}}]}""",

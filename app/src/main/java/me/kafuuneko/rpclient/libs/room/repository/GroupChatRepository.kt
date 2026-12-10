@@ -384,6 +384,7 @@ class GroupChatRepository(
      * @param batchPersona 当前生成批次固定使用的用户人设；为空时解析会话人设。
      * @param replacingReply 设置页请求替换的末尾角色回复，生成时排除它及覆盖它的摘要。
      * @param keepLatestMessage 续写或无新输入接话时保留已被摘要覆盖的末条原文；替换回复时自动保留前一条。
+     * @param summaryOverride 回复前校验候选摘要时使用的临时记忆与覆盖边界；为空时读取数据库最新摘要。
      * @return 群聊生成快照；会话不存在时返回 null。
      */
     suspend fun getGroupChatPromptData(
@@ -393,6 +394,7 @@ class GroupChatRepository(
         batchPersona: UserPersona? = null,
         replacingReply: GroupChatMessage? = null,
         keepLatestMessage: Boolean = false,
+        summaryOverride: SummaryVersion? = null,
     ): GroupChatPromptData? {
         require(maxHistoryMessages >= 0) { "maxHistoryMessages must not be negative" }
         return mAppDatabase.withTransaction {
@@ -402,8 +404,19 @@ class GroupChatRepository(
             if (replacingReply != null && mMessageDao.getLatestMessage(sessionId) != replacingReply) {
                 return@withTransaction null
             }
-            val summary = if (replacingReply == null) mSummaryDao.getLatest(sessionId)
-            else mSummaryDao.getPrevious(sessionId, replacingReply.id)
+            val summary = if (summaryOverride != null) {
+                GroupChatSummary(
+                    id = summaryOverride.id ?: 0L,
+                    sessionId = sessionId,
+                    createTime = 0L,
+                    content = summaryOverride.content,
+                    coveredMessageId = summaryOverride.normalizedBoundary(),
+                )
+            } else if (replacingReply == null) {
+                mSummaryDao.getLatest(sessionId)
+            } else {
+                mSummaryDao.getPrevious(sessionId, replacingReply.id)
+            }
             val messages = if (maxHistoryMessages == 0) {
                 mMessageDao.getMessages(sessionId).filterNot { it.id == replacingReply?.id }
             } else if (replacingReply != null) {

@@ -12,6 +12,7 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.withTestPersonas
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftCommit
+import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.toSummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.withDependency
 import me.kafuuneko.rpclient.model.SummaryEditorState
@@ -600,5 +601,36 @@ class ChatRepositorySummaryTest {
             assertTrue(repository.restorePreviousSummary(sessionId))
             assertEquals(firstId, repository.getLatestSummary(sessionId)?.id)
         }
+    }
+
+    /** 传入候选摘要覆盖时按候选覆盖边界投影历史窗口，且不提前修改数据库中的已保存摘要。 */
+    @Test
+    fun promptHistoryContextUsesSummaryOverrideWithoutPersisting() = runBlocking {
+        val ids = (1..4).map { index ->
+            repository.createMessage(
+                sessionId = sessionId,
+                source = ChatMessage.Source.User,
+                content = "message-$index",
+                createTime = index.toLong(),
+            )
+        }
+        repository.saveSummary(sessionId, "Persisted summary", ids[0])
+
+        val overridden = repository.getPromptHistoryContext(
+            sessionId = sessionId,
+            excludedMessageId = null,
+            maxHistoryMessages = 10,
+            keepLatestMessage = true,
+            summaryOverride = SummaryVersion(
+                content = "Candidate summary",
+                coveredMessageId = ids[2],
+            ),
+        )
+
+        assertEquals("Candidate summary", overridden.summary)
+        assertEquals(listOf(ids[3]), overridden.messages.map { it.key.messageId })
+        assertEquals(4, overridden.totalMessageCount)
+        assertEquals("Persisted summary", repository.getLatestSummary(sessionId)?.content)
+        assertEquals(ids[0], repository.getLatestSummary(sessionId)?.coveredMessageId)
     }
 }

@@ -10,6 +10,7 @@ import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.withTestPersonas
+import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.toSummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.withDependency
 import me.kafuuneko.rpclient.model.SummaryEditorState
@@ -618,5 +619,43 @@ class GroupChatRepositorySummaryTest {
             assertTrue(repository.restorePreviousSummary(sessionId))
             assertEquals(firstId, repository.getGroupChatData(sessionId)?.summary?.id)
         }
+    }
+
+    /** 传入候选摘要覆盖时按候选覆盖边界过滤群聊历史，且不提前修改数据库中的已保存摘要。 */
+    @Test
+    fun groupPromptDataUsesSummaryOverrideWithoutPersisting() = runBlocking {
+        val ids = (1..4).map { index ->
+            repository.createMessage(
+                sessionId = sessionId,
+                source = GroupChatMessage.Source.User,
+                content = "group-message-$index",
+                speakerCharacterId = null,
+                speakerNameSnapshot = "User",
+                createTime = index.toLong(),
+            )
+        }
+        repository.saveSummary(sessionId, "Persisted group summary", ids[0])
+
+        val overridden = requireNotNull(
+            repository.getGroupChatPromptData(
+                sessionId = sessionId,
+                maxHistoryMessages = 10,
+                protectedUserMessageId = ids[3],
+                summaryOverride = SummaryVersion(
+                    content = "Candidate group summary",
+                    coveredMessageId = ids[2],
+                ),
+            ),
+        )
+
+        assertEquals("Candidate group summary", overridden.data.summary?.content)
+        assertEquals(ids[2], overridden.data.summary?.coveredMessageId)
+        assertEquals(listOf(ids[3]), overridden.data.messages.map { it.id })
+        assertEquals(4, overridden.totalMessageCount)
+        assertEquals(
+            "Persisted group summary",
+            repository.getGroupChatData(sessionId)?.summary?.content,
+        )
+        assertEquals(ids[0], repository.getGroupChatData(sessionId)?.summary?.coveredMessageId)
     }
 }

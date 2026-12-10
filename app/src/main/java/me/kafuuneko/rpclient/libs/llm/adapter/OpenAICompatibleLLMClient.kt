@@ -289,11 +289,15 @@ private fun JsonObject.openAIUsage(): LLMUsage? {
     )
 }
 
+/** 兼容流式推理字段别名：优先读取非空白推理，各字段均无实质内容时再保留空白或换行分片。 */
 private fun JsonObject.reasoningContent(): String {
-    // 推理字段可能只包含换行或空格，不能用 ifBlank 跳过
-    return cleanString("reasoning_content")
-        .ifEmpty { cleanString("reasoning") }
-        .ifEmpty { cleanString("reasoningContent") }
+    val candidates = listOf(
+        cleanString("reasoning_content"),
+        cleanString("reasoning"),
+        cleanString("reasoningContent"),
+    )
+    return candidates.firstOrNull { text -> text.isNotBlank() }
+        ?: candidates.firstOrNull { text -> text.isNotEmpty() }.orEmpty()
 }
 
 /** 兼容完整响应的推理字段别名，跳过网关填入的纯空白占位。 */

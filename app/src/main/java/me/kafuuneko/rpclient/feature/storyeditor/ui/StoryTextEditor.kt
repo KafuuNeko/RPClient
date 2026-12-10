@@ -72,6 +72,11 @@ internal class StoryMarkdownEditorController(val enabled: Boolean, initialPrevie
     var markdown by mutableStateOf<StoryMarkdownContent?>(null)
     var positionedGenerationVersion: Long = -1L
 
+    /**
+     * 切回 Markdown 预览模式，记录当前原文视口并同步预览定位锚点。
+     *
+     * 若原生编辑器已挂载，会先保存其滚动与选区快照、以当前可见原文偏移作为预览跳转目标，并收起软键盘。
+     */
     fun openPreview() {
         nativeScroll.view?.let {
             nativeViewport = it.viewport()
@@ -82,21 +87,37 @@ internal class StoryMarkdownEditorController(val enabled: Boolean, initialPrevie
         preview = true
     }
 
+    /**
+     * 切入原文编辑模式，并以当前预览首条可见展示项的原文起点作为滚动目标。
+     */
     fun openSource() {
         sourceTarget = markdown?.items?.getOrNull(previewScroll.firstVisibleItemIndex)?.sourceStart
         preview = false
     }
 
+    /**
+     * 为搜索定位切换至原文模式，并清空旧的预览回跳锚点，避免覆盖搜索高亮跳转。
+     */
     fun showSearch() {
         preview = false
         sourceTarget = null
     }
 
+    /**
+     * 挂载新的原生编辑器实例，并在交接前保留旧视图的滚动与选区快照以便布局切换后恢复。
+     *
+     * @param editor 即将接管正文显示的原生编辑器。
+     */
     fun attach(editor: StoryEditText) {
         nativeScroll.view?.let { nativeViewport = it.viewport() }
         nativeScroll.attach(editor)
     }
 
+    /**
+     * 释放即将卸载的原生编辑器；若其仍为当前活跃视图，先保存视口快照再执行底层释放。
+     *
+     * @param editor 即将从界面树移除的原生编辑器。
+     */
     fun release(editor: StoryEditText) {
         if (nativeScroll.view === editor) nativeViewport = editor.viewport()
         editor.release()

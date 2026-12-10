@@ -899,6 +899,7 @@ class ChatRepository(
      * @param excludedMessageId 重生成时不应进入 Prompt 的待替换消息 ID。
      * @param maxHistoryMessages 最多读取的最近历史消息数；0 表示不限制。
      * @param keepLatestMessage 续写或回复待回答消息时，保留已被摘要覆盖的末条原文；替换回复时自动保留前一条。
+     * @param summaryOverride 回复前校验候选摘要时使用的临时记忆与覆盖边界；为空时读取数据库最新摘要。
      * @return 普通生成使用的历史上下文。
      */
     suspend fun getPromptHistoryContext(
@@ -906,14 +907,21 @@ class ChatRepository(
         excludedMessageId: Long?,
         maxHistoryMessages: Int,
         keepLatestMessage: Boolean = false,
+        summaryOverride: SummaryVersion? = null,
     ): ChatPromptHistoryContext {
         require(maxHistoryMessages >= 0) { "maxHistoryMessages must not be negative" }
         return mAppDatabase.withTransaction {
-            // 读取当前摘要边界与该边界之后的有限历史窗口
-            val latestSummary = mChatMessageDao.getLatestSummaryBySessionId(sessionId)
+            // 读取当前摘要边界与该边界之后的有限历史窗口；提供候选摘要时按其覆盖边界试算。
+            val latestSummary = if (summaryOverride == null) {
+                mChatMessageDao.getLatestSummaryBySessionId(sessionId)
+            } else null
+            val coveredMessageId = summaryOverride?.normalizedBoundary()
+                ?: latestSummary?.coveredMessageId
+                ?: 0L
+            val summaryContent = summaryOverride?.content ?: latestSummary?.content.orEmpty()
             val messagesAfterSummary = loadPromptMessagesAfterId(
                 sessionId = sessionId,
-                coveredMessageId = latestSummary?.coveredMessageId ?: 0L,
+                coveredMessageId = coveredMessageId,
                 excludedMessageId = excludedMessageId,
                 maxHistoryMessages = maxHistoryMessages,
             )
@@ -923,7 +931,8 @@ class ChatRepository(
                 ).coerceAtLeast(0)
             // 待替换消息位于摘要边界时回退摘要，防止继续使用包含旧回复的摘要
             if (
-                excludedMessageId != null
+                summaryOverride == null
+                && excludedMessageId != null
                 && latestSummary?.coveredMessageId == excludedMessageId
                 && messagesAfterSummary.isEmpty()
             ) {
@@ -947,7 +956,7 @@ class ChatRepository(
                 messagesAfterSummary
             }
             ChatPromptHistoryContext(
-                summary = latestSummary?.content.orEmpty(),
+                summary = summaryContent,
                 messages = getMessagesWithImages(history.map { message -> message.id }),
                 totalMessageCount = totalMessageCount,
             )
