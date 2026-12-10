@@ -296,10 +296,11 @@ private fun JsonObject.reasoningContent(): String {
         .ifEmpty { cleanString("reasoningContent") }
 }
 
+/** 兼容完整响应的推理字段别名，跳过网关填入的纯空白占位。 */
 private fun JSONObject.optReasoningContent(): String {
     return optContentString("reasoning_content")
-        .ifEmpty { optContentString("reasoning") }
-        .ifEmpty { optContentString("reasoningContent") }
+        .ifBlank { optContentString("reasoning") }
+        .ifBlank { optContentString("reasoningContent") }
 }
 
 private fun JSONObject.optCleanString(name: String): String {

@@ -108,15 +108,16 @@ internal fun parseOpenAIModelCatalog(
     raw: String,
     includeExtendedMetadata: Boolean,
 ): List<LLMAvailableModel> {
-    // 先校验列表结构，再跳过个别未声明 ID 的条目。
-    val models = parseCatalogJsonObject(raw).openAIModels()
-    return models.mapNotNull { item ->
-        val id = item.stringOrNull("id") ?: return@mapNotNull null
+    // 聚合网关可能重复列出同一个模型；选择器只展示首条，重复条目不提供上下文上限。
+    val modelsById = parseCatalogJsonObject(raw).openAIModels().groupBy { it.stringOrNull("id") }
+    return modelsById.mapNotNull { (id, entries) ->
+        if (id == null) return@mapNotNull null
+        val item = entries.first()
         LLMAvailableModel(
             id = id,
             displayName = item.stringOrNull("name") ?: id,
             description = item.stringOrNull("description"),
-            contextLimit = item.contextLimit(includeExtendedMetadata),
+            contextLimit = entries.singleOrNull()?.contextLimit(includeExtendedMetadata),
             maxOutputTokens = if (includeExtendedMetadata) {
                 item.objectOrNull("top_provider")?.positiveIntOrNull("max_completion_tokens")
             } else {

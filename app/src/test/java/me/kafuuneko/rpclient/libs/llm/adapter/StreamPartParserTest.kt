@@ -20,6 +20,7 @@ class StreamPartParserTest {
         // 覆盖正文与推理中的纯换行、独立空格，以及思考期间空字符串和伪 null 的边界。
         val lines = listOf(
             """data: {"choices":[{"delta":{"role":"assistant","content":""}}]}""",
+            """data: {"choices":[{"delta":{"reasoning_content":" \n"}}]}""",
             """data: {"choices":[{"delta":{"reasoning_content":"Step A","content":""}}]}""",
             """data: {"choices":[{"delta":{"reasoning_content":"\n\n"}}]}""",
             """data: {"choices":[{"delta":{"reasoning":"Step B","content":null}}]}""",
@@ -40,9 +41,50 @@ class StreamPartParserTest {
             .joinToString(separator = "") { event -> event.content }
 
         assertEquals(
-            "<think>\nStep A\n\nStep B\n</think>\n\nFirst line\nSecond line\n\nNext paragraph",
+            "<think>\n \nStep A\n\nStep B\n</think>\n\nFirst line\nSecond line\n\nNext paragraph",
             combined,
         )
+    }
+
+    @Test
+    fun whitespaceOnlyReasoningDoesNotAddThinkTagsToTheReply() {
+        val lines = listOf(
+            """data: {"choices":[{"delta":{"reasoning_content":"\n\n"}}]}""",
+            """data: {"choices":[{"delta":{"content":"Reply"}}]}""",
+            """data: [DONE]""",
+        )
+
+        val events = collectEvents(
+            lines = lines,
+            parser = ::parseOpenAIStreamParts,
+            mapper = LLMStreamPartMapper(includeReasoningInContent = true, captureReasoning = true),
+        )
+
+        assertEquals("Reply", events.filterIsInstance<LLMStreamEvent.Delta>().single().content)
+    }
+
+    @Test
+    fun whitespaceOnlyMergedReasoningStillFailsEmptyResponseValidation() {
+        val lines = listOf(
+            """data: {"choices":[{"delta":{"reasoning_content":"\n\n"}}]}""",
+            """data: {"choices":[{"delta":{"reasoning":" "}}]}""",
+        )
+
+        // 分别覆盖服务端发送结束信号和传输层直接结束的路径。
+        for (ending in listOf(emptyList(), listOf("data: [DONE]"))) {
+            val events = collectEvents(
+                lines = lines + ending,
+                parser = ::parseOpenAIStreamParts,
+                mapper = LLMStreamPartMapper(
+                    includeReasoningInContent = true,
+                    captureReasoning = false
+                ),
+            )
+            assertTrue(events.none { it is LLMStreamEvent.Delta })
+            assertThrows(LLMEmptyResponseException::class.java) {
+                runBlocking { events.asFlow().requireNonEmptyContent().toList() }
+            }
+        }
     }
 
     @Test

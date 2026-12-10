@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -45,16 +46,17 @@ import me.kafuuneko.rpclient.ui.theme.AppTheme
  * 渲染顶栏下方的模型状态互斥提示条，统一承载无模型引导与局域网授权引导。
  * @param bannerState 当前页面的互斥顶部提示条状态。
  * @param onOpenProviderSettings 无可用模型时点击提示条的回调。
- * @param onAllowLocalNetwork 缺少局域网权限时点击提示条的回调。
+ * @param onAllowLocalNetwork 点击授权入口的回调，参数为 true 时直接打开系统设置。
  * @param modifier 外部传入的布局修饰符。
  */
 @Composable
 internal fun ProviderStatusBanner(
     bannerState: ProviderBannerState,
     onOpenProviderSettings: () -> Unit,
-    onAllowLocalNetwork: () -> Unit,
+    onAllowLocalNetwork: (openSettings: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 无可用模型时优先引导配置，已有局域网模型时提供授权入口。
     when (bannerState) {
         ProviderBannerState.None -> Unit
         ProviderBannerState.NoProvider -> NoProviderBanner(
@@ -64,7 +66,8 @@ internal fun ProviderStatusBanner(
 
         is ProviderBannerState.LocalNetworkPermission -> LocalNetworkTopBanner(
             openSettings = bannerState.openSettings,
-            onClick = onAllowLocalNetwork,
+            onClick = { onAllowLocalNetwork(bannerState.openSettings) },
+            onOpenSettings = { onAllowLocalNetwork(true) },
             modifier = modifier,
         )
     }
@@ -135,26 +138,10 @@ internal fun LocalNetworkAccessBanner(
             }
             // 旧安装升级或授权历史缺失时，在卡片右侧保留紧凑的直达系统设置入口。
             if (!bannerState.openSettings && onOpenSettings != null) {
-                Box(
-                    modifier = Modifier
-                        .width(0.5.dp)
-                        .height(18.dp)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                LocalNetworkSettingsShortcut(
+                    color = MaterialTheme.colorScheme.primary,
+                    onClick = onOpenSettings,
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .clickable(role = Role.Button, onClick = onOpenSettings)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = stringResource(R.string.provider_lan_open_settings),
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
             }
         }
     }
@@ -165,42 +152,83 @@ internal fun LocalNetworkAccessBanner(
 private fun LocalNetworkTopBanner(
     openSettings: Boolean,
     onClick: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 使用主色容器区分于阻断性的无模型错误提示，不干扰仍可走 VPN 的场景。
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick),
+        modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f),
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .height(IntrinsicSize.Min)
+                .windowInsetsPadding(insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Dns,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = stringResource(id = localNetworkBannerLabelResId(openSettings)),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Dns,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(id = localNetworkBannerLabelResId(openSettings)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                )
+            }
+            // 系统可能直接拒绝弹窗请求，此时用户仍能进入设置页授权。
+            if (!openSettings) {
+                LocalNetworkSettingsShortcut(
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    onClick = onOpenSettings,
+                )
+            }
         }
+    }
+}
+
+/** 为局域网授权横幅提供独立于主操作的系统设置入口。 */
+@Composable
+private fun LocalNetworkSettingsShortcut(color: Color, onClick: () -> Unit) {
+    // 分隔提示条的主操作和系统设置入口，避免将缺省授权动作误解为直接跳转。
+    Box(
+        modifier = Modifier
+            .width(0.5.dp)
+            .height(18.dp)
+            .background(color.copy(alpha = 0.22f)),
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Settings,
+            contentDescription = stringResource(R.string.provider_lan_open_settings),
+            tint = color.copy(alpha = 0.85f),
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 

@@ -205,5 +205,5 @@ sealed class GroupChatUiIntent {
     ) : GroupChatUiIntent()
 
     /** 用户点击群聊顶部局域网授权横幅。 */
-    data object AllowLocalNetwork : GroupChatUiIntent()
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : GroupChatUiIntent()
 }

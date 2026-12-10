@@ -71,6 +71,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -539,6 +540,7 @@ private fun ModelCatalogSupportingView(
         }
 
         is LLMProviderEditModelCatalogState.Loaded -> {
+            // 空目录仍可手动填写模型，无需打开选择器。
             if (state.models.isEmpty()) {
                 Text(
                     text = stringResource(R.string.no_available_models_returned),
@@ -547,51 +549,15 @@ private fun ModelCatalogSupportingView(
                     modifier = Modifier.padding(start = 4.dp),
                 )
             } else {
-                AppSurface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border = BorderStroke(
-                        width = 0.5.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = { LLMProviderEditUiIntent.ShowModelPicker.emit() }),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.available_models_found,
-                                state.models.size,
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
+                ModelCatalogPickerShortcut(
+                    modelCount = state.models.size,
+                    onClick = { LLMProviderEditUiIntent.ShowModelPicker.emit() },
+                )
             }
         }
 
         is LLMProviderEditModelCatalogState.Failed -> {
+            // 目录请求失败时，根据当前授权状态补充局域网提示。
             Text(
                 text = modelCatalogFailureText(
                     failure = state.failure,
@@ -600,6 +566,53 @@ private fun ModelCatalogSupportingView(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+    }
+}
+
+/** 将非空模型目录呈现为可点击的选模入口。 */
+@Composable
+private fun ModelCatalogPickerShortcut(modelCount: Int, onClick: () -> Unit) {
+    // 点击整张卡片即可进入列表，图标与模型数量共享同一操作。
+    AppSurface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+        border = BorderStroke(
+            width = 0.5.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(
+                    R.string.available_models_found,
+                    modelCount,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -784,13 +797,6 @@ private fun ParameterPanel(
                 }
             }
             PanelSectionDivider()
-        } else if (form.protocol == LLMProviderProtocol.OpenAIResponses) {
-            Text(
-                text = stringResource(R.string.provider_responses_parameters_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            PanelSectionDivider()
         }
 
         // Token 预算区紧随采样区之后，上下文检测控件直接归属在上下文输入框内部。
@@ -938,8 +944,9 @@ private fun ContextLimitFeedback(
         state is LLMProviderEditContextLimitState.Failed
     // 退场动画期间保留上一条反馈内容，避免卡片收起前内容提前清空闪烁。
     var lastFeedback by remember { mutableStateOf<LLMProviderEditContextLimitState?>(null) }
-    if (hasFeedback) {
-        lastFeedback = state
+    val displayedFeedback = if (hasFeedback) state else lastFeedback
+    SideEffect {
+        if (hasFeedback) lastFeedback = state
     }
 
     AnimatedVisibility(
@@ -947,7 +954,7 @@ private fun ContextLimitFeedback(
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut(),
     ) {
-        when (val feedback = lastFeedback) {
+        when (val feedback = displayedFeedback) {
             is LLMProviderEditContextLimitState.Available -> ContextLimitAvailableBanner(
                 limit = feedback.limit,
                 isApplied = currentContextTokens.trim().toIntOrNull() == feedback.limit.tokens,
@@ -1672,81 +1679,28 @@ private fun TestPanel(
     localNetworkBannerState: LocalNetworkBannerState,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
+    // 只有可能由权限导致的网络失败需要并列展示局域网授权入口。
     val lanActionBanner = (localNetworkBannerState as? LocalNetworkBannerState.Visible).takeIf {
         testState is LLMProviderEditTestState.Failed && testState.isNetworkFailure
     }
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val testStatusIcon = when (testState) {
-                is LLMProviderEditTestState.Failed -> Icons.Rounded.ErrorOutline
-                is LLMProviderEditTestState.Success -> Icons.Rounded.CloudDone
-                else -> Icons.Rounded.PlayArrow
-            }
-            val testStatusColor = when (testState) {
-                is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.error
-                is LLMProviderEditTestState.Success -> AccentEmeraldColor
-                else -> MaterialTheme.colorScheme.primary
-            }
-            val testStatusContainerColor = when (testState) {
-                is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.errorContainer.copy(
-                    alpha = 0.45f
-                )
-
-                is LLMProviderEditTestState.Success -> AccentEmeraldColor.copy(alpha = 0.15f)
-                else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-            }
-            RpIconBubble(
-                icon = testStatusIcon,
-                contentColor = testStatusColor,
-                containerColor = testStatusContainerColor,
+            ModelTestStatus(
+                testState = testState,
+                showLocalNetworkHint = lanActionBanner != null,
+                modifier = Modifier.weight(1f),
             )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.model_test),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                val testStatusText = when (testState) {
-                    LLMProviderEditTestState.None -> stringResource(R.string.send_short_message)
-                    LLMProviderEditTestState.Testing -> stringResource(R.string.testing)
-                    is LLMProviderEditTestState.Success -> testState.message
-                        ?: stringResource(R.string.test_success)
-
-                    is LLMProviderEditTestState.Failed -> stringResource(
-                        id = if (lanActionBanner != null) {
-                            R.string.generation_error_network_lan_hint
-                        } else {
-                            R.string.test_failed
-                        },
-                    )
-                }
-                val testStatusTextColor = when (testState) {
-                    is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.error
-                    is LLMProviderEditTestState.Success -> AccentEmeraldColor
-                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                }
-                Text(
-                    text = testStatusText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = testStatusTextColor,
-                )
-            }
+            val isTesting = testState is LLMProviderEditTestState.Testing
             OutlinedButton(
                 shape = RoundedCornerShape(10.dp),
                 onClick = {
-                    if (testState is LLMProviderEditTestState.Testing) {
+                    if (isTesting) {
                         LLMProviderEditUiIntent.CancelTest.emit()
                     } else {
                         LLMProviderEditUiIntent.TestClick.emit()
                     }
                 },
             ) {
-                val isTesting = testState is LLMProviderEditTestState.Testing
                 Icon(
                     imageVector = if (isTesting) Icons.Rounded.Close else Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(if (isTesting) R.string.cancel else R.string.test),
@@ -1765,6 +1719,74 @@ private fun TestPanel(
                 },
             )
         }
+    }
+}
+
+/** 依据模型试跑结果渲染图标与反馈文案。 */
+@Composable
+private fun ModelTestStatus(
+    testState: LLMProviderEditTestState,
+    showLocalNetworkHint: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    // 图标与底色共同区分成功和失败，测试进行中沿用默认主题。
+    val testStatusIcon = when (testState) {
+        is LLMProviderEditTestState.Failed -> Icons.Rounded.ErrorOutline
+        is LLMProviderEditTestState.Success -> Icons.Rounded.CloudDone
+        else -> Icons.Rounded.PlayArrow
+    }
+    val testStatusColor = when (testState) {
+        is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.error
+        is LLMProviderEditTestState.Success -> AccentEmeraldColor
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val testStatusContainerColor = when (testState) {
+        is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.errorContainer.copy(
+            alpha = 0.45f
+        )
+
+        is LLMProviderEditTestState.Success -> AccentEmeraldColor.copy(alpha = 0.15f)
+        else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    }
+    RpIconBubble(
+        icon = testStatusIcon,
+        contentColor = testStatusColor,
+        containerColor = testStatusContainerColor,
+    )
+    Column(
+        modifier = modifier.padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.model_test),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        // 成功时显示模型返回的测试信息，失败提示保留本地化文案。
+        val testStatusText = when (testState) {
+            LLMProviderEditTestState.None -> stringResource(R.string.send_short_message)
+            LLMProviderEditTestState.Testing -> stringResource(R.string.testing)
+            is LLMProviderEditTestState.Success -> testState.message
+                ?: stringResource(R.string.test_success)
+
+            is LLMProviderEditTestState.Failed -> stringResource(
+                id = if (showLocalNetworkHint) {
+                    R.string.generation_error_network_lan_hint
+                } else {
+                    R.string.test_failed
+                },
+            )
+        }
+        val testStatusTextColor = when (testState) {
+            is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.error
+            is LLMProviderEditTestState.Success -> AccentEmeraldColor
+            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+        }
+        Text(
+            text = testStatusText,
+            style = MaterialTheme.typography.bodySmall,
+            color = testStatusTextColor,
+        )
     }
 }
 

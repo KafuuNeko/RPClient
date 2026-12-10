@@ -75,6 +75,27 @@ class OpenAICompatibleModelCatalogClientTest {
         models.drop(1).forEach { assertNull(it.contextLimit) }
     }
 
+    @Test
+    fun duplicateIdsKeepOnePickerEntryWithoutAnAmbiguousContextLimit() {
+        val models = parseOpenAIModelCatalog(
+            raw = """
+                {
+                  "data": [
+                    {"id": "shared", "name": "First route", "max_model_len": 8192},
+                    {"id": "unique", "max_model_len": 32768},
+                    {"id": "shared", "name": "Second route", "max_model_len": 16384}
+                  ]
+                }
+            """.trimIndent(),
+            includeExtendedMetadata = false,
+        )
+
+        assertEquals(listOf("shared", "unique"), models.map { it.id })
+        assertEquals("First route", models.first().displayName)
+        assertNull(models.first().contextLimit)
+        assertEquals(32768, models.last().contextLimit?.tokens)
+    }
+
     @Test(expected = LLMModelCatalogInvalidResponseException::class)
     fun missingDataArrayIsRejected() {
         parseOpenAIModelCatalog(raw = "{}", includeExtendedMetadata = false)

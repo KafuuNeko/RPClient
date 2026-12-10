@@ -550,13 +550,18 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         uiState.withCurrentLocalNetworkState().setup()
     }
 
-    /** 在单聊页直接发起局域网访问授权，避免老用户发送后等待连接超时。 */
+    /**
+     * 处理横幅上的局域网授权操作，交由宿主申请权限或打开系统设置。
+     * @param intent 用户选择的授权入口。
+     */
     @UiIntentObserver(ChatUiIntent.AllowLocalNetwork::class)
-    private fun onAllowLocalNetwork() {
+    private fun onAllowLocalNetwork(intent: ChatUiIntent.AllowLocalNetwork) {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val banner = uiState.providerBannerState as? ProviderBannerState.LocalNetworkPermission
             ?: return
-        ChatViewEvent.RequestLocalNetworkAccess(openSettings = banner.openSettings).tryEmit()
+        ChatViewEvent.RequestLocalNetworkAccess(
+            openSettings = intent.openSettings || banner.openSettings,
+        ).tryEmit()
     }
 
     /**
@@ -1978,11 +1983,13 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     @UiIntentObserver(ChatUiIntent.DismissDialog::class)
     private fun onDismissDialog() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
+        // 预算确认由挂起的摘要任务收尾，关闭弹窗相当于拒绝增加预算。
         if (uiState.dialogState is ChatDialogState.ConfirmSummaryBudgetIncrease) {
             mSummaryBudgetRetry.resolve(false)
             return
         }
         if (uiState.dialogState.isBlocking()) return
+        // 用户退出失败引导时才放弃重试目标，普通设置弹窗不改变生成状态。
         val shouldResetFailure = uiState.dialogState is ChatDialogState.GenerationFailure
             || uiState.dialogState is ChatDialogState.ModelSettingsGuide
         if (shouldResetFailure) {
@@ -3032,7 +3039,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 val prepared = prepareSummaryForBudget(
                     sessionId = sessionId,
                     manual = manual,
-                    beforeReply = beforeReply,
                     templates = promptTemplates,
                     summaryMode = summaryMode,
                     data = data.copy(provider = attemptProvider),
@@ -3186,7 +3192,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。
      * @param sessionId 当前会话 ID。
      * @param manual 是否由用户主动触发。
-     * @param beforeReply 是否需要将待回复的末条原文留给正式回复。
      * @param templates 本轮固定的预设快照。
      * @param summaryMode 本轮固定的历史选择策略。
      * @param data 会话、角色和本次尝试的摘要模型配置。
@@ -3196,7 +3201,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun prepareSummaryForBudget(
         sessionId: Long,
         manual: Boolean,
-        beforeReply: Boolean,
         templates: PromptTemplateSnapshot,
         summaryMode: SummaryMode,
         data: AutoSummaryData,
@@ -3235,7 +3239,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             templates = templates,
             sessionId = sessionId,
             manual = manual,
-            beforeReply = beforeReply,
             data = data,
             initialContext = initialContext,
             initialWindowSize = initialWindowSize,
@@ -3309,7 +3312,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * 返回连续前缀。重做范围超出单次预算时，先用临时记忆处理前缀，直到末批覆盖原末尾。
      * @param sessionId 单聊会话 ID。
      * @param manual 是否允许覆盖末条消息或重做当前摘要。
-     * @param beforeReply 是否在正式回复前准备摘要。
      * @param data 固定的会话、角色和模型配置。
      * @param initialContext 初次读取的摘要窗口。
      * @param initialWindowSize 初次读取窗口的条数上限。
@@ -3322,7 +3324,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun prepareSummaryRequest(
         sessionId: Long,
         manual: Boolean,
-        beforeReply: Boolean,
         data: AutoSummaryData,
         initialContext: ChatSummaryGenerationContext,
         initialWindowSize: Int,
@@ -3339,7 +3340,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 windowSize = initialWindowSize,
                 templates = templates,
                 manual = manual,
-                beforeReply = beforeReply,
                 draft = draft,
             )
         }
@@ -3486,7 +3486,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * 使用近期普通聊天上下文生成 Classic 摘要请求。
      *
      * - 手动摘要覆盖末条原文；自动摘要保留末条作为后续回复的直接上下文。
-     * - 回复前摘要只发送待回复消息之前的历史。
      * - 所有入口都要求覆盖边界进入实际请求。手动触发时会提示边界缺失。
      * - 乐观快照仍校验原始消息和旧摘要，网络失败或输入变更不会推进位置。
      * @param sessionId 单聊会话 ID。
@@ -3495,7 +3494,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * @param windowSize 查询使用的近期窗口大小。
      * @param templates 本轮预设快照。
      * @param manual 是否允许覆盖末条消息或重做当前摘要。
-     * @param beforeReply 是否在正式回复前准备摘要。
      * @param draft 手动操作使用的当前草稿和历史版本。
      * @return 可以提交的摘要请求；无法覆盖目标消息时返回 null。
      */
@@ -3506,14 +3504,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         windowSize: Int,
         templates: PromptTemplateSnapshot,
         manual: Boolean,
-        beforeReply: Boolean,
         draft: SummaryDraftContext?,
     ): PreparedSummaryRequest? {
-        // 普通 Prompt 会保护末条历史。回复前将这份预算留给可覆盖的历史消息。
-        val candidates = if (beforeReply) context.messages.dropLast(1) else context.messages
-        val boundaryIndex =
-            if (manual || beforeReply) candidates.lastIndex else candidates.lastIndex - 1
-        val boundary = candidates.getOrNull(boundaryIndex)?.id ?: return null
+        // 自动摘要保留末条原文，让普通 Prompt 的末条保护落在可覆盖的历史上。
+        val candidates = if (manual) context.messages else context.messages.dropLast(1)
+        val boundary = candidates.lastOrNull()?.id ?: return null
         // 读取原始图文快照后复核摘要基线，避免预算构建和写回使用不同版本。
         val snapshot = mChatRepository.getSummaryInputSnapshot(
             sessionId = sessionId,

@@ -211,7 +211,10 @@ private fun StoryEditorScaffold(
                     ProviderStatusBanner(
                         bannerState = state.providerBannerState,
                         onOpenProviderSettings = { StoryEditorUiIntent.OpenProviderSettings.emit() },
-                        onAllowLocalNetwork = { StoryEditorUiIntent.AllowLocalNetwork.emit() },
+                        onAllowLocalNetwork = { openSettings ->
+                            StoryEditorUiIntent.AllowLocalNetwork(openSettings = openSettings)
+                                .emit()
+                        },
                     )
                 }
                 when (layoutMode) {

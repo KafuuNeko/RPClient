@@ -157,5 +157,5 @@ sealed class ChatUiIntent {
     ) : ChatUiIntent()
 
     /** 用户点击单聊顶部局域网授权横幅。 */
-    data object AllowLocalNetwork : ChatUiIntent()
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : ChatUiIntent()
 }

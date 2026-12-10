@@ -73,6 +73,7 @@ internal fun noProviderModelSettingsGuide(context: Context): ModelSettingsGuideC
  * @return 当前失败应呈现的下一步引导动作。
  */
 internal fun GenerationFailure.toFailureAction(): GenerationFailureAction = when (this) {
+    // 模型选择、鉴权或预算问题需要调整配置才能恢复。
     GenerationFailure.NoProvider,
     GenerationFailure.CharacterProviderUnavailable,
     GenerationFailure.SummaryProviderUnavailable,
@@ -80,12 +81,14 @@ internal fun GenerationFailure.toFailureAction(): GenerationFailureAction = when
     GenerationFailure.Forbidden,
     is GenerationFailure.PromptBudget -> GenerationFailureAction.ConfigureModel
 
+    // 超时和服务端异常可能自行恢复，可以保留原请求重试。
     is GenerationFailure.HttpFailure -> if (statusCode == 408 || statusCode in 500..599) {
         GenerationFailureAction.Retry
     } else {
         GenerationFailureAction.ConfigureModel
     }
 
+    // 模型能力不足可更换配置，附件自身无法发送时需要用户先处理原消息。
     is GenerationFailure.Image -> when (kind) {
         ImageRequestFailure.Unsupported,
         ImageRequestFailure.UnsupportedDetail -> GenerationFailureAction.ConfigureModel

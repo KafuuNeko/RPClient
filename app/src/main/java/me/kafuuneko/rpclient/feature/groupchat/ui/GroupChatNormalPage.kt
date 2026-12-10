@@ -168,7 +168,9 @@ internal fun GroupChatNormalPage(
                 ProviderStatusBanner(
                     bannerState = state.providerBannerState,
                     onOpenProviderSettings = { emitIntent(GroupChatUiIntent.OpenProviderSettings) },
-                    onAllowLocalNetwork = { emitIntent(GroupChatUiIntent.AllowLocalNetwork) },
+                    onAllowLocalNetwork = { openSettings ->
+                        emitIntent(GroupChatUiIntent.AllowLocalNetwork(openSettings = openSettings))
+                    },
                 )
                 conversation.summaryBudgetNoticeResId?.let { messageResId ->
                     SummaryBudgetNotice(

@@ -1141,6 +1141,30 @@ class GroupChatRepository(
         }
     }
 
+    /**
+     * 判断回复前是否有可推进摘要覆盖边界的历史。
+     * @param sessionId 群聊会话 ID。
+     * @param protectedMessageId 本批触发消息 ID，缺省时保留会话末条原文。
+     * @return 受保护范围之前仍有未覆盖消息时为 true。
+     */
+    suspend fun hasPreReplySummaryCandidates(
+        sessionId: Long,
+        protectedMessageId: Long?,
+    ): Boolean {
+        // 无固定边界时至少需要两条未覆盖消息，末条仍留给当前成员回复。
+        if (protectedMessageId == null) return getUnsummarizedMessageCount(sessionId) > 1
+        return mAppDatabase.withTransaction {
+            val summary = mSummaryDao.getLatest(sessionId)
+            mMessageDao.getSummaryMessageCandidates(
+                sessionId = sessionId,
+                afterMessageId = summary?.coveredMessageId ?: 0L,
+                throughMessageId = protectedMessageId - 1,
+                excludedMessageId = null,
+                limit = 1,
+            ).isNotEmpty()
+        }
+    }
+
     /** 一致读取摘要基线和消息附件，供网络请求完成后进行乐观校验。 */
     suspend fun getSummaryInputSnapshot(
         sessionId: Long,

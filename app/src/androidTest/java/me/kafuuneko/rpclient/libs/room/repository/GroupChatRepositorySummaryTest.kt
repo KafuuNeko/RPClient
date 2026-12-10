@@ -93,6 +93,7 @@ class GroupChatRepositorySummaryTest {
             speakerNameSnapshot = "First",
             createTime = 4L,
         )
+        assertTrue(repository.hasPreReplySummaryCandidates(sessionId, protectedMessageId = trigger))
         for (mode in SummaryMode.entries) {
             val request = requireNotNull(
                 repository.getGroupChatSummaryData(
@@ -117,6 +118,12 @@ class GroupChatRepositorySummaryTest {
 
         // 即时应用记忆后，重新构建后续发言的上下文仍能取到触发原文。
         repository.saveSummary(sessionId, "Earlier discussion", earlier.last())
+        assertFalse(
+            repository.hasPreReplySummaryCandidates(
+                sessionId,
+                protectedMessageId = trigger
+            )
+        )
         val next = requireNotNull(
             repository.getGroupChatPromptData(
                 sessionId = sessionId,

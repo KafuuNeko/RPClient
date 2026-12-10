@@ -178,5 +178,5 @@ sealed class StoryEditorUiIntent {
     ) : StoryEditorUiIntent()
 
     /** 用户点击故事编辑器顶部局域网授权横幅。 */
-    data object AllowLocalNetwork : StoryEditorUiIntent()
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : StoryEditorUiIntent()
 }

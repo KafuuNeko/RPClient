@@ -128,7 +128,9 @@ internal fun ChatNormalPage(
         ProviderStatusBanner(
             bannerState = state.providerBannerState,
             onOpenProviderSettings = { ChatUiIntent.OpenProviderSettings.emit() },
-            onAllowLocalNetwork = { ChatUiIntent.AllowLocalNetwork.emit() },
+            onAllowLocalNetwork = { openSettings ->
+                ChatUiIntent.AllowLocalNetwork(openSettings = openSettings).emit()
+            },
         )
         conversation.summaryBudgetNoticeResId?.let { messageResId ->
             SummaryBudgetNotice(

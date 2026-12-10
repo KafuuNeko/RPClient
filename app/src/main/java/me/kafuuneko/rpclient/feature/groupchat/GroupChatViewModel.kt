@@ -563,13 +563,18 @@ class GroupChatViewModel :
         uiState.withCurrentLocalNetworkState().setup()
     }
 
-    /** 在群聊页直接发起局域网访问授权，避免老用户发送后等待连接超时。 */
+    /**
+     * 处理横幅上的局域网授权操作，交由宿主申请权限或打开系统设置。
+     * @param intent 用户选择的授权入口。
+     */
     @UiIntentObserver(GroupChatUiIntent.AllowLocalNetwork::class)
-    private fun onAllowLocalNetwork() {
+    private fun onAllowLocalNetwork(intent: GroupChatUiIntent.AllowLocalNetwork) {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         val banner = uiState.providerBannerState as? ProviderBannerState.LocalNetworkPermission
             ?: return
-        GroupChatViewEvent.RequestLocalNetworkAccess(openSettings = banner.openSettings).tryEmit()
+        GroupChatViewEvent.RequestLocalNetworkAccess(
+            openSettings = intent.openSettings || banner.openSettings,
+        ).tryEmit()
     }
 
     /**
@@ -2862,6 +2867,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.DismissDialog::class)
     private fun onDismissDialog() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
+        // 预算确认由挂起的摘要任务收尾，关闭弹窗相当于拒绝增加预算。
         if (uiState.dialogState is GroupChatDialogState.ConfirmSummaryBudgetIncrease) {
             mSummaryBudgetRetry.resolve(false)
             return
@@ -2871,6 +2877,7 @@ class GroupChatViewModel :
         }
         mAddMembersSearchJob?.cancel()
         mAddMembersAvatarLoader.clearVisibleCharacters()
+        // 用户退出失败引导时才清除待恢复的发言批次，普通弹窗保留生成状态。
         val shouldResetFailure = uiState.dialogState is GroupChatDialogState.GenerationFailure
             || uiState.dialogState is GroupChatDialogState.ModelSettingsGuide
         if (shouldResetFailure) {
@@ -3005,13 +3012,45 @@ class GroupChatViewModel :
         }
     }
 
-    /** 顺序执行同一用户触发的发言批次，每完成一个角色就推进恢复快照并清空首位原位覆盖目标。 */
+    /**
+     * 顺序执行发言批次，并在每位成员完成后推进恢复快照。
+     * @param batch 本批成员、生成模式和仍需保留的原文。
+     * @return 本批共用的预设快照。
+     */
     private suspend fun generateReplyBatch(batch: ReplyRetryContext): PromptTemplateSnapshot {
         val templates = mPromptPresets.getActiveSnapshot()
         val batchId = UUID.randomUUID().toString()
         var mode = batch.generationMode
         mReplyRetryContext = batch
         preflightImageSpeakers(batch.sessionId, batch.speakers, batch.triggerUserMessageId)
+
+        // 有触发消息时可覆盖范围在整批内固定。无触发消息时，发言后才可能出现新候选。
+        var canSummarizeBeforeReply = true
+        suspend fun summarizeBeforeReply(): Boolean {
+            if (!canSummarizeBeforeReply) return false
+            val hasCandidates = withContext(Dispatchers.IO) {
+                mGroupChatRepository.hasPreReplySummaryCandidates(
+                    sessionId = batch.sessionId,
+                    protectedMessageId = batch.triggerUserMessageId,
+                )
+            }
+            if (!hasCandidates) {
+                canSummarizeBeforeReply = batch.triggerUserMessageId == null
+                return false
+            }
+
+            // 摘要失败时仍继续本批回复，避免后续成员重复请求或展示相同的失败提示。
+            val summarized = summarizeSession(
+                sessionId = batch.sessionId,
+                manual = false,
+                templates = templates,
+                beforeReply = true,
+                protectedMessageId = batch.triggerUserMessageId,
+            )
+            canSummarizeBeforeReply = summarized && batch.triggerUserMessageId == null
+            return summarized
+        }
+
         // 特殊模式与原位覆盖目标只属于当前队列首位角色，推进后续角色时必须清空。
         batch.speakers.forEachIndexed { index, speaker ->
             currentCoroutineContext().ensureActive()
@@ -3027,6 +3066,7 @@ class GroupChatViewModel :
                 generationMode = mode,
                 triggerUserMessageId = batch.triggerUserMessageId,
                 replacingReply = activeReplacingReply,
+                summarizeBeforeReply = ::summarizeBeforeReply,
             )
             mode = GroupChatGenerationMode.Normal
             mReplyRetryContext =
@@ -3080,6 +3120,7 @@ class GroupChatViewModel :
      * @param generationMode 生成模式
      * @param replacingReply 要原位替换的回复，普通发言或续写时为空。
      * @param triggerUserMessageId 本批次触发消息，用于有限历史查询
+     * @param summarizeBeforeReply 批次内共用的摘要操作，提交记忆后返回 true。
      */
     private suspend fun generateSpeakerReply(
         persona: UserPersona,
@@ -3092,6 +3133,7 @@ class GroupChatViewModel :
         triggerUserMessageId: Long? = null,
         templates: PromptTemplateSnapshot,
         replacingReply: GroupChatMessage?,
+        summarizeBeforeReply: suspend () -> Boolean,
     ) {
         val prepared = prepareSpeakerReply(
             sessionId = sessionId,
@@ -3101,6 +3143,7 @@ class GroupChatViewModel :
             persona = persona,
             triggerUserMessageId = triggerUserMessageId,
             replacingReply = replacingReply,
+            summarizeBeforeReply = summarizeBeforeReply,
         )
         val data = prepared.data
         recordPromptInspection(prepared.result.inspection)
@@ -3180,6 +3223,7 @@ class GroupChatViewModel :
      * @param persona 本批固定的用户身份。
      * @param triggerUserMessageId 本批成员都需要保留的触发消息。
      * @param replacingReply 原位重生成或重试的目标，摘要不得改变其回放历史。
+     * @param summarizeBeforeReply 批次内共用的摘要操作，提交记忆后返回 true。
      * @return 使用本轮模型与当前记忆构建的请求。
      */
     private suspend fun prepareSpeakerReply(
@@ -3190,6 +3234,7 @@ class GroupChatViewModel :
         persona: UserPersona,
         triggerUserMessageId: Long?,
         replacingReply: GroupChatMessage?,
+        summarizeBeforeReply: suspend () -> Boolean,
     ): PreparedGroupRequest {
         // 每位成员的模型预算都可能不同，重建时复用首次请求实际选择的模型。
         suspend fun build(providerOverride: LLMProvider? = null): PreparedGroupRequest =
@@ -3208,20 +3253,8 @@ class GroupChatViewModel :
         if (!AppModel.autoSummaryEnabled || !AppModel.summaryByContextEnabled) return prepared
         val inspection = prepared.result.inspection
         if (!inspection.reachesSummaryContextThreshold(AppModel.summaryTriggerContextPercent)) return prepared
-        val hasHistory = withContext(Dispatchers.IO) {
-            mGroupChatRepository.getUnsummarizedMessageCount(sessionId) > 1
-        }
-        if (!hasHistory) return prepared
-
-        // 摘要在本条回复的同一协程中完成，且覆盖边界早于本批次的原始触发消息。
-        val summarized = summarizeSession(
-            sessionId = sessionId,
-            manual = false,
-            templates = templates,
-            beforeReply = true,
-            protectedMessageId = triggerUserMessageId,
-        )
-        return if (summarized) build(providerOverride = prepared.provider) else prepared
+        // 仅在新摘要已经保存时重建，失败时仍可使用原请求继续本轮回复。
+        return if (summarizeBeforeReply()) build(providerOverride = prepared.provider) else prepared
     }
 
     /**
@@ -3480,7 +3513,6 @@ class GroupChatViewModel :
                 val prepared = prepareGroupSummaryForBudget(
                     sessionId = sessionId,
                     manual = manual,
-                    beforeReply = beforeReply,
                     templates = promptTemplates,
                     summaryMode = summaryMode,
                     provider = attemptProvider,
@@ -3627,7 +3659,6 @@ class GroupChatViewModel :
      * 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。
      * @param sessionId 当前群聊会话 ID。
      * @param manual 是否由用户主动触发。
-     * @param beforeReply 是否需要将待回复的末条原文留给正式回复。
      * @param templates 本轮固定的预设快照。
      * @param summaryMode 本轮固定的历史选择策略。
      * @param provider 本次尝试的摘要模型配置。
@@ -3639,7 +3670,6 @@ class GroupChatViewModel :
     private suspend fun prepareGroupSummaryForBudget(
         sessionId: Long,
         manual: Boolean,
-        beforeReply: Boolean,
         templates: PromptTemplateSnapshot,
         summaryMode: SummaryMode,
         provider: LLMProvider,
@@ -3691,7 +3721,6 @@ class GroupChatViewModel :
             maximumCandidates = maximumCandidates,
             mode = summaryMode,
             manual = manual,
-            beforeReply = beforeReply,
             settings = settings,
             draft = draft,
         )
@@ -3738,7 +3767,6 @@ class GroupChatViewModel :
      * @param templates 本轮预设快照。
      * @param mode 本轮固定的摘要历史策略。
      * @param manual 是否允许覆盖末条消息或重做当前摘要。
-     * @param beforeReply 是否在成员正式回复前准备摘要。
      * @param settings 手动操作捕获的表单草稿，自动摘要为空。
      * @param draft 手动操作捕获的摘要草稿，在本轮内固定。
      * @return 可提交的摘要请求，没有稳定候选时返回 null。
@@ -3752,7 +3780,6 @@ class GroupChatViewModel :
         templates: PromptTemplateSnapshot,
         mode: SummaryMode,
         manual: Boolean,
-        beforeReply: Boolean,
         settings: GroupChatSettingsState?,
         draft: SummaryDraftContext?,
     ): PreparedGroupSummaryRequest? {
@@ -3764,7 +3791,6 @@ class GroupChatViewModel :
                 windowSize = initialWindowSize,
                 templates = templates,
                 manual = manual,
-                beforeReply = beforeReply,
                 settings = settings,
                 draft = draft,
             )
@@ -3921,7 +3947,6 @@ class GroupChatViewModel :
      * 用近期群聊上下文构建 Classic 摘要，手动摘要可覆盖末条原文。
      *
      * - 手动摘要覆盖末条原文；自动摘要保留末条或受保护触发消息供后续发言使用。
-     * - 回复前摘要只发送待回复消息之前的历史。
      * - 手动和自动摘要都要求覆盖边界实际进入请求。
      * @param sessionId 群聊会话 ID。
      * @param provider 摘要模型。
@@ -3929,7 +3954,6 @@ class GroupChatViewModel :
      * @param windowSize 近期消息查询上限。
      * @param templates 本轮预设快照。
      * @param manual 是否允许覆盖末条消息或重做当前摘要。
-     * @param beforeReply 是否在成员正式回复前准备摘要。
      * @param settings 手动操作捕获的表单草稿。
      * @param draft 与初次读取相同的摘要草稿。
      * @return 可以提交的摘要请求；无法覆盖目标消息或缺少成员时返回 null。
@@ -3941,24 +3965,17 @@ class GroupChatViewModel :
         windowSize: Int,
         templates: PromptTemplateSnapshot,
         manual: Boolean,
-        beforeReply: Boolean,
         settings: GroupChatSettingsState?,
         draft: SummaryDraftContext?,
     ): PreparedGroupSummaryRequest? {
         val data = generationData.data
-        // 无独立触发消息的回复前摘要不把末条带入窗口，把预算留给可覆盖历史。
-        val candidates = if (beforeReply && generationData.protectedMessageId == null) {
+        // 有触发消息时，数据层已排除受保护范围；其余自动摘要在此保留末条原文。
+        val candidates = if (!manual && generationData.protectedMessageId == null) {
             data.messages.dropLast(1)
         } else {
             data.messages
         }
-        val boundaryIndex =
-            if (manual || beforeReply || generationData.protectedMessageId != null) {
-                candidates.lastIndex
-            } else {
-                candidates.lastIndex - 1
-            }
-        val boundary = candidates.getOrNull(boundaryIndex)?.id ?: return null
+        val boundary = candidates.lastOrNull()?.id ?: return null
         // 将末条原文留给续写时，仍沿用裁剪前的角色卡、宏和绑定世界书。
         val contextSpeakerId = data.messages.lastOrNull()?.speakerCharacterId
         val speaker = data.members.firstOrNull { member ->

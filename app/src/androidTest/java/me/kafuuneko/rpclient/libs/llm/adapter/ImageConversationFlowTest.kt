@@ -47,6 +47,9 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_LLM_MAX_TOKENS
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
+import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.media.ImageSendMode
@@ -89,6 +92,27 @@ import kotlin.concurrent.thread
 /** 在真实页面、MVI 和持久化链路上回归发送与失败重试，模型服务仅使用设备本机合成响应。 */
 @RunWith(AndroidJUnit4::class)
 class ImageConversationFlowTest {
+
+    /** 非流式兼容响应的空白推理字段应回退至其他有内容的字段。 */
+    @Test
+    fun nonStreamingOpenAIResponseFallsBackFromBlankReasoningFields() = runBlocking {
+        withFixture { fixture ->
+            // 网关混用多个字段名时，空白占位不应覆盖有效推理。
+            fixture.server.chatCompletionResponse = """
+                {"choices":[{"message":{
+                    "reasoning_content":"\n","reasoning":" ","reasoningContent":"Plan","content":"Reply"
+                },"finish_reason":"stop"}]}
+            """.trimIndent()
+            val response = GlobalContext.get().get<LLMRepository>().generateWithSelectedProvider(
+                request = LLMGenerationRequest(
+                    messages = listOf(LLMMessage(role = LLMMessageRole.User, content = "Prompt")),
+                    includeReasoningInContent = true,
+                ),
+            )
+            assertEquals("Plan", response.reasoningContent)
+            assertEquals("<think>\nPlan\n</think>\n\nReply", response.content)
+        }
+    }
 
     /** 摘要预算已用尽上下文时保留设置指引，本轮单聊回复仍能落库。 */
     @Test
@@ -145,9 +169,9 @@ class ImageConversationFlowTest {
         }
     }
 
-    /** 截断的自动摘要不能写入群聊记忆，也不能拦截成员回复。 */
+    /** 截断的自动摘要不能写入群聊记忆，也不能在同一批次中重复尝试。 */
     @Test
-    fun groupReplyContinuesAfterASummaryIsTruncated() = runBlocking {
+    fun groupBatchDoesNotRetryTruncatedSummaryForLaterSpeakers() = runBlocking {
         withFixture(contextTokens = 8_192) { fixture ->
             val groups = GlobalContext.get().get<GroupChatRepository>()
             val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
@@ -161,16 +185,18 @@ class ImageConversationFlowTest {
                 ),
             )
             try {
-                // 只让摘要请求返回额度终止，下一条请求使用正常的成员回复。
+                // 只让首个请求返回额度终止，随后两位成员都应直接完成各自的回复。
                 configureReplySummary(responseTokens = 400)
                 fixture.server.truncateAtRequest = 1
-                fixture.db.getGroupChatMemberDao().insertOrReplace(
-                    data = GroupChatMember(
-                        sessionId = id,
-                        characterId = fixture.characters.first(),
-                        sortOrder = 0,
-                    ),
-                )
+                fixture.characters.forEachIndexed { index, characterId ->
+                    fixture.db.getGroupChatMemberDao().insertOrReplace(
+                        data = GroupChatMember(
+                            sessionId = id,
+                            characterId = characterId,
+                            sortOrder = index,
+                        ),
+                    )
+                }
                 groups.createMessage(
                     sessionId = id,
                     source = GroupChatMessage.Source.User,
@@ -189,20 +215,82 @@ class ImageConversationFlowTest {
                     await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
                     vm.emit(GroupChatUiIntent.ChangeInputDraft("Send the next group reply"))
                     vm.emit(GroupChatUiIntent.SendMessage)
-                    // 群聊刷新后仍应保留可处理的失败原因，原对话历史和回复均可读取。
-                    await("group reply and summary token notice") {
+                    // 等待两位发言者都已结束，再核对请求次数与保留的失败指引。
+                    await("both group replies") {
                         val state =
                             vm.uiStateFlow.value as? GroupChatUiState.Normal ?: return@await false
                         state.conversationState.generationState == GroupChatGenerationState.Idle &&
-                            state.conversationState.summaryBudgetNoticeResId == R.string.summary_token_limit_title
+                            groups.getMessageCount(id) == 4
                     }
-                    assertEquals(2, fixture.server.requests.size)
-                    val messages = requireNotNull(groups.getGroupChatData(id)).messages
-                    assertTrue(messages.any { it.source == GroupChatMessage.Source.Character })
+                    assertEquals(3, fixture.server.requests.size)
+                    val state = vm.uiStateFlow.value as GroupChatUiState.Normal
+                    assertEquals(
+                        R.string.summary_token_limit_title,
+                        state.conversationState.summaryBudgetNoticeResId,
+                    )
                     assertNull(fixture.db.getGroupChatSummaryDao().getLatest(id))
                     assertEquals(400, AppModel.summaryResponseTokens)
                 }
             } finally {
+                groups.deleteSession(id)
+            }
+        }
+    }
+
+    /** 按条数触发的 Classic 群聊摘要在一个历史槽位内保留真正覆盖的消息。 */
+    @Test
+    fun groupClassicSummaryByMessageCountUsesItsOnlySlotForTheCoveredMessage() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val groups = GlobalContext.get().get<GroupChatRepository>()
+            val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
+                data = GroupChatSession(
+                    title = "Group classic summary by count",
+                    createTime = 1,
+                    latestTime = 1,
+                    activationStrategy = GroupChatSession.ActivationStrategy.List,
+                ),
+            )
+            val previousTrigger = AppModel.summaryTriggerMessageCount
+            try {
+                // 一轮图文上下文只允许保留一条历史，摘要必须选用户输入而非刚生成的回复。
+                AppModel.autoSummaryEnabled = true
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                AppModel.summaryTriggerMessageCount = 2
+                AppModel.maxPromptHistoryMessages = 1
+                fixture.db.getGroupChatMemberDao().insertOrReplace(
+                    data = GroupChatMember(
+                        sessionId = id,
+                        characterId = fixture.characters.first(),
+                        sortOrder = 0,
+                    ),
+                )
+                ActivityScenario.launch<GroupChatActivity>(
+                    Intent(fixture.context, GroupChatActivity::class.java)
+                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
+                    val userMessage = "First group clue"
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft(userMessage))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    await("classic group summary saved") {
+                        fixture.db.getGroupChatSummaryDao().getLatest(id) != null
+                    }
+                    val messages = requireNotNull(groups.getGroupChatData(id)).messages
+                    assertEquals(2, fixture.server.requests.size)
+                    val summaryRequest = fixture.server.requests.last()
+                    assertTrue(userMessage in summaryRequest)
+                    assertFalse(messages.last().content in summaryRequest)
+                    assertEquals(
+                        messages.first().id,
+                        fixture.db.getGroupChatSummaryDao().getLatest(id)?.coveredMessageId,
+                    )
+                }
+            } finally {
+                AppModel.summaryTriggerMessageCount = previousTrigger
                 groups.deleteSession(id)
             }
         }
@@ -693,6 +781,8 @@ class ImageConversationFlowTest {
             AppModel.autoSummaryEnabled = true
             AppModel.summaryMode = mode.persistedValue
             AppModel.summaryTriggerMessageCount = 1
+            // Classic 的单条历史窗口应选中覆盖边界，保留新回复的原文。
+            if (mode == SummaryMode.Classic) AppModel.maxPromptHistoryMessages = 1
             ActivityScenario.launch<ChatActivity>(
                 Intent(fixture.context, ChatActivity::class.java)
                     .putExtra(ChatActivity.EXTRA_SESSION_ID, id.toString())
@@ -705,6 +795,7 @@ class ImageConversationFlowTest {
                 await("$mode summary commit") { chats.getLatestSummary(id) != null }
                 // 请求、输出正则和摘要必须同用 Alpha，即使持久化绑定已经成为 Beta。
                 val messages = chats.getAllChatMessagesBySessionId(id)
+                assertEquals(messages.first().id, chats.getLatestSummary(id)?.coveredMessageId)
                 assertEquals(second, chats.getSessionById(id)!!.userPersonaId)
                 assertEquals(
                     "Alpha:alpha-persona-marker",
@@ -1724,6 +1815,9 @@ class ImageConversationFlowTest {
         var filterResponsesAtRequest = -1
 
         @Volatile
+        var chatCompletionResponse: String? = null
+
+        @Volatile
         var stallAfterDelta: String? = null
 
         @Volatile
@@ -1792,7 +1886,7 @@ class ImageConversationFlowTest {
                             route == "POST /responses HTTP/1.1" ->
                                 responsesReply(filtered = requests.size == filterResponsesAtRequest)
 
-                            else -> response
+                            else -> chatCompletionResponse ?: response
                         }
                         val bytes = responseBody.toByteArray()
                         val mimeType =

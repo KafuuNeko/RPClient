@@ -482,13 +482,18 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         ).setup()
     }
 
-    /** 在故事编辑器中直接发起局域网访问授权。 */
+    /**
+     * 处理横幅上的局域网授权操作，交由宿主申请权限或打开系统设置。
+     * @param intent 用户选择的授权入口。
+     */
     @UiIntentObserver(StoryEditorUiIntent.AllowLocalNetwork::class)
-    private fun onAllowLocalNetwork() {
+    private fun onAllowLocalNetwork(intent: StoryEditorUiIntent.AllowLocalNetwork) {
         val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
         val banner = uiState.providerBannerState as? ProviderBannerState.LocalNetworkPermission
             ?: return
-        StoryEditorViewEvent.RequestLocalNetworkAccess(openSettings = banner.openSettings).tryEmit()
+        StoryEditorViewEvent.RequestLocalNetworkAccess(
+            openSettings = intent.openSettings || banner.openSettings,
+        ).tryEmit()
     }
 
     /**
@@ -2462,7 +2467,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
             uiState.copy(
                 contentState = uiState.contentState.copy(
-                    characterCount = active.sourceContent.length,
+                    characterCount = mDraft.length,
                     editable = true,
                 ),
                 generationState = StoryGenerationState.Failed(StoryGenerationFailure.EmptyResult),
@@ -2487,14 +2492,14 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
                 ),
             )
         }
-        // 提交冲突处理
+        // 插入可恢复片段时草稿可能已更新，提交冲突后保留当前正文及其字数。
         if (applied == null) {
             clearStreamingPreview()
             mRecoverableGeneration = active.copy(partialText = result).withoutReasoning()
             val current = getOrNull<StoryEditorUiState.Normal>() ?: return
             current.copy(
                 contentState = current.contentState.copy(
-                    characterCount = active.sourceContent.length,
+                    characterCount = mDraft.length,
                     editable = true,
                 ),
                 generationState = StoryGenerationState.Failed(
@@ -2918,6 +2923,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         if (mDraftLocked) return
         val initial = getOrNull<StoryEditorUiState.Normal>() ?: return
         val wasEditable = initial.contentState.editable
+        // 跨挂起点锁定文档，防止当前编辑操作和输入同步交错。
         mDraftLocked = true
         if (wasEditable) initial.copy(contentState = initial.contentState.copy(editable = false))
             .setup()
@@ -2925,6 +2931,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             block()
         } finally {
             mDraftLocked = false
+            // 从当前状态恢复编辑入口，保留操作过程中发布的正文与保存状态。
             val current = getOrNull<StoryEditorUiState.Normal>()
             if (wasEditable && current != null && !current.contentState.editable) {
                 current.copy(contentState = current.contentState.copy(editable = true)).setup()
