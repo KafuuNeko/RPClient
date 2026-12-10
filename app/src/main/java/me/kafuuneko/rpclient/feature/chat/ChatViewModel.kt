@@ -23,8 +23,8 @@ import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.characteredit.CharacterEditActivity
 import me.kafuuneko.rpclient.feature.chat.model.ActiveStreamingGeneration
-import me.kafuuneko.rpclient.feature.chat.model.AutoSummaryData
 import me.kafuuneko.rpclient.feature.chat.model.BuiltGenerationRequest
+import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationData
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
 import me.kafuuneko.rpclient.feature.chat.model.ChatLorebookEntryData
 import me.kafuuneko.rpclient.feature.chat.model.ChatMessageCursor
@@ -97,8 +97,8 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
-import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
+import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputTruncatedException
@@ -934,14 +934,14 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     /**
      * 为发送、接话或续写准备请求，并在输入预算吃紧时先进行一次摘要。
      *
-     * 候选摘要必须先按当前回复模型完成重建与预算校验，校验通过后再按快照规则落库；
-     * 若新摘要超出回复模型预算或提交冲突，则保留首次构建的请求继续发送。
+     * - 首次构建超预算时，允许摘要尝试为本轮回复腾出空间。
+     * - 候选摘要通过回复校验并提交后才生效，校验或提交失败时沿用原请求的结果。
      *
      * @param sessionId 当前会话 ID。
      * @param generationMode 原始回复模式。
      * @param templates 本轮固定的预设快照。
      * @param persona 本轮固定的用户身份。
-     * @return 候选摘要通过预算校验并提交后返回重建请求，否则返回首次构建的请求。
+     * @return 最终用于本轮回复的请求。
      */
     private suspend fun prepareNewReply(
         sessionId: Long,
@@ -949,51 +949,51 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         templates: PromptTemplateSnapshot? = null,
         persona: UserPersona? = null,
     ): BuiltGenerationRequest {
-        // 使用本轮实际回复模型的裁剪前用量，摘要前不发送首次构建结果。
-        val built = withContext(Dispatchers.IO) {
-            buildGenerationRequest(
-                sessionId = sessionId,
-                generationMode = generationMode,
-                templates = templates,
-                personaOverride = persona,
-                keepLatestMessage = true,
-            )
-        }
-        if (!AppModel.autoSummaryEnabled || !AppModel.summaryByContextEnabled) return built
-        if (!built.inspection.reachesSummaryContextThreshold(AppModel.summaryTriggerContextPercent)) return built
-        if (mSummaryJob?.isActive == true) return built
-
-        // 自动摘要保留末条原文，只有更早的未摘要历史存在时才发起请求。
-        val hasHistory = withContext(Dispatchers.IO) {
-            mChatRepository.getSessionById(sessionId)?.autoSummaryPaused == false &&
-                mChatRepository.getUnsummarizedMessageCount(sessionId) > 1
-        }
-        if (!hasHistory) return built
-        val candidate = generatePreReplySummary(
-            sessionId = sessionId,
-            templates = built.templates,
-            persona = built.persona,
-        ) ?: return built
-
-        // 先用候选摘要及其覆盖边界试算回复，确认不超当前回复模型预算后再落库。
-        val rebuilt = try {
-            withContext(Dispatchers.IO) {
-                buildGenerationRequest(
+        // 构建前固定输入，即使原请求超预算，摘要和重建也沿用本轮模板、身份和回复模型。
+        val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
+        val data = withContext(Dispatchers.IO) { loadReplyGenerationData(sessionId, persona) }
+        val summary =
+            PreReplySummaryCoordinator<GeneratedSummaryCandidate>(mHasFixedBoundary = true)
+        return summary.resolve(
+            summaryEnabled = {
+                AppModel.autoSummaryEnabled && AppModel.summaryByContextEnabled &&
+                    mSummaryJob?.isActive != true
+            },
+            eligibleForSummary = {
+                withContext(Dispatchers.IO) {
+                    mChatRepository.getSessionById(sessionId)?.autoSummaryPaused == false
+                }
+            },
+            shouldTrigger = { request ->
+                request.inspection.reachesSummaryContextThreshold(AppModel.summaryTriggerContextPercent)
+            },
+            isLastSpeaker = true,
+            hasCandidates = {
+                // 自动摘要保留末条原文，因此至少还需一条更早的未摘要消息。
+                withContext(Dispatchers.IO) { mChatRepository.getUnsummarizedMessageCount(sessionId) > 1 }
+            },
+            generate = {
+                generatePreReplySummary(
                     sessionId = sessionId,
-                    generationMode = generationMode,
-                    templates = built.templates,
-                    personaOverride = built.persona,
-                    providerOverride = built.provider,
-                    keepLatestMessage = true,
-                    summaryOverride = candidate.toSummaryVersion(),
+                    templates = promptTemplates,
+                    persona = data.persona,
                 )
-            }
-        } catch (_: PromptBudgetExceededException) {
-            return built
-        }
-
-        // 预算校验通过后再按快照规则提交；若提交冲突或异常，仍回退使用首次构建的请求。
-        return if (commitPreReplySummary(sessionId, candidate)) rebuilt else built
+            },
+            build = { candidate ->
+                // 候选使用新的覆盖边界查询图文历史，首轮请求继续读取已保存的摘要。
+                withContext(Dispatchers.IO) {
+                    buildGenerationRequest(
+                        sessionId = sessionId,
+                        generationMode = generationMode,
+                        templates = promptTemplates,
+                        keepLatestMessage = true,
+                        summaryOverride = candidate?.toSummaryVersion(),
+                        generationData = data,
+                    )
+                }
+            },
+            commit = { candidate -> commitPreReplySummary(sessionId, candidate) },
+        )
     }
 
     /**
@@ -3151,7 +3151,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             val character = mCharacterRepository.getCharacterById(session.characterId)
                 ?: return@withContext null
             val provider = mProviderSelectionResolver.requireSummaryProvider()
-            AutoSummaryData(
+            ChatGenerationData(
                 persona = persona ?: mPersonas.resolve(session),
                 session = session,
                 character = character,
@@ -3331,7 +3331,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         manual: Boolean,
         templates: PromptTemplateSnapshot,
         summaryMode: SummaryMode,
-        data: AutoSummaryData,
+        data: ChatGenerationData,
         draft: SummaryDraftContext?,
     ): PreparedSummaryRequest? {
         // Raw 按预算逐步扩窗，Classic 直接读取受历史条数设置约束的近期窗口。
@@ -3452,7 +3452,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun prepareSummaryRequest(
         sessionId: Long,
         manual: Boolean,
-        data: AutoSummaryData,
+        data: ChatGenerationData,
         initialContext: ChatSummaryGenerationContext,
         initialWindowSize: Int,
         maximumCandidates: Int,
@@ -3538,7 +3538,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun buildRawSummaryRequest(
         sessionId: Long,
         manual: Boolean,
-        data: AutoSummaryData,
+        data: ChatGenerationData,
         initialContext: ChatSummaryGenerationContext,
         initialWindowSize: Int,
         maximumCandidates: Int,
@@ -3627,7 +3627,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      */
     private suspend fun buildClassicSummaryRequest(
         sessionId: Long,
-        data: AutoSummaryData,
+        data: ChatGenerationData,
         context: ChatSummaryGenerationContext,
         windowSize: Int,
         templates: PromptTemplateSnapshot,
@@ -3663,9 +3663,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             sessionId = sessionId,
             templates = templates,
             historyOverride = history,
-            providerOverride = data.provider,
-            personaOverride = data.persona,
-            sessionOverride = data.session,
+            generationData = data,
             summaryInstruction = classicSummaryInstruction(
                 templates.summarizePrompt,
                 AppModel.summaryWordsLimit
@@ -3691,6 +3689,28 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     }
 
     /**
+     * 固定一次回复的角色、会话、有效身份和模型。
+     * @param sessionId 本轮回复的会话 ID。
+     * @param persona 发送时已捕获的人设，缺省时从会话解析。
+     * @return 可在原请求和候选重建间复用的回复快照。
+     */
+    private suspend fun loadReplyGenerationData(
+        sessionId: Long,
+        persona: UserPersona? = null,
+    ): ChatGenerationData {
+        val session =
+            mChatRepository.getSessionById(sessionId) ?: error("Chat session does not exist")
+        val character = mCharacterRepository.getCharacterById(session.characterId)
+            ?: error("Character does not exist")
+        return ChatGenerationData(
+            session = session,
+            persona = persona ?: mPersonas.resolve(session),
+            character = character,
+            provider = mProviderSelectionResolver.requireCharacterProvider(character),
+        )
+    }
+
+    /**
      * 收集单聊 Prompt 所需的完整上下文数据并交给 [ChatPromptBuilder] 构建大模型请求。
      *
      * 特殊边界处理：
@@ -3701,14 +3721,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * @param generationMode 生成模式（Normal, Regenerate, Continue, Impersonate）
      * @param excludedMessageId 需要从 Prompt 历史中排除的消息 ID（如重生成时的待替换消息）
      * @param historyOverride Classic 摘要已经校验的近期图文快照。
-     * @param providerOverride 摘要专用模型与回复预留；普通生成时自动解析角色模型。
      * @param summaryInstruction Classic 摘要的末尾任务模板。
      * @param templates 本次操作使用的模板快照。
      * @param userWritingDraft 扮演用户时参考的草稿。
-     * @param personaOverride 发送或摘要开始时捕获的有效身份，省略时在构建前读取。
      * @param keepLatestMessage 续写或回复待回答消息时保留末条原文。
-     * @param sessionOverride 手动摘要预览使用的表单配置；普通回复读取数据库。
      * @param summaryOverride 回复前校验候选摘要时使用的临时记忆与覆盖边界。
+     * @param generationData 摘要模型或本轮固定的回复快照，缺省时读取当前会话和角色模型。
      * @return 构建完成的生成请求数据包装对象
      */
     private suspend fun buildGenerationRequest(
@@ -3718,20 +3736,16 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         templates: PromptTemplateSnapshot? = null,
         userWritingDraft: String? = null,
         historyOverride: ChatPromptHistoryContext? = null,
-        providerOverride: LLMProvider? = null,
         summaryInstruction: String? = null,
-        personaOverride: UserPersona? = null,
         keepLatestMessage: Boolean = false,
-        sessionOverride: ChatSession? = null,
         summaryOverride: SummaryVersion? = null,
+        generationData: ChatGenerationData? = null,
     ): BuiltGenerationRequest {
         val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
-        // 加载会话实体与角色人设数据
-        val session = sessionOverride ?: mChatRepository.getSessionById(sessionId)
-        ?: error("Chat session does not exist")
-        val character = mCharacterRepository.getCharacterById(session.characterId)
-            ?: error("Character does not exist")
-        val persona = personaOverride ?: mPersonas.resolve(session)
+        // 重建时沿用本轮输入快照，但按当前请求的摘要边界重新读取历史。
+        val (session, persona, character, provider) = generationData ?: loadReplyGenerationData(
+            sessionId
+        )
         val generationHistory = historyOverride ?: mChatRepository.getPromptHistoryContext(
             sessionId = sessionId,
             excludedMessageId = excludedMessageId,
@@ -3751,9 +3765,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             .filter { it.recursiveScanning }
             .map { it.id }
             .toSet()
-        // 解析角色绑定的模型服务提供商
-        val provider =
-            providerOverride ?: mProviderSelectionResolver.requireCharacterProvider(character)
         // 组装 PromptBuildContext 并调用 Prompt 构建器
         val creatorNotes = mChatRepository.getSessionCreatorNotes(session)
         val regexScripts = mRegexRepository.activeScripts(listOf(character))

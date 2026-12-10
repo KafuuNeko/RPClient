@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.prompt.TestPromptPreferences
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
+import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMember
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
@@ -52,7 +53,7 @@ class GroupChatPreReplySummaryCoordinatorTest {
         )
         assertTrue(preCheckB.inspection.finalTokenCount <= preCheckB.inspection.promptBudget)
 
-        val coordinator = GroupChatPreReplySummaryCoordinator<String>(mHasFixedBoundary = true)
+        val coordinator = PreReplySummaryCoordinator<String>(mHasFixedBoundary = true)
         var generateCount = 0
         var commitCount = 0
 
@@ -67,6 +68,7 @@ class GroupChatPreReplySummaryCoordinatorTest {
             provider = providerA,
         )
         val resolvedA = coordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { true },
             isLastSpeaker = false,
@@ -105,6 +107,7 @@ class GroupChatPreReplySummaryCoordinatorTest {
             provider = providerB,
         )
         val resolvedB = coordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { true },
             isLastSpeaker = true,
@@ -146,7 +149,7 @@ class GroupChatPreReplySummaryCoordinatorTest {
         val persistedSummary =
             "PERSISTED_SUMMARY " + "summary detail token sequence ".repeat(320)
         val candidateSummary = "COMPACT_GROUP_SUMMARY"
-        val coordinator = GroupChatPreReplySummaryCoordinator<String>(mHasFixedBoundary = true)
+        val coordinator = PreReplySummaryCoordinator<String>(mHasFixedBoundary = true)
         val committed = mutableListOf<String>()
 
         val historyA = GroupChatPromptContext(
@@ -161,6 +164,7 @@ class GroupChatPreReplySummaryCoordinatorTest {
         )
         // 首位成员可以用新摘要生成回复，但此时仍不能写入摘要。
         coordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { true },
             isLastSpeaker = false,
@@ -198,6 +202,7 @@ class GroupChatPreReplySummaryCoordinatorTest {
             builder.buildWithMetadata(historyB)
         }
         val resolvedB = coordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { error("Should not check the trigger again") },
             isLastSpeaker = true,
@@ -224,11 +229,12 @@ class GroupChatPreReplySummaryCoordinatorTest {
     /** 三人批次中中间成员或提交阶段失败时，均回退原请求且后续成员不重复发起摘要。 */
     @Test
     fun midBatchBudgetFailureAndCommitConflictFallBackWithoutRetrying() = runBlocking {
-        val overflowCoordinator = GroupChatPreReplySummaryCoordinator<String>(mHasFixedBoundary = true)
+        val overflowCoordinator = PreReplySummaryCoordinator<String>(mHasFixedBoundary = true)
         var generateCalls = 0
         var commitCalls = 0
 
         val first = overflowCoordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { true },
             isLastSpeaker = false,
@@ -247,6 +253,7 @@ class GroupChatPreReplySummaryCoordinatorTest {
         assertEquals(0, commitCalls)
 
         val second = overflowCoordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { true },
             isLastSpeaker = false,
@@ -269,6 +276,7 @@ class GroupChatPreReplySummaryCoordinatorTest {
         assertEquals("orig-B", second)
 
         val third = overflowCoordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { true },
             isLastSpeaker = true,
@@ -288,8 +296,9 @@ class GroupChatPreReplySummaryCoordinatorTest {
         assertEquals(0, commitCalls)
 
         // 暂存候选在末位成员提交冲突时，应从此时的已保存摘要构建回退请求。
-        val conflictCoordinator = GroupChatPreReplySummaryCoordinator<String>(mHasFixedBoundary = true)
+        val conflictCoordinator = PreReplySummaryCoordinator<String>(mHasFixedBoundary = true)
         conflictCoordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { true },
             isLastSpeaker = false,
@@ -300,6 +309,7 @@ class GroupChatPreReplySummaryCoordinatorTest {
         )
         var persistedSummary = "previous-summary"
         val fallback = conflictCoordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { error("Should not check the trigger again") },
             isLastSpeaker = true,
@@ -317,11 +327,12 @@ class GroupChatPreReplySummaryCoordinatorTest {
     /** 无固定触发消息时，前序成员发言后出现新候选应允许后续成员触发并提交摘要。 */
     @Test
     fun unboundedBatchRechecksCandidatesAfterEarlierSpeakerAddsHistory() = runBlocking {
-        val coordinator = GroupChatPreReplySummaryCoordinator<String>(mHasFixedBoundary = false)
+        val coordinator = PreReplySummaryCoordinator<String>(mHasFixedBoundary = false)
         var hasHistory = false
         val committed = mutableListOf<String>()
 
         val first = coordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { true },
             isLastSpeaker = false,
@@ -335,6 +346,7 @@ class GroupChatPreReplySummaryCoordinatorTest {
         // 模拟 A 发言落库后出现可摘要历史。
         hasHistory = true
         val second = coordinator.resolve(
+            summaryEnabled = { true },
             eligibleForSummary = { true },
             shouldTrigger = { true },
             isLastSpeaker = true,

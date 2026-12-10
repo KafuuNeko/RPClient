@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import android.app.Activity
@@ -234,6 +235,81 @@ class ImageConversationFlowTest {
                 }
             } finally {
                 groups.deleteSession(id)
+            }
+        }
+    }
+
+    /** 旧摘要堵住首次构建时，单聊仍可用独立摘要模型缩短记忆并完成回复。 */
+    @Test
+    fun chatPreReplySummaryRecoversFromOriginalRequestOverflow() = runBlocking {
+        withFixture(contextTokens = 2_048) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val llm = GlobalContext.get().get<LLMRepository>()
+            val summaryProviderId = llm.saveProvider(
+                provider = LLMProvider(
+                    name = "Compact summary fixture",
+                    providerType = LLMProviderType.Custom,
+                    protocol = LLMProviderProtocol.OpenAICompatible,
+                    baseUrl = "http://127.0.0.1:${fixture.server.port}",
+                    model = "fixture-summary",
+                    contextTokens = 16_384,
+                    maxTokens = 4_096,
+                ),
+            )
+            val sessionId = fixture.db.getChatSessionDao().insertOrReplace(
+                ChatSession(
+                    characterId = fixture.characters.first(),
+                    createTime = 1,
+                    latestTime = 1,
+                    lorebookEntrySet = "[]",
+                    title = "Original request overflow",
+                    userNote = "",
+                ),
+            )
+            val previousInjectionPosition = AppModel.summaryInjectionPosition
+            try {
+                AppModel.summaryInjectionPosition =
+                    SummaryInjectionPosition.BeforeMain.persistedValue
+                AppModel.summaryLLMProvider = summaryProviderId
+                configureReplySummary(responseTokens = 1_000)
+                val oldBoundary = chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = "Previously summarized turn",
+                )
+                // 旧摘要属于回复的必留输入，但独立摘要模型有足够窗口重写它。
+                chats.saveSummary(
+                    sessionId = sessionId,
+                    content = "OVERSIZED_MEMORY " + "Earlier summary detail token sequence. ".repeat(
+                        350
+                    ),
+                    coveredMessageId = oldBoundary,
+                )
+                val newBoundary = chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = "Uncovered history",
+                )
+                fixture.server.responseAtRequest[1] =
+                    """{"choices":[{"message":{"content":"COMPACT_MEMORY"},"finish_reason":"stop"}]}"""
+
+                val currentInput = "Keep this new user message verbatim"
+                sendChatMessageAndAwaitReply(fixture, chats, sessionId, currentInput)
+
+                // 请求按摘要、回复的顺序发送，本次用户消息保留原文和自己的历史边界。
+                assertEquals(2, fixture.server.requests.size)
+                val (summaryRequest, replyRequest) = fixture.server.requests
+                assertEquals("fixture-summary", JSONObject(summaryRequest).getString("model"))
+                assertTrue("OVERSIZED_MEMORY" in summaryRequest)
+                assertTrue("Uncovered history" in summaryRequest)
+                assertFalse(currentInput in summaryRequest)
+                assertTrue("COMPACT_MEMORY" in replyRequest)
+                assertTrue(currentInput in replyRequest)
+                assertEquals(newBoundary, chats.getLatestSummary(sessionId)?.coveredMessageId)
+            } finally {
+                AppModel.summaryInjectionPosition = previousInjectionPosition
+                chats.deleteSession(sessionId)
+                llm.deleteProvider(summaryProviderId)
             }
         }
     }

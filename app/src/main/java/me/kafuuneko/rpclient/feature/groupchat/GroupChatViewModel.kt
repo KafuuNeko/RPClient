@@ -70,7 +70,6 @@ import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.core.ViewEventWrapper
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatPreReplySummaryCoordinator
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatPromptBuilder
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatPromptContext
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSpeakerSelector
@@ -111,6 +110,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
+import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
 import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
@@ -3027,7 +3027,7 @@ class GroupChatViewModel :
         preflightImageSpeakers(batch.sessionId, batch.speakers, batch.triggerUserMessageId)
 
         // 候选摘要暂存在批次协调器内，逐成员按实际历史验证预算，最后一位通过后再落库。
-        val preReplySummary = GroupChatPreReplySummaryCoordinator<GeneratedGroupSummaryCandidate>(
+        val preReplySummary = PreReplySummaryCoordinator<GeneratedGroupSummaryCandidate>(
             mHasFixedBoundary = batch.triggerUserMessageId != null,
         )
 
@@ -3050,15 +3050,19 @@ class GroupChatViewModel :
                 replacingReply = activeReplacingReply,
                 resolvePreReplySummary = { build ->
                     preReplySummary.resolve(
+                        summaryEnabled = { AppModel.autoSummaryEnabled && AppModel.summaryByContextEnabled },
                         eligibleForSummary = { prepared ->
-                            activeReplacingReply == null && !prepared.data.session.autoSummaryPaused
+                            if (activeReplacingReply != null) return@resolve false
+                            // 原请求超预算时没有构建快照，仍须检查会话是否暂停自动摘要。
+                            val session = prepared?.data?.session ?: withContext(Dispatchers.IO) {
+                                mGroupChatRepository.getSessionById(batch.sessionId)
+                            }
+                            session?.autoSummaryPaused == false
                         },
                         shouldTrigger = { prepared ->
-                            AppModel.autoSummaryEnabled &&
-                                AppModel.summaryByContextEnabled &&
-                                prepared.result.inspection.reachesSummaryContextThreshold(
-                                    AppModel.summaryTriggerContextPercent,
-                                )
+                            prepared.result.inspection.reachesSummaryContextThreshold(
+                                AppModel.summaryTriggerContextPercent,
+                            )
                         },
                         isLastSpeaker = isLastSpeaker,
                         hasCandidates = {
