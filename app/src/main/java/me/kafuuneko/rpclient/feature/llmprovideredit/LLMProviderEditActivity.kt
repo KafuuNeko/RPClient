@@ -14,8 +14,8 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEdi
 import me.kafuuneko.rpclient.feature.llmprovideredit.ui.LLMProviderEditLayout
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
-import me.kafuuneko.rpclient.libs.llm.launchLocalNetworkAccessRequest
-import me.kafuuneko.rpclient.libs.llm.shouldShowLocalNetworkPermissionRationale
+import me.kafuuneko.rpclient.ui.permission.launchLocalNetworkAccessRequest
+import me.kafuuneko.rpclient.ui.permission.shouldShowLocalNetworkPermissionRationale
 
 /** 模型配置创建与编辑页面宿主。 */
 class LLMProviderEditActivity : CoreActivityWithEvent() {

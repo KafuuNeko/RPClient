@@ -333,14 +333,23 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         ).setup()
     }
 
-    /** 读取当前章节用于挂载编辑视图或解析预览的不可变草稿。 */
+    /**
+     * 读取当前章节用于挂载编辑视图或解析预览的不可变草稿。
+     * @param chapterId 请求读取的章节 ID。
+     * @return 带版本号的草稿快照，请求已切离的章节时返回 null。
+     */
     @MainThread
     internal fun readDraft(chapterId: Long): StoryDraftSnapshot? {
         if (chapterId != mChapter?.id) return null
         return StoryDraftSnapshot(mDraft.version, mDraftContent)
     }
 
-    /** 输入过滤器与提交入口共用版本及锁校验，覆盖 Compose 尚未重绘的间隔。 */
+    /**
+     * 判断原生视图能否向当前章节提交正文替换，覆盖 Compose 尚未重绘的间隔。
+     * @param chapterId 原生视图绑定的章节 ID。
+     * @param version 原生视图最后一次同步或成功提交的草稿版本。
+     * @return 章节及版本均匹配且正文可编辑时为 true。
+     */
     @MainThread
     internal fun acceptsEditorInput(chapterId: Long, version: Long): Boolean {
         val state = getOrNull<StoryEditorUiState.Normal>() ?: return false

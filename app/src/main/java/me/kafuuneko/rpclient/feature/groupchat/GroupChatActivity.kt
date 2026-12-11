@@ -21,11 +21,11 @@ import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
 import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
 import me.kafuuneko.rpclient.libs.core.deferFirstDrawUntil
-import me.kafuuneko.rpclient.libs.llm.launchLocalNetworkAccessRequest
-import me.kafuuneko.rpclient.libs.llm.shouldShowLocalNetworkPermissionRationale
 import me.kafuuneko.rpclient.libs.media.CreateImageDocumentContract
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.search.SearchNavigation
+import me.kafuuneko.rpclient.ui.permission.launchLocalNetworkAccessRequest
+import me.kafuuneko.rpclient.ui.permission.shouldShowLocalNetworkPermissionRationale
 
 /** 群聊页面宿主，绑定群聊会话 ID 与 MVI 事件流。 */
 class GroupChatActivity : CoreActivityWithEvent() {

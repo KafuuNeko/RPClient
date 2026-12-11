@@ -14,8 +14,8 @@ import me.kafuuneko.rpclient.feature.llmproviderlist.presentation.LLMProviderLis
 import me.kafuuneko.rpclient.feature.llmproviderlist.ui.LLMProviderListLayout
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
-import me.kafuuneko.rpclient.libs.llm.launchLocalNetworkAccessRequest
-import me.kafuuneko.rpclient.libs.llm.shouldShowLocalNetworkPermissionRationale
+import me.kafuuneko.rpclient.ui.permission.launchLocalNetworkAccessRequest
+import me.kafuuneko.rpclient.ui.permission.shouldShowLocalNetworkPermissionRationale
 
 /** 模型配置列表页面宿主。 */
 class LLMProviderListActivity : CoreActivityWithEvent() {

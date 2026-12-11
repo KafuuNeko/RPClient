@@ -3080,7 +3080,14 @@ class GroupChatViewModel :
                                 protectedMessageId = batch.triggerUserMessageId,
                             )
                         },
-                        build = { candidate -> build(candidate?.toSummaryVersion()) },
+                        build = { candidate ->
+                            val prepared = build(candidate?.toSummaryVersion())
+                            // 各成员可能使用不同模型，候选摘要须通过当前成员的图片能力检查。
+                            if (candidate != null && prepared.result.request.messages.any { it.images.isNotEmpty() }) {
+                                mImageCapabilities.requireImages(prepared.provider.toConfig())
+                            }
+                            prepared
+                        },
                         commit = { candidate -> commitPreReplySummary(batch.sessionId, candidate) },
                     )
                 },

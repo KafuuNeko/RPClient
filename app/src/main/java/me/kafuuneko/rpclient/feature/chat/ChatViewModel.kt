@@ -982,7 +982,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             build = { candidate ->
                 // 候选使用新的覆盖边界查询图文历史，首轮请求继续读取已保存的摘要。
                 withContext(Dispatchers.IO) {
-                    buildGenerationRequest(
+                    val built = buildGenerationRequest(
                         sessionId = sessionId,
                         generationMode = generationMode,
                         templates = promptTemplates,
@@ -990,6 +990,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                         summaryOverride = candidate?.toSummaryVersion(),
                         generationData = data,
                     )
+                    // 摘要可能使旧图片重新进入预算，落库前先确认回复模型能够发送它们。
+                    if (candidate != null && built.request.messages.any { it.images.isNotEmpty() }) {
+                        mImageCapabilities.requireImages(built.provider.toConfig())
+                    }
+                    built
                 }
             },
             commit = { candidate -> commitPreReplySummary(sessionId, candidate) },
