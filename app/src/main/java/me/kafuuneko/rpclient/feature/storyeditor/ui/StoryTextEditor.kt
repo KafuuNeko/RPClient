@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.storyeditor.ui
 
+import android.graphics.Typeface
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
@@ -9,29 +10,15 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.OutputTransformation
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,602 +27,339 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.ui.viewinterop.AndroidView
 import me.kafuuneko.rpclient.R
-import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditedTextRange
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorDocument
-import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorSnapshot
+import me.kafuuneko.rpclient.feature.storyeditor.model.StoryMarkdownContent
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorUiIntent
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryGenerationState
-import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.LocalPageContentOpacity
-import me.kafuuneko.rpclient.ui.widgets.MarkdownMessageText
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
+import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
-import me.kafuuneko.rpclient.utils.MarkdownHighlightMapper
-import kotlin.time.Duration.Companion.milliseconds
 
-/** 编辑器与工具栏共享的 Markdown 模式和编辑确认操作。 */
+/** 跨窗口布局保留原文选区及两个模式的原文定位锚点。 */
 internal class StoryMarkdownEditorController(val enabled: Boolean, initialPreview: Boolean = true) {
     var preview by mutableStateOf(enabled && initialPreview)
-    var onConfirm: (() -> Unit)? = null
+        private set
+    val nativeScroll = StoryNativeScroll()
+    val previewScroll = LazyListState()
+    var nativeViewport: StoryNativeViewport? = null
+    var sourceTarget: Int? = null
+    var previewTarget by mutableStateOf<Int?>(null)
+    var previewTargetInItem: Int = 0
+    var markdown by mutableStateOf<StoryMarkdownContent?>(null)
+    var positionedGenerationVersion: Long = -1L
+
+    /**
+     * 切回 Markdown 预览模式，记录当前原文视口并同步预览定位锚点。
+     *
+     * 若原生编辑器已挂载，会先保存其滚动与选区快照、以当前可见原文偏移作为预览跳转目标，并收起软键盘。
+     */
+    fun openPreview() {
+        nativeScroll.view?.let {
+            nativeViewport = it.viewport()
+            previewTarget = nativeViewport?.offset
+            previewTargetInItem = 0
+            it.hideKeyboard()
+        }
+        preview = true
+    }
+
+    /**
+     * 切入原文编辑模式，并以当前预览首条可见展示项的原文起点作为滚动目标。
+     */
+    fun openSource() {
+        sourceTarget = markdown?.items?.getOrNull(previewScroll.firstVisibleItemIndex)?.sourceStart
+        preview = false
+    }
+
+    /**
+     * 为搜索定位切换至原文模式，并清空旧的预览回跳锚点，避免覆盖搜索高亮跳转。
+     */
+    fun showSearch() {
+        preview = false
+        sourceTarget = null
+    }
+
+    /**
+     * 挂载新的原生编辑器实例，并在交接前保留旧视图的滚动与选区快照以便布局切换后恢复。
+     *
+     * @param editor 即将接管正文显示的原生编辑器。
+     */
+    fun attach(editor: StoryEditText) {
+        nativeScroll.view?.let { nativeViewport = it.viewport() }
+        nativeScroll.attach(editor)
+    }
+
+    /**
+     * 释放即将卸载的原生编辑器；若其仍为当前活跃视图，先保存视口快照再执行底层释放。
+     *
+     * @param editor 即将从界面树移除的原生编辑器。
+     */
+    fun release(editor: StoryEditText) {
+        if (nativeScroll.view === editor) nativeViewport = editor.viewport()
+        editor.release()
+    }
+
+    companion object {
+        /** 只保存偏移、选区和模式，轮转时由 ViewModel 重新提供章节正文。 */
+        val Saver = listSaver<StoryMarkdownEditorController, Any>(
+            save = { controller ->
+                val viewport = controller.nativeScroll.view?.viewport() ?: controller.nativeViewport
+                val item =
+                    controller.markdown?.items?.getOrNull(controller.previewScroll.firstVisibleItemIndex)
+                listOf(
+                    controller.enabled,
+                    controller.preview,
+                    viewport?.offset ?: -1,
+                    viewport?.selectionStart ?: 0,
+                    viewport?.selectionEnd ?: 0,
+                    viewport?.offsetInLine ?: 0,
+                    controller.previewTarget ?: item?.sourceStart ?: -1,
+                    if (controller.previewTarget != null) controller.previewTargetInItem else controller.previewScroll.firstVisibleItemScrollOffset,
+                    controller.positionedGenerationVersion,
+                )
+            },
+            restore = { values ->
+                StoryMarkdownEditorController(
+                    enabled = values[0] as Boolean,
+                    initialPreview = values[1] as Boolean,
+                ).apply {
+                    val offset = values[2] as Int
+                    if (offset >= 0) {
+                        nativeViewport = StoryNativeViewport(
+                            offset,
+                            values[3] as Int,
+                            values[4] as Int,
+                            values[5] as Int
+                        )
+                    }
+                    previewTarget = (values[6] as Int).takeIf { it >= 0 }
+                    previewTargetInItem = values[7] as Int
+                    positionedGenerationVersion = values[8] as Long
+                }
+            },
+        )
+    }
+
 }
 
 internal val LocalStoryMarkdownEditorController = compositionLocalOf {
     StoryMarkdownEditorController(enabled = false)
 }
 
-/** 搜索定位进入原文；编辑清除搜索范围后保持当前模式，不打断正在进行的输入。 */
+/** 搜索进入原文；清掉搜索范围后的输入继续停留在原文。 */
 @Composable
 internal fun rememberStoryMarkdownController(
     document: StoryEditorDocument?,
-    enabled: Boolean
+    enabled: Boolean,
 ): StoryMarkdownEditorController {
-    val controller = remember(document?.chapterId, enabled) {
-        StoryMarkdownEditorController(
-            enabled = enabled,
-            initialPreview = document?.searchRange == null
-        )
+    val controller = rememberSaveable(
+        document?.chapterId,
+        enabled,
+        saver = StoryMarkdownEditorController.Saver
+    ) {
+        StoryMarkdownEditorController(enabled, initialPreview = document?.searchRange == null)
     }
     LaunchedEffect(document?.chapterId, document?.searchRange) {
-        if (document?.searchRange != null) controller.preview = false
+        if (document?.searchRange != null) controller.showSearch()
     }
     return controller
 }
 
-/** 在预览与原文编辑之间切换，确认时由正文组件提交最后的编辑快照。 */
 @Composable
 internal fun MarkdownModeToolbarAction() {
     val controller = LocalStoryMarkdownEditorController.current
-    if (controller.enabled) {
-        TextButton(
-            onClick = {
-                if (controller.preview) {
-                    controller.preview = false
-                } else {
-                    controller.onConfirm?.invoke()
-                }
-            },
-        ) {
-            Text(stringResource(if (controller.preview) R.string.story_markdown_edit else R.string.confirm))
-        }
+    if (!controller.enabled) return
+    TextButton(onClick = { if (controller.preview) controller.openSource() else controller.openPreview() }) {
+        Text(stringResource(if (controller.preview) R.string.story_markdown_edit else R.string.confirm))
     }
 }
 
-/** 正文编辑与 Markdown 预览共用文档快照，保留搜索和生成结果的定位行为。 */
-@OptIn(ExperimentalLayoutApi::class)
+/** 原文和预览共用同一个草稿版本、定位控制器和生成状态。 */
 @Composable
 internal fun StoryTextEditor(
     modifier: Modifier,
     document: StoryEditorDocument,
-    editorState: TextFieldState,
     editable: Boolean,
     generationState: StoryGenerationState,
     emit: StoryEditorUiIntent.() -> Unit,
 ) {
-    // 正文不使用 rememberSaveable，避免长文进入 Activity Bundle；Room 承担进程恢复。
-    val editorScrollState = rememberScrollState()
-    val searchScope = rememberCoroutineScope()
-    var pendingSearchScroll by remember(document.chapterId, document.searchRange) {
-        mutableStateOf(
-            document.searchRange != null
-        )
-    }
-    val markdownPreviewScrollState = rememberScrollState()
-    var editorTextLayout by remember(document.chapterId) { mutableStateOf<TextLayoutResult?>(value = null) }
-    var editorTextLayoutSyncVersion by remember(document.chapterId) { mutableLongStateOf(-1L) }
-    var editorTextLayoutLength by remember(document.chapterId) { mutableIntStateOf(-1) }
-    var markdownHighlightedStartY by remember(document.chapterId) { mutableStateOf<Float?>(value = null) }
-    var markdownHighlightedPositionSyncVersion by remember(document.chapterId) {
-        mutableLongStateOf(
-            -1L
-        )
-    }
-    var markdownHighlightedPositionLength by remember(document.chapterId) { mutableIntStateOf(-1) }
-    var shouldScrollToGeneratedRange by remember(document.chapterId) { mutableStateOf(false) }
-    val markdownEnabled = LocalStoryMarkdownEditorController.current.enabled
-    val markdownController = LocalStoryMarkdownEditorController.current
-    val markdownPreview = markdownController.preview
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-    val returnToMarkdownPreview: () -> Unit = {
-        // 离开原文编辑前发送最新内容快照，避免预览丢失尚未发布的修改。
-        StoryEditorUiIntent.EditorSnapshotChanged(
-            snapshot = StoryEditorSnapshot(
-                chapterId = document.chapterId,
-                content = editorState.text.toString(),
-                isComposing = editorState.composition != null,
+    val controller = LocalStoryMarkdownEditorController.current
+    val streaming = generationState is StoryGenerationState.Streaming
+    val applying = generationState is StoryGenerationState.Applying
+    val isGenerating = streaming || applying || generationState is StoryGenerationState.Preparing
+    val color = MaterialTheme.colorScheme
+    val opacity = LocalPageContentOpacity.current
+    val border = if (isGenerating) {
+        val glow by rememberInfiniteTransition(label = "StoryStreamingGlow").animateFloat(
+            initialValue = 0.25f,
+            targetValue = 0.75f,
+            animationSpec = infiniteRepeatable(
+                tween(1200, easing = LinearEasing),
+                RepeatMode.Reverse
             ),
-        ).emit()
-        markdownController.preview = true
-        focusManager.clearFocus(force = true)
-        keyboardController?.hide()
+            label = "GlowAlpha",
+        )
+        BorderStroke(1.5.dp, color.primary.copy(alpha = glow * opacity))
+    } else null
+    val shownDocument = if ((streaming || applying) && document.generatedRange == null) {
+        document.copy(latestEditedRange = null)
+    } else {
+        document
     }
-    SideEffect {
-        markdownController.onConfirm = returnToMarkdownPreview
-    }
+
     BackHandler(
-        enabled = markdownEnabled && !markdownPreview,
-        onBack = {
-            returnToMarkdownPreview()
-        },
+        enabled = controller.enabled && !controller.preview,
+        onBack = controller::openPreview
     )
-    SynchronizeMarkdownViewport(
-        markdownPreview = markdownPreview,
-        markdownEnabled = markdownEnabled,
-        editorScrollState = editorScrollState,
-        markdownPreviewScrollState = markdownPreviewScrollState,
-    )
-    val followStreamingOutput = generationState is StoryGenerationState.Streaming
-    val generatedTextColor = MaterialTheme.colorScheme.primary
-    val isStreaming = generationState is StoryGenerationState.Streaming
-        || generationState is StoryGenerationState.Preparing
-        || generationState is StoryGenerationState.Applying
-
-    // 流式生成中的呼吸光晕动效
-    val infiniteTransition = rememberInfiniteTransition(label = "StoryStreamingGlow")
-    val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.75f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "GlowAlpha",
-    )
-
-    val displayedEditedRange = document.searchRange ?: document.latestEditedRange.takeUnless {
-        generationState is StoryGenerationState.Streaming
-            || generationState is StoryGenerationState.Applying
-    }
-    val currentEditedRange by rememberUpdatedState(displayedEditedRange)
-    val currentEditedStyle by rememberUpdatedState(
-        newValue = SpanStyle(
-            color = generatedTextColor,
-            background = generatedTextColor.copy(alpha = 0.12f),
-            fontWeight = FontWeight.Medium,
-        ),
-    )
-    // 转换实例必须跨流式分片保持稳定，否则 BasicTextField 会反复重建布局状态并闪烁。
-    val latestEditedOutputTransformation = remember {
-        OutputTransformation {
-            val editedRange = currentEditedRange
-            if (
-                editedRange != null
-                && editedRange.start < editedRange.end
-                && editedRange.end <= length
-            ) {
-                addStyle(
-                    spanStyle = currentEditedStyle,
-                    start = editedRange.start,
-                    end = editedRange.end,
-                )
-            }
-        }
-    }
-    LaunchedEffect(document.syncVersion) {
-        if (editorState.text.toString() != document.content) {
-            editorState.syncTextPreservingSelection(document.content)
-        }
-    }
-    LaunchedEffect(document.searchRange) {
-        document.searchRange?.let { range ->
-            if (range.end <= editorState.text.length) editorState.edit {
-                selection = TextRange(range.start, range.end)
-            }
-        }
-    }
-    LaunchedEffect(followStreamingOutput, editorScrollState) {
-        if (!followStreamingOutput) return@LaunchedEffect
-        // 流式文本布局完成后 maxValue 会持续增长，跟随它才能稳定滚到最新输出。
-        snapshotFlow { editorScrollState.maxValue }.collect { bottom ->
-            editorScrollState.scrollTo(bottom)
-        }
-    }
-    LaunchedEffect(
-        key1 = followStreamingOutput,
-        key2 = markdownPreview,
-        key3 = markdownPreviewScrollState
-    ) {
-        if (!followStreamingOutput || !markdownPreview) return@LaunchedEffect
-        var previousMax = markdownPreviewScrollState.maxValue
-        snapshotFlow { markdownPreviewScrollState.value to markdownPreviewScrollState.maxValue }
-            .collect { (value, max) ->
-                val wasFollowingBottom = previousMax == 0 || value >= previousMax - 48
-                if (max > previousMax && wasFollowingBottom) {
-                    markdownPreviewScrollState.scrollTo(max)
-                }
-                previousMax = max
-            }
-    }
-    LaunchedEffect(generationState, document.syncVersion, markdownPreview, markdownEnabled) {
-        when (generationState) {
-            is StoryGenerationState.Applying -> {
-                // 只有成功应用的生成结果才触发自动定位。
-                shouldScrollToGeneratedRange = true
-                return@LaunchedEffect
-            }
-
-            is StoryGenerationState.Failed,
-            is StoryGenerationState.Preparing,
-            is StoryGenerationState.Streaming -> {
-                shouldScrollToGeneratedRange = false
-                return@LaunchedEffect
-            }
-
-            is StoryGenerationState.Idle -> Unit
-        }
-        if (!shouldScrollToGeneratedRange) return@LaunchedEffect
-
-        val range = document.latestEditedRange
-        val isGeneratedRangeInvalid = range == null
-            || range.start < 0
-            || range.start >= range.end
-            || range.end > document.content.length
-        if (isGeneratedRangeInvalid) {
-            shouldScrollToGeneratedRange = false
-            return@LaunchedEffect
-        }
-
-        val targetContent = document.content
-        val targetContentLength = targetContent.length
-        val targetSyncVersion = document.syncVersion
-        // 文档与 TextFieldState 异步同步，等待内容及相同修订、长度的布局后再定位。
-        snapshotFlow { editorState.text.toString() }.first { text -> text == targetContent }
-
-        if (markdownEnabled && markdownPreview) {
-            val targetY = snapshotFlow {
-                Triple(
-                    first = markdownHighlightedPositionSyncVersion,
-                    second = markdownHighlightedPositionLength,
-                    third = markdownHighlightedStartY,
-                )
-            }.first { (version, length, _) ->
-                version == targetSyncVersion && length == targetContentLength
-            }.third
-            if (targetY != null) {
-                markdownPreviewScrollState.scrollTo(
-                    value = targetY.toInt().coerceIn(
-                        minimumValue = 0,
-                        maximumValue = markdownPreviewScrollState.maxValue,
-                    ),
-                )
-            }
-        } else {
-            val textLayout = snapshotFlow {
-                Triple(
-                    first = editorTextLayoutSyncVersion,
-                    second = editorTextLayoutLength,
-                    third = editorTextLayout
-                )
-            }.first { (version, length, layoutResult) ->
-                version == targetSyncVersion && length == targetContentLength && layoutResult != null
-            }.third
-            val targetY = textLayout
-                ?.getCursorRect(range.start)
-                ?.top
-                ?.toInt()
-            if (targetY != null) {
-                editorScrollState.scrollTo(
-                    targetY.coerceIn(
-                        minimumValue = 0,
-                        maximumValue = editorScrollState.maxValue
-                    )
-                )
-            }
-        }
-        shouldScrollToGeneratedRange = false
-    }
-    LaunchedEffect(editorState) {
-        snapshotFlow {
-            StoryEditorSnapshot(
-                chapterId = document.chapterId,
-                content = editorState.text.toString(),
-                isComposing = editorState.composition != null,
-            )
-        }.distinctUntilChanged().collect { snapshot ->
-            StoryEditorUiIntent.EditorSnapshotChanged(snapshot).emit()
-        }
-    }
-
     PageSurface(
         kind = PageSurfaceKind.Content,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        shadowElevation = if (isStreaming) 2.dp * LocalPageContentOpacity.current else 0.dp,
-        border = if (isStreaming) BorderStroke(
-            width = 1.5.dp,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = glowAlpha * LocalPageContentOpacity.current),
-        ) else null,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = LocalPageContentOpacity.current),
+        shadowElevation = if (isGenerating) 2.dp * opacity else 0.dp,
+        border = border,
+        color = color.surface.copy(alpha = opacity),
     ) {
-        BasicTextField(
-            state = editorState,
-            onTextLayout = { result ->
-                val range = document.searchRange
-                val layout = result()
-                if (layout != null && layout.layoutInput.text.text == document.content) {
-                    // 生成结果定位和搜索定位共享布局回调，避免将旧布局标记为新修订。
-                    editorTextLayout = layout
-                    editorTextLayoutSyncVersion = document.syncVersion
-                    editorTextLayoutLength = layout.layoutInput.text.length
-                }
-                val canScrollToSearchRange =
-                    pendingSearchScroll && range != null && layout != null && range.start < layout.layoutInput.text.length
-                if (canScrollToSearchRange) {
-                    pendingSearchScroll = false
-                    val top = layout.getBoundingBox(range.start).top.toInt()
-                    searchScope.launch { editorScrollState.scrollTo(top) }
-                }
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .draggableScrollIndicator(editorScrollState),
-            enabled = editable && (!markdownEnabled || !markdownPreview),
-            textStyle = MaterialTheme.typography.bodyLarge.merge(
-                other = TextStyle(
-                    color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 28.sp,
-                ),
-            ),
-            scrollState = editorScrollState,
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            outputTransformation = latestEditedOutputTransformation,
-            decorator = { innerTextField ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                ) {
-                    if (markdownEnabled && markdownPreview) {
-                        val sourceText = editorState.text.toString()
-                        StoryMarkdownPreview(
-                            sourceText = sourceText,
-                            editedRange = displayedEditedRange,
-                            scrollState = markdownPreviewScrollState,
-                            onEditClick = { markdownController.preview = false },
-                            onHighlightedPosition = { position ->
-                                // 只接受当前修订的布局，避免生成结果跳到旧坐标。
-                                if (sourceText == document.content) {
-                                    markdownHighlightedStartY = position
-                                    markdownHighlightedPositionSyncVersion = document.syncVersion
-                                    markdownHighlightedPositionLength = sourceText.length
-                                }
-                            },
-                        )
-                    } else if (markdownEnabled) {
-                        // Markdown 模式下的原文编辑状态，提供右上方切回预览图标并避让留白
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(end = 40.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth(),
-                                ) {
-                                    if (editorState.text.isEmpty()) {
-                                        Text(
-                                            text = stringResource(R.string.story_editor_placeholder),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                                alpha = 0.58f
-                                            ),
-                                        )
-                                    }
-                                    innerTextField()
-                                }
-                            }
-                            StoryPreviewScrollButton(
-                                icon = Icons.Rounded.Visibility,
-                                description = R.string.confirm,
-                                modifier = Modifier.align(Alignment.TopEnd),
-                                onClick = returnToMarkdownPreview,
-                            )
-                        }
-                    } else {
-                        if (editorState.text.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.story_editor_placeholder),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f),
-                            )
-                        }
-                        innerTextField()
-                    }
-                }
-            },
-        )
-    }
-}
-
-/** 等待输入法布局稳定后，按比例在原文和预览之间保持阅读位置。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SynchronizeMarkdownViewport(
-    markdownPreview: Boolean,
-    markdownEnabled: Boolean,
-    editorScrollState: ScrollState,
-    markdownPreviewScrollState: ScrollState,
-) {
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val imeVisibleState = rememberUpdatedState(WindowInsets.isImeVisible)
-    LaunchedEffect(markdownPreview, markdownEnabled) {
-        if (!markdownEnabled) return@LaunchedEffect
-
-        // 两种模式的内容高度不同，按滚动比例恢复视口，并等待输入法布局变化结束。
-        val sourceScrollState = if (markdownPreview) {
-            editorScrollState
-        } else {
-            markdownPreviewScrollState
-        }
-        val scrollFraction = if (sourceScrollState.maxValue > 0) {
-            (sourceScrollState.value.toFloat() / sourceScrollState.maxValue).coerceIn(
-                minimumValue = 0f,
-                maximumValue = 1f,
-            )
-        } else {
-            0f
-        }
-
-        if (imeVisibleState.value) {
-            keyboardController?.hide()
-            // 输入法会改变编辑区域尺寸，通过 Compose 状态等待视口稳定。
-            withTimeoutOrNull(IME_VISIBILITY_SETTLE_TIMEOUT_MILLIS.milliseconds) {
-                snapshotFlow { imeVisibleState.value }.first { isVisible -> !isVisible }
+        Box(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp)) {
+            // 两个模式互斥挂载，Markdown 无需初始化原生 Editable。
+            if (controller.preview) {
+                StoryMarkdownPreview(
+                    document = shownDocument,
+                    controller = controller,
+                    isStreaming = streaming,
+                    onCopyChapterDraft = {
+                        StoryEditorUiIntent.CopyChapterDraft(document.chapterId).emit()
+                    },
+                    onCopyCodeBlock = { StoryEditorUiIntent.CopyCodeBlock(it).emit() },
+                )
+            } else {
+                StoryNativeEditor(shownDocument, controller, editable, emit)
             }
-        } else if (!markdownPreview) {
-            // 切换原文时仅展示内容，避免自动弹出键盘。
-            keyboardController?.hide()
         }
-
-        withFrameNanos { }
-        withFrameNanos { }
-
-        val targetScrollState = if (markdownPreview) {
-            markdownPreviewScrollState
-        } else {
-            editorScrollState
-        }
-        targetScrollState.scrollTo(
-            value = (targetScrollState.maxValue * scrollFraction)
-                .toInt()
-                .coerceIn(minimumValue = 0, maximumValue = targetScrollState.maxValue),
-        )
     }
 }
 
-/**
- * 渲染预览、生成片段高亮及滚动入口，不持有业务偏好或访问数据仓库。
- *
- * 布局与控制：
- * - MarkdownMessageText 渲染富文本内容与生成片段高亮。
- * - 右侧悬浮工具列提供快捷编辑与长文首尾跳转操作。
- *
- * @param sourceText 章节原始正文。
- * @param editedRange 本次待高亮的生成范围。
- * @param scrollState 预览视口滚动状态。
- * @param onEditClick 切换至原文编辑模式的回调。
- * @param onHighlightedPosition 高亮文字的绝对坐标回调。
- */
 @Composable
-private fun StoryMarkdownPreview(
-    sourceText: String,
-    editedRange: StoryEditedTextRange?,
-    scrollState: ScrollState,
-    onEditClick: () -> Unit,
-    onHighlightedPosition: (Float?) -> Unit,
+private fun StoryNativeEditor(
+    document: StoryEditorDocument,
+    controller: StoryMarkdownEditorController,
+    editable: Boolean,
+    emit: StoryEditorUiIntent.() -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val validRange =
-        editedRange?.takeIf { it.start >= 0 && it.start < it.end && it.end <= sourceText.length }
-    val highlightedText = validRange?.let { sourceText.substring(it.start, it.end) }
-    // 用出现次数匹配同文片段，避免重复段落的高亮落在第一处。
-    val occurrence = if (validRange != null && !highlightedText.isNullOrBlank()) {
-        MarkdownHighlightMapper.countOccurrencesBefore(
-            prefix = sourceText.substring(startIndex = 0, endIndex = validRange.start),
-            highlightedText = highlightedText,
-        )
-    } else 0
+    val access = LocalStoryDraftAccess.current
+    val style = storyNativeTextStyle()
+    val placeholder = stringResource(R.string.story_editor_placeholder)
+    // 末端滚动滑块覆盖原生滚动视图的留白，正文仍接收触摸及选择手势。
     Box(Modifier.fillMaxSize()) {
-        // 正文滚动区域预留右侧留白，避免文字遮挡悬浮操作图标
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .draggableScrollIndicator(
-                    state = scrollState,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
-                    thumbThickness = 6.dp,
-                )
-                .verticalScroll(scrollState)
-                .padding(end = 40.dp),
-        ) {
-            MarkdownMessageText(
-                content = sourceText,
-                isUser = false,
-                modifier = Modifier.fillMaxWidth(),
-                blockSpacing = 16.dp,
-                highlightedText = highlightedText,
-                highlightedOccurrenceIndex = occurrence,
-                onHighlightedPosition = onHighlightedPosition,
+        // 原生视图在构造时绑定章节和滚动控制器，任一变化都必须重新挂载。
+        key(document.chapterId, controller) {
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(end = if (controller.enabled) 40.dp else 0.dp)
+                    .draggableScrollIndicator(controller.nativeScroll),
+                factory = { context ->
+                    StoryEditText(
+                        context = context,
+                        mChapterId = document.chapterId,
+                        mDraftAccess = access,
+                        mNativeScroll = controller.nativeScroll,
+                        mOnUndo = { StoryEditorUiIntent.UndoLastEdit.emit() },
+                        mOnRedo = { StoryEditorUiIntent.RedoLastEdit.emit() },
+                    ).also(controller::attach)
+                },
+                onReset = null,
+                onRelease = controller::release,
+                update = { editor ->
+                    editor.applyAppearance(style, placeholder)
+                    val navigationPending = document.generatedRange != null &&
+                        controller.positionedGenerationVersion != document.draftVersion
+                    val nativeDocument =
+                        if (navigationPending) document else document.copy(generatedRange = null)
+                    if (editor.sync(nativeDocument, editable, controller.nativeViewport)) {
+                        if (navigationPending) controller.positionedGenerationVersion =
+                            document.draftVersion
+                        val target = controller.sourceTarget
+                        if (target != null && document.searchRange == null && !navigationPending) {
+                            editor.scrollToOffset(target)
+                        }
+                        controller.sourceTarget = null
+                    }
+                },
             )
         }
-        // 右侧浮动操作组，整合进入编辑与首尾跳转图标
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // 顶部操作组：进入编辑模式与回到顶部
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                StoryPreviewScrollButton(
-                    icon = Icons.Rounded.Edit,
-                    description = R.string.story_markdown_edit,
-                    onClick = onEditClick,
-                )
-                StoryPreviewScrollButton(
-                    icon = Icons.Rounded.ArrowUpward,
-                    description = R.string.scroll_to_top,
-                    onClick = { scope.launch { scrollState.animateScrollTo(value = 0) } },
-                )
-            }
-            // 底部操作：直达文末
+        if (controller.enabled) {
             StoryPreviewScrollButton(
-                icon = Icons.Rounded.ArrowDownward,
-                description = R.string.scroll_to_bottom,
-                onClick = { scope.launch { scrollState.animateScrollTo(scrollState.maxValue) } },
+                icon = Icons.Rounded.Visibility,
+                description = R.string.confirm,
+                modifier = Modifier.align(Alignment.TopEnd),
+                onClick = controller::openPreview,
             )
         }
     }
 }
 
-/**
- * 内容区悬浮操作按钮，统一样式、尺寸与可访问性描述。
- *
- * @param icon 按钮图标。
- * @param description 无障碍文本资源 ID。
- * @param modifier 外部布局修饰符。
- * @param onClick 点击事件回调。
- */
+/** 将 Compose 正文样式转换成原生编辑器所需的像素尺寸和配色。 */
 @Composable
-private fun StoryPreviewScrollButton(
+private fun storyNativeTextStyle(): StoryNativeTextStyle {
+    // 通过当前字体解析器跟随 Compose 预览所用的字重、字形和字体回退。
+    val typography = MaterialTheme.typography.bodyLarge
+    val density = LocalDensity.current
+    val colors = MaterialTheme.colorScheme
+    val typeface = LocalFontFamilyResolver.current.resolve(
+        fontFamily = typography.fontFamily,
+        fontWeight = typography.fontWeight ?: FontWeight.Normal,
+        fontStyle = typography.fontStyle ?: FontStyle.Normal,
+        fontSynthesis = typography.fontSynthesis ?: FontSynthesis.All,
+    ).value as? Typeface
+    // 原生字距以 em 为单位，主题中用绝对尺寸定义的字距需要按实际字号换算。
+    return with(density) {
+        val fontSize = typography.fontSize.toPx()
+        val spacing = typography.letterSpacing
+        StoryNativeTextStyle(
+            fontSize = fontSize,
+            lineHeight = 28.sp.roundToPx(),
+            letterSpacing = when {
+                !spacing.isSpecified -> 0f
+                spacing.isEm -> spacing.value
+                else -> spacing.toPx() / fontSize
+            },
+            typeface = typeface,
+            textColor = colors.onSurface.toArgb(),
+            accent = colors.primary.toArgb(),
+            selectionColor = colors.primary.copy(alpha = 0.35f).toArgb(),
+            backgroundHighlight = colors.primary.copy(alpha = 0.12f).toArgb(),
+            hintColor = colors.onSurfaceVariant.copy(alpha = 0.58f).toArgb(),
+        )
+    }
+}
+
+/** 原文确认与预览定位共用的悬浮按钮。 */
+@Composable
+internal fun StoryPreviewScrollButton(
     icon: ImageVector,
     @StringRes description: Int,
     modifier: Modifier = Modifier,
@@ -649,12 +373,10 @@ private fun StoryPreviewScrollButton(
     ) {
         IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
             Icon(
-                imageVector = icon,
+                icon,
                 contentDescription = stringResource(description),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.primary
             )
         }
     }
 }
-
-private const val IME_VISIBILITY_SETTLE_TIMEOUT_MILLIS = 750L

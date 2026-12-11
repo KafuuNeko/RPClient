@@ -1,13 +1,13 @@
 package me.kafuuneko.rpclient.feature.backuprestore
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Binder
+import android.os.Bundle
 import android.os.Process
-import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -20,7 +20,6 @@ import me.kafuuneko.rpclient.feature.backuprestore.presentation.BackupRestoreUiI
 import me.kafuuneko.rpclient.feature.backuprestore.presentation.BackupRestoreUiState
 import me.kafuuneko.rpclient.feature.backuprestore.presentation.BackupRestoreViewEvent
 import me.kafuuneko.rpclient.feature.backuprestore.ui.BackupRestoreLayout
-import me.kafuuneko.rpclient.feature.main.MainActivity
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
 
@@ -77,25 +76,17 @@ class BackupRestoreActivity : CoreActivityWithEvent() {
         Toast.makeText(this, R.string.backup_details_copied, Toast.LENGTH_SHORT).show()
     }
 
-    /** 使用独立启动 Intent 重开进程，避免已关闭的 Room 和缓存偏好继续参与业务。 */
+    /** 先将任务交给前台重启页，再结束持有旧数据库和偏好的主进程。 */
     private fun restartApp() {
-        // 先安排独立启动，再结束当前进程，避免继续使用已关闭的数据库单例。
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-            ?: Intent(this, MainActivity::class.java)
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            73041,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarmManager.set(
-            AlarmManager.ELAPSED_REALTIME,
-            SystemClock.elapsedRealtime() + 700,
-            pendingIntent
-        )
-        finishAffinity()
+        val restart =
+            Intent.makeRestartActivityTask(ComponentName(this, RestoreRestartActivity::class.java))
+        restart.putExtras(Bundle().apply {
+            putBinder(
+                RestoreRestartActivity.EXTRA_OLD_PROCESS,
+                Binder()
+            )
+        })
+        startActivity(restart)
         Process.killProcess(Process.myPid())
     }
 }

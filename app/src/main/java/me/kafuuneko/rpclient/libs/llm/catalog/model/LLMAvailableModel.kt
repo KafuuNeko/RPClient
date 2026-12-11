@@ -8,8 +8,8 @@ data class LLMAvailableModel(
     val displayName: String = id,
     /** 用于说明当前对象的描述文本。 */
     val description: String? = null,
-    /** 模型输入与输出共享的上下文 Token 上限。 */
-    val contextTokens: Int? = null,
+    /** 目录提供的上下文信息；原生适配器可进一步查询已加载实例。 */
+    val contextLimit: LLMModelContextLimit? = null,
     /** 模型目录声明的最大输出 Token 数；未知时为空。 */
     val maxOutputTokens: Int? = null,
     /** 模型目录声明支持的生成参数集合。 */

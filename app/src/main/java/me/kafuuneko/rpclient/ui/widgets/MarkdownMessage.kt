@@ -12,13 +12,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -40,10 +48,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.utils.MarkdownBlock
 import me.kafuuneko.rpclient.utils.MarkdownHighlightMapper
 import me.kafuuneko.rpclient.utils.MarkdownInline
@@ -58,6 +70,11 @@ import me.kafuuneko.rpclient.utils.MarkdownParser
  * @param content 待解析和渲染的 Markdown 消息正文
  * @param isUser 是否使用用户消息气泡的配色
  * @param modifier 应用于单条消息正文选择容器的修饰符
+ * @param blockSpacing 相邻 Markdown 块之间的垂直间距
+ * @param highlightedText 需要高亮展示的文本片段，为 null 时不高亮
+ * @param highlightedOccurrenceIndex 目标高亮片段在正文中的出现序号
+ * @param onHighlightedPosition 高亮起始块布局完成后的纵向坐标回调
+ * @param onCopyCodeBlock 点击代码块复制图标时的回调，为 null 时不展示复制按钮
  */
 @Composable
 fun MarkdownMessageText(
@@ -68,20 +85,9 @@ fun MarkdownMessageText(
     highlightedText: String? = null,
     highlightedOccurrenceIndex: Int = 0,
     onHighlightedPosition: ((Float?) -> Unit)? = null,
+    onCopyCodeBlock: ((String) -> Unit)? = null,
 ) {
     val blocks = remember(content) { MarkdownParser.parseBlocks(content) }
-    val textColor =
-        if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.onSurface
-    val linkColor = if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.primary
-    val strongColor =
-        if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.onSurface
-    val subtleColor = textColor.copy(alpha = if (isUser) 0.78f else 0.65f)
-    val narrationColor = textColor.copy(alpha = if (isUser) 0.85f else 0.75f)
-    val blockColor = if (isUser) {
-        textColor.copy(alpha = 0.12f * LocalPageBubbleOpacity.current)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f * LocalPageBubbleOpacity.current)
-    }
     val selectionColor = if (isUser) {
         pageUserBubbleContentColor()
     } else {
@@ -138,71 +144,130 @@ fun MarkdownMessageText(
                                     },
                                 ),
                         ) {
-                            when (block) {
-                                is MarkdownBlock.Paragraph -> MarkdownInlineText(
-                                    content = block.content,
-                                    color = textColor,
-                                    narrationColor = narrationColor,
-                                    linkColor = linkColor,
-                                    strongColor = strongColor,
-                                    highlightedRanges = blockRanges,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-
-                                is MarkdownBlock.Heading -> MarkdownInlineText(
-                                    content = block.content,
-                                    color = textColor,
-                                    narrationColor = narrationColor,
-                                    linkColor = linkColor,
-                                    strongColor = strongColor,
-                                    highlightedRanges = blockRanges,
-                                    style = block.headingStyle(),
-                                )
-
-                                is MarkdownBlock.Code -> MarkdownCodeBlock(
-                                    content = block.content,
-                                    language = block.language,
-                                    color = textColor,
-                                    backgroundColor = blockColor,
-                                    highlightedRanges = blockRanges,
-                                )
-
-                                is MarkdownBlock.Quote -> MarkdownQuoteBlock(
-                                    content = block.content,
-                                    color = textColor,
-                                    narrationColor = narrationColor,
-                                    linkColor = linkColor,
-                                    strongColor = strongColor,
-                                    highlightedRanges = blockRanges,
-                                    backgroundColor = blockColor,
-                                )
-
-                                is MarkdownBlock.ListBlock -> MarkdownListBlock(
-                                    block = block,
-                                    color = textColor,
-                                    narrationColor = narrationColor,
-                                    linkColor = linkColor,
-                                    strongColor = strongColor,
-                                    highlightedRangesByItem = List(block.items.size) { itemIndex ->
-                                        rangesByBlock[blockIndex].orEmpty()
-                                            .filter { markdownHighlightRange -> markdownHighlightRange.listItemIndex == itemIndex }
-                                            .map { markdownHighlightRange -> markdownHighlightRange.start until markdownHighlightRange.endExclusive }
-                                    },
-                                    markerColor = subtleColor,
-                                )
-
-                                MarkdownBlock.Divider -> Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(1.dp)
-                                        .background(subtleColor.copy(alpha = 0.25f)),
-                                )
-                            }
+                            MarkdownBlockContent(
+                                block = block,
+                                isUser = isUser,
+                                highlightedRanges = blockRanges,
+                                highlightedRangesByItem = rangesByBlock[blockIndex].orEmpty()
+                                    .filter { it.listItemIndex != null }
+                                    .groupBy { requireNotNull(it.listItemIndex) }
+                                    .mapValues { (_, ranges) -> ranges.map { it.start until it.endExclusive } },
+                                onCopyCodeBlock = onCopyCodeBlock,
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 渲染一个 Markdown 块，由消息列和故事惰性列表共用。
+ * @param block 当前待渲染的 Markdown 块。
+ * @param isUser 是否沿用用户气泡的配色。
+ * @param highlightedRanges 当前文本展示坐标中的高亮范围。
+ * @param highlightedRangesByItem 按列表项下标组织的展示高亮。
+ * @param highlightedSourceRanges 尚需映射到渲染文字的原文高亮。
+ * @param inlineContent 故事长段落预先解析并已切片的行内节点。
+ * @param fullCodeText 分片代码块使用的完整复制文本。
+ * @param showCodeHeader 当前分片是否展示代码块标题和操作。
+ * @param onCopyCodeBlock 复制代码块的回调。
+ */
+@Composable
+internal fun MarkdownBlockContent(
+    block: MarkdownBlock,
+    isUser: Boolean,
+    highlightedRanges: List<IntRange> = emptyList(),
+    highlightedRangesByItem: Map<Int, List<IntRange>> = emptyMap(),
+    highlightedSourceRanges: List<IntRange> = emptyList(),
+    inlineContent: List<MarkdownInline>? = null,
+    fullCodeText: String? = null,
+    showCodeHeader: Boolean = true,
+    onCopyCodeBlock: ((String) -> Unit)? = null,
+) {
+    // 消息气泡与故事页面沿用各自前景色，引用和代码背景随容器透明度变化。
+    val textColor =
+        if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.onSurface
+    val linkColor = if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.primary
+    val strongColor =
+        if (isUser) pageUserBubbleContentColor() else MaterialTheme.colorScheme.onSurface
+    val subtleColor = textColor.copy(alpha = if (isUser) 0.78f else 0.65f)
+    val narrationColor = textColor.copy(alpha = if (isUser) 0.85f else 0.75f)
+    val blockColor = if (isUser) {
+        textColor.copy(alpha = 0.12f * LocalPageBubbleOpacity.current)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f * LocalPageBubbleOpacity.current)
+    }
+    // 按块类型保留排版；长块分片沿用传入的行内节点、原文高亮和完整复制内容。
+    when (block) {
+        is MarkdownBlock.Paragraph -> MarkdownInlineText(
+            content = block.content,
+            color = textColor,
+            narrationColor = narrationColor,
+            linkColor = linkColor,
+            strongColor = strongColor,
+            highlightedRanges = highlightedRanges,
+            highlightedSourceRanges = highlightedSourceRanges,
+            inlineContent = inlineContent,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+
+        is MarkdownBlock.Heading -> MarkdownInlineText(
+            content = block.content,
+            color = textColor,
+            narrationColor = narrationColor,
+            linkColor = linkColor,
+            strongColor = strongColor,
+            highlightedRanges = highlightedRanges,
+            highlightedSourceRanges = highlightedSourceRanges,
+            inlineContent = inlineContent,
+            style = block.headingStyle(),
+        )
+
+        is MarkdownBlock.Code -> MarkdownCodeBlock(
+            content = block.content,
+            language = block.language,
+            color = textColor,
+            backgroundColor = blockColor,
+            highlightedRanges = highlightedRanges + highlightedSourceRanges,
+            onCopyCode = onCopyCodeBlock,
+            copyText = fullCodeText ?: block.content,
+            showCodeHeader = showCodeHeader,
+        )
+
+        is MarkdownBlock.Quote -> MarkdownQuoteBlock(
+            content = block.content,
+            color = textColor,
+            narrationColor = narrationColor,
+            linkColor = linkColor,
+            strongColor = strongColor,
+            highlightedRanges = highlightedRanges,
+            highlightedSourceRanges = highlightedSourceRanges,
+            inlineContent = inlineContent,
+            backgroundColor = blockColor,
+        )
+
+        is MarkdownBlock.ListBlock -> MarkdownListBlock(
+            block = block,
+            color = textColor,
+            narrationColor = narrationColor,
+            linkColor = linkColor,
+            strongColor = strongColor,
+            highlightedRangesByItem = if (inlineContent == null) highlightedRangesByItem else mapOf(
+                0 to highlightedRanges
+            ),
+            firstItemContent = inlineContent,
+            firstItemSourceRanges = highlightedSourceRanges,
+            markerColor = subtleColor,
+        )
+
+        MarkdownBlock.Divider -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(subtleColor.copy(alpha = 0.25f)),
+        )
     }
 }
 
@@ -223,6 +288,8 @@ private fun MarkdownInlineText(
     linkColor: Color,
     strongColor: Color,
     highlightedRanges: List<IntRange> = emptyList(),
+    highlightedSourceRanges: List<IntRange> = emptyList(),
+    inlineContent: List<MarkdownInline>? = null,
     style: TextStyle,
     modifier: Modifier = Modifier,
 ) {
@@ -235,12 +302,19 @@ private fun MarkdownInlineText(
         linkColor,
         strongColor,
         highlightedRanges,
+        highlightedSourceRanges,
+        inlineContent,
         highlightBackground,
         highlightForeground,
     ) {
+        val (parts, locatedRanges) = if (inlineContent == null) {
+            MarkdownParser.parseInlineWithHighlight(content, highlightedSourceRanges)
+        } else {
+            inlineContent to emptyList()
+        }
         val rendered = buildAnnotatedString {
             appendMarkdownInline(
-                parts = MarkdownParser.parseInline(content),
+                parts = parts,
                 textColor = color,
                 narrationColor = narrationColor,
                 linkColor = linkColor,
@@ -248,7 +322,11 @@ private fun MarkdownInlineText(
             )
         }
         // 高亮作用于渲染后的可见范围，不能直接套用 Markdown 原文下标。
-        rendered.withHighlightRanges(highlightedRanges, highlightForeground, highlightBackground)
+        rendered.withHighlightRanges(
+            highlightedRanges + locatedRanges,
+            highlightForeground,
+            highlightBackground
+        )
     }
     Text(
         modifier = modifier,
@@ -258,6 +336,22 @@ private fun MarkdownInlineText(
     )
 }
 
+/**
+ * 渲染 Markdown 围栏代码块，支持顶部语言标签与独立复制图标按钮。
+ *
+ * - 允许显示顶部栏且有语言标签或可复制正文时，用细分割线分隔顶部栏与代码。
+ * - 顶部栏包裹在 [DisableSelection] 中，避免跨段落划词时误选中语言名称；
+ * - 代码正文支持横向滚动，并在空内容流式占位期间维持稳定高度。
+ *
+ * @param content 代码块纯文本内容
+ * @param language 围栏声明的语言标签，可为 null 或空白
+ * @param color 正文前景色
+ * @param backgroundColor 代码块卡片底色
+ * @param highlightedRanges 正文内需要高亮的字符范围列表
+ * @param onCopyCode 点击复制图标的回调，为 null 时不展示复制按钮
+ * @param copyText 复制动作使用的完整代码，预览分段时可以长于当前展示的正文
+ * @param showCodeHeader 是否允许展示顶部栏，拆分显示时只对首段启用
+ */
 @Composable
 private fun MarkdownCodeBlock(
     content: String,
@@ -265,42 +359,118 @@ private fun MarkdownCodeBlock(
     color: Color,
     backgroundColor: Color,
     highlightedRanges: List<IntRange> = emptyList(),
+    onCopyCode: ((String) -> Unit)? = null,
+    copyText: String = content,
+    showCodeHeader: Boolean = true,
 ) {
     val highlightBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     val highlightForeground = MaterialTheme.colorScheme.primary
+    val hasLanguage = !language.isNullOrBlank()
+    val canCopy =
+        onCopyCode != null && showCodeHeader && remember(copyText) { copyText.isNotBlank() }
+    val showHeader = showCodeHeader && (hasLanguage || canCopy)
     val highlightedCode =
         remember(content, highlightedRanges, highlightBackground, highlightForeground) {
             // 代码块不解析行内语法，空内容仍保留占位高度。
             AnnotatedString(content.ifBlank { " " })
                 .withHighlightRanges(highlightedRanges, highlightForeground, highlightBackground)
         }
+
+    // 使用细描边与圆角卡片承托代码块，与气泡底色和壁纸透明度自然融合。
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = backgroundColor,
         border = BorderStroke(width = 0.5.dp, color = color.copy(alpha = 0.12f)),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (!language.isNullOrBlank()) {
-                Text(
-                    text = language,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = color.copy(alpha = 0.70f),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (showHeader) {
+                // 标题栏排除在划词选择之外，避免拖选正文时误带出语言标签。
+                DisableSelection {
+                    MarkdownCodeBlockHeader(
+                        language = language,
+                        color = color,
+                        content = copyText,
+                        onCopyCode = if (canCopy) onCopyCode else null,
+                    )
+                }
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = color.copy(alpha = 0.10f),
                 )
             }
+            // 横向滚动作用在带内边距的区域之外，长单行滑动到边缘时仍保持舒适留白。
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = highlightedCode,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 18.sp,
+                    ),
+                    color = color,
+                )
+            }
+        }
+    }
+}
+
+/** 渲染代码块顶部的语言标签与右侧紧凑复制图标按钮。 */
+@Composable
+private fun MarkdownCodeBlockHeader(
+    language: String?,
+    color: Color,
+    content: String,
+    onCopyCode: ((String) -> Unit)?,
+) {
+    val hasCopyButton = onCopyCode != null
+    val headerTextColor = color.copy(alpha = 0.72f)
+    // 图标按钮自带点击留白，收窄右侧边距以对齐正文边距，并使有无按钮时顶栏高度保持一致。
+    val headerModifier = Modifier
+        .fillMaxWidth()
+        .background(color.copy(alpha = 0.05f))
+        .padding(
+            start = 12.dp,
+            end = if (hasCopyButton) 5.dp else 12.dp,
+            top = if (hasCopyButton) 2.dp else 9.dp,
+            bottom = if (hasCopyButton) 2.dp else 9.dp,
+        )
+
+    // 语言标签靠左省略溢出，无语言标签时用弹性空白把复制按钮推至右侧。
+    Row(
+        modifier = headerModifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (!language.isNullOrBlank()) {
             Text(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                text = highlightedCode,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    lineHeight = 18.sp,
-                ),
-                color = color,
+                text = language,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = headerTextColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
+        }
+        if (onCopyCode != null) {
+            IconButton(
+                onClick = { onCopyCode(content) },
+                modifier = Modifier.size(30.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = stringResource(R.string.copy),
+                    tint = headerTextColor,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
         }
     }
 }
@@ -339,6 +509,8 @@ private fun MarkdownQuoteBlock(
     linkColor: Color,
     strongColor: Color,
     highlightedRanges: List<IntRange> = emptyList(),
+    highlightedSourceRanges: List<IntRange> = emptyList(),
+    inlineContent: List<MarkdownInline>? = null,
     backgroundColor: Color,
 ) {
     Surface(
@@ -366,6 +538,8 @@ private fun MarkdownQuoteBlock(
                 linkColor = linkColor,
                 strongColor = strongColor,
                 highlightedRanges = highlightedRanges,
+                highlightedSourceRanges = highlightedSourceRanges,
+                inlineContent = inlineContent,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -379,7 +553,9 @@ private fun MarkdownListBlock(
     narrationColor: Color,
     linkColor: Color,
     strongColor: Color,
-    highlightedRangesByItem: List<List<IntRange>> = emptyList(),
+    highlightedRangesByItem: Map<Int, List<IntRange>> = emptyMap(),
+    firstItemSourceRanges: List<IntRange> = emptyList(),
+    firstItemContent: List<MarkdownInline>? = null,
     markerColor: Color,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -401,7 +577,10 @@ private fun MarkdownListBlock(
                     narrationColor = narrationColor,
                     linkColor = linkColor,
                     strongColor = strongColor,
-                    highlightedRanges = highlightedRangesByItem.getOrNull(itemIndex).orEmpty(),
+                    highlightedRanges = highlightedRangesByItem[itemIndex].orEmpty(),
+                    inlineContent = firstItemContent.takeIf { itemIndex == 0 },
+                    highlightedSourceRanges = firstItemSourceRanges.takeIf { itemIndex == 0 }
+                        .orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -481,6 +660,49 @@ private fun AnnotatedString.Builder.appendMarkdownInline(
                     narrationColor,
                     linkColor,
                     strongColor
+                )
+            }
+        }
+    }
+}
+
+@Preview(widthDp = 360, showBackground = true)
+@Composable
+private fun MarkdownCodeBlockPreview() {
+    // 固定主题配色，直观检查带语言标签、无语言标签与用户气泡配色的代码块顶栏对齐效果。
+    AppTheme(dynamicColor = false) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            MarkdownMessageText(
+                content = """
+                    Base Prompt
+
+                    ```text
+                    1girl, solo, catgirl, greyish-blue short hair, soft watercolor shading
+                    ```
+
+                    ```
+                    plain fenced block without language label
+                    ```
+                """.trimIndent(),
+                isUser = false,
+                onCopyCodeBlock = {},
+            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primary,
+            ) {
+                MarkdownMessageText(
+                    content = """
+                        ```kotlin
+                        val greeting = "Hello RPClient"
+                        ```
+                    """.trimIndent(),
+                    isUser = true,
+                    modifier = Modifier.padding(12.dp),
+                    onCopyCodeBlock = {},
                 )
             }
         }

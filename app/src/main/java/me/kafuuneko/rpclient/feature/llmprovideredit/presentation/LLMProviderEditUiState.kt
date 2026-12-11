@@ -3,7 +3,9 @@ package me.kafuuneko.rpclient.feature.llmprovideredit.presentation
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.LLMProviderEditForm
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogFailure
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimit
 import me.kafuuneko.rpclient.libs.llm.model.ImageQuality
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 
 /** 模型配置创建/编辑页面状态树。 */
 sealed class LLMProviderEditUiState {
@@ -19,6 +21,8 @@ sealed class LLMProviderEditUiState {
         val showImageTokenEstimator: Boolean = true,
         /** 进入编辑页时保存的初始表单快照。 */
         val initialForm: LLMProviderEditForm = form,
+        /** 局域网访问授权提示条状态，随页面权限与当前服务地址实时收敛。 */
+        val localNetworkBannerState: LocalNetworkBannerState = LocalNetworkBannerState.Hidden,
         /** 当前页面数据库或资源操作的加载状态。 */
         val loadState: LLMProviderEditLoadState = LLMProviderEditLoadState.None,
         /** 正则脚本编辑页测试区域的状态。 */
@@ -29,6 +33,8 @@ sealed class LLMProviderEditUiState {
         /** 在线模型目录的加载、筛选和选择状态。 */
         val modelCatalogState: LLMProviderEditModelCatalogState =
             LLMProviderEditModelCatalogState.Idle,
+        /** 当前模型的上下文检测进度和可采用的建议。 */
+        val contextLimitState: LLMProviderEditContextLimitState = LLMProviderEditContextLimitState.Idle,
         /** 当前页面互斥展示的对话框状态。 */
         val dialogState: LLMProviderEditDialogState = LLMProviderEditDialogState.None
     ) : LLMProviderEditUiState()
@@ -85,7 +91,10 @@ sealed class LLMProviderEditTestState {
 
     data class Success(val message: String?) : LLMProviderEditTestState()
 
-    data object Failed : LLMProviderEditTestState()
+    data class Failed(
+        /** 失败是否属于网络连接错误，用于按需展示局域网授权引导。 */
+        val isNetworkFailure: Boolean = false,
+    ) : LLMProviderEditTestState()
 }
 
 /** 模型目录查询的生命周期与可渲染结果。 */
@@ -103,6 +112,19 @@ sealed class LLMProviderEditModelCatalogState {
         /** 导致当前失败状态的已分类异常。 */
         val failure: LLMModelCatalogFailure
     ) : LLMProviderEditModelCatalogState()
+}
+
+/** 预算字段旁的独立检测状态，查询结果在用户采用前不会写进表单。 */
+sealed class LLMProviderEditContextLimitState {
+    data object Idle : LLMProviderEditContextLimitState()
+
+    data object Loading : LLMProviderEditContextLimitState()
+
+    data class Available(val limit: LLMModelContextLimit) : LLMProviderEditContextLimitState()
+
+    data object Unavailable : LLMProviderEditContextLimitState()
+
+    data class Failed(val failure: LLMModelCatalogFailure) : LLMProviderEditContextLimitState()
 }
 
 /** 模型配置编辑页互斥显示的确认对话框。 */

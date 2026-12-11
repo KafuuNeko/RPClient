@@ -4,7 +4,6 @@ import android.net.Uri
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryChapterDestination
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryChapterDropTarget
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryCharacterActivationMode
-import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorSnapshot
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryTextExportFormat
 
 /** 分卷/章节编辑器可接收的用户行为和生命周期意图。 */
@@ -20,17 +19,13 @@ sealed class StoryEditorUiIntent {
 
     data object Back : StoryEditorUiIntent()
 
-    data class EditorSnapshotChanged(val snapshot: StoryEditorSnapshot) : StoryEditorUiIntent()
-
-    data object FlushDraft : StoryEditorUiIntent()
-
     data object RetrySave : StoryEditorUiIntent()
 
     data object CopyConflictDraft : StoryEditorUiIntent()
 
     data object ReloadAfterConflict : StoryEditorUiIntent()
 
-    data class OpenStoryOutline(val snapshot: StoryEditorSnapshot) : StoryEditorUiIntent()
+    data object OpenStoryOutline : StoryEditorUiIntent()
 
     data object CloseStoryOutline : StoryEditorUiIntent()
 
@@ -94,6 +89,9 @@ sealed class StoryEditorUiIntent {
 
     data object SummarizeStory : StoryEditorUiIntent()
 
+    /** 接受或拒绝本次摘要的输出预算翻倍建议。 */
+    data class ResolveSummaryBudgetIncrease(val accepted: Boolean) : StoryEditorUiIntent()
+
     data object CancelStorySummary : StoryEditorUiIntent()
 
     data object ConfirmStorySummary : StoryEditorUiIntent()
@@ -119,7 +117,7 @@ sealed class StoryEditorUiIntent {
 
     data class ChangeContinuationGuidance(val value: String) : StoryEditorUiIntent()
 
-    data class ContinueStory(val snapshot: StoryEditorSnapshot) : StoryEditorUiIntent()
+    data object ContinueStory : StoryEditorUiIntent()
 
     data object StopGeneration : StoryEditorUiIntent()
 
@@ -138,6 +136,12 @@ sealed class StoryEditorUiIntent {
     data object OpenPromptInspector : StoryEditorUiIntent()
 
     data class CopyPromptItem(val text: String) : StoryEditorUiIntent()
+
+    /** 复制当前章节的完整草稿原文。 */
+    data class CopyChapterDraft(val chapterId: Long) : StoryEditorUiIntent()
+
+    /** 复制 Markdown 预览中单个代码块的纯文本内容。 */
+    data class CopyCodeBlock(val content: String) : StoryEditorUiIntent()
 
     data object OpenFileActions : StoryEditorUiIntent()
 
@@ -167,4 +171,12 @@ sealed class StoryEditorUiIntent {
     data object Resume : StoryEditorUiIntent()
 
     data object DismissDialog : StoryEditorUiIntent()
+
+    /** 同步 Android 17 局域网访问权限的实时状态与说明弹窗标记。 */
+    data class LocalNetworkPermissionChanged(
+        val showRationale: Boolean,
+    ) : StoryEditorUiIntent()
+
+    /** 用户点击故事编辑器顶部局域网授权横幅。 */
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : StoryEditorUiIntent()
 }

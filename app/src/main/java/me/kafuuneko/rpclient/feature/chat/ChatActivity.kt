@@ -1,11 +1,8 @@
 package me.kafuuneko.rpclient.feature.chat
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -22,10 +19,13 @@ import me.kafuuneko.rpclient.feature.chat.presentation.ChatViewEvent
 import me.kafuuneko.rpclient.feature.chat.ui.ChatLayout
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
+import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
 import me.kafuuneko.rpclient.libs.core.deferFirstDrawUntil
 import me.kafuuneko.rpclient.libs.media.CreateImageDocumentContract
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.search.SearchNavigation
+import me.kafuuneko.rpclient.ui.permission.launchLocalNetworkAccessRequest
+import me.kafuuneko.rpclient.ui.permission.shouldShowLocalNetworkPermissionRationale
 
 /** 单角色聊天页面宿主，绑定会话 ID、状态流和一次性事件。 */
 class ChatActivity : CoreActivityWithEvent() {
@@ -50,6 +50,10 @@ class ChatActivity : CoreActivityWithEvent() {
     ) { uri ->
         uri?.let { uri -> mViewModel.emit(ChatUiIntent.ExportChatResult(uri)) }
     }
+    private val mLocalNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            publishLocalNetworkPermission()
+        }
 
     override fun getViewEventFlow() = mViewModel.viewEventFlow
 
@@ -98,7 +102,18 @@ class ChatActivity : CoreActivityWithEvent() {
 
     override fun onResume() {
         super.onResume()
+        publishLocalNetworkPermission()
         mViewModel.emit(ChatUiIntent.Resume)
+    }
+
+    /** 在授权弹窗结束或从设置返回时读取系统的权限说明标记。 */
+    private fun publishLocalNetworkPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) return
+        mViewModel.emit(
+            ChatUiIntent.LocalNetworkPermissionChanged(
+                showRationale = shouldShowLocalNetworkPermissionRationale(),
+            ),
+        )
     }
 
     /**
@@ -114,20 +129,19 @@ class ChatActivity : CoreActivityWithEvent() {
             )
 
             is ChatViewEvent.SaveImage -> mImageSaver.launch(viewEvent.metadata)
-            is ChatViewEvent.CopyText -> copyText(viewEvent.text)
+            is ChatViewEvent.CopyText -> copyTextToClipboard(viewEvent.text, R.string.message)
             is ChatViewEvent.OpenSession -> openSession(viewEvent.sessionId)
             is ChatViewEvent.OpenChatExporter -> {
                 mChatExporterLauncher.launch(viewEvent.fileName)
             }
 
+            is ChatViewEvent.RequestLocalNetworkAccess -> launchLocalNetworkAccessRequest(
+                openSettings = viewEvent.openSettings,
+                launcher = mLocalNetworkPermission,
+            )
+
             else -> super.onReceivedViewEvent(viewEvent)
         }
-    }
-
-    private fun copyText(text: String) {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.message), text))
-        Toast.makeText(this, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
     }
 
     private fun openSession(sessionId: String) {

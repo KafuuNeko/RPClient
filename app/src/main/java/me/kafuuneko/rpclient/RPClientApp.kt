@@ -1,9 +1,13 @@
 package me.kafuuneko.rpclient
 
+import android.app.ActivityManager
 import android.app.Application
+import android.os.Build
+import android.os.Process
 import androidx.room.Room
 import com.chibatching.kotpref.Kotpref
 import com.google.gson.Gson
+import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -28,6 +32,7 @@ import me.kafuuneko.rpclient.libs.json.JsonExportRepository
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMClientFactory
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogClientFactory
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogRepository
 import me.kafuuneko.rpclient.libs.llm.image.ImageTokenEstimatorRegistry
@@ -91,6 +96,9 @@ class RPClientApp : Application() {
     /** 按原有启动顺序初始化偏好、业务数据和文件回收服务。 */
     override fun onCreate() {
         super.onCreate()
+        // 恢复后的前台重启页运行在独立进程，只有主进程可以打开偏好和数据库。
+        val processName = resolveCurrentProcessName()
+        if (processName != null && processName != applicationInfo.processName) return
         Kotpref.init(this)
         val koinApplication = startKoin {
             androidContext(this@RPClientApp)
@@ -102,6 +110,18 @@ class RPClientApp : Application() {
             koinApplication.koin.get<FileRepository>().cleanupAbandonedFiles()
             koinApplication.koin.get<ContentSearchRepository>().restore()
         }
+    }
+
+    /** 读取当前进程名；API 26–27 下系统列表为空时回退读取内核命令行，避免误跳过主进程初始化。 */
+    private fun resolveCurrentProcessName(): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return getProcessName()
+        val fromManager = getSystemService(ActivityManager::class.java)?.runningAppProcesses
+            ?.firstOrNull { it.pid == Process.myPid() }
+            ?.processName
+        if (!fromManager.isNullOrBlank()) return fromManager
+        return runCatching {
+            File("/proc/self/cmdline").readText().substringBefore('\u0000').trim().ifBlank { null }
+        }.getOrNull()
     }
 }
 
@@ -132,6 +152,7 @@ internal val appModules = module {
         )
     }
     singleOf(::LLMProviderSelectionResolver)
+    singleOf(::LocalNetworkPermissionStore)
     singleOf(::DialogAppearanceManager)
     singleOf(::AppThemeManager)
     singleOf(::PageBackgroundRepository)

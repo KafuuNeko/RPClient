@@ -7,6 +7,8 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -17,7 +19,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -37,6 +43,35 @@ import android.graphics.Color as AndroidColor
 class DialogAppearanceRenderingTest {
     @get:Rule
     val compose = createComposeRule()
+
+    /** 横屏高度受限时，三项操作始终可点击，长说明仍能滚动到底。 */
+    @Test
+    fun threeActionsStayVisibleWhileLongContentScrollsInShortDialog() {
+        val actions = mutableListOf<String>()
+        compose.setContent {
+            AppTheme(dynamicColor = false) {
+                AppConfirmDialog(
+                    onDismissRequest = { actions.add("Cancel") },
+                    title = "Generation failed",
+                    modifier = Modifier.heightIn(max = 280.dp),
+                    message = "Allow local network access to connect to the model. ".repeat(8),
+                    confirmText = "Retry",
+                    dismissText = "Cancel",
+                    neutralText = "Open model settings",
+                    onConfirm = { actions.add("Retry") },
+                    onNeutral = { actions.add("Open model settings") },
+                ) {
+                    Text(text = "End of guidance")
+                }
+            }
+        }
+        // 滚动前即可触及全部操作，滚到说明末尾后按钮仍保留在可见范围内。
+        val labels = listOf("Retry", "Open model settings", "Cancel")
+        labels.forEach { label -> compose.onNodeWithText(label).assertIsDisplayed() }
+        compose.onNodeWithText("End of guidance").performScrollTo().assertIsDisplayed()
+        labels.forEach { label -> compose.onNodeWithText(label).assertIsDisplayed().performClick() }
+        compose.runOnIdle { assertEquals(labels, actions) }
+    }
 
     /** 对话框内容保持独立，关闭模糊与关闭弹窗都不能留下窗口效果。 */
     @Test

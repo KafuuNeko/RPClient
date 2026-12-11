@@ -13,6 +13,9 @@ sealed class GroupChatUiIntent {
     /** 从摘要额度提示前往全局设置。 */
     data object OpenSummarySettings : GroupChatUiIntent()
 
+    /** 关闭群聊中回复前摘要的预算提示。 */
+    data object DismissSummaryBudgetNotice : GroupChatUiIntent()
+
     /** 从生成失败弹窗重试当前生成批次。 */
     data object RetryGeneration : GroupChatUiIntent()
 
@@ -102,6 +105,9 @@ sealed class GroupChatUiIntent {
 
     data object SummarizeNow : GroupChatUiIntent()
 
+    /** 接受或拒绝本次摘要的输出预算翻倍建议。 */
+    data class ResolveSummaryBudgetIncrease(val accepted: Boolean) : GroupChatUiIntent()
+
     data object CancelSummary : GroupChatUiIntent()
 
     data object RestorePreviousSummary : GroupChatUiIntent()
@@ -159,6 +165,9 @@ sealed class GroupChatUiIntent {
 
     data class CopyMessage(val messageId: Long) : GroupChatUiIntent()
 
+    /** 复制群聊消息中单个 Markdown 代码块的纯文本内容。 */
+    data class CopyCodeBlock(val content: String) : GroupChatUiIntent()
+
     /** 复制截至所选消息的历史，创建独立群聊。 */
     data class BranchFromMessage(val messageId: Long) : GroupChatUiIntent()
 
@@ -189,4 +198,12 @@ sealed class GroupChatUiIntent {
     data object OpenProviderSettings : GroupChatUiIntent()
 
     data object DismissDialog : GroupChatUiIntent()
+
+    /** 同步 Android 17 局域网访问权限的实时状态与说明弹窗标记。 */
+    data class LocalNetworkPermissionChanged(
+        val showRationale: Boolean,
+    ) : GroupChatUiIntent()
+
+    /** 用户点击群聊顶部局域网授权横幅。 */
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : GroupChatUiIntent()
 }

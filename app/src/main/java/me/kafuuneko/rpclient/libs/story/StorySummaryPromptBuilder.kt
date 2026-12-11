@@ -11,6 +11,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.request.DEFAULT_STRICT_PROMPT_PLACEHOLDER
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
+import me.kafuuneko.rpclient.libs.prompt.summary.summaryPromptBudget
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 
 /** 使用与故事续写相同的正文裁剪规则，构建单次剧情摘要请求。 */
@@ -27,6 +28,8 @@ class StorySummaryPromptBuilder(
      * - 利用 [StoryContextSelector] 选取离正文末尾最近的有效上下文分块；
      * - 组装摘要指令、记忆草稿、现有摘要与正文 Chunk 草稿消息；
      * - 提交最终化流水线执行消息后处理与预算校验。
+     *
+     * @param provider 冻结了摘要输出预算的模型配置。
      */
     fun build(
         memory: String,
@@ -39,11 +42,11 @@ class StorySummaryPromptBuilder(
     ): LLMGenerationRequest {
         require(content.isNotBlank()) { "Story manuscript cannot be blank" }
         // 校验并计算可用 Prompt 输入预算
-        val responseTokens = AppModel.summaryResponseTokens.coerceAtLeast(1)
-        val promptBudget = provider.contextTokens - responseTokens
-        require(promptBudget > 0) {
-            "Summary response token reserve must be smaller than the context token limit."
-        }
+        val responseTokens = provider.maxTokens.coerceAtLeast(1)
+        val promptBudget = summaryPromptBudget(
+            maxContextTokens = provider.contextTokens,
+            responseTokens = responseTokens,
+        )
         // 基于正文选择最近段落 Chunk
         val selection = mContextSelector.select(
             content = content,

@@ -9,6 +9,8 @@ import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.llm.model.LLMReasoningKind
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
+import me.kafuuneko.rpclient.libs.llm.model.isOutputTokenLimitReached
+import me.kafuuneko.rpclient.libs.prompt.summary.requireCompleteSummaryOutput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -118,6 +120,30 @@ class OpenAIResponsesStreamDecoderTest {
         assertEquals(
             "max_output_tokens",
             (parts.last() as LLMProviderStreamPart.Finished).finishReason
+        )
+    }
+
+    /** 过滤后的部分正文不能进入摘要，也不能被误判为额度不足。 */
+    @Test
+    fun contentFilteredOutputCannotBecomeSummary() {
+        val raw = response("Partial summary").apply {
+            addProperty("status", "incomplete")
+            add(
+                "incomplete_details",
+                JsonObject().apply { addProperty("reason", "content_filter") })
+        }
+        val result = OpenAIResponsesResponseCodec.decode(
+            raw = raw.toString(),
+            fallbackModel = "fallback",
+            provider = LLMProviderType.ChatGPT,
+            includeReasoningInContent = false,
+        )
+        // 非空正文仍可解码，但摘要守卫必须根据终态拒绝它。
+        assertEquals("Partial summary", result.content)
+        assertFalse(result.isOutputTokenLimitReached())
+        assertEquals(
+            "incomplete_summary",
+            assertThrows(LLMResponseException::class.java) { result.requireCompleteSummaryOutput() }.code,
         )
     }
 

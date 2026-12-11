@@ -105,6 +105,9 @@
     <string name="manual">Вручную</string>
     <string name="auto_summarize">Авто-суммаризация</string>
     <string name="summary_update_every_messages">Обновлять каждые сообщений</string>
+    <string name="summary_by_context">Суммировать по заполнению контекста</string>
+    <string name="summary_context_percent">Порог входного бюджета</string>
+    <string name="summary_context_percent_helper">Сравнивает оценку ввода до усечения с бюджетом, оставшимся после резервирования токенов для ответа.</string>
     <string name="summary_target_words">Целевое количество слов</string>
     <string name="summary_max_messages_per_request">Макс. сообщений на запрос</string>
     <string name="summary_max_messages_helper">0 позволяет бюджету контекста решать</string>
@@ -501,7 +504,19 @@
     <string name="choose_model">Выбрать модель</string>
     <string name="search_models">Поиск по названию или ID модели</string>
     <string name="no_matching_models">Подходящие модели не найдены</string>
-    <string name="model_context_tokens">Контекст %1$,d</string>
+    <string name="model_context_tokens">Лимит модели %1$,d</string>
+    <string name="model_context_detect">Определить лимит контекста</string>
+    <string name="model_context_detect_action">Определить</string>
+    <string name="model_context_detecting">Определение…</string>
+    <string name="model_context_use">Применить</string>
+    <string name="model_context_applied">Применено</string>
+    <string name="model_context_unavailable">Лимит контекста для этой модели недоступен.</string>
+    <string name="model_context_runtime">Активный контекст %1$,d</string>
+    <string name="model_context_input">Лимит ввода %1$,d</string>
+    <string name="model_context_token_count">%1$,d токенов</string>
+    <string name="model_context_kind_runtime">Активный контекст</string>
+    <string name="model_context_kind_model">Лимит модели</string>
+    <string name="model_context_kind_input">Лимит ввода</string>
     <string name="model_max_output_tokens">Макс. вывод %1$,d</string>
     <string name="enabled">Включено</string>
     <string name="enabled_desc">Появится в настройках главной страницы после включения</string>
@@ -1143,9 +1158,13 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
+    <string name="summary_budget_increase_message">Модель исчерпала лимит выходных токенов до завершения сводки. Увеличить лимит до %1$d и повторить попытку? Если сводка будет завершена, новый лимит будет действовать и для следующих сводок.</string>
+    <string name="summary_budget_increase_retry">Увеличить и повторить</string>
     <string name="summary_token_limit_title">Достигнут лимит вывода сводки</string>
     <string name="summary_token_limit_message">Сводка достигла лимита выходных токенов и не была сохранена. Рассуждения модели тоже расходуют этот лимит. Откройте Настройки → “%1$s” → “%2$s”, увеличьте “%3$s” и повторите попытку.</string>
     <string name="summary_go_to_settings">Открыть настройки</string>
+    <string name="summary_output_budget_too_high_title">Слишком большой бюджет вывода сводки</string>
+    <string name="summary_output_budget_too_high_message">Для параметра «%1$s» задано следующее число токенов: %2$d. Лимит контекста модели для сводок составляет %3$d токенов. Уменьшите значение, чтобы оставить место для входных данных, и повторите попытку.</string>
     <string name="image_move_earlier">Переместить изображение раньше</string>
     <string name="image_more_count">Ещё изображений: %1$d</string>
 
@@ -1305,7 +1324,7 @@
     <string name="backup_restart_required">RPClient необходимо перезапустить, чтобы заново открыть данные. Просмотрите подробности ниже и перезапустите.</string>
     <string name="backup_restart_now">Перезапустить RPClient</string>
     <string name="provider_system_prompt">Системный промпт модели</string>
-    <string name="provider_system_prompt_description">Всегда добавляется в начало каждого запроса к этой модели, включая сводки и проверки подключения. Не учитывается в бюджете контекста; самостоятельно оставьте запас. Оставьте пустым, чтобы отключить.</string>
+    <string name="provider_system_prompt_description">Всегда добавляется в начало каждого запроса к этой модели, включая сводки и проверки подключения. Инструкции учитываются в бюджете входных токенов для чатов, историй и сводок. Оставьте пустым, чтобы отключить.</string>
     <string name="provider_system_prompt_placeholder">Необязательные инструкции для этой модели</string>
     <string name="json_export_label">Экспорт</string>
     <string name="json_export_working">Экспорт файла…</string>
@@ -1576,4 +1595,8 @@
     <string name="about_privacy_notice">Уведомление о конфиденциальности</string>
     <string name="about_privacy_notice_desc">Локальное хранение, без телеметрии и передача данных</string>
     <string name="about_privacy_notice_action">Открыть</string>
+    <string name="clipboard_text_too_large">Текст слишком длинный для копирования.</string>
+    <string name="provider_lan_allow">Разрешить доступ к моделям в локальной сети</string>
+    <string name="provider_lan_open_settings">Открыть настройки доступа к локальной сети</string>
+    <string name="generation_error_network_lan_hint">Не удалось подключиться к сервису модели. Проверьте соединение. Если модель работает на другом устройстве в вашей сети, разрешите доступ к локальной сети в настройках модели.</string>
 </resources>

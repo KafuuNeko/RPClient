@@ -5,15 +5,10 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 
-/**
- * 自动总结流程所需的数据包装类。
- */
-internal data class AutoSummaryData(
-    /** 当前页面展示或编辑的会话数据。 */
+/** 单聊回复与摘要构建使用的会话、角色、有效身份及模型快照。 */
+internal data class ChatGenerationData(
     val session: ChatSession,
     val persona: UserPersona,
-    /** 当前状态或操作关联的角色数据。 */
     val character: Character,
-    /** 当前请求关联的模型供应商类型。 */
-    val provider: LLMProvider
+    val provider: LLMProvider,
 )

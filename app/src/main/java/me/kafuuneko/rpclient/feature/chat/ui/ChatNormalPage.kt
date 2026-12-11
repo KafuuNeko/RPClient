@@ -86,7 +86,8 @@ import me.kafuuneko.rpclient.ui.theme.NarratorAvatarColor
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.LocalPageBubbleOpacity
 import me.kafuuneko.rpclient.ui.widgets.LocalPageTopBarOpacity
-import me.kafuuneko.rpclient.ui.widgets.NoProviderBanner
+import me.kafuuneko.rpclient.ui.widgets.ProviderStatusBanner
+import me.kafuuneko.rpclient.ui.widgets.SummaryBudgetNotice
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.RpAvatar
 import me.kafuuneko.rpclient.utils.toPreview
@@ -124,8 +125,19 @@ internal fun ChatNormalPage(
             onBack = { ChatUiIntent.Back.emit() },
             emit = emit,
         )
-        if (!state.hasAvailableProvider) {
-            NoProviderBanner(onClick = { ChatUiIntent.OpenProviderSettings.emit() })
+        ProviderStatusBanner(
+            bannerState = state.providerBannerState,
+            onOpenProviderSettings = { ChatUiIntent.OpenProviderSettings.emit() },
+            onAllowLocalNetwork = { openSettings ->
+                ChatUiIntent.AllowLocalNetwork(openSettings = openSettings).emit()
+            },
+        )
+        conversation.summaryBudgetNoticeResId?.let { messageResId ->
+            SummaryBudgetNotice(
+                messageResId = messageResId,
+                onOpenSettings = { ChatUiIntent.OpenSummarySettings.emit() },
+                onDismiss = { ChatUiIntent.DismissSummaryBudgetNotice.emit() },
+            )
         }
         ConversationMessageList(
             messages = conversation.messages,
@@ -415,6 +427,7 @@ private fun ChatMessageBubble(
         editing = editing,
         editingDraft = editingDraft,
         onToggleThinkBlock = { blockId -> ChatUiIntent.ToggleThinkBlock(blockId).emit() },
+        onCopyCodeBlock = { code -> ChatUiIntent.CopyCodeBlock(code).emit() },
         onEditingDraftChange = { text -> ChatUiIntent.ChangeEditingMessageDraft(text).emit() },
         onSaveEdit = { ChatUiIntent.SaveEditingMessage.emit() },
         onCancelEdit = { ChatUiIntent.CancelEditingMessage.emit() },

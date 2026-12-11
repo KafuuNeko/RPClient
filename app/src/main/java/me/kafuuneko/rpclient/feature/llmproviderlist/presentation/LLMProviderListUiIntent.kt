@@ -24,4 +24,12 @@ sealed class LLMProviderListUiIntent {
     data object ConfirmDeleteProvider : LLMProviderListUiIntent()
 
     data object DismissDialog : LLMProviderListUiIntent()
+
+    /** 同步 Android 17 局域网访问权限的实时状态与说明弹窗标记。 */
+    data class LocalNetworkPermissionChanged(
+        val showRationale: Boolean,
+    ) : LLMProviderListUiIntent()
+
+    /** 用户在模型配置列表页点击允许连接局域网模型。 */
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : LLMProviderListUiIntent()
 }

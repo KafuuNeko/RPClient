@@ -290,6 +290,7 @@ internal class LLMStreamPartMapper(
     private val captureReasoning: Boolean
 ) {
     private var mIsThinking = false
+    private val mPendingBlankReasoning = StringBuilder()
     private var mUsage: LLMUsage? = null
     private var mFinishReason: String? = null
     private var mModel: String? = null
@@ -333,10 +334,21 @@ internal class LLMStreamPartMapper(
         part: LLMProviderStreamPart.Reasoning,
     ): List<LLMStreamEvent> {
         if (part.content.isEmpty()) return emptyList()
-        // 聊天兼容模式将推理并入正文，结构化捕获模式则保持独立事件
+        // 合并模式遇到有效推理才打开思考块，避免仅有空白的响应通过非空校验。
         if (includeReasoningInContent) {
-            val content = if (mIsThinking) part.content else "<think>\n${part.content}"
-            mIsThinking = true
+            if (!mIsThinking && part.content.isBlank()) {
+                mPendingBlankReasoning.append(part.content)
+                return emptyList()
+            }
+            val content = if (mIsThinking) {
+                part.content
+            } else {
+                // 有效推理出现后保留服务端已经发送的前导空白。
+                val opening = "<think>\n$mPendingBlankReasoning${part.content}"
+                mPendingBlankReasoning.clear()
+                mIsThinking = true
+                opening
+            }
             return listOf(
                 element = LLMStreamEvent.Delta(
                     content = content,
@@ -344,6 +356,7 @@ internal class LLMStreamPartMapper(
                 ),
             )
         }
+        // 独立推理事件保留所有分片，包括结构化捕获所需的纯空白分片。
         if (!captureReasoning) return emptyList()
         return listOf(
             element = LLMStreamEvent.ReasoningDelta(
@@ -377,6 +390,8 @@ internal class LLMStreamPartMapper(
     }
 
     private fun closeReasoning(): LLMStreamEvent.Delta? {
+        // 正文到达或流结束时，没有有效内容的推理片段可以丢弃。
+        mPendingBlankReasoning.clear()
         if (!mIsThinking) return null
         mIsThinking = false
         return LLMStreamEvent.Delta(

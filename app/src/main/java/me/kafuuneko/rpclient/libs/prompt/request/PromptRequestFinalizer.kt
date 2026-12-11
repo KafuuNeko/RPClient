@@ -8,6 +8,8 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.messageWithBlocks
+import me.kafuuneko.rpclient.libs.llm.modelSystemMessage
+import me.kafuuneko.rpclient.libs.llm.withModelSystemMessage
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspectionItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspectionSegment
@@ -15,6 +17,8 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.requireAvailable
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.model.MessageImagePolicy
@@ -50,7 +54,11 @@ class PromptBudgetExceededException(
 class PromptRequestFinalizer(
     private val mTokenizerResolver: PromptTokenizerResolver = PromptTokenizerRegistry()
 ) {
-    /** 为模型配置选择与预算统计一致的 Tokenizer。 */
+    /**
+     * 选择与当前模型和预算计算口径一致的编码器。
+     * @param provider 当前模型配置，没有配置时使用默认策略。
+     * @return 用于预算选择及检查报告的编码器。
+     */
     fun tokenizerFor(provider: LLMProvider?): PromptTokenizer {
         return mTokenizerResolver.resolve(provider)
     }
@@ -64,6 +72,22 @@ class PromptRequestFinalizer(
      * - 若满足预算则封装并返回 [PromptFinalizationResult] 及详细检查报告；
      * - 若超额则按保留优先级（[PromptMessageDraft.retentionPriority]）最低者淘汰一条非必需消息并重新计算；
      * - 若所有可丢弃消息均淘汰后依然超限，则抛出 [PromptBudgetExceededException]。
+     *
+     * @param drafts 带有内容来源与优先级的候选消息。
+     * @param provider 本次请求的模型配置，用于协议、系统指令和请求大小统计。
+     * @param model 本次发送使用的模型标识。
+     * @param options 传给模型服务的生成参数。
+     * @param includeReasoningInContent 是否将推理内容并入生成正文。
+     * @param captureReasoning 是否单独捕获推理内容。
+     * @param maxContextTokens 模型可用的总上下文。
+     * @param maxResponseTokens 此次请求的回复预留额度。
+     * @param postProcessingMode 模型要求的消息后处理模式。
+     * @param strictPromptPlaceholder 协议要求首条用户输入而原稿没有用户输入时使用的占位内容。
+     * @param postProcessingNames 合并消息时使用的发言者名称。
+     * @param preOmittedItems 上游预算阶段已经淘汰的内容。
+     * @param tokenizer 本轮裁剪和检查器共用的编码器。
+     * @return 最终请求及其裁剪明细。
+     * @throws PromptBudgetExceededException 不可丢弃的输入超过可用预算。
      */
     fun finalize(
         drafts: List<PromptMessageDraft>,
@@ -94,6 +118,7 @@ class PromptRequestFinalizer(
             "Response token reserve must be smaller than the context token limit."
         }
 
+        // 模型级指令作为固定开销，按发送端的角色与顺序参与 Token 统计。
         val environment = PromptFinalizationEnvironment(
             tokenizer = tokenizer,
             model = model,
@@ -104,6 +129,7 @@ class PromptRequestFinalizer(
             maxResponseTokens = maxResponseTokens,
             promptBudget = promptBudget,
             postProcessingMode = postProcessingMode,
+            modelSystemMessage = provider?.systemPrompt.modelSystemMessage(),
         )
         val filteredDrafts =
             drafts.filter { it.content.isNotBlank() || it.images.isNotEmpty() || it.unavailableImages.isNotEmpty() }
@@ -121,42 +147,71 @@ class PromptRequestFinalizer(
                 environment = environment,
             )
         }
-        val kept = filteredDrafts.toMutableList()
+        return finalizeWithPostProcessing(
+            drafts = filteredDrafts,
+            omitted = omitted,
+            environment = environment,
+            protocol = provider?.protocol,
+            patchJson = provider?.requestBodyPatchJson.orEmpty(),
+            strictPromptPlaceholder = strictPromptPlaceholder,
+            postProcessingNames = postProcessingNames,
+        )
+    }
 
-        // 迭代裁剪循环：每次淘汰消息后重新执行后处理与统计（因合并可能改变 Token 总数）
+    /**
+     * 按实际协议逐轮重建消息，直到上下文与多模态请求资源均符合上限。
+     *
+     * 合并和协议占位符会改变裁剪后的消息结构，必须使用重建后的完整消息统计。
+     */
+    private fun finalizeWithPostProcessing(
+        drafts: List<PromptMessageDraft>,
+        omitted: MutableList<PromptOmittedItem>,
+        environment: PromptFinalizationEnvironment,
+        protocol: LLMProviderProtocol?,
+        patchJson: String,
+        strictPromptPlaceholder: String,
+        postProcessingNames: PromptPostProcessingNames,
+    ): PromptFinalizationResult {
+        val kept = drafts.toMutableList()
+        var inputTokensBeforeTrimming: Int? = null
+
+        // 模型级指令与发送端一样在后处理完成后前置，避免改变单条用户等模式的内容结构。
         while (true) {
             val processed = normalizeProtocolMessages(
                 messages = kept.postProcess(
-                    mode = postProcessingMode,
+                    mode = environment.postProcessingMode,
                     strictPromptPlaceholder = strictPromptPlaceholder,
                     names = postProcessingNames,
                 ),
-                protocol = provider?.protocol,
+                protocol = protocol,
             )
             val messages = processed.map { messageWithBlocks(it.role, it.blocks) }
+            val outgoingMessages = messages.withModelSystemMessage(environment.modelSystemMessage)
             val unavailable = processed.flatMap { it.unavailableImages }
-            val finalTokenCount = (environment.tokenizer.countMessages(messages).toLong() +
+            val finalTokenCount = (environment.tokenizer.countMessages(outgoingMessages).toLong() +
                 environment.tokenizer.countUnavailableImages(unavailable.size)).toTokenInt()
-            // 满足输入预算，构建最终请求与检查报告
+            val untrimmedTokens = inputTokensBeforeTrimming ?: finalTokenCount
+            inputTokensBeforeTrimming = untrimmedTokens
+
+            // 多模态请求需要同时给序列化后的正文和附件留出发送空间。
             val imageCount = messages.sumOf { it.images.size } + unavailable.size
-            val requestBytes = estimateImageRequestBytes(
-                messages = messages,
-                unavailableCount = unavailable.size,
-                patchJson = provider?.requestBodyPatchJson.orEmpty(),
-            )
             val reason = when {
                 imageCount > MessageImagePolicy.MAX_IMAGES_PER_REQUEST -> PromptOmissionReason.ImageCount
-                imageCount > 0 && requestBytes > MessageImagePolicy.MAX_REQUEST_BYTES -> PromptOmissionReason.RequestBytes
+                imageCount > 0 && estimateImageRequestBytes(
+                    messages = outgoingMessages,
+                    unavailableCount = unavailable.size,
+                    patchJson = patchJson,
+                ) > MessageImagePolicy.MAX_REQUEST_BYTES -> PromptOmissionReason.RequestBytes
+
                 else -> PromptOmissionReason.ContextBudget
             }
-            val resourcesFit = imageCount <= MessageImagePolicy.MAX_IMAGES_PER_REQUEST
-                && (imageCount == 0 || requestBytes <= MessageImagePolicy.MAX_REQUEST_BYTES)
-            if (finalTokenCount <= promptBudget && resourcesFit) {
+            if (finalTokenCount <= environment.promptBudget && reason == PromptOmissionReason.ContextBudget) {
                 unavailable.requireAvailable()
                 return createFinalizationResult(
                     processed = processed,
                     messages = messages,
                     finalTokenCount = finalTokenCount,
+                    inputTokensBeforeTrimming = untrimmedTokens,
                     omitted = omitted,
                     environment = environment,
                 )
@@ -177,7 +232,7 @@ class PromptRequestFinalizer(
                 if (reason == PromptOmissionReason.RequestBytes) throw ImageRequestException(
                     ImageRequestFailure.TooLarge
                 )
-                throw PromptBudgetExceededException(finalTokenCount, promptBudget)
+                throw PromptBudgetExceededException(finalTokenCount, environment.promptBudget)
             }
             // 移除消息并记录遗漏明细
             val removed = kept.removeAt(removable.index)
@@ -204,6 +259,7 @@ class PromptRequestFinalizer(
         omitted: MutableList<PromptOmittedItem>,
         environment: PromptFinalizationEnvironment,
     ): PromptFinalizationResult {
+        // 普通消息各计一次，模型级指令始终保留在固定开销中。
         val countedDrafts = drafts.mapIndexed { index, draft ->
             val message = LLMMessage(draft.role, draft.content)
             CountedPromptDraft(
@@ -214,14 +270,18 @@ class PromptRequestFinalizer(
                 contentTokenCount = environment.tokenizer.countText(draft.content),
             )
         }
-        // 完整列表固定开销只探测一次，后续每次移除直接减去已缓存的消息成本
+        // 只有消息列表非空才计入模板开销，单独保留模型级指令时也需要这笔开销。
+        val tokenizer = environment.tokenizer
+        val systemMessage = environment.modelSystemMessage
+        val first = countedDrafts.firstOrNull()
+        val fixedTokens = systemMessage?.let { tokenizer.countMessages(listOf(it)).toLong() } ?: 0L
+        val primerWithoutSystem = if (systemMessage == null && first != null) {
+            tokenizer.countMessages(listOf(first.message)) - first.messageTokenCount
+        } else 0
         var remainingCount = countedDrafts.size
-        var currentTokenCount = countedDrafts.sumOf { it.messageTokenCount.toLong() }
-        if (countedDrafts.isNotEmpty()) {
-            currentTokenCount += environment.tokenizer.countMessages(
-                messages = listOf(countedDrafts.first().message),
-            ) - countedDrafts.first().messageTokenCount
-        }
+        var currentTokenCount = fixedTokens + primerWithoutSystem +
+            countedDrafts.sumOf { it.messageTokenCount.toLong() }
+        val inputTokensBeforeTrimming = currentTokenCount.toTokenInt()
         val removedIndexes = BooleanArray(countedDrafts.size)
         val removalOrder = countedDrafts
             .filter { it.draft.canDrop }
@@ -241,7 +301,7 @@ class PromptRequestFinalizer(
             removedIndexes[removed.index] = true
             remainingCount -= 1
             currentTokenCount = if (remainingCount == 0) {
-                0
+                fixedTokens
             } else {
                 currentTokenCount - removed.messageTokenCount
             }
@@ -265,6 +325,7 @@ class PromptRequestFinalizer(
             processed = processed,
             messages = retained.map { it.message },
             finalTokenCount = currentTokenCount.toTokenInt(),
+            inputTokensBeforeTrimming = inputTokensBeforeTrimming,
             omitted = omitted,
             environment = environment,
             itemTokenCounts = retained.map { it.messageTokenCount },
@@ -277,12 +338,49 @@ class PromptRequestFinalizer(
         processed: List<TrackedPromptMessage>,
         messages: List<LLMMessage>,
         finalTokenCount: Int,
+        inputTokensBeforeTrimming: Int,
         omitted: List<PromptOmittedItem>,
         environment: PromptFinalizationEnvironment,
         itemTokenCounts: List<Int>? = null,
         singleSegmentTokenCounts: List<Int>? = null,
     ): PromptFinalizationResult {
-        // 请求和检查报告共用相同的最终消息序列，避免调试结果与实际提交内容分叉
+        // 请求交由统一发送入口前置模型级指令，检查器按该入口实际使用的顺序展示。
+        val systemMessage = environment.modelSystemMessage
+        val items = buildList {
+            if (systemMessage != null) {
+                add(
+                    element = PromptInspectionItem(
+                        index = 1,
+                        role = systemMessage.role,
+                        sources = listOf(PromptSource(PromptSourceKind.ModelSystemPrompt)),
+                        tokenCount = environment.tokenizer.countMessage(systemMessage),
+                        content = systemMessage.content,
+                    ),
+                )
+            }
+            // 增量路径复用缓存，逐轮重算路径只在裁剪成功后构建检查明细。
+            processed.forEachIndexed { index, message ->
+                add(
+                    element = PromptInspectionItem(
+                        index = size + 1,
+                        role = message.role,
+                        sources = message.sources.distinct(),
+                        tokenCount = itemTokenCounts?.get(index)
+                            ?: environment.tokenizer.countMessage(messages[index]),
+                        content = message.content,
+                        images = messages[index].images,
+                        imageTokenCounts = messages[index].images.map { image ->
+                            environment.tokenizer.countImages(listOf(image))
+                        },
+                        segments = buildInspectionSegments(
+                            message = message,
+                            tokenizer = environment.tokenizer,
+                            cachedSingleSegmentTokenCount = singleSegmentTokenCounts?.get(index),
+                        ),
+                    ),
+                )
+            }
+        }
         return PromptFinalizationResult(
             request = LLMGenerationRequest(
                 messages = messages,
@@ -295,36 +393,18 @@ class PromptRequestFinalizer(
             inspection = PromptInspection(
                 model = environment.model.orEmpty(),
                 tokenizerName = environment.tokenizer.name,
-                tokenizerStrategy = environment.tokenizer.strategyForMessages(messages),
+                tokenizerStrategy = environment.tokenizer.strategyForMessages(
+                    messages.withModelSystemMessage(systemMessage)
+                ),
                 tokenizerReservePercent = environment.tokenizer.reservePercent,
                 postProcessingMode = environment.postProcessingMode,
                 contextLimit = environment.maxContextTokens,
                 responseReserve = environment.maxResponseTokens,
                 promptBudget = environment.promptBudget,
                 finalTokenCount = finalTokenCount,
-                // 增量路径复用缓存；精确回退路径只在最终成功结果上统计一次检查项与各来源分段
-                items = processed.mapIndexed { index, message ->
-                    PromptInspectionItem(
-                        index = index + 1,
-                        role = message.role,
-                        sources = message.sources.distinct(),
-                        tokenCount = itemTokenCounts?.get(index)
-                            ?: environment.tokenizer.countMessage(messages[index]),
-                        content = message.content,
-                        images = messages[index].images,
-                        imageTokenCounts = messages[index].images.map { image ->
-                            environment.tokenizer.countImages(
-                                listOf(image)
-                            )
-                        },
-                        segments = buildInspectionSegments(
-                            message = message,
-                            tokenizer = environment.tokenizer,
-                            cachedSingleSegmentTokenCount = singleSegmentTokenCounts?.get(index),
-                        ),
-                    )
-                },
+                items = items,
                 omittedItems = omitted,
+                inputTokensBeforeTrimming = inputTokensBeforeTrimming,
             ),
         )
     }
@@ -411,5 +491,7 @@ private data class PromptFinalizationEnvironment(
     /** 扣除回复预留后的 Prompt 可用预算。 */
     val promptBudget: Int,
     /** 本次最终化使用的消息后处理模式。 */
-    val postProcessingMode: PromptPostProcessingMode
+    val postProcessingMode: PromptPostProcessingMode,
+    /** 在统一发送入口加入的模型级系统指令。 */
+    val modelSystemMessage: LLMMessage?,
 )

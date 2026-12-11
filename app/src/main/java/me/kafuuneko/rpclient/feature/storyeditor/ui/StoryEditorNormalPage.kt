@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -68,7 +67,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -86,7 +85,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -98,7 +96,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorDocument
-import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorSnapshot
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryContinuationInputState
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorContentState
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorReferenceState
@@ -118,7 +115,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.LocalPageBottomBarOpacity
 import me.kafuuneko.rpclient.ui.widgets.LocalPageContentOpacity
 import me.kafuuneko.rpclient.ui.widgets.LocalPageTopBarOpacity
-import me.kafuuneko.rpclient.ui.widgets.NoProviderBanner
+import me.kafuuneko.rpclient.ui.widgets.ProviderStatusBanner
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
@@ -139,33 +136,23 @@ internal fun StoryEditorNormalPage(
     document: StoryEditorDocument?,
     emit: StoryEditorUiIntent.() -> Unit,
 ) {
-    // 编辑状态位于自适应布局分支之外，窗口尺寸切换时继续复用当前草稿与光标。
-    val editorState = remember(document?.chapterId) {
-        TextFieldState(document?.content.orEmpty())
-    }
-    val documentMatchesChapter = document?.chapterId == state.structureState.currentChapterId
-    val onContinue = document?.takeIf { documentMatchesChapter }?.let { currentDocument ->
-        {
-            StoryEditorUiIntent.ContinueStory(
-                snapshot = StoryEditorSnapshot(
-                    chapterId = currentDocument.chapterId,
-                    content = editorState.text.toString(),
-                    isComposing = editorState.composition != null,
-                ),
-            ).emit()
-        }
+    val documentMatchesChapter =
+        document != null && document.chapterId == state.structureState.currentChapterId
+    val onContinue: (() -> Unit)? = if (documentMatchesChapter) {
+        { StoryEditorUiIntent.ContinueStory.emit() }
+    } else {
+        null
     }
 
     // 在自适应布局分支上方共享预览状态，确保各工具栏控制同一编辑器。
     val markdownController =
         rememberStoryMarkdownController(document, state.contentState.markdownRenderingEnabled)
     // 窗口等级不随 IME 开合变化，避免输入时切换布局并打断焦点。
-    val layoutMode = storyEditorLayoutMode(currentWindowAdaptiveInfo().windowSizeClass)
+    val layoutMode = storyEditorLayoutMode(currentWindowAdaptiveInfoV2().windowSizeClass)
     CompositionLocalProvider(LocalStoryMarkdownEditorController provides markdownController) {
         StoryEditorScaffold(
             state = state,
             document = document,
-            editorState = editorState,
             documentMatchesChapter = documentMatchesChapter,
             layoutMode = layoutMode,
             onContinue = onContinue,
@@ -180,14 +167,13 @@ internal fun StoryEditorNormalPage(
 private fun StoryEditorScaffold(
     state: StoryEditorUiState.Normal,
     document: StoryEditorDocument?,
-    editorState: TextFieldState,
     documentMatchesChapter: Boolean,
     layoutMode: StoryEditorLayoutMode,
     onContinue: (() -> Unit)?,
     emit: StoryEditorUiIntent.() -> Unit,
 ) {
-    val showProviderBanner = !state.hasAvailableProvider
-        && (layoutMode == StoryEditorLayoutMode.Regular || !WindowInsets.isImeVisible)
+    val showTopBanner =
+        layoutMode == StoryEditorLayoutMode.Regular || !WindowInsets.isImeVisible
     AppPageScaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = Color.Transparent,
@@ -221,14 +207,20 @@ private fun StoryEditorScaffold(
                     .consumeWindowInsets(paddingValues),
             ) {
                 // 模型提示与对话页一致，置于内容留白之外；紧凑窗口输入时仍收起提示。
-                if (showProviderBanner) {
-                    NoProviderBanner(onClick = { StoryEditorUiIntent.OpenProviderSettings.emit() })
+                if (showTopBanner) {
+                    ProviderStatusBanner(
+                        bannerState = state.providerBannerState,
+                        onOpenProviderSettings = { StoryEditorUiIntent.OpenProviderSettings.emit() },
+                        onAllowLocalNetwork = { openSettings ->
+                            StoryEditorUiIntent.AllowLocalNetwork(openSettings = openSettings)
+                                .emit()
+                        },
+                    )
                 }
                 when (layoutMode) {
                     StoryEditorLayoutMode.Regular -> StoryEditorRegularContent(
                         state = state,
                         document = document,
-                        editorState = editorState,
                         documentMatchesChapter = documentMatchesChapter,
                         emit = emit,
                     )
@@ -236,7 +228,6 @@ private fun StoryEditorScaffold(
                     StoryEditorLayoutMode.CompactWide -> StoryEditorLandscapeContent(
                         state = state,
                         document = document,
-                        editorState = editorState,
                         documentMatchesChapter = documentMatchesChapter,
                         onContinue = onContinue,
                         emit = emit,
@@ -245,7 +236,6 @@ private fun StoryEditorScaffold(
                     StoryEditorLayoutMode.CompactNarrow -> StoryEditorCompactContent(
                         state = state,
                         document = document,
-                        editorState = editorState,
                         documentMatchesChapter = documentMatchesChapter,
                         onContinue = onContinue,
                         showStatistics = false,
@@ -307,7 +297,6 @@ private fun StoryEditorTopBar(
 private fun StoryEditorRegularContent(
     state: StoryEditorUiState.Normal,
     document: StoryEditorDocument?,
-    editorState: TextFieldState,
     documentMatchesChapter: Boolean,
     emit: StoryEditorUiIntent.() -> Unit,
 ) {
@@ -326,7 +315,6 @@ private fun StoryEditorRegularContent(
                 .widthIn(max = 760.dp),
             state = state,
             document = document,
-            editorState = editorState,
             documentMatchesChapter = documentMatchesChapter,
             compactChapterBar = false,
             showChapterBar = true,
@@ -348,7 +336,6 @@ private fun StoryEditorRegularContent(
 private fun StoryEditorLandscapeContent(
     state: StoryEditorUiState.Normal,
     document: StoryEditorDocument?,
-    editorState: TextFieldState,
     documentMatchesChapter: Boolean,
     onContinue: (() -> Unit)?,
     emit: StoryEditorUiIntent.() -> Unit,
@@ -367,8 +354,6 @@ private fun StoryEditorLandscapeContent(
         // 左侧极简导航轨
         StoryEditorLeftRail(
             state = state,
-            document = document,
-            editorState = editorState,
             documentMatchesChapter = documentMatchesChapter,
             compactMode = imeVisible,
             emit = emit,
@@ -389,7 +374,6 @@ private fun StoryEditorLandscapeContent(
                 modifier = Modifier.weight(1f),
                 state = state,
                 document = document,
-                editorState = editorState,
                 documentMatchesChapter = documentMatchesChapter,
                 isGuidanceExpanded = isGuidanceExpanded,
                 onContinue = onContinue,
@@ -425,8 +409,6 @@ private fun StoryEditorLandscapeContent(
 @Composable
 private fun StoryEditorLeftRail(
     state: StoryEditorUiState.Normal,
-    document: StoryEditorDocument?,
-    editorState: TextFieldState,
     documentMatchesChapter: Boolean,
     compactMode: Boolean,
     emit: StoryEditorUiIntent.() -> Unit,
@@ -469,15 +451,7 @@ private fun StoryEditorLeftRail(
             // 中部：分卷与大纲快速入口
             IconButton(
                 onClick = {
-                    document?.takeIf { documentMatchesChapter }?.let { currentDoc ->
-                        StoryEditorUiIntent.OpenStoryOutline(
-                            snapshot = StoryEditorSnapshot(
-                                chapterId = currentDoc.chapterId,
-                                content = editorState.text.toString(),
-                                isComposing = editorState.composition != null,
-                            ),
-                        ).emit()
-                    }
+                    StoryEditorUiIntent.OpenStoryOutline.emit()
                 },
                 enabled = documentMatchesChapter
                     && state.contentState.editable
@@ -818,7 +792,6 @@ private fun StoryEditorLandscapeCenterPane(
     modifier: Modifier,
     state: StoryEditorUiState.Normal,
     document: StoryEditorDocument?,
-    editorState: TextFieldState,
     documentMatchesChapter: Boolean,
     isGuidanceExpanded: Boolean,
     onContinue: (() -> Unit)?,
@@ -841,15 +814,7 @@ private fun StoryEditorLandscapeCenterPane(
                         && state.contentState.editable
                         && state.generationState is StoryGenerationState.Idle,
                     onClick = {
-                        document?.takeIf { documentMatchesChapter }?.let { currentDoc ->
-                            StoryEditorUiIntent.OpenStoryOutline(
-                                snapshot = StoryEditorSnapshot(
-                                    chapterId = currentDoc.chapterId,
-                                    content = editorState.text.toString(),
-                                    isComposing = editorState.composition != null,
-                                ),
-                            ).emit()
-                        }
+                        StoryEditorUiIntent.OpenStoryOutline.emit()
                     },
                 ),
                 shape = RoundedCornerShape(8.dp),
@@ -932,7 +897,6 @@ private fun StoryEditorLandscapeCenterPane(
             StoryTextEditor(
                 modifier = Modifier.weight(1f),
                 document = document,
-                editorState = editorState,
                 editable = state.contentState.editable,
                 generationState = state.generationState,
                 emit = emit,
@@ -947,7 +911,6 @@ private fun StoryEditorLandscapeCenterPane(
 private fun StoryEditorCompactContent(
     state: StoryEditorUiState.Normal,
     document: StoryEditorDocument?,
-    editorState: TextFieldState,
     documentMatchesChapter: Boolean,
     onContinue: (() -> Unit)?,
     showStatistics: Boolean,
@@ -969,7 +932,6 @@ private fun StoryEditorCompactContent(
             modifier = Modifier.weight(1f),
             state = state,
             document = document,
-            editorState = editorState,
             documentMatchesChapter = documentMatchesChapter,
             compactChapterBar = true,
             showChapterBar = !imeVisible,
@@ -996,7 +958,6 @@ private fun StoryEditorMainPane(
     modifier: Modifier,
     state: StoryEditorUiState.Normal,
     document: StoryEditorDocument?,
-    editorState: TextFieldState,
     documentMatchesChapter: Boolean,
     compactChapterBar: Boolean,
     showChapterBar: Boolean,
@@ -1014,17 +975,7 @@ private fun StoryEditorMainPane(
                     && state.contentState.editable
                     && state.generationState is StoryGenerationState.Idle,
                 compact = compactChapterBar,
-                onClick = document?.takeIf { documentMatchesChapter }?.let { currentDocument ->
-                    {
-                        StoryEditorUiIntent.OpenStoryOutline(
-                            snapshot = StoryEditorSnapshot(
-                                chapterId = currentDocument.chapterId,
-                                content = editorState.text.toString(),
-                                isComposing = editorState.composition != null,
-                            ),
-                        ).emit()
-                    }
-                },
+                onClick = { StoryEditorUiIntent.OpenStoryOutline.emit() },
             )
         }
         // 文档切换期间保持加载态，避免短暂编辑到上一章节的文本实例。
@@ -1034,7 +985,6 @@ private fun StoryEditorMainPane(
             StoryTextEditor(
                 modifier = Modifier.weight(1f),
                 document = document,
-                editorState = editorState,
                 editable = state.contentState.editable,
                 generationState = state.generationState,
                 emit = emit,
@@ -2055,18 +2005,6 @@ private fun StoryGenerationState.statusSubtitle(elapsedSeconds: Long): String {
         return stringResource(R.string.story_generation_slow_hint)
     }
     return ""
-}
-
-/** 同步外部文档版本时保留用户选择区，文本缩短时仅将越界位置裁剪到新文末。 */
-internal fun TextFieldState.syncTextPreservingSelection(content: String) {
-    val previousSelection = selection
-    edit {
-        replace(start = 0, end = length, text = content)
-        selection = TextRange(
-            start = previousSelection.start.coerceIn(minimumValue = 0, maximumValue = length),
-            end = previousSelection.end.coerceIn(minimumValue = 0, maximumValue = length),
-        )
-    }
 }
 
 @Preview(widthDp = 390, showBackground = true)

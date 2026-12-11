@@ -4,15 +4,22 @@ import android.os.Bundle
 import kotlinx.coroutines.CancellationException
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.llmprovideredit.LLMProviderEditActivity
+import me.kafuuneko.rpclient.feature.llmproviderlist.model.LLMProviderListItem
 import me.kafuuneko.rpclient.feature.llmproviderlist.model.toUiModel
 import me.kafuuneko.rpclient.feature.llmproviderlist.presentation.LLMProviderListDialogState
 import me.kafuuneko.rpclient.feature.llmproviderlist.presentation.LLMProviderListLoadState
 import me.kafuuneko.rpclient.feature.llmproviderlist.presentation.LLMProviderListUiIntent
 import me.kafuuneko.rpclient.feature.llmproviderlist.presentation.LLMProviderListUiState
+import me.kafuuneko.rpclient.feature.llmproviderlist.presentation.LLMProviderListViewEvent
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
+import me.kafuuneko.rpclient.libs.llm.mayRequireLocalNetworkAccess
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
+import me.kafuuneko.rpclient.model.resolveLocalNetworkBannerState
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -31,6 +38,8 @@ class LLMProviderListViewModel :
         LLMProviderListUiState.None
     ), KoinComponent {
     private val mLLMRepository by inject<LLMRepository>()
+    private val mLocalNetworkPermissionStore by inject<LocalNetworkPermissionStore>()
+    private var mLocalNetworkAccess = LocalNetworkAccess.Available
 
     /** 初始化模型配置列表，进入加载中状态并从数据库拉取全部提供商。 */
     @UiIntentObserver(LLMProviderListUiIntent.Init::class)
@@ -41,6 +50,36 @@ class LLMProviderListViewModel :
             loadState = LLMProviderListLoadState.Loading,
         ).setup()
         refreshProviders()
+    }
+
+    /**
+     * 同步系统局域网权限并刷新列表顶部授权横幅。
+     * @param intent 页面宿主上报的系统权限说明标记。
+     */
+    @UiIntentObserver(LLMProviderListUiIntent.LocalNetworkPermissionChanged::class)
+    private suspend fun onLocalNetworkPermissionChanged(
+        intent: LLMProviderListUiIntent.LocalNetworkPermissionChanged,
+    ) {
+        // 权限回调可能先于页面初始化，加载完成后也使用这份快照。
+        val access = mLocalNetworkPermissionStore.sync(showRationale = intent.showRationale)
+        mLocalNetworkAccess = access
+        val state = getOrNull<LLMProviderListUiState.Normal>() ?: return
+        state.copy(
+            localNetworkBannerState = state.providers.toLocalNetworkBannerState(access),
+        ).setup()
+    }
+
+    /**
+     * 根据授权记录及用户选择，发起局域网权限请求或打开系统设置。
+     * @param intent 用户选择的授权入口。
+     */
+    @UiIntentObserver(LLMProviderListUiIntent.AllowLocalNetwork::class)
+    private fun onAllowLocalNetwork(intent: LLMProviderListUiIntent.AllowLocalNetwork) {
+        val state = getOrNull<LLMProviderListUiState.Normal>() ?: return
+        val banner = state.localNetworkBannerState as? LocalNetworkBannerState.Visible ?: return
+        LLMProviderListViewEvent.RequestLocalNetworkAccess(
+            openSettings = intent.openSettings || banner.openSettings,
+        ).tryEmit()
     }
 
     /** 页面恢复可见时重新拉取最新提供商数据。 */
@@ -181,7 +220,18 @@ class LLMProviderListViewModel :
         // 更新列表展示并解除加载中状态
         uiState.copy(
             providers = providers,
+            localNetworkBannerState = providers.toLocalNetworkBannerState(mLocalNetworkAccess),
             loadState = LLMProviderListLoadState.None,
         ).setup()
     }
+
+    /** 列表存在可能走局域网或内网分流的配置且系统缺少权限时返回可见横幅状态。 */
+    private fun List<LLMProviderListItem>.toLocalNetworkBannerState(
+        access: LocalNetworkAccess,
+    ): LocalNetworkBannerState = resolveLocalNetworkBannerState(
+        mayRequireLocalNetwork = any { provider ->
+            mayRequireLocalNetworkAccess(provider.providerType, provider.baseUrl)
+        },
+        localNetworkAccess = access,
+    )
 }

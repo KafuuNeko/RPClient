@@ -1,10 +1,7 @@
 package me.kafuuneko.rpclient.feature.groupchat
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
+import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -22,10 +19,13 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatViewEvent
 import me.kafuuneko.rpclient.feature.groupchat.ui.GroupChatLayout
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
+import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
 import me.kafuuneko.rpclient.libs.core.deferFirstDrawUntil
 import me.kafuuneko.rpclient.libs.media.CreateImageDocumentContract
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.search.SearchNavigation
+import me.kafuuneko.rpclient.ui.permission.launchLocalNetworkAccessRequest
+import me.kafuuneko.rpclient.ui.permission.shouldShowLocalNetworkPermissionRationale
 
 /** 群聊页面宿主，绑定群聊会话 ID 与 MVI 事件流。 */
 class GroupChatActivity : CoreActivityWithEvent() {
@@ -48,6 +48,10 @@ class GroupChatActivity : CoreActivityWithEvent() {
             )
         }
     }
+    private val mLocalNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            publishLocalNetworkPermission()
+        }
 
 
     /**
@@ -100,7 +104,18 @@ class GroupChatActivity : CoreActivityWithEvent() {
 
     override fun onResume() {
         super.onResume()
+        publishLocalNetworkPermission()
         mViewModel.emit(GroupChatUiIntent.Resume)
+    }
+
+    /** 在授权弹窗结束或从设置返回时读取系统的权限说明标记。 */
+    private fun publishLocalNetworkPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) return
+        mViewModel.emit(
+            GroupChatUiIntent.LocalNetworkPermissionChanged(
+                showRationale = shouldShowLocalNetworkPermissionRationale(),
+            ),
+        )
     }
 
     /**
@@ -109,21 +124,21 @@ class GroupChatActivity : CoreActivityWithEvent() {
      * @param viewEvent ViewModel 已准备好参数的一次性系统操作。
      */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
+        // 图片保存保留原图格式，聊天正文和代码使用相同的剪贴板保护。
         when (viewEvent) {
             GroupChatViewEvent.PickImages -> mImagePicker.launch(
                 input = PickVisualMediaRequest(mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly),
             )
 
             is GroupChatViewEvent.SaveImage -> mImageSaver.launch(viewEvent.metadata)
-            is GroupChatViewEvent.CopyText -> copyText(viewEvent.text)
+            is GroupChatViewEvent.CopyText -> copyTextToClipboard(viewEvent.text, R.string.message)
+            is GroupChatViewEvent.RequestLocalNetworkAccess -> launchLocalNetworkAccessRequest(
+                openSettings = viewEvent.openSettings,
+                launcher = mLocalNetworkPermission,
+            )
+
             else -> super.onReceivedViewEvent(viewEvent)
         }
-    }
-
-    private fun copyText(text: String) {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.message), text))
-        Toast.makeText(this, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
     }
 
     companion object {

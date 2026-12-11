@@ -12,6 +12,7 @@ import me.kafuuneko.rpclient.libs.llm.LLMRequestException
 import me.kafuuneko.rpclient.libs.llm.NoEnabledLLMProviderException
 import me.kafuuneko.rpclient.libs.llm.RoutingSessionId
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
+import me.kafuuneko.rpclient.libs.llm.mayRequireLocalNetworkAccess
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_CLAUDE_REQUEST_BODY_PATCH_JSON
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_DEEPSEEK_REQUEST_BODY_PATCH_JSON
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_GEMINI_REQUEST_BODY_PATCH_JSON
@@ -250,7 +251,7 @@ class LLMRepository(
                 )
                 .requireNonEmptyContent(allowReasoningOnly = allowReasoningOnly)
         } catch (error: Exception) {
-            throw error.withProviderRequestContext(provider.name)
+            throw error.withProviderRequestContext(provider)
         }
     }
 
@@ -301,7 +302,7 @@ class LLMRepository(
             .requireNonEmptyContent()
             .catch { error ->
                 if (error is Exception) {
-                    throw error.withProviderRequestContext(provider.name)
+                    throw error.withProviderRequestContext(provider)
                 }
                 throw error
             }
@@ -354,12 +355,16 @@ private fun Exception.asModelRequestException(): Exception {
     }
 }
 
-/** 为非取消请求错误附加模型配置名称，供页面给出准确修复提示。 */
-private fun Exception.withProviderRequestContext(providerName: String): Exception {
+/** 为非取消请求错误附加模型配置名称与局域网标记，供页面给出准确修复提示。 */
+private fun Exception.withProviderRequestContext(provider: LLMProvider): Exception {
     if (this is CancellationException || this is LLMProviderRequestException) return this
     return LLMProviderRequestException(
-        providerName = providerName,
+        providerName = provider.name,
         requestCause = asModelRequestException(),
+        mayRequireLocalNetwork = mayRequireLocalNetworkAccess(
+            providerType = provider.providerType,
+            baseUrl = provider.baseUrl,
+        ),
     )
 }
 

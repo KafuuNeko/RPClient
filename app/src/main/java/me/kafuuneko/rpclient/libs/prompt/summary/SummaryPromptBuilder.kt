@@ -7,6 +7,8 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.modelSystemMessage
+import me.kafuuneko.rpclient.libs.llm.withModelSystemMessage
 import me.kafuuneko.rpclient.libs.prompt.FormattedHistoryBuilder
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
@@ -83,7 +85,7 @@ class SummaryPromptBuilder(
      * @param session 用于会话宏展开的会话快照。
      * @param existingSummary 本轮继续累积的已有记忆。
      * @param messages 数据层按时间排序的候选历史窗口。
-     * @param provider 摘要所用模型配置，缺失时采用默认预算。
+     * @param provider 冻结了摘要输出预算的模型配置，缺失时采用默认上下文上限。
      * @param messageImages 候选消息关联的已准备图片。
      * @param unavailableImages 候选消息中暂不可读取的图片，用于选中后的明确失败提示。
      * @param templates 本轮冻结的摘要指令及素材格式。
@@ -105,7 +107,7 @@ class SummaryPromptBuilder(
     ): SummaryPromptBuildResult {
         // 计算扣除回复预留后的输入 Prompt 预算
         val maxContextTokens = provider?.contextTokens ?: DEFAULT_SUMMARY_CONTEXT_TOKENS
-        val responseTokens = AppModel.summaryResponseTokens
+        val responseTokens = provider?.maxTokens ?: AppModel.summaryResponseTokens
         val promptBudget = summaryPromptBudget(maxContextTokens, responseTokens)
         val tokenizer = mRequestFinalizer.tokenizerFor(provider)
         // 单聊仓库已排除自动摘要需保留的原文，窗口末条在这里也可参与预算选择。
@@ -117,42 +119,37 @@ class SummaryPromptBuilder(
         val sanitized = limited.map { message ->
             message.copy(content = message.content.summarySafeContent())
         }
-        // 使用有界 Token 统计定位符合预算的最长连续前缀
+        val modelInstruction = provider?.systemPrompt.modelSystemMessage()
+        fun render(prefix: List<ChatMessage>) = renderRequestMessages(
+            templates = templates,
+            userName = userName,
+            userDescription = userDescription,
+            character = character,
+            session = session,
+            existingSummary = safeExistingSummary,
+            messages = prefix,
+            provider = provider,
+            responseTokens = responseTokens,
+            messageImages = messageImages,
+        )
+
+        // 用实际发送的指令和素材统计最长可用前缀，不能把未发送的历史标为已覆盖。
         val selected = selectSummaryPrefix(
             items = limited,
             promptBudget = promptBudget,
         ) { prefix ->
             countSummaryTokens(
                 tokenizer = tokenizer,
-                messages = renderRequestMessages(
-                    templates = templates,
-                    userName = userName,
-                    userDescription = userDescription,
-                    character = character,
-                    session = session,
-                    existingSummary = safeExistingSummary,
-                    messages = sanitized.subList(fromIndex = 0, toIndex = prefix.size),
-                    provider = provider,
-                    messageImages = messageImages,
-                ),
+                messages = render(sanitized.subList(fromIndex = 0, toIndex = prefix.size))
+                    .withModelSystemMessage(modelInstruction),
                 budget = promptBudget,
                 unavailableCount = prefix.sumOf { message -> unavailableImages[message.id].orEmpty().size },
             )
         }
-        // 若存在候选消息但连单条都超出预算则抛出异常
+        // 无法覆盖首条消息时保留完整所需预算，便于调整模型设置后重试。
         if (limited.isNotEmpty() && selected.isEmpty()) {
             val required = tokenizer.countMessages(
-                messages = renderRequestMessages(
-                    templates = templates,
-                    userName = userName,
-                    userDescription = userDescription,
-                    character = character,
-                    session = session,
-                    existingSummary = safeExistingSummary,
-                    messages = listOf(sanitized.first()),
-                    provider = provider,
-                    messageImages = messageImages,
-                ),
+                messages = render(listOf(sanitized.first())).withModelSystemMessage(modelInstruction),
             )
             throw PromptBudgetExceededException(
                 requiredTokens = (required.toLong() + tokenizer.countUnavailableImages(
@@ -161,20 +158,9 @@ class SummaryPromptBuilder(
                 promptBudget = promptBudget,
             )
         }
-        val sanitizedSelected = sanitized.take(selected.size)
-        // 组装最终的总结生成请求
+        // 发送入口统一前置模型指令，摘要此处只提交选中的任务和素材。
         val request = LLMGenerationRequest(
-            messages = renderRequestMessages(
-                templates = templates,
-                userName = userName,
-                userDescription = userDescription,
-                character = character,
-                session = session,
-                existingSummary = safeExistingSummary,
-                messages = sanitizedSelected,
-                provider = provider,
-                messageImages = messageImages,
-            ),
+            messages = render(sanitized.take(selected.size)),
             model = provider?.model,
             options = LLMGenerationOptions(
                 temperature = provider?.temperature,
@@ -197,6 +183,7 @@ class SummaryPromptBuilder(
         existingSummary: String,
         messages: List<ChatMessage>,
         provider: LLMProvider?,
+        responseTokens: Int,
         messageImages: Map<Long, List<LLMImageReference>>,
     ): List<LLMMessage> {
         // 摘要任务只展开指令宏，历史与旧摘要由独立的素材模板承载。
@@ -211,7 +198,7 @@ class SummaryPromptBuilder(
             candidateLorebookEntries = emptyList(),
             provider = provider,
             maxContextTokens = provider?.contextTokens ?: DEFAULT_SUMMARY_CONTEXT_TOKENS,
-            maxResponseTokens = AppModel.summaryResponseTokens,
+            maxResponseTokens = responseTokens,
         )
         val instruction = mMacroResolver.resolve(
             template = templates.summarizePrompt,
@@ -290,13 +277,23 @@ internal fun <T> selectSummaryPrefix(
     return items.take(acceptedSize)
 }
 
+/** 摘要输出预算已占满模型上下文，携带数值供界面引导用户修改设置。 */
+internal class SummaryOutputBudgetTooHighException(
+    val responseTokens: Int,
+    val contextTokens: Int,
+) : IllegalArgumentException(
+    "Summary response token reserve must be smaller than the context token limit."
+)
+
 /** 计算摘要输入预算，并统一校验回复预留不能耗尽上下文。 */
 internal fun summaryPromptBudget(maxContextTokens: Int, responseTokens: Int): Int {
-    val promptBudget = maxContextTokens - responseTokens
-    require(promptBudget > 0) {
-        "Summary response token reserve must be smaller than the context token limit."
+    if (responseTokens >= maxContextTokens) {
+        throw SummaryOutputBudgetTooHighException(
+            responseTokens = responseTokens,
+            contextTokens = maxContextTokens,
+        )
     }
-    return promptBudget
+    return maxContextTokens - responseTokens
 }
 
 /**

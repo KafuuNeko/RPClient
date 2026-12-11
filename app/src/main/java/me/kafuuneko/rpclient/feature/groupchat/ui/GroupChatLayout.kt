@@ -40,6 +40,8 @@ import me.kafuuneko.rpclient.ui.dialog.PromptInspectorDialog
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialog
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialogEntry
 import me.kafuuneko.rpclient.ui.dialog.SessionLorebookDialogGroup
+import me.kafuuneko.rpclient.ui.dialog.SummaryBudgetIncreaseDialog
+import me.kafuuneko.rpclient.ui.dialog.SummaryOutputBudgetDialog
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppLoadingPage
 import me.kafuuneko.rpclient.ui.widgets.PageBackdrop
@@ -168,6 +170,18 @@ private fun DialogSwitch(
             onCancel = { emitIntent(GroupChatUiIntent.CancelSummary) },
         )
 
+        is GroupChatDialogState.ConfirmSummaryBudgetIncrease -> SummaryBudgetIncreaseDialog(
+            proposedTokens = dialogState.proposedTokens,
+            onDecision = { emitIntent(GroupChatUiIntent.ResolveSummaryBudgetIncrease(it)) },
+        )
+
+        is GroupChatDialogState.SummaryOutputBudgetTooHigh -> SummaryOutputBudgetDialog(
+            responseTokens = dialogState.responseTokens,
+            contextTokens = dialogState.contextTokens,
+            onDismissRequest = { emitIntent(GroupChatUiIntent.DismissDialog) },
+            onOpenSettings = { emitIntent(GroupChatUiIntent.OpenSummarySettings) },
+        )
+
         GroupChatDialogState.SummaryTokenLimit -> AppConfirmDialog(
             onDismissRequest = { emitIntent(GroupChatUiIntent.DismissDialog) },
             title = stringResource(R.string.summary_token_limit_title),
@@ -190,12 +204,22 @@ private fun DialogSwitch(
             badgeTone = DialogBadgeTone.Danger,
             confirmText = stringResource(if (dialogState.canRetry) R.string.retry else R.string.close),
             dismissText = if (dialogState.canRetry) stringResource(R.string.cancel) else null,
+            neutralText = if (dialogState.showModelSettings) {
+                stringResource(R.string.go_to_model_settings)
+            } else {
+                null
+            },
             onConfirm = {
                 if (dialogState.canRetry) {
                     emitIntent(GroupChatUiIntent.RetryGeneration)
                 } else {
                     emitIntent(GroupChatUiIntent.DismissDialog)
                 }
+            },
+            onNeutral = if (dialogState.showModelSettings) {
+                { emitIntent(GroupChatUiIntent.OpenProviderSettings) }
+            } else {
+                null
             },
             properties = DialogProperties(dismissOnClickOutside = false),
         )

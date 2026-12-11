@@ -2,6 +2,8 @@
 <resources>
 
     <style name="Theme.RPClient" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- 备份恢复重启页运行在独立进程，按系统昼夜模式切换底色避免暗色下闪白。 -->
+    <style name="Theme.RPClient.RestoreRestart" parent="android:Theme.Material.Light.NoActionBar" />
     <!-- 窗口级背景模糊要求创建时为透明窗口，不能只设置透明 Drawable。 -->
     <style name="Theme.RPClient.Dialog" parent="android:style/Theme.Material.Light.Dialog.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
@@ -11,5 +13,14 @@
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
         <item name="android:windowNoTitle">true</item>
+    </style>
+
+    <!-- 正文撤销统一由故事历史处理，原生控件无需保留另一份历史。 -->
+    <style name="ThemeOverlay.RPClient.StoryEditor" parent="">
+        <item name="android:editTextStyle">@style/Widget.RPClient.StoryEditor</item>
+    </style>
+
+    <style name="Widget.RPClient.StoryEditor" parent="@android:style/Widget.Material.EditText">
+        <item name="android:allowUndo">false</item>
     </style>
 </resources>

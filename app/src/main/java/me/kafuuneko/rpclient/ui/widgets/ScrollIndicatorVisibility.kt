@@ -23,11 +23,27 @@ internal fun rememberScrollIndicatorAlpha(
     state: ScrollableState,
     thumbDraggedState: State<Boolean>,
 ): State<Float> {
-    val alpha = remember(state) { Animatable(0f) }
+    val scrolling = remember(state) { { state.isScrollInProgress } }
+    return rememberScrollIndicatorAlpha(scrolling, thumbDraggedState)
+}
 
-    LaunchedEffect(state, thumbDraggedState) {
+/**
+ * 根据可观察的滚动状态控制指示器淡入和延迟淡出。
+ * @param isScrolling 读取 Compose 快照中的滚动状态，可由原生视图桥接。
+ * @param thumbDraggedState 滑块是否仍在拖动。
+ * @return 当前指示器透明度。
+ */
+@Composable
+internal fun rememberScrollIndicatorAlpha(
+    isScrolling: () -> Boolean,
+    thumbDraggedState: State<Boolean>,
+): State<Float> {
+    val alpha = remember(isScrolling) { Animatable(0f) }
+
+    LaunchedEffect(isScrolling, thumbDraggedState) {
+        // 一次拖动可触发多次离散滚动，手势仍在进行时保持可见。
         snapshotFlow {
-            state.isScrollInProgress || thumbDraggedState.value
+            isScrolling() || thumbDraggedState.value
         }.distinctUntilChanged().collectLatest { active ->
             if (active) {
                 alpha.animateTo(
@@ -35,6 +51,7 @@ internal fun rememberScrollIndicatorAlpha(
                     animationSpec = tween(SCROLL_INDICATOR_FADE_IN_DURATION_MILLIS),
                 )
             } else {
+                // collectLatest 会在重新滚动时取消等待或淡出。
                 delay(SCROLL_INDICATOR_HIDE_DELAY_MILLIS)
                 alpha.animateTo(
                     targetValue = 0f,

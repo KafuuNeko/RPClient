@@ -105,6 +105,9 @@
     <string name="manual">Manual</string>
     <string name="auto_summarize">Resumo automático</string>
     <string name="summary_update_every_messages">Atualizar a cada n mensagens</string>
+    <string name="summary_by_context">Resumir pelo uso do contexto</string>
+    <string name="summary_context_percent">Limite de uso da entrada</string>
+    <string name="summary_context_percent_helper">Compara a entrada estimada antes do recorte com o orçamento restante após reservar tokens para a resposta.</string>
     <string name="summary_target_words">Meta de palavras</string>
     <string name="summary_max_messages_per_request">Máx. de mensagens por solicitação</string>
     <string name="summary_max_messages_helper">0 permite que o orçamento de contexto decida</string>
@@ -582,7 +585,19 @@ Falhas: %2$d</string>
     <string name="choose_model">Escolher Modelo</string>
     <string name="search_models">Pesquisar nome ou ID do modelo</string>
     <string name="no_matching_models">Nenhum modelo correspondente</string>
-    <string name="model_context_tokens">Contexto %1$,d</string>
+    <string name="model_context_tokens">Limite do modelo %1$,d</string>
+    <string name="model_context_detect">Detectar limite de contexto</string>
+    <string name="model_context_detect_action">Detectar</string>
+    <string name="model_context_detecting">Detectando…</string>
+    <string name="model_context_use">Usar valor</string>
+    <string name="model_context_applied">Aplicado</string>
+    <string name="model_context_unavailable">Limite de contexto indisponível para este modelo.</string>
+    <string name="model_context_runtime">Contexto em uso %1$,d</string>
+    <string name="model_context_input">Limite de entrada %1$,d</string>
+    <string name="model_context_token_count">%1$,d tokens</string>
+    <string name="model_context_kind_runtime">Contexto em uso</string>
+    <string name="model_context_kind_model">Limite do modelo</string>
+    <string name="model_context_kind_input">Limite de entrada</string>
     <string name="model_max_output_tokens">Saída máx. %1$,d</string>
     <string name="enabled">Ativado</string>
     <string name="enabled_desc">Aparecerá nas configurações da página principal após ser ativado</string>
@@ -1142,9 +1157,13 @@ Abra as Configurações de Modelo para verificar a chave de API, a URL base, o n
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
+    <string name="summary_budget_increase_message">O modelo atingiu o limite de tokens de saída antes de concluir o resumo. Aumentar o limite para %1$d tokens e tentar novamente? Se o resumo for concluído, os próximos resumos usarão o novo limite.</string>
+    <string name="summary_budget_increase_retry">Aumentar e tentar novamente</string>
     <string name="summary_token_limit_title">Limite de saída do resumo atingido</string>
     <string name="summary_token_limit_message">O resumo atingiu o limite de tokens de saída e não foi salvo. O raciocínio também consome esse limite. Vá a Configurações → “%1$s” → “%2$s”, aumente “%3$s” e tente novamente.</string>
     <string name="summary_go_to_settings">Ir para configurações</string>
+    <string name="summary_output_budget_too_high_title">Orçamento de saída do resumo muito alto</string>
+    <string name="summary_output_budget_too_high_message">“%1$s” está definido como %2$d tokens. O limite de contexto do modelo de resumo é de %3$d tokens. Reduza esse valor para reservar espaço para a entrada do resumo e tente novamente.</string>
     <string name="image_move_earlier">Mover imagem para antes</string>
     <string name="image_more_count">Mais %1$d imagens</string>
 
@@ -1304,7 +1323,7 @@ Abra as Configurações de Modelo para verificar a chave de API, a URL base, o n
     <string name="backup_restart_required">O RPClient precisa reiniciar para reabrir os dados. Veja os detalhes abaixo e reinicie.</string>
     <string name="backup_restart_now">Reiniciar o RPClient</string>
     <string name="provider_system_prompt">Prompt de sistema do modelo</string>
-    <string name="provider_system_prompt_description">Sempre aparece primeiro em cada solicitação com este modelo, incluindo resumos e testes de conexão. Não entra no orçamento de contexto; reserve espaço por conta própria. Deixe em branco para desativar.</string>
+    <string name="provider_system_prompt_description">Sempre aparece primeiro em cada solicitação com este modelo, incluindo resumos e testes de conexão. Essas instruções contam para o orçamento de entrada de conversas, histórias e resumos. Deixe em branco para desativar.</string>
     <string name="provider_system_prompt_placeholder">Instruções opcionais para este modelo</string>
     <string name="json_export_label">Exportar</string>
     <string name="json_export_working">Exportando arquivo…</string>
@@ -1570,4 +1589,8 @@ Falhas: %2$d</string>
     <string name="about_privacy_notice">Aviso de privacidade e dados</string>
     <string name="about_privacy_notice_desc">Armazenamento local, zero telemetria e fluxo de dados</string>
     <string name="about_privacy_notice_action">Ver</string>
+    <string name="clipboard_text_too_large">O texto é grande demais para copiar.</string>
+    <string name="provider_lan_allow">Permitir acesso a modelos na rede local</string>
+    <string name="provider_lan_open_settings">Abrir as configurações para permitir o acesso à rede local</string>
+    <string name="generation_error_network_lan_hint">Não foi possível conectar ao serviço do modelo. Verifique a conexão. Se o modelo estiver em outro dispositivo da sua rede, permita o acesso à rede local na configuração do modelo.</string>
 </resources>

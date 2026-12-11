@@ -6,6 +6,8 @@ import me.kafuuneko.rpclient.libs.llm.adapter.normalizedBaseUrl
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogClient
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogInvalidResponseException
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimit
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimitKind
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -65,6 +67,10 @@ internal fun parseAnthropicModelCatalogPage(raw: String): AnthropicModelCatalogP
                 element = LLMAvailableModel(
                     id = id,
                     displayName = item.stringOrNull("display_name") ?: id,
+                    contextLimit = item.positiveIntOrNull("max_input_tokens")?.let { tokens ->
+                        LLMModelContextLimit(tokens = tokens, kind = LLMModelContextLimitKind.Input)
+                    },
+                    maxOutputTokens = item.positiveIntOrNull("max_tokens"),
                 ),
             )
         }

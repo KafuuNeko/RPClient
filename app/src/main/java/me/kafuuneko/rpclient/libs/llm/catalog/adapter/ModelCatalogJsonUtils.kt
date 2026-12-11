@@ -21,10 +21,13 @@ internal fun JsonObject.stringOrNull(name: String): String? {
 
 /** 读取可信的正整数限制；零、负数和类型错误均视为模型服务未声明限制。 */
 internal fun JsonObject.positiveIntOrNull(name: String): Int? {
-    val element = get(name)?.takeUnless { it.isJsonNull } ?: return null
-    return runCatching { element.asInt }
-        .getOrNull()
-        ?.takeIf { it > 0 }
+    val element = get(name)?.takeIf { it.isJsonPrimitive } ?: return null
+    return element.asString.toIntOrNull()?.takeIf { it > 0 }
+}
+
+/** 跳过目录中的空值及非对象条目，供各模型服务按字段筛选。 */
+internal fun JsonArray.objects(): List<JsonObject> = mapNotNull { element ->
+    element.takeIf { it.isJsonObject }?.asJsonObject
 }
 
 /** 仅在字段确实为数组时返回值，避免 Gson 的类型访问异常向上泄露。 */

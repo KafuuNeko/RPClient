@@ -10,6 +10,7 @@ import me.kafuuneko.rpclient.feature.storyeditor.model.StoryStructureTitleTarget
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryVolumeOutlineItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
+import me.kafuuneko.rpclient.model.ProviderBannerState
 
 /** 章节编辑器页面状态树；当前章节正文由独立文档状态桥接，不复制到此处。 */
 sealed class StoryEditorUiState {
@@ -36,13 +37,17 @@ sealed class StoryEditorUiState {
         val canRedoEdit: Boolean = false,
         /** 当前会话是否存在可供查看的 Prompt 明细。 */
         val hasPromptInspection: Boolean = false,
-        /** 当前是否存在可用于生成的模型配置。 */
-        val hasAvailableProvider: Boolean = true,
+        /** 顶栏下方的模型状态互斥提示条，统一承载无模型与局域网授权引导。 */
+        val providerBannerState: ProviderBannerState = ProviderBannerState.None,
         /** 当前页面主体内容的可渲染状态。 */
         val pageState: StoryEditorPageState = StoryEditorPageState.Editor,
         /** 当前页面互斥展示的对话框状态。 */
         val dialogState: StoryEditorDialogState = StoryEditorDialogState.None
-    ) : StoryEditorUiState()
+    ) : StoryEditorUiState() {
+        /** 当前是否存在可用于生成的模型配置，由顶部提示条状态唯一推导。 */
+        val hasAvailableProvider: Boolean
+            get() = providerBannerState !is ProviderBannerState.NoProvider
+    }
 
     data class Finished(val previous: StoryEditorUiState) : StoryEditorUiState()
 
@@ -219,8 +224,17 @@ sealed class StoryEditorPageState {
 
 /** 编辑器业务对话框状态。 */
 sealed class StoryEditorDialogState {
+    /** 展示本次可试用、完成摘要后可写入全局设置的翻倍预算。 */
+    data class ConfirmSummaryBudgetIncrease(val proposedTokens: Int) : StoryEditorDialogState()
+
     /** 摘要被输出额度截断，等待用户前往全局设置调整。 */
     data object SummaryTokenLimit : StoryEditorDialogState()
+
+    /** 摘要输出预算已占满模型上下文，展示本次触发时的配置值。 */
+    data class SummaryOutputBudgetTooHigh(
+        val responseTokens: Int,
+        val contextTokens: Int,
+    ) : StoryEditorDialogState()
 
     /** 故事设置存在未保存修改，等待用户选择保存、放弃或继续编辑。 */
     data object UnsavedSettingsChanges : StoryEditorDialogState()

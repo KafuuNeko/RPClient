@@ -24,7 +24,7 @@ enum class LLMProviderSelectionScope {
  * 统一解析一次生成应使用的模型配置快照。
  *
  * 显式绑定的配置被停用或丢失时不会静默切换模型；调用方应终止本次生成并展示安全提示。
- * 返回的 Room 实体快照应同时用于 Prompt 预算和最终网络请求，避免生成期间设置变化导致错配。
+ * 返回的模型快照应同时用于 Prompt 预算和最终网络请求，避免生成期间设置变化导致错配。
  */
 class LLMProviderSelectionResolver(
     private val mLLMRepository: LLMRepository,
@@ -51,11 +51,26 @@ class LLMProviderSelectionResolver(
         return mLLMRepository.getProviderById(providerId)?.takeIf { it.isEnabled }
     }
 
-    /** 解析摘要专用配置；未单独设置时跟随当前全局配置。 */
+    /** 解析摘要模型并冻结摘要专用的输出预算；未单独选模型时跟随全局配置。 */
     suspend fun requireSummaryProvider(): LLMProvider {
         val providerId = AppModel.summaryLLMProvider
-        if (providerId == 0L) return requireDefaultProvider()
-        return requireExplicitProvider(providerId, LLMProviderSelectionScope.Summary)
+        val responseTokens = AppModel.summaryResponseTokens
+        val provider = if (providerId == 0L) {
+            requireDefaultProvider()
+        } else {
+            requireExplicitProvider(providerId, LLMProviderSelectionScope.Summary)
+        }
+        return provider.copy(maxTokens = responseTokens)
+    }
+
+    /**
+     * 查询页面授权引导所需的摘要模型配置。
+     * @return 当前生效且已启用的摘要模型，配置不可用时为空。
+     */
+    suspend fun getSummaryProviderOrNull(): LLMProvider? {
+        val providerId = AppModel.summaryLLMProvider
+        if (providerId == 0L) return mLLMRepository.getSelectedProvider()
+        return mLLMRepository.getProviderById(providerId)?.takeIf { it.isEnabled }
     }
 
     private suspend fun requireExplicitProvider(

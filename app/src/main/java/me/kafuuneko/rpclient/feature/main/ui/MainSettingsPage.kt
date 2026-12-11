@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -116,6 +117,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionRole
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
+import me.kafuuneko.rpclient.libs.prompt.summary.SUMMARY_CONTEXT_PERCENT_RANGE
 import me.kafuuneko.rpclient.libs.search.SearchIndexState
 import me.kafuuneko.rpclient.model.AppThemeMode
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
@@ -156,16 +158,33 @@ import me.kafuuneko.rpclient.utils.rememberPromptMacroOutputTransformation
 /** 设置输入区与全屏人设编辑弹窗共用的宏入口。 */
 internal val USER_PERSONA_MACROS = listOf("{{char}}", "{{user}}")
 
+/** 摘要面板之前的固定条目数量，模型列表的条目另计。 */
+private const val SUMMARY_PANEL_INDEX_WITHOUT_PROVIDER_ROWS = 12
+
 /** 设置主体，按身份、外观、模型、上下文及系统配置分组展示。 */
 @Composable
 internal fun MainSettingsPage(
     state: MainSettingsState,
     emit: MainUiIntent.() -> Unit,
+    startAtSummary: Boolean = false,
 ) {
+    // 预留状态栏空间，确保快捷入口直接显示摘要面板标题与通用设置。
+    val providerCount = (state.providerState as? MainProviderSettingsState.Available)
+        ?.providers.orEmpty().size
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (startAtSummary) {
+            SUMMARY_PANEL_INDEX_WITHOUT_PROVIDER_ROWS + providerCount
+        } else {
+            0
+        },
+    )
+    val statusBarsModifier = if (startAtSummary) Modifier.statusBarsPadding() else Modifier
     RpLazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .then(statusBarsModifier),
+        state = listState,
         contentPadding = PaddingValues(
             start = 18.dp,
             top = 8.dp,
@@ -232,7 +251,7 @@ internal fun MainSettingsPage(
         item { PromptBehaviorPanel(state.promptBehaviorState, emit) }
         item { MainUserWritingSettings(state.impersonationOutput, emit) }
         item { WorldInfoBudgetPanel(state.worldInfoBudgetState, emit) }
-        item { SummaryPanel(state.summaryState, emit) }
+        item(key = "summary") { SummaryPanel(state.summaryState, emit) }
         item { ImageSendPanel(state.imageSendState, emit) }
 
         // 数据与系统
@@ -1144,11 +1163,32 @@ private fun ConversationSummarySettings(
             checked = state.autoSummaryEnabled,
             onCheckedChange = { enabled -> MainUiIntent.ToggleAutoSummaryEnabled(enabled).emit() },
         )
-        NumberSettingRow(
-            title = stringResource(R.string.summary_update_every_messages),
-            value = state.triggerMessageCount.toString(),
-            onValueChange = { text -> MainUiIntent.ChangeSummaryTriggerMessageCount(text).emit() },
+        SettingSwitchRow(
+            icon = Icons.Rounded.Tune,
+            title = stringResource(R.string.summary_by_context),
+            checked = state.summaryByContextEnabled,
+            onCheckedChange = { enabled -> MainUiIntent.ToggleSummaryByContext(enabled).emit() },
         )
+        // 两种阈值各自保存，切换触发依据时仅展示当前生效的设置。
+        if (state.summaryByContextEnabled) {
+            RpPercentageSlider(
+                title = stringResource(R.string.summary_context_percent),
+                value = state.triggerContextPercent,
+                helper = stringResource(R.string.summary_context_percent_helper),
+                valueRange = SUMMARY_CONTEXT_PERCENT_RANGE,
+                onValueChange = { value ->
+                    MainUiIntent.ChangeSummaryTriggerContextPercent(value).emit()
+                },
+            )
+        } else {
+            NumberSettingRow(
+                title = stringResource(R.string.summary_update_every_messages),
+                value = state.triggerMessageCount.toString(),
+                onValueChange = { text ->
+                    MainUiIntent.ChangeSummaryTriggerMessageCount(text).emit()
+                },
+            )
+        }
         SettingsDropdown(
             label = stringResource(R.string.summary_mode),
             selected = state.mode,

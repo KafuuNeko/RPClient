@@ -219,4 +219,41 @@ class MarkdownParserTest {
         assertEquals("xxx", visibleInline(MarkdownParser.parseInline("***xxx***")))
     }
 
+
+    @Test
+    fun locatedBlocksUseUnmodifiedUtf16OffsetsAcrossLineEndings() {
+        val source =
+            "  # 题😀 #\r\n\r甲**乙**\n下一行\r\n\r\n```kotlin\r\n  😀\r最后\n```\r\n- 一\r- 二"
+        val located = MarkdownParser.parseLocatedBlocks(source)
+        val (heading, paragraph, code, list) = located
+        assertEquals("  # 题😀 #", source.substring(heading.sourceStart, heading.sourceEnd))
+        assertEquals(
+            "甲**乙**\n下一行",
+            source.substring(paragraph.sourceStart, paragraph.sourceEnd)
+        )
+        assertEquals(
+            "```kotlin\r\n  😀\r最后\n```",
+            source.substring(code.sourceStart, code.sourceEnd)
+        )
+        assertEquals("  😀\n最后", (code.block as MarkdownBlock.Code).content)
+        assertEquals(source.indexOf("最后"), code.sourceText?.spans?.last()?.sourceStart)
+        assertEquals("- 一\r- 二", source.substring(list.sourceStart, list.sourceEnd))
+        assertEquals(
+            source.indexOf("二"),
+            list.listSources[1].sourceText.spans.single().sourceStart
+        )
+        assertEquals(MarkdownParser.parseBlocks(source), located.map { it.block })
+    }
+
+    @Test
+    fun projectsSourceHighlightThroughNestedMarkupAndEscapedCharacters() {
+        val source = "前 **粗 _细 😀_** \\* [链接](https://example.test)"
+        val ranges = listOf(
+            source.indexOf("细")..source.indexOf("😀") + 1,
+            source.indexOf("\\*")..source.indexOf("\\*") + 1
+        )
+        val (_, visible) = MarkdownParser.parseInlineWithHighlight(source, ranges)
+        assertEquals(listOf(4..7, 9..9), visible)
+    }
+
 }

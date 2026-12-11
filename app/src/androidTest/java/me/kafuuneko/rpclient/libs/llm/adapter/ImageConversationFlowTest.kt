@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import android.app.Activity
@@ -26,22 +27,30 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.chat.ChatActivity
 import me.kafuuneko.rpclient.feature.chat.ChatViewModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatDialogState
+import me.kafuuneko.rpclient.feature.chat.presentation.ChatPage
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiIntent
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatActivity
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatGenerationState
+import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatDialogState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_LLM_MAX_TOKENS
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
+import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.media.ImageSendMode
@@ -67,6 +76,7 @@ import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,12 +87,1044 @@ import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 /** 在真实页面、MVI 和持久化链路上回归发送与失败重试，模型服务仅使用设备本机合成响应。 */
 @RunWith(AndroidJUnit4::class)
 class ImageConversationFlowTest {
+
+    /** 非流式兼容响应的空白推理字段应回退至其他有内容的字段。 */
+    @Test
+    fun nonStreamingOpenAIResponseFallsBackFromBlankReasoningFields() = runBlocking {
+        withFixture { fixture ->
+            // 网关混用多个字段名时，空白占位不应覆盖有效推理。
+            fixture.server.chatCompletionResponse = """
+                {"choices":[{"message":{
+                    "reasoning_content":"\n","reasoning":" ","reasoningContent":"Plan","content":"Reply"
+                },"finish_reason":"stop"}]}
+            """.trimIndent()
+            val response = GlobalContext.get().get<LLMRepository>().generateWithSelectedProvider(
+                request = LLMGenerationRequest(
+                    messages = listOf(LLMMessage(role = LLMMessageRole.User, content = "Prompt")),
+                    includeReasoningInContent = true,
+                ),
+            )
+            assertEquals("Plan", response.reasoningContent)
+            assertEquals("<think>\nPlan\n</think>\n\nReply", response.content)
+        }
+    }
+
+    /** 摘要预算已用尽上下文时保留设置指引，本轮单聊回复仍能落库。 */
+    @Test
+    fun chatReplyContinuesWhenTheSummaryBudgetLeavesNoInputSpace() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val id = fixture.db.getChatSessionDao().insertOrReplace(
+                ChatSession(
+                    characterId = fixture.characters.first(),
+                    createTime = 1,
+                    latestTime = 1,
+                    lorebookEntrySet = "[]",
+                    title = "Summary budget",
+                    userNote = "",
+                ),
+            )
+            try {
+                // 保留可摘要历史，但摘要输出配置恰好占满当前模型的上下文。
+                configureReplySummary(responseTokens = 8_192)
+                chats.createMessage(
+                    sessionId = id,
+                    source = ChatMessage.Source.User,
+                    content = "An earlier turn. ".repeat(80),
+                )
+                ActivityScenario.launch<ChatActivity>(
+                    Intent(fixture.context, ChatActivity::class.java)
+                        .putExtra(ChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: ChatViewModel
+                    scenario.onActivity { vm = ViewModelProvider(it)[ChatViewModel::class.java] }
+                    await("chat initialization") { vm.uiStateFlow.value is ChatUiState.Normal }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Send the next reply"))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    // 请求只发送普通回复，刷新后的会话仍提供可关闭的摘要设置提示。
+                    await("reply and summary budget notice") {
+                        val state =
+                            vm.uiStateFlow.value as? ChatUiState.Normal ?: return@await false
+                        state.conversationState.generationState == ChatGenerationState.Idle &&
+                            state.conversationState.summaryBudgetNoticeResId ==
+                            R.string.summary_output_budget_too_high_title
+                    }
+                    assertEquals(1, fixture.server.requests.size)
+                    assertTrue(
+                        chats.getAllChatMessagesBySessionId(id)
+                            .any { it.source == ChatMessage.Source.Char })
+                    vm.emit(ChatUiIntent.DismissSummaryBudgetNotice)
+                    await("notice dismissed") {
+                        (vm.uiStateFlow.value as? ChatUiState.Normal)?.conversationState?.summaryBudgetNoticeResId == null
+                    }
+                }
+            } finally {
+                chats.deleteSession(id)
+            }
+        }
+    }
+
+    /** 截断的自动摘要不能写入群聊记忆，也不能在同一批次中重复尝试。 */
+    @Test
+    fun groupBatchDoesNotRetryTruncatedSummaryForLaterSpeakers() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val groups = GlobalContext.get().get<GroupChatRepository>()
+            val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
+                data = GroupChatSession(
+                    title = "Summary truncation",
+                    createTime = 1,
+                    latestTime = 1,
+                    userName = "User",
+                    userDescription = "",
+                    activationStrategy = GroupChatSession.ActivationStrategy.List,
+                ),
+            )
+            try {
+                // 只让首个请求返回额度终止，随后两位成员都应直接完成各自的回复。
+                configureReplySummary(responseTokens = 400)
+                fixture.server.truncateAtRequest = 1
+                fixture.characters.forEachIndexed { index, characterId ->
+                    fixture.db.getGroupChatMemberDao().insertOrReplace(
+                        data = GroupChatMember(
+                            sessionId = id,
+                            characterId = characterId,
+                            sortOrder = index,
+                        ),
+                    )
+                }
+                groups.createMessage(
+                    sessionId = id,
+                    source = GroupChatMessage.Source.User,
+                    content = "An earlier turn. ".repeat(80),
+                    speakerCharacterId = null,
+                    speakerNameSnapshot = "User",
+                )
+                ActivityScenario.launch<GroupChatActivity>(
+                    Intent(fixture.context, GroupChatActivity::class.java)
+                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Send the next group reply"))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    // 等待两位发言者都已结束，再核对请求次数与保留的失败指引。
+                    await("both group replies") {
+                        val state =
+                            vm.uiStateFlow.value as? GroupChatUiState.Normal ?: return@await false
+                        state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            groups.getMessageCount(id) == 4
+                    }
+                    assertEquals(3, fixture.server.requests.size)
+                    val state = vm.uiStateFlow.value as GroupChatUiState.Normal
+                    assertEquals(
+                        R.string.summary_token_limit_title,
+                        state.conversationState.summaryBudgetNoticeResId,
+                    )
+                    assertNull(fixture.db.getGroupChatSummaryDao().getLatest(id))
+                    assertEquals(400, AppModel.summaryResponseTokens)
+                }
+            } finally {
+                groups.deleteSession(id)
+            }
+        }
+    }
+
+    /** 旧摘要堵住首次构建时，单聊仍可用独立摘要模型缩短记忆并完成回复。 */
+    @Test
+    fun chatPreReplySummaryRecoversFromOriginalRequestOverflow() = runBlocking {
+        withFixture(contextTokens = 2_048) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val llm = GlobalContext.get().get<LLMRepository>()
+            val summaryProviderId = llm.saveProvider(
+                provider = LLMProvider(
+                    name = "Compact summary fixture",
+                    providerType = LLMProviderType.Custom,
+                    protocol = LLMProviderProtocol.OpenAICompatible,
+                    baseUrl = "http://127.0.0.1:${fixture.server.port}",
+                    model = "fixture-summary",
+                    contextTokens = 16_384,
+                    maxTokens = 4_096,
+                ),
+            )
+            val sessionId = fixture.db.getChatSessionDao().insertOrReplace(
+                ChatSession(
+                    characterId = fixture.characters.first(),
+                    createTime = 1,
+                    latestTime = 1,
+                    lorebookEntrySet = "[]",
+                    title = "Original request overflow",
+                    userNote = "",
+                ),
+            )
+            val previousInjectionPosition = AppModel.summaryInjectionPosition
+            try {
+                AppModel.summaryInjectionPosition =
+                    SummaryInjectionPosition.BeforeMain.persistedValue
+                AppModel.summaryLLMProvider = summaryProviderId
+                configureReplySummary(responseTokens = 1_000)
+                val oldBoundary = chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = "Previously summarized turn",
+                )
+                // 旧摘要属于回复的必留输入，但独立摘要模型有足够窗口重写它。
+                chats.saveSummary(
+                    sessionId = sessionId,
+                    content = "OVERSIZED_MEMORY " + "Earlier summary detail token sequence. ".repeat(
+                        350
+                    ),
+                    coveredMessageId = oldBoundary,
+                )
+                val newBoundary = chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = "Uncovered history",
+                )
+                fixture.server.responseAtRequest[1] =
+                    """{"choices":[{"message":{"content":"COMPACT_MEMORY"},"finish_reason":"stop"}]}"""
+
+                val currentInput = "Keep this new user message verbatim"
+                sendChatMessageAndAwaitReply(fixture, chats, sessionId, currentInput)
+
+                // 请求按摘要、回复的顺序发送，本次用户消息保留原文和自己的历史边界。
+                assertEquals(2, fixture.server.requests.size)
+                val (summaryRequest, replyRequest) = fixture.server.requests
+                assertEquals("fixture-summary", JSONObject(summaryRequest).getString("model"))
+                assertTrue("OVERSIZED_MEMORY" in summaryRequest)
+                assertTrue("Uncovered history" in summaryRequest)
+                assertFalse(currentInput in summaryRequest)
+                assertTrue("COMPACT_MEMORY" in replyRequest)
+                assertTrue(currentInput in replyRequest)
+                assertEquals(newBoundary, chats.getLatestSummary(sessionId)?.coveredMessageId)
+            } finally {
+                AppModel.summaryInjectionPosition = previousInjectionPosition
+                chats.deleteSession(sessionId)
+                llm.deleteProvider(summaryProviderId)
+            }
+        }
+    }
+
+    /** 回复前生成的候选摘要超出单聊回复模型预算时，不得落库且应使用原请求继续完成当前及后续回复。 */
+    @Test
+    fun chatPreReplySummaryExceedingReplyBudgetFallsBackWithoutPersisting() = runBlocking {
+        withFixture(contextTokens = 2_048) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val llm = GlobalContext.get().get<LLMRepository>()
+            val summaryProviderId = llm.saveProvider(
+                provider = LLMProvider(
+                    name = "Large summary fixture",
+                    providerType = LLMProviderType.Custom,
+                    protocol = LLMProviderProtocol.OpenAICompatible,
+                    baseUrl = "http://127.0.0.1:${fixture.server.port}",
+                    model = "fixture-summary",
+                    contextTokens = 16_384,
+                    maxTokens = 4_096,
+                ),
+            )
+            val id = fixture.db.getChatSessionDao().insertOrReplace(
+                ChatSession(
+                    characterId = fixture.characters.first(),
+                    createTime = 1,
+                    latestTime = 1,
+                    lorebookEntrySet = "[]",
+                    title = "Pre-reply summary overflow",
+                    userNote = "",
+                ),
+            )
+            try {
+                // 摘要模型窗口远大于回复模型，首轮生成的超长摘要足以让 2048 窗口回复模型超预算。
+                AppModel.summaryLLMProvider = summaryProviderId
+                configureReplySummary(responseTokens = 3_000)
+                val oversizedSummary = "Oversized summary detail token sequence. ".repeat(350)
+                fixture.server.responseAtRequest[1] =
+                    """{"choices":[{"message":{"content":${JSONObject.quote(oversizedSummary)}},"finish_reason":"stop"}]}"""
+                chats.createMessage(
+                    sessionId = id,
+                    source = ChatMessage.Source.User,
+                    content = "An earlier turn. ".repeat(40),
+                )
+                ActivityScenario.launch<ChatActivity>(
+                    Intent(fixture.context, ChatActivity::class.java)
+                        .putExtra(ChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: ChatViewModel
+                    scenario.onActivity { vm = ViewModelProvider(it)[ChatViewModel::class.java] }
+                    await("chat initialization") { vm.uiStateFlow.value is ChatUiState.Normal }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("First reply after overflow summary"))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    await("first reply committed") {
+                        val state =
+                            vm.uiStateFlow.value as? ChatUiState.Normal ?: return@await false
+                        state.conversationState.generationState == ChatGenerationState.Idle &&
+                            chats.getAllChatMessagesBySessionId(id)
+                                .count { it.source == ChatMessage.Source.Char } == 1
+                    }
+                    // 候选摘要未写入数据库，后续一轮关闭自动摘要后仍可正常完成回复。
+                    assertNull(chats.getLatestSummary(id))
+                    assertEquals(2, fixture.server.requests.size)
+
+                    AppModel.autoSummaryEnabled = false
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Second reply remains unblocked"))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    await("second reply committed") {
+                        val state =
+                            vm.uiStateFlow.value as? ChatUiState.Normal ?: return@await false
+                        state.conversationState.generationState == ChatGenerationState.Idle &&
+                            chats.getAllChatMessagesBySessionId(id)
+                                .count { it.source == ChatMessage.Source.Char } == 2
+                    }
+                    assertNull(chats.getLatestSummary(id))
+                }
+            } finally {
+                chats.deleteSession(id)
+                llm.deleteProvider(summaryProviderId)
+            }
+        }
+    }
+
+    /** 群聊候选摘要即使满足首位成员预算，只要超出本批剩余成员预算就不得落库。 */
+    @Test
+    fun groupPreReplySummaryExceedingRemainingSpeakerBudgetFallsBackWithoutPersisting() = runBlocking {
+        withFixture(contextTokens = 16_384) { fixture ->
+            val groups = GlobalContext.get().get<GroupChatRepository>()
+            val llm = GlobalContext.get().get<LLMRepository>()
+            val tightProviderId = llm.saveProvider(
+                provider = LLMProvider(
+                    name = "Tight speaker fixture",
+                    providerType = LLMProviderType.Custom,
+                    protocol = LLMProviderProtocol.OpenAICompatible,
+                    baseUrl = "http://127.0.0.1:${fixture.server.port}",
+                    model = "fixture-tight",
+                    contextTokens = 2_048,
+                    maxTokens = 512,
+                ),
+            )
+            val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
+                data = GroupChatSession(
+                    title = "Group pre-reply summary overflow",
+                    createTime = 1,
+                    latestTime = 1,
+                    userName = "User",
+                    userDescription = "",
+                    activationStrategy = GroupChatSession.ActivationStrategy.List,
+                ),
+            )
+            try {
+                // 首位成员与摘要共用 16384 窗口，第二位成员使用 2048 窗口，超长摘要会阻塞第二位成员。
+                fixture.db.getCharacterLLMProviderAssociationDao().insertOrReplace(
+                    data = CharacterLLMProviderAssociation(
+                        characterId = fixture.characters.last(),
+                        llmProviderId = tightProviderId,
+                    ),
+                )
+                configureReplySummary(responseTokens = 3_000)
+                val oversizedSummary = "Oversized group summary detail sequence. ".repeat(350)
+                fixture.server.responseAtRequest[1] =
+                    """{"choices":[{"message":{"content":${JSONObject.quote(oversizedSummary)}},"finish_reason":"stop"}]}"""
+                fixture.characters.forEachIndexed { index, characterId ->
+                    fixture.db.getGroupChatMemberDao().insertOrReplace(
+                        data = GroupChatMember(
+                            sessionId = id,
+                            characterId = characterId,
+                            sortOrder = index,
+                        ),
+                    )
+                }
+                groups.createMessage(
+                    sessionId = id,
+                    source = GroupChatMessage.Source.User,
+                    content = "An earlier group turn. ".repeat(40),
+                    speakerCharacterId = null,
+                    speakerNameSnapshot = "User",
+                )
+                ActivityScenario.launch<GroupChatActivity>(
+                    Intent(fixture.context, GroupChatActivity::class.java)
+                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Send group message"))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    await("both group speakers replied") {
+                        val state =
+                            vm.uiStateFlow.value as? GroupChatUiState.Normal ?: return@await false
+                        state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            groups.getMessageCount(id) == 4
+                    }
+                    // 候选摘要未写入数据库，且本批第二位成员不会重复发起摘要请求。
+                    assertEquals(3, fixture.server.requests.size)
+                    assertNull(fixture.db.getGroupChatSummaryDao().getLatest(id))
+                }
+            } finally {
+                groups.deleteSession(id)
+                llm.deleteProvider(tightProviderId)
+            }
+        }
+    }
+
+    /** 首位成员写入长回复后导致暂存候选摘要超出下一位成员预算时，应放弃提交并让下一位按原请求成功回复。 */
+    @Test
+    fun groupPreReplySummaryExceedingBudgetAfterEarlierSpeakerReplyFallsBackWithoutPersisting() =
+        runBlocking {
+            withFixture(contextTokens = 16_384) { fixture ->
+                val groups = GlobalContext.get().get<GroupChatRepository>()
+                val llm = GlobalContext.get().get<LLMRepository>()
+                val secondProviderId = llm.saveProvider(
+                    provider = LLMProvider(
+                        name = "Second speaker 4k fixture",
+                        providerType = LLMProviderType.Custom,
+                        protocol = LLMProviderProtocol.OpenAICompatible,
+                        baseUrl = "http://127.0.0.1:${fixture.server.port}",
+                        model = "fixture-4k",
+                        contextTokens = 4_096,
+                        maxTokens = 1_024,
+                    ),
+                )
+                val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
+                    data = GroupChatSession(
+                        title = "Group dynamic reply overflow",
+                        createTime = 1,
+                        latestTime = 1,
+                        userName = "User",
+                        userDescription = "",
+                        activationStrategy = GroupChatSession.ActivationStrategy.List,
+                    ),
+                )
+                try {
+                    // 候选摘要在首位发言前仍能装入第二位成员 3072 输入预算，但首位写入长回复后会共同超限。
+                    fixture.db.getCharacterLLMProviderAssociationDao().insertOrReplace(
+                        data = CharacterLLMProviderAssociation(
+                            characterId = fixture.characters.last(),
+                            llmProviderId = secondProviderId,
+                        ),
+                    )
+                    configureReplySummary(responseTokens = 3_000)
+                    val summaryMarker = "CANDIDATE_SUMMARY_MARKER"
+                    val candidateSummary =
+                        "$summaryMarker " + "summary detail token sequence ".repeat(320)
+                    val replyMarker = "SPEAKER_A_LONG_REPLY"
+                    val longFirstReply =
+                        "$replyMarker " + "detailed narrative reply words ".repeat(450)
+                    fixture.server.responseAtRequest[1] =
+                        """{"choices":[{"message":{"content":${JSONObject.quote(candidateSummary)}},"finish_reason":"stop"}]}"""
+                    fixture.server.responseAtRequest[2] =
+                        """{"choices":[{"message":{"content":${JSONObject.quote(longFirstReply)}},"finish_reason":"stop"}]}"""
+                    fixture.characters.forEachIndexed { index, characterId ->
+                        fixture.db.getGroupChatMemberDao().insertOrReplace(
+                            data = GroupChatMember(
+                                sessionId = id,
+                                characterId = characterId,
+                                sortOrder = index,
+                            ),
+                        )
+                    }
+                    groups.createMessage(
+                        sessionId = id,
+                        source = GroupChatMessage.Source.User,
+                        content = "An earlier group turn. ".repeat(40),
+                        speakerCharacterId = null,
+                        speakerNameSnapshot = "User",
+                    )
+                    ActivityScenario.launch<GroupChatActivity>(
+                        Intent(fixture.context, GroupChatActivity::class.java)
+                            .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                    ).use { scenario ->
+                        lateinit var vm: GroupChatViewModel
+                        scenario.onActivity {
+                            vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                        }
+                        await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
+                        vm.emit(GroupChatUiIntent.ChangeInputDraft("Trigger dynamic overflow check"))
+                        vm.emit(GroupChatUiIntent.SendMessage)
+                        await("both group speakers replied after dynamic fallback") {
+                            val state =
+                                vm.uiStateFlow.value as? GroupChatUiState.Normal ?: return@await false
+                            state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                                groups.getMessageCount(id) == 4
+                        }
+                        // 首位使用暂存候选，第二位按实际历史校验超限后回退原摘要且整批不落库。
+                        assertEquals(3, fixture.server.requests.size)
+                        assertTrue(summaryMarker in fixture.server.requests[1])
+                        assertFalse(summaryMarker in fixture.server.requests[2])
+                        assertTrue(replyMarker in fixture.server.requests[2])
+                        assertNull(fixture.db.getGroupChatSummaryDao().getLatest(id))
+                    }
+                } finally {
+                    groups.deleteSession(id)
+                    llm.deleteProvider(secondProviderId)
+                }
+            }
+        }
+
+    /** 群聊多成员批次中，最后一位成员按实际历史通过候选摘要预算校验后应提交落库。 */
+    @Test
+    fun groupPreReplySummaryPersistsAfterLastSpeakerFitsActualHistory() = runBlocking {
+        withFixture(contextTokens = 16_384) { fixture ->
+            val groups = GlobalContext.get().get<GroupChatRepository>()
+            val llm = GlobalContext.get().get<LLMRepository>()
+            val secondProviderId = llm.saveProvider(
+                provider = LLMProvider(
+                    name = "Second speaker comfortable 4k fixture",
+                    providerType = LLMProviderType.Custom,
+                    protocol = LLMProviderProtocol.OpenAICompatible,
+                    baseUrl = "http://127.0.0.1:${fixture.server.port}",
+                    model = "fixture-4k-ok",
+                    contextTokens = 4_096,
+                    maxTokens = 1_024,
+                ),
+            )
+            val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
+                data = GroupChatSession(
+                    title = "Group deferred summary commit",
+                    createTime = 1,
+                    latestTime = 1,
+                    userName = "User",
+                    userDescription = "",
+                    activationStrategy = GroupChatSession.ActivationStrategy.List,
+                ),
+            )
+            try {
+                fixture.db.getCharacterLLMProviderAssociationDao().insertOrReplace(
+                    data = CharacterLLMProviderAssociation(
+                        characterId = fixture.characters.last(),
+                        llmProviderId = secondProviderId,
+                    ),
+                )
+                configureReplySummary(responseTokens = 1_024)
+                val summaryText = "VERIFIED_DEFERRED_GROUP_SUMMARY"
+                fixture.server.responseAtRequest[1] =
+                    """{"choices":[{"message":{"content":${JSONObject.quote(summaryText)}},"finish_reason":"stop"}]}"""
+                fixture.characters.forEachIndexed { index, characterId ->
+                    fixture.db.getGroupChatMemberDao().insertOrReplace(
+                        data = GroupChatMember(
+                            sessionId = id,
+                            characterId = characterId,
+                            sortOrder = index,
+                        ),
+                    )
+                }
+                val earlierId = groups.createMessage(
+                    sessionId = id,
+                    source = GroupChatMessage.Source.User,
+                    content = "An earlier group turn. ".repeat(40),
+                    speakerCharacterId = null,
+                    speakerNameSnapshot = "User",
+                )
+                ActivityScenario.launch<GroupChatActivity>(
+                    Intent(fixture.context, GroupChatActivity::class.java)
+                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Confirm deferred summary commit"))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    await("both group speakers replied and summary committed") {
+                        val state =
+                            vm.uiStateFlow.value as? GroupChatUiState.Normal ?: return@await false
+                        state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            groups.getMessageCount(id) == 4
+                    }
+                    assertEquals(3, fixture.server.requests.size)
+                    assertTrue(summaryText in fixture.server.requests[1])
+                    assertTrue(summaryText in fixture.server.requests[2])
+                    val saved = fixture.db.getGroupChatSummaryDao().getLatest(id)
+                    assertEquals(summaryText, saved?.content)
+                    assertEquals(earlierId, saved?.coveredMessageId)
+                }
+            } finally {
+                groups.deleteSession(id)
+                llm.deleteProvider(secondProviderId)
+            }
+        }
+    }
+
+    /** 按条数触发的 Classic 群聊摘要在一个历史槽位内保留真正覆盖的消息。 */
+    @Test
+    fun groupClassicSummaryByMessageCountUsesItsOnlySlotForTheCoveredMessage() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val groups = GlobalContext.get().get<GroupChatRepository>()
+            val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
+                data = GroupChatSession(
+                    title = "Group classic summary by count",
+                    createTime = 1,
+                    latestTime = 1,
+                    activationStrategy = GroupChatSession.ActivationStrategy.List,
+                ),
+            )
+            val previousTrigger = AppModel.summaryTriggerMessageCount
+            try {
+                // 一轮图文上下文只允许保留一条历史，摘要必须选用户输入而非刚生成的回复。
+                AppModel.autoSummaryEnabled = true
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                AppModel.summaryTriggerMessageCount = 2
+                AppModel.maxPromptHistoryMessages = 1
+                fixture.db.getGroupChatMemberDao().insertOrReplace(
+                    data = GroupChatMember(
+                        sessionId = id,
+                        characterId = fixture.characters.first(),
+                        sortOrder = 0,
+                    ),
+                )
+                ActivityScenario.launch<GroupChatActivity>(
+                    Intent(fixture.context, GroupChatActivity::class.java)
+                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
+                    val userMessage = "First group clue"
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft(userMessage))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    await("classic group summary saved") {
+                        fixture.db.getGroupChatSummaryDao().getLatest(id) != null
+                    }
+                    val messages = requireNotNull(groups.getGroupChatData(id)).messages
+                    assertEquals(2, fixture.server.requests.size)
+                    val summaryRequest = fixture.server.requests.last()
+                    assertTrue(userMessage in summaryRequest)
+                    assertFalse(messages.last().content in summaryRequest)
+                    assertEquals(
+                        messages.first().id,
+                        fixture.db.getGroupChatSummaryDao().getLatest(id)?.coveredMessageId,
+                    )
+                }
+            } finally {
+                AppModel.summaryTriggerMessageCount = previousTrigger
+                groups.deleteSession(id)
+            }
+        }
+    }
+
+    /** 群聊续写前的 Classic 摘要保留当前角色卡，末条原文供正式回复使用。 */
+    @Test
+    fun groupClassicSummaryBeforeContinueExcludesLatestMessageAndChecksBudget() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val groups = GlobalContext.get().get<GroupChatRepository>()
+            val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
+                data = GroupChatSession(
+                    title = "Group classic summary before continue",
+                    createTime = 1,
+                    latestTime = 1,
+                    userName = "User",
+                    userDescription = "",
+                    activationStrategy = GroupChatSession.ActivationStrategy.List,
+                ),
+            )
+            try {
+                // 使用 Classic 摘要并预留足够空间，验证无触发用户消息的续写也会保护末条原文。
+                configureReplySummary(responseTokens = 400)
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                fixture.characters.forEachIndexed { index, characterId ->
+                    fixture.db.getGroupChatMemberDao().insertOrReplace(
+                        data = GroupChatMember(
+                            sessionId = id,
+                            characterId = characterId,
+                            sortOrder = index,
+                        ),
+                    )
+                }
+                val earlier = "Earlier group clue"
+                val latest = "Latest assistant opening"
+                val earlierId = groups.createMessage(
+                    sessionId = id,
+                    source = GroupChatMessage.Source.User,
+                    content = earlier + " An earlier group turn.".repeat(80),
+                    speakerCharacterId = null,
+                    speakerNameSnapshot = "User",
+                )
+                groups.createMessage(
+                    sessionId = id,
+                    source = GroupChatMessage.Source.Character,
+                    content = latest,
+                    speakerCharacterId = fixture.characters.last(),
+                    speakerNameSnapshot = "Fixture 1",
+                )
+                ActivityScenario.launch<GroupChatActivity>(
+                    Intent(fixture.context, GroupChatActivity::class.java)
+                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
+                    vm.emit(GroupChatUiIntent.ContinueLast)
+                    await("group continue reply") {
+                        val state =
+                            vm.uiStateFlow.value as? GroupChatUiState.Normal ?: return@await false
+                        state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            fixture.server.requests.size == 2
+                    }
+                    val (summaryRequest, replyRequest) = fixture.server.requests
+                    // 默认 Swap 模式应继续使用原发言者的卡片，即使末条原文已移出摘要历史。
+                    assertTrue("Fixture 1 character description" in summaryRequest)
+                    assertFalse("Fixture 0 character description" in summaryRequest)
+                    assertTrue(earlier in summaryRequest)
+                    assertFalse(latest in summaryRequest)
+                    assertTrue(latest in replyRequest)
+                    assertFalse(earlier in replyRequest)
+                    assertEquals(
+                        earlierId,
+                        fixture.db.getGroupChatSummaryDao().getLatest(id)?.coveredMessageId,
+                    )
+                }
+            } finally {
+                groups.deleteSession(id)
+            }
+        }
+    }
+
+    /** 按条数和手动触发的群聊 Classic 摘要都不能覆盖被 Prompt 正则移除的消息。 */
+    @Test
+    fun groupClassicSummaryRejectsFilteredBoundaryForMessageCountAndManualTriggers() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val koin = GlobalContext.get()
+            val groups = koin.get<GroupChatRepository>()
+            val regex = koin.get<RegexScriptRepository>()
+            val id = groups.createSession(
+                title = "Group classic summary coverage",
+                characterIds = fixture.characters,
+                activationStrategy = GroupChatSession.ActivationStrategy.Pooled,
+                allowSelfResponses = false,
+            )
+            val previousTrigger = AppModel.summaryTriggerMessageCount
+            val statusOnly = "STATUS_ONLY"
+            try {
+                // 保留本地状态消息，仅在构建模型请求时过滤正文。
+                val characterId = fixture.characters.first()
+                regex.updateScripts(
+                    target = RegexScriptTarget(RegexScriptScope.Character, characterId),
+                ) {
+                    listOf(
+                        RegexScript(
+                            id = "remove-status-only",
+                            scriptName = "Remove status message from prompt",
+                            findRegex = "^STATUS_ONLY$",
+                            replaceString = "",
+                            placement = listOf(RegexPlacement.UserInput.value),
+                            promptOnly = true,
+                        ),
+                    )
+                }
+                regex.setCharacterAuthorized(characterId = characterId, authorized = true)
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                AppModel.summaryTriggerMessageCount = 3
+                AppModel.autoSummaryEnabled = true
+                groups.createMessage(
+                    sessionId = id,
+                    source = GroupChatMessage.Source.User,
+                    content = "Earlier group clue",
+                    speakerCharacterId = null,
+                    speakerNameSnapshot = "User",
+                )
+                ActivityScenario.launch<GroupChatActivity>(
+                    Intent(fixture.context, GroupChatActivity::class.java)
+                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                ).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    fun state() = vm.uiStateFlow.value as? GroupChatUiState.Normal
+                    await("group chat initialization") { state() != null }
+
+                    // 首次发送把状态消息放在自动摘要的目标边界，成员回复仍应正常完成。
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft(statusOnly))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    await("group reply and message-count summary check") {
+                        groups.getMessageCount(id) == 3 &&
+                            state()?.conversationState?.generationState == GroupChatGenerationState.Idle
+                    }
+                    assertEquals(1, fixture.server.requests.size)
+                    assertNull(fixture.db.getGroupChatSummaryDao().getLatest(id))
+
+                    // 手动摘要以末条消息为边界，等本轮提示发出再检查草稿和请求记录。
+                    groups.createMessage(
+                        sessionId = id,
+                        source = GroupChatMessage.Source.User,
+                        content = statusOnly,
+                        speakerCharacterId = null,
+                        speakerNameSnapshot = "User",
+                    )
+                    withTimeout(timeMillis = 30_000) {
+                        vm.viewEventFlow.onSubscription {
+                            vm.emit(GroupChatUiIntent.SummarizeNow)
+                        }.first()
+                    }
+                    await("manual summary completion") {
+                        state()?.page == GroupChatPage.Settings &&
+                            state()?.dialogState == GroupChatDialogState.None
+                    }
+                    assertFalse(checkNotNull(state()).settingsState.summary.hasChanges)
+                    assertEquals(1, fixture.server.requests.size)
+                }
+            } finally {
+                AppModel.summaryTriggerMessageCount = previousTrigger
+                groups.deleteSession(id)
+            }
+        }
+    }
+
+    /** 单聊按条数与手动触发的 Classic 摘要都不能覆盖被正则移除的消息。 */
+    @Test
+    fun chatClassicSummaryRejectsFilteredBoundaryForMessageCountAndManualTriggers() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val koin = GlobalContext.get()
+            val chats = koin.get<ChatRepository>()
+            val regex = koin.get<RegexScriptRepository>()
+            val characterId = fixture.characters.first()
+            val sessionId = chats.createSession(
+                characterId = characterId,
+                title = "Chat classic summary coverage",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+            )
+            val previousTrigger = AppModel.summaryTriggerMessageCount
+            val statusOnly = "STATUS_ONLY"
+            try {
+                // 保留一条能通过 Prompt 校验的历史，使被过滤的目标边界成为唯一拒绝原因。
+                regex.updateScripts(
+                    target = RegexScriptTarget(
+                        RegexScriptScope.Character,
+                        characterId
+                    )
+                ) {
+                    listOf(
+                        RegexScript(
+                            id = "remove-status-only",
+                            scriptName = "Remove status message from prompt",
+                            findRegex = "^STATUS_ONLY$",
+                            replaceString = "",
+                            placement = listOf(RegexPlacement.UserInput.value),
+                            promptOnly = true,
+                        ),
+                    )
+                }
+                regex.setCharacterAuthorized(characterId = characterId, authorized = true)
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                AppModel.summaryTriggerMessageCount = 3
+                AppModel.autoSummaryEnabled = true
+                chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = "Earlier chat clue",
+                )
+
+                val intent = Intent(fixture.context, ChatActivity::class.java)
+                    .putExtra(ChatActivity.EXTRA_SESSION_ID, sessionId.toString())
+                ActivityScenario.launch<ChatActivity>(intent).use { scenario ->
+                    lateinit var vm: ChatViewModel
+                    scenario.onActivity { vm = ViewModelProvider(it)[ChatViewModel::class.java] }
+                    fun state() = vm.uiStateFlow.value as? ChatUiState.Normal
+                    await("chat initialization") { state() != null }
+
+                    // 先观察到按条数摘要已启动，再等待结束，避免把回复完成误判为摘要完成。
+                    withTimeout(timeMillis = 30_000) {
+                        vm.uiStateFlow.onSubscription {
+                            vm.emit(ChatUiIntent.ChangeInputDraft(statusOnly))
+                            vm.emit(ChatUiIntent.SendMessage)
+                        }.filterIsInstance<ChatUiState.Normal>()
+                            .first { it.dialogState == ChatDialogState.Summarizing }
+                    }
+                    await("message-count summary completion") {
+                        state()?.dialogState == ChatDialogState.None
+                    }
+                    assertEquals(1, fixture.server.requests.size)
+                    assertTrue("Earlier chat clue" in fixture.server.requests.single())
+                    assertNull(chats.getLatestSummary(sessionId))
+
+                    // 手动摘要以末条为边界，必须给出错误提示并保持已保存摘要和草稿不变。
+                    chats.createMessage(
+                        sessionId = sessionId,
+                        source = ChatMessage.Source.User,
+                        content = statusOnly,
+                    )
+                    withTimeout(timeMillis = 30_000) {
+                        vm.viewEventFlow.onSubscription {
+                            vm.emit(ChatUiIntent.SummarizeNow)
+                        }.first()
+                    }
+                    await("manual summary completion") {
+                        state()?.page == ChatPage.Settings && state()?.dialogState == ChatDialogState.None
+                    }
+                    assertFalse(checkNotNull(state()).settingsState.summary.hasChanges)
+                    assertEquals(1, fixture.server.requests.size)
+                    assertNull(chats.getLatestSummary(sessionId))
+                }
+            } finally {
+                AppModel.summaryTriggerMessageCount = previousTrigger
+                chats.deleteSession(sessionId)
+            }
+        }
+    }
+
+    /** Classic 摘要放不下覆盖边界时，正式回复仍发送原有历史。 */
+    @Test
+    fun classicSummaryBeforeReplyRequiresEarlierHistoryInItsBudget() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val sessionId = chats.createSession(
+                characterId = fixture.characters.first(),
+                title = "Classic summary before reply",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+            )
+            try {
+                // 正式回复的预算可容纳历史，摘要模型的输出预留只给短消息留下空间。
+                configureReplySummary(responseTokens = 5_800)
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                val earlier = "Earlier story clue"
+                val pending = "Current user turn"
+                chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = earlier + " Earlier scene.".repeat(1_200),
+                )
+
+                // 无有效摘要可提交时，直接发送先前构建且保留原文的回复。
+                sendChatMessageAndAwaitReply(fixture, chats, sessionId, pending)
+                assertNull(chats.getLatestSummary(sessionId))
+                val replyRequest = fixture.server.requests.single()
+                assertTrue(earlier in replyRequest)
+                assertTrue(pending in replyRequest)
+            } finally {
+                chats.deleteSession(sessionId)
+            }
+        }
+    }
+
+    /** 有效的 Classic 摘要覆盖已发送的历史，待回复消息只进入正式回复。 */
+    @Test
+    fun classicSummaryBeforeReplySavesCoveredHistoryAndKeepsThePendingTurn() = runBlocking {
+        withFixture(contextTokens = 8_192) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val sessionId = chats.createSession(
+                characterId = fixture.characters.first(),
+                title = "Classic summary coverage",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+            )
+            try {
+                // 为摘要留出可用输入空间，让覆盖边界和待回复消息能在两次请求中区分。
+                configureReplySummary(responseTokens = 400)
+                AppModel.summaryMode = SummaryMode.Classic.persistedValue
+                val earlier = "Earlier story clue"
+                val pending = "Current user turn"
+                val earlierId = chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = earlier + " An earlier turn.".repeat(80),
+                )
+
+                // 覆盖位置推进到进入摘要的原文，正式回复使用新摘要和待回复消息。
+                sendChatMessageAndAwaitReply(fixture, chats, sessionId, pending)
+                assertEquals(2, fixture.server.requests.size)
+                val (summaryRequest, replyRequest) = fixture.server.requests
+                assertTrue(earlier in summaryRequest)
+                assertFalse(pending in summaryRequest)
+                assertTrue(pending in replyRequest)
+                assertFalse(earlier in replyRequest)
+                assertEquals(earlierId, chats.getLatestSummary(sessionId)?.coveredMessageId)
+            } finally {
+                chats.deleteSession(sessionId)
+            }
+        }
+    }
+
+    /** 内容过滤终止的 Responses 摘要不提交记忆，原有历史仍用于正式回复。 */
+    @Test
+    fun filteredResponsesSummaryDoesNotAdvanceCoverageBeforeReply() = runBlocking {
+        withFixture(
+            protocol = LLMProviderProtocol.OpenAIResponses,
+            contextTokens = 8_192
+        ) { fixture ->
+            val chats = GlobalContext.get().get<ChatRepository>()
+            val sessionId = chats.createSession(
+                characterId = fixture.characters.first(),
+                title = "Filtered summary before reply",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+            )
+            try {
+                // 第一次请求返回带部分正文的过滤终态，第二次交付正常回复。
+                configureReplySummary(responseTokens = 400)
+                fixture.server.filterResponsesAtRequest = 1
+                val earlier = "Earlier story clue"
+                chats.createMessage(
+                    sessionId = sessionId,
+                    source = ChatMessage.Source.User,
+                    content = earlier + " An earlier turn.".repeat(80),
+                )
+
+                // 验证过滤只影响摘要，正常回复沿用摘要之前的历史窗口。
+                sendChatMessageAndAwaitReply(fixture, chats, sessionId, "Send the normal reply")
+                assertEquals(2, fixture.server.requests.size)
+                assertTrue(earlier in fixture.server.requests.first())
+                assertTrue(earlier in fixture.server.requests.last())
+                assertNull(chats.getLatestSummary(sessionId))
+            } finally {
+                chats.deleteSession(sessionId)
+            }
+        }
+    }
+
+    /**
+     * 通过单聊发送意图等待正式回复落库。
+     * @param fixture 提供设备上下文的测试环境。
+     * @param chats 查询本轮回复的仓库。
+     * @param sessionId 测试会话 ID。
+     * @param text 用户本轮输入。
+     */
+    private suspend fun sendChatMessageAndAwaitReply(
+        fixture: Fixture,
+        chats: ChatRepository,
+        sessionId: Long,
+        text: String,
+    ) {
+        val intent = Intent(fixture.context, ChatActivity::class.java)
+            .putExtra(ChatActivity.EXTRA_SESSION_ID, sessionId.toString())
+        ActivityScenario.launch<ChatActivity>(intent).use { scenario ->
+            // 等页面恢复会话后从同一入口提交输入及发送意图。
+            lateinit var viewModel: ChatViewModel
+            scenario.onActivity { viewModel = ViewModelProvider(it)[ChatViewModel::class.java] }
+            await("chat initialization") { viewModel.uiStateFlow.value is ChatUiState.Normal }
+            viewModel.emit(ChatUiIntent.ChangeInputDraft(text))
+            viewModel.emit(ChatUiIntent.SendMessage)
+
+            // 等待角色回复落库后再关闭页面，避免生命周期取消仍在执行的请求。
+            await("assistant reply") {
+                chats.getAllChatMessagesBySessionId(sessionId)
+                    .any { it.source == ChatMessage.Source.Char && it.content.isNotBlank() }
+            }
+        }
+    }
+
+    /** 让本机测试请求在当前回合按占比触发 Raw 摘要。 */
+    private fun configureReplySummary(responseTokens: Int) {
+        AppModel.autoSummaryEnabled = true
+        AppModel.summaryByContextEnabled = true
+        AppModel.summaryTriggerContextPercent = 1
+        AppModel.summaryMode = SummaryMode.Raw.persistedValue
+        AppModel.summaryResponseTokens = responseTokens
+    }
 
     /** 输入落库时切换身份，Raw 摘要仍应复用发送开始时的身份。 */
     @Test
@@ -156,6 +1198,8 @@ class ImageConversationFlowTest {
             AppModel.autoSummaryEnabled = true
             AppModel.summaryMode = mode.persistedValue
             AppModel.summaryTriggerMessageCount = 1
+            // Classic 的单条历史窗口应选中覆盖边界，保留新回复的原文。
+            if (mode == SummaryMode.Classic) AppModel.maxPromptHistoryMessages = 1
             ActivityScenario.launch<ChatActivity>(
                 Intent(fixture.context, ChatActivity::class.java)
                     .putExtra(ChatActivity.EXTRA_SESSION_ID, id.toString())
@@ -168,6 +1212,7 @@ class ImageConversationFlowTest {
                 await("$mode summary commit") { chats.getLatestSummary(id) != null }
                 // 请求、输出正则和摘要必须同用 Alpha，即使持久化绑定已经成为 Beta。
                 val messages = chats.getAllChatMessagesBySessionId(id)
+                assertEquals(messages.first().id, chats.getLatestSummary(id)?.coveredMessageId)
                 assertEquals(second, chats.getSessionById(id)!!.userPersonaId)
                 assertEquals(
                     "Alpha:alpha-persona-marker",
@@ -1042,6 +2087,7 @@ class ImageConversationFlowTest {
     /** 测试仅创建并清理自己拥有的实体，所有偏好在 finally 中恢复。 */
     private suspend fun withFixture(
         protocol: LLMProviderProtocol = LLMProviderProtocol.OpenAICompatible,
+        contextTokens: Int = 100_000,
         block: suspend (Fixture) -> Unit,
     ) {
         val koin = GlobalContext.get()
@@ -1057,7 +2103,8 @@ class ImageConversationFlowTest {
                 protocol = protocol,
                 baseUrl = if (protocol == LLMProviderProtocol.GeminiInteractions) "http://127.0.0.1:${server.port}/gateway/v1" else "http://127.0.0.1:${server.port}",
                 model = "fixture",
-                contextTokens = 100_000,
+                contextTokens = contextTokens,
+                maxTokens = minOf(DEFAULT_LLM_MAX_TOKENS, contextTokens / 4),
             ),
         )
         val characters = mutableListOf<Long>()
@@ -1086,14 +2133,20 @@ class ImageConversationFlowTest {
             AppModel.maxPromptHistoryMessages,
             AppModel.imageSendSettings,
         )
+        val previousSummaryByContext = AppModel.summaryByContextEnabled
+        val previousSummaryContextPercent = AppModel.summaryTriggerContextPercent
+        val previousSummaryMode = AppModel.summaryMode
+        val previousSummaryResponseTokens = AppModel.summaryResponseTokens
+        val previousSummaryMaxMessages = AppModel.summaryMaxMessagesPerRequest
         try {
+            // 准备隔离的角色、模型和图片，不依赖设备上现有的测试资料。
             repeat(times = 2) { index ->
                 val id = db.getCharacterDao().insertOrReplace(
                     data = Character(
                         name = "Fixture $index",
                         avatar = "",
                         characterTags = "[]",
-                        description = "Test character",
+                        description = "Fixture $index character description",
                         personality = "",
                         scenario = "",
                         firstMessages = "",
@@ -1119,6 +2172,11 @@ class ImageConversationFlowTest {
             AppModel.summaryLLMProvider = providerId
             AppModel.streamEnabled = false
             AppModel.autoSummaryEnabled = false
+            // 默认使用可容纳于测试模型窗口的 Raw 摘要，个别用例可覆盖这些配置。
+            AppModel.summaryByContextEnabled = false
+            AppModel.summaryMode = SummaryMode.Raw.persistedValue
+            AppModel.summaryMaxMessagesPerRequest = 0
+            AppModel.summaryResponseTokens = minOf(1_000, contextTokens / 4)
             AppModel.maxPromptHistoryMessages = 100
             AppModel.imageSendSettings = ImageSendSettings().encode()
             block(
@@ -1138,6 +2196,11 @@ class ImageConversationFlowTest {
             AppModel.autoSummaryEnabled = old[3] as Boolean
             AppModel.maxPromptHistoryMessages = old[4] as Int
             AppModel.imageSendSettings = old[5] as String
+            AppModel.summaryByContextEnabled = previousSummaryByContext
+            AppModel.summaryTriggerContextPercent = previousSummaryContextPercent
+            AppModel.summaryMode = previousSummaryMode
+            AppModel.summaryResponseTokens = previousSummaryResponseTokens
+            AppModel.summaryMaxMessagesPerRequest = previousSummaryMaxMessages
             characters.forEach { koin.get<CharacterRepository>().deleteCharacter(it) }
             llm.deleteProvider(providerId)
             image.delete()
@@ -1161,6 +2224,17 @@ class ImageConversationFlowTest {
 
         @Volatile
         var failAtRequest = -1
+
+        @Volatile
+        var truncateAtRequest = -1
+
+        @Volatile
+        var filterResponsesAtRequest = -1
+
+        @Volatile
+        var chatCompletionResponse: String? = null
+
+        val responseAtRequest = ConcurrentHashMap<Int, String>()
 
         @Volatile
         var stallAfterDelta: String? = null
@@ -1217,14 +2291,23 @@ class ImageConversationFlowTest {
                         }
                         val failure =
                             failNext.also { failNext = false } || requests.size == failAtRequest
+                        val finishReason =
+                            if (requests.size == truncateAtRequest) "length" else "stop"
                         val response =
-                            if (failure) """{"error":{"message":"fixture failure"}}""" else """{"choices":[{"message":{"content":"A blue square is visible."},"finish_reason":"stop"}]}"""
-                        // 仅匹配新协议的完整网关路径；走错端点会收到不兼容的响应。
+                            if (failure) """{"error":{"message":"fixture failure"}}""" else """{"choices":[{"message":{"content":"A blue square is visible."},"finish_reason":"$finishReason"}]}"""
+                        // 按真实协议端点返回对应格式，走错端点时解码会失败。
                         val interactions = route == "POST /gateway/v1/interactions HTTP/1.1"
                         val streaming =
                             interactions && JSONObject(body.toString(Charsets.UTF_8)).getBoolean("stream")
-                        val bytes =
-                            if (interactions && !failure) interactionsReply(streaming).toByteArray() else response.toByteArray()
+                        val responseBody = when {
+                            failure -> response
+                            interactions -> interactionsReply(streaming)
+                            route == "POST /responses HTTP/1.1" ->
+                                responsesReply(filtered = requests.size == filterResponsesAtRequest)
+
+                            else -> responseAtRequest[requests.size] ?: chatCompletionResponse ?: response
+                        }
+                        val bytes = responseBody.toByteArray()
                         val mimeType =
                             if (streaming && !failure) "text/event-stream" else "application/json"
                         client.getOutputStream().apply {
@@ -1238,6 +2321,25 @@ class ImageConversationFlowTest {
                     if (socket.isClosed) break
                 }
             }
+        }
+
+        /**
+         * 构造非空的模型输出，覆盖内容部分返回时的终态检查。
+         * @param filtered 是否返回内容过滤终态。
+         * @return Responses 协议的 JSON 响应正文。
+         */
+        private fun responsesReply(filtered: Boolean): String {
+            val status = if (filtered) "incomplete" else "completed"
+            val details =
+                if (filtered) ""","incomplete_details":{"reason":"content_filter"}""" else ""
+            val text = if (filtered) "Partial filtered summary." else "Normal fixture reply."
+            return """
+                {
+                    "id":"resp_fixture",
+                    "status":"$status"$details,
+                    "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"$text"}]}]
+                }
+            """.trimIndent()
         }
 
         /** 相同的合成回复经原生 JSON 和有终态的 SSE 两条链路交付。 */

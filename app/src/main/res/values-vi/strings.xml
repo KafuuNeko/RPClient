@@ -105,6 +105,9 @@
     <string name="manual">Thủ công</string>
     <string name="auto_summarize">Tự động tóm tắt</string>
     <string name="summary_update_every_messages">Cập nhật sau mỗi số tin nhắn</string>
+    <string name="summary_by_context">Tóm tắt theo mức sử dụng ngữ cảnh</string>
+    <string name="summary_context_percent">Ngưỡng ngân sách đầu vào</string>
+    <string name="summary_context_percent_helper">So sánh đầu vào ước tính trước khi cắt bớt với ngân sách còn lại sau khi dành token cho phản hồi.</string>
     <string name="summary_target_words">Số từ mục tiêu</string>
     <string name="summary_max_messages_per_request">Số tin nhắn tối đa mỗi yêu cầu</string>
     <string name="summary_max_messages_helper">0 để ngân sách ngữ cảnh tự quyết định</string>
@@ -582,7 +585,19 @@ Thất bại: %2$d</string>
     <string name="choose_model">Chọn mô hình</string>
     <string name="search_models">Tìm kiếm tên hoặc ID mô hình</string>
     <string name="no_matching_models">Không có mô hình phù hợp</string>
-    <string name="model_context_tokens">Ngữ cảnh %1$,d</string>
+    <string name="model_context_tokens">Giới hạn mô hình %1$,d</string>
+    <string name="model_context_detect">Phát hiện giới hạn ngữ cảnh</string>
+    <string name="model_context_detect_action">Phát hiện</string>
+    <string name="model_context_detecting">Đang phát hiện…</string>
+    <string name="model_context_use">Dùng giá trị</string>
+    <string name="model_context_applied">Đã áp dụng</string>
+    <string name="model_context_unavailable">Không có thông tin giới hạn ngữ cảnh cho mô hình này.</string>
+    <string name="model_context_runtime">Ngữ cảnh đang chạy %1$,d</string>
+    <string name="model_context_input">Giới hạn đầu vào %1$,d</string>
+    <string name="model_context_token_count">%1$,d token</string>
+    <string name="model_context_kind_runtime">Ngữ cảnh đang chạy</string>
+    <string name="model_context_kind_model">Giới hạn mô hình</string>
+    <string name="model_context_kind_input">Giới hạn đầu vào</string>
     <string name="model_max_output_tokens">Đầu ra tối đa %1$,d</string>
     <string name="enabled">Đã bật</string>
     <string name="enabled_desc">Sẽ xuất hiện trong cài đặt trang chính sau khi bật</string>
@@ -1139,9 +1154,13 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
+    <string name="summary_budget_increase_message">Mô hình đã dùng hết token đầu ra trước khi tóm tắt xong. Tăng ngân sách đầu ra cho bản tóm tắt lên %1$d token và thử lại? Nếu bản tóm tắt được hoàn thành, các bản tóm tắt sau sẽ dùng ngân sách mới.</string>
+    <string name="summary_budget_increase_retry">Tăng và thử lại</string>
     <string name="summary_token_limit_title">Đã đạt giới hạn đầu ra của bản tóm tắt</string>
     <string name="summary_token_limit_message">Bản tóm tắt đã đạt giới hạn token đầu ra và chưa được lưu. Suy luận cũng sử dụng hạn mức này. Vào Cài đặt → “%1$s” → “%2$s”, tăng “%3$s” rồi thử lại.</string>
     <string name="summary_go_to_settings">Mở cài đặt</string>
+    <string name="summary_output_budget_too_high_title">Ngân sách đầu ra bản tóm tắt quá cao</string>
+    <string name="summary_output_budget_too_high_message">“%1$s” đang được đặt ở %2$d token. Giới hạn ngữ cảnh của mô hình tóm tắt là %3$d token. Hãy giảm giá trị này để chừa chỗ cho đầu vào của bản tóm tắt, rồi thử lại.</string>
     <string name="image_move_earlier">Di chuyển ảnh lên trước</string>
     <string name="image_more_count">Thêm %1$d ảnh</string>
 
@@ -1301,7 +1320,7 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="backup_restart_required">RPClient cần khởi động lại để mở lại dữ liệu. Hãy xem chi tiết bên dưới rồi khởi động lại.</string>
     <string name="backup_restart_now">Khởi động lại RPClient</string>
     <string name="provider_system_prompt">Prompt hệ thống của mô hình</string>
-    <string name="provider_system_prompt_description">Luôn được thêm vào đầu mọi yêu cầu dùng mô hình này, kể cả tóm tắt và kiểm tra kết nối. Không tính vào ngân sách ngữ cảnh; hãy tự dành dung lượng dự phòng. Để trống để tắt.</string>
+    <string name="provider_system_prompt_description">Luôn được thêm vào đầu mọi yêu cầu dùng mô hình này, kể cả tóm tắt và kiểm tra kết nối. Chỉ dẫn này được tính vào ngân sách đầu vào cho cuộc trò chuyện, câu chuyện và bản tóm tắt. Để trống để tắt.</string>
     <string name="provider_system_prompt_placeholder">Chỉ dẫn tùy chọn cho mô hình này</string>
     <string name="json_export_label">Xuất</string>
     <string name="json_export_working">Đang xuất tệp…</string>
@@ -1555,4 +1574,8 @@ Thất bại: %2$d</string>
     <string name="about_privacy_notice">Thông báo Quyền riêng tư &amp; Dữ liệu</string>
     <string name="about_privacy_notice_desc">Lưu trữ cục bộ, không theo dõi và luồng dữ liệu</string>
     <string name="about_privacy_notice_action">Xem</string>
+    <string name="clipboard_text_too_large">Văn bản quá dài để sao chép.</string>
+    <string name="provider_lan_allow">Cho phép truy cập mô hình trên mạng cục bộ</string>
+    <string name="provider_lan_open_settings">Mở phần cài đặt để cho phép truy cập mạng cục bộ</string>
+    <string name="generation_error_network_lan_hint">Không thể kết nối với dịch vụ mô hình. Hãy kiểm tra kết nối mạng. Nếu mô hình chạy trên thiết bị khác trong mạng của bạn, hãy cho phép truy cập mạng cục bộ trong phần cấu hình mô hình.</string>
 </resources>

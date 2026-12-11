@@ -251,11 +251,11 @@ internal fun parseOpenAIStreamParts(line: String): List<LLMProviderStreamPart> {
         if (choice == null) return@buildList
         val deltaObject = choice.objectOrNull("delta")
         val finishReason = choice.cleanString("finish_reason")
-        // 部分兼容网关会在同一个增量中同时返回推理和正文，两者都必须保留
-        deltaObject?.reasoningContent()?.takeIf { text -> text.isNotBlank() }?.let { text ->
+        // 部分兼容网关会在同一个增量中同时返回推理和正文，纯换行与空白分片也必须保留
+        deltaObject?.reasoningContent()?.takeIf { text -> text.isNotEmpty() }?.let { text ->
             add(LLMProviderStreamPart.Reasoning(text, data))
         }
-        deltaObject?.cleanString("content")?.takeIf { text -> text.isNotBlank() }?.let { text ->
+        deltaObject?.cleanString("content")?.takeIf { text -> text.isNotEmpty() }?.let { text ->
             add(LLMProviderStreamPart.Text(text, data))
         }
         finishReason.takeIf { text -> text.isNotBlank() }?.let { text ->
@@ -289,12 +289,18 @@ private fun JsonObject.openAIUsage(): LLMUsage? {
     )
 }
 
+/** 兼容流式推理字段别名：优先读取非空白推理，各字段均无实质内容时再保留空白或换行分片。 */
 private fun JsonObject.reasoningContent(): String {
-    return cleanString("reasoning_content")
-        .ifBlank { cleanString("reasoning") }
-        .ifBlank { cleanString("reasoningContent") }
+    val candidates = listOf(
+        cleanString("reasoning_content"),
+        cleanString("reasoning"),
+        cleanString("reasoningContent"),
+    )
+    return candidates.firstOrNull { text -> text.isNotBlank() }
+        ?: candidates.firstOrNull { text -> text.isNotEmpty() }.orEmpty()
 }
 
+/** 兼容完整响应的推理字段别名，跳过网关填入的纯空白占位。 */
 private fun JSONObject.optReasoningContent(): String {
     return optContentString("reasoning_content")
         .ifBlank { optContentString("reasoning") }

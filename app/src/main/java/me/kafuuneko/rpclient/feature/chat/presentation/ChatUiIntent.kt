@@ -10,6 +10,9 @@ sealed class ChatUiIntent {
     /** 从摘要额度提示前往全局设置。 */
     data object OpenSummarySettings : ChatUiIntent()
 
+    /** 关闭会话中回复前摘要的预算提示。 */
+    data object DismissSummaryBudgetNotice : ChatUiIntent()
+
     /** 从生成失败弹窗重试当前生成任务。 */
     data object RetryGeneration : ChatUiIntent()
 
@@ -100,6 +103,9 @@ sealed class ChatUiIntent {
 
     data class ToggleIncludeCharacterExamples(val enabled: Boolean) : ChatUiIntent()
 
+    /** 接受或拒绝本次摘要的输出预算翻倍建议。 */
+    data class ResolveSummaryBudgetIncrease(val accepted: Boolean) : ChatUiIntent()
+
     data object CancelSummary : ChatUiIntent()
 
     data object DeleteSessionClick : ChatUiIntent()
@@ -126,6 +132,9 @@ sealed class ChatUiIntent {
 
     data class CopyMessage(val messageId: String) : ChatUiIntent()
 
+    /** 复制消息中单个 Markdown 代码块的纯文本内容。 */
+    data class CopyCodeBlock(val content: String) : ChatUiIntent()
+
     data class StartEditMessage(val messageId: String) : ChatUiIntent()
 
     data class ChangeEditingMessageDraft(val value: String) : ChatUiIntent()
@@ -141,4 +150,12 @@ sealed class ChatUiIntent {
     data class ConfirmDeleteMessage(val messageId: String) : ChatUiIntent()
 
     data object OpenProviderSettings : ChatUiIntent()
+
+    /** 同步 Android 17 局域网访问权限的实时状态与说明弹窗标记。 */
+    data class LocalNetworkPermissionChanged(
+        val showRationale: Boolean,
+    ) : ChatUiIntent()
+
+    /** 用户点击单聊顶部局域网授权横幅。 */
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : ChatUiIntent()
 }

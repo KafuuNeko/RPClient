@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.feature.jsonviewer
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -8,7 +7,6 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.os.SystemClock
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,7 +18,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -44,13 +41,13 @@ import me.kafuuneko.rpclient.libs.appearance.PageBackground
 import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
 import me.kafuuneko.rpclient.libs.appearance.RenderedPageBackground
 import me.kafuuneko.rpclient.libs.llm.adapter.LLMStreamLog
+import me.kafuuneko.rpclient.testing.clickSelectionMenuItem
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.PageBackdrop
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -216,9 +213,13 @@ class JsonViewerRenderingTest {
     @Test
     fun jsonText_longPressCopiesVisualAndLazySourceBlocks() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val padding = JSONArray().apply { repeat(260) { put("padding") } }
-        val source = JSONObject().put("start", "visiblecopy").put("padding", padding)
-            .put("end", "latercopy").toString()
+        // 目标词后保留源码，让滚动后弹出的菜单避开上一次复制留下的剪贴板预览。
+        val padding = JSONArray().apply {
+            repeat(200) { put("padding") }
+            put("latercopy")
+            repeat(59) { put("padding") }
+        }
+        val source = JSONObject().put("start", "visiblecopy").put("padding", padding).toString()
         ActivityScenario.launch<JsonViewerActivity>(
             JsonViewerActivity.newIntent(context, "Selection probe", source)
         ).use {
@@ -231,11 +232,11 @@ class JsonViewerRenderingTest {
                 compose.onAllNodes(hasText("\"start\"", substring = true)).fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            // 复制首屏后再滚动至未组合的末块，覆盖大文档的选择能力。
+            // 复制首屏后再滚动至后续源码块，覆盖大文档的惰性布局与选择能力。
             copyWord(word = "visiblecopy", screenshotName = "issue23-json-source-selection")
             compose.onNode(mVerticalList)
                 .performScrollToNode(hasText("latercopy", substring = true))
-            copyWord(word = "latercopy")
+            copyWord(word = "latercopy", centerInList = true)
         }
     }
 
@@ -261,19 +262,41 @@ class JsonViewerRenderingTest {
     }
 
     /** 通过排版坐标长按目标词，并核对系统复制后的实际剪贴板内容。 */
-    private fun copyWord(word: String, screenshotName: String? = null) {
+    private fun copyWord(
+        word: String,
+        screenshotName: String? = null,
+        centerInList: Boolean = false
+    ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        // Android 8 首次获取剪贴板服务时要求调用线程有 Looper。
+        val clipboard = compose.runOnIdle { context.getSystemService(ClipboardManager::class.java) }
         val layouts = mutableListOf<TextLayoutResult>()
         val text = compose.onNodeWithText(word, substring = true)
         text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         val offset = layout.layoutInput.text.text.indexOf(word) + word.length / 2
-        text.performTouchInput { longClick(layout.getBoundingBox(offset).center) }
+        val character = layout.getBoundingBox(offset).center
+        if (centerInList) {
+            // 惰性列表只保证源码块出现，目标行可能仍在屏外或被系统剪贴板预览遮挡。
+            val list = compose.onNode(mVerticalList)
+            val wordY = text.fetchSemanticsNode().positionInRoot.y + character.y
+            val scroll = wordY - list.fetchSemanticsNode().boundsInRoot.center.y
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, scroll) }
+            compose.waitForIdle()
+        }
+        // 长按和抬手分帧，确保选区已经提交后，原生浮动工具栏才计算可用动作。
+        val node = text.fetchSemanticsNode()
+        text.performTouchInput {
+            down(node.positionInRoot + character - node.boundsInRoot.topLeft)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            move()
+        }
+        compose.waitForIdle()
+        text.performTouchInput { up() }
         if (screenshotName != null) screenshot(screenshotName)
         // 浮动工具栏属于原生窗口，通过无障碍操作验证真实复制路径。
-        clickCopyMenu()
+        compose.clickSelectionMenuItem(context.getString(android.R.string.copy))
         compose.waitUntil(timeoutMillis = 5_000) {
             clipboard.primaryClip?.getItemAt(0)?.text?.toString() == word
         }
@@ -283,28 +306,6 @@ class JsonViewerRenderingTest {
                 clipboard.primaryClip?.getItemAt(0)?.text?.toString()
             )
         }
-    }
-
-    /** 查询系统浮动菜单，避免依赖具体设备分辨率或复制按钮位置。 */
-    private fun clickCopyMenu() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val automation = instrumentation.uiAutomation
-        val label = instrumentation.targetContext.getString(android.R.string.copy)
-        val serviceInfo = automation.serviceInfo
-        serviceInfo.flags =
-            serviceInfo.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        automation.serviceInfo = serviceInfo
-        var target: AccessibilityNodeInfo? = null
-        // 部分系统会将菜单放在独立窗口，遍历当前交互窗口查找可点击父节点。
-        compose.waitUntil(timeoutMillis = 5_000) {
-            target = automation.windows.asSequence().mapNotNull { it.root }
-                .flatMap { it.findAccessibilityNodeInfosByText(label).asSequence() }
-                .firstOrNull { it.text?.toString() == label }
-            target != null
-        }
-        val node = requireNotNull(target)
-        val clickable = if (node.isClickable) node else requireNotNull(node.parent)
-        assertTrue(clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK))
     }
 
     /** 用合成日志核查导出图标与无描边操作行，不启动系统导出或写入日志。 */

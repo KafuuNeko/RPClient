@@ -14,3 +14,16 @@ internal data class PreparedGroupSummaryRequest(
     val sourceSummaries: List<SummaryVersion> = emptyList(),
     val intermediateVersions: List<SummaryDraftVersion> = emptyList(),
 )
+
+/** 已生成但尚未提交的群聊候选摘要，供回复前验证本批成员预算后再落库。 */
+internal data class GeneratedGroupSummaryCandidate(
+    val prepared: PreparedGroupSummaryRequest,
+    val content: String,
+) {
+    /** 转换为可供群聊历史查询试算的摘要正文与覆盖边界。 */
+    fun toSummaryVersion(): SummaryVersion = SummaryVersion(
+        content = content,
+        coveredMessageId = prepared.coveredMessageId,
+        id = prepared.summaryIdToUpdate,
+    )
+}

@@ -37,10 +37,11 @@ class LLMResponseException(val code: String? = null) : IllegalStateException(
     "The model service could not complete the response"
 )
 
-/** 为模型调用异常附加可安全展示的配置名称，不包含凭据或请求内容。 */
+/** 为模型调用异常附加可安全展示的配置名称与网络类型标记，不包含凭据、地址或请求内容。 */
 class LLMProviderRequestException(
     val providerName: String,
-    val requestCause: Throwable
+    val requestCause: Throwable,
+    val mayRequireLocalNetwork: Boolean = true,
 ) : IllegalStateException(
     "The model request failed for the selected configuration",
     requestCause
@@ -77,10 +78,13 @@ sealed class GenerationFailure {
 
 /**
  * 将异常归类为安全且可行动的失败；取消返回 null，调用方不得把它显示为错误。
+ * @param throwable 生成流程中的原始异常，可能由模型适配层包裹。
+ * @return 页面可用于选择提示和操作的安全分类，取消时为空。
  */
 fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
     if (throwable is CancellationException) return null
     return when (throwable) {
+        // 解包模型适配层异常，保留上层原本可以处理的结构化原因。
         is LLMProviderRequestException -> classifyGenerationFailure(throwable.requestCause)
         is ImageRequestException -> GenerationFailure.Image(throwable.failure)
         is NoEnabledLLMProviderException -> GenerationFailure.NoProvider
@@ -100,6 +104,7 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
             ),
         )
 
+        // 服务端错误只使用稳定的状态码和已知错误码，避免透传响应中的诊断信息。
         is LLMHttpStatusException -> when (throwable.statusCode) {
             401 -> GenerationFailure.Unauthorized
             403 -> GenerationFailure.Forbidden
@@ -118,7 +123,9 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
             throwable.cause!!
         ) else GenerationFailure.RequestFailure
 
-        is IOException -> GenerationFailure.Network
+        is IOException,
+        is SecurityException -> GenerationFailure.Network
+
         is LLMEmptyResponseException -> GenerationFailure.EmptyResponse(throwable.outputTokenLimitReached)
         else -> GenerationFailure.Unknown
     }

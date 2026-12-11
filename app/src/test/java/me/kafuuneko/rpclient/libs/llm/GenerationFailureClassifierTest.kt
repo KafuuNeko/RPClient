@@ -108,6 +108,10 @@ class GenerationFailureClassifierTest {
         )
         assertEquals(GenerationFailure.Network, classifyGenerationFailure(IOException("secret")))
         assertEquals(
+            GenerationFailure.Network,
+            classifyGenerationFailure(SecurityException("local network permission denied")),
+        )
+        assertEquals(
             GenerationFailure.EmptyResponse(),
             classifyGenerationFailure(LLMEmptyResponseException()),
         )

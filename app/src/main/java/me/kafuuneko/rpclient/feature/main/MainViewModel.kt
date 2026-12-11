@@ -93,6 +93,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionRole
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
+import me.kafuuneko.rpclient.libs.prompt.summary.SUMMARY_CONTEXT_PERCENT_RANGE
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
@@ -196,7 +197,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         MainUiState.Normal(
             selectedPage = when (intent.route) {
                 Route.Main -> MainPage.Home
-                Route.Setting -> MainPage.Settings
+                Route.Setting, Route.SummarySettings -> MainPage.Settings
             },
             homeState = buildHomeState(),
             settingsState = buildSettingsState(providers, selectedProvider, allProviders),
@@ -205,6 +206,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             } else {
                 MainDialogState.None
             },
+            initialRoute = intent.route,
         ).setup()
         // 订阅应用级任务；旋转页面不会重复启动构建或丢失清理进度。
         observeSearchIndex()
@@ -230,7 +232,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         ).setup()
     }
 
-    /** 处理返回键操作：若在多选状态则退出多选；若在设置页则返回首页；若在首页则退出应用。 */
+    /** 处理返回键操作，摘要设置快捷入口直接返回调用页面。 */
     @UiIntentObserver(MainUiIntent.Back::class)
     private suspend fun onBack() {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
@@ -250,7 +252,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             onExitMultiSelect()
             return
         }
-        if (uiState.selectedPage != MainPage.Home) {
+        if (uiState.selectedPage != MainPage.Home && uiState.initialRoute != Route.SummarySettings) {
             uiState.copy(selectedPage = MainPage.Home).setup()
             return
         }
@@ -1356,6 +1358,37 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         }
     }
 
+    /**
+     * 切换自动摘要的触发依据。
+     * @param intent 是否使用输入预算占比。
+     */
+    @UiIntentObserver(MainUiIntent.ToggleSummaryByContext::class)
+    private fun onToggleSummaryByContext(intent: MainUiIntent.ToggleSummaryByContext) {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        AppModel.summaryByContextEnabled = intent.enabled
+        uiState.copy(
+            settingsState = uiState.settingsState.copy(
+                summaryState = uiState.settingsState.summaryState.copy(summaryByContextEnabled = intent.enabled),
+            ),
+        ).setup()
+    }
+
+    /**
+     * 更新触发自动摘要的输入预算占比。
+     * @param intent 滑块选定的百分比。
+     */
+    @UiIntentObserver(MainUiIntent.ChangeSummaryTriggerContextPercent::class)
+    private fun onChangeSummaryTriggerContextPercent(intent: MainUiIntent.ChangeSummaryTriggerContextPercent) {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        val value = intent.value.coerceIn(SUMMARY_CONTEXT_PERCENT_RANGE)
+        AppModel.summaryTriggerContextPercent = value
+        uiState.copy(
+            settingsState = uiState.settingsState.copy(
+                summaryState = uiState.settingsState.summaryState.copy(triggerContextPercent = value),
+            ),
+        ).setup()
+    }
+
     /** 修改总结生成的目标字数限制。 */
     @UiIntentObserver(MainUiIntent.ChangeSummaryWordsLimit::class)
     private fun onChangeSummaryWordsLimit(intent: MainUiIntent.ChangeSummaryWordsLimit) {
@@ -1778,6 +1811,10 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
                     .map { it.toMainProviderItem() },
                 autoSummaryEnabled = AppModel.autoSummaryEnabled,
                 triggerMessageCount = AppModel.summaryTriggerMessageCount,
+                summaryByContextEnabled = AppModel.summaryByContextEnabled,
+                triggerContextPercent = AppModel.summaryTriggerContextPercent.coerceIn(
+                    SUMMARY_CONTEXT_PERCENT_RANGE
+                ),
                 wordsLimit = AppModel.summaryWordsLimit,
                 maxMessagesPerRequest = AppModel.summaryMaxMessagesPerRequest,
                 responseTokens = AppModel.summaryResponseTokens,

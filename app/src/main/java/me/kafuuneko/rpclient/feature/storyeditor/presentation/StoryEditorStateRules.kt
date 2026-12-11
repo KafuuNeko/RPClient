@@ -1,7 +1,6 @@
 package me.kafuuneko.rpclient.feature.storyeditor.presentation
 
 import me.kafuuneko.rpclient.model.ModelSettingsGuideContent
-import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorSnapshot
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure as LLMGenerationFailure
 
@@ -25,17 +24,4 @@ internal fun Throwable.toStoryGenerationFailure(): StoryGenerationFailure {
         is LLMGenerationFailure.PromptBudget -> StoryGenerationFailure.ContextBudget
         else -> StoryGenerationFailure.Provider
     }
-}
-
-/** 判断输入法组合态结束时，是否需要补发一次被延后的自动保存。 */
-internal fun shouldScheduleStoryAutoSaveAfterComposition(
-    wasComposing: Boolean,
-    snapshot: StoryEditorSnapshot,
-    draftContent: String,
-    persistedContent: String,
-): Boolean {
-    return wasComposing
-        && !snapshot.isComposing
-        && snapshot.content == draftContent
-        && draftContent != persistedContent
 }

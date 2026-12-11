@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.chat
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.os.Bundle
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -22,14 +23,15 @@ import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.characteredit.CharacterEditActivity
 import me.kafuuneko.rpclient.feature.chat.model.ActiveStreamingGeneration
-import me.kafuuneko.rpclient.feature.chat.model.AutoSummaryData
 import me.kafuuneko.rpclient.feature.chat.model.BuiltGenerationRequest
+import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationData
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
 import me.kafuuneko.rpclient.feature.chat.model.ChatLorebookEntryData
 import me.kafuuneko.rpclient.feature.chat.model.ChatMessageCursor
 import me.kafuuneko.rpclient.feature.chat.model.ChatMessageDisplayContext
 import me.kafuuneko.rpclient.feature.chat.model.ChatMessageUiModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatReplyRetryTarget
+import me.kafuuneko.rpclient.feature.chat.model.GeneratedSummaryCandidate
 import me.kafuuneko.rpclient.feature.chat.model.GenerationOutput
 import me.kafuuneko.rpclient.feature.chat.model.LoadedChatMessagePage
 import me.kafuuneko.rpclient.feature.chat.model.PreparedSummaryRequest
@@ -76,12 +78,12 @@ import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
-import me.kafuuneko.rpclient.libs.llm.LLMResponseException
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
+import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
-import me.kafuuneko.rpclient.libs.llm.model.isOutputIncomplete
-import me.kafuuneko.rpclient.libs.llm.model.isOutputTokenLimitReached
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageCoordinator
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
@@ -92,10 +94,17 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptBuildContext
 import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
+import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputTruncatedException
+import me.kafuuneko.rpclient.libs.prompt.summary.requireCompleteSummaryOutput
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPromptBuilder
+import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
 import me.kafuuneko.rpclient.libs.prompt.summary.classicSummaryInstruction
 import me.kafuuneko.rpclient.libs.prompt.summary.nextSummaryCandidateWindowSize
 import me.kafuuneko.rpclient.libs.prompt.summary.summaryCandidateMessageLimit
@@ -127,7 +136,9 @@ import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.model.ChatWritingState
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
+import me.kafuuneko.rpclient.model.ProviderBannerState
 import me.kafuuneko.rpclient.model.SummaryEditorState
+import me.kafuuneko.rpclient.model.resolveProviderBannerState
 import me.kafuuneko.rpclient.model.toUiState
 import me.kafuuneko.rpclient.utils.MessageEditPolicy
 import me.kafuuneko.rpclient.utils.formatTimestamp
@@ -246,7 +257,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         val keepLatest = target.generationMode == PromptGenerationMode.Normal
             || target.generationMode == PromptGenerationMode.Continue
-        val built = withContext(Dispatchers.IO) {
+        val built = if (keepLatest && target.targetMessageId == null) {
+            prepareNewReply(sessionId = target.sessionId, generationMode = target.generationMode)
+        } else withContext(Dispatchers.IO) {
             buildGenerationRequest(
                 sessionId = target.sessionId,
                 generationMode = target.generationMode,
@@ -300,25 +313,18 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if (!canRetry) {
             mRetryTarget = null
         }
-        val dialogState = when (failure.action) {
-            GenerationFailureAction.ConfigureModel ->
-                failure.modelSettingsGuide?.toChatDialogState()
-                    ?: ChatDialogState.GenerationFailure(
-                        title = mContext.getString(fallbackMessageResId),
-                        message = failure.message,
-                        canRetry = false,
-                    )
-
-            GenerationFailureAction.Retry -> ChatDialogState.GenerationFailure(
+        val guide = failure.modelSettingsGuide
+        // 无法原地重试但存在模型配置引导时，直接复用配置引导弹窗状态，避免主次动作倒挂。
+        val shouldGuideModelSettingsOnly =
+            guide != null && (failure.action == GenerationFailureAction.ConfigureModel || !canRetry)
+        val dialogState = if (shouldGuideModelSettingsOnly) {
+            guide.toChatDialogState()
+        } else {
+            ChatDialogState.GenerationFailure(
                 title = mContext.getString(fallbackMessageResId),
                 message = failure.message,
                 canRetry = canRetry,
-            )
-
-            GenerationFailureAction.DismissOnly -> ChatDialogState.GenerationFailure(
-                title = mContext.getString(fallbackMessageResId),
-                message = failure.message,
-                canRetry = false,
+                showModelSettings = guide != null,
             )
         }
         val currentDraft =
@@ -460,6 +466,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     /** 后台自动总结任务协程 Job，与主正文生成分开调度、取消与收尾。 */
     private var mSummaryJob: Job? = null
 
+    private val mSummaryBudgetRetry = SummaryBudgetRetry()
+
     /** 用户主动触发的对话归档导出任务 Job；运行期间阻止页面退出以防写入不完整文件。 */
     private var mChatExportJob: Job? = null
 
@@ -480,11 +488,15 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
     /** 摘要输入快照及版本栈只在 ViewModel 内持有。 */
     private var mSummaryEditor = SummaryEditorState()
+    private val mLocalNetworkPermissionStore by inject<LocalNetworkPermissionStore>()
+    private var mLocalNetworkAccess = LocalNetworkAccess.Available
+    private var mHasExplicitLocalNetworkProvider = false
 
     /** 页面和编辑基线在加载后一起发布。 */
     private data class LoadedChat(
         val state: ChatUiState.Normal,
         val summaryEditor: SummaryEditorState,
+        val hasExplicitLocalNetworkProvider: Boolean,
     )
 
     /**
@@ -520,8 +532,38 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             }
             // 完整会话状态准备好后再开放交互。
             mSummaryEditor = loaded.summaryEditor
-            loaded.state.setup()
+            mHasExplicitLocalNetworkProvider = loaded.hasExplicitLocalNetworkProvider
+            loaded.state.withCurrentLocalNetworkState().setup()
         }
+    }
+
+    /**
+     * 同步系统局域网权限状态并刷新单聊顶部授权横幅。
+     * @param intent 页面宿主上报的系统权限说明标记。
+     */
+    @UiIntentObserver(ChatUiIntent.LocalNetworkPermissionChanged::class)
+    private suspend fun onLocalNetworkPermissionChanged(
+        intent: ChatUiIntent.LocalNetworkPermissionChanged,
+    ) {
+        // 权限回调可能先于页面初始化，加载完成后也使用这份快照。
+        val access = mLocalNetworkPermissionStore.sync(showRationale = intent.showRationale)
+        mLocalNetworkAccess = access
+        val uiState = getOrNull<ChatUiState.Normal>() ?: return
+        uiState.withCurrentLocalNetworkState().setup()
+    }
+
+    /**
+     * 处理横幅上的局域网授权操作，交由宿主申请权限或打开系统设置。
+     * @param intent 用户选择的授权入口。
+     */
+    @UiIntentObserver(ChatUiIntent.AllowLocalNetwork::class)
+    private fun onAllowLocalNetwork(intent: ChatUiIntent.AllowLocalNetwork) {
+        val uiState = getOrNull<ChatUiState.Normal>() ?: return
+        val banner = uiState.providerBannerState as? ProviderBannerState.LocalNetworkPermission
+            ?: return
+        ChatViewEvent.RequestLocalNetworkAccess(
+            openSettings = intent.openSettings || banner.openSettings,
+        ).tryEmit()
     }
 
     /**
@@ -561,25 +603,25 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val refreshed = loaded.state
         val current = getOrNull<ChatUiState.Normal>() ?: return
         if (current.page != ChatPage.Settings) mSummaryEditor = loaded.summaryEditor
-        // 结合当前导出任务状态更新弹窗状态并刷新 UI
+        mHasExplicitLocalNetworkProvider = loaded.hasExplicitLocalNetworkProvider
+        val settingsState = if (current.page == ChatPage.Settings) {
+            current.settingsState.withRefreshedPersona(refreshed.settingsState)
+        } else refreshed.settingsState
+        // 人设刷新可能挂起，发布前保留用户最新的草稿、提示及弹窗状态。
+        val latest = getOrNull<ChatUiState.Normal>() ?: return
         refreshed.copy(
-            // 选择图片的回调可能在读取人设和会话期间完成，发布前取最新附件草稿。
             imageState = mImageCoordinator.state,
-            settingsState = if (current.page == ChatPage.Settings) {
-                current.settingsState.withRefreshedPersona(refreshed.settingsState)
-            } else refreshed.settingsState,
+            settingsState = settingsState,
             conversationState = refreshed.conversationState.copy(
-                inputDraft = getOrNull<ChatUiState.Normal>()?.conversationState?.inputDraft
-                    ?: refreshed.conversationState.inputDraft,
-                writingState = getOrNull<ChatUiState.Normal>()?.conversationState?.writingState,
-                generationState = getOrNull<ChatUiState.Normal>()?.conversationState?.generationState
-                    ?: refreshed.conversationState.generationState,
+                summaryBudgetNoticeResId = latest.conversationState.summaryBudgetNoticeResId,
+                inputDraft = latest.conversationState.inputDraft,
+                writingState = latest.conversationState.writingState,
+                generationState = latest.conversationState.generationState,
             ),
-            dialogState = (getOrNull<ChatUiState.Normal>()?.dialogState
-                ?: refreshed.dialogState).resolveExportDialogState(
+            dialogState = latest.dialogState.resolveExportDialogState(
                 isExportActive = mChatExportJob?.isActive == true,
             ),
-        ).setup()
+        ).withCurrentLocalNetworkState().setup()
     }
 
     /** 历史定位后继续向较新消息分页，保留现有历史窗口与阅读位置。 */
@@ -731,6 +773,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             AppViewEvent.PopupToastMessageByResId(R.string.chat_export_in_progress).tryEmit()
             return
         }
+        if (uiState is ChatUiState.Normal && uiState.dialogState is ChatDialogState.ConfirmSummaryBudgetIncrease) {
+            onDismissDialog()
+            return
+        }
         if (uiState is ChatUiState.Normal && uiState.dialogState.isBlocking()) return
         if (uiState is ChatUiState.Normal && uiState.page == ChatPage.Settings) {
             requestCloseSettings(uiState = uiState, dismissOpenDialog = true)
@@ -868,15 +914,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         templates: PromptTemplateSnapshot? = null,
         persona: UserPersona? = null,
     ): BuiltGenerationRequest {
-        val built =
-            withContext(Dispatchers.IO) {
-                buildGenerationRequest(
-                    sessionId = sessionId,
-                    templates = templates,
-                    personaOverride = persona,
-                    keepLatestMessage = true,
-                )
-            }
+        val built = prepareNewReply(
+            sessionId = sessionId,
+            templates = templates,
+            persona = persona,
+        )
         recordPromptInspection(built.inspection)
         val output = GenerationOutput.Create(ChatMessage.Source.Char)
         // 首次发送和失败恢复共享相同分发，恢复时不再提交用户正文或附件。
@@ -887,6 +929,76 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         clearReplyRetry()
         return built
+    }
+
+    /**
+     * 为发送、接话或续写准备请求，并在输入预算吃紧时先进行一次摘要。
+     *
+     * - 首次构建超预算时，允许摘要尝试为本轮回复腾出空间。
+     * - 候选摘要通过回复校验并提交后才生效，校验或提交失败时沿用原请求的结果。
+     *
+     * @param sessionId 当前会话 ID。
+     * @param generationMode 原始回复模式。
+     * @param templates 本轮固定的预设快照。
+     * @param persona 本轮固定的用户身份。
+     * @return 最终用于本轮回复的请求。
+     */
+    private suspend fun prepareNewReply(
+        sessionId: Long,
+        generationMode: PromptGenerationMode = PromptGenerationMode.Normal,
+        templates: PromptTemplateSnapshot? = null,
+        persona: UserPersona? = null,
+    ): BuiltGenerationRequest {
+        // 构建前固定输入，即使原请求超预算，摘要和重建也沿用本轮模板、身份和回复模型。
+        val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
+        val data = withContext(Dispatchers.IO) { loadReplyGenerationData(sessionId, persona) }
+        val summary =
+            PreReplySummaryCoordinator<GeneratedSummaryCandidate>(mHasFixedBoundary = true)
+        return summary.resolve(
+            summaryEnabled = {
+                AppModel.autoSummaryEnabled && AppModel.summaryByContextEnabled &&
+                    mSummaryJob?.isActive != true
+            },
+            eligibleForSummary = {
+                withContext(Dispatchers.IO) {
+                    mChatRepository.getSessionById(sessionId)?.autoSummaryPaused == false
+                }
+            },
+            shouldTrigger = { request ->
+                request.inspection.reachesSummaryContextThreshold(AppModel.summaryTriggerContextPercent)
+            },
+            isLastSpeaker = true,
+            hasCandidates = {
+                // 自动摘要保留末条原文，因此至少还需一条更早的未摘要消息。
+                withContext(Dispatchers.IO) { mChatRepository.getUnsummarizedMessageCount(sessionId) > 1 }
+            },
+            generate = {
+                generatePreReplySummary(
+                    sessionId = sessionId,
+                    templates = promptTemplates,
+                    persona = data.persona,
+                )
+            },
+            build = { candidate ->
+                // 候选使用新的覆盖边界查询图文历史，首轮请求继续读取已保存的摘要。
+                withContext(Dispatchers.IO) {
+                    val built = buildGenerationRequest(
+                        sessionId = sessionId,
+                        generationMode = generationMode,
+                        templates = promptTemplates,
+                        keepLatestMessage = true,
+                        summaryOverride = candidate?.toSummaryVersion(),
+                        generationData = data,
+                    )
+                    // 摘要可能使旧图片重新进入预算，落库前先确认回复模型能够发送它们。
+                    if (candidate != null && built.request.messages.any { it.images.isNotEmpty() }) {
+                        mImageCapabilities.requireImages(built.provider.toConfig())
+                    }
+                    built
+                }
+            },
+            commit = { candidate -> commitPreReplySummary(sessionId, candidate) },
+        )
     }
 
     /**
@@ -1585,7 +1697,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
     /** 保存、导出与摘要进度只能由任务本身收尾或专用取消操作关闭。 */
     private fun ChatDialogState.isBlocking(): Boolean = when (this) {
+        is ChatDialogState.ConfirmSummaryBudgetIncrease,
         ChatDialogState.Saving, ChatDialogState.Exporting, ChatDialogState.Summarizing -> true
+
         else -> false
     }
 
@@ -1851,12 +1965,47 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     }
 
     /**
+     * 将弹窗决定交还给发起本次摘要的协程。
+     * @param intent 用户是否确认试用新预算。
+     */
+    @UiIntentObserver(ChatUiIntent.ResolveSummaryBudgetIncrease::class)
+    private fun onResolveSummaryBudgetIncrease(intent: ChatUiIntent.ResolveSummaryBudgetIncrease) {
+        if (getOrNull<ChatUiState.Normal>()?.dialogState is ChatDialogState.ConfirmSummaryBudgetIncrease) {
+            mSummaryBudgetRetry.resolve(intent.accepted)
+        }
+    }
+
+    /**
+     * 在预算确认与摘要生成状态之间切换，保留用户当前的编辑内容。
+     * @param proposed 建议预算，值为空时结束当前确认。
+     */
+    private fun showSummaryBudgetPrompt(proposed: Int?) {
+        val current = getOrNull<ChatUiState.Normal>() ?: run {
+            mSummaryBudgetRetry.resolve(false)
+            return
+        }
+        val dialog = if (proposed != null) {
+            ChatDialogState.ConfirmSummaryBudgetIncrease(proposed)
+        } else {
+            if (current.dialogState !is ChatDialogState.ConfirmSummaryBudgetIncrease) return
+            ChatDialogState.Summarizing
+        }
+        current.copy(dialogState = dialog).setup()
+    }
+
+    /**
      * 关闭当前显示的任何弹窗/对话框；关闭失败或模型配置弹窗时一并放弃本次重试上下文并回到空闲状态。
      */
     @UiIntentObserver(ChatUiIntent.DismissDialog::class)
     private fun onDismissDialog() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
+        // 预算确认由挂起的摘要任务收尾，关闭弹窗相当于拒绝增加预算。
+        if (uiState.dialogState is ChatDialogState.ConfirmSummaryBudgetIncrease) {
+            mSummaryBudgetRetry.resolve(false)
+            return
+        }
         if (uiState.dialogState.isBlocking()) return
+        // 用户退出失败引导时才放弃重试目标，普通设置弹窗不改变生成状态。
         val shouldResetFailure = uiState.dialogState is ChatDialogState.GenerationFailure
             || uiState.dialogState is ChatDialogState.ModelSettingsGuide
         if (shouldResetFailure) {
@@ -2038,16 +2187,50 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         ).tryEmit()
     }
 
-    /** 关闭摘要额度提示并打开全局设置，返回后可重新发起摘要。 */
+    /** 关闭摘要预算提示并打开通用摘要设置，返回后可重新发起摘要。 */
     @UiIntentObserver(ChatUiIntent.OpenSummarySettings::class)
     private fun onOpenSummarySettings() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
-        if (uiState.dialogState != ChatDialogState.SummaryTokenLimit) return
-        uiState.copy(dialogState = ChatDialogState.None).setup()
+        val hasSettingsEntry = when (uiState.dialogState) {
+            ChatDialogState.SummaryTokenLimit,
+            is ChatDialogState.SummaryOutputBudgetTooHigh -> true
+
+            ChatDialogState.None -> uiState.page == ChatPage.Conversation &&
+                uiState.conversationState.summaryBudgetNoticeResId != null
+
+            else -> false
+        }
+        if (!hasSettingsEntry) return
+        // 清除当前提示，返回会话后由下一次摘要重新检查预算。
+        uiState.copy(
+            dialogState = ChatDialogState.None,
+            conversationState = uiState.conversationState.copy(summaryBudgetNoticeResId = null),
+        ).setup()
         AppViewEvent.StartActivity(
             activity = MainActivity::class.java,
-            extras = Bundle().apply { putString(MainActivity.EXTRA_ROUTE, Route.Setting.name) },
+            extras = Bundle().apply {
+                putString(
+                    MainActivity.EXTRA_ROUTE,
+                    Route.SummarySettings.name
+                )
+            },
         ).tryEmit()
+    }
+
+    /** 关闭回复前摘要的预算提示。 */
+    @UiIntentObserver(ChatUiIntent.DismissSummaryBudgetNotice::class)
+    private fun onDismissSummaryBudgetNotice() {
+        setSummaryBudgetNotice(messageResId = null)
+    }
+
+    /** 独立更新会话提示，避免与正在进行的回复或弹窗争用状态。 */
+    private fun setSummaryBudgetNotice(@StringRes messageResId: Int?) {
+        val uiState = getOrNull<ChatUiState.Normal>() ?: return
+        val conversation = uiState.conversationState
+        if (conversation.summaryBudgetNoticeResId == messageResId) return
+        uiState.copy(
+            conversationState = conversation.copy(summaryBudgetNoticeResId = messageResId),
+        ).setup()
     }
 
     /**
@@ -2057,19 +2240,22 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private fun onOpenProviderSettings() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
-        mRetryTarget = null
-        val nextGenerationState =
-            if (uiState.conversationState.generationState is ChatGenerationState.Failed) {
-                ChatGenerationState.Idle
-            } else {
-                uiState.conversationState.generationState
-            }
-        uiState.copy(
-            dialogState = ChatDialogState.None,
-            conversationState = uiState.conversationState.copy(
-                generationState = nextGenerationState,
-            ),
-        ).setup()
+        // 从网络故障弹窗前往授权时，保留原弹窗和重试目标，返回后可继续本轮。
+        val failureDialog = uiState.dialogState as? ChatDialogState.GenerationFailure
+        if (failureDialog?.showModelSettings != true) {
+            mRetryTarget = null
+            val conversation = uiState.conversationState
+            val nextGenerationState =
+                if (conversation.generationState is ChatGenerationState.Failed) {
+                    ChatGenerationState.Idle
+                } else {
+                    conversation.generationState
+                }
+            uiState.copy(
+                dialogState = ChatDialogState.None,
+                conversationState = conversation.copy(generationState = nextGenerationState),
+            ).setup()
+        }
         AppViewEvent.StartActivity(LLMProviderListActivity::class.java).tryEmit()
     }
 
@@ -2110,6 +2296,18 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             message.content.toMessageCopyText(includeThinkBlocks = AppModel.includeThinkInContext)
         if (copyText.isBlank()) return
         ChatViewEvent.CopyText(copyText).emit()
+    }
+
+    /**
+     * 复制消息中单个 Markdown 代码块的纯文本内容到剪贴板。
+     *
+     * @param intent 包含代码块纯文本内容的意图
+     */
+    @UiIntentObserver(ChatUiIntent.CopyCodeBlock::class)
+    private suspend fun onCopyCodeBlock(intent: ChatUiIntent.CopyCodeBlock) {
+        if (!isStateOf<ChatUiState.Normal>()) return
+        if (intent.content.isBlank()) return
+        ChatViewEvent.CopyText(intent.content).emit()
     }
 
     /**
@@ -2438,14 +2636,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     generationState = ChatGenerationState.Requesting,
                     expandedThinkBlockIds = uiState.conversationState.expandedThinkBlockIds,
                 )
-                val built = withContext(Dispatchers.IO) {
-                    buildGenerationRequest(
-                        sessionId = sessionId,
-                        generationMode = generationMode,
-                        templates = templates,
-                        keepLatestMessage = true,
-                    )
-                }
+                val built = prepareNewReply(
+                    sessionId = sessionId,
+                    generationMode = generationMode,
+                    templates = templates,
+                )
                 recordPromptInspection(built.inspection)
                 // 调用模型生成，续写结果作为新建角色消息保存
                 if (AppModel.streamEnabled) {
@@ -2778,7 +2973,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         persona: UserPersona,
     ) {
         // 只重新检查摘要触发条件，人设沿用已完成回复的快照。
-        if (!AppModel.autoSummaryEnabled) return
+        if (!AppModel.autoSummaryEnabled || AppModel.summaryByContextEnabled) return
         val shouldSummarize = withContext(Dispatchers.IO) {
             val session = mChatRepository.getSessionById(sessionId)
             if (session?.autoSummaryPaused != false) return@withContext false
@@ -2798,7 +2993,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     }
 
     /**
-     * 根据全局模式生成 Raw 增量摘要或 Classic 当前上下文摘要。
+     * 根据全局模式生成 Raw 增量摘要或 Classic 当前上下文摘要，并完成发布或落库。
      *
      * 处理流程：
      * - 读取待总结的消息切片（手动触发时允许重新覆盖最新摘要）。
@@ -2810,160 +3005,380 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * @param manual 是否由用户主动触发。
      * @param templates 调用方固定的预设快照，为空时读取当前预设。
      * @param persona 自动摘要复用的回复身份；为空时捕获当次身份。
+     * @return 成功保存摘要或发布手动草稿时为 true。
      */
     private suspend fun summarizeSession(
         sessionId: Long,
         manual: Boolean,
         templates: PromptTemplateSnapshot?,
         persona: UserPersona? = null,
-    ) {
-        runCatching {
-            val settings = if (manual) {
-                val current = getOrNull<ChatUiState.Normal>() ?: return
-                if (current.page != ChatPage.Settings) return
-                current.settingsState
-            } else null
+    ): Boolean {
+        try {
+            // 仅手动触发时复用设置页草稿状态，先在内存中生成候选摘要。
             val summaryEditor = mSummaryEditor.takeIf { manual }
-            val draft = summaryEditor?.toGenerationContext()
-            val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
-            val summaryMode = SummaryMode.fromPersistedValue(AppModel.summaryMode)
-            // 异步组装不会随候选窗口变化的会话、角色和模型配置
-            val data = withContext(Dispatchers.IO) {
-                val persisted = mChatRepository.getSessionById(sessionId) ?: return@withContext null
-                val session = settings?.applyToSession(persisted) ?: persisted
-                val character = mCharacterRepository.getCharacterById(session.characterId)
-                    ?: return@withContext null
-                val provider = mProviderSelectionResolver.requireSummaryProvider()
-                AutoSummaryData(
-                    persona = persona ?: mPersonas.resolve(session),
-                    session = session,
-                    character = character,
-                    provider = provider,
-                )
-            } ?: return
-            // 自动摘要使用计数查询复核触发条件，不再反序列化完整历史
-            if (!manual) {
-                val unsummarizedCount = withContext(Dispatchers.IO) {
-                    mChatRepository.getUnsummarizedMessageCount(sessionId)
-                }
-                if (unsummarizedCount < AppModel.summaryTriggerMessageCount) return
-            }
-            val maximumCandidates = summaryCandidateMessageLimit(
-                maxContextTokens = data.provider.contextTokens,
-                responseTokens = AppModel.summaryResponseTokens,
-                configuredMaxMessages = if (summaryMode == SummaryMode.Raw) {
-                    AppModel.summaryMaxMessagesPerRequest
-                } else AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
-            )
-            val initialWindowSize =
-                if (summaryMode == SummaryMode.Classic) maximumCandidates else minOf(
-                    a = INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE,
-                    b = maximumCandidates,
-                )
-            val initialContext = withContext(Dispatchers.IO) {
-                mChatRepository.getSummaryGenerationContext(
-                    sessionId = sessionId,
-                    manual = manual,
-                    maxCandidateMessages = initialWindowSize,
-                    mode = summaryMode,
-                    draft = draft,
-                )
-            }
-            if (initialContext.messages.isEmpty()) {
-                if (manual) AppViewEvent.PopupToastMessageByResId(R.string.no_unsummarized_messages)
-                    .tryEmit()
-                return
-            }
-
-            // 在后台计算线程按需扩展候选窗口并构建最终摘要请求
-            val prepared = prepareSummaryRequest(
-                templates = promptTemplates,
+            val candidate = generateSummaryCandidate(
                 sessionId = sessionId,
                 manual = manual,
-                data = data,
-                initialContext = initialContext,
-                initialWindowSize = initialWindowSize,
-                maximumCandidates = maximumCandidates,
-                mode = summaryMode,
-                draft = draft,
-            ) ?: return
+                templates = templates,
+                persona = persona,
+                beforeReply = false,
+                summaryEditor = summaryEditor,
+            ) ?: return false
 
             currentCoroutineContext().ensureActive()
 
-            val summaryContent = generateSummaryContent(
-                sessionId = sessionId,
-                provider = data.provider,
-                request = prepared.request,
-            ) ?: return
-
-            currentCoroutineContext().ensureActive()
-
+            // 手动摘要发布到草稿历史，自动摘要直接持久化并同步基线。
             if (summaryEditor != null) {
-                // 手动结果只进入版本栈，保存前再次校验，期间不会改变当前生效的记忆。
-                val editor = summaryEditor.generated(
-                    content = summaryContent,
-                    coveredMessageId = prepared.coveredMessageId,
-                    inputSnapshot = prepared.inputSnapshot,
-                    sources = prepared.sourceSummaries,
-                    intermediateVersions = prepared.intermediateVersions,
-                )
-                editor.toCommit()?.let { commit ->
-                    withContext(Dispatchers.IO) {
-                        mChatRepository.validateSummaryDraft(
-                            sessionId = sessionId,
-                            draft = commit,
-                        )
-                    }
-                }
-                currentCoroutineContext().ensureActive()
-                val current = getOrNull<ChatUiState.Normal>() ?: return
-                publishSummaryEditor(current, editor)
-            } else withContext(NonCancellable) {
-                // 自动摘要仍直接提交；提交与基线同步统一收尾，避免取消留下过期回显。
-                withContext(Dispatchers.IO) {
-                    mChatRepository.saveSummary(
+                if (!publishGeneratedSummaryDraft(
                         sessionId = sessionId,
-                        content = summaryContent,
-                        coveredMessageId = prepared.coveredMessageId,
-                        summaryIdToUpdate = prepared.summaryIdToUpdate,
-                        expectedSnapshot = prepared.inputSnapshot,
+                        summaryEditor = summaryEditor,
+                        prepared = candidate.prepared,
+                        summaryContent = candidate.content,
                     )
-                }
-                // 其他未保存的设置草稿和基线保持原样。
-                refreshSummaryState(sessionId)
-            }
-            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_updated).tryEmit()
-        }.onFailure { throwable ->
-            if (throwable is SummaryDraftConflictException) {
-                AppViewEvent.PopupToastMessageByResId(R.string.summary_draft_conflict).tryEmit()
-                return@onFailure
-            }
-            val cause = classifyGenerationFailure(throwable)
-            // Repository 会先拦截空正文，因此额度提示还必须覆盖异常路径。
-            if (cause is GenerationFailure.EmptyResponse && cause.outputTokenLimitReached) {
-                val uiState = getOrNull<ChatUiState.Normal>() ?: return@onFailure
-                uiState.copy(dialogState = ChatDialogState.SummaryTokenLimit).setup()
-                return@onFailure
-            }
-            val imageFailure = cause is GenerationFailure.Image
-            if (!manual && imageFailure) {
-                mChatRepository.updateAutoSummaryPaused(id = sessionId, paused = true)
-                getOrNull<ChatUiState.Normal>()?.let { current ->
-                    current.copy(session = current.session.copy(autoSummaryPaused = true)).setup()
-                }
-                AppViewEvent.PopupToastMessageByResId(R.string.image_summary_paused).tryEmit()
-            }
-            val failure = throwable.toGenerationFailurePresentation(
-                context = mContext, fallbackMessageResId = R.string.summary_failed,
-            ) ?: throw throwable
-            val guideDialog = failure.modelSettingsGuide?.toChatDialogState()
-            if (guideDialog != null) {
-                val uiState = getOrNull<ChatUiState.Normal>() ?: return@onFailure
-                uiState.copy(dialogState = guideDialog).setup()
+                ) return false
             } else {
-                AppViewEvent.PopupToastMessage(failure.message).tryEmit()
+                saveAutoSummary(sessionId = sessionId, candidate = candidate)
+            }
+            // 成功完成后清除遗留的预算不足提示条，并在手动触发时弹出反馈。
+            setSummaryBudgetNotice(messageResId = null)
+            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_updated).tryEmit()
+            return true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            presentSummaryFailure(
+                sessionId = sessionId,
+                error = error,
+                manual = manual,
+                beforeReply = false,
+            )
+            return false
+        }
+    }
+
+    /**
+     * 生成回复前自动摘要的候选结果，但不提前落库，留待回复预算校验后再决定是否提交。
+     *
+     * @param sessionId 当前会话 ID。
+     * @param templates 本轮回复固定的预设快照。
+     * @param persona 本轮回复固定的有效身份。
+     * @return 生成成功且完整时返回候选摘要；失败或无可摘要消息时返回 null。
+     */
+    private suspend fun generatePreReplySummary(
+        sessionId: Long,
+        templates: PromptTemplateSnapshot,
+        persona: UserPersona,
+    ): GeneratedSummaryCandidate? {
+        return try {
+            // 在内存中生成候选摘要，失败时按回复前规则展示提示并保留原请求。
+            generateSummaryCandidate(
+                sessionId = sessionId,
+                manual = false,
+                templates = templates,
+                persona = persona,
+                beforeReply = true,
+                summaryEditor = null,
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            presentSummaryFailure(
+                sessionId = sessionId,
+                error = error,
+                manual = false,
+                beforeReply = true,
+            )
+            null
+        }
+    }
+
+    /**
+     * 将通过预算校验的回复前候选摘要写入数据库并清除旧预算提示。
+     *
+     * @param sessionId 当前会话 ID。
+     * @param candidate 已通过回复预算校验的候选摘要。
+     * @return 成功落库返回 true；快照冲突或写入失败时提示并返回 false。
+     */
+    private suspend fun commitPreReplySummary(
+        sessionId: Long,
+        candidate: GeneratedSummaryCandidate,
+    ): Boolean {
+        return try {
+            // 提交前检查取消状态，再进入不可取消的持久化区段并清理预算提示条。
+            currentCoroutineContext().ensureActive()
+            saveAutoSummary(sessionId = sessionId, candidate = candidate)
+            setSummaryBudgetNotice(messageResId = null)
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            presentSummaryFailure(
+                sessionId = sessionId,
+                error = error,
+                manual = false,
+                beforeReply = true,
+            )
+            false
+        }
+    }
+
+    /**
+     * 在内存中生成一条摘要候选，保留覆盖边界与乐观校验快照。
+     *
+     * @param sessionId 当前会话 ID。
+     * @param manual 是否由用户手动触发。
+     * @param templates 固定的预设快照；为空时读取当前激活预设。
+     * @param persona 自动摘要复用的有效身份；为空时从会话解析。
+     * @param beforeReply 是否由回复前的上下文用量触发。
+     * @param summaryEditor 手动摘要对应的草稿编辑状态；自动摘要为空。
+     * @return 成功生成的候选摘要；前置条件不满足或无候选消息时返回 null。
+     */
+    private suspend fun generateSummaryCandidate(
+        sessionId: Long,
+        manual: Boolean,
+        templates: PromptTemplateSnapshot?,
+        persona: UserPersona?,
+        beforeReply: Boolean,
+        summaryEditor: SummaryEditorState?,
+    ): GeneratedSummaryCandidate? {
+        val settings = if (manual) {
+            val current = getOrNull<ChatUiState.Normal>() ?: return null
+            if (current.page != ChatPage.Settings) return null
+            current.settingsState
+        } else null
+        val draft = summaryEditor?.toGenerationContext()
+        val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
+        val summaryMode = SummaryMode.fromPersistedValue(AppModel.summaryMode)
+        // 异步组装不会随候选窗口变化的会话、角色和模型配置
+        val data = withContext(Dispatchers.IO) {
+            val persisted = mChatRepository.getSessionById(sessionId) ?: return@withContext null
+            val session = settings?.applyToSession(persisted) ?: persisted
+            val character = mCharacterRepository.getCharacterById(session.characterId)
+                ?: return@withContext null
+            val provider = mProviderSelectionResolver.requireSummaryProvider()
+            ChatGenerationData(
+                persona = persona ?: mPersonas.resolve(session),
+                session = session,
+                character = character,
+                provider = provider,
+            )
+        } ?: return null
+        // 按条数触发才复核条数，回复前的摘要已按输入预算检查。
+        if (!manual && !beforeReply) {
+            val unsummarizedCount = withContext(Dispatchers.IO) {
+                mChatRepository.getUnsummarizedMessageCount(sessionId)
+            }
+            if (unsummarizedCount < AppModel.summaryTriggerMessageCount) return null
+        }
+        // 按当前输出预算选择候选窗口并调用模型生成摘要正文
+        val (prepared, summaryContent) = mSummaryBudgetRetry.run(
+            initialBudget = data.provider.maxTokens,
+            contextTokens = data.provider.contextTokens,
+            onPrompt = if (beforeReply) null else ::showSummaryBudgetPrompt,
+        ) { budget ->
+            val attemptProvider = data.provider.copy(maxTokens = budget)
+            val prepared = prepareSummaryForBudget(
+                sessionId = sessionId,
+                manual = manual,
+                templates = promptTemplates,
+                summaryMode = summaryMode,
+                data = data.copy(provider = attemptProvider),
+                draft = draft,
+            ) ?: return@run null
+            currentCoroutineContext().ensureActive()
+            prepared to generateSummaryContent(sessionId, attemptProvider, prepared.request)
+        } ?: return null
+
+        return GeneratedSummaryCandidate(
+            prepared = prepared,
+            content = summaryContent,
+        )
+    }
+
+    /**
+     * 在 NonCancellable 保护下提交自动摘要并同步会话摘要状态，避免取消留下过期回显。
+     *
+     * @param sessionId 当前会话 ID。
+     * @param candidate 待提交的候选摘要及其乐观校验快照。
+     */
+    private suspend fun saveAutoSummary(
+        sessionId: Long,
+        candidate: GeneratedSummaryCandidate,
+    ) {
+        withContext(NonCancellable) {
+            // 自动摘要仍直接提交；提交与基线同步统一收尾，避免取消留下过期回显。
+            withContext(Dispatchers.IO) {
+                mChatRepository.saveSummary(
+                    sessionId = sessionId,
+                    content = candidate.content,
+                    coveredMessageId = candidate.prepared.coveredMessageId,
+                    summaryIdToUpdate = candidate.prepared.summaryIdToUpdate,
+                    expectedSnapshot = candidate.prepared.inputSnapshot,
+                )
+            }
+            // 其他未保存的设置草稿和基线保持原样。
+            refreshSummaryState(sessionId)
+        }
+    }
+
+    /**
+     * 验证摘要覆盖快照后发布手动草稿，留待用户保存。
+     * @param sessionId 当前会话 ID。
+     * @param summaryEditor 发起摘要时的编辑状态。
+     * @param prepared 实际发送批次的覆盖边界。
+     * @param summaryContent 已验证完整的摘要。
+     * @return 当前页面仍可显示生成草稿时为 true。
+     */
+    private suspend fun publishGeneratedSummaryDraft(
+        sessionId: Long,
+        summaryEditor: SummaryEditorState,
+        prepared: PreparedSummaryRequest,
+        summaryContent: String,
+    ): Boolean {
+        val editor = summaryEditor.generated(
+            content = summaryContent,
+            coveredMessageId = prepared.coveredMessageId,
+            inputSnapshot = prepared.inputSnapshot,
+            sources = prepared.sourceSummaries,
+            intermediateVersions = prepared.intermediateVersions,
+        )
+        // 本次生成期间可能有其他页面推进覆盖边界，发布前复核草稿基线。
+        editor.toCommit()?.let { commit ->
+            withContext(Dispatchers.IO) {
+                mChatRepository.validateSummaryDraft(sessionId = sessionId, draft = commit)
             }
         }
+        currentCoroutineContext().ensureActive()
+        val current = getOrNull<ChatUiState.Normal>() ?: return false
+        publishSummaryEditor(current, editor)
+        return true
+    }
+
+    /**
+     * 根据摘要的触发位置展示失败，回复前的预算提示保留独立设置入口。
+     * @param sessionId 当前会话 ID。
+     * @param error 摘要请求或提交失败的原始异常。
+     * @param manual 是否由用户主动发起。
+     * @param beforeReply 是否在发送普通回复前触发。
+     */
+    private suspend fun presentSummaryFailure(
+        sessionId: Long,
+        error: Exception,
+        manual: Boolean,
+        beforeReply: Boolean,
+    ) {
+        val imageFailure = classifyGenerationFailure(error) is GenerationFailure.Image
+        if (!manual && imageFailure) {
+            mChatRepository.updateAutoSummaryPaused(id = sessionId, paused = true)
+            getOrNull<ChatUiState.Normal>()?.let { current ->
+                current.copy(session = current.session.copy(autoSummaryPaused = true)).setup()
+            }
+            AppViewEvent.PopupToastMessageByResId(R.string.image_summary_paused).tryEmit()
+        }
+        // 回复前失败时仍要发送已构建的请求，提示条可与回复同时显示。
+        if (beforeReply) {
+            when (error) {
+                is SummaryOutputBudgetTooHighException ->
+                    setSummaryBudgetNotice(R.string.summary_output_budget_too_high_title)
+
+                is SummaryOutputTruncatedException ->
+                    setSummaryBudgetNotice(R.string.summary_token_limit_title)
+
+                else -> if (!imageFailure) {
+                    AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
+                }
+            }
+            return
+        }
+        if (error is SummaryDraftConflictException) {
+            AppViewEvent.PopupToastMessageByResId(R.string.summary_draft_conflict).tryEmit()
+            return
+        }
+        // 其他入口沿用可包含具体上下文额度的设置引导弹窗。
+        val budgetDialog = when (error) {
+            is SummaryOutputBudgetTooHighException -> ChatDialogState.SummaryOutputBudgetTooHigh(
+                responseTokens = error.responseTokens,
+                contextTokens = error.contextTokens,
+            )
+
+            is SummaryOutputTruncatedException -> ChatDialogState.SummaryTokenLimit
+            else -> null
+        }
+        if (budgetDialog != null) {
+            val uiState = getOrNull<ChatUiState.Normal>() ?: return
+            uiState.copy(dialogState = budgetDialog).setup()
+            return
+        }
+        val failure = error.toGenerationFailurePresentation(
+            context = mContext, fallbackMessageResId = R.string.summary_failed,
+        ) ?: throw error
+        val guideDialog = failure.modelSettingsGuide?.toChatDialogState()
+        if (guideDialog != null) {
+            val uiState = getOrNull<ChatUiState.Normal>() ?: return
+            uiState.copy(dialogState = guideDialog).setup()
+        } else {
+            AppViewEvent.PopupToastMessage(failure.message).tryEmit()
+        }
+    }
+
+    /**
+     * 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。
+     * @param sessionId 当前会话 ID。
+     * @param manual 是否由用户主动触发。
+     * @param templates 本轮固定的预设快照。
+     * @param summaryMode 本轮固定的历史选择策略。
+     * @param data 会话、角色和本次尝试的摘要模型配置。
+     * @param draft 手动操作使用的当前草稿和历史版本。
+     * @return 本次预算下可发送的请求，无候选时返回 null。
+     */
+    private suspend fun prepareSummaryForBudget(
+        sessionId: Long,
+        manual: Boolean,
+        templates: PromptTemplateSnapshot,
+        summaryMode: SummaryMode,
+        data: ChatGenerationData,
+        draft: SummaryDraftContext?,
+    ): PreparedSummaryRequest? {
+        // Raw 按预算逐步扩窗，Classic 直接读取受历史条数设置约束的近期窗口。
+        val maximumCandidates = summaryCandidateMessageLimit(
+            maxContextTokens = data.provider.contextTokens,
+            responseTokens = data.provider.maxTokens,
+            configuredMaxMessages = if (summaryMode == SummaryMode.Raw) {
+                AppModel.summaryMaxMessagesPerRequest
+            } else AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
+        )
+        val initialWindowSize =
+            if (summaryMode == SummaryMode.Classic) maximumCandidates else minOf(
+                a = INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE,
+                b = maximumCandidates,
+            )
+        val initialContext = withContext(Dispatchers.IO) {
+            mChatRepository.getSummaryGenerationContext(
+                sessionId = sessionId,
+                manual = manual,
+                maxCandidateMessages = initialWindowSize,
+                mode = summaryMode,
+                draft = draft,
+            )
+        }
+        if (initialContext.messages.isEmpty()) {
+            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.no_unsummarized_messages)
+                .tryEmit()
+            return null
+        }
+
+        // 在后台计算线程按需扩展候选窗口并构建最终摘要请求
+        return prepareSummaryRequest(
+            templates = templates,
+            sessionId = sessionId,
+            manual = manual,
+            data = data,
+            initialContext = initialContext,
+            initialWindowSize = initialWindowSize,
+            maximumCandidates = maximumCandidates,
+            mode = summaryMode,
+            draft = draft,
+        )
     }
 
     /**
@@ -2971,13 +3386,13 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * @param sessionId 请求归属的单聊会话。
      * @param provider 本轮固定的摘要模型。
      * @param request 已按单次预算选择的摘要请求。
-     * @return 完整正文，输出额度不足时展示提示并返回 null。
+     * @return 完整正文，输出额度不足时中止当前尝试。
      */
     private suspend fun generateSummaryContent(
         sessionId: Long,
         provider: LLMProvider,
         request: LLMGenerationRequest,
-    ): String? {
+    ): String {
         val response = withContext(Dispatchers.IO) {
             mLLMRepository.generateWithProvider(
                 provider = provider,
@@ -2986,12 +3401,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             )
         }
         // 中间批次与最终批次使用相同的完整性校验，截断内容不能成为下一批的记忆。
-        if (response.isOutputTokenLimitReached()) {
-            getOrNull<ChatUiState.Normal>()
-                ?.copy(dialogState = ChatDialogState.SummaryTokenLimit)?.setup()
-            return null
-        }
-        if (response.isOutputIncomplete()) throw LLMResponseException("incomplete_summary")
+        response.requireCompleteSummaryOutput()
         val content = response.content.summarySafeContent()
         check(content.isNotBlank()) { "Empty summary content" }
         currentCoroutineContext().ensureActive()
@@ -3047,13 +3457,13 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun prepareSummaryRequest(
         sessionId: Long,
         manual: Boolean,
-        data: AutoSummaryData,
+        data: ChatGenerationData,
         initialContext: ChatSummaryGenerationContext,
         initialWindowSize: Int,
         maximumCandidates: Int,
         templates: PromptTemplateSnapshot,
         mode: SummaryMode,
-        draft: SummaryDraftContext? = null,
+        draft: SummaryDraftContext?,
     ): PreparedSummaryRequest? {
         if (mode == SummaryMode.Classic) {
             return buildClassicSummaryRequest(
@@ -3093,7 +3503,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 sessionId = sessionId,
                 provider = data.provider,
                 request = prepared.request,
-            ) ?: return null
+            )
             val currentDraft = checkNotNull(generationDraft)
             generationDraft = currentDraft.copy(
                 current = currentDraft.current.copy(
@@ -3133,7 +3543,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun buildRawSummaryRequest(
         sessionId: Long,
         manual: Boolean,
-        data: AutoSummaryData,
+        data: ChatGenerationData,
         initialContext: ChatSummaryGenerationContext,
         initialWindowSize: Int,
         maximumCandidates: Int,
@@ -3209,6 +3619,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * 使用近期普通聊天上下文生成 Classic 摘要请求。
      *
      * - 手动摘要覆盖末条原文；自动摘要保留末条作为后续回复的直接上下文。
+     * - 所有入口都要求覆盖边界进入实际请求。手动触发时会提示边界缺失。
      * - 乐观快照仍校验原始消息和旧摘要，网络失败或输入变更不会推进位置。
      * @param sessionId 单聊会话 ID。
      * @param data 会话、角色及摘要模型。
@@ -3217,23 +3628,25 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * @param templates 本轮预设快照。
      * @param manual 是否允许覆盖末条消息或重做当前摘要。
      * @param draft 手动操作使用的当前草稿和历史版本。
-     * @return 可以提交的摘要请求；未找到可覆盖的消息时返回 null。
+     * @return 可以提交的摘要请求；无法覆盖目标消息时返回 null。
      */
     private suspend fun buildClassicSummaryRequest(
         sessionId: Long,
-        data: AutoSummaryData,
+        data: ChatGenerationData,
         context: ChatSummaryGenerationContext,
         windowSize: Int,
         templates: PromptTemplateSnapshot,
         manual: Boolean,
-        draft: SummaryDraftContext? = null,
+        draft: SummaryDraftContext?,
     ): PreparedSummaryRequest? {
-        val boundaryIndex =
-            if (manual) context.messages.lastIndex else context.messages.lastIndex - 1
-        val boundary = context.messages.getOrNull(boundaryIndex)?.id ?: return null
+        // 自动摘要保留末条原文，让普通 Prompt 的末条保护落在可覆盖的历史上。
+        val candidates = if (manual) context.messages else context.messages.dropLast(1)
+        val boundary = candidates.lastOrNull()?.id ?: return null
         // 读取原始图文快照后复核摘要基线，避免预算构建和写回使用不同版本。
-        val snapshot =
-            mChatRepository.getSummaryInputSnapshot(sessionId, context.messages.map { it.id })
+        val snapshot = mChatRepository.getSummaryInputSnapshot(
+            sessionId = sessionId,
+            messageIds = candidates.map { it.id },
+        )
         require(
             mChatRepository.getSummaryGenerationContext(
                 sessionId = sessionId,
@@ -3255,20 +3668,50 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             sessionId = sessionId,
             templates = templates,
             historyOverride = history,
-            providerOverride = data.provider.copy(maxTokens = AppModel.summaryResponseTokens),
-            personaOverride = data.persona,
-            sessionOverride = data.session,
+            generationData = data,
             summaryInstruction = classicSummaryInstruction(
                 templates.summarizePrompt,
                 AppModel.summaryWordsLimit
             ),
         )
+        // 正则或预算可能移除边界消息，提交后该条原文将退出普通回复的历史窗口。
+        val coversBoundary = built.inspection.items.any { item ->
+            item.sources.any { source ->
+                source.kind == PromptSourceKind.ChatHistory && source.referenceId == boundary
+            }
+        }
+        if (!coversBoundary) {
+            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
+            return null
+        }
         return PreparedSummaryRequest(
             request = built.request,
             coveredMessageId = boundary,
             summaryIdToUpdate = context.summaryToUpdate?.id,
             inputSnapshot = snapshot.withDependency(context.draftBase?.inputSnapshot),
             sourceSummaries = context.draftBase?.sources.orEmpty(),
+        )
+    }
+
+    /**
+     * 固定一次回复的角色、会话、有效身份和模型。
+     * @param sessionId 本轮回复的会话 ID。
+     * @param persona 发送时已捕获的人设，缺省时从会话解析。
+     * @return 可在原请求和候选重建间复用的回复快照。
+     */
+    private suspend fun loadReplyGenerationData(
+        sessionId: Long,
+        persona: UserPersona? = null,
+    ): ChatGenerationData {
+        val session =
+            mChatRepository.getSessionById(sessionId) ?: error("Chat session does not exist")
+        val character = mCharacterRepository.getCharacterById(session.characterId)
+            ?: error("Character does not exist")
+        return ChatGenerationData(
+            session = session,
+            persona = persona ?: mPersonas.resolve(session),
+            character = character,
+            provider = mProviderSelectionResolver.requireCharacterProvider(character),
         )
     }
 
@@ -3283,13 +3726,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * @param generationMode 生成模式（Normal, Regenerate, Continue, Impersonate）
      * @param excludedMessageId 需要从 Prompt 历史中排除的消息 ID（如重生成时的待替换消息）
      * @param historyOverride Classic 摘要已经校验的近期图文快照。
-     * @param providerOverride 摘要专用模型与回复预留；普通生成时自动解析角色模型。
      * @param summaryInstruction Classic 摘要的末尾任务模板。
      * @param templates 本次操作使用的模板快照。
      * @param userWritingDraft 扮演用户时参考的草稿。
-     * @param personaOverride 发送或摘要开始时捕获的有效身份，省略时在构建前读取。
      * @param keepLatestMessage 续写或回复待回答消息时保留末条原文。
-     * @param sessionOverride 手动摘要预览使用的表单配置；普通回复读取数据库。
+     * @param summaryOverride 回复前校验候选摘要时使用的临时记忆与覆盖边界。
+     * @param generationData 摘要模型或本轮固定的回复快照，缺省时读取当前会话和角色模型。
      * @return 构建完成的生成请求数据包装对象
      */
     private suspend fun buildGenerationRequest(
@@ -3299,24 +3741,22 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         templates: PromptTemplateSnapshot? = null,
         userWritingDraft: String? = null,
         historyOverride: ChatPromptHistoryContext? = null,
-        providerOverride: LLMProvider? = null,
         summaryInstruction: String? = null,
-        personaOverride: UserPersona? = null,
         keepLatestMessage: Boolean = false,
-        sessionOverride: ChatSession? = null,
+        summaryOverride: SummaryVersion? = null,
+        generationData: ChatGenerationData? = null,
     ): BuiltGenerationRequest {
         val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
-        // 加载会话实体与角色人设数据
-        val session = sessionOverride ?: mChatRepository.getSessionById(sessionId)
-        ?: error("Chat session does not exist")
-        val character = mCharacterRepository.getCharacterById(session.characterId)
-            ?: error("Character does not exist")
-        val persona = personaOverride ?: mPersonas.resolve(session)
+        // 重建时沿用本轮输入快照，但按当前请求的摘要边界重新读取历史。
+        val (session, persona, character, provider) = generationData ?: loadReplyGenerationData(
+            sessionId
+        )
         val generationHistory = historyOverride ?: mChatRepository.getPromptHistoryContext(
             sessionId = sessionId,
             excludedMessageId = excludedMessageId,
             maxHistoryMessages = AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
             keepLatestMessage = keepLatestMessage,
+            summaryOverride = summaryOverride,
         )
         // 收集并过滤当前会话已启用的世界书条目与递归扫描设置
         val enabledIds = mChatRepository.getSessionLorebookEntryIds(session).toSet()
@@ -3330,9 +3770,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             .filter { it.recursiveScanning }
             .map { it.id }
             .toSet()
-        // 解析角色绑定的模型服务提供商
-        val provider =
-            providerOverride ?: mProviderSelectionResolver.requireCharacterProvider(character)
         // 组装 PromptBuildContext 并调用 Prompt 构建器
         val creatorNotes = mChatRepository.getSessionCreatorNotes(session)
         val regexScripts = mRegexRepository.activeScripts(listOf(character))
@@ -3492,8 +3929,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val avatarImage = character.avatar.takeIf { it.isNotBlank() }?.let { text ->
             mFileRepository.loadAvatarBitmap(text)?.asImageBitmap()
         }
-        val hasAvailableProvider =
-            mProviderSelectionResolver.getCharacterProviderOrNull(character) != null
+        val characterProvider = mProviderSelectionResolver.getCharacterProviderOrNull(character)
+        val summaryProvider = mProviderSelectionResolver.getSummaryProviderOrNull()
+        val hasAvailableProvider = characterProvider != null
+        val hasExplicitLocalNetworkProvider = listOfNotNull(characterProvider, summaryProvider)
+            .any { provider -> isExplicitLocalNetworkHost(provider.baseUrl) }
         val sessionItem = session.toChatSessionItem(
             summary = pageData.summary,
             canResummarize = pageData.canResummarize,
@@ -3553,11 +3993,28 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             showCharacterExamplesSwitch =
                 mExampleDialogueBehaviorProvider.current() != ExampleDialogueBehavior.Disabled,
             hasPromptInspection = mLastPromptInspection != null,
-            hasAvailableProvider = hasAvailableProvider,
+            providerBannerState = if (hasAvailableProvider) {
+                ProviderBannerState.None
+            } else {
+                ProviderBannerState.NoProvider
+            },
             dialogState = dialogState,
         )
-        return LoadedChat(state = state, summaryEditor = summaryEditor)
+        return LoadedChat(
+            state = state,
+            summaryEditor = summaryEditor,
+            hasExplicitLocalNetworkProvider = hasExplicitLocalNetworkProvider,
+        )
     }
+
+    /** 按主线程最新权限快照与明确局域网配置标记收敛顶部互斥提示条状态。 */
+    private fun ChatUiState.Normal.withCurrentLocalNetworkState(): ChatUiState.Normal = copy(
+        providerBannerState = resolveProviderBannerState(
+            hasAvailableProvider = hasAvailableProvider,
+            hasExplicitLocalNetworkProvider = mHasExplicitLocalNetworkProvider,
+            localNetworkAccess = mLocalNetworkAccess,
+        ),
+    )
 
     /**
      * 将一段连续的数据库消息转换为单聊页面展示模型。
@@ -3646,6 +4103,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         // 主动发送或继续生成后展示最新输出，搜索历史窗口只用于阅读。
         if (generationState is ChatGenerationState.Requesting || generationState is ChatGenerationState.Streaming) mSearchAnchorId =
             null
+        val dialogBeforeLoad = getOrNull<ChatUiState.Normal>()?.dialogState
         val loaded = withContext(Dispatchers.IO) {
             loadNormalState(
                 sessionId = sessionId,
@@ -3664,15 +4122,15 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val currentConversation = currentState.conversationState
         val nextState = loaded.state
         if (!preserveSettingsDraft) mSummaryEditor = loaded.summaryEditor
+        mHasExplicitLocalNetworkProvider = loaded.hasExplicitLocalNetworkProvider
         // 即时世界书操作或后台恢复只刷新持久化数据，保留原表单草稿及其脏检测基线。
         val settingsState = if (preserveSettingsDraft) {
             currentState.settingsState.withRefreshedPersona(nextState.settingsState)
         } else nextState.settingsState
         // 摘要可能在读取或人设查询期间完成，旧快照不能重新打开进度弹窗。
         val latest = getOrNull<ChatUiState.Normal>() ?: return
-        val nextDialog = if (dialogState == ChatDialogState.Summarizing &&
-            latest.dialogState != ChatDialogState.Summarizing
-        ) latest.dialogState else nextState.dialogState
+        val nextDialog =
+            if (dialogState == dialogBeforeLoad) latest.dialogState else nextState.dialogState
         nextState.copy(
             imageState = mImageCoordinator.state,
             settingsState = settingsState,
@@ -3680,13 +4138,14 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 isExportActive = mChatExportJob?.isActive == true,
             ),
             conversationState = nextState.conversationState.copy(
+                summaryBudgetNoticeResId = latest.conversationState.summaryBudgetNoticeResId,
                 writingState = currentConversation.writingState,
                 inputDraft = if (mActiveWritingToken != null) currentConversation.inputDraft
                 else nextState.conversationState.inputDraft,
                 generationState = if (mActiveWritingToken != null) currentConversation.generationState
                 else nextState.conversationState.generationState,
-            )
-        ).setup()
+            ),
+        ).withCurrentLocalNetworkState().setup()
     }
 
     /**

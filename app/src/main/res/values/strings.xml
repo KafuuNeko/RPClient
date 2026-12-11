@@ -118,6 +118,9 @@
     <string name="manual">Manual</string>
     <string name="auto_summarize">Auto summarize</string>
     <string name="summary_update_every_messages">Update every messages</string>
+    <string name="summary_by_context">Summarize by context usage</string>
+    <string name="summary_context_percent">Input budget threshold</string>
+    <string name="summary_context_percent_helper">Measures estimated input before trimming against the budget left after reserving reply tokens.</string>
     <string name="summary_target_words">Target words</string>
     <string name="summary_max_messages_per_request">Max messages per request</string>
     <string name="summary_max_messages_helper">0 lets the context budget decide</string>
@@ -598,7 +601,19 @@
     <string name="choose_model">Choose Model</string>
     <string name="search_models">Search model name or ID</string>
     <string name="no_matching_models">No matching models</string>
-    <string name="model_context_tokens">Context %1$,d</string>
+    <string name="model_context_tokens">Model limit %1$,d</string>
+    <string name="model_context_detect">Detect context limit</string>
+    <string name="model_context_detect_action">Detect</string>
+    <string name="model_context_detecting">Detecting…</string>
+    <string name="model_context_use">Use value</string>
+    <string name="model_context_applied">Applied</string>
+    <string name="model_context_unavailable">Context limit unavailable for this model.</string>
+    <string name="model_context_runtime">Running context %1$,d</string>
+    <string name="model_context_input">Input limit %1$,d</string>
+    <string name="model_context_token_count">%1$,d tokens</string>
+    <string name="model_context_kind_runtime">Running context</string>
+    <string name="model_context_kind_model">Model limit</string>
+    <string name="model_context_kind_input">Input limit</string>
     <string name="model_max_output_tokens">Max output %1$,d</string>
     <string name="enabled">Enabled</string>
     <string name="enabled_desc">Will appear in main page settings after enabling</string>
@@ -1156,9 +1171,13 @@
     <string name="image_estimator_patch_41">GPT-4.1-mini (Patch)</string>
     <string name="image_estimator_patch_54">GPT-5.4 (Patch)</string>
     <string name="image_estimator_gemini">Gemini 3 · Gemini 4</string>
+    <string name="summary_budget_increase_message">The model ran out of output tokens before finishing the summary. Increase the summary output budget to %1$d tokens and retry? If the summary completes, the new budget will apply to future summaries.</string>
+    <string name="summary_budget_increase_retry">Increase and retry</string>
     <string name="summary_token_limit_title">Summary output limit reached</string>
     <string name="summary_token_limit_message">The summary reached its output token limit and was not saved. Thinking also uses this allowance. Go to Settings → “%1$s” → “%2$s” and increase “%3$s”, then try again.</string>
     <string name="summary_go_to_settings">Go to settings</string>
+    <string name="summary_output_budget_too_high_title">Summary output budget too high</string>
+    <string name="summary_output_budget_too_high_message">“%1$s” is set to %2$d tokens. The summary model has a context limit of %3$d tokens. Lower this setting to leave room for the summary input, then try again.</string>
     <string name="image_move_earlier">Move image earlier</string>
     <string name="image_more_count">%1$d more images</string>
 
@@ -1326,7 +1345,7 @@
     <string name="character_background_enable_confirm">Enable</string>
     <string name="character_background_enable_later">Not now</string>
     <string name="provider_system_prompt">Model System Prompt</string>
-    <string name="provider_system_prompt_description">Always placed first in every request using this model, including summaries and connection tests. Not counted toward the context budget; reserve space yourself. Leave blank to disable.</string>
+    <string name="provider_system_prompt_description">Always placed first in every request using this model, including summaries and connection tests. It counts toward the input budget for chats, stories, and summaries. Leave blank to disable.</string>
     <string name="provider_system_prompt_placeholder">Optional instructions for this model</string>
     <string name="json_export_failed">Could not export the file. Please try again.</string>
     <string name="json_export_raw_notice">This log cannot be formatted. The saved text will be exported instead.</string>
@@ -1566,4 +1585,8 @@
     <string name="about_privacy_notice">Privacy &amp; Data Notice</string>
     <string name="about_privacy_notice_desc">Local storage, zero telemetry, and data flow</string>
     <string name="about_privacy_notice_action">View</string>
+    <string name="clipboard_text_too_large">The text is too large to copy.</string>
+    <string name="provider_lan_allow">Allow access to models on the local network</string>
+    <string name="provider_lan_open_settings">Open settings to allow local network access</string>
+    <string name="generation_error_network_lan_hint">Could not reach the model service. Check your connection. If the model runs on another device on your network, allow local network access in the model configuration.</string>
 </resources>

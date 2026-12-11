@@ -46,6 +46,10 @@ class LLMModelCatalogFailuresTest {
             classifyModelCatalogFailure(IOException("private host")),
         )
         assertEquals(
+            LLMModelCatalogFailure.Network,
+            classifyModelCatalogFailure(SecurityException("local network permission denied")),
+        )
+        assertEquals(
             LLMModelCatalogFailure.InvalidResponse,
             classifyModelCatalogFailure(LLMModelCatalogInvalidResponseException()),
         )

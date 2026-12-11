@@ -85,7 +85,8 @@ import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.LocalPageBubbleOpacity
 import me.kafuuneko.rpclient.ui.widgets.LocalPageTopBarOpacity
-import me.kafuuneko.rpclient.ui.widgets.NoProviderBanner
+import me.kafuuneko.rpclient.ui.widgets.ProviderStatusBanner
+import me.kafuuneko.rpclient.ui.widgets.SummaryBudgetNotice
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.RpAvatar
 import me.kafuuneko.rpclient.ui.widgets.pageSurfaceBlur
@@ -164,8 +165,19 @@ internal fun GroupChatNormalPage(
                     .fillMaxSize()
                     .padding(padding),
             ) {
-                if (!state.hasAvailableProvider) {
-                    NoProviderBanner(onClick = { emitIntent(GroupChatUiIntent.OpenProviderSettings) })
+                ProviderStatusBanner(
+                    bannerState = state.providerBannerState,
+                    onOpenProviderSettings = { emitIntent(GroupChatUiIntent.OpenProviderSettings) },
+                    onAllowLocalNetwork = { openSettings ->
+                        emitIntent(GroupChatUiIntent.AllowLocalNetwork(openSettings = openSettings))
+                    },
+                )
+                conversation.summaryBudgetNoticeResId?.let { messageResId ->
+                    SummaryBudgetNotice(
+                        messageResId = messageResId,
+                        onOpenSettings = { emitIntent(GroupChatUiIntent.OpenSummarySettings) },
+                        onDismiss = { emitIntent(GroupChatUiIntent.DismissSummaryBudgetNotice) },
+                    )
                 }
                 MemberRail(
                     members = state.members,
@@ -563,6 +575,9 @@ private fun GroupChatMessageBubble(
         editingDraft = editingDraft,
         onToggleThinkBlock = { blockId ->
             emitIntent(GroupChatUiIntent.ToggleThinkBlock(blockId))
+        },
+        onCopyCodeBlock = { code ->
+            emitIntent(GroupChatUiIntent.CopyCodeBlock(code))
         },
         onEditingDraftChange = { text ->
             emitIntent(GroupChatUiIntent.ChangeEditingMessageDraft(text))

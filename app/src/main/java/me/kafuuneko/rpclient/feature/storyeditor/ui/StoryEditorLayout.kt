@@ -50,6 +50,8 @@ import me.kafuuneko.rpclient.ui.dialog.LoadingDialog
 import me.kafuuneko.rpclient.ui.dialog.PromptInspectorDialog
 import me.kafuuneko.rpclient.ui.dialog.StoryChapterDestinationOption
 import me.kafuuneko.rpclient.ui.dialog.StoryMoveChapterDialog
+import me.kafuuneko.rpclient.ui.dialog.SummaryBudgetIncreaseDialog
+import me.kafuuneko.rpclient.ui.dialog.SummaryOutputBudgetDialog
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.PageBackdrop
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
@@ -154,6 +156,18 @@ private fun EditorDialogSwitch(
                     onClick = { StoryEditorUiIntent.DiscardStorySettingsChanges.emit() },
                 ),
             ),
+        )
+
+        is StoryEditorDialogState.ConfirmSummaryBudgetIncrease -> SummaryBudgetIncreaseDialog(
+            proposedTokens = dialogState.proposedTokens,
+            onDecision = { StoryEditorUiIntent.ResolveSummaryBudgetIncrease(it).emit() },
+        )
+
+        is StoryEditorDialogState.SummaryOutputBudgetTooHigh -> SummaryOutputBudgetDialog(
+            responseTokens = dialogState.responseTokens,
+            contextTokens = dialogState.contextTokens,
+            onDismissRequest = { StoryEditorUiIntent.DismissDialog.emit() },
+            onOpenSettings = { StoryEditorUiIntent.OpenSummarySettings.emit() },
         )
 
         StoryEditorDialogState.SummaryTokenLimit -> AppConfirmDialog(

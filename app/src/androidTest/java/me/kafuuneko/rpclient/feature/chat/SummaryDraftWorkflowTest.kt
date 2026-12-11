@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -46,6 +47,7 @@ import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.model.SummaryEditorUiState
 import okio.buffer
 import okio.source
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,7 +75,8 @@ class SummaryDraftWorkflowTest {
         // 备份设备偏好，再建立仅用于本测试的模型端点。
         mPreferences = listOf(
             AppModel.currentLLMProvider, AppModel.summaryLLMProvider,
-            AppModel.summaryMode.toLong(), AppModel.summaryMaxMessagesPerRequest.toLong()
+            AppModel.summaryMode.toLong(), AppModel.summaryMaxMessagesPerRequest.toLong(),
+            AppModel.summaryResponseTokens.toLong(),
         )
         mServer = SummaryServer()
         mProviderId = mDatabase.getLLMProviderDao().insertOrReplace(
@@ -88,6 +91,7 @@ class SummaryDraftWorkflowTest {
         AppModel.summaryLLMProvider = mProviderId
         AppModel.summaryMode = SummaryMode.Raw.persistedValue
         AppModel.summaryMaxMessagesPerRequest = 0
+        AppModel.summaryResponseTokens = 512
     }
 
     /** 清理独立数据并恢复偏好，取消服务端等待避免遗留后台线程。 */
@@ -100,6 +104,7 @@ class SummaryDraftWorkflowTest {
             AppModel.summaryLLMProvider = mPreferences[1]
             AppModel.summaryMode = mPreferences[2].toInt()
             AppModel.summaryMaxMessagesPerRequest = mPreferences[3].toInt()
+            AppModel.summaryResponseTokens = mPreferences[4].toInt()
         }
         if (mGroupId != 0L) mGroups.deleteSession(mGroupId)
         if (mCharacterId != 0L) GlobalContext.get().get<CharacterRepository>()
@@ -147,6 +152,7 @@ class SummaryDraftWorkflowTest {
                         latestMessageId = it.conversationState.messages.lastOrNull()?.id?.toLongOrNull(),
                         settings = it.page == ChatPage.Settings,
                         summarizing = it.dialogState == ChatDialogState.Summarizing,
+                        proposedTokens = (it.dialogState as? ChatDialogState.ConfirmSummaryBudgetIncrease)?.proposedTokens,
                         confirmDiscard = it.dialogState == ChatDialogState.UnsavedSettingsChanges,
                     )
                 },
@@ -158,6 +164,7 @@ class SummaryDraftWorkflowTest {
                             Action.Edit -> ChatUiIntent.ChangeSummary("D")
                             Action.Name -> ChatUiIntent.ChangeUserName("Draft persona name")
                             Action.Cancel -> ChatUiIntent.CancelSummary
+                            Action.Increase -> ChatUiIntent.ResolveSummaryBudgetIncrease(true)
                             Action.Restore -> ChatUiIntent.RestorePreviousSummary
                             Action.Save -> ChatUiIntent.SaveSettings
                             Action.Back -> ChatUiIntent.Back
@@ -248,6 +255,7 @@ class SummaryDraftWorkflowTest {
                         latestMessageId = it.conversationState.messages.lastOrNull()?.id,
                         settings = it.page == GroupChatPage.Settings,
                         summarizing = it.dialogState == GroupChatDialogState.Summarizing,
+                        proposedTokens = (it.dialogState as? GroupChatDialogState.ConfirmSummaryBudgetIncrease)?.proposedTokens,
                         confirmDiscard = it.dialogState == GroupChatDialogState.UnsavedSettingsChanges,
                     )
                 },
@@ -259,6 +267,7 @@ class SummaryDraftWorkflowTest {
                             Action.Edit -> GroupChatUiIntent.ChangeSummary("D")
                             Action.Name -> GroupChatUiIntent.ChangeUserName("Draft persona name")
                             Action.Cancel -> GroupChatUiIntent.CancelSummary
+                            Action.Increase -> GroupChatUiIntent.ResolveSummaryBudgetIncrease(true)
                             Action.Restore -> GroupChatUiIntent.RestorePreviousSummary
                             Action.Save -> GroupChatUiIntent.SaveSettings
                             Action.Back -> GroupChatUiIntent.Back
@@ -395,20 +404,32 @@ class SummaryDraftWorkflowTest {
         mServer.releaseReplayCanceled.countDown()
         // 取消产生的中间稿不入库，再次完成并保存后可以读回每一批。
         workflow.emit(Action.Generate)
+        // 第二批被截断时，第一批的临时正文也不能发布。确认后两批都使用新预算。
+        val proposal = workflow.await { it.proposedTokens == 1024 }
+        assertEquals("Batch G", proposal.summary.text)
+        assertEquals(combined, workflow.persisted())
+        workflow.emit(Action.Increase)
         workflow.await { it.summary.text == "Saved L" && !it.summarizing }
+        assertEquals(1024, AppModel.summaryResponseTokens)
+        assertEquals(listOf(512, 512, 1024, 1024), mServer.requests.takeLast(4).map {
+            JSONObject(it).getInt("max_tokens")
+        })
+        assertFalse(mServer.requests.takeLast(2).any { it.contains("Discarded batch") })
+        assertTrue(mServer.requests.last().contains("Saved K"))
         workflow.emit(Action.Save)
         workflow.await { !it.settings }
         assertEquals("Saved L", workflow.persisted().content)
         assertEquals("Saved K", workflow.previousPersisted()?.content)
     }
 
-    private enum class Action { Open, Generate, Edit, Name, Cancel, Restore, Save, Back, Discard }
+    private enum class Action { Open, Generate, Edit, Name, Cancel, Increase, Restore, Save, Back, Discard }
 
     private data class Snapshot(
         val summary: SummaryEditorUiState,
         val latestMessageId: Long?,
         val settings: Boolean,
         val summarizing: Boolean,
+        val proposedTokens: Int?,
         val confirmDiscard: Boolean,
     )
 
@@ -431,7 +452,7 @@ class SummaryDraftWorkflowTest {
         val replayCancelRequest = CountDownLatch(1)
         val releaseCanceled = CountDownLatch(1)
         val releaseReplayCanceled = CountDownLatch(1)
-        val requests = mutableListOf<String>()
+        val requests = CopyOnWriteArrayList<String>()
         val finished = CompletableFuture<Unit>()
 
         init {
@@ -441,7 +462,7 @@ class SummaryDraftWorkflowTest {
                     val responses = listOf(
                         "B", "C", "Ignored", "E", "Batch F", "Batch G",
                         "Replay H", "Replay I", "Canceled J", "Ignored",
-                        "Saved K", "Saved L",
+                        "Discarded batch", "Truncated", "Saved K", "Saved L",
                     )
                     for ((index, content) in responses.withIndex()) {
                         mSocket.accept().use { socket ->
@@ -469,8 +490,9 @@ class SummaryDraftWorkflowTest {
                                     check(releaseReplayCanceled.await(10, TimeUnit.SECONDS))
                                 }
                             } else {
+                                val reason = if (content == "Truncated") "length" else "stop"
                                 val body =
-                                    """{"choices":[{"message":{"role":"assistant","content":"$content"},"finish_reason":"stop"}]}""".toByteArray()
+                                    """{"choices":[{"message":{"role":"assistant","content":"$content"},"finish_reason":"$reason"}]}""".toByteArray()
                                 socket.getOutputStream().apply {
                                     write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
                                     write(body)

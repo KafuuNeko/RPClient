@@ -59,11 +59,13 @@ import me.kafuuneko.rpclient.feature.llmproviderlist.presentation.LLMProviderLis
 import me.kafuuneko.rpclient.feature.llmproviderlist.presentation.LLMProviderListUiState
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.LocalNetworkAccessBanner
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
@@ -128,6 +130,17 @@ private fun LLMProviderListNormal(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (state.localNetworkBannerState is LocalNetworkBannerState.Visible) {
+                item(key = "local_network_access_banner") {
+                    LocalNetworkAccessBanner(
+                        bannerState = state.localNetworkBannerState,
+                        onClick = { LLMProviderListUiIntent.AllowLocalNetwork().emit() },
+                        onOpenSettings = {
+                            LLMProviderListUiIntent.AllowLocalNetwork(openSettings = true).emit()
+                        },
+                    )
+                }
+            }
             item {
                 RpSectionHeader(
                     title = stringResource(R.string.all_models),

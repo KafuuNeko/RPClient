@@ -43,11 +43,47 @@ fun Modifier.draggableScrollIndicator(
     color: Color = MaterialTheme.colorScheme.outline.copy(alpha = SCROLL_INDICATOR_THUMB_OPACITY),
     thumbThickness: Dp = ScrollIndicatorThickness,
 ): Modifier {
+    val scroll = remember(state) {
+        object : PixelScrollIndicatorState {
+            override val value get() = state.value
+            override val maxValue get() = state.maxValue
+            override val viewportSize get() = state.viewportSize
+            override val isScrolling get() = state.isScrollInProgress
+            override suspend fun scrollTo(offset: Int) {
+                state.scrollTo(offset)
+            }
+        }
+    }
+    return draggableScrollIndicator(scroll, color, thumbThickness)
+}
+
+/** 向像素滚动指示器提供原生视图或 Compose 容器的滚动范围。 */
+internal interface PixelScrollIndicatorState {
+    val value: Int
+    val maxValue: Int
+    val viewportSize: Int
+    val isScrolling: Boolean
+    suspend fun scrollTo(offset: Int)
+}
+
+/**
+ * 为提供像素滚动范围的容器安装可拖动指示器。
+ * @param state 视口尺寸、滚动范围及定位动作。
+ * @param color 滑块颜色。
+ * @param thumbThickness 滑块宽度。
+ * @return 绘制指示器并响应拖动的 Modifier。
+ */
+@Composable
+internal fun Modifier.draggableScrollIndicator(
+    state: PixelScrollIndicatorState,
+    color: Color = MaterialTheme.colorScheme.outline.copy(alpha = SCROLL_INDICATOR_THUMB_OPACITY),
+    thumbThickness: Dp = ScrollIndicatorThickness,
+): Modifier {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val thumbDraggedState = remember { mutableStateOf(false) }
     val indicatorAlpha = rememberScrollIndicatorAlpha(
-        state = state,
+        isScrolling = remember(state) { { state.isScrolling } },
         thumbDraggedState = thumbDraggedState,
     )
 
@@ -145,7 +181,7 @@ private data class ScrollIndicatorGeometry(
 /** 从滚动状态计算指示器几何，供绘制与拖动共用。 */
 private fun Density.calculateScrollIndicatorGeometry(
     containerLength: Float,
-    state: ScrollState,
+    state: PixelScrollIndicatorState,
 ): ScrollIndicatorGeometry? {
     // 部分文本框仅维护视口与最大偏移，总尺寸需要由两者重建。
     val viewportSize = state.viewportSize.toFloat()

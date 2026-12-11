@@ -32,6 +32,12 @@ sealed class LLMProviderEditUiIntent {
 
     data class ChangeBaseUrl(val value: String) : LLMProviderEditUiIntent()
 
+    data class LocalNetworkPermissionChanged(
+        val showRationale: Boolean,
+    ) : LLMProviderEditUiIntent()
+
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : LLMProviderEditUiIntent()
+
     data object ShowApiKeyEditor : LLMProviderEditUiIntent()
 
     data class ConfirmApiKeyReplacement(val value: String) : LLMProviderEditUiIntent()
@@ -79,6 +85,10 @@ sealed class LLMProviderEditUiIntent {
     data class ChangeMaxTokens(val value: String) : LLMProviderEditUiIntent()
 
     data class ChangeContextTokens(val value: String) : LLMProviderEditUiIntent()
+
+    data object DetectContextLimit : LLMProviderEditUiIntent()
+
+    data object ApplyDetectedContextLimit : LLMProviderEditUiIntent()
 
     data class ChangeTokenEstimateReservePercent(val value: Int) : LLMProviderEditUiIntent()
 

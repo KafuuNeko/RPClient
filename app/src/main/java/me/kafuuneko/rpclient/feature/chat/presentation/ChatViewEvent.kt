@@ -15,4 +15,7 @@ sealed class ChatViewEvent : IViewEvent {
     data class OpenSession(val sessionId: String) : ChatViewEvent()
 
     data class OpenChatExporter(val fileName: String) : ChatViewEvent()
+
+    /** 请求 Android 17 局域网访问权限，或永久拒绝后跳转应用详情页。 */
+    data class RequestLocalNetworkAccess(val openSettings: Boolean) : ChatViewEvent()
 }

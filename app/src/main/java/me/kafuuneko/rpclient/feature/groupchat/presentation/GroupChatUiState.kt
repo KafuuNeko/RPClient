@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.groupchat.presentation
 
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.ImageBitmap
 import me.kafuuneko.rpclient.model.ModelSettingsGuideContent
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatAvailableCharacterItem
@@ -14,6 +15,7 @@ import me.kafuuneko.rpclient.libs.media.MessageImageState
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
+import me.kafuuneko.rpclient.model.ProviderBannerState
 import me.kafuuneko.rpclient.model.SummaryEditorUiState
 
 /** 群聊页面状态树，统一承载会话、成员、消息、设置草稿和生成状态。 */
@@ -49,11 +51,15 @@ sealed class GroupChatUiState {
         val settingsState: GroupChatSettingsState,
         /** 当前会话是否存在可供查看的 Prompt 明细。 */
         val hasPromptInspection: Boolean = false,
-        /** 当前是否存在可用于生成的模型配置。 */
-        val hasAvailableProvider: Boolean = true,
+        /** 顶栏下方的模型状态互斥提示条，统一承载无模型与局域网授权引导。 */
+        val providerBannerState: ProviderBannerState = ProviderBannerState.None,
         /** 当前页面互斥展示的对话框状态。 */
         val dialogState: GroupChatDialogState = GroupChatDialogState.None
-    ) : GroupChatUiState()
+    ) : GroupChatUiState() {
+        /** 当前是否存在可用于生成的模型配置，由顶部提示条状态唯一推导。 */
+        val hasAvailableProvider: Boolean
+            get() = providerBannerState !is ProviderBannerState.NoProvider
+    }
 
     data class Finished(val previous: GroupChatUiState) : GroupChatUiState()
 
@@ -97,6 +103,8 @@ data class GroupChatConversationState(
     /** 搜索历史位置；非空时禁止流式更新抢回底部。 */
     val searchAnchorMessageId: Long? = null,
     val canLoadNewerMessages: Boolean = false,
+    /** 回复前摘要失败后可关闭的预算提示。 */
+    @param:StringRes val summaryBudgetNoticeResId: Int? = null,
 )
 
 /** 群聊设置草稿、候选成员与世界书选择子状态。 */
@@ -171,8 +179,17 @@ sealed class GroupChatDialogState {
 
     data object Summarizing : GroupChatDialogState()
 
+    /** 展示本次可试用、完成摘要后可写入全局设置的翻倍预算。 */
+    data class ConfirmSummaryBudgetIncrease(val proposedTokens: Int) : GroupChatDialogState()
+
     /** 摘要被输出额度截断，等待用户前往全局设置调整。 */
     data object SummaryTokenLimit : GroupChatDialogState()
+
+    /** 摘要输出预算已占满模型上下文，展示本次触发时的配置值。 */
+    data class SummaryOutputBudgetTooHigh(
+        val responseTokens: Int,
+        val contextTokens: Int,
+    ) : GroupChatDialogState()
 
     data object None : GroupChatDialogState()
 
@@ -210,6 +227,8 @@ sealed class GroupChatDialogState {
         val message: String,
         /** 是否提供「重试」确认按钮；关闭弹窗即放弃本次上下文重试。 */
         val canRetry: Boolean = false,
+        /** 保留原重试上下文时，仍可前往模型配置检查局域网权限。 */
+        val showModelSettings: Boolean = false,
     ) : GroupChatDialogState()
 
     data class ModelSettingsGuide(

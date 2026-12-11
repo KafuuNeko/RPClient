@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.chat.presentation
 
+import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.model.ModelSettingsGuideContent
 import me.kafuuneko.rpclient.feature.chat.model.ChatCharacterItem
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
@@ -12,6 +13,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 import me.kafuuneko.rpclient.model.ChatWritingState
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
+import me.kafuuneko.rpclient.model.ProviderBannerState
 import me.kafuuneko.rpclient.model.SummaryEditorUiState
 
 /** 单聊页面状态树，覆盖会话加载、聊天、设置、编辑和对话框状态。 */
@@ -45,11 +47,15 @@ sealed class ChatUiState {
         val showCharacterExamplesSwitch: Boolean = true,
         /** 当前会话是否存在可供查看的 Prompt 明细。 */
         val hasPromptInspection: Boolean = false,
-        /** 当前是否存在可用于生成的模型配置。 */
-        val hasAvailableProvider: Boolean = true,
+        /** 顶栏下方的模型状态互斥提示条，统一承载无模型与局域网授权引导。 */
+        val providerBannerState: ProviderBannerState = ProviderBannerState.None,
         /** 当前页面互斥展示的对话框状态。 */
         val dialogState: ChatDialogState = ChatDialogState.None
-    ) : ChatUiState()
+    ) : ChatUiState() {
+        /** 当前是否存在可用于生成的模型配置，由顶部提示条状态唯一推导。 */
+        val hasAvailableProvider: Boolean
+            get() = providerBannerState !is ProviderBannerState.NoProvider
+    }
 
     data class Finished(val previous: ChatUiState) : ChatUiState()
 
@@ -107,6 +113,8 @@ data class ChatConversationState(
     /** 搜索历史位置；非空时禁止流式更新抢回底部。 */
     val searchAnchorMessageId: String? = null,
     val canLoadNewerMessages: Boolean = false,
+    /** 回复前摘要失败后可关闭的预算提示。 */
+    @param:StringRes val summaryBudgetNoticeResId: Int? = null,
 )
 
 /** 单聊设置页与会话快捷弹窗共用的世界书分组状态。 */
@@ -138,8 +146,17 @@ sealed class ChatDialogState {
     /** 代写失败后保留错误原因，直到用户关闭提示。 */
     data class WritingFailure(val message: String) : ChatDialogState()
 
+    /** 展示本次可试用、完成摘要后可写入全局设置的翻倍预算。 */
+    data class ConfirmSummaryBudgetIncrease(val proposedTokens: Int) : ChatDialogState()
+
     /** 摘要被输出额度截断，等待用户前往全局设置调整。 */
     data object SummaryTokenLimit : ChatDialogState()
+
+    /** 摘要输出预算已占满模型上下文，展示本次触发时的配置值。 */
+    data class SummaryOutputBudgetTooHigh(
+        val responseTokens: Int,
+        val contextTokens: Int,
+    ) : ChatDialogState()
 
     data object None : ChatDialogState()
 
@@ -199,6 +216,8 @@ sealed class ChatDialogState {
         val message: String,
         /** 是否提供「重试」确认按钮；关闭弹窗即放弃本次上下文重试。 */
         val canRetry: Boolean = false,
+        /** 保留原重试上下文时，仍可前往模型配置检查局域网权限。 */
+        val showModelSettings: Boolean = false,
     ) : ChatDialogState()
 
     data class ModelSettingsGuide(

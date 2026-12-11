@@ -130,6 +130,7 @@ internal data class ConversationMessageItem(
  * @param editing 当前消息是否处于内联编辑态
  * @param editingDraft 当前消息编辑草稿文本
  * @param onToggleThinkBlock 切换推理块展开或折叠的回调
+ * @param onCopyCodeBlock 点击正文中 Markdown 代码块复制图标的回调
  * @param onEditingDraftChange 编辑草稿内容变化的回调
  * @param onSaveEdit 提交编辑结果的回调
  * @param onCancelEdit 取消编辑的回调
@@ -145,6 +146,7 @@ internal fun ConversationMessageBubble(
     editing: Boolean,
     editingDraft: String,
     onToggleThinkBlock: (String) -> Unit,
+    onCopyCodeBlock: (String) -> Unit,
     onEditingDraftChange: (String) -> Unit,
     onSaveEdit: () -> Unit,
     onCancelEdit: () -> Unit,
@@ -180,6 +182,7 @@ internal fun ConversationMessageBubble(
                 editingDraft = editingDraft,
                 onBubbleClick = { showActions = !showActions },
                 onToggleThinkBlock = onToggleThinkBlock,
+                onCopyCodeBlock = onCopyCodeBlock,
                 onEditingDraftChange = onEditingDraftChange,
                 onSaveEdit = onSaveEdit,
                 onCancelEdit = onCancelEdit,
@@ -246,6 +249,7 @@ private fun ConversationBubbleCard(
     editingDraft: String,
     onBubbleClick: () -> Unit,
     onToggleThinkBlock: (String) -> Unit,
+    onCopyCodeBlock: (String) -> Unit,
     onEditingDraftChange: (String) -> Unit,
     onSaveEdit: () -> Unit,
     onCancelEdit: () -> Unit,
@@ -322,6 +326,7 @@ private fun ConversationBubbleCard(
                     expandedThinkBlockIds = expandedThinkBlockIds,
                     isUser = isUser,
                     onToggleThinkBlock = onToggleThinkBlock,
+                    onCopyCodeBlock = onCopyCodeBlock,
                 )
             }
         }
@@ -421,6 +426,7 @@ private fun ConversationMessageContent(
     expandedThinkBlockIds: Set<String>,
     isUser: Boolean,
     onToggleThinkBlock: (String) -> Unit,
+    onCopyCodeBlock: (String) -> Unit,
 ) {
     // 扮演用户流式输出时可能出现主色用户气泡，需要为等待提示切换高对比前景色。
     val waitingTextColor = if (isUser) {
@@ -449,6 +455,7 @@ private fun ConversationMessageContent(
                         MarkdownMessageText(
                             content = part.content,
                             isUser = isUser,
+                            onCopyCodeBlock = onCopyCodeBlock,
                         )
                     }
                 }
@@ -705,6 +712,7 @@ private fun ConversationMessageBubblePreview() {
                 editing = false,
                 editingDraft = "",
                 onToggleThinkBlock = {},
+                onCopyCodeBlock = {},
                 onEditingDraftChange = {},
                 onSaveEdit = {},
                 onCancelEdit = {},
@@ -747,6 +755,7 @@ private fun ConversationMessageBubblePreview() {
                 editing = false,
                 editingDraft = "",
                 onToggleThinkBlock = {},
+                onCopyCodeBlock = {},
                 onEditingDraftChange = {},
                 onSaveEdit = {},
                 onCancelEdit = {},
@@ -772,6 +781,7 @@ private fun ConversationMessageBubblePreview() {
                 editing = false,
                 editingDraft = "",
                 onToggleThinkBlock = {},
+                onCopyCodeBlock = {},
                 onEditingDraftChange = {},
                 onSaveEdit = {},
                 onCancelEdit = {},

@@ -11,6 +11,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
+import com.google.gson.JsonArray
 import com.google.gson.JsonParser
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -112,7 +113,12 @@ class CharacterCardExportTest {
         val document =
             JsonParser.parseString(CharacterCardPngCodec.readCharacterJson(png)).asJsonObject
         val original = JsonParser.parseString(mCards.exportJson(id)).asJsonObject
-        assertEquals(original.get("data"), document.get("data"))
+        // PNG 优先读取 V3 块，须完整保留 V2 数据并补齐 V3 的群聊开场白数组。
+        val expectedData = original.getAsJsonObject("data").apply {
+            add("group_only_greetings", JsonArray())
+        }
+        assertEquals("chara_card_v3", document.get("spec").asString)
+        assertEquals(expectedData, document.get("data"))
     }
 
     /** 混合 PNG／JSON ZIP 可再次导入，重名角色与重复选择均按原有规则处理。 */
