@@ -247,6 +247,7 @@ class ChatSettingsRecoveryTest {
                     val notification = async(start = CoroutineStart.UNDISPATCHED) {
                         withTimeout(15_000) { vm.viewEventFlow.first() }
                     }
+                    // 此成员没有私有记忆，直接尝试删除即可触发同一条失败路径。
                     vm.emit(intent)
                     notification.await().consumeIfNotHandled {
                         assertEquals(

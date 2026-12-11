@@ -27,6 +27,9 @@ interface PromptPreferences {
     /** 示例聊天边界标记。 */
     val newExampleChatPrompt: String
 
+    /** 普通回复缺少末尾用户轮次时使用的角色回复引导。 */
+    val characterReplyNudgePrompt: String
+
     /** 续写引导提示词。 */
     val continueNudgePrompt: String
 

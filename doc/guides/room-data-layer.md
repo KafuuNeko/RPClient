@@ -272,11 +272,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
 ## 10. 数据库版本与迁移
 
-1. 新增、删除、修改 Entity 字段时必须更新 `AppDatabase.version`。
-2. 开发初期可以 destructive migration，但涉及用户真实数据后必须补 migration。
-3. Room Migration 只负责数据库结构及库内数据变换，不承担 SharedPreferences、文件或跨存储迁移。
-4. 修改 Converter 会影响已存数据时，必须说明兼容策略。
-5. `exportSchema` 是否开启按发布策略决定；需要稳定迁移时建议开启并纳入版本管理。
+- 先读取最新版本 Tag 中的 `AppDatabase.version` 和导出 Schema。每个应用版本若有 Room 结构变更，目标版本为 Tag 中已发布的 Room 版本加一。结构没有变化时沿用已发布版本。
+- 最新版本 Tag 之后再次调整 Room 结构时，沿用同一个目标 Room 版本。直接更新从已发布结构到最终结构的迁移、导出 Schema 和测试，无需为开发中间结构增加版本号或迁移路径。
+- 开发初期可以 destructive migration，但涉及用户真实数据后必须补 migration。
+- Room Migration 只负责数据库结构及库内数据变换，不承担 SharedPreferences、文件或跨存储迁移。
+- 修改 Converter 会影响已存数据时，必须说明兼容策略。
+- `exportSchema` 是否开启按发布策略决定；需要稳定迁移时建议开启并纳入版本管理。
 
 Room 快速检查：
 
@@ -290,6 +291,8 @@ Room 快速检查：
 ---
 
 ## 11. 跨存储业务升级
+
+编写升级步骤前，按 [兼容基线](../coding-guidelines.md#兼容基线) 对照最新版本 Tag 确认来源版本和需要保留的数据。迁移以受支持的已发布状态为起点，以本次交付的最终状态为目标，测试验证这条路径。
 
 SharedPreferences、文件、角色扩展 JSON 与 Room 之间的迁移统一放在 `libs/upgrade/`：
 

@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.room.repository
 
 import androidx.room.withTransaction
 import com.google.gson.Gson
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
 import me.kafuuneko.rpclient.libs.regex.normalizeRegexScriptIds
 import me.kafuuneko.rpclient.libs.regex.toEntity
@@ -25,7 +26,8 @@ class CharacterRepository(
     private val mAppDatabase: AppDatabase,
     private val mGson: Gson,
     private val mRegexCodec: RegexScriptCodec,
-    private val mImages: MessageImageRepository
+    private val mImages: MessageImageRepository,
+    private val mMemory: MemoryRepository
 ) {
     private val mCharacterDao = mAppDatabase.getCharacterDao()
     private val mCharacterLLMProviderAssociationDao =
@@ -194,6 +196,10 @@ class CharacterRepository(
         }
     }
 
+    /** 检查所选角色是否包含需要确认的单聊。 */
+    suspend fun hasAssociatedChats(ids: List<Long>): Boolean =
+        ids.chunked(900).any { mCharacterDao.hasAssociatedChats(it) }
+
     /**
      * 删除指定角色。
      *
@@ -230,6 +236,7 @@ class CharacterRepository(
             for (id in characterIds) {
                 val character = mCharacterDao.getCharacterById(id) ?: continue
                 mAppDatabase.getChatSessionDao().getSessionsByCharacterId(id).forEach { session ->
+                    mMemory.conversationDeleted(MemoryTarget.Chat(session.id))
                     mImages.deleteInTransaction(
                         mutation = this,
                         type = MessageType.Single,

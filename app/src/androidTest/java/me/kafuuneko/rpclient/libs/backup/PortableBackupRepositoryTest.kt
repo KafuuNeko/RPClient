@@ -1,33 +1,64 @@
 package me.kafuuneko.rpclient.libs.backup
 
 import android.content.Context
-import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
-import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
-import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import android.content.ContextWrapper
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import me.kafuuneko.rpclient.createAppModules
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.appearance.BackgroundPage
 import me.kafuuneko.rpclient.libs.appearance.PageBackground
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.memory.MemoryDraft
+import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.Character
+import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
+import me.kafuuneko.rpclient.libs.room.entity.GroupChatMember
+import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
+import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.entity.MemorySourceEntity
+import me.kafuuneko.rpclient.libs.room.entity.MemorySourceFields
+import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
+import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
+import me.kafuuneko.rpclient.libs.room.repository.MessageImageRepository
 import me.kafuuneko.rpclient.libs.room.repository.PageBackgroundRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.StoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.room.withTestPersonas
@@ -44,6 +75,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.android.ext.koin.androidContext
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 
 /** 使用隔离目录和真实 SQLite 验证备份与 Develop 搜索、背景资源的兼容性。 */
 @RunWith(AndroidJUnit4::class)
@@ -53,17 +87,20 @@ class PortableBackupRepositoryTest {
     private lateinit var primary: AppDatabase
     private lateinit var logs: RequestLogDatabase
     private var previousPresetId = -1L
+    private var previousAgentPolicyId = AgentPolicy.BUILTIN_ID
 
     /** 所有数据库和文件均位于本项测试的临时目录。 */
     @Before
     fun setUp() {
         previousPresetId = AppModel.activePromptPresetId
+        previousAgentPolicyId = AppModel.activeAgentPolicyId
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         root = File(base.cacheDir, "portable-test-${UUID.randomUUID()}").apply { mkdirs() }
         context = object : ContextWrapper(base) {
             override fun getDataDir(): File = root
             override fun getFilesDir(): File = File(root, "files").apply { mkdirs() }
             override fun getCacheDir(): File = File(root, "cache").apply { mkdirs() }
+            override fun getNoBackupFilesDir(): File = File(root, "no_backup").apply { mkdirs() }
             override fun getDir(name: String, mode: Int): File =
                 File(root, "app_$name").apply { mkdirs() }
 
@@ -83,6 +120,7 @@ class PortableBackupRepositoryTest {
     @After
     fun tearDown() {
         AppModel.activePromptPresetId = previousPresetId
+        AppModel.activeAgentPolicyId = previousAgentPolicyId
         primary.close()
         logs.close()
         root.deleteRecursively()
@@ -99,7 +137,9 @@ class PortableBackupRepositoryTest {
         File(
             root,
             "shared_prefs/" + AppModel.kotprefName + ".xml"
-        ).writeText("<map><long name=\"activePromptPresetId\" value=\"$presetId\" /></map>")
+        ).writeText(
+            """<map><long name="activePromptPresetId" value="$presetId" /><long name="activeAgentPolicyId" value="999" /></map>""",
+        )
         val db = primary.openHelper.writableDatabase
         db.execSQL(sql = "INSERT INTO search_chunks(rowid, kind, sourceId, parentId, revision, position, tokens) VALUES(42, 1, 7, 3, 1, 0, 'hello world')")
         db.execSQL("INSERT OR REPLACE INTO search_progress(kind, cursor, complete) VALUES(-2, 2, 1)")
@@ -184,6 +224,10 @@ class PortableBackupRepositoryTest {
                 .contains("value=\"$presetId\"")
         )
         assertEquals(presetId, restoredPreset.presetId)
+        assertTrue(
+            File(root, "shared_prefs/" + AppModel.kotprefName + ".xml").readText()
+                .contains("""name="activeAgentPolicyId" value="${AgentPolicy.BUILTIN_ID}""""),
+        )
         assertEquals(3L, restoredPreset.revision)
         assertEquals("", restoredPreset.mainPrompt)
         assertEquals("\n  {{char}} custom story  \n", restoredPreset.storyMainPrompt)
@@ -331,6 +375,454 @@ class PortableBackupRepositoryTest {
             native.copy(id = nativeId),
             primary.getLLMProviderDao().getProviderById(nativeId)
         )
+    }
+
+    /** 完整恢复撤销活动运行并清空旧检查点，保留配置、策略和剧情但不恢复凭据。 */
+    @Test
+    fun httpConfigurationRestoreStopsRunsAndExcludesLocalCredentials() = runBlocking {
+        val application = koinApplication {
+            androidContext(context)
+            modules(createAppModules(), module {
+                single<AppDatabase> { primary }
+                single<RequestLogDatabase> { logs }
+            })
+        }
+        try {
+            val koin = application.koin
+            val manager = koin.get<AgentRunManager>()
+            manager.stopAll()
+            val credentials = koin.get<ToolCredentialRepository>()
+            val reference = credentials.save("private-http-fixture-key")
+            val configurations = koin.get<ToolConfigRepository>()
+            val connection = ToolConnection(
+                UUID.randomUUID().toString(),
+                "Backup HTTP",
+                HttpToolConfigCodec.encode(
+                    HttpToolConnection(
+                        "https://example.com",
+                        authMode = "Bearer",
+                        credentialRef = reference
+                    )
+                )
+            )
+            configurations.save(connection)
+            val tool = configurations.template(false).copy(connectionId = connection.id)
+            configurations.save(tool)
+            val character = primary.getCharacterDao().insertOrReplace(
+                Character(
+                    name = "Agent backup",
+                    avatar = "",
+                    characterTags = "[]",
+                    description = "",
+                    personality = "",
+                    scenario = "",
+                    firstMessages = "[]",
+                    examplesOfDialogue = "",
+                    postHistoryInstructions = ""
+                )
+            )
+            val chat = primary.getChatSessionDao().insertOrReplace(
+                ChatSession(
+                    characterId = character,
+                    createTime = 1,
+                    latestTime = 1,
+                    lorebookEntrySet = "[]",
+                    title = "Backup",
+                    userNote = "",
+                    userPersonaId = 1
+                )
+            )
+            val conversation = ConversationRef.Single(chat)
+            val runs = koin.get<AgentRunRepository>()
+            runs.setEnabled(conversation = conversation, enabled = true)
+            val overrides = """{"http.${tool.id}":true,"ask_user":false}"""
+            val policyId =
+                runs.savePolicy(AgentPolicy(name = "Backup policy", toolOverridesJson = overrides))
+            runs.activatePolicy(policyId)
+            File(root, "shared_prefs/" + AppModel.kotprefName + ".xml")
+                .writeText("""<map><long name="activeAgentPolicyId" value="$policyId" /></map>""")
+            koin.get<SceneStateRepository>().update(
+                conversation,
+                0,
+                listOf(SceneStateChange(listOf("location"), JsonPrimitive("rain"))),
+                0
+            )
+            val token = runs.start(conversation, character, 1)
+            runs.checkpoint(
+                token,
+                JsonObject().apply { addProperty("fixture", "private-checkpoint-fixture") })
+            assertEquals(
+                "private-checkpoint-fixture",
+                runs.readCheckpoint(token.runId)?.get("fixture")?.asString
+            )
+            primary.getAgentRunDao().updateRun(
+                requireNotNull(runs.get(token.runId)).copy(
+                    state = AgentRunState.WaitingForUser,
+                    expiresAt = System.currentTimeMillis() + 60_000
+                )
+            )
+            // 等待回答的运行可备份其摘要，原始检查点与本机凭据不可移植。
+            val archive = File(root, "http-agent.zip")
+            val backup = koin.get<PortableBackupRepository>()
+            backup.exportArchive(Uri.fromFile(archive))
+            ZipFile(archive).use { zip ->
+                zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+                    assertFalse(entry.name.contains("tool_credentials") || entry.name.contains("agent_checkpoints"))
+                    val text = zip.getInputStream(entry).bufferedReader().use { it.readText() }
+                    assertFalse(text.contains("private-http-fixture-key") || text.contains("private-checkpoint-fixture"))
+                }
+            }
+            credentials.delete(reference)
+            backup.restoreArchive(Uri.fromFile(archive))
+            openDatabases()
+            assertEquals(connection, primary.getToolConfigDao().connection(connection.id))
+            assertEquals(tool.id, primary.getToolConfigDao().tools().single().id)
+            assertNull(credentials.read(reference))
+            val restored = requireNotNull(primary.getAgentRunDao().run(token.runId))
+            assertEquals(AgentRunState.Interrupted, restored.state)
+            assertNull(restored.activeConversationKey)
+            assertNull(
+                AgentRunRepository(
+                    primary,
+                    BuiltinToolRegistrations.catalog.defaultToolIds
+                ).readCheckpoint(token.runId)
+            )
+            val restoredPolicy = requireNotNull(primary.getAgentRunDao().policy(policyId))
+            assertEquals("Backup policy", restoredPolicy.name)
+            assertEquals(overrides, restoredPolicy.toolOverridesJson)
+            assertTrue(
+                File(root, "shared_prefs/" + AppModel.kotprefName + ".xml").readText()
+                    .contains("""name="activeAgentPolicyId" value="$policyId""""),
+            )
+            assertTrue(
+                requireNotNull(
+                    primary.getSceneStateDao().get(conversation.key)
+                ).stateJson.contains("rain")
+            )
+        } finally {
+            application.koin.get<AgentApplicationScope>().scope.cancel()
+            application.close()
+        }
+    }
+
+    /** 全量恢复同时保留三类归属、开关和修订，损坏的记忆行会在替换主库前被拒绝。 */
+    @Test
+    fun memoryBackupRoundTripRejectsTamperedCurrentSnapshot() = runBlocking {
+        val character = primary.getCharacterDao().insertOrReplace(
+            Character(
+                name = "Archivist", avatar = "", characterTags = "[]", description = "",
+                personality = "", scenario = "", firstMessages = "", examplesOfDialogue = "",
+                postHistoryInstructions = ""
+            )
+        )
+        val reader = primary.getCharacterDao().insertOrReplace(
+            requireNotNull(primary.getCharacterDao().getCharacterById(character))
+                .copy(id = 0, name = "Reader")
+        )
+        val single = primary.getChatSessionDao().insertOrReplace(
+            ChatSession(
+                characterId = character, createTime = 1, latestTime = 1, lorebookEntrySet = "[]",
+                title = "Archive", userNote = "", agentEnabled = true
+            )
+        )
+        val group = primary.getGroupChatSessionDao().insertOrReplace(
+            GroupChatSession(title = "Group archive", createTime = 1, latestTime = 1)
+        )
+        primary.getGroupChatMemberDao().insertOrIgnore(GroupChatMember(group, reader, 0))
+        val memories = MemoryRepository(primary)
+        val common = memories.save(MemoryTarget.Character(character), MemoryDraft("Original"))
+        val updated =
+            memories.save(common.target, MemoryDraft("Common memory", pinned = true), common.ref, 1)
+        val local = memories.save(
+            MemoryTarget.Chat(single),
+            MemoryDraft("Local memory", privateCharacterId = character)
+        )
+        val shared = memories.save(MemoryTarget.Group(group), MemoryDraft("Group memory"))
+        val private = memories.save(
+            shared.target,
+            MemoryDraft("Private memory", privateCharacterId = reader),
+        )
+        memories.updateSettings(local.target, inherit = false, recall = true)
+        val originalText = "The lighthouse is green."
+        val sourceId = primary.getChatMessageDao().insertOrReplace(
+            ChatMessage(
+                sessionId = single,
+                createTime = 1,
+                source = ChatMessage.Source.Char,
+                content = originalText
+            )
+        )
+        val derived = memories.saveAgent(
+            local.target, MemoryDraft("Green lighthouse"), null, 0,
+            listOf(
+                MemorySourceFields(
+                    revisionId = 0,
+                    sourceKind = "ChatMessage",
+                    confidence = "Observed",
+                    sourceKey = "single/$single/$sourceId",
+                    chatMessageId = sourceId,
+                    createdAt = 1,
+                    quote = originalText,
+                    fingerprint = MemoryRestoreValidator.fingerprint(originalText)
+                )
+            )
+        )
+        val archive = File(root, "memories.zip")
+        val backup = PortableBackupRepository(
+            context,
+            primary,
+            logs,
+            BackupArchiveRepository(context, primary)
+        )
+        backup.exportArchive(Uri.fromFile(archive))
+        // 破坏归档快照后验证当前数据库仍可读，再使用原包执行真正的替换。
+        val unpacked = File(root, "unpacked-memories").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val badRows = File(unpacked, "tables/memories.jsonl")
+        val rows = badRows.readLines().map(::JSONObject)
+        rows.single { it.getLong("id") == updated.ref.id }.put("body", "Inconsistent snapshot")
+        badRows.writeText(rows.joinToString("\n", postfix = "\n"))
+        val badArchive = File(root, "invalid-memories.zip")
+        zipDirectory(unpacked, badArchive)
+        assertTrue(runCatching { backup.restoreArchive(Uri.fromFile(badArchive)) }.isFailure)
+        assertEquals(
+            "Common memory",
+            memories.history(updated.target, updated.ref).first().fields.content.body
+        )
+        // 父角色文件缺失只能报错，普通外键修剪不得通过移除成员级联掉其私有记忆。
+        val originalRows = File(unpacked, "tables/memories.jsonl")
+        ZipFile(archive).use { zip ->
+            zip.getInputStream(zip.getEntry("tables/memories.jsonl")).use { source ->
+                originalRows.outputStream().use(source::copyTo)
+            }
+        }
+        assertTrue(File(unpacked, "characters/Reader-$reader.json").delete())
+        zipDirectory(unpacked, badArchive)
+        assertTrue(runCatching { backup.restoreArchive(Uri.fromFile(badArchive)) }.isFailure)
+        assertEquals(
+            "Private memory",
+            memories.history(private.target, private.ref).first().fields.content.body
+        )
+        // 保留记忆与索引原样，只编辑用户能直接打开的聊天 JSONL。
+        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val transcript = File(unpacked, "chats").listFiles().orEmpty().single()
+        val original = transcript.readText()
+        assertTrue(original.contains(originalText))
+        transcript.writeText(original.replace(originalText, "The lighthouse is red."))
+        zipDirectory(unpacked, badArchive)
+        memories.delete(updated.target, updated.ref, 2)
+        val report = BackupReport()
+        backup.restoreArchive(Uri.fromFile(badArchive), report)
+        openDatabases()
+        assertTrue(report.text().contains("[WARN] Invalidated 1 memory sources"))
+        assertEquals(
+            "The lighthouse is red.",
+            primary.getChatMessageDao().getMessageById(sourceId)?.content
+        )
+        val restored = MemoryRepository(primary)
+        val changed = restored.history(local.target, derived.ref).first()
+        assertFalse(changed.sources.single().valid)
+        assertEquals("Disputed", changed.fields.content.status)
+        assertEquals(
+            listOf("Common memory", "Original"),
+            restored.history(updated.target, updated.ref).map { it.fields.content.body })
+        assertEquals(
+            "UserEdit",
+            restored.history(local.target, local.ref).first().sources.single().sourceKind
+        )
+        assertEquals(
+            "Group memory",
+            restored.history(shared.target, shared.ref).first().fields.content.body
+        )
+        assertTrue(requireNotNull(primary.getChatSessionDao().getSessionById(single)).agentEnabled)
+        assertFalse(restored.targetInfo(local.target).inherit)
+        assertTrue(restored.targetInfo(local.target).recall)
+    }
+
+    @Test
+    fun editedBooleanAndRemovedMiddleMessageRestoreWithSceneHistory(): Unit = runBlocking {
+        val character = primary.getCharacterDao().insertOrReplace(
+            Character(
+                name = "Archivist",
+                avatar = "",
+                characterTags = "[]",
+                description = "",
+                personality = "",
+                scenario = "",
+                firstMessages = "[]",
+                examplesOfDialogue = "",
+                postHistoryInstructions = "",
+            )
+        )
+        val files = FileRepository(context, primary)
+        val scenes = SceneStateRepository(
+            primary,
+            AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
+        )
+        val chats = ChatRepository(
+            primary, Gson(), MessageImageRepository(primary, files),
+            UserPersonaRepository(primary, files), MemoryRepository(primary), scenes
+        )
+        val id = chats.createSession(
+            character,
+            "Scene archive",
+            "",
+            lorebookEntryIds = emptyList(),
+            userPersonaId = 1
+        )
+        val conversation = ConversationRef.Single(id)
+        val first = chats.createMessage(id, ChatMessage.Source.User, "Before")
+        val middle = chats.createMessage(id, ChatMessage.Source.Char, "Removed")
+        val last = chats.createMessage(id, ChatMessage.Source.User, "After")
+        scenes.update(
+            conversation,
+            0,
+            listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
+            middle
+        )
+        scenes.update(
+            conversation,
+            1,
+            listOf(SceneStateChange(listOf("location"), JsonPrimitive("tower"))),
+            last
+        )
+        chats.deleteMessage(middle)
+
+        // 归档允许手工改开关的 JSON 布尔值，剧情旧锚点仍必须对应幸存的楼层。
+        val backup = PortableBackupRepository(
+            context,
+            primary,
+            logs,
+            BackupArchiveRepository(context, primary)
+        )
+        val archive = File(root, "scene.zip")
+        backup.exportArchive(Uri.fromFile(archive))
+        val unpacked = File(root, "scene-archive").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val transcript = File(unpacked, "chats").listFiles().orEmpty().single()
+        val lines = transcript.readLines().toMutableList()
+        val header = JSONObject(lines.first())
+        header.getJSONObject("rpclient_backup").getJSONObject("session").put("agentEnabled", true)
+        lines[0] = header.toString()
+        transcript.writeText(lines.joinToString("\n", postfix = "\n"))
+        zipDirectory(unpacked, archive)
+        backup.restoreArchive(Uri.fromFile(archive))
+        openDatabases()
+        assertTrue(requireNotNull(primary.getChatSessionDao().getSessionById(id)).agentEnabled)
+        assertEquals(
+            listOf(first, last),
+            primary.getChatMessageDao().getMessagesBySessionId(id).map { it.id })
+        assertEquals(
+            listOf(first, last),
+            primary.getSceneStateDao().revisions(conversation.key)
+                .map { it.effectiveAfterMessageId })
+        assertTrue(
+            requireNotNull(
+                primary.getSceneStateDao().get(conversation.key)
+            ).stateJson.contains("tower")
+        )
+    }
+
+    /** 群记忆提升后离群，再走完整 ZIP 导出与数据库替换恢复也不能丢失证据或失败。 */
+    @Test
+    fun promotedMemoryRestoresAfterLeavingSourceGroup() = runBlocking {
+        // 建立可实际移出一人的群聊，来源完全使用群消息而非用户独立确认。
+        val characters = listOf("Departing", "Remaining", "Other").map { name ->
+            primary.getCharacterDao().insertOrReplace(
+                Character(
+                    name = name,
+                    avatar = "",
+                    characterTags = "[]",
+                    description = "",
+                    personality = "",
+                    scenario = "",
+                    firstMessages = "",
+                    examplesOfDialogue = "",
+                    postHistoryInstructions = "",
+                )
+            )
+        }
+        val files = FileRepository(context, primary)
+        val memories = MemoryRepository(primary)
+        val groups = GroupChatRepository(
+            primary,
+            Gson(),
+            MessageImageRepository(primary, files),
+            UserPersonaRepository(primary, files),
+            memories,
+            mScenes = SceneStateRepository(
+                primary,
+                AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
+        )
+        val group = primary.getGroupChatSessionDao()
+            .insertOrReplace(GroupChatSession(title = "Source", createTime = 1, latestTime = 1))
+        primary.getGroupChatMemberDao().insertOrReplaceAll(characters.mapIndexed { index, id ->
+            GroupChatMember(
+                group,
+                id,
+                index
+            )
+        })
+        val message = primary.getGroupChatMessageDao().insertOrReplace(
+            GroupChatMessage(
+                sessionId = group, createTime = 1, source = GroupChatMessage.Source.User,
+                content = "Original group evidence", speakerNameSnapshot = "User",
+            )
+        )
+        val source = memories.save(
+            MemoryTarget.Group(group),
+            MemoryDraft("Promoted fact", privateCharacterId = characters.first())
+        )
+        val revision = primary.getMemoryDao().revisions(source.ref.id).single()
+        primary.openHelper.writableDatabase.execSQL(
+            "DELETE FROM memory_sources WHERE revisionId = ?",
+            arrayOf(revision.id)
+        )
+        primary.getMemoryDao().insertSources(
+            listOf(
+                MemorySourceEntity(
+                    fields = MemorySourceFields(
+                        revisionId = revision.id,
+                        sourceKind = "GroupMessage",
+                        confidence = "Observed",
+                        sourceKey = "group/$message",
+                        groupMessageId = message,
+                        fingerprint = MemoryRestoreValidator.fingerprint("Original group evidence"),
+                        quote = "Original group evidence",
+                        createdAt = 1,
+                    )
+                )
+            )
+        )
+        val promoted = memories.promote(source.target, source.ref, 1, characters.first())
+        groups.removeMember(group, characters.first(), expectedMemoryCount = 1)
+
+        // 真实备份恢复会重新执行整库业务校验；先删除在线条目以验证归档确实还原了它。
+        val archive = File(root, "promoted-after-removal.zip")
+        val backup = PortableBackupRepository(
+            context,
+            primary,
+            logs,
+            BackupArchiveRepository(context, primary)
+        )
+        backup.exportArchive(Uri.fromFile(archive))
+        memories.delete(promoted.target, promoted.ref, 1)
+        backup.restoreArchive(Uri.fromFile(archive))
+        openDatabases()
+        val restored = MemoryRepository(primary).history(promoted.target, promoted.ref).single()
+        assertEquals("Promoted fact", restored.fields.content.body)
+        assertEquals("PromotedSnapshot", restored.sources.single().sourceKind)
+        assertEquals("Original group evidence", restored.sources.single().quote)
+        assertNull(restored.sources.single().groupMessageId)
+        assertTrue(
+            primary.getGroupChatMemberDao().getMembers(group)
+                .none { it.characterId == characters.first() })
+        assertEquals(
+            "Original group evidence",
+            primary.getGroupChatMessageDao().getMessageById(message)?.content
+        )
+        MemoryRestoreValidator.validate(primary.openHelper.writableDatabase)
     }
 
     /** 完整备份保留多开场白的空段与空白，旧 v3 未带扩展的角色仍可恢复。 */

@@ -14,6 +14,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.PromptTokenizerStrategy
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptPreferences
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizer
@@ -859,29 +860,41 @@ class ChatPromptBuilderTest {
     }
 
     @Test
-    fun normalGenerationAddsUserNudgeAfterDepthZeroSystemInjection() {
-        val request = builder.build(
-            context = context(
-                messages = listOf(
-                    element = chatMessage(
-                        id = 1L,
-                        source = ChatMessage.Source.User,
-                        content = "Question"
-                    ),
+    fun normalGenerationResolvesPresetNudgeAfterDepthZeroSystemInjection() {
+        val input = context(
+            messages = listOf(
+                chatMessage(
+                    id = 1L,
+                    source = ChatMessage.Source.User,
+                    content = "Question",
                 ),
-                entries = listOf(
-                    element = lorebookEntry(
-                        id = 1L,
-                        order = 100,
-                        depth = 0,
-                        content = "Depth zero rule"
-                    )
+            ),
+            entries = listOf(
+                lorebookEntry(
+                    id = 1L,
+                    order = 100,
+                    depth = 0,
+                    content = "Depth zero rule",
                 ),
             ),
         )
-
-        assertEquals(LLMMessageRole.User, request.messages.last().role)
-        assertEquals("[Write Char's next reply.]", request.messages.last().content)
+        val default = "[Write Char's next reply.]"
+        // 缺项、空白原文及展开为空的模板都应补齐末尾用户轮次。
+        val cases = listOf(
+            null to default,
+            " " to default,
+            "{{scenario}}" to default,
+            "Reply as {{char}} to {{user}}." to "Reply as Char to User.",
+        )
+        for ((template, expected) in cases) {
+            val overrides =
+                template?.let { mapOf(PromptType.CharacterReplyNudge.key to it) }.orEmpty()
+            val preferences =
+                PromptTemplateSnapshot.resolve(presetId = 41, revision = 1, overrides = overrides)
+            val last = builder.build(context = input, preferences = preferences).messages.last()
+            assertEquals(LLMMessageRole.User, last.role)
+            assertEquals(expected, last.content)
+        }
     }
 
     @Test

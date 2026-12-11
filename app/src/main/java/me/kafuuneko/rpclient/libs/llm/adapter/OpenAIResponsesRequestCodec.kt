@@ -24,6 +24,7 @@ internal object OpenAIResponsesRequestCodec {
         request: LLMGenerationRequest,
         model: String,
         stream: Boolean,
+        applyOptions: Boolean = true,
         imageUrl: (LLMImageReference) -> String,
     ): String {
         val options = request.options.resolveFor(provider)
@@ -56,6 +57,7 @@ internal object OpenAIResponsesRequestCodec {
                 add("reasoning", JsonObject().apply { addProperty("summary", "auto") })
             }
         }
+        if (!applyOptions) return payload.toString()
         val merged = JsonParser.parseString(
             mergeRequestBodyExtensionsJson(
                 baseJson = payload.toString(),
@@ -65,9 +67,23 @@ internal object OpenAIResponsesRequestCodec {
                 protocol = provider.protocol,
             ),
         ).asJsonObject
+        applyReasoningOptions(merged, model)
+        return merged.toString()
+    }
+
+    /** 合并调用方的所有扩展后统一清洗推理模型采样参数。 */
+    fun applyReasoningOptions(merged: JsonObject, model: String, toolTurn: Boolean = false) {
         // 已知推理模型仅在显式关闭推理时发送采样参数；未知模型遵从用户设置。
         val effort = merged.objectOrNull("reasoning")?.cleanString("effort").orEmpty()
-        if (effort != "none" && (effort.isNotEmpty() || isReasoningModel(model))) {
+        val enabled = effort != "none" && (effort.isNotEmpty() || isReasoningModel(model))
+        if (toolTurn && enabled) {
+            val include =
+                merged.arrayOrNull("include") ?: JsonArray().also { merged.add("include", it) }
+            if (include.none { it.isJsonPrimitive && it.asString == "reasoning.encrypted_content" }) include.add(
+                "reasoning.encrypted_content"
+            )
+        }
+        if (enabled) {
             merged.remove("temperature")
             merged.remove("top_p")
             merged.remove("top_logprobs")
@@ -81,7 +97,6 @@ internal object OpenAIResponsesRequestCodec {
                 )
             }
         }
-        return merged.toString()
     }
 
     /** EasyInputMessage 允许历史 assistant 使用 input_text，避免伪造输出 Item 的标识。 */

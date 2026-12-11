@@ -1,0 +1,383 @@
+package me.kafuuneko.rpclient.feature.agent
+
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonElement
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
+import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneChange
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRow
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneSection
+import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
+import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
+import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
+import me.kafuuneko.rpclient.libs.regex.RegexMessageSource
+import me.kafuuneko.rpclient.libs.room.entity.AgentRun
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
+
+/**
+ * 两种聊天页面共用的 Agent 状态映射及设置操作，不持有页面或 Compose 状态。
+ * - 本地展开态、回答草稿与设置子弹窗状态均由宿主 UiState 保留。
+ * - 流式正文预览仅供给活动气泡正文，已完成任务只保留步骤、工具调用与思考摘要，避免重复展示正文。
+ * - 会话开关先保存并撤权，再停止活动任务，旧表单不会恢复运行资格。
+ */
+class AgentUiCoordinator(
+    private val mRuns: AgentRunRepository,
+    private val mManager: () -> AgentRunManager,
+    private val mChats: ChatRepository,
+    private val mGroups: GroupChatRepository,
+    private val mScenes: SceneStateRepository,
+    private val mProgress: AgentProgressStore,
+    private val mApplication: AgentApplicationScope,
+    private val mMcp: McpRepository? = null,
+    private val mToolConfigurations: ToolConfigRepository? = null,
+    catalog: ToolCatalog = BuiltinToolRegistrations.catalog,
+    private val mPresenter: AgentTaskPresenter = AgentTaskPresenter(mRuns, mProgress, catalog),
+) {
+    private val mPrettyGson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+
+    /** 观察独立于日志的运行元数据，界面只订阅低频步骤和成本变化。 */
+    fun observe(conversation: ConversationRef) = mRuns.observe(conversation)
+
+    /** @return 当前会话是否仍有运行占用历史，包括等待玩家回答的运行。 */
+    suspend fun hasActiveRun(conversation: ConversationRef): Boolean =
+        mApplication.isRunning(conversation) || mRuns.active(conversation) != null
+
+    /** 观察包括群成员切换在内的应用任务状态，等待玩家时执行任务已释放。 */
+    internal fun running(conversation: ConversationRef) = mApplication.running(conversation)
+
+    /** 流式预览只更新内存模型，不为每片正文重新读取 Room。 */
+    fun progress(conversation: ConversationRef) = mProgress.observe(conversation)
+
+    /** 只合并当前任务的实时正文与思考摘要，已完成任务不回填重复正文。 */
+    fun withProgress(
+        conversation: ConversationRef,
+        state: AgentUiState,
+        processor: RegexMessageProcessor
+    ): AgentUiState {
+        return state.copy(
+            running = mApplication.isRunning(conversation),
+            tasks = state.tasks.map { task ->
+                val progress = mProgress.get(conversation, task.id) ?: return@map task
+                task.copy(
+                    replacingMessageId = progress.replacingMessageId,
+                    liveText = when {
+                        !task.active -> ""
+                        progress.text.isEmpty() || progress.scripts.isEmpty() -> progress.text
+                        else -> processor.applyDisplay(
+                            progress.text,
+                            RegexMessageSource.Character,
+                            progress.scripts,
+                            progress.macros,
+                            depth = 0
+                        )
+                    },
+                    reasoning = progress.reasoning,
+                )
+            },
+        )
+    }
+
+    /**
+     * 从会话开关、步骤和工具调用摘要构建面板，保留页面展开态及尚未提交的输入草稿。
+     *
+     * @param conversation 当前单聊或群聊身份引用。
+     * @param previous 页面已持有的 Agent 状态快照。
+     * @param runs 观察回调已取得的运行列表，独立刷新时再读取。
+     * @param settings 是否一并加载设置页所需的剧情状态。
+     * @return 更新后的完整 Agent 状态树。
+     */
+    suspend fun load(
+        conversation: ConversationRef,
+        previous: AgentUiState,
+        settings: Boolean = previous.settingsLoaded,
+        runs: List<AgentRun>? = null,
+    ): AgentUiState {
+        val enabled = when (conversation) {
+            is ConversationRef.Single -> mChats.getSessionById(conversation.id)?.agentEnabled
+            is ConversationRef.Group -> mGroups.getSessionById(conversation.id)?.agentEnabled
+        } ?: return AgentUiState()
+        // 读取运行摘要，并将每个步骤关联到具体工具调用状态。
+        val currentRuns = runs ?: mRuns.observe(conversation).first()
+        if (!enabled && currentRuns.isEmpty()) return AgentUiState(settingsLoaded = settings)
+        val labels = if (currentRuns.isEmpty()) emptyMap() else toolDisplayNames()
+        val tasks = mPresenter.tasks(conversation, currentRuns, labels)
+        // 仅当存在等待态运行时读取本机挂起问题或确认摘要，并区分记忆提升与外部联网确认。
+        val waiting = if (currentRuns.any { it.state == AgentRunState.WaitingForUser }) {
+            mManager().waiting(conversation)
+        } else {
+            null
+        }
+        val question =
+            waiting?.let {
+                mPresenter.toQuestionItem(
+                    it.runId,
+                    it.invocationId,
+                    it.result,
+                    it.allowPublishToGroup
+                )
+            }
+        val base = previous.copy(
+            enabled = enabled,
+            settingsLoaded = settings || previous.settingsLoaded,
+            tasks = tasks,
+            question = question,
+            publishAnswer = previous.question == question && question?.allowPublishToGroup == true && previous.publishAnswer,
+            answerDraft = previous.answerDraft.takeIf { previous.question == question }.orEmpty(),
+        )
+        if (!settings || !enabled) return base
+        return loadSettings(conversation, base)
+    }
+
+    /** 有任务卡时才读取工具配置并组装显示名称。 */
+    private suspend fun toolDisplayNames(): Map<String, String> {
+        // 读取内置覆写显示名与已配置 HTTP 工具名，用于任务卡。
+        val overrideDisplayNames = mToolConfigurations?.overrides().orEmpty().mapNotNull { entry ->
+            val label = runCatching {
+                ToolConfigCodec.parse(entry.configJson)["displayName"]?.asString
+            }.getOrNull()?.takeIf(String::isNotBlank)
+            label?.let { entry.toolId to it }
+        }.toMap()
+        val configuredTools = mToolConfigurations?.tools().orEmpty()
+        val remote = mMcp?.tools(includeDisabled = true).orEmpty()
+            .associate { it.definition.toolId to (it.row.name + " · " + it.contract.name) }
+        return remote + overrideDisplayNames + configuredTools.associate { tool ->
+            "http.${tool.id}" to tool.name
+        }
+    }
+
+    /** @return 附带当前剧情快照及最近修订的设置状态。 */
+    private suspend fun loadSettings(
+        conversation: ConversationRef,
+        base: AgentUiState
+    ): AgentUiState {
+        // 每项差异以同一会话的前一份完整快照为基线。
+        val policy = mRuns.policy()
+        val scene = mScenes.get(conversation)
+        val revisions = mScenes.revisions(conversation)
+        val history = revisions.takeLast(5).map { revision ->
+            val previousJson =
+                revisions.lastOrNull { it.revision < revision.revision }?.stateJson ?: "{}"
+            AgentSceneRevisionItem(
+                revision = revision.revision,
+                changes = sceneDifference(previousJson, revision.stateJson),
+            )
+        }.reversed()
+        return base.copy(
+            settingsLoaded = true,
+            policyName = policy.name,
+            policyNameRes = R.string.agent_policy_default.takeIf { policy.id < 0 },
+            sceneSections = sceneSections(scene.stateJson),
+            sceneFormatted = formatSceneJson(scene.stateJson),
+            sceneRevision = scene.revision,
+            canUndoScene = mScenes.canUndo(revisions),
+            sceneHistory = history,
+        )
+    }
+
+    /** 不涉及持久化的展开、弹窗打开关闭与草稿变更；返回空表示需要执行领域操作。 */
+    fun local(state: AgentUiState, action: AgentUiAction): AgentUiState? {
+        // 仅处理纯内存态弹窗切换、草稿编辑与任务折叠，持久化动作交由 update 执行。
+        return when (action) {
+            AgentUiAction.OpenSceneDialog -> state.copy(
+                dialog = AgentDialogState.Scene(),
+                errorRes = null
+            )
+
+            AgentUiAction.DismissSettingsDialog -> state.copy(
+                dialog = AgentDialogState.None,
+                errorRes = null
+            )
+
+            is AgentUiAction.ToggleTask -> state.copy(
+                expandedRunIds = if (action.runId in state.expandedRunIds) {
+                    state.expandedRunIds - action.runId
+                } else {
+                    state.expandedRunIds + action.runId
+                },
+            )
+
+            is AgentUiAction.ChangePublish -> state.copy(publishAnswer = action.enabled && state.question?.allowPublishToGroup == true)
+            is AgentUiAction.ChangeAnswer -> state.copy(answerDraft = action.value.take(4000))
+
+            else -> null
+        }
+    }
+
+    /**
+     * 保存会话开关、撤销剧情修订、关闭错误任务卡或停止 Agent 运行，并刷新面板。
+     *
+     * @param conversation 当前会话引用。
+     * @param state 触发操作时的 Agent 状态。
+     * @param action 待执行的持久化或运行控制动作。
+     * @return 更新后的 Agent 状态。
+     */
+    suspend fun update(
+        conversation: ConversationRef,
+        state: AgentUiState,
+        action: AgentUiAction,
+    ): AgentUiState = when (action) {
+        AgentUiAction.Cancel -> {
+            mManager().stop(conversation)
+            load(conversation, state)
+        }
+
+        is AgentUiAction.DismissTask -> {
+            if (state.tasks.none { it.id == action.runId && it.canDismiss }) {
+                state
+            } else {
+                // 持久化删除未绑定正文的失败或取消记录，并保留本次内存关闭标记以兼容同步观察断言。
+                mRuns.dismissOrphanRuns(conversation)
+                val dismissed = state.copy(
+                    dismissedRunIds = state.dismissedRunIds + action.runId,
+                    expandedRunIds = state.expandedRunIds - action.runId,
+                )
+                load(conversation, dismissed)
+            }
+        }
+
+        AgentUiAction.UndoScene -> undoScene(conversation, state)
+        is AgentUiAction.ToggleEnabled -> {
+            mRuns.setEnabled(conversation, action.enabled)
+            if (!action.enabled) stopActive(conversation)
+            load(
+                conversation,
+                state.copy(dialog = AgentDialogState.None, errorRes = null),
+                settings = true
+            )
+        }
+
+        else -> state
+    }
+
+    /** 将当前会话恢复到上一份剧情快照，保留撤销对应的新修订。 */
+    private suspend fun undoScene(
+        conversation: ConversationRef,
+        state: AgentUiState
+    ): AgentUiState {
+        // 先中止当前会话的活动运行，避免撤销期间并发写入冲突。
+        stopActive(conversation)
+        return try {
+            mScenes.undo(conversation, state.sceneRevision)
+            load(conversation, state.copy(dialog = AgentDialogState.Scene()), settings = true)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: IllegalStateException) {
+            val refreshed = load(conversation, state, settings = true)
+            refreshed.copy(dialog = AgentDialogState.Scene(R.string.agent_scene_undo_conflict))
+        }
+    }
+
+    /** 停止当前会话的应用任务或挂起等待。 */
+    suspend fun stopActive(conversation: ConversationRef): Boolean =
+        hasActiveRun(conversation) && mManager().stop(conversation)
+
+    /** 发送新消息可以舍弃等待中的问题，正在执行的任务保持会话独占。 */
+    internal suspend fun replaceWaiting(conversation: ConversationRef) {
+        if (hasActiveRun(conversation)) mManager().replaceWaiting(conversation)
+    }
+
+    /** 将紧凑 JSON 剧情状态格式化为易读多行文本，空对象返回空串以便展示空态。 */
+    private fun formatSceneJson(raw: String): String {
+        val parsed = runCatching { AgentJson.parse(raw).asJsonObject }.getOrNull() ?: return ""
+        if (parsed.size() == 0) return ""
+        return mPrettyGson.toJson(parsed)
+    }
+
+    /** 固定栏目顺序与条目身份，修订对比可沿用相同的展示结构。 */
+    private fun sceneSections(raw: String): List<AgentSceneSection> = runCatching {
+        // 剧情展示只读取快照，损坏的快照按空栏目处理。
+        val state = AgentJson.parse(raw).asJsonObject
+        val domains = mapOf(
+            "location" to R.string.agent_location,
+            "time" to R.string.agent_time,
+            "presentCharacters" to R.string.agent_present_characters,
+            "relationships" to R.string.agent_relationships,
+            "inventory" to R.string.agent_inventory,
+            "goals" to R.string.agent_goals,
+            "attributes" to R.string.agent_attributes,
+            "custom" to R.string.agent_custom
+        )
+        // 地点与时间置顶，物品和目标保留各自的名称、数量或状态。
+        domains.mapNotNull { (key, title) ->
+            val value = state[key] ?: return@mapNotNull null
+            val rows = runCatching {
+                when (key) {
+                    "location", "time" -> listOf(
+                        AgentSceneRow(
+                            key,
+                            value.asString
+                        )
+                    ).filter { it.title.isNotBlank() }
+
+                    "presentCharacters" -> value.asJsonArray.map {
+                        AgentSceneRow(
+                            it.asString,
+                            it.asString
+                        )
+                    }
+
+                    "inventory", "goals" -> value.asJsonObject.entrySet().map { (id, item) ->
+                        val record = item.asJsonObject
+                        fun field(key: String) = record[key]?.takeIf { it.isJsonPrimitive }
+                        AgentSceneRow(
+                            id,
+                            (field("name") ?: field("title"))?.asString ?: id,
+                            field("quantity")?.let { "×" + it.asString }
+                                ?: field("status")?.asString.orEmpty(),
+                            field("notes")?.asString.orEmpty(),
+                            owner = field("owner")?.asString,
+                            equipped = field("equipped")?.asJsonPrimitive?.takeIf { it.isBoolean }?.asBoolean,
+                        )
+                    }
+
+                    else -> sceneFields(value, emptyList())
+                }
+            }.getOrElse {
+                // 保留此栏原始值供玩家核对，其他栏仍按结构化字段展示。
+                listOf(AgentSceneRow(key, value.toString()))
+            }
+            rows.takeIf { it.isNotEmpty() }?.let { AgentSceneSection(title, it) }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun sceneFields(value: JsonElement, path: List<String>): List<AgentSceneRow> {
+        if (value.isJsonObject) return value.asJsonObject.entrySet()
+            .flatMap { (name, child) -> sceneFields(child, path + name) }
+        val text =
+            if (value.isJsonArray) value.asJsonArray.joinToString(" · ") { it.asString } else value.asString
+        return listOf(AgentSceneRow(path.joinToString("/") {
+            it.replace("~", "~0").replace("/", "~1")
+        }, path.joinToString(" › "), text))
+    }
+
+    /** 逐条比较领域记录，避免背包单项变更淹没在整份快照中。 */
+    private fun sceneDifference(previous: String, current: String): List<AgentSceneChange> {
+        fun rows(raw: String) = sceneSections(raw).flatMap { section ->
+            section.rows.map { (section.titleRes to it.key) to it }
+        }.toMap()
+
+        val before = rows(previous)
+        val after = rows(current)
+        return (before.keys + after.keys).filter { before[it] != after[it] }.map {
+            AgentSceneChange(it.first, before[it], after[it])
+        }
+    }
+
+}

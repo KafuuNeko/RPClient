@@ -1,0 +1,678 @@
+package me.kafuuneko.rpclient.libs.agent.connection.mcp
+
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import java.io.Closeable
+import java.io.EOFException
+import java.io.IOException
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Dns
+import okhttp3.Headers
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.Response
+import okio.BufferedSink
+import okio.BufferedSource
+
+internal const val MCP_LIMIT = 1024 * 1024
+internal const val MCP_CALL_RESULT_LIMIT = 8 * 1024 * 1024
+
+/**
+ * 远端返回的非 2xx HTTP 状态异常，仅保留状态码与可选 JSON-RPC 错误信封。
+ *
+ * @property status HTTP 状态码。
+ * @property envelope 可选的 JSON-RPC 错误响应体。
+ */
+internal class McpHttpError(val status: Int, val envelope: JsonObject?) :
+    IOException("MCP HTTP failure: $status")
+
+/** 单次传输交换返回的匹配 JSON-RPC 消息及可选会话标识。 */
+internal data class McpResponse(val message: JsonObject?, val session: String?)
+
+/**
+ * MCP 网络传输层，同时支持 Streamable HTTP 与旧版 2024-11-05 HTTP+SSE。
+ * - 禁用重定向和自动重发，取消协程同时中止正在读取的响应体。
+ * - 本机或数字 IP 端点直连并执行严格 DNS 校验；公网 HTTPS 域名兼容系统代理与 TUN Fake-IP。
+ * - JSON-RPC 请求体采用 one-shot 写入，避免工具调用被底层 HTTP 栈重复发送。
+ */
+internal class McpTransport(
+    private val mEndpoint: McpEndpoint,
+    private val mProxySelector: ProxySelector? = ProxySelector.getDefault(),
+) {
+    private val mSafeDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> =
+            Dns.SYSTEM.lookup(hostname).also { addresses ->
+                addresses.forEach(mEndpoint::checkAddress)
+            }
+    }
+
+    private class StreamPosition(maxResponseBytes: Int) {
+        var lastId: String? = null
+        var retryMillis: Long = 0L
+        var remaining: Long = maxResponseBytes.toLong()
+    }
+
+    /**
+     * 通过 Streamable HTTP 发送单条 JSON-RPC 消息并等待匹配响应。
+     * - 通知类消息接受任意 2xx 响应状态。
+     * - 握手版流中断且已记录事件游标时，仅通过 GET + Last-Event-ID 续读原响应流，绝不重发 POST。
+     *
+     * @param message 待发送的 JSON-RPC 消息对象。
+     * @param headers 协议版本、会话 ID 或方法元数据请求头。
+     * @param maxResponseBytes 允许读取的单次响应最大字节数（目录沿用 [MCP_LIMIT]，工具调用放宽至 [MCP_CALL_RESULT_LIMIT]）。
+     * @param onRequest 收到服务端反向发起的 JSON-RPC 请求时的回调。
+     * @return 解析后的响应消息与可选会话 ID。
+     */
+    suspend fun post(
+        message: JsonObject,
+        headers: Headers,
+        maxResponseBytes: Int = MCP_LIMIT,
+        onRequest: (JsonObject) -> Unit = {},
+    ): McpResponse {
+        val request = buildPostRequest(mEndpoint, mEndpoint.url, message, headers)
+        val position = StreamPosition(maxResponseBytes)
+        val client = buildClient(streaming = false)
+        return try {
+            exchange(client, request, message, position, maxResponseBytes, onRequest)
+        } catch (error: IOException) {
+            val cursor = position.lastId
+            val canResume = error !is McpHttpError &&
+                error !is McpException &&
+                cursor != null &&
+                headers["MCP-Protocol-Version"] in RESUMABLE_VERSIONS
+            if (!canResume) throw mapTransportError(error)
+            // 仅恢复已消费事件后的原响应流；GET 沿用认证与会话，绝不再次提交工具调用。
+            delay(position.retryMillis)
+            val resumeRequest = request.newBuilder()
+                .get()
+                .header("Accept", "text/event-stream")
+                .header("Last-Event-ID", requireNotNull(cursor))
+                .build()
+            try {
+                exchange(client, resumeRequest, message, position, maxResponseBytes, onRequest)
+            } catch (resumeError: IOException) {
+                throw mapTransportError(resumeError)
+            }
+        }
+    }
+
+    /**
+     * 建立旧版 2024-11-05 HTTP+SSE 长连接，等待首个同源 endpoint 事件后返回会话句柄。
+     *
+     * @param onRequest 收到服务端反向发起的 JSON-RPC 请求时的回调。
+     * @return 已就绪且可收发消息的 [LegacySseSession]。
+     */
+    suspend fun openSseSession(
+        onRequest: suspend (JsonObject) -> Unit = {},
+    ): LegacySseSession {
+        val session = LegacySseSession(
+            mEndpoint = mEndpoint,
+            mStreamClient = buildClient(streaming = true),
+            mPostClient = buildClient(streaming = false),
+            mOnRequest = onRequest,
+        )
+        try {
+            session.connect()
+            return session
+        } catch (error: Exception) {
+            session.close()
+            throw error
+        }
+    }
+
+    /**
+     * 按当前端点安全策略与系统代理配置构造 OkHttpClient。
+     * - 本机与数字 IP 端点强制直连并经过 [mSafeDns]。
+     * - 公网域名若存在系统 HTTP/SOCKS 代理则交由系统代理转发，否则直连并经过 [mSafeDns]。
+     */
+    private fun buildClient(streaming: Boolean): OkHttpClient {
+        val proxy = selectProxy(mEndpoint.url)
+        val builder = if (streaming) mStreamBase.newBuilder() else mRequestBase.newBuilder()
+        if (proxy.type() == Proxy.Type.DIRECT) {
+            builder.proxy(Proxy.NO_PROXY).dns(mSafeDns)
+        } else {
+            builder.proxy(proxy)
+        }
+        return builder.build()
+    }
+
+    /** 查询系统代理，仅向选择器暴露站点源信息而不传递路径或查询参数。 */
+    private fun selectProxy(url: HttpUrl): Proxy {
+        if (mEndpoint.isLiteralHost || isLocalHostname(url.host) || !url.isHttps) {
+            return Proxy.NO_PROXY
+        }
+        val origin = url.newBuilder().encodedPath("/").query(null).fragment(null).build()
+        return runCatching { mProxySelector?.select(origin.toUri())?.firstOrNull() }
+            .getOrNull()
+            ?: Proxy.NO_PROXY
+    }
+
+    private suspend fun exchange(
+        client: OkHttpClient,
+        request: Request,
+        message: JsonObject,
+        position: StreamPosition,
+        maxResponseBytes: Int,
+        onRequest: (JsonObject) -> Unit,
+    ): McpResponse = suspendCancellableCoroutine { continuation ->
+        // 取消句柄持续有效至读到匹配终态，避免响应体读取期间泄漏底层套接字。
+        val call = client.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (!continuation.isCancelled) {
+                    continuation.resumeWithException(e)
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    val result = response.use {
+                        read(it, message, position, maxResponseBytes, onRequest)
+                    }
+                    if (!continuation.isCancelled) {
+                        continuation.resume(result)
+                    }
+                } catch (error: Exception) {
+                    if (!continuation.isCancelled) {
+                        continuation.resumeWithException(error)
+                    }
+                }
+            }
+        })
+    }
+
+    private fun read(
+        response: Response,
+        request: JsonObject,
+        position: StreamPosition,
+        maxResponseBytes: Int,
+        onRequest: (JsonObject) -> Unit,
+    ): McpResponse {
+        val body = response.body
+        val source = body?.source()
+        if (!response.isSuccessful) {
+            val errorEnvelope = source?.let { runCatching { readJson(it, MCP_LIMIT) }.getOrNull() }
+            throw McpHttpError(response.code, errorEnvelope)
+        }
+        val session = response.header("Mcp-Session-Id")
+        // 通知及客户端应答接受任意 2xx 成功状态，兼容返回 200/202/204 的不同服务端实现。
+        if (!request.has("id") || !request.has("method")) {
+            return McpResponse(null, session)
+        }
+        if (body == null || source == null) {
+            throw McpException(McpErrorCode.ProtocolError)
+        }
+        val subtype = body.contentType()?.subtype?.lowercase().orEmpty()
+        val message = when {
+            isJsonSubtype(subtype) -> readJson(source, maxResponseBytes)
+            subtype == "event-stream" -> readEvents(
+                source = source,
+                request = request,
+                position = position,
+                maxResponseBytes = maxResponseBytes,
+                onRequest = onRequest,
+            )
+
+            else -> throw McpException(McpErrorCode.ProtocolError)
+        }
+        validateRpcResponseEnvelope(message, request["id"])
+        return McpResponse(message, session)
+    }
+
+    /**
+     * 旧版 2024-11-05 HTTP+SSE 长连接会话。
+     * - 通过 GET 持续读取 SSE 帧并按 JSON-RPC ID 路由响应。
+     * - 所有客户端请求通过 one-shot POST 发送至同源 endpoint 地址。
+     */
+    internal class LegacySseSession(
+        private val mEndpoint: McpEndpoint,
+        private val mStreamClient: OkHttpClient,
+        private val mPostClient: OkHttpClient,
+        private val mOnRequest: suspend (JsonObject) -> Unit,
+    ) : Closeable {
+        private val mScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val mClosed = AtomicBoolean(false)
+        private val mEndpointDeferred = CompletableDeferred<HttpUrl>()
+        private val mPending = ConcurrentHashMap<String, CompletableDeferred<JsonObject>>()
+        private var mStreamCall: Call? = null
+
+        /** 当前会话是否仍处于可收发状态。 */
+        val isActive: Boolean
+            get() = !mClosed.get() && mEndpointDeferred.isCompleted && !mEndpointDeferred.isCancelled
+
+        /**
+         * 建立 GET SSE 流并等待服务端下发首个同源 endpoint 事件。
+         */
+        suspend fun connect() {
+            val request = Request.Builder()
+                .url(mEndpoint.url)
+                .headers(mEndpoint.headers)
+                .header("Accept", "text/event-stream")
+                .header("Cache-Control", "no-cache")
+                .get()
+                .build()
+            val call = mStreamClient.newCall(request)
+            mStreamCall = call
+
+            // 在独立 IO 协程中读取长连接响应流，建连失败或流结束时统一唤醒等待方。
+            mScope.launch {
+                try {
+                    val response = call.execute()
+                    response.use { handleStreamResponse(it) }
+                    failAll(IOException("MCP SSE stream ended"))
+                } catch (error: Exception) {
+                    failAll(error)
+                }
+            }
+
+            try {
+                withTimeout(SSE_ENDPOINT_TIMEOUT_MS) {
+                    mEndpointDeferred.await()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: McpHttpError) {
+                throw error
+            } catch (error: McpException) {
+                throw error
+            } catch (error: IOException) {
+                throw mapTransportError(error)
+            }
+        }
+
+        /**
+         * 向服务端下发的同源 POST 地址发送 JSON-RPC 消息，并从 SSE 流等待匹配响应。
+         *
+         * @param message 待发送的 JSON-RPC 消息。
+         * @param headers 可选的附加协议请求头。
+         * @return 匹配的 JSON-RPC 响应，通知消息返回空载荷。
+         */
+        suspend fun send(
+            message: JsonObject,
+            headers: Headers,
+            maxResponseBytes: Int = MCP_LIMIT,
+        ): McpResponse {
+            if (mClosed.get()) {
+                throw McpException(McpErrorCode.NetworkError)
+            }
+            val postUrl = mEndpointDeferred.await()
+            val isRequest = message.has("id") && message.has("method")
+            val idKey = if (isRequest) canonicalIdKey(message["id"]) else null
+            val pending = if (idKey != null) CompletableDeferred<JsonObject>() else null
+            if (idKey != null && pending != null) {
+                mPending[idKey] = pending
+            }
+
+            try {
+                // 先完成 POST 投递；若服务端直接同步返回 JSON 响应则立即消费，否则等待 SSE 分发。
+                val request = buildPostRequest(mEndpoint, postUrl, message, headers)
+                val directResponse = executePost(request, message, maxResponseBytes)
+                if (!isRequest) {
+                    return McpResponse(null, null)
+                }
+                if (directResponse != null) {
+                    mPending.remove(idKey)
+                    return McpResponse(directResponse, null)
+                }
+                val incoming = requireNotNull(pending).await()
+                validateRpcResponseEnvelope(incoming, message["id"])
+                return McpResponse(incoming, null)
+            } catch (error: IOException) {
+                throw mapTransportError(error)
+            } finally {
+                if (idKey != null) {
+                    mPending.remove(idKey)
+                }
+            }
+        }
+
+        /** 主动断开 SSE 长连接并唤醒全部挂起请求。 */
+        override fun close() {
+            if (!mClosed.compareAndSet(false, true)) return
+            mStreamCall?.cancel()
+            failAll(IOException("MCP SSE session closed"))
+            mScope.cancel()
+        }
+
+        private fun handleStreamResponse(response: Response) {
+            val body = response.body
+            val source = body?.source()
+            if (!response.isSuccessful) {
+                val envelope = source?.let { runCatching { readJson(it, MCP_LIMIT) }.getOrNull() }
+                throw McpHttpError(response.code, envelope)
+            }
+            val subtype = body?.contentType()?.subtype?.lowercase().orEmpty()
+            if (source == null || subtype != "event-stream") {
+                throw McpException(McpErrorCode.ProtocolError)
+            }
+            // 按行持续解析 SSE 帧，首个 endpoint 事件确定 POST 目标，message 帧按 ID 派发。
+            val data = StringBuilder()
+            var event = ""
+            var firstLine = true
+            while (!mClosed.get()) {
+                val rawLine = readSseLine(source, MCP_CALL_RESULT_LIMIT.toLong()) ?: break
+                val line = if (firstLine) {
+                    firstLine = false
+                    rawLine.removePrefix("\uFEFF")
+                } else {
+                    rawLine
+                }
+                when {
+                    line.startsWith(":") -> Unit
+                    line.startsWith("event:") -> event = line.substringAfter(':').trim()
+                    line.startsWith("data:") -> {
+                        val chunk = line.substringAfter(':').removePrefix(" ")
+                        if (data.length + chunk.length + 1 > MCP_CALL_RESULT_LIMIT) {
+                            throw McpException(McpErrorCode.CatalogLimitExceeded)
+                        }
+                        if (data.isNotEmpty()) data.append('\n')
+                        data.append(chunk)
+                    }
+
+                    line.isEmpty() -> {
+                        dispatchSseEvent(event, data.toString())
+                        data.clear()
+                        event = ""
+                    }
+                }
+            }
+            if (data.isNotEmpty()) {
+                dispatchSseEvent(event, data.toString())
+            }
+        }
+
+        private fun dispatchSseEvent(event: String, payload: String) {
+            if (payload.isBlank()) return
+            if (event == "endpoint") {
+                // 解析相对或绝对 POST 地址并强制校验与初始 SSE 地址同源。
+                val resolved = mEndpoint.url.resolve(payload.trim())
+                    ?: throw McpException(McpErrorCode.ProtocolError)
+                if (!mEndpoint.isSameOrigin(resolved)) {
+                    throw McpException(McpErrorCode.ProtocolError)
+                }
+                mEndpointDeferred.complete(resolved)
+                return
+            }
+            if (event !in setOf("", "message")) return
+            val parsed = runCatching {
+                AgentJson.parse(payload, MCP_CALL_RESULT_LIMIT, 48).asJsonObject
+            }.getOrNull() ?: return
+            if (parsed.has("method") && parsed.has("id")) {
+                mScope.launch { mOnRequest(parsed) }
+            } else if (!parsed.has("method") && parsed.has("id")) {
+                val idKey = canonicalIdKey(parsed["id"])
+                mPending.remove(idKey)?.complete(parsed)
+            }
+        }
+
+        private suspend fun executePost(
+            request: Request,
+            message: JsonObject,
+            maxResponseBytes: Int,
+        ): JsonObject? = suspendCancellableCoroutine { continuation ->
+            val call = mPostClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!continuation.isCancelled) {
+                        continuation.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val result = response.use { res ->
+                            val body = res.body
+                            val source = body?.source()
+                            if (!res.isSuccessful) {
+                                val envelope = source?.let { runCatching { readJson(it, MCP_LIMIT) }.getOrNull() }
+                                throw McpHttpError(res.code, envelope)
+                            }
+                            val subtype = body?.contentType()?.subtype?.lowercase().orEmpty()
+                            if (message.has("id") && source != null && isJsonSubtype(subtype)) {
+                                val direct = runCatching { readJson(source, maxResponseBytes) }.getOrNull()
+                                if (direct != null && direct.has("jsonrpc") && direct["id"] == message["id"]) {
+                                    return@use direct
+                                }
+                            }
+                            null
+                        }
+                        if (!continuation.isCancelled) {
+                            continuation.resume(result)
+                        }
+                    } catch (error: Exception) {
+                        if (!continuation.isCancelled) {
+                            continuation.resumeWithException(error)
+                        }
+                    }
+                }
+            })
+        }
+
+        private fun failAll(error: Throwable) {
+            if (!mEndpointDeferred.isCompleted) {
+                mEndpointDeferred.completeExceptionally(error)
+            }
+            mPending.keys.toList().forEach { key ->
+                mPending.remove(key)?.completeExceptionally(error)
+            }
+        }
+    }
+
+    companion object {
+        private const val SSE_ENDPOINT_TIMEOUT_MS = 15_000L
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val RESUMABLE_VERSIONS = setOf("2025-06-18", "2025-11-25", "2025-03-26")
+
+        // 不启用 OkHttp 隐式 10s readTimeout，交由调用方协程超时（刷新 30s / 策略 toolTimeoutMillis）统一取消。
+        private val mRequestBase = OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .build()
+
+        private val mStreamBase = OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .build()
+
+        private fun buildPostRequest(
+            endpoint: McpEndpoint,
+            targetUrl: HttpUrl,
+            message: JsonObject,
+            headers: Headers,
+        ): Request {
+            val bytes = message.toString().toByteArray(Charsets.UTF_8)
+            val body = object : RequestBody() {
+                override fun contentType() = JSON_MEDIA_TYPE
+                override fun contentLength() = bytes.size.toLong()
+                override fun isOneShot() = true
+                override fun writeTo(sink: BufferedSink) {
+                    sink.write(bytes)
+                }
+            }
+            val builder = Request.Builder()
+                .url(targetUrl)
+                .headers(endpoint.headers)
+                .header("Accept", "application/json, text/event-stream")
+                .post(body)
+            headers.forEach { (name, value) -> builder.header(name, value) }
+            return builder.build()
+        }
+
+        private fun readJson(source: BufferedSource, maxBytes: Int): JsonObject {
+            if (source.request(maxBytes + 1L)) {
+                throw McpException(McpErrorCode.CatalogLimitExceeded)
+            }
+            val parsed = runCatching {
+                AgentJson.parse(source.readUtf8(), maxBytes, 48)
+            }.getOrElse { error ->
+                throw McpException(McpErrorCode.ProtocolError, cause = error)
+            }
+            if (!parsed.isJsonObject) {
+                throw McpException(McpErrorCode.ProtocolError)
+            }
+            return parsed.asJsonObject
+        }
+
+        private fun readEvents(
+            source: BufferedSource,
+            request: JsonObject,
+            position: StreamPosition,
+            maxResponseBytes: Int,
+            onRequest: (JsonObject) -> Unit,
+        ): JsonObject {
+            var pendingId = position.lastId
+            val data = StringBuilder()
+            var event = ""
+            var firstLine = true
+
+            // 逐行消费响应流，兼容 BOM、心跳注释、服务端 ping 与流末尾缺省空行。
+            while (position.remaining > 0) {
+                val rawLine = readSseLine(source, position.remaining) ?: break
+                val line = if (firstLine) {
+                    firstLine = false
+                    rawLine.removePrefix("\uFEFF")
+                } else {
+                    rawLine
+                }
+                position.remaining -= line.toByteArray(Charsets.UTF_8).size + 1
+                when {
+                    line.startsWith(":") -> Unit
+                    line.startsWith("id:") -> pendingId = line.substringAfter(':')
+                        .removePrefix(" ")
+                        .takeIf { id -> id.length in 1..512 && id.all { ch -> ch in ' '..'~' } }
+
+                    line.startsWith("retry:") -> line.substringAfter(':')
+                        .trim()
+                        .toLongOrNull()
+                        ?.let { millis -> position.retryMillis = millis.coerceIn(0, 30_000) }
+
+                    line.startsWith("event:") -> event = line.substringAfter(':').trim()
+                    line.startsWith("data:") -> {
+                        if (data.isNotEmpty()) data.append('\n')
+                        data.append(line.substringAfter(':').removePrefix(" "))
+                    }
+
+                    line.isEmpty() -> {
+                        val matched = consumeSseFrame(
+                            event = event,
+                            payload = data.toString(),
+                            request = request,
+                            maxBytes = maxResponseBytes,
+                            onRequest = onRequest,
+                        )
+                        position.lastId = pendingId
+                        data.clear()
+                        event = ""
+                        if (matched != null) return matched
+                    }
+                }
+            }
+            // 流正常结束前若仍有未刷出的完整事件载荷，补充消费一次。
+            if (data.isNotBlank()) {
+                val matched = consumeSseFrame(
+                    event = event,
+                    payload = data.toString(),
+                    request = request,
+                    maxBytes = maxResponseBytes,
+                    onRequest = onRequest,
+                )
+                if (matched != null) return matched
+            }
+            if (position.remaining <= 0) {
+                throw McpException(McpErrorCode.CatalogLimitExceeded)
+            }
+            throw EOFException("MCP event stream ended before response")
+        }
+
+        private fun consumeSseFrame(
+            event: String,
+            payload: String,
+            request: JsonObject,
+            maxBytes: Int,
+            onRequest: (JsonObject) -> Unit,
+        ): JsonObject? {
+            if (payload.isBlank() || event !in setOf("", "message")) return null
+            val value = AgentJson.parse(payload, maxBytes, 48).asJsonObject
+            if (value.has("method") && value.has("id")) {
+                onRequest(value)
+                return null
+            }
+            if (!value.has("method") && value["id"] == request["id"]) {
+                return value
+            }
+            return null
+        }
+
+        private fun readSseLine(source: BufferedSource, limit: Long): String? {
+            if (source.exhausted()) return null
+            return try {
+                source.readUtf8LineStrict(limit)
+            } catch (error: EOFException) {
+                val remaining = source.buffer.size
+                if (remaining > 0L) source.readUtf8(remaining) else null
+            }
+        }
+
+        private fun validateRpcResponseEnvelope(message: JsonObject, requestId: JsonElement?) {
+            val validEnvelope = message.stringOrNull("jsonrpc") == "2.0" &&
+                message["id"] == requestId &&
+                !message.has("method") &&
+                (message.has("result") xor message.has("error"))
+            if (!validEnvelope) {
+                throw McpException(McpErrorCode.ProtocolError)
+            }
+        }
+
+        private fun isJsonSubtype(subtype: String): Boolean =
+            subtype == "json" || subtype == "json-rpc" || subtype.endsWith("+json")
+
+        private fun isLocalHostname(host: String): Boolean {
+            val lower = host.lowercase()
+            return lower == "localhost" || lower.endsWith(".localhost") || lower.endsWith(".local")
+        }
+
+        private fun canonicalIdKey(id: JsonElement?): String =
+            if (id == null) "" else AgentJson.canonical(id)
+
+        private fun mapTransportError(error: IOException): IOException = when (error) {
+            is McpHttpError -> error
+            is McpException -> error
+            is SocketTimeoutException -> McpException(McpErrorCode.Timeout, cause = error)
+            else -> error
+        }
+    }
+}

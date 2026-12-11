@@ -23,6 +23,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.RPClient">
+        <activity android:name=".feature.memorycenter.MemoryCenterActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".feature.memoryedit.MemoryEditActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".feature.contentsearch.ContentSearchActivity"
             android:exported="false"
@@ -71,6 +73,21 @@
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".feature.regexscript.RegexScriptActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RPClient"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.mcpsettings.McpSettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RPClient"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.toolsettings.ToolSettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RPClient"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.agentpolicy.AgentPolicyActivity"
             android:exported="false"
             android:theme="@style/Theme.RPClient"
             android:windowSoftInputMode="adjustResize" />

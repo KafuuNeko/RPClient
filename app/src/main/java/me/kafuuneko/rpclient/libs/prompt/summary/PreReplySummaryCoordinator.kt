@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.prompt.summary
 
+import kotlinx.coroutines.CancellationException
 import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 
@@ -92,4 +93,22 @@ internal class PreReplySummaryCoordinator<TCandidate : Any>(
         mCanSummarize = committed && !mHasFixedBoundary
         return if (committed) rebuilt else original?.getOrThrow() ?: build(null)
     }
+}
+
+/**
+ * 将候选摘要的可恢复失败交还调用方，让协调器沿用原回复请求。
+ * @param onFailure 处理预算、图片或持久化失败。
+ * @param attempt 生成或提交候选摘要的操作。
+ * @return 操作结果，或失败时的空值。
+ */
+internal suspend fun <T> attemptPreReplySummary(
+    onFailure: suspend (Exception) -> Unit,
+    attempt: suspend () -> T,
+): T? = try {
+    attempt()
+} catch (error: CancellationException) {
+    throw error
+} catch (error: Exception) {
+    onFailure(error)
+    null
 }

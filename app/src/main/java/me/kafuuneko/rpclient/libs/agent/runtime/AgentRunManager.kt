@@ -1,0 +1,375 @@
+package me.kafuuneko.rpclient.libs.agent.runtime
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
+import me.kafuuneko.rpclient.libs.room.entity.toConfig
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.utils.jsonObject
+
+/** 等待卡的调用身份与可见选项来自同一运行的本机检查点。 */
+data class AgentWaitingQuestion(
+    val runId: String,
+    val invocationId: String,
+    val result: ToolResult.AwaitingUser,
+    val allowPublishToGroup: Boolean,
+)
+
+/** 进程内运行作用域，不同会话的失败相互隔离。 */
+class AgentApplicationScope {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal val jobs = MutableStateFlow<Map<ConversationRef, Deferred<*>>>(emptyMap())
+
+    /** 返回运行任务是否仍占用当前会话，包括成员切换期间。 */
+    internal fun isRunning(conversation: ConversationRef): Boolean = conversation in jobs.value
+
+    /** 观察应用内执行任务，不为普通聊天创建 Agent 执行器。 */
+    internal fun running(conversation: ConversationRef) =
+        jobs.map { conversation in it }.distinctUntilChanged()
+}
+
+/**
+ * 会话运行准入、撤权和等待恢复协调器。
+ * - 初始化在后台回收异常中断运行，页面不在主线程等待数据库 IO。
+ * - 停止先撤权再取消网络 Job，等待用户的运行不保留协程。
+ * - 应用级任务在页面退出后仍占用会话租约，群聊成员切换期间也禁止重入。
+ */
+class AgentRunManager(
+    private val mRuns: AgentRunRepository,
+    private val mRuntime: AgentRuntime,
+    private val mComposer: AgentPromptComposer,
+    private val mCodec: AgentCheckpointCodec,
+    private val mProviders: LLMRepository,
+    private val mCapabilities: ToolCallingCapabilityResolver,
+    private val mActivities: ConversationGenerationActivityRegistry,
+    private val mApplication: AgentApplicationScope,
+) {
+    private val mJobs = mApplication.jobs
+    private val mCommands = Mutex()
+    private val mInitialization =
+        mApplication.scope.async {
+            mRuns.recoverInterrupted()
+        }
+
+    /** 返回独立工具请求的同源预算检查信息，不影响普通生成的检查器快照。 */
+    fun inspection(conversation: ConversationRef) = mComposer.inspection(conversation)
+
+    /**
+     * 将会话任务交给应用作用域。页面可以取消等待结果，显式停止仍通过 [stop] 撤权。
+     * @param conversation 本次任务独占的会话。
+     * @param execute 只包含领域逻辑的单次回复或群聊批次。
+     * @return 已在应用作用域登记的任务，调用方可独立取消等待。
+     */
+    internal suspend fun <T> startConversation(
+        conversation: ConversationRef,
+        execute: suspend () -> T,
+    ): Deferred<T> {
+        mInitialization.await()
+        return mCommands.withLock {
+            val lease = mActivities.acquire(conversation)
+            val task =
+                mApplication.scope.async(Dispatchers.IO, start = CoroutineStart.LAZY) { execute() }
+            // 先登记任务再启动，退出页面、备份和停止操作始终能找到同一个任务。
+            mJobs.update { it + (conversation to task) }
+            task.invokeOnCompletion {
+                mActivities.release(conversation, lease)
+                mJobs.update { jobs -> if (jobs[conversation] == task) jobs - conversation else jobs }
+            }
+            task.start()
+            task
+        }
+    }
+
+    /**
+     * 创建新运行，准备阶段固定输入中的身份、预设和模型配置。
+     *
+     * @param input 生成入口采集的本轮输入快照。
+     * @return 完成时使用的运行计划。
+     */
+    suspend fun run(input: AgentTurnInput): AgentTurnPlan =
+        startConversation(input.conversation) { runTurn(input) }.await()
+
+    /** 在已取得会话租约的任务内执行一个发言角色。 */
+    internal suspend fun runTurn(input: AgentTurnInput): AgentTurnPlan {
+        val resolved = input.withEffectiveModel()
+        if (!resolved.provider.isEnabled) throw AgentRuntimeException("provider_disabled")
+        mCapabilities.requireSupported(resolved.provider.toConfig())
+        // 准入和撤权共用短锁，停止群聊时，下一成员不能在撤权之后才开始写入。
+        val token = mCommands.withLock {
+            currentCoroutineContext().ensureActive()
+            mRuns.start(input.conversation, input.characterId, input.personaId, input.batchId)
+                .copy(replacingMessageId = input.replacingMessageId)
+        }
+        try {
+            // 首个检查点冻结本轮请求，模型和工具均在会话租约内执行。
+            mRuntime.beginPreview(token, resolved)
+            val checkpoint =
+                AgentRuntimeCheckpoint(mComposer.prepare(input = resolved, token = token))
+            mRuntime.save(token, checkpoint)
+            return mRuntime.execute(token, checkpoint)
+        } catch (error: Exception) {
+            throw failureAfterCleanup(token, error)
+        } finally {
+            // 成员收尾只释放本轮临时状态，批次仍占用会话租约。
+            mRuntime.release(input.conversation)
+        }
+    }
+
+    /**
+     * 接受回答或确认，从已授权的本机快照继续原运行。
+     *
+     * @param conversation 等待用户的会话。
+     * @param answer 普通提问的用户答案。
+     * @param confirmed 明确授权确认类工具请求时为 true。
+     * @param expectedInvocationId 用户提交时所看到的具体调用，防止旧卡片授权新请求。
+     * @return 续跑完成时实际使用的计划。
+     */
+    suspend fun resume(
+        conversation: ConversationRef,
+        answer: String,
+        confirmed: Boolean,
+        publishToGroup: Boolean = false,
+        expectedInvocationId: String? = null,
+    ): AgentTurnPlan = startConversation(conversation) {
+        resumeTurn(conversation, answer, confirmed, publishToGroup, expectedInvocationId)
+    }.await()
+
+    /** 在现有会话租约内恢复等待角色，群聊随后可继续原批次。 */
+    internal suspend fun resumeTurn(
+        conversation: ConversationRef,
+        answer: String,
+        confirmed: Boolean,
+        publishToGroup: Boolean,
+        expectedInvocationId: String?,
+    ): AgentTurnPlan {
+        var token: AgentExecutionToken? = null
+        try {
+            // 重建运行令牌并加载本机检查点，复核供应商能力与配置指纹未漂移。
+            var current = mCommands.withLock {
+                currentCoroutineContext().ensureActive()
+                mRuns.resumeToken(conversation)
+            }
+            val invocation = mRuns.invocations(current.runId)
+                .firstOrNull { it.state == ToolInvocationState.AwaitingUser }
+                ?: throw AgentRuntimeException("waiting_call_missing")
+            // 迟到的页面操作不接管当前等待，因此失败收尾也不能撤销它。
+            if (expectedInvocationId != null && invocation.id != expectedInvocationId) {
+                throw AgentRuntimeException("waiting_call_changed")
+            }
+            token = current
+            var checkpoint = load(conversation)
+            val provider = checkpoint.plan.input.provider.toConfig()
+            mCapabilities.requireSupported(provider)
+            mComposer.validatePending(checkpoint, current)
+            mRuntime.beginPreview(current, checkpoint.plan.input)
+            // 区分普通提问回答与显式确认，回答仅写结果而确认重新打开待派发状态。
+            if (invocation.awaitingKind == ToolUserRequestKind.Input.name) {
+                val (updated, answered) = answerQuestion(
+                    current,
+                    invocation.id,
+                    checkpoint,
+                    answer,
+                    publishToGroup
+                )
+                current = updated
+                token = updated
+                checkpoint = answered
+            } else if (confirmed) {
+                mRuns.confirmInvocation(current, invocation.id)
+            } else {
+                // 玩家拒绝只结束当前工具，角色仍能根据结果继续回复。
+                val declined = ToolResult.RecoverableError(
+                    "user_declined",
+                    hint = "The player declined this action. Continue in character without performing it.",
+                )
+                val payload = jsonObject("result" to ToolResultCodec.encode(declined))
+                current = mRuns.answerInput(current, invocation.id, payload, declined = true).first
+                token = current
+            }
+            return mRuntime.execute(
+                current.copy(replacingMessageId = checkpoint.plan.input.replacingMessageId),
+                checkpoint
+            )
+        } catch (error: Exception) {
+            throw token?.let { failureAfterCleanup(it, error) } ?: error
+        } finally {
+            mRuntime.release(conversation)
+        }
+    }
+
+    /**
+     * 对同一调用原子登记答案及可选的群聊公开消息。
+     * @param token 通过调用身份复核的原运行。
+     * @param invocationId 等待回答的调用。
+     * @param checkpoint 原发言及其群聊队列。
+     * @param answer 玩家填写的文字。
+     * @param publishToGroup 玩家是否要求把回答加入群聊时间线。
+     * @return 提交后的令牌与携带公开消息 ID 的检查点。
+     */
+    private suspend fun answerQuestion(
+        token: AgentExecutionToken, invocationId: String, checkpoint: AgentRuntimeCheckpoint,
+        answer: String, publishToGroup: Boolean,
+    ): Pair<AgentExecutionToken, AgentRuntimeCheckpoint> {
+        require(answer.isNotBlank() && answer.length <= 4000) { "Invalid user answer" }
+        val input = checkpoint.plan.input
+        val canPublish =
+            publishToGroup && token.conversation is ConversationRef.Group && input.replacingMessageId == null
+        val publicText =
+            if (canPublish) mRuntime.preparePublicAnswer(checkpoint.plan, answer) else null
+        val payload = mRuns.readCheckpoint(token.runId, invocationId)
+            ?: throw AgentRuntimeException("checkpoint_missing")
+        val result = jsonObject("answer" to (publicText ?: answer))
+        if (canPublish) result.addProperty("published", true)
+        payload.add("result", ToolResultCodec.encode(ToolResult.Success(result)))
+        // 公开回答和其对应的工具结果同事务写入，接下来的成员仍能读取这条消息。
+        val (updated, publishedId) = mRuns.answerInput(
+            token, invocationId, payload,
+            publish = publicText?.let { text -> { mRuntime.publishAnswer(checkpoint.plan, text) } })
+        if (publishedId == null) return updated to checkpoint
+        val schedule =
+            input.groupSchedule.copy(publishedMessageIds = input.groupSchedule.publishedMessageIds + publishedId)
+        return updated to checkpoint.copy(
+            plan = checkpoint.plan.copy(
+                input = input.copy(
+                    groupSchedule = schedule
+                )
+            )
+        )
+    }
+
+    /** 新回复可以替换旧等待，正在执行的会话由显式停止按钮处理。 */
+    internal suspend fun replaceWaiting(conversation: ConversationRef) =
+        withContext(Dispatchers.IO) {
+            mInitialization.await()
+            mCommands.withLock {
+                if (conversation in mJobs.value) throw AgentRuntimeException("conversation_busy")
+                if (mRuns.active(conversation)?.state == AgentRunState.WaitingForUser) mRuns.revoke(
+                    conversation
+                )
+            }
+        }
+
+    /** 先以短事务撤权，随后至多等待五秒本地取消收尾。 */
+    suspend fun stop(conversation: ConversationRef): Boolean = withContext(Dispatchers.IO) {
+        mInitialization.await()
+        // 同时覆盖尚未开始成员生成的群聊批次和已经持久化的等待状态。
+        val (stopped, job) = mCommands.withLock {
+            val task = mJobs.value[conversation]
+            val active = mRuns.active(conversation) != null
+            val partial = mRuntime.partial(conversation)
+            mRuns.revokeWithPartial(conversation, partial?.token) {
+                partial?.let { mRuntime.persistPartial(it) }
+            }
+            task?.cancel()
+            (active || task != null) to task
+        }
+        if (job != currentCoroutineContext().job) withTimeoutOrNull(5000) { job?.join() }
+        stopped
+    }
+
+    /** 整库替换前终止所有活动运行，包括无人展示的等待状态。 */
+    suspend fun stopAll() = withContext(Dispatchers.IO) {
+        mInitialization.await()
+        val jobs = mCommands.withLock {
+            mRuns.revokeAll()
+            mJobs.value.values.toList().also { tasks -> tasks.forEach { it.cancel() } }
+        }
+        withTimeoutOrNull(5000) { jobs.forEach { it.join() } }
+    }
+
+    /** 恢复数据库完成后清理本机旧载荷，避免跨库 ID 碰撞。 */
+    suspend fun clearCheckpoints() {
+        mRuntime.clear()
+        mComposer.clearInspections()
+        mComposer.clearTools()
+    }
+
+    /** 读取等待问题的可展示投影，不把原始参数与协议续接放入 UI。 */
+    suspend fun waiting(conversation: ConversationRef): AgentWaitingQuestion? {
+        mInitialization.await()
+        mRuns.expireWaiting()
+        val run = mRuns.active(conversation)?.takeIf { it.state == AgentRunState.WaitingForUser }
+            ?: return null
+        val invocation =
+            mRuns.invocations(run.id).firstOrNull { it.state == ToolInvocationState.AwaitingUser }
+                ?: return null
+        val payload = mRuns.readCheckpoint(run.id, invocation.id) ?: return null
+        val result =
+            ToolResultCodec.decode(payload.getAsJsonObject("result")) as? ToolResult.AwaitingUser
+                ?: return null
+        // 群聊普通提问才读取运行快照，冷启动后仍按原轮次判断能否追加公开消息。
+        val canPublish =
+            if (conversation is ConversationRef.Group && result.kind == ToolUserRequestKind.Input) {
+                val checkpoint = mRuns.readCheckpoint(run.id) ?: return null
+                !checkpoint.has("replacingId")
+            } else false
+        return AgentWaitingQuestion(run.id, invocation.id, result, canPublish)
+    }
+
+    /** 获取冻结队列和模板，群聊在恢复当前成员后继续原批次剩余成员。 */
+    suspend fun load(conversation: ConversationRef): AgentRuntimeCheckpoint {
+        val run = mRuns.active(conversation) ?: throw AgentRuntimeException("run_missing")
+        val payload =
+            mRuns.readCheckpoint(run.id) ?: throw AgentRuntimeException("checkpoint_missing")
+        val provider =
+            mProviders.getProviderById(payload["providerId"].asLong) ?: throw AgentRuntimeException(
+                "provider_missing"
+            )
+        val checkpoint = mCodec.decode(payload, provider, conversation)
+        mComposer.refreshTools()
+        if (checkpoint.plan.input.conversation != conversation) throw AgentRuntimeException("checkpoint_owner_mismatch")
+        return checkpoint
+    }
+
+    /** 停止和异常共用撤权规则，只有成功保存部分正文才附加重试目标。 */
+    private suspend fun failureAfterCleanup(
+        token: AgentExecutionToken,
+        error: Exception
+    ): Exception =
+        withContext(NonCancellable + Dispatchers.IO) {
+            if (error is AgentWaitingForUser) return@withContext error
+            val cancelled = error is CancellationException
+            val terminal = if (cancelled) AgentRunState.Cancelled else AgentRunState.Failed
+            val outcome = AgentActiveTimeLimit.CODE.takeIf { error is AgentActiveTimeLimit }
+            val partial =
+                mRuntime.partial(token.conversation)?.takeIf { it.token.runId == token.runId }
+            val messageId = partial?.let {
+                mRuns.revokeWithPartial(token.conversation, token, terminal, outcome) {
+                    mRuntime.persistPartial(it)
+                }
+            }
+            // 旧库或旧运行的迟到收尾只能终止自身，不能撤销之后启动的新占有者。
+            mRuns.abortOwned(token, terminal, outcome)
+            if (messageId != null && !cancelled) AgentPartialFailure(
+                messageId,
+                partial.plan.input,
+                error
+            ) else error
+        }
+}

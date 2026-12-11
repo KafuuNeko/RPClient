@@ -1,5 +1,9 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -33,6 +37,7 @@ class SessionOverviewRepositoryTest {
                 .build()
         mChatRepository = ChatRepository(
             mAppDatabase = mDatabase,
+            mMemory = MemoryRepository(mDatabase),
             mPersonas = UserPersonaRepository(mDatabase, FileRepository(context, mDatabase)),
             mGson = Gson(),
             mImages = MessageImageRepository(
@@ -42,9 +47,14 @@ class SessionOverviewRepositoryTest {
                     mAppDatabase = mDatabase,
                 ),
             ),
+            mScenes = SceneStateRepository(
+                mDatabase,
+                AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
         )
         mGroupChatRepository = GroupChatRepository(
             mAppDatabase = mDatabase,
+            mMemory = MemoryRepository(mDatabase),
             mPersonas = UserPersonaRepository(mDatabase, FileRepository(context, mDatabase)),
             mGson = Gson(),
             mImages = MessageImageRepository(
@@ -53,6 +63,10 @@ class SessionOverviewRepositoryTest {
                     mContext = context,
                     mAppDatabase = mDatabase,
                 ),
+            ),
+            mScenes = SceneStateRepository(
+                mDatabase,
+                AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
             ),
         )
     }

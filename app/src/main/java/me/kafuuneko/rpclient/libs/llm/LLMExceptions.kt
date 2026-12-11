@@ -1,5 +1,11 @@
 package me.kafuuneko.rpclient.libs.llm
 
+import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
 import kotlinx.coroutines.CancellationException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import java.io.IOException
@@ -73,6 +79,18 @@ sealed class GenerationFailure {
 
     data class EmptyResponse(val outputTokenLimitReached: Boolean = false) : GenerationFailure()
 
+    data object ActiveTimeLimit : GenerationFailure()
+
+    data object AgentCostLimit : GenerationFailure()
+
+    data object AgentProtocolFailure : GenerationFailure()
+
+    data object AgentContractChanged : GenerationFailure()
+
+    data object ConversationBusy : GenerationFailure()
+
+    data object AgentToolExecutionFailed : GenerationFailure()
+
     data object Unknown : GenerationFailure()
 }
 
@@ -86,6 +104,19 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
     return when (throwable) {
         // 解包模型适配层异常，保留上层原本可以处理的结构化原因。
         is LLMProviderRequestException -> classifyGenerationFailure(throwable.requestCause)
+        is AgentCostLimitException -> GenerationFailure.AgentCostLimit
+        is LLMToolProtocolException -> GenerationFailure.AgentProtocolFailure
+        is AgentAuthorizationException -> GenerationFailure.AgentContractChanged
+        is AgentRuntimeException -> when (throwable.code) {
+            "conversation_busy" -> GenerationFailure.ConversationBusy
+            "empty_final_content" -> GenerationFailure.EmptyResponse()
+            ToolErrorCode.TOOL_CONTRACT_CHANGED, ToolErrorCode.TOOL_AUTHORIZATION_REVOKED, "provider_changed", "provider_disabled", "provider_missing",
+            "waiting_call_changed", "waiting_call_missing" -> GenerationFailure.AgentContractChanged
+
+            else -> GenerationFailure.AgentToolExecutionFailed
+        }
+
+        is AgentActiveTimeLimit -> GenerationFailure.ActiveTimeLimit
         is ImageRequestException -> GenerationFailure.Image(throwable.failure)
         is NoEnabledLLMProviderException -> GenerationFailure.NoProvider
         is UnavailableLLMProviderSelectionException -> when (throwable.scope) {
@@ -119,7 +150,7 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
             else -> GenerationFailure.RequestFailure
         }
 
-        is LLMRequestException -> if (throwable.cause is ImageRequestException) classifyGenerationFailure(
+        is LLMRequestException -> if (throwable.cause is ImageRequestException || throwable.cause is LLMToolProtocolException) classifyGenerationFailure(
             throwable.cause!!
         ) else GenerationFailure.RequestFailure
 

@@ -1,0 +1,923 @@
+package me.kafuuneko.rpclient.feature.agent
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
+import me.kafuuneko.rpclient.feature.chat.ChatViewModel
+import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
+import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiIntent
+import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
+import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel
+import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatGenerationState
+import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatDialogState
+import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
+import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
+import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
+import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.AgentHttpServer
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.media.MessageImageAction
+import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
+import me.kafuuneko.rpclient.libs.room.entity.Character
+import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
+import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
+import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
+import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
+import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
+import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+import me.kafuuneko.rpclient.utils.jsonArray
+import me.kafuuneko.rpclient.utils.jsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.koin.core.context.GlobalContext
+
+/** 真实 Intent、Room 和 HTTP 验证两个页面入口，覆盖离页重进及等待后的任务卡关联。 */
+class AgentConversationFlowTest {
+    private val mKoin = GlobalContext.get()
+    private val mChats = mKoin.get<ChatRepository>()
+    private val mGroups = mKoin.get<GroupChatRepository>()
+    private val mRuns = mKoin.get<AgentRunRepository>()
+    private val mPresets = mKoin.get<PromptPresetRepository>()
+    private var mCharacter = 0L
+    private var mOtherCharacter = 0L
+    private var mGroup = 0L
+    private var mProvider = 0L
+    private var mOldProvider = 0L
+    private var mPreset = 0L
+    private var mOldPreset = PromptTemplateSnapshot.BUILTIN_ID
+    private var mOldStreaming = false
+    private var mOldHistory = 0
+    private var mOldPolicy = 0L
+    private var mPolicy = 0L
+    private var mOldSummary = false
+    private var mOldSummaryThreshold = 0
+    private var mOldSummaryProvider = 0L
+    private var mOldSummaryMode = 0
+    private var mOldSummaryByContext = false
+    private var mOldSummaryContextPercent = 0
+
+    /** 仅创建本测试持有的角色，关闭自动摘要以便精确核对请求与用户消息次数。 */
+    @Before
+    fun setup(): Unit = runBlocking {
+        // 隔离模型和提示词偏好，避免请求与同一进程内的其他测试相互影响。
+        mOldProvider = AppModel.currentLLMProvider
+        mOldPreset = mPresets.getActiveSnapshot().presetId
+        mOldStreaming = AppModel.streamEnabled
+        mOldHistory = AppModel.maxPromptHistoryMessages
+        mOldPolicy = AppModel.activeAgentPolicyId
+        mOldSummary = AppModel.autoSummaryEnabled
+        mOldSummaryThreshold = AppModel.summaryTriggerMessageCount
+        mOldSummaryProvider = AppModel.summaryLLMProvider
+        mOldSummaryMode = AppModel.summaryMode
+        mOldSummaryByContext = AppModel.summaryByContextEnabled
+        mOldSummaryContextPercent = AppModel.summaryTriggerContextPercent
+        AppModel.summaryByContextEnabled = false
+        AppModel.streamEnabled = false
+        AppModel.autoSummaryEnabled = false
+        mCharacter = mKoin.get<AppDatabase>().getCharacterDao().insertOrReplace(
+            Character(
+                name = "Agent fixture",
+                avatar = "",
+                characterTags = "[]",
+                description = "",
+                personality = "",
+                scenario = "",
+                firstMessages = "[]",
+                examplesOfDialogue = "",
+                postHistoryInstructions = ""
+            )
+        )
+    }
+
+    /** 删除测试创建的实体并恢复模型、提示词预设与生成偏好。 */
+    @After
+    fun close(): Unit = runBlocking {
+        // 先移除测试会话，释放其关联的成员和摘要。
+        if (mGroup > 0) mGroups.deleteSession(mGroup)
+        if (mOtherCharacter > 0) mKoin.get<CharacterRepository>().deleteCharacter(mOtherCharacter)
+        mKoin.get<CharacterRepository>().deleteCharacter(mCharacter)
+        AppModel.currentLLMProvider = mOldProvider
+        AppModel.streamEnabled = mOldStreaming
+        AppModel.maxPromptHistoryMessages = mOldHistory
+        AppModel.activeAgentPolicyId = mOldPolicy
+        if (mPolicy > 0) mRuns.deletePolicy(mPolicy)
+        AppModel.autoSummaryEnabled = mOldSummary
+        AppModel.summaryTriggerMessageCount = mOldSummaryThreshold
+        AppModel.summaryLLMProvider = mOldSummaryProvider
+        AppModel.summaryMode = mOldSummaryMode
+        AppModel.summaryByContextEnabled = mOldSummaryByContext
+        AppModel.summaryTriggerContextPercent = mOldSummaryContextPercent
+        if (mProvider > 0) mKoin.get<LLMRepository>().deleteProvider(mProvider)
+        if (mPreset > 0) {
+            mPresets.activate(mOldPreset)
+            mPresets.delete(mPreset)
+        }
+    }
+
+    /** 单聊使用活动预设，离页后从挂起的请求快照恢复。 */
+    @Test
+    fun singleChatReentryResumesQuestionWithoutResendingTheUserMessage(): Unit = runBlocking {
+        server().use { server ->
+            configure(server)
+            enableAutoSummary()
+            val instruction = "Single Agent instruction from the active preset."
+            activatePreset(type = PromptType.AgentInstruction, instruction = instruction)
+            val persona = mKoin.get<UserPersonaRepository>().active().id
+            val id = mChats.createSession(
+                characterId = mCharacter,
+                title = "Agent flow",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = persona
+            )
+            val conversation = ConversationRef.Single(id)
+            mRuns.setEnabled(conversation = conversation, enabled = true)
+            withModel(::ChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                vm.emit(ChatUiIntent.Init(id.toString()))
+                withTimeout(15_000) { states.first() }
+                vm.emit(ChatUiIntent.ChangeInputDraft("Continue the story."))
+                vm.emit(ChatUiIntent.SendMessage)
+                withTimeout(15_000) { states.first { it.agentState.question != null && it.conversationState.generationState == ChatGenerationState.Idle } }
+            }
+            assertWaitingHistory(conversation)
+            assertEquals(null, mChats.getLatestSummary(id))
+            // 切换全局预设后重进聊天，续接继续使用挂起时的请求前缀与原用户消息。
+            mPresets.activate(PromptTemplateSnapshot.BUILTIN_ID)
+            withModel(::ChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                vm.emit(ChatUiIntent.Init(id.toString()))
+                withTimeout(15_000) { states.first { it.agentState.question != null && it.conversationState.generationState == ChatGenerationState.Idle } }
+                val pending =
+                    withTimeout(15_000) { states.first { it.agentState.question != null && !it.agentState.running } }.agentState.question!!
+                vm.emit(ChatUiIntent.AgentAction(AgentUiAction.ToggleTask(pending.runId)))
+                vm.emit(ChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("North")))
+                vm.emit(
+                    ChatUiIntent.AgentAction(
+                        AgentUiAction.SubmitAnswer(
+                            pending.invocationId,
+                            confirmed = false
+                        )
+                    )
+                )
+                // 任务完成的 Room 通知先于自动摘要，不要在摘要写入前销毁宿主。
+                val completed = withTimeout(15_000) {
+                    states.first { state ->
+                        state.conversationState.generationState == ChatGenerationState.Idle &&
+                            state.agentState.answerDraft.isBlank() &&
+                            state.agentState.tasks.any { it.messageId != null && !it.active } &&
+                            mChats.getLatestSummary(id)?.content == "Summary fixture 3."
+                    }
+                }
+                assertTrue(pending.runId in completed.agentState.expandedRunIds)
+            }
+            val messages = mKoin.get<AppDatabase>().getChatMessageDao().getMessagesBySessionId(id)
+            assertEquals(1, messages.count { it.source == ChatMessage.Source.User })
+            assertEquals(
+                "The party heads north.",
+                messages.last { it.source == ChatMessage.Source.Char }.content
+            )
+            val summary = requireNotNull(mChats.getLatestSummary(id))
+            assertEquals("Summary fixture 3.", summary.content)
+            assertTrue(server.requests.take(2).all { request -> instruction in request.toString() })
+            assertTrue(server.requests[1].toString().contains("North"))
+
+            // 下一次正常回复必须读到已落库摘要，并在完成后推进覆盖边界。
+            withModel(::ChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                vm.emit(ChatUiIntent.Init(id.toString()))
+                withTimeout(15_000) { states.first() }
+                vm.emit(ChatUiIntent.ChangeInputDraft("Beyond the gate."))
+                vm.emit(ChatUiIntent.SendMessage)
+                withTimeout(20_000) {
+                    states.first {
+                        server.requests.size >= 5 && it.conversationState.generationState == ChatGenerationState.Idle && mChats.getLatestSummary(
+                            id
+                        )?.content == "Summary fixture 5."
+                    }
+                }
+            }
+            assertTrue(server.requests[3].toString().contains(summary.content))
+        }
+    }
+
+    /** 退出首个宿主时首位仍在生成，重开后可看到两位依次完成并进入消息历史。 */
+    @Test
+    fun groupBatchContinuesAcrossPageExitAndNewPageObservesBothReplies(): Unit = runBlocking {
+        val release = CountDownLatch(1)
+        AgentHttpServer { index, _ ->
+            if (index == 1) check(
+                release.await(
+                    20,
+                    TimeUnit.SECONDS
+                )
+            ) { "Fixture was not released" }
+            AgentHttpServer.Reply(groupReply("Background member $index."))
+        }.use { server ->
+            configure(server)
+            val characters = mKoin.get<AppDatabase>().getCharacterDao()
+            val first = requireNotNull(characters.getCharacterById(mCharacter))
+            mOtherCharacter =
+                characters.insertOrReplace(first.copy(id = 0, name = "Other background member"))
+            mGroup = mGroups.createSession(
+                title = "Background group",
+                characterIds = listOf(mCharacter, mOtherCharacter),
+                activationStrategy = GroupChatSession.ActivationStrategy.List,
+                allowSelfResponses = false,
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Group(mGroup)
+            mRuns.setEnabled(conversation, true)
+            try {
+                // 使用真实返回 Intent 销毁页面，应用任务继续拥有该会话。
+                withModel(::GroupChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                    vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                    withTimeout(15_000) { states.first() }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Keep going."))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    withTimeout(15_000) { states.first { it.conversationState.generationState is GroupChatGenerationState.Generating } }
+                    vm.emit(GroupChatUiIntent.Back)
+                    withTimeout(15_000) { vm.uiStateFlow.first { it is GroupChatUiState.Finished } }
+                }
+                withTimeout(15_000) { server.requested.receive() }
+                assertEquals(AgentRunState.RequestingModel, mRuns.active(conversation)?.state)
+                withModel(::GroupChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                    vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                    withTimeout(15_000) { states.first { it.agentState.running } }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Next question"))
+                    withTimeout(10_000) { states.first { it.conversationState.inputDraft == "Next question" } }
+                    release.countDown()
+                    val completed = withTimeout(15_000) {
+                        states.first { state ->
+                            !state.agentState.running &&
+                                state.agentState.tasks.count { it.messageId != null } == 2 &&
+                                state.conversationState.messages.any { it.content == "Background member 2." }
+                        }
+                    }
+                    assertEquals("Next question", completed.conversationState.inputDraft)
+                }
+                assertEquals(2, server.requests.size)
+                assertTrue(server.requests[1].toString().contains("Background member 1."))
+            } finally {
+                release.countDown()
+                mKoin.get<AgentRunManager>().stop(conversation)
+            }
+        }
+    }
+
+    /** 单聊在两种生成模式下都先摘要旧历史，并使用同一个覆盖边界保留最新消息。 */
+    @Test
+    fun contextSummaryPrecedesBothOrdinaryAndAgentSingleReplies(): Unit = runBlocking {
+        for (agentEnabled in listOf(false, true)) {
+            AgentHttpServer { index, _ ->
+                val content = if (index == 1) "Compressed single history." else "Single reply."
+                AgentHttpServer.Reply(groupReply(content))
+            }.use { server ->
+                configure(server)
+                enableContextSummary()
+                // 只允许摘要既有原文，随后从真实发送入口添加需要保留的新消息。
+                val id = mChats.createSession(
+                    characterId = mCharacter,
+                    title = "Single context summary",
+                    userNote = "",
+                    lorebookEntryIds = emptyList(),
+                    userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+                )
+                val olderId = mChats.createMessage(
+                    sessionId = id,
+                    source = ChatMessage.Source.User,
+                    content = "Earlier context for the single story. ".repeat(60),
+                )
+                try {
+                    mRuns.setEnabled(ConversationRef.Single(id), agentEnabled)
+                    withModel(::ChatViewModel) { vm ->
+                        val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                        vm.emit(ChatUiIntent.Init(id.toString()))
+                        withTimeout(15_000) { states.first() }
+                        vm.emit(ChatUiIntent.ChangeInputDraft("Keep the latest single input."))
+                        vm.emit(ChatUiIntent.SendMessage)
+                        withTimeout(20_000) {
+                            states.first { state ->
+                                state.conversationState.generationState == ChatGenerationState.Idle &&
+                                    mChats.getLatestMessageBySessionId(id)?.content == "Single reply."
+                            }
+                        }
+                    }
+                    val summary = requireNotNull(mChats.getLatestSummary(id))
+                    assertEquals(olderId, summary.coveredMessageId)
+                    assertEquals("Compressed single history.", summary.content)
+                    assertEquals(2, server.requests.size)
+                    assertFalse(
+                        server.requests[0].toString().contains("Keep the latest single input.")
+                    )
+                    assertTrue(server.requests[1].toString().contains(summary.content))
+                    assertTrue(
+                        server.requests[1].toString().contains("Keep the latest single input.")
+                    )
+                    assertEquals(agentEnabled, server.requests[1].has("tools"))
+                } finally {
+                    mKoin.get<AgentRunManager>().stop(ConversationRef.Single(id))
+                    mChats.deleteSession(id)
+                    mKoin.get<LLMRepository>().deleteProvider(mProvider)
+                    mProvider = 0
+                }
+            }
+        }
+    }
+
+    /** 群聊 Agent 首位发言可试用候选摘要，最后一位验证输入后才提交。 */
+    @Test
+    fun agentGroupCommitsContextSummaryAfterCheckingTheLastSpeaker(): Unit = runBlocking {
+        val release = CountDownLatch(1)
+        AgentHttpServer { index, _ ->
+            if (index == 2) check(
+                release.await(
+                    15,
+                    TimeUnit.SECONDS
+                )
+            ) { "First reply was not released" }
+            AgentHttpServer.Reply(
+                groupReply(if (index == 1) "Compressed group history." else "Group reply $index.")
+            )
+        }.use { server ->
+            configure(server)
+            enableContextSummary()
+            val db = mKoin.get<AppDatabase>()
+            val dao = db.getCharacterDao()
+            mOtherCharacter = dao.insertOrReplace(
+                requireNotNull(dao.getCharacterById(mCharacter)).copy(id = 0, name = "Second guide")
+            )
+            mGroup = mGroups.createSession(
+                title = "Group context summary",
+                characterIds = listOf(mCharacter, mOtherCharacter),
+                activationStrategy = GroupChatSession.ActivationStrategy.List,
+                allowSelfResponses = false,
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Group(mGroup)
+            val olderId = mGroups.createMessage(
+                sessionId = mGroup,
+                source = GroupChatMessage.Source.User,
+                content = "Earlier context for the group story. ".repeat(60),
+                speakerCharacterId = null,
+                speakerNameSnapshot = "Player",
+            )
+            val summaries = db.getGroupChatSummaryDao()
+            try {
+                mRuns.setEnabled(conversation, true)
+                withModel(::GroupChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                    vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                    withTimeout(15_000) { states.first() }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Keep the latest group input."))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    // 首位发言仍在网络请求中，不能提前改变持久化历史。
+                    withTimeout(15_000) { repeat(2) { server.requested.receive() } }
+                    assertEquals(null, summaries.getLatest(mGroup))
+                    release.countDown()
+                    withTimeout(20_000) {
+                        states.first { state ->
+                            state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                                state.conversationState.messages.any { it.content == "Group reply 3." }
+                        }
+                    }
+                }
+                val summary = requireNotNull(summaries.getLatest(mGroup))
+                assertEquals(olderId, summary.coveredMessageId)
+                assertEquals("Compressed group history.", summary.content)
+                assertEquals(3, server.requests.size)
+                assertTrue(server.requests.drop(1).all { request ->
+                    request.toString().contains(summary.content) &&
+                        request.toString().contains("Keep the latest group input.")
+                })
+                assertTrue(server.requests.last().toString().contains("Group reply 2."))
+            } finally {
+                release.countDown()
+                mKoin.get<AgentRunManager>().stop(conversation)
+            }
+        }
+    }
+
+    /** 使用普通 Raw 摘要触发已选输入预算阈值，保留发送本轮的新消息。 */
+    private fun enableContextSummary() {
+        enableAutoSummary()
+        AppModel.summaryMode = SummaryMode.Raw.persistedValue
+        AppModel.summaryByContextEnabled = true
+        AppModel.summaryTriggerContextPercent = 1
+    }
+
+    /** 请求态刚出现时退出，已写入的玩家消息仍由应用任务接续。 */
+    @Test
+    fun singleAgentReplySurvivesBackDuringPromptPreparation(): Unit = runBlocking {
+        val release = CountDownLatch(1)
+        AgentHttpServer { _, _ ->
+            check(release.await(15, TimeUnit.SECONDS)) { "Fixture was not released" }
+            AgentHttpServer.Reply(groupReply("Background answer."))
+        }.use { server ->
+            configure(server)
+            val id = mChats.createSession(
+                characterId = mCharacter,
+                title = "Early exit",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Single(id)
+            mRuns.setEnabled(conversation, true)
+            try {
+                // 只等页面确认发送即可返回，此时模型连接可能尚未建立。
+                withModel(::ChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                    vm.emit(ChatUiIntent.Init(id.toString()))
+                    withTimeout(15_000) { states.first() }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Keep going."))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    withTimeout(15_000) {
+                        states.first { it.conversationState.generationState == ChatGenerationState.Requesting }
+                    }
+                    vm.emit(ChatUiIntent.Back)
+                    withTimeout(15_000) { vm.uiStateFlow.first { it is ChatUiState.Finished } }
+                }
+                withTimeout(5_000) { server.requested.receive() }
+                release.countDown()
+                withTimeout(10_000) {
+                    mRuns.observe(conversation)
+                        .first { runs -> runs.any { it.state == AgentRunState.Completed } }
+                }
+                assertEquals("Background answer.", mChats.getLatestMessageBySessionId(id)?.content)
+            } finally {
+                release.countDown()
+                mKoin.get<AgentRunManager>().stop(conversation)
+            }
+        }
+    }
+
+    /** 重进群聊回答问题后断流，重试在原位置补全当前角色，再推进冻结队列。 */
+    @Test
+    fun restoredGroupPartialRetriesItsSpeakerAndRemainingQueue(): Unit = runBlocking {
+        AppModel.streamEnabled = true
+        mPolicy = mRuns.savePolicy(AgentPolicy(name = "Two requests", maxModelRequests = 2))
+        mRuns.activatePolicy(mPolicy)
+        AgentHttpServer { index, _ ->
+            val question = jsonObject(
+                "id" to "question", "type" to "function",
+                "function" to jsonObject(
+                    "name" to "ask_user",
+                    "arguments" to """{"question":"Where?"}"""
+                ),
+            )
+            val delta = if (index == 1) jsonObject("tool_calls" to jsonArray(listOf(question)))
+            else jsonObject("content" to if (index == 2) "Partial path" else "Finished $index")
+            val choice = jsonObject("delta" to delta)
+            if (index != 2) choice.addProperty(
+                "finish_reason",
+                if (index == 1) "tool_calls" else "stop"
+            )
+            val frame = jsonObject("choices" to jsonArray(listOf(choice)))
+            AgentHttpServer.Reply("data: $frame\n\n", stream = true)
+        }.use { server ->
+            configure(server)
+            val dao = mKoin.get<AppDatabase>().getCharacterDao()
+            mOtherCharacter = dao.insertOrReplace(
+                requireNotNull(dao.getCharacterById(mCharacter)).copy(
+                    id = 0,
+                    name = "Second guide"
+                )
+            )
+            mGroup = mGroups.createSession(
+                title = "Group interruption",
+                characterIds = listOf(mCharacter, mOtherCharacter),
+                activationStrategy = GroupChatSession.ActivationStrategy.List,
+                allowSelfResponses = false,
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Group(mGroup)
+            mRuns.setEnabled(conversation, true)
+            // 首次入页发送唯一一条用户消息，等待卡只能靠数据库检查点交给新的页面。
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                withTimeout(10_000) { states.first() }
+                vm.emit(GroupChatUiIntent.ChangeInputDraft("Find the path."))
+                vm.emit(GroupChatUiIntent.SendMessage)
+                withTimeout(15_000) { states.first { it.agentState.question != null && !it.agentState.running } }
+            }
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                val pending =
+                    withTimeout(15_000) { states.first { it.agentState.question != null } }.agentState.question!!
+                vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("North")))
+                vm.emit(
+                    GroupChatUiIntent.AgentAction(
+                        AgentUiAction.SubmitAnswer(
+                            pending.invocationId,
+                            confirmed = false
+                        )
+                    )
+                )
+                val failed =
+                    withTimeout(15_000) { states.first { it.conversationState.generationState is GroupChatGenerationState.Failed } }
+                assertTrue((failed.conversationState.generationState as GroupChatGenerationState.Failed).canRetryReply)
+                val partial = requireNotNull(mGroups.getLatestMessage(mGroup))
+                assertEquals("Partial path", partial.content)
+                // 第二次运行应覆盖原消息，成功后仍要完成另一位成员的发言。
+                vm.emit(GroupChatUiIntent.RetryGeneration)
+                withTimeout(15_000) { states.first { it.conversationState.messages.any { msg -> msg.content == "Finished 4" } } }
+                assertEquals("Finished 3", mGroups.getMessageById(partial.id)?.content)
+                assertEquals(3, mGroups.getMessageCount(mGroup))
+            }
+        }
+    }
+
+    private fun groupReply(content: String): String = jsonObject(
+        "choices" to jsonArray(
+            listOf(
+                jsonObject(
+                    "finish_reason" to "stop",
+                    "message" to jsonObject("role" to "assistant", "content" to content),
+                )
+            )
+        )
+    ).toString()
+
+    @Test
+    fun groupWithoutSpeakerKeepsDraftAndRemovingMemberCancelsWaitingTask(): Unit = runBlocking {
+        server().use { fixture ->
+            configure(fixture)
+            val characters = mKoin.get<AppDatabase>().getCharacterDao()
+            val template = requireNotNull(characters.getCharacterById(mCharacter))
+            mOtherCharacter =
+                characters.insertOrReplace(template.copy(id = 0, name = "Second character"))
+            val third = characters.insertOrReplace(template.copy(id = 0, name = "Third character"))
+            try {
+                mGroup = mGroups.createSession(
+                    title = "Manual group",
+                    characterIds = listOf(mCharacter, mOtherCharacter, third),
+                    activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                    allowSelfResponses = false,
+                    userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+                )
+                val conversation = ConversationRef.Group(mGroup)
+                mRuns.setEnabled(conversation, true)
+                withModel(::GroupChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                    vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                    withTimeout(15_000) { states.first() }
+                    // 未指定发言人的发送不能写库；下一次选人后同一草稿只发一次。
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Pick a direction."))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    vm.emit(GroupChatUiIntent.SelectSpeaker(third))
+                    withTimeout(15_000) { states.first { it.conversationState.selectedSpeakerId == third } }
+                    assertTrue(fixture.requests.isEmpty())
+                    assertEquals(0, mGroups.getMessageCount(mGroup))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    val waiting = withTimeout(15_000) {
+                        states.first { it.agentState.question != null && it.conversationState.generationState == GroupChatGenerationState.Idle }
+                    }
+                    // 没有成员专属记忆时直接移除，挂起工具同时取消。
+                    val runId = requireNotNull(waiting.agentState.question).runId
+                    vm.emit(GroupChatUiIntent.RemoveMember(third))
+                    val updated =
+                        withTimeout(15_000) { states.first { it.members.none { member -> member.id == third } } }
+                    assertEquals(GroupChatDialogState.None, updated.dialogState)
+                    assertEquals(AgentRunState.Cancelled, mRuns.get(runId)?.state)
+                    vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.DismissTask(runId)))
+                    withTimeout(15_000) { states.first { runId in it.agentState.dismissedRunIds } }
+                    assertEquals(1, fixture.requests.size)
+                }
+            } finally {
+                mKoin.get<CharacterRepository>().deleteCharacter(third)
+            }
+        }
+    }
+
+    /** 群聊使用全局活动预设的群聊 Agent 指令，并通过共用面板恢复。 */
+    @Test
+    fun groupChatRoutesQuestionAndAnswerThroughTheSharedPanel() = groupAnswerFlow(publish = false)
+
+    @Test
+    fun publishedGroupAnswerSurvivesTheHistoryWindowAndPreservesTriggerImage() =
+        groupAnswerFlow(publish = true)
+
+    @Test
+    fun regeneratedGroupReplyKeepsItsQuestionPrivateAfterReentry(): Unit = runBlocking {
+        server().use { server ->
+            configure(server)
+            val characters = mKoin.get<AppDatabase>().getCharacterDao()
+            mOtherCharacter = characters.insertOrReplace(
+                requireNotNull(characters.getCharacterById(mCharacter)).copy(
+                    id = 0,
+                    name = "Other guide"
+                )
+            )
+            mGroup = mGroups.createSession(
+                title = "Group",
+                characterIds = listOf(mCharacter, mOtherCharacter),
+                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                allowSelfResponses = false,
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id
+            )
+            val conversation = ConversationRef.Group(mGroup)
+            mRuns.setEnabled(conversation, true)
+            mGroups.createMessage(mGroup, GroupChatMessage.Source.User, "Which way?", null, "User")
+            val original = mGroups.createMessage(
+                mGroup,
+                GroupChatMessage.Source.Character,
+                "East.",
+                mCharacter,
+                "Guide"
+            )
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                withTimeout(15_000) { states.first() }
+                vm.emit(GroupChatUiIntent.OpenSettings)
+                withTimeout(15_000) { states.first { it.page == GroupChatPage.Settings } }
+                vm.emit(GroupChatUiIntent.RegenerateLast)
+                val waiting =
+                    withTimeout(30_000) { states.first { it.agentState.question != null } }
+                assertFalse(waiting.agentState.question!!.allowPublishToGroup)
+            }
+
+            // 清空流式预览并重建页面，等待问题仅靠本机检查点恢复权限。
+            mKoin.get<AgentProgressStore>().clear()
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                val waiting =
+                    withTimeout(15_000) { states.first { it.agentState.question != null } }
+                assertFalse(waiting.agentState.question!!.allowPublishToGroup)
+                vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("Private road")))
+                vm.emit(
+                    GroupChatUiIntent.AgentAction(
+                        AgentUiAction.SubmitAnswer(
+                            invocationId = waiting.agentState.question!!.invocationId,
+                            confirmed = false,
+                            publishToGroup = true
+                        )
+                    )
+                )
+                withTimeout(30_000) { states.first { state -> state.agentState.tasks.any { it.messageId == original && !it.active } } }
+            }
+            val messages = mKoin.get<AppDatabase>().getGroupChatMessageDao().getMessages(mGroup)
+            assertEquals(
+                listOf("Which way?", "The party heads north."),
+                messages.map { it.content })
+            assertEquals(original, messages.last().id)
+            val tool = server.requests.last().getAsJsonArray("messages")
+                .single { it.asJsonObject["role"].asString == "tool" }
+            val result = tool.asJsonObject["content"].asString
+            assertTrue(result.contains("Private road"))
+            assertFalse(result.contains("published"))
+        }
+    }
+
+    private fun groupAnswerFlow(publish: Boolean): Unit = runBlocking {
+        server().use { server ->
+            configure(server)
+            if (!publish) enableAutoSummary()
+            val instruction = "Group Agent instruction from the active preset."
+            activatePreset(type = PromptType.AgentGroupInstruction, instruction = instruction)
+            val characters = mKoin.get<AppDatabase>().getCharacterDao()
+            mOtherCharacter = characters.insertOrReplace(
+                requireNotNull(characters.getCharacterById(mCharacter)).copy(
+                    id = 0,
+                    name = "Other Agent fixture"
+                )
+            )
+            mGroup = mGroups.createSession(
+                title = "Agent group flow",
+                characterIds = listOf(mCharacter, mOtherCharacter),
+                activationStrategy = GroupChatSession.ActivationStrategy.List,
+                allowSelfResponses = false,
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id
+            )
+            AppModel.maxPromptHistoryMessages = 1
+            mPolicy = mRuns.savePolicy(AgentPolicy(name = "Two batches", maxAutoBatches = 2))
+            mRuns.activatePolicy(mPolicy)
+            mGroups.updateSession(
+                requireNotNull(mGroups.getSessionById(mGroup)).copy(
+                    autoModeEnabled = true
+                )
+            )
+            val conversation = ConversationRef.Group(mGroup)
+            mRuns.setEnabled(conversation = conversation, enabled = true)
+            // 从真实群聊入口选择发言者，让实际模型请求携带活动预设中的群聊指令。
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                withTimeout(15_000) { states.first() }
+                // 在只有一条历史的窗口里，恢复后的第二位成员仍应收到触发消息的原图。
+                val directory = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+                val image = File.createTempFile("agent-lantern", ".png", directory)
+                try {
+                    val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+                    image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    bitmap.recycle()
+                    vm.emit(GroupChatUiIntent.ImageAction(MessageImageAction.Choose()))
+                    vm.emit(
+                        GroupChatUiIntent.ImageAction(
+                            MessageImageAction.Picked(
+                                listOf(
+                                    Uri.fromFile(
+                                        image
+                                    )
+                                )
+                            )
+                        )
+                    )
+                    withTimeout(15_000) { states.first { it.imageState.draft.size == 1 && !it.imageState.loadState.isBusy } }
+                } finally {
+                    image.delete()
+                }
+                vm.emit(GroupChatUiIntent.ChangeInputDraft("Bring the blue lantern."))
+                vm.emit(GroupChatUiIntent.SendMessage)
+                val waiting =
+                    withTimeout(15_000) { states.first { it.agentState.question != null && it.conversationState.generationState == GroupChatGenerationState.Idle } }
+                assertWaitingHistory(conversation)
+                assertEquals(
+                    null,
+                    mKoin.get<AppDatabase>().getGroupChatSummaryDao().getLatest(mGroup)
+                )
+                assertTrue(waiting.agentState.question!!.allowPublishToGroup)
+                assertFalse(waiting.agentState.question!!.confirmation)
+                vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("PRIVATE_WAYPOINT")))
+                vm.emit(
+                    GroupChatUiIntent.AgentAction(
+                        AgentUiAction.SubmitAnswer(
+                            invocationId = waiting.agentState.question!!.invocationId,
+                            confirmed = false,
+                            publishToGroup = publish
+                        )
+                    )
+                )
+                withTimeout(30_000) {
+                    states.first { state ->
+                        state.agentState.answerDraft.isBlank() && state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            state.agentState.tasks.count { it.messageId != null && !it.active } == 4
+                    }
+                }
+            }
+            assertEquals(
+                "The party heads north.",
+                mKoin.get<AppDatabase>().getGroupChatMessageDao().getMessages(mGroup).last().content
+            )
+            assertEquals(if (publish) 5 else 6, server.requests.size)
+            val nextSpeaker = server.requests[2].toString()
+            assertTrue(nextSpeaker.contains("Bring the blue lantern."))
+            assertTrue(nextSpeaker.contains("data:image/"))
+            assertTrue(nextSpeaker.contains("The party heads north."))
+            assertEquals(publish, nextSpeaker.contains("PRIVATE_WAYPOINT"))
+            val messages = mKoin.get<AppDatabase>().getGroupChatMessageDao().getMessages(mGroup)
+            assertEquals(if (publish) 1 else 0, messages.count { it.content == "PRIVATE_WAYPOINT" })
+            val runs = mRuns.observe(conversation).first()
+            assertEquals(listOf(2, 2), runs.groupBy { it.batchId }.values.map { it.size })
+            assertTrue(server.requests.take(5).all { request -> instruction in request.toString() })
+            if (!publish) verifyNextGroupReplyUsesSummary(server)
+            mKoin.get<AgentRunManager>().stop(conversation)
+        }
+    }
+
+    /** 消息数在等待时已达到阈值，只有正文提交后才允许持久化摘要。 */
+    private fun enableAutoSummary() {
+        AppModel.summaryLLMProvider = mProvider
+        AppModel.summaryTriggerMessageCount = 1
+        AppModel.autoSummaryEnabled = true
+    }
+
+    /** 挂起令牌的历史时钟必须与数据库吻合。 */
+    private suspend fun assertWaitingHistory(conversation: ConversationRef) {
+        val run = requireNotNull(mRuns.active(conversation))
+        assertEquals(run.historyFingerprint, mRuns.resumeToken(conversation).historyFingerprint)
+    }
+
+    /** 用新一轮普通群聊验证恢复批次写入的摘要进入请求，并由新回复推进摘要。 */
+    private suspend fun verifyNextGroupReplyUsesSummary(server: AgentHttpServer) {
+        val summaries = mKoin.get<AppDatabase>().getGroupChatSummaryDao()
+        val summary = requireNotNull(summaries.getLatest(mGroup))
+        assertEquals("Summary fixture 6.", summary.content)
+        mGroups.updateSession(requireNotNull(mGroups.getSessionById(mGroup)).copy(autoModeEnabled = false))
+        // 重进页面后读取持久化历史，排除沿用上次运行内存前缀的可能。
+        withModel(::GroupChatViewModel) { vm ->
+            val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+            vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+            withTimeout(15_000) { states.first() }
+            vm.emit(GroupChatUiIntent.ChangeInputDraft("Beyond the gate."))
+            vm.emit(GroupChatUiIntent.SendMessage)
+            withTimeout(30_000) {
+                states.first {
+                    it.conversationState.generationState == GroupChatGenerationState.Idle &&
+                        (summaries.getLatest(mGroup)?.coveredMessageId
+                            ?: 0) > summary.coveredMessageId
+                }
+            }
+        }
+        assertTrue(server.requests[6].toString().contains(summary.content))
+    }
+
+    /** 创建并启用当前用例的预设覆盖，供真实生成入口读取。 */
+    private suspend fun activatePreset(type: PromptType, instruction: String) {
+        mPreset = mPresets.create(name = "Agent flow fixture", description = "")
+        val detail = mPresets.getDetail(mPreset)
+        mPresets.savePrompt(
+            id = mPreset,
+            revision = detail.preset.revision,
+            type = type,
+            content = instruction,
+        )
+        mPresets.activate(mPreset)
+    }
+
+    private suspend fun configure(server: AgentHttpServer) {
+        mProvider = mKoin.get<LLMRepository>().saveProvider(
+            LLMProvider(
+                name = "Agent fixture",
+                providerType = LLMProviderType.Custom,
+                protocol = LLMProviderProtocol.OpenAICompatible,
+                baseUrl = server.baseUrl,
+                model = "fixture",
+                maxTokens = 256,
+                contextTokens = 16000
+            )
+        )
+        AppModel.currentLLMProvider = mProvider
+    }
+
+    private fun server() = AgentHttpServer { index, request ->
+        // 摘要请求沿用普通协议，使用独立标记才能验证下一轮实际读到落库内容。
+        val message = if (index == 1) jsonObject(
+            "role" to "assistant",
+            "tool_calls" to jsonArray(
+                listOf(
+                    jsonObject(
+                        "id" to "question",
+                        "type" to "function",
+                        "function" to jsonObject(
+                            "name" to "ask_user",
+                            "arguments" to "{\"question\":\"Which road?\"}"
+                        )
+                    )
+                )
+            )
+        ) else jsonObject(
+            "role" to "assistant",
+            "content" to if (request.has("tools")) "The party heads north." else "Summary fixture $index."
+        )
+        AgentHttpServer.Reply(
+            jsonObject(
+                "choices" to jsonArray(
+                    listOf(
+                        jsonObject(
+                            "finish_reason" to if (index == 1) "tool_calls" else "stop",
+                            "message" to message
+                        )
+                    )
+                )
+            ).toString()
+        )
+    }
+
+    private suspend fun <T : ViewModel> withModel(create: () -> T, execute: suspend (T) -> Unit) {
+        val store = ViewModelStore()
+        val model =
+            withContext(Dispatchers.Main) { create().also { store.put("agent-fixture", it) } }
+        try {
+            execute(model)
+        } finally {
+            withContext(Dispatchers.Main) { store.clear() }
+        }
+    }
+}

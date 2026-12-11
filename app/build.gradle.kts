@@ -82,6 +82,7 @@ android {
         }
     }
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
@@ -135,8 +136,16 @@ dependencies {
 
     // gson
     implementation(libs.gson)
+    implementation(libs.re2j)
+    implementation(libs.jsoup)
+    coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 
     // model-aware local tokenization
     implementation(libs.jtokkit)
 
+}
+
+// MigrationTestHelper 使用本次 KSP 导出的 schema，避免增量构建将旧文件打入测试 APK。
+tasks.matching { it.name == "mergeDebugAndroidTestAssets" }.configureEach {
+    dependsOn("kspDebugKotlin")
 }

@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.llm.catalog
 
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
+import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimit
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
@@ -12,7 +13,8 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
  */
 class LLMModelCatalogRepository(
     private val mClientFactory: LLMModelCatalogClientFactory,
-    private val mImageCapabilities: ImageInputCapabilityResolver
+    private val mImageCapabilities: ImageInputCapabilityResolver,
+    private val mToolCapabilities: ToolCallingCapabilityResolver = ToolCallingCapabilityResolver()
 ) {
     /**
      * 从当前编辑草稿读取模型目录并记录图片能力提示。
@@ -21,7 +23,13 @@ class LLMModelCatalogRepository(
      */
     suspend fun listModels(provider: LLMProviderConfig): List<LLMAvailableModel> {
         return mClientFactory.create(provider).listModels()
-            .also { mImageCapabilities.record(provider, it) }
+            .also {
+                mImageCapabilities.record(provider, it)
+                mToolCapabilities.record(
+                    provider,
+                    it
+                )
+            }
     }
 
     /**

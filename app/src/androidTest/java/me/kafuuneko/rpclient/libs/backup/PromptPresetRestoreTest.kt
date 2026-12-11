@@ -42,14 +42,17 @@ class PromptPresetRestoreTest {
             """.trimIndent()
             )
             val onlineSelection = AppModel.activePromptPresetId
-            PromptPresetRestore.prepare(
+            BackupPreferencesRestore.preparePromptPresets(
                 mContext,
                 database.openHelper.writableDatabase,
                 5,
                 directory
             )
             // 人设与提示词来自同一归档。缺失的头像索引回退到占位图。
-            PromptPresetRestore.preparePersonas(database.openHelper.writableDatabase, directory)
+            BackupPreferencesRestore.preparePersonas(
+                database.openHelper.writableDatabase,
+                directory
+            )
             val identity = database.getUserPersonaDao().active()
             assertEquals("Archive player", identity.name)
             assertEquals(" {{user}} & memory ", identity.description)
@@ -86,7 +89,7 @@ class PromptPresetRestoreTest {
                 file.writeText(value)
                 val db = database.openHelper.writableDatabase
                 assertTrue(runCatching {
-                    PromptPresetRestore.prepare(
+                    BackupPreferencesRestore.preparePromptPresets(
                         mContext,
                         db,
                         5,
@@ -105,7 +108,7 @@ class PromptPresetRestoreTest {
         withStaging { database, directory, file ->
             file.writeText("<map><long name=\"activePromptPresetId\" value=\"42\" /><boolean name=\"kept\" value=\"true\" /></map>")
             val db = database.openHelper.writableDatabase
-            PromptPresetRestore.prepare(mContext, db, 6, directory)
+            BackupPreferencesRestore.preparePromptPresets(mContext, db, 6, directory)
             assertEquals("-1", readValue(file, "activePromptPresetId"))
             assertEquals("true", readValue(file, "kept"))
             db.query("SELECT COUNT(*) FROM prompt_presets")

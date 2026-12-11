@@ -1,9 +1,29 @@
 package me.kafuuneko.rpclient.libs.room
 
 import androidx.room.AutoMigration
+import me.kafuuneko.rpclient.libs.room.dao.MemoryDao
+import me.kafuuneko.rpclient.libs.room.entity.MemoryEntity
+import me.kafuuneko.rpclient.libs.room.entity.MemoryRevisionEntity
+import me.kafuuneko.rpclient.libs.room.entity.MemorySourceEntity
+import me.kafuuneko.rpclient.libs.room.dao.McpConnectionDao
+import me.kafuuneko.rpclient.libs.room.entity.McpConnection
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import me.kafuuneko.rpclient.libs.room.dao.ToolConfigDao
+import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
+import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
+import me.kafuuneko.rpclient.libs.room.entity.BuiltinToolOverride
+import me.kafuuneko.rpclient.libs.room.dao.AgentRunDao
+import me.kafuuneko.rpclient.libs.room.dao.SceneStateDao
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
+import me.kafuuneko.rpclient.libs.room.entity.AgentRun
+import me.kafuuneko.rpclient.libs.room.entity.AgentRunCheckpoint
+import me.kafuuneko.rpclient.libs.room.entity.AgentStep
+import me.kafuuneko.rpclient.libs.room.entity.ConversationAgentState
+import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
+import me.kafuuneko.rpclient.libs.room.entity.SceneState
+import me.kafuuneko.rpclient.libs.room.entity.SceneStateRevision
 import me.kafuuneko.rpclient.libs.room.dao.CharacterDao
 import me.kafuuneko.rpclient.libs.room.dao.CharacterLLMProviderAssociationDao
 import me.kafuuneko.rpclient.libs.room.dao.ChatMessageDao
@@ -66,6 +86,21 @@ import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration3To4Spe
 /** RPClient 的 Room 数据库入口，集中声明实体、类型转换器和 DAO。 */
 @Database(
     entities = [
+        McpConnection::class,
+        ToolConnection::class,
+        ToolDefinition::class,
+        BuiltinToolOverride::class,
+        AgentRun::class,
+        AgentRunCheckpoint::class,
+        AgentStep::class,
+        ToolInvocation::class,
+        AgentPolicy::class,
+        ConversationAgentState::class,
+        SceneState::class,
+        SceneStateRevision::class,
+        MemoryEntity::class,
+        MemoryRevisionEntity::class,
+        MemorySourceEntity::class,
         UserPersona::class,
         UserPersonaSettings::class,
         PromptPreset::class,
@@ -97,17 +132,33 @@ import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration3To4Spe
         LLMTokenUsageRecord::class,
         MessageImageEntity::class
     ],
-    version = 6,
+    version = 7,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDatabaseAutoMigration1To2Spec::class),
         AutoMigration(from = 2, to = 3, spec = AppDatabaseAutoMigration2To3Spec::class),
         AutoMigration(from = 3, to = 4, spec = AppDatabaseAutoMigration3To4Spec::class),
         AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 6, to = 7),
     ],
     exportSchema = true
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
+    /** MCP 连接的非敏感索引。 */
+    abstract fun getMcpConnectionDao(): McpConnectionDao
+
+    /** HTTP 工具、连接与内置工具覆盖的配置入口。 */
+    abstract fun getToolConfigDao(): ToolConfigDao
+
+    /** Agent 配置、运行、步骤与调用元数据。 */
+    abstract fun getAgentRunDao(): AgentRunDao
+
+    /** 剧情当前状态与可回滚修订。 */
+    abstract fun getSceneStateDao(): SceneStateDao
+
+    /** 角色与会话记忆、修订及来源的统一入口。 */
+    abstract fun getMemoryDao(): MemoryDao
+
     /** 用户人设及默认选择。 */
     abstract fun getUserPersonaDao(): UserPersonaDao
 

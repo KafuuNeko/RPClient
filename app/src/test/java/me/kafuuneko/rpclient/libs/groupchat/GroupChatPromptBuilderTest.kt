@@ -11,6 +11,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.PromptTokenizerStrategy
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizer
@@ -360,7 +361,7 @@ class GroupChatPromptBuilderTest {
     }
 
     @Test
-    fun promptKeepsHistoricalSpeakersAndEndsHistoryWithGroupNudge() {
+    fun promptKeepsHistoricalSpeakersAndUsesFallbackWhenGroupNudgeIsEmpty() {
         val lyra = character(id = 1, name = "Lyra")
         val mina = character(id = 2, name = "Mina")
         val session = GroupChatSession(
@@ -371,22 +372,28 @@ class GroupChatPromptBuilderTest {
             userName = "Alex",
             userDescription = "",
         )
-        val request = GroupChatPromptBuilder(mPreferences = TestPromptPreferences()).build(
-            context = GroupChatPromptContext(
-                session = session,
-                members = listOf(
-                    member(character = lyra, order = 0),
-                    member(character = mina, order = 1)
-                ),
-                speaker = mina,
-                messages = listOf(
-                    message(GroupChatMessage.Source.User, "Alex", "Look outside."),
-                    message(GroupChatMessage.Source.Character, "Lyra", "I see a station."),
-                ),
-                provider = provider(),
+        val input = GroupChatPromptContext(
+            session = session,
+            members = listOf(
+                member(character = lyra, order = 0),
+                member(character = mina, order = 1),
             ),
+            speaker = mina,
+            messages = listOf(
+                message(GroupChatMessage.Source.User, "Alex", "Look outside."),
+                message(GroupChatMessage.Source.Character, "Lyra", "I see a station."),
+            ),
+            provider = provider(),
         )
+        val preferences = PromptTemplateSnapshot.resolve(
+            presetId = 41,
+            revision = 1,
+            overrides = mapOf(PromptType.CharacterReplyNudge.key to "Reply as {{char}} to {{user}}."),
+        )
+        val builder = GroupChatPromptBuilder(mPreferences = preferences)
 
+        // 群聊任务指令已补齐用户轮次时，预设的兜底引导不再重复注入。
+        val request = builder.build(input)
         val content = request.messages.joinToString("\n") { it.content }
         assertFalse(content.contains("Current responding character:"))
         assertFalse(content.contains("Group members:"))
@@ -398,6 +405,17 @@ class GroupChatPromptBuilderTest {
             LLMMessageRole.User,
             request.messages.first { it.content.contains("Write only Mina's next reply") }.role,
         )
+        assertFalse(content.contains("Reply as Mina to Alex."))
+
+        // 清空群聊任务指令后，共用兜底引导仍按本轮发言者展开并标注来源。
+        val withoutGroupNudge = preferences.copy(
+            values = preferences.values + (PromptType.GroupNudge to ""),
+        )
+        val fallback = builder.buildWithMetadata(input, withoutGroupNudge)
+        val last = fallback.request.messages.last()
+        assertEquals(LLMMessageRole.User, last.role)
+        assertEquals("Reply as Mina to Alex.", last.content)
+        assertTrue(fallback.inspection.items.last().sources.any { it.kind == PromptSourceKind.CharacterReplyNudge })
     }
 
     @Test

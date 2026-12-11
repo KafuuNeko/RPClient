@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.summary.DEFAULT_SUMMARY_CONTEXT_PERCENT
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.model.AppThemeMode
 import me.kafuuneko.rpclient.model.HomeRecentMode
 
@@ -56,6 +57,27 @@ object AppModel : KotprefModel() {
     /** 当前提示词预设；-1 表示直接使用 PromptType 中的默认值。 */
     var activePromptPresetId by longPref(default = -1L, commitByDefault = true)
 
+    /** 所有启用 Agent 的会话共用的当前策略 ID。 */
+    private var mStoredAgentPolicyId by longPref(
+        default = AgentPolicy.BUILTIN_ID,
+        key = "activeAgentPolicyId",
+        commitByDefault = true
+    )
+
+    @Volatile
+    private var mSelectedPolicyId: Long? = null
+    var activeAgentPolicyId: Long
+        get() = mSelectedPolicyId ?: synchronized(this) {
+            mSelectedPolicyId ?: mStoredAgentPolicyId.also { mSelectedPolicyId = it }
+        }
+        set(value) = synchronized(this) {
+            mStoredAgentPolicyId = value
+            mSelectedPolicyId = value
+        }
+
+    /** 仅复制给新建会话；迁移与旧备份中的会话始终默认关闭 Agent。 */
+    var defaultAgentEnabled by booleanPref(default = false)
+
     // 当前选中的模型配置 ID。
     var currentLLMProvider by longPref()
 
@@ -72,6 +94,12 @@ object AppModel : KotprefModel() {
 
     // 默认模型配置模板是否已完成首次初始化，防止用户删除全部配置后被自动重建。
     var llmDefaultProvidersInitialized by booleanPref(default = false)
+
+    /** 默认搜索工具只在首次初始化时写入，保留用户后续的删除操作。 */
+    internal var defaultSearchToolsInitialized by booleanPref(
+        default = false,
+        commitByDefault = true
+    )
 
     // OpenRouter 会话粘性使用的匿名安装 ID；不会发送原值，只发送按会话哈希后的 ID。
     var llmRoutingInstallationId by stringPref(default = "")
@@ -132,6 +160,10 @@ object AppModel : KotprefModel() {
     var includeThinkInContext by booleanPref(default = false)
 
     // 普通生成最多读取的最近历史消息数；0 表示不限制并保持旧版行为。
+    // 普通记忆只使用剩余额度，配置不影响原历史预算。
+    var normalMemoryMaxItems by intPref(default = 6)
+    var normalMemoryMaxTokens by intPref(default = 512)
+
     var maxPromptHistoryMessages by intPref(default = DEFAULT_MAX_PROMPT_HISTORY_MESSAGES)
 
     // 是否启用调试模式；开启后记录原始 LLM 请求和响应 JSON。

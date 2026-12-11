@@ -34,7 +34,11 @@ internal object BackupDatabaseCodec {
                 val name = cursor.getString(1)
                 val tableName = cursor.getString(2)
                 if (name != "android_metadata" && tableName != "android_metadata" &&
-                    !name.startsWith("search_chunks_fts_") && !isSearchMaintenanceTrigger(name)
+                    !name.startsWith("search_chunks_fts_") && !isMaintenanceTrigger(
+                        cursor.getString(
+                            0
+                        ), name
+                    )
                 ) {
                     objects.put(
                         JSONObject()
@@ -61,7 +65,7 @@ internal object BackupDatabaseCodec {
             while (cursor.moveToNext()) {
                 val name = cursor.getString(0)
                 // 搜索状态与正文可以分离恢复，归档只保存原始业务数据。
-                if (!isSearchDataTable(name)) {
+                if (!isLocalOnlyDataTable(name)) {
                     result += name
                 }
             }
@@ -74,13 +78,18 @@ internal object BackupDatabaseCodec {
      * @param table 归档或 SQLite 提供的表名。
      * @return 是否属于派生搜索数据、进度或 FTS 存储。
      */
-    fun isSearchDataTable(table: String): Boolean = table in setOf(
-        "search_sources", "search_chunks", "search_progress", "search_chunks_fts"
+    fun isLocalOnlyDataTable(table: String): Boolean = table in setOf(
+        "search_sources",
+        "search_chunks",
+        "search_progress",
+        "search_chunks_fts",
+        "agent_run_checkpoints"
     ) || table.startsWith("search_chunks_fts_")
 
     /** 运行期维护入口由搜索模块安装，恢复完成前不能继承归档中的启用状态。 */
-    private fun isSearchMaintenanceTrigger(name: String): Boolean =
-        name.startsWith("search_source_") || name.startsWith("search_meta_")
+    private fun isMaintenanceTrigger(type: String, name: String): Boolean =
+        type == "trigger" && (name.startsWith("search_source_") || name.startsWith("search_meta_") ||
+            name.startsWith("agent_") || name.startsWith("memory_"))
 
     /** 按可选条件读取原始行，保留整数、浮点数、空值和 BLOB 类型。 */
     fun readRows(
@@ -187,7 +196,7 @@ internal object BackupDatabaseCodec {
             val keys = tableRows.keys()
             while (keys.hasNext()) {
                 val table = keys.next()
-                if (isSearchDataTable(table)) continue
+                if (isLocalOnlyDataTable(table)) continue
                 val rows = tableRows.getJSONArray(table)
                 val target = result.getOrPut(table) { mutableListOf() }
                 rows.objects().forEach { target.add(it) }
@@ -222,7 +231,7 @@ internal object BackupDatabaseCodec {
                 val table = tableNameForFile(objects, file.nameWithoutExtension)
                 if (table == "android_metadata"
                     || table == "room_master_table"
-                    || isSearchDataTable(table)
+                    || isLocalOnlyDataTable(table)
                 ) return@forEach
                 file.forEachLine(Charsets.UTF_8) { line ->
                     if (line.isNotBlank()) result.getOrPut(table) { mutableListOf() }
@@ -288,7 +297,7 @@ internal object BackupDatabaseCodec {
             db.beginTransaction()
             try {
                 tableRows.forEach { (table, rows) ->
-                    if (table != "room_master_table" && !isSearchDataTable(table)) {
+                    if (table != "room_master_table" && !isLocalOnlyDataTable(table)) {
                         insertRows(db, table, rows)
                     }
                 }
@@ -303,7 +312,7 @@ internal object BackupDatabaseCodec {
                     item.optString("name") != "room_master_table" &&
                     item.optString("table") != "android_metadata" &&
                     item.optString("table") != "room_master_table" &&
-                    !isSearchMaintenanceTrigger(item.optString("name"))
+                    !isMaintenanceTrigger(item.optString("type"), item.optString("name"))
                 ) {
                     db.execSQL(item.getString("sql"))
                 }
@@ -327,6 +336,8 @@ internal object BackupDatabaseCodec {
         }
     }
 
+    private val MEMORY_TABLES = setOf("memories", "memory_revisions", "memory_sources")
+
     /** 反复删除缺少父记录的行，直到外键检查通过；级联子记录由外键动作处理。 */
     private fun pruneForeignKeyViolations(db: SQLiteDatabase, report: (String) -> Unit) {
         // 人设绑定错误交给整体恢复校验，不能通过删除会话来修剪这类引用。
@@ -336,6 +347,9 @@ internal object BackupDatabaseCodec {
                 while (cursor.moveToNext()) {
                     val table = cursor.getString(0)
                     val parent = cursor.getString(2)
+                    require(table !in MEMORY_TABLES && parent !in MEMORY_TABLES) {
+                        "Backup contains an invalid authoritative memory reference."
+                    }
                     require(table != "user_personas" && parent != "user_personas") {
                         "Backup contains an invalid user persona reference in $table."
                     }
@@ -343,8 +357,13 @@ internal object BackupDatabaseCodec {
                 }
             }
             if (violations.isEmpty()) return
+            // 违反外键的成员行可能仍是私有记忆的有效父行，防止普通修剪级联删除权威数据。
+            val memoriesBefore = memoryRowCounts(db)
             violations.forEach { (table, rowId) ->
                 db.execSQL("DELETE FROM " + quote(table) + " WHERE rowid = ?", arrayOf<Any>(rowId))
+            }
+            require(memoryRowCounts(db) == memoriesBefore) {
+                "Repairing the backup would delete authoritative memories."
             }
             report(
                 "Removed " + violations.size + " row(s) whose parent record is missing, in: " +
@@ -352,6 +371,15 @@ internal object BackupDatabaseCodec {
             )
         }
     }
+
+    /** 比较暂存库修剪前后的权威数据行数，旧备份可以没有记忆表。 */
+    private fun memoryRowCounts(db: SQLiteDatabase): List<Long> =
+        MEMORY_TABLES.filter { sqliteTableExists(db, it) }.map { table ->
+            db.rawQuery("SELECT COUNT(*) FROM " + quote(table), null).use { cursor ->
+                check(cursor.moveToFirst()) { "Could not count staged memories." }
+                cursor.getLong(0)
+            }
+        }
 
     /** 保留每列的 SQLite 类型，通过绑定参数写入业务行。 */
     private fun insertRows(db: SQLiteDatabase, table: String, rows: List<JSONObject>) {

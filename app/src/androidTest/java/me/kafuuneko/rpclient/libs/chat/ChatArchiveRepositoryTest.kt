@@ -1,5 +1,10 @@
 package me.kafuuneko.rpclient.libs.chat
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import android.content.Context
 import android.content.ContextWrapper
@@ -91,11 +96,16 @@ class ChatArchiveRepositoryTest {
         val bytes = imageBytes(Bitmap.CompressFormat.PNG)
         val chats = ChatRepository(
             mAppDatabase = database,
+            mMemory = MemoryRepository(database),
             mPersonas = UserPersonaRepository(database, files),
             mGson = Gson(),
             mImages = MessageImageRepository(
                 mDatabase = database,
                 mFiles = files,
+            ),
+            mScenes = SceneStateRepository(
+                database,
+                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
             ),
         )
         for (role in ChatArchiveMessageRole.entries) for (deleteSourceFirst in listOf(
@@ -178,7 +188,12 @@ class ChatArchiveRepositoryTest {
                 database,
                 Gson(),
                 MessageImageRepository(database, files),
-                UserPersonaRepository(database, files)
+                UserPersonaRepository(database, files),
+                MemoryRepository(database),
+                mScenes = SceneStateRepository(
+                    database,
+                    AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+                ),
             )
         val messages = database.getChatMessageDao().getMessagesBySessionId(sessionId)
         assertEquals(

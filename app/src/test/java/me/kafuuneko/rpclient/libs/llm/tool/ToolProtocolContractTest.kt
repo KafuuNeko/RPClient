@@ -1,0 +1,769 @@
+package me.kafuuneko.rpclient.libs.llm.tool
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import java.math.BigDecimal
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.runtime.applyPrefixPostProcessing
+import me.kafuuneko.rpclient.libs.agent.runtime.fitToolExchange
+import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
+import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+import me.kafuuneko.rpclient.libs.llm.adapter.collectToolStream
+import me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
+import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
+import me.kafuuneko.rpclient.libs.llm.model.requireValidToolTurn
+import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
+import me.kafuuneko.rpclient.utils.jsonArray
+import me.kafuuneko.rpclient.utils.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 协议边界纯算法测试，HTTP 及取消释放在仪器矩阵验证。 */
+class ToolProtocolContractTest {
+    private val mDefinition = AgentToolDefinition(
+        "test", "lookup", 1, "Lookup", ToolSchema(
+            ToolSchema.Type.Object,
+            properties = linkedMapOf(
+                "query" to ToolSchema(ToolSchema.Type.String),
+                "optional" to ToolSchema(ToolSchema.Type.Integer, nullable = true)
+            ), required = setOf("query")
+        ), ToolEffect.ReadOnly
+    )
+    private val mRequest = LLMToolGenerationRequest(
+        LLMGenerationRequest(
+            listOf(
+                LLMMessage(
+                    LLMMessageRole.User,
+                    "hello"
+                )
+            )
+        ), listOf(mDefinition)
+    )
+
+    @Test
+    fun optionalAndNullableRemainDistinctAcrossProtocols() {
+        val schema = wireSchema(mDefinition.parameters)
+        assertFalse(functionDefinition(mDefinition).has("strict"))
+        assertEquals(listOf("query"), schema.getAsJsonArray("required").map { it.asString })
+        assertEquals(
+            listOf("integer", "null"),
+            schema.getAsJsonObject("properties").getAsJsonObject("optional").getAsJsonArray("type")
+                .map { it.asString })
+        LLMProviderProtocol.entries.forEach { protocol ->
+            val encoded = ToolWireRequest.encode(provider(protocol), mRequest, false) { it.uuid }
+            assertTrue(encoded.contains("lookup"))
+            assertTrue(encoded.contains("required"))
+        }
+    }
+
+    /** 本地校验关键字不会扩展供应商共用的请求格式。 */
+    @Test
+    fun localSchemaConstraintsAreOmittedFromProviderProjection() {
+        val definition = mDefinition.copy(
+            parameters = mDefinition.parameters.copy(
+                properties = mapOf(
+                    "query" to ToolSchema(ToolSchema.Type.String, pattern = "abc"),
+                    "optional" to ToolSchema(
+                        ToolSchema.Type.Integer,
+                        nullable = true,
+                        exclusiveMinimum = BigDecimal.ZERO,
+                    ),
+                ),
+            ),
+        )
+        // 供应商声明保留参数类型与可空语义，参数解析仍按完整定义拒绝非法输入。
+        val remote = wireSchema(definition.parameters).getAsJsonObject("properties")
+        assertEquals("string", remote.getAsJsonObject("query")["type"].asString)
+        assertFalse(remote.getAsJsonObject("query").has("pattern"))
+        assertFalse(remote.getAsJsonObject("optional").has("exclusiveMinimum"))
+        assertEquals("null", remote.getAsJsonObject("optional").getAsJsonArray("type")[1].asString)
+        assertThrows(ToolPreparationException::class.java) {
+            ToolInputParser.parse("""{"query":"abc","optional":0}""", definition.parameters)
+        }
+    }
+
+    @Test
+    fun patchesCannotOverrideToolChoiceOrContinuation() {
+        val patches = mapOf(
+            LLMProviderProtocol.OpenAICompatible to "{\"tool_choice\":\"auto\"}",
+            LLMProviderProtocol.OpenAIResponses to "{\"previous_response_id\":\"old\"}",
+            LLMProviderProtocol.AnthropicMessages to "{\"messages\":[]}",
+            LLMProviderProtocol.Gemini to "{\"tool_config\":{}}",
+            LLMProviderProtocol.GeminiInteractions to "{\"generation_config\":{\"tool_choice\":{\"type\":\"auto\"}}}"
+        )
+        patches.forEach { (protocol, patch) ->
+            assertThrows(IllegalArgumentException::class.java) {
+                ToolWireRequest.encode(
+                    provider(protocol).copy(requestBodyPatchJson = patch),
+                    mRequest.copy(choice = LLMToolChoice.None),
+                    false
+                ) { it.uuid }
+            }
+        }
+    }
+
+    @Test
+    fun unknownClientToolsAndDuplicateHostedNamesAreRejected() {
+        val patches = listOf(
+            "{\"tools\":[{\"type\":\"function\",\"name\":\"evil\"}]}",
+            "{\"tools\":[{\"type\":\"web_search\",\"name\":\"lookup\"}]}"
+        )
+        patches.forEach { patch ->
+            assertThrows(LLMToolProtocolException::class.java) {
+                ToolWireRequest.encode(
+                    provider(LLMProviderProtocol.OpenAIResponses).copy(requestBodyPatchJson = patch),
+                    mRequest,
+                    false
+                ) { it.uuid }
+            }
+        }
+    }
+
+    @Test
+    fun nativeTruncationAndEofNeverProduceExecutableCalls() {
+        val responses = mapOf(
+            LLMProviderProtocol.OpenAICompatible to """{"choices":[{"finish_reason":"length","message":{"role":"assistant","tool_calls":[{"id":"c","type":"function","function":{"name":"lookup","arguments":"{}"}}]}}]}""",
+            LLMProviderProtocol.OpenAIResponses to """{"status":"incomplete","output":[{"type":"function_call","name":"lookup","arguments":"{}","call_id":"c"}]}""",
+            LLMProviderProtocol.AnthropicMessages to """{"stop_reason":"max_tokens","content":[{"type":"tool_use","name":"lookup","input":{},"id":"c"}]}""",
+            LLMProviderProtocol.Gemini to """{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"functionCall":{"name":"lookup","args":{}}}]}}]}""",
+            LLMProviderProtocol.GeminiInteractions to """{"status":"incomplete","steps":[{"type":"function_call","name":"lookup","arguments":{},"id":"c"}]}""",
+        )
+        responses.forEach { (protocol, response) ->
+            val codec = ToolWireRequest.codec(protocol)
+            assertThrows(protocol.name, LLMToolProtocolException::class.java) {
+                codec.decode(
+                    parseObject(response),
+                    "model"
+                ).requireValidToolTurn()
+            }
+            assertThrows(protocol.name, LLMToolProtocolException::class.java) {
+                codec.stream().finish("model")
+            }
+        }
+    }
+
+    @Test
+    fun truncatedTextSurvivesWhileMalformedArgumentsRemainAvailableForCorrection() {
+        val text = LLMToolTurn("Partial reply", emptyList(), JsonArray(), "length", "model")
+        for (reason in listOf("length", "max_tokens", "incomplete")) {
+            assertEquals(
+                "Partial reply",
+                text.copy(finishReason = reason).requireValidToolTurn().content
+            )
+            assertThrows(LLMToolProtocolException::class.java) {
+                text.copy(
+                    finishReason = reason,
+                    content = ""
+                ).requireValidToolTurn()
+            }
+        }
+        for (bad in listOf("""{"query":""", "[1,2]")) {
+            val turn = text.copy(
+                calls = listOf(LLMToolCall("lookup", bad, "c")),
+                finishReason = "tool_calls"
+            )
+            val arguments = turn.requireValidToolTurn().calls.single().arguments
+            val error = assertThrows(ToolPreparationException::class.java) {
+                ToolInputParser.parse(
+                    arguments,
+                    mDefinition.parameters
+                )
+            }
+            assertEquals(ToolErrorCode.INVALID_TOOL_ARGUMENTS, error.code)
+        }
+    }
+
+    @Test
+    fun multipleLongTextPagesFitTheWireBudgetWithContinuousCursors() {
+        val original = "ab\\\"雪🐾\n".repeat(650)
+        val starts = listOf(15, 37)
+        val calls = starts.map { LLMToolCall("lookup", "{}", "c" + it) }
+        val turn = LLMToolTurn("", calls, JsonArray(), "tool_calls", "model")
+        val exchange = LLMToolExchange(turn, starts.map {
+            ToolResultCodec.encode(
+                ToolResult.Success(
+                    jsonObject("text" to original),
+                    textOffset = it
+                )
+            )
+        })
+        val config = provider(LLMProviderProtocol.OpenAICompatible)
+        fun wireLength(value: LLMToolExchange) =
+            ToolWireRequest.encode(
+                config,
+                mRequest.copy(exchanges = listOf(value)),
+                false
+            ) { it.uuid }.length.toLong()
+
+        var encodes = 0
+        val budget = 3800
+        val fitted = fitToolExchange(exchange, budget, String::length) {
+            encodes++
+            wireLength(it)
+        }
+        assertTrue(wireLength(fitted) <= budget)
+        assertTrue(encodes in 2..4)
+        fitted.results.forEachIndexed { index, result ->
+            val kept = result.getAsJsonObject("data")["text"].asString
+            assertTrue(kept.isNotEmpty() && kept.length < original.length)
+            assertFalse(kept.last().isHighSurrogate())
+            val nextOffset = result["nextOffset"].asInt - starts[index]
+            assertEquals(original, kept + original.substring(nextOffset))
+        }
+    }
+
+    @Test
+    fun minimumExchangeRemainsPairedWhenGuidanceAloneExceedsTheBudget() {
+        val turn = LLMToolTurn(
+            "",
+            listOf(LLMToolCall("lookup", "{}", "c")),
+            JsonArray(),
+            "tool_calls",
+            "model"
+        )
+        val exchange = LLMToolExchange(
+            turn, listOf(
+                ToolResultCodec.encode(
+                    ToolResult.Success(jsonObject("record" to "x".repeat(3000)))
+                )
+            )
+        )
+        val fitted =
+            fitToolExchange(exchange, 100, String::length) { 500L + it.results.toString().length }
+        assertEquals(turn, fitted.turn)
+        assertEquals(
+            ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE),
+            ToolResultCodec.decode(fitted.results.single())
+        )
+    }
+
+    @Test
+    fun tightBudgetKeepsAllFiveTextPagesReadable() {
+        val text = "🐾旅人翻开笔记。".repeat(150)
+        val starts = listOf(0, 10, 20, 30, 40)
+        val calls = starts.map { LLMToolCall("lookup", "{}", "c" + it) }
+        val exchange =
+            LLMToolExchange(LLMToolTurn("", calls, JsonArray(), "tool_calls", "model"), starts.map {
+                ToolResultCodec.encode(
+                    ToolResult.Success(
+                        jsonObject("text" to text),
+                        textOffset = it
+                    )
+                )
+            })
+
+        fun units(s: String) = (s.length + 3) / 4
+        fun cost(value: LLMToolExchange) = units(
+            ToolWireRequest.encode(
+                provider(LLMProviderProtocol.OpenAICompatible),
+                mRequest.copy(exchanges = listOf(value)), false
+            ) { it.uuid }).toLong()
+
+        val empty =
+            ToolResultCodec.encode(ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE))
+        val budget = cost(exchange.copy(results = starts.map { empty })).toInt() + 100
+        var encodes = 0
+        val fitted = fitToolExchange(exchange, budget, ::units) { encodes++; cost(it) }
+
+        // 按各页的真实游标拼回源文本，包括开头的代理对。
+        assertTrue(cost(fitted) <= budget)
+        assertTrue(encodes <= 6)
+        fitted.results.forEachIndexed { index, result ->
+            val kept = result.getAsJsonObject("data")["text"].asString
+            assertTrue(kept.startsWith("🐾"))
+            assertEquals(text, kept + text.substring(result["nextOffset"].asInt - starts[index]))
+        }
+    }
+
+    @Test
+    fun malformedStreamArgumentsReachTheParserWithoutCorruptingNativeContinuation() {
+        val raw = """{"query":"""
+        val gemini = GeminiInteractionsToolCodec().stream()
+        fun step(id: String) = jsonObject("type" to "function_call", "id" to id, "name" to "lookup")
+        fun frame(index: Int, id: String) {
+            gemini.accept("step.start", jsonObject("index" to index, "step" to step(id)))
+            gemini.accept(
+                "step.delta", jsonObject(
+                    "index" to index, "delta" to
+                        jsonObject("type" to "arguments_delta", "arguments_delta" to raw)
+                )
+            )
+        }
+        // 终帧重排步骤，完整的停止帧或终帧对象各自优先于旧增量。
+        val valid = jsonObject("query" to "complete")
+        frame(3, "broken")
+        gemini.accept("step.stop", jsonObject("index" to 3))
+        frame(5, "stopped")
+        gemini.accept(
+            "step.stop",
+            jsonObject("index" to 5, "step" to step("stopped").apply { add("arguments", valid) })
+        )
+        frame(8, "terminal")
+        gemini.accept("step.stop", jsonObject("index" to 8))
+        gemini.accept(
+            "interaction.requires_action", jsonObject(
+                "interaction" to jsonObject(
+                    "status" to "requires_action",
+                    "steps" to jsonArray(
+                        listOf(
+                            step("stopped"),
+                            step("terminal").apply { add("arguments", valid) },
+                            step("broken")
+                        )
+                    )
+                )
+            )
+        )
+        val interactions = gemini.finish("model").requireValidToolTurn()
+        assertEquals(
+            listOf(valid.toString(), valid.toString(), raw),
+            interactions.calls.map { it.arguments })
+        assertEquals(JsonObject(), interactions.continuation.last().asJsonObject["arguments"])
+
+        val anthropic = AnthropicToolCodec().stream()
+        anthropic.accept(
+            "content_block_start", jsonObject(
+                "index" to 0, "content_block" to
+                    jsonObject(
+                        "type" to "tool_use",
+                        "id" to "broken",
+                        "name" to "lookup",
+                        "input" to JsonObject()
+                    )
+            )
+        )
+        anthropic.accept(
+            "content_block_delta",
+            jsonObject(
+                "index" to 0,
+                "delta" to jsonObject("type" to "input_json_delta", "partial_json" to raw)
+            )
+        )
+        anthropic.accept("content_block_stop", jsonObject("index" to 0))
+        anthropic.accept(
+            "message_delta",
+            jsonObject("delta" to jsonObject("stop_reason" to "tool_use"))
+        )
+        anthropic.accept("message_stop", JsonObject())
+        val messages = anthropic.finish("model").requireValidToolTurn()
+        assertEquals(JsonObject(), messages.continuation.single().asJsonObject["input"])
+
+        // 两种协议都只把坏参数交给统一解析器，不能用占位对象执行调用。
+        for (call in listOf(interactions.calls.last(), messages.calls.single())) {
+            assertEquals(raw, call.arguments)
+            val error = assertThrows(ToolPreparationException::class.java) {
+                ToolInputParser.parse(
+                    call.arguments,
+                    mDefinition.parameters
+                )
+            }
+            assertEquals(ToolErrorCode.INVALID_TOOL_ARGUMENTS, error.code)
+        }
+    }
+
+    @Test
+    fun incompleteInteractionKeepsOnlyNonEmptyTextAcrossTerminalEvents() {
+        val codec = GeminiInteractionsToolCodec()
+        val output = jsonObject(
+            "type" to "model_output",
+            "content" to jsonArray(listOf(jsonObject("type" to "text", "text" to "Partial")))
+        )
+        val call = jsonObject(
+            "type" to "function_call",
+            "name" to "lookup",
+            "id" to "c",
+            "arguments" to JsonObject()
+        )
+        for (steps in listOf(listOf(output), emptyList(), listOf(output, call))) {
+            val response = jsonObject("status" to "incomplete", "steps" to jsonArray(steps))
+            val decoders: List<() -> LLMToolTurn> = listOf(
+                { codec.decode(response, "model") },
+                {
+                    codec.stream().apply {
+                        accept(
+                            "interaction.incomplete",
+                            jsonObject("interaction" to response)
+                        )
+                    }.finish("model")
+                },
+                {
+                    codec.stream().apply { accept("interaction.status_update", response) }
+                        .finish("model")
+                }
+            )
+            for (decode in decoders) {
+                if (steps == listOf(output)) assertEquals(
+                    "Partial",
+                    decode().requireValidToolTurn().content
+                )
+                else assertThrows(LLMToolProtocolException::class.java) { decode().requireValidToolTurn() }
+            }
+        }
+    }
+
+    @Test
+    fun fragmentedCompatibleCallsUseIndexAndRepeatedIdsWithoutDuplication() {
+        val stream = OpenAICompatibleToolCodec().stream()
+        val frames = listOf(
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"lookup","arguments":"{\"query\":"}},{"index":1,"id":"b","function":{"name":"lookup","arguments":"{\"query\":"}}]}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"id":"b","function":{"name":"lookup","arguments":"\"two\"}"}},{"id":"a","function":{"arguments":"\"one\"}"}}]}}]}""",
+            """{"choices":[{"finish_reason":"tool_calls","delta":{}}]}""",
+        )
+        frames.forEach { stream.accept("", parseObject(it)) }
+        val turn = stream.finish("model").requireValidToolTurn()
+        assertEquals(listOf("a", "b"), turn.calls.map { it.remoteId })
+        assertEquals(listOf("lookup", "lookup"), turn.calls.map { it.name })
+        assertEquals(
+            listOf("{\"query\":\"one\"}", "{\"query\":\"two\"}"),
+            turn.calls.map { it.arguments })
+    }
+
+    @Test
+    fun duplicateArgumentKeysAndBrokenThinkingSignaturesAreRejected() {
+        assertThrows(LLMToolProtocolException::class.java) { parseProtocolObject("""{"args":{"q":1,"q":2}}""") }
+        val response =
+            parseObject("""{"stop_reason":"tool_use","content":[{"type":"thinking","thinking":"x"},{"type":"tool_use","id":"c","name":"lookup","input":{}}]}""")
+        assertThrows(LLMToolProtocolException::class.java) {
+            AnthropicToolCodec().decode(
+                response,
+                "model"
+            )
+        }
+    }
+
+    @Test
+    fun tailGuidanceRemainsInTheNextRequestPrefixForEveryProtocol() {
+        LLMProviderProtocol.entries.forEach { protocol ->
+            val call = LLMToolCall("lookup", "{\"query\":\"one\"}", "c")
+            val continuation = when (protocol) {
+                LLMProviderProtocol.OpenAICompatible -> jsonObject(
+                    "role" to "assistant",
+                    "tool_calls" to jsonArray(
+                        listOf(
+                            jsonObject(
+                                "id" to "c",
+                                "type" to "function",
+                                "function" to jsonObject(
+                                    "name" to "lookup",
+                                    "arguments" to call.arguments
+                                )
+                            )
+                        )
+                    )
+                )
+
+                LLMProviderProtocol.OpenAIResponses -> jsonObject(
+                    "type" to "function_call",
+                    "call_id" to "c",
+                    "name" to "lookup",
+                    "arguments" to call.arguments
+                )
+
+                LLMProviderProtocol.AnthropicMessages -> jsonObject(
+                    "type" to "tool_use",
+                    "id" to "c",
+                    "name" to "lookup",
+                    "input" to parseObject(call.arguments)
+                )
+
+                LLMProviderProtocol.Gemini -> jsonObject(
+                    "functionCall" to jsonObject(
+                        "name" to "lookup",
+                        "args" to parseObject(call.arguments)
+                    )
+                )
+
+                LLMProviderProtocol.GeminiInteractions -> jsonObject(
+                    "type" to "function_call",
+                    "id" to "c",
+                    "name" to "lookup",
+                    "arguments" to parseObject(call.arguments)
+                )
+            }
+            val turn = LLMToolTurn(
+                "",
+                listOf(call),
+                jsonArray(listOf(continuation)),
+                "tool_calls",
+                "fixture"
+            )
+            val first = LLMToolExchange(
+                turn,
+                listOf(jsonObject("kind" to "recoverable_error", "code" to "not_found"))
+            )
+            val guidance = "Recover from the previous tool error."
+            val second = LLMToolExchange(
+                turn,
+                listOf(jsonObject("kind" to "success", "data" to JsonObject())),
+                instructionBefore = guidance
+            )
+            val before = parseObject(
+                ToolWireRequest.encode(
+                    provider(protocol),
+                    mRequest.copy(exchanges = listOf(first), tailInstruction = guidance),
+                    false
+                ) { it.uuid })
+            val after = parseObject(
+                ToolWireRequest.encode(
+                    provider(protocol),
+                    mRequest.copy(exchanges = listOf(first, second)),
+                    false
+                ) { it.uuid })
+            val key = when (protocol) {
+                LLMProviderProtocol.OpenAICompatible, LLMProviderProtocol.AnthropicMessages -> "messages"
+                LLMProviderProtocol.Gemini -> "contents"
+                else -> "input"
+            }
+            // 首轮引导和工具后的引导必须留在已有用户轮，避免端点拒绝连续 user。
+            if (protocol == LLMProviderProtocol.Gemini || protocol == LLMProviderProtocol.AnthropicMessages) {
+                val initial = parseObject(
+                    ToolWireRequest.encode(
+                        provider(protocol),
+                        mRequest.copy(tailInstruction = guidance),
+                        false
+                    ) { it.uuid })
+                assertEquals(1, initial.getAsJsonArray(key).size())
+                for (payload in listOf(initial, before, after)) {
+                    val roles = payload.getAsJsonArray(key).map { it.asJsonObject["role"].asString }
+                    assertFalse(roles.zipWithNext().any { (a, b) -> a == "user" && b == "user" })
+                    assertTrue(payload.getAsJsonArray(key).toString().contains(guidance))
+                }
+            }
+            val prefix = before.getAsJsonArray(key)
+            assertEquals(
+                protocol.name,
+                prefix,
+                jsonArray(after.getAsJsonArray(key).take(prefix.size()))
+            )
+            if (protocol == LLMProviderProtocol.AnthropicMessages) {
+                assertTrue(after.getAsJsonArray(key)[2].asJsonObject.getAsJsonArray("content")[0].asJsonObject["is_error"].asBoolean)
+            }
+        }
+    }
+
+    /** 直接核对兼容协议实际发送的角色、正文与图片块顺序。 */
+    @Test
+    fun openAiPrefixRespectsPostProcessingAndPreservesImageOrder() {
+        val image = LLMContentBlock.Image(LLMImageReference("image", "image/png", 16, 16, 32))
+        val user =
+            LLMMessage(LLMMessageRole.User, "look", listOf(image, LLMContentBlock.Text("look")))
+        val messages = listOf(
+            LLMMessage(LLMMessageRole.System, "rules"),
+            LLMMessage(LLMMessageRole.System, "scene"),
+            user
+        )
+        for (mode in PromptPostProcessingMode.entries) {
+            val projected = applyPrefixPostProcessing(messages, 2, mode)
+            val request = mRequest.copy(base = mRequest.base.copy(messages = projected))
+            val wire = parseObject(
+                ToolWireRequest.encode(
+                    provider(LLMProviderProtocol.OpenAICompatible),
+                    request,
+                    false
+                ) { "data:image/png;base64,eA==" }).getAsJsonArray("messages")
+            // 合并系统消息时不移动图片，单用户模式下只在图片前增加指令。
+            val roles = wire.map { it.asJsonObject["role"].asString }
+            val expected = when (mode) {
+                PromptPostProcessingMode.None -> listOf("system", "system", "user")
+                PromptPostProcessingMode.SingleUserMessage -> listOf("user")
+                else -> listOf("system", "user")
+            }
+            assertEquals(expected, roles)
+            val blocks = wire.last().asJsonObject.getAsJsonArray("content")
+            assertEquals("image_url", blocks[blocks.size() - 2].asJsonObject["type"].asString)
+            assertEquals("look", blocks.last().asJsonObject["text"].asString)
+            if (mode == PromptPostProcessingMode.SingleUserMessage) assertEquals(
+                "rules\n\nscene",
+                blocks.first().asJsonObject["text"].asString
+            )
+            else if (mode != PromptPostProcessingMode.None) assertEquals(
+                "rules\n\nscene",
+                wire.first().asJsonObject["content"].asString
+            )
+        }
+    }
+
+    @Test
+    fun openAiMathContractsRetainBoundsAndResponsesMergeReasoningOptions() {
+        val tools = BuiltinToolRegistrations.catalog.registrations
+            .map { it.specification.definition() }
+            .filter { it.name in setOf("roll_dice", "calculate") }
+        assertEquals(2, tools.size)
+        for (protocol in listOf(
+            LLMProviderProtocol.OpenAICompatible,
+            LLMProviderProtocol.OpenAIResponses
+        )) {
+            val provider = provider(protocol).copy(
+                temperature = 0.7f, topP = 0.9f, sendTemperature = true, sendTopP = true,
+                requestBodyPatchJson = if (protocol == LLMProviderProtocol.OpenAIResponses)
+                    """{"reasoning":{"effort":"high"},"include":["web_search_call.action.sources"]}""" else "{}",
+            )
+            val body = parseObject(
+                ToolWireRequest.encode(
+                    provider,
+                    mRequest.copy(tools = tools),
+                    true
+                ) { it.uuid })
+            val declarations = body.getAsJsonArray("tools").map {
+                it.asJsonObject.getAsJsonObject("function") ?: it.asJsonObject
+            }
+            declarations.forEach {
+                assertFalse(it.has("strict"))
+                assertTrue(it["parameters"].toString().contains("maxLength"))
+            }
+            if (protocol == LLMProviderProtocol.OpenAIResponses) {
+                assertFalse(body.has("temperature") || body.has("top_p"))
+                assertEquals(
+                    setOf("web_search_call.action.sources", "reasoning.encrypted_content"),
+                    body.getAsJsonArray("include").map { it.asString }.toSet()
+                )
+            }
+        }
+    }
+
+    @Test
+    fun responsesTerminalReleasesOpenStreamAndFiltersCommentary() = runBlocking {
+        val collected = mutableListOf<LLMToolStreamEvent>()
+        val lines = flow {
+            // 终态后连接保持打开，只有传输层主动停止才能在超时前返回。
+            for (data in listOf(
+                """{"type":"response.output_item.added","output_index":0,"item":{"type":"message","phase":"commentary"}}""",
+                """{"type":"response.output_text.delta","output_index":0,"delta":"private"}""",
+                """{"type":"response.output_text.delta","output_index":1,"delta":"null"}""",
+                """{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}]}}""",
+            )) {
+                emit("data: $data")
+                emit("")
+            }
+            awaitCancellation()
+        }
+        val turn = withTimeout(2_000) {
+            collectToolStream(
+                lines,
+                LLMProviderProtocol.OpenAIResponses,
+                "model",
+                {}) { collected.add(it) }
+        }
+        assertEquals("hello", turn.content)
+        assertEquals(listOf(LLMToolStreamEvent.Preview("null")), collected)
+    }
+
+    @Test
+    fun compatibleUsageAndReasoningAreOptional() {
+        val provider = provider(LLMProviderProtocol.OpenAICompatible)
+        for (report in listOf(false, true)) {
+            val body = parseObject(
+                ToolWireRequest.encode(
+                    provider.copy(useServerReportedUsage = report),
+                    mRequest,
+                    true
+                ) { it.uuid })
+            assertEquals(report, body.has("stream_options"))
+        }
+        // 无推理模型不能回放空思考，兼容网关的两种增量字段则均可展示。
+        val codec = ToolWireRequest.codec(provider.protocol)
+        val frame =
+            parseObject("""{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}""")
+        val stream = codec.stream()
+        stream.accept("", frame)
+        assertFalse(stream.finish("model").continuation.toString().contains("reasoning_content"))
+        for (field in listOf("reasoning", "reasoning_content")) {
+            val delta = parseObject("""{"choices":[{"delta":{"$field":"thinking"}}]}""")
+            assertTrue(
+                stream.preview("", delta).contains(LLMToolStreamEvent.Preview("thinking", true))
+            )
+        }
+    }
+
+    @Test
+    fun geminiAcceptsTrailingUsageAndPreservesFinalizedRoles() {
+        val protocol = LLMProviderProtocol.Gemini
+        val request = mRequest.copy(
+            base = mRequest.base.copy(
+                isPromptFinalized = true, messages = listOf(
+                    LLMMessage(LLMMessageRole.User, "one"), LLMMessage(LLMMessageRole.User, "two")
+                )
+            )
+        )
+        val body =
+            parseObject(ToolWireRequest.encode(provider(protocol), request, false) { it.uuid })
+        assertFalse(body.has("systemInstruction"))
+        assertEquals(2, body.getAsJsonArray("contents").size())
+        val stream = ToolWireRequest.codec(protocol).stream()
+        stream.accept(
+            "",
+            parseObject("""{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}]}""")
+        )
+        stream.accept(
+            "",
+            parseObject("""{"candidates":[{"content":{"parts":[]}}],"usageMetadata":{"promptTokenCount":3,"totalTokenCount":9}}""")
+        )
+        val turn = stream.finish("model")
+        assertEquals("hi", turn.content)
+        assertEquals(6, turn.usage?.completionTokens)
+    }
+
+    @Test
+    fun anthropicAllowsPauseAndCountsCachedInputWithoutEmptyTextBlocks() {
+        val protocol = LLMProviderProtocol.AnthropicMessages
+        val image = LLMContentBlock.Image(LLMImageReference("fixture", "image/png", 8, 8, 4))
+        val base = mRequest.base.copy(
+            messages = listOf(
+                LLMMessage(
+                    LLMMessageRole.User,
+                    "",
+                    listOf(image)
+                )
+            )
+        )
+        val body = parseObject(
+            ToolWireRequest.encode(
+                provider(protocol),
+                mRequest.copy(base = base),
+                false
+            ) { "data:image/png;base64,eA==" })
+        assertFalse(body.has("system"))
+        val parts = body.getAsJsonArray("messages").single().asJsonObject.getAsJsonArray("content")
+        assertEquals(listOf("image"), parts.map { it.asJsonObject["type"].asString })
+        for (reason in listOf("stop_sequence", "pause_turn")) {
+            val reply =
+                parseObject("""{"content":[{"type":"text","text":"ok"}],"stop_reason":"$reason","usage":{"input_tokens":3,"cache_creation_input_tokens":2,"cache_read_input_tokens":5,"output_tokens":1}}""")
+            val turn = ToolWireRequest.codec(protocol).decode(reply, "model").requireValidToolTurn()
+            assertEquals(10, turn.usage?.promptTokens)
+        }
+    }
+
+    private fun provider(protocol: LLMProviderProtocol) = LLMProviderConfig(
+        "Fixture",
+        LLMProviderType.Custom,
+        protocol,
+        "https://example.invalid",
+        model = "fixture"
+    )
+}

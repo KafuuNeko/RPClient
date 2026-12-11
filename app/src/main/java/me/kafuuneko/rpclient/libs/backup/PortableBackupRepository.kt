@@ -11,6 +11,7 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFiles.copyDirectory
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFiles.copyFile
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFiles.extractArchive
@@ -41,7 +42,8 @@ class PortableBackupRepository(
     private val mDatabase: AppDatabase,
     private val mRequestLogDatabase: RequestLogDatabase,
     private val mLegacyRepository: BackupArchiveRepository,
-    private val mGson: Gson = Gson()
+    private val mGson: Gson = Gson(),
+    private val mAgentLifecycle: AgentDataLifecycle? = null,
 ) {
 
     /**
@@ -220,7 +222,7 @@ class PortableBackupRepository(
                         rollback, stagedPrimary, stagedLogs,
                         File(stage, "settings/shared_prefs"),
                         File(stage, "attachments/repository"),
-                        File(stage, "app-files")
+                        File(stage, "app-files"), report
                     )
                     return@withContext
                 }
@@ -249,7 +251,7 @@ class PortableBackupRepository(
                     rollback, stagedPrimary, stagedLogs,
                     File(stage, "app-data/shared-prefs"),
                     File(stage, "attachments/other-files"),
-                    File(stage, "app-data/private-files")
+                    File(stage, "app-data/private-files"), report
                 )
             } finally {
                 stage.deleteRecursively()
@@ -257,7 +259,7 @@ class PortableBackupRepository(
         }
 
     /** v3 恢复：文件内容是唯一事实来源，读取后重建数据库并移除缺少父记录的行。 */
-    private fun restoreV3(stage: File, rollback: File, report: BackupReport) {
+    private suspend fun restoreV3(stage: File, rollback: File, report: BackupReport) {
         val primarySchemaFile = File(stage, "app-data/database-schema.json")
         val logsSchemaFile = File(stage, "app-data/request-log-schema.json")
         require(primarySchemaFile.isFile) { "app-data/database-schema.json is missing." }
@@ -283,7 +285,15 @@ class PortableBackupRepository(
         val attachments = File(stage, "attachments").apply { mkdirs() }
         val privateFiles = File(stage, "private-files").apply { mkdirs() }
         report.info("Validating databases and replacing current data")
-        replaceLiveData(rollback, stagedPrimary, stagedLogs, prefs, attachments, privateFiles)
+        replaceLiveData(
+            rollback,
+            stagedPrimary,
+            stagedLogs,
+            prefs,
+            attachments,
+            privateFiles,
+            report
+        )
         report.info("Data replaced; restart required")
     }
 
@@ -318,20 +328,27 @@ class PortableBackupRepository(
     }
 
     /** 校验两个暂存库，再通过统一替换器保存快照并覆盖全部数据。 */
-    private fun replaceLiveData(
+    private suspend fun replaceLiveData(
         rollback: File,
         stagedPrimary: File,
         stagedLogs: File,
         stagedPrefs: File,
         stagedRepository: File,
-        stagedFiles: File
+        stagedFiles: File,
+        report: BackupReport,
     ) {
         require(stagedPrefs.isDirectory) { "Backup preference files are missing." }
         require(stagedRepository.isDirectory) { "Backup attachments are missing." }
         require(stagedFiles.isDirectory) { "Backup app-private files are missing." }
         // 先在暂存库执行正常迁移；不兼容的新版本不能进入覆盖流程。
-        BackupDatabaseValidator.preparePrimaryForRestore(mContext, stagedPrimary, stagedPrefs)
+        BackupDatabaseValidator.preparePrimaryForRestore(
+            mContext,
+            stagedPrimary,
+            stagedPrefs,
+            report
+        )
         BackupDatabaseValidator.validateLogs(mContext, stagedLogs)
+        mAgentLifecycle?.beforeRestore()
         BackupDataReplacer.replace(
             rollback, listOf(
                 BackupReplacement(
@@ -351,5 +368,6 @@ class PortableBackupRepository(
             mDatabase.close()
             mRequestLogDatabase.close()
         }
+        mAgentLifecycle?.afterRestore()
     }
 }

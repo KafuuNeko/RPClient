@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient
 
 import android.app.ActivityManager
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import android.app.Application
 import android.os.Build
 import android.os.Process
@@ -9,9 +10,44 @@ import com.chibatching.kotpref.Kotpref
 import com.google.gson.Gson
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
+import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsEditor
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.connection.AndroidHtmlTextExtractor
+import me.kafuuneko.rpclient.libs.agent.connection.HtmlTextExtractor
+import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolInvoker
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigTransferRepository
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigurationStatus
+import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
+import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentReplyCommitter
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
+import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
+import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
+import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
+import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
+import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryWriteService
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.SceneStateService
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolRegistration
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolServices
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalRegistry
 import me.kafuuneko.rpclient.libs.appearance.BackgroundImageRuntime
 import me.kafuuneko.rpclient.libs.appearance.DialogAppearanceManager
 import me.kafuuneko.rpclient.libs.appearance.PageBackgroundProvider
@@ -20,12 +56,17 @@ import me.kafuuneko.rpclient.libs.backup.PortableBackupRepository
 import me.kafuuneko.rpclient.libs.character.CharacterCardRepository
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveCodec
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveImageStore
+import me.kafuuneko.rpclient.libs.chat.ChatReplyPreparer
+import me.kafuuneko.rpclient.libs.chat.ChatSummaryGenerator
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
 import me.kafuuneko.rpclient.libs.chat.UserWritingRuntime
 import me.kafuuneko.rpclient.libs.core.releaseObsoletePersistedUriPermissions
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGreetingPlanner
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatPromptBuilder
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyPreparer
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryGenerator
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyScheduler
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSpeakerSelector
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryPromptBuilder
 import me.kafuuneko.rpclient.libs.json.JsonExportRepository
@@ -33,17 +74,21 @@ import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMClientFactory
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
+import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogClientFactory
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogRepository
 import me.kafuuneko.rpclient.libs.llm.image.ImageTokenEstimatorRegistry
 import me.kafuuneko.rpclient.libs.media.ImageCropCodec
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
+import me.kafuuneko.rpclient.libs.memory.MemoryRetriever
+import me.kafuuneko.rpclient.libs.memory.MemoryTransferRepository
 import me.kafuuneko.rpclient.libs.prompt.ChatPromptBuilder
 import me.kafuuneko.rpclient.libs.prompt.FormattedHistoryBuilder
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptPreferences
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptPresetTransferRepository
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
@@ -57,6 +102,7 @@ import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
 import me.kafuuneko.rpclient.libs.room.migration.PersonaSchemaMigration
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.ContentSearchRepository
@@ -66,9 +112,11 @@ import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRequestLogRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMTokenUsageRepository
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.MessageImageRepository
 import me.kafuuneko.rpclient.libs.room.repository.PageBackgroundRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.StoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.search.SearchDatabaseCallback
@@ -79,16 +127,17 @@ import me.kafuuneko.rpclient.libs.story.StoryContextSelector
 import me.kafuuneko.rpclient.libs.story.StoryOutputSanitizer
 import me.kafuuneko.rpclient.libs.story.StoryPromptBuilder
 import me.kafuuneko.rpclient.libs.story.StorySummaryPromptBuilder
-import me.kafuuneko.rpclient.ui.theme.AppThemeManager
 import me.kafuuneko.rpclient.libs.upgrade.AndroidAppVersionCodeProvider
 import me.kafuuneko.rpclient.libs.upgrade.AppModelUpgradeVersionStore
 import me.kafuuneko.rpclient.libs.upgrade.AppUpgradeManager
 import me.kafuuneko.rpclient.libs.upgrade.steps.Upgrade20260103
 import me.kafuuneko.rpclient.libs.upgrade.steps.Upgrade20260404
+import me.kafuuneko.rpclient.ui.theme.AppThemeManager
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 import org.koin.core.module.dsl.singleOf
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 /** 应用进程入口，初始化偏好存储与全局 Koin 依赖图。 */
@@ -102,13 +151,22 @@ class RPClientApp : Application() {
         Kotpref.init(this)
         val koinApplication = startKoin {
             androidContext(this@RPClientApp)
-            modules(appModules)
+            modules(createAppModules())
         }
         runBlocking(Dispatchers.IO) {
             contentResolver.releaseObsoletePersistedUriPermissions()
             koinApplication.koin.get<AppUpgradeManager>().upgrade()
+            koinApplication.koin.get<ToolConfigRepository>().initializeDefaultSearchTools()
             koinApplication.koin.get<FileRepository>().cleanupAbandonedFiles()
             koinApplication.koin.get<ContentSearchRepository>().restore()
+        }
+        // 未使用 Agent 的本地库只做一次索引探测，首轮普通聊天无需构建工具运行器。
+        koinApplication.koin.get<AgentApplicationScope>().scope.launch(Dispatchers.IO) {
+            runCatching {
+                if (koinApplication.koin.get<AppDatabase>().getAgentRunDao().hasActiveRuns()) {
+                    koinApplication.koin.get<AgentRunManager>()
+                }
+            }.onFailure { if (it is CancellationException) throw it }
         }
     }
 
@@ -128,9 +186,10 @@ class RPClientApp : Application() {
 /**
  * 应用级单例依赖。
  *
- * 业务对象保持无 Activity 引用；页面 ViewModel 通过 KoinComponent 按需获取这些实例。
+ * - 业务对象保持无 Activity 引用；页面 ViewModel 按需获取实例。
+ * - 每个容器创建独立定义，隔离验证或多容器不能复用其他数据库的单例缓存。
  */
-internal val appModules = module {
+internal fun createAppModules() = module {
     single {
         OkHttpClient.Builder()
             .connectTimeout(timeout = 30, unit = TimeUnit.SECONDS)
@@ -175,12 +234,112 @@ internal val appModules = module {
     }
     single<PromptPreferences> { PromptTemplateSnapshot.defaults() }
     singleOf(::PromptPresetRepository)
+    singleOf(::MemoryRepository)
+    single { AgentRunRepository(get(), get<ToolCatalog>().defaultToolIds) }
+    singleOf(::SceneStateRepository)
+    singleOf(::AgentLocalDataRepository)
+    BuiltinToolRegistrations.entries.forEach { registration ->
+        single<ToolRegistration>(named(registration.specification.toolId)) { registration }
+    }
+    single { ToolCatalog(getAll()) }
+    singleOf(::MemoryWriteService)
+    singleOf(::SceneStateService)
+    single { ToolDiscovery(get()) { get<ToolRegistry>() } }
+    singleOf(::ToolServices)
+    single {
+        LocalProposalRegistry(get<ToolCatalog>().registrations.mapNotNull {
+            it.proposalHandler?.invoke(
+                get()
+            )
+        })
+    }
+    single<HtmlTextExtractor> { AndroidHtmlTextExtractor() }
+    singleOf(::HttpToolInvoker)
+    singleOf(::ToolConfigurationStatus)
+    singleOf(::ToolSettingsEditor)
+    singleOf(::ToolConfigRepository)
+    single { ToolCredentialRepository(get()) }
+    singleOf(::McpRepository)
+    singleOf(::ToolConfigTransferRepository)
+    single { ToolHttpEngine() }
+    singleOf(::HttpAgentTools)
+    single {
+        val configurations = get<ToolConfigRepository>()
+        val catalog = get<ToolCatalog>()
+        val services = get<ToolServices>()
+        val external = get<HttpAgentTools>()
+        val mcp = get<McpRepository>()
+        ToolRegistry(
+            mSource = {
+                val snapshot = configurations.snapshot()
+                val externalTools = external.create(snapshot.tools, snapshot.connections)
+                val builtinTools = catalog.create(
+                    snapshot.overrides.associate { it.toolId to it.configJson },
+                    services
+                )
+                // 旧配置可能已使用 tool_search 函数名，保留其契约和策略绑定。
+                val discoveryNameTaken =
+                    externalTools.any { it.definition.name == ToolDiscovery.ID }
+                builtinTools.filterNot { discoveryNameTaken && it.definition.toolId == ToolDiscovery.ID } +
+                    externalTools + mcp.tools()
+                    .filterNot { remote -> externalTools.any { it.definition.name == remote.definition.name } }
+            },
+            mConfigurationVersion = { configurations.version },
+        )
+    }
+    singleOf(::ToolCallingCapabilityResolver)
+    singleOf(::AgentApplicationScope)
+    singleOf(::AgentCheckpointCodec)
+    singleOf(::AgentPromptComposer)
+    singleOf(::AgentReplyCommitter)
+    singleOf(::AgentProgressStore)
+    singleOf(::AgentRuntime)
+    singleOf(::ConversationGenerationActivityRegistry)
+    single {
+        AgentDataLifecycle(
+            { get<AgentRunManager>() },
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get()
+        )
+    }
+    singleOf(::AgentRunManager)
+    single {
+        AgentUiCoordinator(
+            mRuns = get(),
+            mManager = { get<AgentRunManager>() },
+            mChats = get(),
+            mGroups = get(),
+            mScenes = get(),
+            mProgress = get(),
+            mApplication = get(),
+            mMcp = get(),
+            mToolConfigurations = get(),
+            catalog = get(),
+        )
+    }
+    singleOf(::ChatAgentRuntime)
+    singleOf(::GroupChatAgentRuntime)
+    singleOf(::ToolExecutor)
+    singleOf(::MemoryRetriever)
+    singleOf(::MemoryTransferRepository)
+    singleOf(::PromptPresetTransferRepository)
+    singleOf(::ChatReplyPreparer)
+    singleOf(::ChatSummaryGenerator)
     singleOf(::ChatPromptBuilder)
     singleOf(::SummaryPromptBuilder)
     singleOf(::ChatArchiveCodec)
     singleOf(::ChatArchiveImageStore)
     singleOf(::ChatArchiveRepository)
     singleOf(::GroupChatPromptBuilder)
+    singleOf(::GroupChatReplyPreparer)
+    singleOf(::GroupChatSummaryGenerator)
+    singleOf(::GroupChatReplyScheduler)
     singleOf(::GroupChatGreetingPlanner)
     singleOf(::GroupChatSpeakerSelector)
     singleOf(::GroupChatSummaryPromptBuilder)

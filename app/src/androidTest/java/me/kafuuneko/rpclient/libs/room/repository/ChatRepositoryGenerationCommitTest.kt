@@ -1,5 +1,9 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,6 +35,7 @@ class ChatRepositoryGenerationCommitTest {
             .build()
         repository = ChatRepository(
             mAppDatabase = database,
+            mMemory = MemoryRepository(database),
             mPersonas = UserPersonaRepository(database, FileRepository(context, database)),
             mGson = Gson(),
             mImages = MessageImageRepository(
@@ -39,6 +44,10 @@ class ChatRepositoryGenerationCommitTest {
                     mContext = context,
                     mAppDatabase = database,
                 ),
+            ),
+            mScenes = SceneStateRepository(
+                database,
+                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
             ),
         )
         val characterId = database.getCharacterDao().insertOrReplace(

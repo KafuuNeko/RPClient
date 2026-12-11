@@ -1,12 +1,13 @@
 package me.kafuuneko.rpclient.libs.groupchat
 
-import me.kafuuneko.rpclient.libs.macro.MacroExpansion
-import me.kafuuneko.rpclient.libs.macro.MacroValue
-import me.kafuuneko.rpclient.libs.prompt.buildUserWritingPrompt
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
+import me.kafuuneko.rpclient.libs.macro.MacroExpansion
+import me.kafuuneko.rpclient.libs.macro.MacroValue
+import me.kafuuneko.rpclient.libs.memory.MemoryPromptInput
+import me.kafuuneko.rpclient.libs.prompt.buildUserWritingPrompt
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
@@ -24,6 +25,7 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptPreferences
 import me.kafuuneko.rpclient.libs.prompt.request.DEFAULT_STRICT_PROMPT_PLACEHOLDER
 import me.kafuuneko.rpclient.libs.prompt.request.PromptPostProcessingNames
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
+import me.kafuuneko.rpclient.libs.prompt.resolveCharacterReplyNudge
 import me.kafuuneko.rpclient.libs.prompt.summary.summarySafeContent
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookActivationResult
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookActivator
@@ -85,6 +87,7 @@ data class GroupChatPromptContext(
     val messageImages: Map<Long, List<LLMImageReference>> = emptyMap(),
     val unavailableImages: Map<Long, List<UnavailablePromptImage>> = emptyMap(),
     val protectedUserMessageId: Long? = null,
+    val publishedMessageIds: List<Long> = emptyList(),
     /** Classic 摘要复用普通上下文，末尾任务取代群聊发言引导。 */
     val summaryInstruction: String? = null,
     val persona: UserPersona = UserPersona().withOverrides(
@@ -95,6 +98,8 @@ data class GroupChatPromptContext(
     val userWritingDraft: String? = null,
     /** 重生成或原位替换残缺回复时撤销本轮世界书时序，不改变生成类型过滤。 */
     val isReplayingTurn: Boolean = generationMode == GroupChatGenerationMode.Regenerate,
+    /** 仅普通角色发言使用的已授权参考资料。 */
+    val normalMemory: MemoryPromptInput? = null,
 )
 
 /** 群聊回复的生成模式。 */
@@ -124,7 +129,9 @@ data class GroupChatPromptBuildResult(
     /** 本次构建推进后的世界书时序状态 JSON。 */
     val worldInfoStateJson: String,
     /** 宏展开、后处理和最终预算完成后的可解释 Prompt 明细。 */
-    val inspection: PromptInspection
+    val inspection: PromptInspection,
+    /** 最终化前保留来源的只读草稿，Agent 在此基础上加入工具预算。 */
+    @Transient val retainedDrafts: List<PromptMessageDraft> = emptyList()
 )
 
 /**
@@ -296,12 +303,12 @@ private class GroupChatPromptBuildSession(
             val hasImages = !context.messageImages[message.id].isNullOrEmpty()
                 || !context.unavailableImages[message.id].isNullOrEmpty()
             // 只保护明确触发本批次的用户图文，旧批次图片恢复普通历史裁剪规则。
-            val protectsUserImages = hasImages && message.source == GroupChatMessage.Source.User
-                && message.id == context.protectedUserMessageId
+            val protectedUserInput = message.source == GroupChatMessage.Source.User &&
+                ((hasImages && message.id == context.protectedUserMessageId) || message.id in context.publishedMessageIds)
             message.toPromptDraft(
                 userName = context.persona.name,
                 retentionPriority = PromptRetentionPolicy.HISTORY,
-                canDrop = index != promptHistory.lastIndex && !protectsUserImages,
+                canDrop = index != promptHistory.lastIndex && !protectedUserInput,
             ).copy(
                 images = context.messageImages[message.id].orEmpty(),
                 unavailableImages = context.unavailableImages[message.id].orEmpty(),
@@ -328,7 +335,7 @@ private class GroupChatPromptBuildSession(
 
         // 串联所有分区消息草稿
         val rawDrafts = buildList {
-            addAll(fixedMessages.beforeHistory)
+            addAll(fixedMessages.beforeHistory.map { it.copy(beforeMemorySlot = true) })
             addAll(historyMessages)
             addAll(fixedMessages.afterHistory)
             continueTarget?.let(::add)
@@ -358,6 +365,7 @@ private class GroupChatPromptBuildSession(
             ),
             preOmittedItems = worldSelection.omittedItems,
             tokenizer = tokenizer,
+            normalMemory = context.normalMemory.takeIf { context.generationMode.usesCharacterReplyTask() && context.summaryInstruction == null && context.userWritingDraft == null },
         )
         // 没有可用历史时不能用空素材摘要推进覆盖位置。
         if (context.summaryInstruction != null) {
@@ -376,6 +384,7 @@ private class GroupChatPromptBuildSession(
         )
         return GroupChatPromptBuildResult(
             request = finalized.request,
+            retainedDrafts = finalized.retainedDrafts,
             worldInfoStateJson = stateResult.nextStateJson,
             inspection = inspection,
         )
@@ -1096,7 +1105,7 @@ private class GroupChatPromptBuildSession(
         return draft.copy(sources = draft.sources + sources)
     }
 
-    /** 确保普通群聊在 Group Nudge 关闭时仍由明确的 user 轮次触发当前角色回复。 */
+    /** 确保普通群聊缺少末尾用户轮次时仍能触发当前角色回复。 */
     private fun ensureTerminalCharacterReplyTurn(
         drafts: List<PromptMessageDraft>,
         context: GroupChatPromptContext,
@@ -1104,9 +1113,10 @@ private class GroupChatPromptBuildSession(
         if (context.summaryInstruction != null) return drafts
         if (!context.generationMode.usesCharacterReplyTask()) return drafts
         if (drafts.lastOrNull()?.role == LLMMessageRole.User) return drafts
+        val scope = groupMacroScope(mSpeakerMacros, mOutlets::value)
         return drafts + requiredUser(
-            content = render(DEFAULT_CHARACTER_REPLY_NUDGE, mSpeakerMacros),
-            sourceKind = PromptSourceKind.GroupNudge,
+            content = resolveCharacterReplyNudge(mPreferences.characterReplyNudgePrompt, scope),
+            sourceKind = PromptSourceKind.CharacterReplyNudge,
         )
     }
 
@@ -1230,9 +1240,6 @@ private class GroupChatPromptBuildSession(
 
         /** 角色深度提示在同一深度插入时的内部排序序号。 */
         const val CHARACTER_NOTE_ORDER = Int.MIN_VALUE + 4
-
-        /** 兜底的角色回复触发引导词，当未开启指定 Nudge 时确保群聊末尾由 User 轮次触发目标角色生成。 */
-        const val DEFAULT_CHARACTER_REPLY_NUDGE = "[Write {{char}}'s next reply.]"
     }
 }
 

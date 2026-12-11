@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.characteredit
 
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
+
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -24,6 +26,8 @@ import me.kafuuneko.rpclient.feature.characteredit.model.hasUnsavedChangesFrom
 import me.kafuuneko.rpclient.feature.characteredit.model.promptText
 import me.kafuuneko.rpclient.feature.characteredit.model.withPromptText
 import me.kafuuneko.rpclient.feature.characteredit.model.withValidLorebookAssociation
+import me.kafuuneko.rpclient.feature.memoryedit.MemoryEditActivity
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.feature.characteredit.model.withValidProviderAssociation
 import me.kafuuneko.rpclient.feature.characteredit.presentation.CharacterEditDialogState
 import me.kafuuneko.rpclient.feature.characteredit.presentation.CharacterEditLoadState
@@ -67,6 +71,7 @@ import java.util.UUID
 class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, CharacterEditUiState>(
     CharacterEditUiState.None
 ), KoinComponent {
+    private val mDeletion by inject<AgentDataLifecycle>()
     private val mCharacterRepository by inject<CharacterRepository>()
     private val mFileRepository by inject<FileRepository>()
     private val mLorebookRepository by inject<LorebookRepository>()
@@ -100,6 +105,21 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
                 getOrNull<CharacterEditUiState.Normal>()?.copy(background = background)?.setup()
             }
         }
+    }
+
+    /** 打开独立范围编辑器，父页面未保存的表单继续由当前 ViewModel 持有。 */
+    @UiIntentObserver(CharacterEditUiIntent.OpenMemory::class)
+    private fun onOpenMemory() {
+        val state = getOrNull<CharacterEditUiState.Normal>() ?: return
+        if (state.form.id <= 0) {
+            AppViewEvent.PopupToastMessageByResId(R.string.memory_save_character).tryEmit()
+            return
+        }
+        if (state.loadState != CharacterEditLoadState.None) return
+        AppViewEvent.StartActivity(
+            MemoryEditActivity::class.java,
+            MemoryEditActivity.extras(MemoryTarget.Character(state.form.id)),
+        ).tryEmit()
     }
 
     /** 初始化编辑页，拉取候选世界书与提供商列表，并加载目标角色或新建空表单。 */
@@ -652,7 +672,7 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
         ).setup()
         // 检查对话和持久化删除共享事务；需要再次确认时恢复编辑状态。
         val deleted = try {
-            mCharacterRepository.deleteCharacters(
+            mDeletion.deleteCharacters(
                 ids = listOf(uiState.form.id),
                 chatsConfirmed = chatsConfirmed,
                 lorebookId = lorebookId,

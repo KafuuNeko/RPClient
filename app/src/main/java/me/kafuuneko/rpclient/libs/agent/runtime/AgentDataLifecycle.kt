@@ -1,0 +1,68 @@
+package me.kafuuneko.rpclient.libs.agent.runtime
+
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
+import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.ContentSearchRepository
+import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+
+/**
+ * 数据替换与身份删除的运行生命周期桥接，延迟取得管理器以避免仓库循环依赖。
+ * - 任何数据库关闭之前先撤销执行资格并停止搜索工作器。
+ * - 本机恢复载荷不进入备份，替换完成后全部清理。
+ */
+class AgentDataLifecycle(
+    private val mManager: () -> AgentRunManager,
+    private val mMcp: McpRepository,
+    private val mRuns: AgentRunRepository,
+    private val mChats: ChatRepository,
+    private val mGroups: GroupChatRepository,
+    private val mCharacters: CharacterRepository,
+    private val mPersonas: UserPersonaRepository,
+    private val mSearch: ContentSearchRepository,
+    private val mConfigurations: ToolConfigRepository,
+) {
+    /** 暂存备份验证成功后调用，不能在 Room 事务或文件变更锁内等待运行退出。 */
+    suspend fun beforeRestore() {
+        mManager().stopAll()
+        mMcp.reset()
+        mSearch.stop()
+    }
+
+    /** 数据库替换成功后清理旧库 ID 对应的本机检查点。 */
+    suspend fun afterRestore() {
+        mMcp.clearLocalBindings()
+        mConfigurations.invalidate()
+        mManager().clearCheckpoints()
+    }
+
+    /** 删除人设前中止所有使用该实际身份的运行，覆盖跟随默认的会话。 */
+    suspend fun deletePersona(personaId: Long): Boolean {
+        mRuns.activeForPersona(personaId).forEach { mManager().stop(it) }
+        return mPersonas.delete(personaId)
+    }
+
+    /** 删除会话及其附件前先撤回已存在的执行授权。 */
+    suspend fun deleteConversation(ref: ConversationRef) {
+        mManager().stop(ref)
+        when (ref) {
+            is ConversationRef.Single -> mChats.deleteSession(ref.id)
+            is ConversationRef.Group -> mGroups.deleteSession(ref.id)
+        }
+    }
+
+    /** 检查关联对话的用户确认，再终止受角色删除影响的运行。 */
+    suspend fun deleteCharacters(
+        ids: List<Long>,
+        chatsConfirmed: Boolean,
+        lorebookId: Long? = null
+    ): Boolean {
+        if (!chatsConfirmed && mCharacters.hasAssociatedChats(ids)) return false
+        mRuns.activeForCharacters(ids).forEach { mManager().stop(it) }
+        return mCharacters.deleteCharacters(ids, chatsConfirmed, lorebookId)
+    }
+}

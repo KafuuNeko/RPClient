@@ -1,5 +1,10 @@
 package me.kafuuneko.rpclient.libs.llm.adapter
 
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import android.content.ContentProvider
 import android.content.ContentResolver
@@ -257,9 +262,14 @@ class MultimodalImageIntegrationTest {
         media = MessageImageRuntime(context, files) { ImageSendSettings() }
         chat = ChatRepository(
             mAppDatabase = database,
+            mMemory = MemoryRepository(database),
             mPersonas = UserPersonaRepository(database, files),
             mGson = Gson(),
             mImages = MessageImageRepository(database, files),
+            mScenes = SceneStateRepository(
+                database,
+                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
         )
         logs = LLMRequestLogRepository(logDatabase)
         val characterId = database.getCharacterDao().insertOrReplace(

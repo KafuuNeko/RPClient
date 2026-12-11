@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.character
 
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import android.content.Context
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteException
@@ -67,6 +68,7 @@ class CharacterCardExportTest {
         mFiles = FileRepository(mContext, mDatabase)
         mCharacters = CharacterRepository(
             mAppDatabase = mDatabase,
+            mMemory = MemoryRepository(mDatabase),
             mGson = mGson,
             mRegexCodec = codec,
             mImages = MessageImageRepository(mDatabase, mFiles)

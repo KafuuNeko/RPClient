@@ -1,0 +1,408 @@
+package me.kafuuneko.rpclient.libs.agent
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
+import me.kafuuneko.rpclient.libs.agent.connection.SanitizingHtmlTextExtractor
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
+import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
+import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
+import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
+import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
+import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractAgentTool
+import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
+import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAuthorizationRevokedException
+import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailability
+import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailabilityState
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.EditableDefaultSpec
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolRegistration
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolSpecification
+import me.kafuuneko.rpclient.libs.prompt.tool.ToolPromptSpec
+import me.kafuuneko.rpclient.utils.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 覆写、并发隔离、目录生命周期与历史检查点的高风险兼容回归。 */
+class ToolArchitectureTest {
+    private val mContext = ToolExecutionContext(
+        AgentExecutionToken(ConversationRef.Single(1), "run", "history", 0),
+        1,
+        "call",
+        1,
+        1
+    )
+
+    /** 旧错误信封保持紧凑，带修正提示的结果在发送与回放时使用同一长度界限。 */
+    @Test
+    fun recoverableHintsAreOptionalAndBoundedOnReplay() {
+        val error = ToolResult.RecoverableError("invalid_tool_arguments")
+        assertFalse(ToolResultCodec.encode(error).has("hint"))
+        assertFalse(ToolResultCodec.encode(error.copy(hint = "  ")).has("hint"))
+        val hint = "$.query:type; ".repeat(30)
+        val wire = ToolResultCodec.encode(error.copy(hint = "  $hint  "))
+        assertEquals(error.copy(hint = hint.take(240)), ToolResultCodec.decode(wire))
+    }
+
+    @Test
+    fun builtinsDefineUniqueNamesAndValidParameters() {
+        val definitions =
+            BuiltinToolRegistrations.catalog.registrations.map { it.specification.definition() }
+        assertEquals(definitions.size, definitions.distinctBy { it.name }.size)
+        definitions.forEach { definition ->
+            assertTrue(definition.description.isNotBlank())
+            assertEquals(ToolSchema.Type.Object, definition.parameters.type)
+            val encoded = ToolSchemaCodec.encode(definition.parameters)
+            assertEquals(definition.parameters, ToolSchemaCodec.decode(encoded.toString()))
+        }
+        assertEquals(16, definitions.size)
+        assertTrue(definitions.any { it.name == "read_summary" })
+        assertFalse(definitions.any { it.name == "correct_memory" })
+        definitions.forEach { tool ->
+            tool.parameters.properties.forEach { (name, field) ->
+                assertTrue(tool.name + "." + name, field.description.isNotBlank())
+                if (name == "offset") assertEquals(ToolSchema.Type.Integer, field.type)
+                if (name == "cursor") assertEquals(ToolSchema.Type.String, field.type)
+            }
+        }
+        val write = definitions.single { it.name == "upsert_memory" }.parameters
+        assertEquals(setOf("body", "kind"), write.required)
+        assertEquals(
+            listOf("shared", "private"),
+            write.properties.getValue("visibility").enumValues?.map { it.asString })
+        val scene = definitions.single { it.name == "update_scene_state" }.parameters
+        assertEquals(setOf("changes"), scene.required)
+    }
+
+    @Test
+    fun displayNameNeverChangesExecutionDigestButDefaultsDo() {
+        val catalog = BuiltinToolRegistrations.catalog
+        val original = catalog.resolve("search_memory", null).definition
+        val displayOnly =
+            catalog.resolve("search_memory", """{"displayName":"Renamed"}""").definition
+        assertEquals(ToolRegistry.snapshot(original), ToolRegistry.snapshot(displayOnly))
+        // 非空运行覆写修改展示名也不能中断等待，而默认值变化必须改变指纹。
+        val first = catalog.resolve(
+            "search_memory",
+            """{"displayName":"A","defaults":{"limit":3}}"""
+        ).definition
+        val renamed = catalog.resolve(
+            "search_memory",
+            """{"displayName":"B","defaults":{"limit":3}}"""
+        ).definition
+        val changed = catalog.resolve(
+            "search_memory",
+            """{"displayName":"B","defaults":{"limit":4}}"""
+        ).definition
+        assertEquals(ToolRegistry.snapshot(first), ToolRegistry.snapshot(renamed))
+        assertNotEquals(ToolRegistry.snapshot(first), ToolRegistry.snapshot(changed))
+        assertEquals(AgentJson.digest("""{"defaults":{"limit":3}}"""), first.configurationDigest)
+    }
+
+    @Test
+    fun defaultsAndArgumentsRemainIsolatedAcrossConcurrentCalls() = runBlocking {
+        val schema = ToolSchema(
+            ToolSchema.Type.Object,
+            properties = mapOf("value" to ToolSchema(ToolSchema.Type.Integer, nullable = true))
+        )
+        val defaults = jsonObject("value" to 7)
+        val tool = object : AbstractReadTool(EffectiveToolConfig(definition(schema), defaults)) {
+            override suspend fun read(
+                context: ToolExecutionContext,
+                arguments: JsonObject
+            ): ToolResult {
+                yield()
+                return ToolResult.Success(
+                    arguments.deepCopy().also { arguments.addProperty("mutated", true) })
+            }
+        }
+        defaults.addProperty("value", 99)
+        val input = listOf(
+            JsonObject(),
+            jsonObject("value" to 3),
+            JsonObject().apply { add("value", JsonNull.INSTANCE) })
+        val digests = input.map { AgentJson.digest(AgentJson.canonical(it)) }
+        val results = input.map { arguments ->
+            async {
+                (tool.prepare(
+                    mContext,
+                    arguments
+                ) as ToolAction.Read).execute() as ToolResult.Success
+            }
+        }.awaitAll()
+        assertEquals(7, results[0].data["value"].asInt)
+        assertEquals(3, results[1].data["value"].asInt)
+        assertTrue(results[2].data["value"].isJsonNull)
+        assertEquals(digests, input.map { AgentJson.digest(AgentJson.canonical(it)) })
+        assertFalse(input.any { it.has("mutated") })
+    }
+
+    @Test
+    fun availabilitySeparatesRevocationFromMissingConfiguration() = runBlocking {
+        var availability = ToolAvailabilityState.Ready
+        val tool = object : AbstractAgentTool(
+            EffectiveToolConfig(definition()),
+            ToolAvailability { availability }) {
+            override suspend fun createAction(
+                context: ToolExecutionContext,
+                arguments: JsonObject
+            ): ToolAction =
+                ToolAction.Read { ToolResult.Success(arguments) }
+        }
+        assertTrue(tool.isEnabled())
+        availability = ToolAvailabilityState.Revoked
+        assertFalse(tool.isEnabled())
+        assertThrows(ToolAuthorizationRevokedException::class.java) {
+            runBlocking {
+                tool.prepare(
+                    mContext,
+                    JsonObject()
+                )
+            }
+        }
+        availability = ToolAvailabilityState.NeedsConfiguration
+        assertTrue(tool.isEnabled())
+        val failure = assertThrows(ToolPreparationException::class.java) {
+            runBlocking {
+                tool.prepare(
+                    mContext,
+                    JsonObject()
+                )
+            }
+        }
+        assertEquals("http_needs_configuration", failure.code)
+    }
+
+    @Test
+    fun registryRefreshesOnlyOnVersionChangesAndRejectsStaleDigests() = runBlocking {
+        var version = 0L
+        var loads = 0
+        val registry = ToolRegistry(emptyList(), mSource = {
+            loads++
+            listOf(readTool(definition().copy(description = "version/$version")))
+        }, mConfigurationVersion = { version })
+        registry.refresh()
+        val old = registry.available(setOf("test")).single()
+        repeat(10) { registry.refresh() }
+        assertEquals(1, loads)
+
+        // 契约变化后只能按新指纹取得已发布的处理器。
+        version++
+        registry.refresh()
+        val latest = requireNotNull(registry.find("test"))
+        assertEquals(2, loads)
+        assertNotEquals(old.digest, latest.digest)
+        assertNull(registry.find("test", old.digest))
+        assertEquals(latest, registry.find("test", latest.digest))
+
+        // 整库替换后，即使版本号相同也要重新加载动态工具。
+        registry.clear()
+        assertNull(registry.find("test"))
+        registry.refresh()
+        assertEquals(3, loads)
+        assertEquals(latest.digest, registry.find("test")?.digest)
+    }
+
+    @Test
+    fun oneRegistrationSupportsGenericDefaultsOrderingAndCollisionChecks() {
+        val schema = ToolSchema(
+            ToolSchema.Type.Object,
+            properties = mapOf(
+                "precision" to ToolSchema(
+                    ToolSchema.Type.Integer,
+                    minimum = 1.0,
+                    maximum = 8.0
+                )
+            )
+        )
+        val spec = ToolSpecification(
+            "new_read", ToolPromptSpec("Custom read", schema), ToolGroup.Utility,
+            editableDefaults = listOf(
+                EditableDefaultSpec(
+                    "precision",
+                    JsonPrimitive(2),
+                    R.string.tool_settings_default_limit
+                )
+            )
+        )
+        val registration = ToolRegistration(
+            spec,
+            -1,
+            R.string.agent_step_tools,
+            { config, _ -> readTool(config.definition) })
+        val catalog = ToolCatalog(BuiltinToolRegistrations.entries.reversed() + registration)
+        assertEquals("new_read", catalog.registrations.first().specification.toolId)
+        assertTrue("new_read" in catalog.defaultToolIds)
+        assertTrue("new_read" in catalog.reservedNames)
+        assertEquals(
+            5,
+            catalog.resolve(
+                "new_read",
+                """{"defaults":{"precision":5}}"""
+            ).defaults["precision"].asInt
+        )
+        assertThrows(ToolConfigValidationException::class.java) {
+            catalog.resolve(
+                "new_read",
+                """{"defaults":{"precision":9}}"""
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ToolCatalog(
+                listOf(
+                    registration,
+                    registration
+                )
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ToolRegistry(
+                listOf(
+                    readTool(definition()),
+                    readTool(definition())
+                )
+            )
+        }
+    }
+
+    @Test
+    fun policyOverridesRetainOptInAndInheritNewToolDefaults() {
+        val defaults = setOf("read_memory", "search_chat", "new_read")
+        val prior = """{"search_chat":false,"http.saved":true,"unknown":false}"""
+        assertEquals(
+            setOf("read_memory", "new_read", "http.saved"),
+            AgentPolicyValidator.enabledTools(prior, defaults),
+        )
+        val edited = AgentPolicyValidator.updateToolOverrides(
+            raw = prior,
+            visibleIds = setOf(
+                "read_memory",
+                "search_chat",
+                "new_read",
+                "requires_opt_in",
+                "http.new"
+            ),
+            enabledIds = setOf("search_chat", "new_read", "requires_opt_in"),
+            defaultToolIds = defaults,
+        )
+        assertEquals(
+            mapOf(
+                "http.saved" to true,
+                "unknown" to false,
+                "read_memory" to false,
+                "requires_opt_in" to true,
+                "http.new" to false,
+            ),
+            AgentPolicyValidator.toolOverrides(edited),
+        )
+        assertEquals(
+            setOf("search_chat", "new_read", "requires_opt_in", "http.saved"),
+            AgentPolicyValidator.enabledTools(edited, defaults),
+        )
+    }
+
+    @Test
+    fun configurationTypesAreRejectedWithoutGsonCoercion() {
+        // 畸形字符串、布尔、整数与映射形状统一走配置错误，不能漏出原生 Gson 异常。
+        listOf(
+            """{"url":[]} """, """{"method":1}""", """{"timeoutMillis":"3000"}""",
+            """{"maxResponseBytes":1.5}""", """{"headers":false}""", """{"credentialRef":{}}"""
+        ).forEach { raw ->
+            assertThrows(ToolConfigValidationException::class.java) {
+                HttpToolConfigCodec.connection(
+                    raw
+                )
+            }
+        }
+        listOf(
+            """{"bindings":{}}""", """{"body":[]}""", """{"responsePath":3}""",
+            """{"bindings":[{"argument":1,"target":"query","path":"q"}]}"""
+        ).forEach { raw ->
+            assertThrows(ToolConfigValidationException::class.java) {
+                HttpToolConfigCodec.mapping(
+                    raw
+                )
+            }
+        }
+        val id = "12345678-1234-1234-1234-123456789abc"
+        val base =
+            ToolConfigCodec.parse("""{"name":"custom","parameters":{"type":"object","properties":{}}}""")
+        listOf("kind", "description", "enabled", "mapping", "connectionId").forEach { key ->
+            val malformed = base.deepCopy().apply { add(key, JsonArray()) }
+            assertThrows(ToolConfigValidationException::class.java) {
+                ToolConfigCodec.readTool(
+                    malformed,
+                    id
+                )
+            }
+        }
+        assertThrows(ToolPreparationException::class.java) {
+            ToolInputParser.parse(
+                """{"x":1,"x":2}""",
+                definition().parameters
+            )
+        }
+    }
+
+    @Test
+    fun htmlExtractionDropsHiddenBlocksAndNormalizesText() {
+        val extractor = SanitizingHtmlTextExtractor { html ->
+            html.replace(Regex("<[^>]*>"), "").replace("&amp;", "&")
+        }
+        val result =
+            extractor.extract("<HEAD>secret</HEAD><p>Hello &amp; world</p><SCRIPT type='x'>bad()</SCRIPT>\r\n\r\n\r\n  tail\uFFFC<style>hidden</style><iframe>private</iframe>")
+        assertEquals("Hello & world\n\n tail", result)
+        assertEquals("visible", extractor.extract("visible<script>unterminated"))
+        assertEquals(
+            "body",
+            extractor.extract("<template>hidden</template><svg>shape</svg><noscript>fallback</noscript>body")
+        )
+    }
+
+    private fun definition(schema: ToolSchema = ToolSchema(ToolSchema.Type.Object)) =
+        AgentToolDefinition(
+            "test",
+            "test",
+            1,
+            "Read",
+            schema,
+            ToolEffect.ReadOnly,
+            parallelSafe = true
+        )
+
+    private fun readTool(definition: AgentToolDefinition): AgentTool =
+        object : AbstractReadTool(EffectiveToolConfig(definition)) {
+            override suspend fun read(
+                context: ToolExecutionContext,
+                arguments: JsonObject
+            ): ToolResult = ToolResult.Success(arguments)
+        }
+}

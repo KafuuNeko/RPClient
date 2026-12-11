@@ -24,6 +24,7 @@ import me.kafuuneko.rpclient.feature.groupchat.GroupChatActivity
 import me.kafuuneko.rpclient.feature.groupchatcreate.GroupChatCreateActivity
 import me.kafuuneko.rpclient.feature.llmprovideredit.LLMProviderEditActivity
 import me.kafuuneko.rpclient.feature.llmproviderlist.LLMProviderListActivity
+import me.kafuuneko.rpclient.feature.mcpsettings.McpSettingsActivity
 import me.kafuuneko.rpclient.feature.main.model.ImageSendField
 import me.kafuuneko.rpclient.feature.main.model.MainChatSessionGroup
 import me.kafuuneko.rpclient.feature.main.model.MainHomeContentTab
@@ -69,16 +70,19 @@ import me.kafuuneko.rpclient.feature.main.presentation.toGenerationParametersSta
 import me.kafuuneko.rpclient.feature.main.presentation.toMainSummaryInjectionState
 import me.kafuuneko.rpclient.feature.main.presentation.toggleItem
 import me.kafuuneko.rpclient.feature.main.presentation.withRecentState
+import me.kafuuneko.rpclient.feature.memorycenter.MemoryCenterActivity
 import me.kafuuneko.rpclient.feature.prompttemplatelist.PromptTemplateListActivity
 import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
 import me.kafuuneko.rpclient.feature.requestlog.RequestLogActivity
 import me.kafuuneko.rpclient.feature.storycreate.StoryCreateActivity
 import me.kafuuneko.rpclient.feature.storyeditor.StoryEditorActivity
 import me.kafuuneko.rpclient.feature.tokenusage.TokenUsageActivity
+import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
 import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.PrivacyNoticeModel
-import me.kafuuneko.rpclient.model.HomeRecentMode
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.chat.ChatArchive
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
 import me.kafuuneko.rpclient.libs.chat.ChatCharacterMatcher
@@ -107,6 +111,7 @@ import me.kafuuneko.rpclient.libs.room.repository.StoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.search.SearchIndexState
 import me.kafuuneko.rpclient.libs.search.SearchKind
+import me.kafuuneko.rpclient.model.HomeRecentMode
 import me.kafuuneko.rpclient.ui.theme.AppThemeManager
 import me.kafuuneko.rpclient.utils.stripThinkBlocks
 import me.kafuuneko.rpclient.utils.toPreview
@@ -128,6 +133,7 @@ import org.koin.core.component.inject
 class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     MainUiState.None
 ), KoinComponent {
+    private val mDeletion by inject<AgentDataLifecycle>()
     private val mPersonas by inject<UserPersonaRepository>()
     private val mLLMRepository by inject<LLMRepository>()
     private val mLorebookRepository by inject<LorebookRepository>()
@@ -337,8 +343,18 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
                 selections.forEach { selection ->
                     val itemId = selection.itemId.toLongOrNull() ?: return@forEach
                     when (selection.type) {
-                        MainHomeItemType.Chat -> mChatRepository.deleteSession(itemId)
-                        MainHomeItemType.GroupChat -> mGroupChatRepository.deleteSession(itemId)
+                        MainHomeItemType.Chat -> mDeletion.deleteConversation(
+                            ConversationRef.Single(
+                                itemId
+                            )
+                        )
+
+                        MainHomeItemType.GroupChat -> mDeletion.deleteConversation(
+                            ConversationRef.Group(
+                                itemId
+                            )
+                        )
+
                         MainHomeItemType.Story -> mStoryRepository.deleteStory(itemId)
                     }
                 }
@@ -1140,11 +1156,41 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         refreshIdentity()
     }
 
+    /** 打开角色记忆目录页。 */
+    @UiIntentObserver(MainUiIntent.OpenMemoryCenter::class)
+    private fun onOpenMemoryCenter() {
+        if (!isStateOf<MainUiState.Normal>()) return
+        AppViewEvent.StartActivity(MemoryCenterActivity::class.java).tryEmit()
+    }
+
     /** 打开全局 Prompt 提示词预设页。 */
     @UiIntentObserver(MainUiIntent.OpenPromptPreset::class)
     private fun onOpenPromptPreset() {
         if (!isStateOf<MainUiState.Normal>()) return
         AppViewEvent.StartActivity(PromptTemplateListActivity::class.java).tryEmit()
+    }
+
+    /** 打开应用全局 Agent 策略列表。 */
+    @UiIntentObserver(MainUiIntent.OpenAgentPolicies::class)
+    private fun onOpenAgentPolicies() {
+        if (!isStateOf<MainUiState.Normal>()) return
+        AppViewEvent.StartActivity(ToolSettingsActivity::class.java, Bundle().apply {
+            putBoolean(ToolSettingsActivity.OPEN_POLICY, true)
+        }).tryEmit()
+    }
+
+    /** 打开工具、连接及凭据管理页。 */
+    @UiIntentObserver(MainUiIntent.OpenToolSettings::class)
+    private fun onOpenToolSettings() {
+        getOrNull<MainUiState.Normal>() ?: return
+        AppViewEvent.StartActivity(ToolSettingsActivity::class.java).tryEmit()
+    }
+
+    /** 打开独立的 MCP 服务器管理页。 */
+    @UiIntentObserver(MainUiIntent.OpenMcpSettings::class)
+    private fun onOpenMcpSettings() {
+        getOrNull<MainUiState.Normal>() ?: return
+        AppViewEvent.StartActivity(McpSettingsActivity::class.java).tryEmit()
     }
 
     /** 打开正则脚本管理器页面。 */
@@ -1544,6 +1590,20 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         ).setup()
     }
 
+    /** 切换新建单聊与群聊默认是否开启 Agent 模式，不影响既有会话。 */
+    @UiIntentObserver(MainUiIntent.ToggleDefaultAgentEnabled::class)
+    private fun onToggleDefaultAgentEnabled(intent: MainUiIntent.ToggleDefaultAgentEnabled) {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        AppModel.defaultAgentEnabled = intent.enabled
+        uiState.copy(
+            settingsState = uiState.settingsState.copy(
+                promptBehaviorState = uiState.settingsState.promptBehaviorState.copy(
+                    defaultAgentEnabled = intent.enabled,
+                ),
+            ),
+        ).setup()
+    }
+
     /** 修改世界书占上下文总量的百分比上限预算。 */
     @UiIntentObserver(MainUiIntent.ChangeWorldInfoBudgetPercent::class)
     private fun onChangeWorldInfoBudgetPercent(intent: MainUiIntent.ChangeWorldInfoBudgetPercent) {
@@ -1794,6 +1854,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
                 maxHistoryMessages = AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
                 contextTrimmingAlert = AppModel.contextTrimmingAlert,
                 streamEnabled = AppModel.streamEnabled,
+                defaultAgentEnabled = AppModel.defaultAgentEnabled,
             ),
             worldInfoBudgetState = MainWorldInfoBudgetState(
                 budgetPercent = AppModel.worldInfoBudgetPercent.coerceIn(
@@ -1912,7 +1973,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     private suspend fun onConfirmDeletePersona() {
         val state = getOrNull<MainUiState.Normal>() ?: return
         val dialog = state.dialogState as? MainDialogState.DeletePersona ?: return
-        mPersonas.delete(dialog.id)
+        mDeletion.deletePersona(dialog.id)
         state.copy(dialogState = MainDialogState.None).setup()
         refreshIdentity()
     }

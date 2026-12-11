@@ -1,10 +1,10 @@
 package me.kafuuneko.rpclient.libs.prompt
 
-import me.kafuuneko.rpclient.libs.macro.MacroScope
-import me.kafuuneko.rpclient.libs.macro.MacroValue
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
+import me.kafuuneko.rpclient.libs.macro.MacroScope
+import me.kafuuneko.rpclient.libs.macro.MacroValue
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
@@ -65,6 +65,12 @@ class ChatPromptBuilder(
         ExampleDialogueBehaviorProvider { ExampleDialogueBehavior.default },
     private val mRegexProcessor: RegexMessageProcessor = RegexMessageProcessor(mRegexRuntime)
 ) {
+    /** Agent 复用普通构建的宏、正则和世界书结果，并取得只读来源草稿。 */
+    fun buildAgentDraft(
+        context: PromptBuildContext,
+        preferences: PromptPreferences = mPreferences
+    ): PromptBuildResult = buildWithMetadata(context, preferences)
+
     /** 使用调用方捕获的偏好构建请求，测试可复用构造时的固定配置。 */
     fun build(
         context: PromptBuildContext,
@@ -254,14 +260,14 @@ private class ChatPromptBuildSession(
         val rawDrafts = buildList {
             // 历史前固定消息
             fixedMessages.beforeHistory.forEach { piece ->
-                add(piece.resolve())
+                add(piece.resolve().copy(beforeMemorySlot = true))
             }
             // 示例对话块
             examplePieces.forEach { piece ->
-                add(piece.resolve())
+                add(piece.resolve().copy(beforeMemorySlot = true))
             }
             // 新对话分隔提示词
-            buildNewChatPiece(context)?.let(::add)
+            buildNewChatPiece(context)?.let { add(it.copy(beforeMemorySlot = true)) }
             // 聊天历史与深度注入项
             addAll(chatMessages)
             // 历史后固定指令（Post-history instructions）
@@ -315,6 +321,7 @@ private class ChatPromptBuildSession(
             ),
             preOmittedItems = worldSelection.omittedItems,
             tokenizer = tokenizer,
+            normalMemory = context.normalMemory.takeIf { context.generationMode.usesCharacterReplyTask() && context.summaryInstruction == null && context.userWritingDraft == null },
         )
         // 没有任何可用历史时拒绝推进摘要位置，避免仅凭指令或旧摘要覆盖新范围。
         if (context.summaryInstruction != null) {
@@ -336,6 +343,7 @@ private class ChatPromptBuildSession(
         )
         return PromptBuildResult(
             request = finalized.request,
+            retainedDrafts = finalized.retainedDrafts,
             worldInfoStateJson = stateResult.nextStateJson,
             inspection = inspection,
         )
@@ -846,12 +854,14 @@ private class ChatPromptBuildSession(
         if (context.summaryInstruction != null) return drafts
         if (!context.generationMode.usesCharacterReplyTask()) return drafts
         if (drafts.lastOrNull()?.role == LLMMessageRole.User) return drafts
-        val nudge = PromptPiece.required(
+        val nudge = resolveCharacterReplyNudge(mPreferences.characterReplyNudgePrompt, mMacroScope)
+        return drafts + PromptMessageDraft(
             role = LLMMessageRole.User,
-            content = DEFAULT_CHARACTER_REPLY_NUDGE,
-            sourceKind = PromptSourceKind.CharacterReplyNudge,
-        ).resolve()
-        return drafts + nudge
+            content = nudge.text.trim(),
+            source = PromptSource(PromptSourceKind.CharacterReplyNudge),
+            retentionPriority = PRIORITY_ESSENTIAL,
+            canDrop = false,
+        )
     }
 
     /** 特殊模式即使上下文为空，也不能回退到要求角色回复的主提示词。 */
@@ -1133,9 +1143,6 @@ private class ChatPromptBuildSession(
 
         /** 角色深度提示在同一深度插入时的内部排序序号。 */
         const val CHARACTER_NOTE_ORDER = Int.MIN_VALUE + 4
-
-        /** 兜底的角色回复触发引导词，当未开启指定 Nudge 时确保 Prompt 末尾由 User 轮次触发角色生成。 */
-        const val DEFAULT_CHARACTER_REPLY_NUDGE = "[Write {{char}}'s next reply.]"
     }
 }
 
@@ -1146,7 +1153,9 @@ data class PromptBuildResult(
     /** 本次构建后的世界书 timed effects 状态，需要由会话持久化。 */
     val worldInfoStateJson: String,
     /** 宏展开、后处理和最终预算完成后的可解释 Prompt 明细。 */
-    val inspection: PromptInspection
+    val inspection: PromptInspection,
+    /** 最终化前保留来源的只读草稿，Agent 在此基础上加入工具预算。 */
+    @Transient val retainedDrafts: List<PromptMessageDraft> = emptyList()
 )
 
 /** 将世界书条目设定的角色 Int 值映射为大模型消息角色枚举。 */

@@ -8,39 +8,42 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
-import java.util.UUID
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
-import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel.Companion.AUTO_MODE_DELAY_MS
-import me.kafuuneko.rpclient.feature.groupchat.model.GeneratedGroupSummaryCandidate
+import me.kafuuneko.rpclient.libs.groupchat.GeneratedGroupSummaryCandidate
+import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
+import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
+import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
+import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatAvailableCharacterItem
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatGenerationState
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatMemberItem
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatMessageCursor
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatMessageItem
-import me.kafuuneko.rpclient.feature.groupchat.model.GroupLorebookContext
 import me.kafuuneko.rpclient.feature.groupchat.model.LoadedGroupChatMessagePage
 import me.kafuuneko.rpclient.feature.groupchat.model.PendingMemberOrder
-import me.kafuuneko.rpclient.feature.groupchat.model.PreparedGroupRequest
-import me.kafuuneko.rpclient.feature.groupchat.model.PreparedGroupSummaryRequest
-import me.kafuuneko.rpclient.feature.groupchat.model.ReplyRetryContext
+import me.kafuuneko.rpclient.libs.groupchat.PreparedGroupRequest
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyPreparer
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryGenerator
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyScheduler
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyCompletion
+import me.kafuuneko.rpclient.libs.groupchat.PreparedGroupSummaryRequest
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyBatch
 import me.kafuuneko.rpclient.feature.groupchat.model.filterForQuery
 import me.kafuuneko.rpclient.feature.groupchat.model.hasUnsavedChanges
 import me.kafuuneko.rpclient.feature.groupchat.model.toGroupChatMessageCursor
-import me.kafuuneko.rpclient.feature.groupchat.model.toSpeakerHistory
+import me.kafuuneko.rpclient.libs.groupchat.toSpeakerHistory
 import me.kafuuneko.rpclient.feature.groupchat.model.withCurrentAsSavedSnapshot
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatConversationState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatDialogState
@@ -51,15 +54,22 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatViewEvent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.toGroupChatDialogState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.withSettingsDraft
-import me.kafuuneko.rpclient.feature.groupchat.utils.macroContext
+import me.kafuuneko.rpclient.libs.groupchat.macroContext
 import me.kafuuneko.rpclient.feature.llmproviderlist.LLMProviderListActivity
 import me.kafuuneko.rpclient.feature.main.MainActivity
 import me.kafuuneko.rpclient.feature.main.model.Route
-import me.kafuuneko.rpclient.model.GenerationFailureAction
-import me.kafuuneko.rpclient.model.noProviderModelSettingsGuide
-import me.kafuuneko.rpclient.model.toGenerationFailurePresentation
+import me.kafuuneko.rpclient.feature.memoryedit.MemoryEditActivity
+import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
 import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
+import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
+import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
+import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentBatchFailure
 import me.kafuuneko.rpclient.libs.appearance.BackgroundPage
 import me.kafuuneko.rpclient.libs.appearance.PageBackgroundProvider
 import me.kafuuneko.rpclient.libs.chat.ImpersonationOutput
@@ -71,22 +81,17 @@ import me.kafuuneko.rpclient.libs.core.ViewEventWrapper
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatPromptBuilder
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatPromptContext
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSpeakerSelector
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryPromptBuilder
-import me.kafuuneko.rpclient.libs.groupchat.cardMembers
-import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatMessageSource
 import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatActivationStrategy
 import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatLorebookEntryItem
 import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatLorebookGroupItem
+import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatMessageSource
 import me.kafuuneko.rpclient.libs.groupchat.model.toEntity
 import me.kafuuneko.rpclient.libs.groupchat.model.toGroupChatActivationStrategy
 import me.kafuuneko.rpclient.libs.groupchat.model.toGroupChatCharacterCardMode
 import me.kafuuneko.rpclient.libs.groupchat.model.toGroupChatMessageSource
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
-import me.kafuuneko.rpclient.libs.llm.ImageRequestException
-import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
 import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
@@ -94,65 +99,55 @@ import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
-import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
+import me.kafuuneko.rpclient.libs.llm.model.UnsupportedToolCalling
 import me.kafuuneko.rpclient.libs.macro.MacroExpansionException
 import me.kafuuneko.rpclient.libs.media.CharacterAvatarLoader
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageCoordinator
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.prompt.macro.resolveCharacterUserMacros
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
-import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
-import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
-import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
 import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
-import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPreparationIssue
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputTruncatedException
-import me.kafuuneko.rpclient.libs.prompt.summary.requireCompleteSummaryOutput
-import me.kafuuneko.rpclient.libs.prompt.summary.classicSummaryInstruction
-import me.kafuuneko.rpclient.libs.prompt.summary.nextSummaryCandidateWindowSize
-import me.kafuuneko.rpclient.libs.prompt.summary.summaryCandidateMessageLimit
-import me.kafuuneko.rpclient.libs.prompt.summary.summarySafeContent
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
 import me.kafuuneko.rpclient.libs.regex.RegexMessageSource
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
-import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
 import me.kafuuneko.rpclient.libs.room.model.MessageWithImages
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftConflictException
-import me.kafuuneko.rpclient.libs.room.model.SummaryDraftContext
-import me.kafuuneko.rpclient.libs.room.model.SummaryDraftVersion
-import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.toSummaryVersion
-import me.kafuuneko.rpclient.libs.room.model.withDependency
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatData
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatMemberData
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
-import me.kafuuneko.rpclient.libs.room.repository.GroupChatSummaryGenerationData
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
-import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.model.ChatWritingState
+import me.kafuuneko.rpclient.model.GenerationFailureAction
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
 import me.kafuuneko.rpclient.model.ProviderBannerState
 import me.kafuuneko.rpclient.model.SummaryEditorState
 import me.kafuuneko.rpclient.model.resolveProviderBannerState
 import me.kafuuneko.rpclient.model.toUiState
+import me.kafuuneko.rpclient.model.noProviderModelSettingsGuide
+import me.kafuuneko.rpclient.model.toGenerationFailurePresentation
 import me.kafuuneko.rpclient.model.toMessageContentParts
 import me.kafuuneko.rpclient.utils.MessageEditPolicy
 import me.kafuuneko.rpclient.utils.formatTimestamp
@@ -185,7 +180,224 @@ class GroupChatViewModel :
         GroupChatUiState.None
     ), KoinComponent {
     // 数据仓库与服务依赖注入
+    private val mDeletion by inject<AgentDataLifecycle>()
+    private val mGenerationActivities by inject<ConversationGenerationActivityRegistry>()
+    private val mAgentCoordinator by inject<AgentUiCoordinator>()
+    private val mAgentManager by inject<AgentRunManager>()
+    private val mAgentRuntime by inject<GroupChatAgentRuntime>()
+    private var mAgentBatchEnabled = false
+    private var mAgentPanelState = AgentUiState()
+    private var mAgentObservation: Job? = null
+
+    /** 订阅低频运行摘要，页面刷新不会丢失按运行 ID 保存的展开态。 */
+    private fun observeAgent(sessionId: Long) {
+        // 群聊切换后只消费新会话的流式预览和持久化运行状态。
+        mAgentObservation?.cancel()
+        val conversation = ConversationRef.Group(sessionId)
+        mAgentObservation = viewModelScope.launch {
+            launch {
+                mAgentCoordinator.progress(conversation).collect {
+                    updateAgentPanel(mAgentPanelState)
+                }
+            }
+            launch {
+                mAgentCoordinator.running(conversation).collect {
+                    updateAgentPanel(mAgentPanelState)
+                }
+            }
+            var attachedReplies = emptySet<Pair<String, Long>>()
+            mAgentCoordinator.observe(conversation).collect { runs ->
+                val next = withContext(Dispatchers.IO) {
+                    mAgentCoordinator.load(conversation, mAgentPanelState, runs = runs)
+                }
+                // 后台发言的气泡随 Room 中新绑定的正文刷新，流式预览仍只更新 Agent 节点。
+                val attached =
+                    runs.mapNotNull { run -> run.messageId?.let { run.id to it } }.toSet()
+                val current = getOrNull<GroupChatUiState.Normal>()
+                if (current != null && (attached - attachedReplies).isNotEmpty()) {
+                    refreshAgentReplies(sessionId, current.conversationState)
+                }
+                attachedReplies = attached
+                updateAgentPanel(next, preserveLocalUi = true)
+            }
+        }
+    }
+
+    /**
+     * 后台提交只刷新当前消息窗口，读取期间的导航、设置草稿和编辑状态由页面继续持有。
+     * @param sessionId 当前会话。
+     * @param before 发起读取时的阅读窗口。
+     */
+    private suspend fun refreshAgentReplies(sessionId: Long, before: GroupChatConversationState) {
+        val anchor = mSearchAnchorId
+        val limit = before.messages.size.coerceAtLeast(MESSAGE_PAGE_SIZE)
+        val older =
+            anchor?.let { id -> before.messages.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+        val (data, messages) = withContext(Dispatchers.IO) {
+            val data = mGroupChatRepository.getGroupChatPageData(sessionId, limit, anchor, older)
+                ?: return@withContext null
+            data to data.data.toMessageItems(data.messageImages, data.newerMessageCount)
+        } ?: return
+        val latest = getOrNull<GroupChatUiState.Normal>() ?: return
+        val current = latest.conversationState
+        // 用户已切换阅读窗口时，让新的分页结果决定游标。
+        if (anchor != mSearchAnchorId || current.messages !== before.messages) return
+        mUnloadedNewerMessageCount = data.newerMessageCount
+        mOldestLoadedMessageCursor = data.data.messages.firstOrNull()?.toGroupChatMessageCursor()
+        if (latest.page != GroupChatPage.Settings) {
+            mSummaryEditor = SummaryEditorState(
+                saved = data.data.summary.toSummaryVersion(),
+                latestMessageId = data.latestMessageId
+            )
+        }
+        latest.copy(
+            settingsState = latest.settingsState.copy(
+                summary = mSummaryEditor.toUiState(),
+                canContinueLatestReply = data.hasCharacterMessage,
+                canRegenerateLatestReply = latest.members.any { it.id == data.latestReplySpeakerId },
+            ),
+            conversationState = current.copy(
+                messages = messages,
+                hasCharacterMessage = data.hasCharacterMessage,
+                canLoadNewerMessages = data.canLoadNewerMessages,
+                canLoadOlderMessages = data.canLoadOlderMessages,
+            ),
+        ).setup()
+    }
+
+    /** 同步根状态及页面私有快照，后台刷新时保留本地展开态、输入草稿和已打开的配置弹窗。 */
+    private fun updateAgentPanel(state: AgentUiState, preserveLocalUi: Boolean = false) {
+        // 后台读取期间用户可能正在切换展开态、输入回答或编辑设置弹窗，发布时必须保留最新本地状态。
+        val localState = if (preserveLocalUi) {
+            state.copy(
+                expandedRunIds = mAgentPanelState.expandedRunIds,
+                dismissedRunIds = mAgentPanelState.dismissedRunIds,
+                dialog = mAgentPanelState.dialog,
+                answerDraft = mAgentPanelState.answerDraft.takeIf { mAgentPanelState.question == state.question }
+                    .orEmpty(),
+                publishAnswer = mAgentPanelState.publishAnswer && mAgentPanelState.question == state.question,
+            )
+        } else {
+            state
+        }
+        val next = mSessionId?.let {
+            mAgentCoordinator.withProgress(ConversationRef.Group(it), localState, mRegexProcessor)
+        } ?: localState
+        mAgentPanelState = next
+        getOrNull<GroupChatUiState.Normal>()?.let { current ->
+            val inspection = mSessionId?.takeIf { next.tasks.isNotEmpty() }
+                ?.let { mAgentManager.inspection(ConversationRef.Group(it)) }
+            current.copy(
+                agentState = next,
+                hasPromptInspection = current.hasPromptInspection || inspection != null,
+            ).setup()
+        }
+    }
+
+    /** Agent 控件经同一个宿主意图入口分发，长运行使用独立的生成 Job。 */
+    @UiIntentObserver(GroupChatUiIntent.AgentAction::class)
+    private suspend fun onAgentAction(intent: GroupChatUiIntent.AgentAction) {
+        val ui = getOrNull<GroupChatUiState.Normal>() ?: return
+        val sessionId = mSessionId ?: return
+        val action = intent.action
+        if (action == AgentUiAction.ManagePolicy) {
+            AppViewEvent.StartActivity(
+                ToolSettingsActivity::class.java,
+                Bundle().apply { putBoolean(ToolSettingsActivity.OPEN_POLICY, true) }).tryEmit()
+            return
+        }
+        mAgentCoordinator.local(ui.agentState, action)?.let { updateAgentPanel(it); return }
+        if (action is AgentUiAction.SubmitAnswer) {
+            if (isGenerating || ui.agentState.question?.invocationId != action.invocationId) return
+            val draft = mAgentPanelState.answerDraft
+            val task = runCatching {
+                mAgentRuntime.startResume(
+                    groupId = sessionId,
+                    answer = draft,
+                    confirmed = action.confirmed,
+                    publishToGroup = action.publishToGroup,
+                    invocationId = action.invocationId,
+                )
+            }
+            val waitingSpeakerId = ui.agentState.tasks.firstOrNull { it.waiting }?.characterId
+            val speakerName = ui.members.firstOrNull { it.id == waitingSpeakerId }?.name ?: ui.title
+            mAgentBatchEnabled = true
+            val submittedRunId = ui.agentState.question?.runId
+            // 提交确认或回答后立即收起等待卡并进入生成态，避免短暂闪现清除等待按钮并同步跟底。
+            mAgentPanelState = mAgentPanelState.copy(
+                question = null,
+                answerDraft = "",
+                publishAnswer = false,
+                errorRes = null,
+                tasks = mAgentPanelState.tasks.map { item ->
+                    if (item.id == submittedRunId) item.copy(waiting = false) else item
+                },
+            )
+            ui.copy(
+                agentState = mAgentPanelState,
+                conversationState = ui.conversationState.copy(
+                    generationState = GroupChatGenerationState.Generating(
+                        speakerName = speakerName,
+                        current = 1,
+                        total = 1,
+                    ),
+                ),
+            ).setup()
+            mGenerationJob = viewModelScope.launch {
+                var failure: Exception? = null
+                try {
+                    val completed = task.getOrThrow().await()
+                    finishReplyBatches(sessionId, GroupChatGenerationMode.Normal, completed)
+                } catch (_: AgentWaitingForUser) {
+                    // 新提问继续挂起，不将正常等待显示成生成失败。
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    failure = error
+                } finally {
+                    withContext(NonCancellable) {
+                        mAgentPanelState = mAgentPanelState.copy(answerDraft = "")
+                        if (failure == null) {
+                            refreshState(generationState = GroupChatGenerationState.Idle)
+                        }
+                        updateAgentPanel(
+                            state = mAgentCoordinator.load(
+                                ConversationRef.Group(sessionId),
+                                mAgentPanelState,
+                            ),
+                            preserveLocalUi = true,
+                        )
+                    }
+                }
+                // 面板收尾完成后再开放重试，避免用户操作被生成任务的并发守卫拦下。
+                failure?.let { error ->
+                    presentGenerationFailure(
+                        sessionId = sessionId,
+                        throwable = error,
+                        fallbackMessageResId = R.string.generation_failed,
+                    )
+                }
+            }
+            return
+        }
+        try {
+            val next = withContext(Dispatchers.IO) {
+                mAgentCoordinator.update(
+                    ConversationRef.Group(sessionId), ui.agentState, action
+                )
+            }
+            updateAgentPanel(next)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            updateAgentPanel(mAgentPanelState.copy(errorRes = R.string.agent_invalid_settings))
+        }
+    }
+
     private val mPersonas by inject<UserPersonaRepository>()
+    private val mReplyPreparer by inject<GroupChatReplyPreparer>()
+    private val mSummaryGenerator by inject<GroupChatSummaryGenerator>()
+    private val mReplyScheduler by inject<GroupChatReplyScheduler>()
     private val mPromptPresets by inject<PromptPresetRepository>()
     private val mFileRepository by inject<FileRepository>()
 
@@ -195,20 +407,33 @@ class GroupChatViewModel :
     /** 分支导航专用事件流，普通 Toast 等瞬时事件仍使用通用通道。 */
     val branchNavigationFlow = mBranchNavigation.asSharedFlow()
 
+    private var mReturningFromMemory = false
+
     /** 以文件 UUID 共享头像，按像素内存限制缓存，避免每条消息重复解码。 */
     private val mAvatarCache = object : LruCache<String, ImageBitmap>(AVATAR_CACHE_SIZE_BYTES) {
         /** 文件仓库使用 ARGB_8888 解码，按每个像素四字节计算缓存占用。 */
         override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
     }
 
-    private var mReplyRetryContext: ReplyRetryContext? = null
+    private var mReplyRetryContext: GroupChatReplyBatch? = null
+
+    /** 打开独立范围编辑器，父页面未保存的表单继续由当前 ViewModel 持有。 */
+    @UiIntentObserver(GroupChatUiIntent.OpenMemory::class)
+    private fun onOpenMemory() {
+        val state = getOrNull<GroupChatUiState.Normal>() ?: return
+        mReturningFromMemory = true
+        AppViewEvent.StartActivity(
+            MemoryEditActivity::class.java,
+            MemoryEditActivity.extras(MemoryTarget.Group(state.sessionId)),
+        ).tryEmit()
+    }
 
     /** 从失败角色恢复剩余轮次；若流式中断留下残缺回复则原位覆盖首位角色，已完成回复及用户图片继续保留。 */
     @UiIntentObserver(GroupChatUiIntent.RetryGeneration::class)
     private suspend fun onRetryGeneration() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if ((uiState.conversationState.generationState as? GroupChatGenerationState.Failed)?.canRetryReply != true) return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         val retry = mReplyRetryContext?.takeIf { context ->
             context.sessionId == uiState.sessionId && context.speakers.isNotEmpty()
         } ?: return
@@ -285,7 +510,22 @@ class GroupChatViewModel :
         throwable: Throwable,
         fallbackMessageResId: Int,
     ) {
-        val failure = throwable.toGenerationFailurePresentation(
+        val cause = if (throwable is GroupChatAgentBatchFailure) {
+            mReplyRetryContext = throwable.remaining
+            throwable.failure
+        } else throwable
+        if (cause is AgentWaitingForUser) {
+            clearReplyRetry()
+            refreshState(generationState = GroupChatGenerationState.Idle)
+            return
+        }
+        if (cause is UnsupportedToolCalling) {
+            clearReplyRetry()
+            showUnsupportedModels(cause)
+            refreshState(generationState = GroupChatGenerationState.Idle)
+            return
+        }
+        val failure = cause.toGenerationFailurePresentation(
             context = mContext,
             fallbackMessageResId = fallbackMessageResId,
         ) ?: return
@@ -382,7 +622,7 @@ class GroupChatViewModel :
             || action is MessageImageAction.Remove
             || action is MessageImageAction.Move)
         if (shouldBlockImageMutation) return
-        val shouldBlockImageActionDuringGeneration = mGenerationJob?.isCompleted == false
+        val shouldBlockImageActionDuringGeneration = isGenerating
             && action !is MessageImageAction.Load
             && action !is MessageImageAction.RegisterDisplay
             && action !is MessageImageAction.ReleaseDisplay
@@ -422,7 +662,6 @@ class GroupChatViewModel :
     private val mWritingRuntime by inject<UserWritingRuntime>()
     private var mWritingReasoning = ""
     private val mSpeakerSelector by inject<GroupChatSpeakerSelector>()
-    private val mSummaryPromptBuilder by inject<GroupChatSummaryPromptBuilder>()
     private val mOutputSanitizer by inject<GroupChatOutputSanitizer>()
     private val mLorebookRepository by inject<LorebookRepository>()
     private val mRegexRepository by inject<RegexScriptRepository>()
@@ -443,6 +682,9 @@ class GroupChatViewModel :
 
     /** 当前正在运行的模型生成任务协程 Job，用于停止生成并防止并发请求。 */
     private var mGenerationJob: Job? = null
+    private val isGenerating: Boolean
+        get() = mGenerationJob?.isCompleted == false || mAgentPanelState.running
+
 
     private val mSummaryBudgetRetry = SummaryBudgetRetry()
 
@@ -547,6 +789,7 @@ class GroupChatViewModel :
             applyLoadedContext(loaded)
             mSummaryEditor = loaded.summaryEditor
             loaded.state.withCurrentLocalNetworkState().setup()
+            observeAgent(sessionId)
         }
     }
 
@@ -584,6 +827,22 @@ class GroupChatViewModel :
      */
     @UiIntentObserver(GroupChatUiIntent.Resume::class)
     private suspend fun onResume() {
+        val panelSessionId = mSessionId
+        if (panelSessionId != null && mAgentPanelState.settingsLoaded && mAgentPanelState.enabled) {
+            val refreshedPanel = withContext(Dispatchers.IO) {
+                mAgentCoordinator.load(
+                    ConversationRef.Group(panelSessionId),
+                    mAgentPanelState,
+                    settings = true
+                )
+            }
+            updateAgentPanel(refreshedPanel, preserveLocalUi = true)
+        }
+        // 独立记忆页不会改动群聊表单，返回时保留全部待保存设置及成员顺序。
+        if (mReturningFromMemory) {
+            mReturningFromMemory = false
+            return
+        }
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking()) return
         // 返回页面时重新确认文件可读性，避免外部编辑或文件删除后仍展示旧头像。
@@ -739,7 +998,7 @@ class GroupChatViewModel :
      *
      * - 加载期间返回会取消首次读取；
      * - 设置页返回先收起可关闭弹窗，有未保存修改时询问是否保存，无修改则切回对话页；
-     * - 对话页退出会话前停止生成并保存已生成内容。
+     * - 离开对话页时收尾普通流式任务，Agent 批次由应用继续执行。
      */
     @UiIntentObserver(GroupChatUiIntent.Back::class)
     private suspend fun onBack() {
@@ -757,7 +1016,6 @@ class GroupChatViewModel :
         // 等待首次读取或生成任务退出，再发布保留当前画面的结束态。
         mInitialLoadJob?.cancelAndJoin()
         mGenerationJob?.cancelAndJoin()
-        clearReplyRetry()
         persistOrDeleteStreamingMessage()
         clearReplyRetry()
         GroupChatUiState.finished(uiStateFlow.value).setup()
@@ -767,18 +1025,25 @@ class GroupChatViewModel :
      * 打开群聊设置页面（[GroupChatPage.Settings]）。
      */
     @UiIntentObserver(GroupChatUiIntent.OpenSettings::class)
-    private fun onOpenSettings() {
+    private suspend fun onOpenSettings() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if (uiState.page != GroupChatPage.Conversation) return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
-        uiState.copy(page = GroupChatPage.Settings).setup()
+        if (uiState.dialogState.isBlocking() || isGenerating) return
+        updateAgentPanel(withContext(Dispatchers.IO) {
+            mAgentCoordinator.load(
+                ConversationRef.Group(
+                    requireNotNull(mSessionId)
+                ), mAgentPanelState, settings = true
+            )
+        })
+        uiState.copy(agentState = mAgentPanelState, page = GroupChatPage.Settings).setup()
     }
 
     /** 打开当前群聊会话的世界书快捷管理对话框。 */
     @UiIntentObserver(GroupChatUiIntent.ShowSessionLoreDialog::class)
     private fun onShowSessionLoreDialog() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         val groups = uiState.settingsState.lorebookGroups
         val enabledEntryIds = groups.flatMap { it.entries }
             .filter { it.enabled }
@@ -903,7 +1168,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.ShowAddMembersDialog::class)
     private fun onShowAddMembersDialog() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         if (uiState.page != GroupChatPage.Settings) return
         val candidates = uiState.settingsState.availableCharacters.filterNot { it.alreadyMember }
         if (candidates.isEmpty()) return
@@ -1082,7 +1347,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.ShowAddLorebooksDialog::class)
     private fun onShowAddLorebooksDialog() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         if (uiState.page != GroupChatPage.Settings) return
         val candidateGroups = uiState.settingsState.lorebookGroups.filter { it.enabledCount == 0 }
         if (candidateGroups.isEmpty()) return
@@ -1234,7 +1499,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.OpenWorldBookManager::class)
     private fun onOpenWorldBookManager() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         uiState.copy(dialogState = GroupChatDialogState.None).setup()
         AppViewEvent.StartActivity(WorldBookListActivity::class.java).tryEmit()
     }
@@ -1291,7 +1556,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.OpenProviderSettings::class)
     private fun onOpenProviderSettings() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         // 从网络故障弹窗前往授权时，保留原弹窗和重试目标，返回后可继续本轮。
         val failureDialog = uiState.dialogState as? GroupChatDialogState.GenerationFailure
         if (failureDialog?.showModelSettings != true) {
@@ -1316,6 +1581,9 @@ class GroupChatViewModel :
      */
     @UiIntentObserver(GroupChatUiIntent.OpenPromptInspector::class)
     private fun onOpenPromptInspector() {
+        if (mAgentBatchEnabled || mLastPromptInspection == null) mSessionId?.let {
+            mAgentManager.inspection(ConversationRef.Group(it))?.let(::recordPromptInspection)
+        }
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking()) return
         val inspection = mLastPromptInspection
@@ -1386,6 +1654,7 @@ class GroupChatViewModel :
 
     /** 丢弃设置草稿并刷新回群聊对话页，保留对话页原有输入草稿与已选发言人。 */
     private suspend fun closeSettingsWithoutSaving(uiState: GroupChatUiState.Normal) {
+        mAgentPanelState = mAgentPanelState.copy(dialog = AgentDialogState.None)
         refreshState(
             page = GroupChatPage.Conversation,
             inputDraft = uiState.conversationState.inputDraft,
@@ -1442,7 +1711,7 @@ class GroupChatViewModel :
             return
         }
         // 自动或其他策略模式下，点击头像视为强制触发该角色立即生成一轮回复
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         val members = withContext(Dispatchers.IO) {
             mGroupChatRepository.getMembers(uiState.sessionId)
         }
@@ -1469,7 +1738,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.ToggleMemberMuted::class)
     private suspend fun onToggleMemberMuted(intent: GroupChatUiIntent.ToggleMemberMuted) {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         val member = uiState.members
             .firstOrNull { it.id == intent.characterId } ?: return
         // 保护规则：群聊中必须至少保留一位活跃（未禁言）成员
@@ -1525,13 +1794,12 @@ class GroupChatViewModel :
             val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
             if (!ensureProviderConfigured()) return
             // 并发拦截
-            if (mGenerationJob?.isCompleted == false) {
+            if (isGenerating) {
                 AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
                 return
             }
             val sessionId = mSessionId ?: return
             if (mImageCoordinator.state.loadState.isBusy) return
-            clearReplyRetry()
             val images = mImageCoordinator.draftInputs()
             val rawInput = uiState.conversationState.inputDraft.trim()
             val selectionData = withContext(Dispatchers.IO) {
@@ -1584,34 +1852,34 @@ class GroupChatViewModel :
                     return
                 }
             }
+            // 验证所有发言角色后才中止上一任务并消费草稿，能力不足时仍可修改输入。
+            if (selectionData.session.agentEnabled) {
+                try {
+                    mAgentRuntime.requireToolSpeakers(speakers)
+                } catch (error: UnsupportedToolCalling) {
+                    showUnsupportedModels(error)
+                    return
+                }
+            }
+            mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
+            clearReplyRetry()
             // 若有用户输入则持久化一条 User 消息；保护只属于本次选出的角色。
-            val triggerUserMessageId =
-                if (isUserInput && (input.isNotBlank() || images.isNotEmpty())) {
-                    mImageCoordinator.submit { finalInputs ->
-                        mGroupChatRepository.createUserMessageWithImages(
-                            sessionId = sessionId,
-                            content = input,
-                            images = finalInputs.filterIsInstance<MessageImageInput.Prepared>(),
-                            speakerNameSnapshot = initialData.persona.name,
-                        ).key.messageId
-                    }
-                } else null
-            // 切换 UI 为生成中状态并启动多角色生成循环
-            refreshState(
-                inputDraft = "",
-                selectedSpeakerId = uiState.conversationState.selectedSpeakerId,
-                generationState = GroupChatGenerationState.Generating(
-                    speakerName = speakers.first().character.name,
-                    current = 1,
-                    total = speakers.size,
-                ),
+            suspend fun startReply(triggerId: Long?) = launchGeneration(
+                sessionId = sessionId, speakers = speakers, triggerUserMessageId = triggerId,
+                initialPersona = initialData.persona, fromSend = true,
             )
-            launchGeneration(
-                sessionId = sessionId,
-                speakers = speakers,
-                triggerUserMessageId = triggerUserMessageId,
-                initialPersona = initialData.persona,
-            )
+            if (isUserInput && (input.isNotBlank() || images.isNotEmpty())) {
+                mImageCoordinator.submit { finalInputs ->
+                    val message = mGroupChatRepository.createUserMessageWithImages(
+                        sessionId = sessionId,
+                        content = input,
+                        images = finalInputs.filterIsInstance<MessageImageInput.Prepared>(),
+                        speakerNameSnapshot = initialData.persona.name,
+                    )
+                    // 在同一次不可取消的提交收尾中登记批次，页面稍后才读取消息并展示进度。
+                    startReply(message.key.messageId)
+                }
+            } else startReply(null)
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             val failure = error.toGenerationFailurePresentation(
@@ -1625,7 +1893,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.ImpersonateUser::class)
     private suspend fun onImpersonateUser() {
         val state = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (mGenerationJob?.isCompleted == false || mImageCoordinator.state.loadState.isBusy) return
+        if (isGenerating || mImageCoordinator.state.loadState.isBusy) return
         if (!ensureProviderConfigured()) return
         // 成员只提供模型和角色卡上下文；手动模式未指定成员时仍可代写。
         val selected = state.conversationState.selectedSpeakerId
@@ -1661,22 +1929,22 @@ class GroupChatViewModel :
      * @param draft 可空的未发送文字快照，null 表示输出到历史记录。
      */
     private suspend fun runUserImpersonation(sessionId: Long, memberId: Long, draft: String?) {
+        mAgentBatchEnabled = false
         try {
             val templates = mPromptPresets.getActiveSnapshot()
-            val prepared = prepareGroupRequest(
+            val prepared = mReplyPreparer.prepare(
                 sessionId = sessionId, templates = templates,
                 generationMode = GroupChatGenerationMode.Impersonate, userWritingDraft = draft,
             ) { members -> members.first { it.character.id == memberId } }
             recordPromptInspection(prepared.result.inspection)
             // 输入框模式不产生持久化轮次，也不推进摘要和世界书时序。
-            if (draft != null) {
-                generateUserDraft(sessionId, prepared, draft)
-            } else {
-                generateUserMessage(sessionId, prepared)
-                if (AppModel.autoSummaryEnabled) {
-                    refreshState(generationState = GroupChatGenerationState.Impersonating())
-                    maybeAutoSummarize(sessionId, templates)
-                }
+            mGenerationActivities.withActivity(ConversationRef.Group(sessionId)) {
+                if (draft != null) generateUserDraft(sessionId, prepared, draft)
+                else generateUserMessage(sessionId, prepared)
+            }
+            if (draft == null && AppModel.autoSummaryEnabled) {
+                refreshState(generationState = GroupChatGenerationState.Impersonating())
+                maybeAutoSummarize(sessionId, templates)
             }
             refreshState(generationState = GroupChatGenerationState.Idle)
         } catch (error: CancellationException) {
@@ -1819,8 +2087,10 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.StopGeneration::class)
     private suspend fun onStopGeneration() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
+        val stopped =
+            mSessionId?.let { mAgentCoordinator.stopActive(ConversationRef.Group(it)) } == true
         val generation = uiState.conversationState.generationState
-        if (generation !is GroupChatGenerationState.Generating &&
+        if (!stopped && generation !is GroupChatGenerationState.Generating &&
             generation !is GroupChatGenerationState.Impersonating
         ) return
         clearReplyRetry()
@@ -1839,7 +2109,7 @@ class GroupChatViewModel :
     private suspend fun onSummarizeNow() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking()) return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         // 快捷入口先展示编辑器，由摘要流程统一校验独立配置的摘要模型。
         if (uiState.page == GroupChatPage.Conversation) onOpenSettings()
         val settingsUiState = getOrNull<GroupChatUiState.Normal>() ?: return
@@ -1880,7 +2150,7 @@ class GroupChatViewModel :
     private suspend fun onRestorePreviousSummary() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if (uiState.page != GroupChatPage.Settings || uiState.dialogState.isBlocking()) return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         val editor = mSummaryEditor
         // 恢复内存版本时无需查询；更早的已保存历史按需读取。
         val restored = editor.restoreLocal() ?: editor.current.historyCursor?.let { cursor ->
@@ -2128,7 +2398,7 @@ class GroupChatViewModel :
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if (uiState.page != GroupChatPage.Settings) return
         if (uiState.dialogState.isBlocking()) return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         saveSettingsDraft(uiState, page = GroupChatPage.Conversation)
     }
 
@@ -2156,6 +2426,9 @@ class GroupChatViewModel :
                 }
             }
             // 持续显示保存进度，刷新标题、策略与摘要基线后才切换到后续操作。
+            if (page == GroupChatPage.Conversation) {
+                mAgentPanelState = mAgentPanelState.copy(dialog = AgentDialogState.None)
+            }
             refreshState(
                 page = page,
                 dialogState = GroupChatDialogState.Saving,
@@ -2212,7 +2485,7 @@ class GroupChatViewModel :
         intent: GroupChatUiIntent.ToggleLorebookEntry,
     ) {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         // 计算切换后的启用条目集合
         val enabledIds = uiState.settingsState.lorebookGroups
             .flatMap { it.entries }
@@ -2237,7 +2510,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.ToggleLorebook::class)
     private suspend fun onToggleLorebook(intent: GroupChatUiIntent.ToggleLorebook) {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         val entryIds = uiState.settingsState.lorebookGroups
             .firstOrNull { it.lorebookId == intent.lorebookId }
             ?.entries
@@ -2307,27 +2580,77 @@ class GroupChatViewModel :
      */
     @UiIntentObserver(GroupChatUiIntent.RemoveMember::class)
     private suspend fun onRemoveMember(intent: GroupChatUiIntent.RemoveMember) {
-        val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
-        // 最少成员限制与数据库写入故障分别提示，取消不得被转换为业务失败。
-        try {
-            withContext(Dispatchers.IO) {
-                mGroupChatRepository.removeMember(uiState.sessionId, intent.characterId)
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: IllegalArgumentException) {
+        val state = getOrNull<GroupChatUiState.Normal>() ?: return
+        if (state.dialogState.isBlocking() || isGenerating) return
+        if (state.members.size <= 2) {
             AppViewEvent.PopupToastMessageByResId(R.string.group_chat_select_two_characters)
                 .tryEmit()
             return
+        }
+        // 读取清理范围失败时保留表单，避免异常终止后续 Intent 消费。
+        val count = try {
+            withContext(Dispatchers.IO) {
+                mGroupChatRepository.privateMemoryCount(state.sessionId, intent.characterId)
+            }
         } catch (_: SQLiteException) {
             AppViewEvent.PopupToastMessageByResId(R.string.story_save_failed_short).tryEmit()
             return
         }
-        refreshState(
-            page = uiState.page,
-            preserveSettingsDraft = uiState.page == GroupChatPage.Settings,
-        )
+        // 异步查询期间页面可能刷新，确认弹窗只更新最新状态。
+        val latest = getOrNull<GroupChatUiState.Normal>() ?: return
+        if (latest.sessionId != state.sessionId || latest.dialogState.isBlocking() ||
+            isGenerating
+        ) return
+        if (count == 0) {
+            removeMember(latest, intent.characterId, expectedMemoryCount = 0)
+        } else {
+            latest.copy(dialogState = GroupChatDialogState.RemoveMember(intent.characterId, count))
+                .setup()
+        }
+    }
+
+    /** 确认后在同一事务内复核受影响数量，确认期间新增记忆时要求重新操作。 */
+    @UiIntentObserver(GroupChatUiIntent.ConfirmRemoveMember::class)
+    private suspend fun onConfirmRemoveMember() {
+        val state = getOrNull<GroupChatUiState.Normal>() ?: return
+        val dialog = state.dialogState as? GroupChatDialogState.RemoveMember ?: return
+        if (isGenerating) return
+        removeMember(state, dialog.characterId, dialog.memoryCount)
+    }
+
+    /** 跳过弹窗和经用户确认的移除都在同一事务中重新核对受影响记录数。 */
+    private suspend fun removeMember(
+        state: GroupChatUiState.Normal,
+        characterId: Long,
+        expectedMemoryCount: Int
+    ) {
+        // 查询之后新增的私有记忆不能在用户不知情时被级联删除。
+        try {
+            withContext(Dispatchers.IO) {
+                mAgentCoordinator.stopActive(ConversationRef.Group(state.sessionId))
+                mGroupChatRepository.removeMember(
+                    sessionId = state.sessionId,
+                    characterId = characterId,
+                    expectedMemoryCount = expectedMemoryCount,
+                )
+            }
+            refreshState(
+                page = state.page,
+                dialogState = GroupChatDialogState.None,
+                preserveSettingsDraft = state.page == GroupChatPage.Settings,
+            )
+        } catch (error: Exception) {
+            // 取消异常继续向上传播，业务校验或持久化失败时提示并关闭确认框。
+            if (error is CancellationException) throw error
+            val message = if (error is SQLiteException) {
+                R.string.story_save_failed_short
+            } else {
+                R.string.memory_failed
+            }
+            AppViewEvent.PopupToastMessageByResId(message).tryEmit()
+            getOrNull<GroupChatUiState.Normal>()?.copy(dialogState = GroupChatDialogState.None)
+                ?.setup()
+        }
     }
 
     /**
@@ -2338,7 +2661,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.MoveMember::class)
     private suspend fun onMoveMember(intent: GroupChatUiIntent.MoveMember) {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         // 写入故障只结束本次操作，后续 Intent 仍可继续消费。
         try {
             withContext(Dispatchers.IO) {
@@ -2362,7 +2685,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.ReorderMember::class)
     private fun onReorderMember(intent: GroupChatUiIntent.ReorderMember) {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         if (uiState.page != GroupChatPage.Settings) return
         val fromIndex = uiState.members.indexOfFirst { it.id == intent.fromCharacterId }
         val toIndex = uiState.members.indexOfFirst { it.id == intent.toCharacterId }
@@ -2385,7 +2708,7 @@ class GroupChatViewModel :
     private suspend fun onCommitMemberOrder() {
         val pendingOrder = mPendingMemberOrder ?: return
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         if (uiState.page != GroupChatPage.Settings) return
         mPendingMemberOrder = null
         val committed = try {
@@ -2420,7 +2743,7 @@ class GroupChatViewModel :
     private suspend fun onStartEditMessage(intent: GroupChatUiIntent.StartEditMessage) {
         if (mImageCoordinator.state.loadState.isSubmitting) return
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         val message = uiState.conversationState.messages
             .firstOrNull { it.id == intent.messageId } ?: return
         // 异步从数据库读取未经 Display 正则修改的原始文本
@@ -2486,7 +2809,7 @@ class GroupChatViewModel :
         if (uiState.conversationState.editingMessageId != null) return
         if (mImageCoordinator.state.loadState.isBusy) return
         // 生成任务也包括手动摘要和用户代写，不能只检查气泡的流式状态。
-        if (mGenerationJob?.isCompleted == false) {
+        if (isGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -2637,7 +2960,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.DeleteMessageClick::class)
     private fun onDeleteMessageClick(intent: GroupChatUiIntent.DeleteMessageClick) {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         if (uiState.conversationState.messages.none { it.id == intent.messageId }) return
         uiState.copy(dialogState = GroupChatDialogState.DeleteMessageConfirm(intent.messageId))
             .setup()
@@ -2650,7 +2973,7 @@ class GroupChatViewModel :
     private suspend fun onConfirmDeleteMessage() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         val dialog = uiState.dialogState as? GroupChatDialogState.DeleteMessageConfirm ?: return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         withContext(Dispatchers.IO) {
             mGroupChatRepository.deleteMessage(dialog.messageId)
         }
@@ -2676,7 +2999,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.RegenerateMessage::class)
     private suspend fun onRegenerateMessage(intent: GroupChatUiIntent.RegenerateMessage) {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         if (!ensureProviderConfigured()) return
         val message = withContext(Dispatchers.IO) {
             mGroupChatRepository.getMessageById(intent.messageId)
@@ -2713,7 +3036,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.RegenerateLast::class)
     private suspend fun onRegenerateLast() {
         val state = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (state.page != GroupChatPage.Settings || mGenerationJob?.isCompleted == false) return
+        if (state.page != GroupChatPage.Settings || isGenerating) return
         if (!ensureProviderConfigured()) return
         val latest =
             withContext(Dispatchers.IO) { mGroupChatRepository.getLatestMessage(state.sessionId) }
@@ -2756,7 +3079,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.ContinueLast::class)
     private suspend fun onContinueLast() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         if (!ensureProviderConfigured()) return
         val last = withContext(Dispatchers.IO) {
             mGroupChatRepository.getLatestCharacterMessage(uiState.sessionId)
@@ -2813,7 +3136,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.DeleteSessionClick::class)
     private fun onDeleteSessionClick() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
-        if (uiState.dialogState.isBlocking() || mGenerationJob?.isCompleted == false) return
+        if (uiState.dialogState.isBlocking() || isGenerating) return
         uiState.copy(dialogState = GroupChatDialogState.DeleteSessionConfirm(uiState.title)).setup()
     }
 
@@ -2824,10 +3147,10 @@ class GroupChatViewModel :
     private suspend fun onConfirmDeleteSession() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if (uiState.dialogState !is GroupChatDialogState.DeleteSessionConfirm) return
-        if (mGenerationJob?.isCompleted == false) return
+        if (isGenerating) return
         uiState.copy(dialogState = GroupChatDialogState.Deleting).setup()
         withContext(Dispatchers.IO) {
-            mGroupChatRepository.deleteSession(uiState.sessionId)
+            mDeletion.deleteConversation(ConversationRef.Group(uiState.sessionId))
         }
         clearReplyRetry()
         GroupChatUiState.finished(uiStateFlow.value).setup()
@@ -2901,24 +3224,12 @@ class GroupChatViewModel :
     }
 
     /**
-     * 启动一轮或自动多轮的群聊多角色生成循环。
-     *
-     * 调度架构：
-     * - 批次标识（batchId）：本次触发选出的多位角色共享同一个生成批次 ID。
-     * - 顺序生成：按选定顺序依次调用 [generateSpeakerReply] 生成回复。
-     * - 自动模式循环（AutoMode Loop）：
-     *   - 单轮结束后，若开启了 `autoModeEnabled` 且激活策略非手动（Manual），则延迟 [AUTO_MODE_DELAY_MS]（500ms）；
-     *   - 从数据库重新加载最新群聊快照，依据上一轮的最后消息重新计算下一轮发言者列表，实现连续交谈；
-     *   - 直至无发言者被激活或用户手动停止。
-     * - 自动总结监测：普通生成结束后触发 [maybeAutoSummarize]；续写保留原有单次生成行为。
-     *
-     * @param sessionId 会话 ID
-     * @param speakers 本轮被选中的发言成员列表
-     * @param generationMode 生成模式（Normal, Regenerate, Continue 等）
-     * @param replacingReply 设置页重生成的目标，仅对这一条回复提交替换。
-     * @param triggerUserMessageId 仅本批次保护的已提交用户消息，无新输入时为空
+     * 生成首批角色回复并按会话设置推进自动批次。
+     * @param speakers 按发言顺序选出的成员。
+     * @param replacingReply 首位成员拟原位替换的完整或残缺回复。
+     * @param fromSend 本次操作已消费发送草稿，需要在本页展示新消息。
      */
-    private fun launchGeneration(
+    private suspend fun launchGeneration(
         sessionId: Long,
         speakers: List<GroupChatMemberData>,
         generationMode: GroupChatGenerationMode = GroupChatGenerationMode.Normal,
@@ -2926,69 +3237,57 @@ class GroupChatViewModel :
         initialPersona: UserPersona? = null,
         replacingReply: GroupChatMessage? = null,
         isPartialReplacement: Boolean = false,
+        fromSend: Boolean = false,
     ) {
         clearReplyRetry()
+        // 在串行意图内完成准入。页面 Job 只等待已登记的 Agent 批次或执行普通批次。
+        val batch: GroupChatReplyBatch
+        val schedule = GroupChatReplySchedule(
+            triggerUserMessageId = triggerUserMessageId,
+            allowAuto = (replacingReply == null || isPartialReplacement) && generationMode != GroupChatGenerationMode.Continue,
+        )
+        val agent = try {
+            // 发送已在消费草稿前处理旧等待，重生成等入口在此处理。
+            if (!fromSend) mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
+            val session =
+                requireNotNull(mGroupChatRepository.getSessionById(sessionId)) { "Group no longer exists" }
+            mAgentBatchEnabled =
+                session.agentEnabled && generationMode != GroupChatGenerationMode.Continue
+            batch = GroupChatReplyBatch(
+                sessionId = sessionId,
+                speakers = speakers,
+                persona = initialPersona ?: mPersonas.resolve(session),
+                generationMode = generationMode,
+                triggerUserMessageId = triggerUserMessageId,
+                replacingReply = replacingReply,
+                isPartialReplacement = isPartialReplacement,
+            )
+            if (mAgentBatchEnabled) mAgentRuntime.start(batch, schedule) else null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (fromSend) refreshState(inputDraft = "")
+            presentGenerationFailure(sessionId, error, R.string.generation_failed)
+            return
+        }
         mGenerationJob = viewModelScope.launch {
             runCatching {
-                var completedTemplates: PromptTemplateSnapshot? = null
-                var batchPersona = initialPersona ?: mPersonas.resolve(
-                    mGroupChatRepository.getSessionById(sessionId)
-                        ?: error("Group chat does not exist")
-                )
-                var pendingSpeakers = speakers
-                var nextGenerationMode = generationMode
-                var batchTriggerMessageId = triggerUserMessageId
-                var batchReplacingReply = replacingReply
-                var batchIsPartialReplacement = isPartialReplacement
-                // 循环处理待发言角色列表（支持单批次及 AutoMode 自动追加的多轮批次）
-                while (pendingSpeakers.isNotEmpty()) {
-                    completedTemplates = generateReplyBatch(
-                        batch = ReplyRetryContext(
-                            sessionId = sessionId,
-                            speakers = pendingSpeakers,
-                            persona = batchPersona,
-                            generationMode = nextGenerationMode,
-                            triggerUserMessageId = batchTriggerMessageId,
-                            replacingReply = batchReplacingReply,
-                            isPartialReplacement = batchIsPartialReplacement,
+                if (fromSend) {
+                    refreshState(
+                        inputDraft = "",
+                        generationState = GroupChatGenerationState.Generating(
+                            speakerName = speakers.first().character.name,
+                            current = 1,
+                            total = speakers.size,
                         ),
                     )
-                    // 用户触发批次已完成，AutoMode 下一轮恢复普通历史窗口、新建模式和生成模式。
-                    batchTriggerMessageId = null
-                    batchReplacingReply = null
-                    batchIsPartialReplacement = false
-                    nextGenerationMode = GroupChatGenerationMode.Normal
-                    // 加载最新群聊快照
-                    val nextData = withContext(Dispatchers.IO) {
-                        mGroupChatRepository.getSpeakerSelectionData(sessionId)
-                    } ?: break
-                    // 自动模式下重新选出下一轮发言角色（设置页显式重生成不延续 AutoMode，流式残缺重试保留）
-                    pendingSpeakers = if (
-                        (replacingReply == null || isPartialReplacement)
-                        && generationMode != GroupChatGenerationMode.Continue
-                        && nextData.session.autoModeEnabled
-                        && nextData.session.activationStrategy !=
-                        GroupChatSession.ActivationStrategy.Manual
-                    ) {
-                        delay(AUTO_MODE_DELAY_MS.milliseconds)
-                        batchPersona = mPersonas.resolve(nextData.session)
-                        mSpeakerSelector.select(
-                            session = nextData.session,
-                            members = nextData.members,
-                            history = nextData.toSpeakerHistory(),
-                            activationText = nextData.latestNonSystemContent,
-                            isUserInput = false,
-                            manualCharacterId = null,
-                        )
-                    } else {
-                        emptyList()
-                    }
                 }
-                // 续写仅追加一条回复，保持原入口不自动总结的语义。
-                if (generationMode != GroupChatGenerationMode.Continue) maybeAutoSummarize(
-                    sessionId,
-                    completedTemplates
+                val completed = agent?.await() ?: mReplyScheduler.run(
+                    batch,
+                    schedule,
+                    generateBatch = ::generateReplyBatch
                 )
+                finishReplyBatches(sessionId, generationMode, completed)
                 // 恢复 UI 为空闲状态
                 refreshState(generationState = GroupChatGenerationState.Idle)
             }.onFailure { throwable ->
@@ -3014,350 +3313,165 @@ class GroupChatViewModel :
         }
     }
 
-    /**
-     * 顺序执行发言批次，并在每位成员完成后推进恢复快照。
-     * @param batch 本批成员、生成模式和仍需保留的原文。
-     * @return 本批共用的预设快照。
-     */
-    private suspend fun generateReplyBatch(batch: ReplyRetryContext): PromptTemplateSnapshot {
-        val templates = mPromptPresets.getActiveSnapshot()
-        val batchId = UUID.randomUUID().toString()
-        var mode = batch.generationMode
-        mReplyRetryContext = batch
-        preflightImageSpeakers(batch.sessionId, batch.speakers, batch.triggerUserMessageId)
+    /** 页面仍可见时衔接原有自动摘要和限额提示。 */
+    private suspend fun finishReplyBatches(
+        sessionId: Long,
+        mode: GroupChatGenerationMode,
+        completed: GroupChatReplyCompletion,
+    ) {
+        if (completed.reachedAutoLimit) AppViewEvent.PopupToastMessageByResId(R.string.agent_group_limit)
+            .tryEmit()
+        if (mode != GroupChatGenerationMode.Continue) maybeAutoSummarize(
+            sessionId,
+            completed.templates
+        )
+    }
 
-        // 候选摘要暂存在批次协调器内，逐成员按实际历史验证预算，最后一位通过后再落库。
-        val preReplySummary = PreReplySummaryCoordinator<GeneratedGroupSummaryCandidate>(
+    /** 顺序执行同一用户触发的发言批次，每完成一个角色就推进恢复快照并清空首位原位覆盖目标。 */
+    private suspend fun generateReplyBatch(
+        batch: GroupChatReplyBatch,
+        templates: PromptTemplateSnapshot,
+        batchId: String,
+        schedule: GroupChatReplySchedule
+    ) {
+        var remaining = batch
+        mReplyRetryContext = batch
+        mReplyPreparer.requireImages(batch.sessionId, batch.speakers, batch.triggerUserMessageId)
+        val summary = PreReplySummaryCoordinator<GeneratedGroupSummaryCandidate>(
             mHasFixedBoundary = batch.triggerUserMessageId != null,
         )
-
-        // 特殊模式与原位覆盖目标只属于当前队列首位角色，推进后续角色时必须清空。
-        batch.speakers.forEachIndexed { index, speaker ->
+        // 成功落库后推进发言队列，避免失败重试重复已完成的成员或继承上一位的覆盖目标。
+        batch.speakers.forEachIndexed { index, _ ->
             currentCoroutineContext().ensureActive()
-            val activeReplacingReply = if (index == 0) batch.replacingReply else null
-            val activeMode = mode
-            val isLastSpeaker = index == batch.speakers.lastIndex
             generateSpeakerReply(
-                persona = batch.persona,
+                batch = remaining,
                 templates = templates,
-                sessionId = batch.sessionId,
-                speaker = speaker,
                 batchId = batchId,
+                schedule = schedule,
                 current = index + 1,
                 total = batch.speakers.size,
-                generationMode = activeMode,
-                triggerUserMessageId = batch.triggerUserMessageId,
-                replacingReply = activeReplacingReply,
-                resolvePreReplySummary = { build ->
-                    preReplySummary.resolve(
-                        summaryEnabled = { AppModel.autoSummaryEnabled && AppModel.summaryByContextEnabled },
-                        eligibleForSummary = { prepared ->
-                            if (activeReplacingReply != null) return@resolve false
-                            // 原请求超预算时没有构建快照，仍须检查会话是否暂停自动摘要。
-                            val session = prepared?.data?.session ?: withContext(Dispatchers.IO) {
-                                mGroupChatRepository.getSessionById(batch.sessionId)
-                            }
-                            session?.autoSummaryPaused == false
-                        },
-                        shouldTrigger = { prepared ->
-                            prepared.result.inspection.reachesSummaryContextThreshold(
-                                AppModel.summaryTriggerContextPercent,
-                            )
-                        },
-                        isLastSpeaker = isLastSpeaker,
-                        hasCandidates = {
-                            withContext(Dispatchers.IO) {
-                                mGroupChatRepository.hasPreReplySummaryCandidates(
-                                    sessionId = batch.sessionId,
-                                    protectedMessageId = batch.triggerUserMessageId,
-                                )
-                            }
-                        },
-                        generate = {
-                            generatePreReplySummary(
-                                sessionId = batch.sessionId,
-                                templates = templates,
-                                protectedMessageId = batch.triggerUserMessageId,
-                            )
-                        },
-                        build = { candidate ->
-                            val prepared = build(candidate?.toSummaryVersion())
-                            // 各成员可能使用不同模型，候选摘要须通过当前成员的图片能力检查。
-                            if (candidate != null && prepared.result.request.messages.any { it.images.isNotEmpty() }) {
-                                mImageCapabilities.requireImages(prepared.provider.toConfig())
-                            }
-                            prepared
-                        },
-                        commit = { candidate -> commitPreReplySummary(batch.sessionId, candidate) },
-                    )
-                },
+                summary = summary,
             )
-            mode = GroupChatGenerationMode.Normal
-            mReplyRetryContext =
-                batch.speakers.drop(index + 1).takeIf { items -> items.isNotEmpty() }
-                    ?.let { items ->
-                        batch.copy(
-                            speakers = items,
-                            generationMode = mode,
-                            replacingReply = null,
-                            isPartialReplacement = false,
-                        )
-                    }
+            remaining = remaining.afterSpeaker()
+            mReplyRetryContext = remaining.takeIf { it.speakers.isNotEmpty() }
         }
         // 必须在 AutoMode 选取下一批之前解除保护，不能等整个 Job 结束。
         clearReplyRetry()
-        return templates
     }
 
-    /** 用户触发图片受保护，预检所有角色；普通历史由各角色裁剪后的请求执行能力检查。 */
-    private suspend fun preflightImageSpeakers(
-        sessionId: Long,
-        speakers: List<GroupChatMemberData>,
-        triggerUserMessageId: Long?,
-    ) {
-        val triggerId = triggerUserMessageId ?: return
-        val message = mGroupChatRepository.getMessageById(triggerId)
-        if (message?.sessionId != sessionId) throw ImageRequestException(ImageRequestFailure.Missing)
-        val attachments = mGroupChatRepository.getMessagesWithImages(listOf(triggerId))
-        if (attachments.none { it.images.isNotEmpty() }) return
-        for (speaker in speakers) {
-            val provider = mProviderSelectionResolver.requireCharacterProvider(speaker.character)
-            mImageCapabilities.requireImages(provider.toConfig())
-        }
+    private fun showUnsupportedModels(throwable: UnsupportedToolCalling) {
+        if (throwable.models.isEmpty()) AppViewEvent.PopupToastMessageByResId(R.string.agent_unsupported)
+            .tryEmit()
+        else AppViewEvent.PopupToastMessage(
+            mContext.getString(
+                R.string.agent_unsupported_models,
+                throwable.models.joinToString(", ")
+            )
+        ).tryEmit()
     }
 
     /**
-     * 为群聊中指定的单个成员生成回复。
-     *
-     * 处理时序与安全策略：
-     * - 组装上下文：读取群聊聚合数据，加载该角色关联的世界书上下文；
-     * - 构建 Prompt：调用 [GroupChatPromptBuilder] 组装多角色 Prompt 请求与预算分配；
-     * - 占位与流式生成：在数据库创建占位记录，根据流式开关分发调用模型；
-     * - 冒名发言清洗：使用 [GroupChatOutputSanitizer.sanitize] 清洗可能出现的其他成员冒名对话，并应用 `trimOtherSpeakers` 截断；
-     * - Source 正则与持久化：执行 AI 正则并提交最终文本，同时原子更新世界书时序快照。
-     *
-     * @param sessionId 会话 ID
-     * @param speaker 当前轮到的发言角色
-     * @param batchId 当前生成批次 ID
-     * @param current 当前为本批次第几个发言者（1-indexed）
-     * @param total 本批次总发言人数
-     * @param generationMode 生成模式
-     * @param replacingReply 要原位替换的回复，普通发言或续写时为空。
-     * @param triggerUserMessageId 本批次触发消息，用于有限历史查询
-     * @param resolvePreReplySummary 批次内共用的候选摘要生成、实际历史预算校验与收尾提交操作。
+     * 在会话租约内准备并生成当前成员的回复，持久化正文及世界书时序快照。
+     * @param batch 截至当前成员的剩余发言队列。
+     * @param templates 本批固定的预设。
+     * @param batchId 当前批次 ID。
+     * @param schedule 本批已发布消息的调度快照。
+     * @param current 已开始发言的成员数。
+     * @param total 本批总发言人数。
+     * @param summary 暂存并校验本批候选摘要的协调器。
      */
     private suspend fun generateSpeakerReply(
-        persona: UserPersona,
-        sessionId: Long,
-        speaker: GroupChatMemberData,
+        batch: GroupChatReplyBatch,
+        templates: PromptTemplateSnapshot,
         batchId: String,
+        schedule: GroupChatReplySchedule,
         current: Int,
         total: Int,
-        generationMode: GroupChatGenerationMode = GroupChatGenerationMode.Normal,
-        triggerUserMessageId: Long? = null,
-        templates: PromptTemplateSnapshot,
-        replacingReply: GroupChatMessage?,
-        resolvePreReplySummary: suspend (
-            build: suspend (SummaryVersion?) -> PreparedGroupRequest
-        ) -> PreparedGroupRequest,
+        summary: PreReplySummaryCoordinator<GeneratedGroupSummaryCandidate>,
     ) {
-        val prepared = prepareSpeakerReply(
-            sessionId = sessionId,
-            speaker = speaker,
-            templates = templates,
-            generationMode = generationMode,
-            persona = persona,
-            triggerUserMessageId = triggerUserMessageId,
-            replacingReply = replacingReply,
-            resolvePreReplySummary = resolvePreReplySummary,
-        )
-        val data = prepared.data
-        recordPromptInspection(prepared.result.inspection)
-        // 重生成复用原消息的展示位置，普通发言才创建占位记录。
-        mStreamingOriginalReply = replacingReply
-        mStreamingMessageId = replacingReply?.id ?: withContext(Dispatchers.IO) {
-            mGroupChatRepository.createMessage(
-                sessionId = sessionId,
-                source = GroupChatMessage.Source.Character,
-                content = "",
-                speakerCharacterId = speaker.character.id,
-                speakerNameSnapshot = speaker.character.name,
-                generationBatchId = batchId,
+        val sessionId = batch.sessionId
+        val speaker = batch.speakers.first()
+        val replacingReply = batch.replacingReply
+        mGenerationActivities.withActivity(ConversationRef.Group(sessionId)) {
+            // 先按该成员的模型试算摘要，再创建新消息或覆盖原位回复。
+            val prepared = mSummaryGenerator.prepareReply(
+                batch = batch,
+                templates = templates,
+                schedule = schedule,
+                summary = summary,
+                onCommitted = { setSummaryBudgetNotice(messageResId = null) },
+                onFailure = { error ->
+                    presentSummaryFailure(sessionId, error, manual = false, beforeReply = true)
+                },
             )
-        }
-        mStreamingContent = ""
-        mStreamingRegexScripts = prepared.scripts
-        mStreamingRegexMacros = prepared.macros
-        mStreamingRegexApplied = false
-        // 更新 UI 为当前角色的生成中状态
-        refreshState(
-            generationState = GroupChatGenerationState.Generating(
-                speakerName = speaker.character.name,
-                current = current,
-                total = total,
-            ),
-        )
-        // 分发执行流式或非流式大模型调用
-        val streaming = AppModel.streamEnabled
-        collectGroupResponse(sessionId, prepared, streaming) { content ->
-            mStreamingContent = content
-            if (streaming) updateStreamingState(content)
-        }
-        // 清洗模型可能冒充其他成员发言的内容并应用截断策略
-        val sanitizedPart = mOutputSanitizer.sanitize(
-            content = mStreamingContent,
-            currentSpeakerName = speaker.character.name,
-            otherSpeakerNames = data.members
-                .map { it.character.name }
-                .filterNot { it == speaker.character.name },
-            trimOtherSpeakers = data.session.trimOtherSpeakers,
-        )
-        // 执行持久化前的 Source 阶段正则
-        val regexedPart = mRegexProcessor.applyAiResponse(
-            input = sanitizedPart,
-            scripts = mStreamingRegexScripts,
-            macros = mStreamingRegexMacros,
-        )
-        mStreamingContent = regexedPart
-        mStreamingRegexApplied = true
-        // 持久化最终内容并更新世界书激活快照
-        val persisted = persistOrDeleteStreamingMessage(completed = true) != null
-        if (persisted && regexedPart.isNotBlank()) {
-            withContext(Dispatchers.IO) {
-                mGroupChatRepository.updateWorldInfoState(
+            val data = prepared.data
+            recordPromptInspection(prepared.result.inspection)
+            // 重生成复用原消息的展示位置，普通发言才创建占位记录。
+            mStreamingOriginalReply = replacingReply
+            mStreamingMessageId = replacingReply?.id ?: withContext(Dispatchers.IO) {
+                mGroupChatRepository.createMessage(
                     sessionId = sessionId,
-                    stateJson = prepared.result.worldInfoStateJson,
+                    source = GroupChatMessage.Source.Character,
+                    content = "",
+                    speakerCharacterId = speaker.character.id,
+                    speakerNameSnapshot = speaker.character.name,
+                    generationBatchId = batchId,
                 )
             }
-        }
-        // 刷新 UI
-        refreshState(
-            generationState = GroupChatGenerationState.Generating(
-                speakerName = speaker.character.name,
-                current = current,
-                total = total,
-            ),
-        )
-    }
-
-    /**
-     * 按当前发言者的真实历史构建请求，并协同批次内的回复前摘要校验与延迟提交。
-     * @param sessionId 群聊会话 ID。
-     * @param speaker 当前发言成员及其角色配置。
-     * @param templates 本批固定的预设。
-     * @param generationMode 本条消息的生成模式。
-     * @param persona 本批固定的用户身份。
-     * @param triggerUserMessageId 本批成员都需要保留的触发消息。
-     * @param replacingReply 原位重生成或重试的目标，摘要不得改变其回放历史。
-     * @param resolvePreReplySummary 批次内共用的候选摘要生成、实际历史预算校验与收尾提交操作。
-     * @return 使用本轮模型与最终生效记忆构建的请求。
-     */
-    private suspend fun prepareSpeakerReply(
-        sessionId: Long,
-        speaker: GroupChatMemberData,
-        templates: PromptTemplateSnapshot,
-        generationMode: GroupChatGenerationMode,
-        persona: UserPersona,
-        triggerUserMessageId: Long?,
-        replacingReply: GroupChatMessage?,
-        resolvePreReplySummary: suspend (
-            build: suspend (SummaryVersion?) -> PreparedGroupRequest
-        ) -> PreparedGroupRequest,
-    ): PreparedGroupRequest {
-        // 先固定当前成员的模型，候选试算和原请求回退共用同一份模型配置。
-        val provider = withContext(Dispatchers.IO) {
-            mProviderSelectionResolver.requireCharacterProvider(speaker.character)
-        }
-        return resolvePreReplySummary { summaryOverride ->
-            prepareGroupRequest(
-                sessionId = sessionId,
-                templates = templates,
-                generationMode = generationMode,
-                persona = persona,
-                triggerUserMessageId = triggerUserMessageId,
-                replacingReply = replacingReply,
-                providerOverride = provider,
-                summaryOverride = summaryOverride,
-            ) { speaker }
-        }
-    }
-
-    /**
-     * 在同一份历史和预设上构建群聊请求，角色回复及用户代写共用预算、世界书和图片处理。
-     * @param contextMember 选取提供角色卡及模型配置的成员，和最终消息作者相互独立。
-     * @param userWritingDraft 仅输入框模式携带未发送原文。
-     * @param providerOverride 摘要后重建请求时沿用的回复模型快照。
-     * @param summaryOverride 回复前校验候选摘要时使用的临时记忆与覆盖边界。
-     */
-    private suspend fun prepareGroupRequest(
-        sessionId: Long,
-        templates: PromptTemplateSnapshot,
-        generationMode: GroupChatGenerationMode,
-        persona: UserPersona? = null,
-        triggerUserMessageId: Long? = null,
-        replacingReply: GroupChatMessage? = null,
-        userWritingDraft: String? = null,
-        providerOverride: LLMProvider? = null,
-        summaryOverride: SummaryVersion? = null,
-        contextMember: (List<GroupChatMemberData>) -> GroupChatMemberData,
-    ): PreparedGroupRequest = withContext(Dispatchers.IO) {
-        // 普通接话和续写依赖末条原始图文，即使没有新的触发消息。
-        val isReplyWithoutNewMessage = generationMode == GroupChatGenerationMode.Normal &&
-            triggerUserMessageId == null
-        val needsLatestMessage = generationMode == GroupChatGenerationMode.Continue ||
-            isReplyWithoutNewMessage
-        // 加载群聊快照、模型提供商与世界书上下文
-        val promptData = mGroupChatRepository.getGroupChatPromptData(
-            batchPersona = persona,
-            replacingReply = replacingReply,
-            sessionId = sessionId,
-            maxHistoryMessages = AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
-            protectedUserMessageId = triggerUserMessageId,
-            keepLatestMessage = needsLatestMessage,
-            summaryOverride = summaryOverride,
-        ) ?: error("Group chat no longer exists")
-        val data = promptData.data
-        val speaker = contextMember(data.members)
-        val provider = providerOverride ?: mProviderSelectionResolver.requireCharacterProvider(
-            speaker.character
-        )
-        val lorebookContext = loadLorebookContext(data, speaker)
-        val scripts = mRegexRepository.activeScripts(data.members.map { it.character })
-        val imageReferences = mImageRuntime.prepareCandidates(promptData.messageImages)
-        // 构建多角色群聊 Prompt 请求
-        val buildResult = withContext(Dispatchers.Default) {
-            mPromptBuilder.buildWithMetadata(
-                preferences = templates,
-                context = GroupChatPromptContext(
-                    persona = data.persona,
-                    session = data.session,
-                    members = data.members,
-                    speaker = speaker.character,
-                    messages = data.messages,
-                    messageImages = imageReferences.references,
-                    unavailableImages = imageReferences.unavailable,
-                    protectedUserMessageId = triggerUserMessageId,
-                    totalMessageCount = promptData.totalMessageCount,
-                    summary = data.summary?.content.orEmpty(),
-                    candidateLorebookEntries = lorebookContext.entries,
-                    candidateLorebooks = lorebookContext.lorebooks,
-                    recursiveScanningLorebookIds = lorebookContext.recursiveLorebookIds,
-                    provider = provider,
-                    generationMode = generationMode,
-                    regexScripts = scripts,
-                    userWritingDraft = userWritingDraft,
-                    isReplayingTurn = replacingReply != null ||
-                        generationMode == GroupChatGenerationMode.Regenerate,
+            mStreamingContent = ""
+            mStreamingRegexScripts = prepared.scripts
+            mStreamingRegexMacros = prepared.macros
+            mStreamingRegexApplied = false
+            // 更新 UI 为当前角色的生成中状态
+            refreshState(
+                generationState = GroupChatGenerationState.Generating(
+                    speakerName = speaker.character.name,
+                    current = current,
+                    total = total,
+                ),
+            )
+            // 分发执行流式或非流式大模型调用
+            val streaming = AppModel.streamEnabled
+            collectGroupResponse(sessionId, prepared, streaming) { content ->
+                mStreamingContent = content
+                if (streaming) updateStreamingState(content)
+            }
+            // 清洗模型可能冒充其他成员发言的内容并应用截断策略
+            val sanitizedPart = mOutputSanitizer.sanitize(
+                content = mStreamingContent,
+                currentSpeakerName = speaker.character.name,
+                otherSpeakerNames = data.members
+                    .map { it.character.name }
+                    .filterNot { it == speaker.character.name },
+                trimOtherSpeakers = data.session.trimOtherSpeakers,
+            )
+            // 执行持久化前的 Source 阶段正则
+            val regexedPart = mRegexProcessor.applyAiResponse(
+                input = sanitizedPart,
+                scripts = mStreamingRegexScripts,
+                macros = mStreamingRegexMacros,
+            )
+            mStreamingContent = regexedPart
+            mStreamingRegexApplied = true
+            // 持久化最终内容并更新世界书激活快照
+            val persisted = persistOrDeleteStreamingMessage(completed = true) != null
+            if (persisted && regexedPart.isNotBlank()) {
+                withContext(Dispatchers.IO) {
+                    mGroupChatRepository.updateWorldInfoState(
+                        sessionId = sessionId,
+                        stateJson = prepared.result.worldInfoStateJson,
+                    )
+                }
+            }
+            // 刷新 UI
+            refreshState(
+                generationState = GroupChatGenerationState.Generating(
+                    speakerName = speaker.character.name,
+                    current = current,
+                    total = total,
                 ),
             )
         }
-        PreparedGroupRequest(
-            data,
-            provider,
-            scripts,
-            buildResult,
-            macros = data.macroContext(speaker.character).forCharacter()
-        )
     }
 
     /**
@@ -3488,6 +3602,8 @@ class GroupChatViewModel :
     private suspend fun maybeAutoSummarize(sessionId: Long, templates: PromptTemplateSnapshot?) {
         if (!AppModel.autoSummaryEnabled || AppModel.summaryByContextEnabled) return
         val shouldSummarize = withContext(Dispatchers.IO) {
+            // 等待回答的运行仍持有历史版本，此时写入摘要会使恢复失效。
+            if (mAgentCoordinator.hasActiveRun(ConversationRef.Group(sessionId))) return@withContext false
             val session = mGroupChatRepository.getSessionById(sessionId) ?: return@withContext false
             if (session.autoSummaryPaused) return@withContext false
             mGroupChatRepository.getUnsummarizedMessageCount(sessionId) >=
@@ -3513,6 +3629,16 @@ class GroupChatViewModel :
         manual: Boolean,
         templates: PromptTemplateSnapshot? = null,
         protectedMessageId: Long? = null,
+    ): Boolean = mGenerationActivities.withActivity(ConversationRef.Group(sessionId)) {
+        summarizeSessionOrdinary(sessionId, manual, templates, protectedMessageId)
+    }
+
+    /** 在当前会话租约内生成并发布手动或自动摘要。 */
+    private suspend fun summarizeSessionOrdinary(
+        sessionId: Long,
+        manual: Boolean,
+        templates: PromptTemplateSnapshot?,
+        protectedMessageId: Long?,
     ): Boolean {
         try {
             // 仅手动触发时复用设置页草稿编辑状态，先在内存中生成候选摘要。
@@ -3521,7 +3647,6 @@ class GroupChatViewModel :
                 sessionId = sessionId,
                 manual = manual,
                 templates = templates,
-                beforeReply = false,
                 protectedMessageId = protectedMessageId,
                 summaryEditor = summaryEditor,
             ) ?: return false
@@ -3556,78 +3681,11 @@ class GroupChatViewModel :
     }
 
     /**
-     * 生成群聊回复前自动摘要的候选结果，但不提前落库，留待本批成员预算校验后再决定是否提交。
-     *
-     * @param sessionId 群聊会话 ID。
-     * @param templates 本批固定的预设快照。
-     * @param protectedMessageId 本批仍需保留的用户触发消息 ID。
-     * @return 生成成功且完整时返回候选摘要；失败或无可摘要消息时返回 null。
-     */
-    private suspend fun generatePreReplySummary(
-        sessionId: Long,
-        templates: PromptTemplateSnapshot,
-        protectedMessageId: Long?,
-    ): GeneratedGroupSummaryCandidate? {
-        return try {
-            // 在内存中生成回复前候选摘要，失败时按回复前规则展示提示并继续使用原请求。
-            generateSummaryCandidate(
-                sessionId = sessionId,
-                manual = false,
-                templates = templates,
-                beforeReply = true,
-                protectedMessageId = protectedMessageId,
-                summaryEditor = null,
-            )
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            presentSummaryFailure(
-                sessionId = sessionId,
-                error = error,
-                manual = false,
-                beforeReply = true,
-            )
-            null
-        }
-    }
-
-    /**
-     * 将通过本批成员预算校验的群聊候选摘要写入数据库并清除旧预算提示。
-     *
-     * @param sessionId 群聊会话 ID。
-     * @param candidate 已通过本批预算校验的候选摘要。
-     * @return 成功落库返回 true；快照冲突或写入失败时提示并返回 false。
-     */
-    private suspend fun commitPreReplySummary(
-        sessionId: Long,
-        candidate: GeneratedGroupSummaryCandidate,
-    ): Boolean {
-        return try {
-            // 提交前检查取消状态，再进入不可取消的持久化区段并清理预算提示条。
-            currentCoroutineContext().ensureActive()
-            saveAutoSummary(sessionId = sessionId, candidate = candidate)
-            setSummaryBudgetNotice(messageResId = null)
-            true
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            presentSummaryFailure(
-                sessionId = sessionId,
-                error = error,
-                manual = false,
-                beforeReply = true,
-            )
-            false
-        }
-    }
-
-    /**
      * 在内存中生成一条群聊候选摘要，保留覆盖边界与乐观校验快照。
      *
      * @param sessionId 群聊会话 ID。
      * @param manual 是否由用户手动触发。
      * @param templates 固定的预设快照；为空时读取当前激活预设。
-     * @param beforeReply 是否由回复前的输入预算占比触发。
      * @param protectedMessageId 此批次仍需保留的用户消息 ID。
      * @param summaryEditor 手动摘要对应的草稿编辑状态；自动摘要为空。
      * @return 成功生成的候选摘要；前置条件不满足或无候选消息时返回 null。
@@ -3636,7 +3694,6 @@ class GroupChatViewModel :
         sessionId: Long,
         manual: Boolean,
         templates: PromptTemplateSnapshot?,
-        beforeReply: Boolean,
         protectedMessageId: Long?,
         summaryEditor: SummaryEditorState?,
     ): GeneratedGroupSummaryCandidate? {
@@ -3645,38 +3702,24 @@ class GroupChatViewModel :
             if (current.page != GroupChatPage.Settings) return null
             current.settingsState
         } else null
-        val draft = summaryEditor?.toGenerationContext()
-        // 同一请求固定摘要模式；Raw 读取最早增量，Classic 读取近期上下文。
-        val summaryMode = SummaryMode.fromPersistedValue(AppModel.summaryMode)
-        val provider = withContext(Dispatchers.IO) {
-            mProviderSelectionResolver.requireSummaryProvider()
-        }
-        val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
-        // 按当前输出预算选择候选窗口并调用模型生成群聊摘要正文
-        val (prepared, summaryContent) = mSummaryBudgetRetry.run(
-            initialBudget = provider.maxTokens,
-            contextTokens = provider.contextTokens,
-            onPrompt = if (beforeReply) null else { value ->
+        return mSummaryGenerator.generate(
+            sessionId = sessionId,
+            manual = manual,
+            templates = templates ?: mPromptPresets.getActiveSnapshot(),
+            protectedMessageId = protectedMessageId,
+            draft = summaryEditor?.toGenerationContext(),
+            editSession = { settings?.applyToSession(it) ?: it },
+            budgetRetry = mSummaryBudgetRetry,
+            onBudgetIncrease = { value ->
                 showSummaryBudgetPrompt(proposed = value, manual = manual)
             },
-        ) { budget ->
-            val attemptProvider = provider.copy(maxTokens = budget)
-            val prepared = prepareGroupSummaryForBudget(
-                sessionId = sessionId,
-                manual = manual,
-                templates = promptTemplates,
-                summaryMode = summaryMode,
-                provider = attemptProvider,
-                settings = settings,
-                draft = draft,
-                protectedMessageId = protectedMessageId,
-            ) ?: return@run null
-            currentCoroutineContext().ensureActive()
-            prepared to generateSummaryContent(sessionId, attemptProvider, prepared.request)
-        } ?: return null
-        return GeneratedGroupSummaryCandidate(
-            prepared = prepared,
-            content = summaryContent,
+            onUnavailable = { issue ->
+                val message = when (issue) {
+                    SummaryPreparationIssue.NoMessages -> R.string.no_unsummarized_messages
+                    SummaryPreparationIssue.MissingContext -> R.string.summary_failed
+                }
+                AppViewEvent.PopupToastMessageByResId(message).tryEmit()
+            },
         )
     }
 
@@ -3690,16 +3733,7 @@ class GroupChatViewModel :
         sessionId: Long,
         candidate: GeneratedGroupSummaryCandidate,
     ) {
-        withContext(NonCancellable + Dispatchers.IO) {
-            // 自动摘要仍即时持久化，不创建设置页的内存版本。
-            mGroupChatRepository.saveSummary(
-                sessionId = sessionId,
-                content = candidate.content,
-                coveredMessageId = candidate.prepared.coveredMessageId,
-                summaryIdToUpdate = candidate.prepared.summaryIdToUpdate,
-                expectedSnapshot = candidate.prepared.inputSnapshot,
-            )
-        }
+        mSummaryGenerator.commit(sessionId, candidate)
     }
 
     /**
@@ -3797,445 +3831,6 @@ class GroupChatViewModel :
         } else if (manual) {
             AppViewEvent.PopupToastMessage(failure.message).tryEmit()
         }
-    }
-
-    /**
-     * 按本次输出预算读取候选消息，并重建所有中间批次与实际覆盖边界。
-     * @param sessionId 当前群聊会话 ID。
-     * @param manual 是否由用户主动触发。
-     * @param templates 本轮固定的预设快照。
-     * @param summaryMode 本轮固定的历史选择策略。
-     * @param provider 本次尝试的摘要模型配置。
-     * @param settings 手动操作捕获的表单草稿。
-     * @param draft 手动操作使用的当前草稿和历史版本。
-     * @param protectedMessageId 本批成员仍需保留的触发用户消息 ID。
-     * @return 本次预算下可发送的请求，无候选时返回 null。
-     */
-    private suspend fun prepareGroupSummaryForBudget(
-        sessionId: Long,
-        manual: Boolean,
-        templates: PromptTemplateSnapshot,
-        summaryMode: SummaryMode,
-        provider: LLMProvider,
-        settings: GroupChatSettingsState?,
-        draft: SummaryDraftContext?,
-        protectedMessageId: Long?,
-    ): PreparedGroupSummaryRequest? {
-        // Raw 按预算逐步扩窗，Classic 直接读取受历史条数设置约束的近期窗口。
-        val maximumCandidates = summaryCandidateMessageLimit(
-            maxContextTokens = provider.contextTokens,
-            responseTokens = provider.maxTokens,
-            configuredMaxMessages = if (summaryMode == SummaryMode.Raw) {
-                AppModel.summaryMaxMessagesPerRequest
-            } else AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
-        )
-        val initialWindowSize =
-            if (summaryMode == SummaryMode.Classic) maximumCandidates else minOf(
-                a = INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE,
-                b = maximumCandidates,
-            )
-        val initialData = withContext(Dispatchers.IO) {
-            mGroupChatRepository.getGroupChatSummaryData(
-                sessionId = sessionId,
-                maxCandidateMessages = initialWindowSize,
-                mode = summaryMode,
-                manual = manual,
-                draft = draft,
-                protectedMessageId = protectedMessageId,
-                editSession = { settings?.applyToSession(it) ?: it },
-            )
-        } ?: return null
-        // 空窗或缺少 Classic 所需的角色时不发送请求，收尾统一关闭摘要弹窗。
-        if (initialData.data.messages.isEmpty()) {
-            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.no_unsummarized_messages)
-                .tryEmit()
-            return null
-        }
-        if (summaryMode == SummaryMode.Classic && initialData.data.members.isEmpty()) {
-            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
-            return null
-        }
-        // 格式化与 Token 统计在后台线程按需扩展，主线程只负责状态调度
-        return prepareGroupSummaryRequest(
-            templates = templates,
-            sessionId = sessionId,
-            provider = provider,
-            initialData = initialData,
-            initialWindowSize = initialWindowSize,
-            maximumCandidates = maximumCandidates,
-            mode = summaryMode,
-            manual = manual,
-            settings = settings,
-            draft = draft,
-        )
-    }
-
-    /**
-     * 生成一批完整群聊摘要，任何批次截断时都中止本轮重做。
-     * @param sessionId 请求归属的群聊会话。
-     * @param provider 本轮固定的摘要模型。
-     * @param request 已按单次预算选择的摘要请求。
-     * @return 完整正文，输出额度不足时中止当前尝试。
-     */
-    private suspend fun generateSummaryContent(
-        sessionId: Long,
-        provider: LLMProvider,
-        request: LLMGenerationRequest,
-    ): String {
-        val response = withContext(Dispatchers.IO) {
-            mLLMRepository.generateWithProvider(
-                provider = provider,
-                request = request,
-                routingSessionKey = "group-chat:$sessionId",
-            )
-        }
-        // 中间批次也必须完整，避免后续摘要继承被截断的记忆。
-        response.requireCompleteSummaryOutput()
-        val content = response.content.summarySafeContent()
-        check(content.isNotBlank()) { "Empty summary content" }
-        currentCoroutineContext().ensureActive()
-        return content
-    }
-
-    /**
-     * 按需扩展群聊候选窗口，重做时通过分批生成恢复到原覆盖位置。
-     *
-     * 仅当当前窗口全部符合预算且数据库仍有候选消息时继续扩大；最终请求的消息顺序、
-     * 最新消息排除规则和摘要覆盖边界与完整历史构建保持一致。
-     * 重做超出单次预算时只暂存中间记忆，末批完成后才发布完整草稿。
-     * @param sessionId 群聊会话 ID。
-     * @param provider 摘要专用模型。
-     * @param initialData 初次读取的会话和摘要窗口。
-     * @param initialWindowSize 初次读取的候选上限。
-     * @param maximumCandidates Raw 的最大候选上限。
-     * @param templates 本轮预设快照。
-     * @param mode 本轮固定的摘要历史策略。
-     * @param manual 是否允许覆盖末条消息或重做当前摘要。
-     * @param settings 手动操作捕获的表单草稿，自动摘要为空。
-     * @param draft 手动操作捕获的摘要草稿，在本轮内固定。
-     * @return 可提交的摘要请求，没有稳定候选时返回 null。
-     */
-    private suspend fun prepareGroupSummaryRequest(
-        sessionId: Long,
-        provider: LLMProvider,
-        initialData: GroupChatSummaryGenerationData,
-        initialWindowSize: Int,
-        maximumCandidates: Int,
-        templates: PromptTemplateSnapshot,
-        mode: SummaryMode,
-        manual: Boolean,
-        settings: GroupChatSettingsState?,
-        draft: SummaryDraftContext?,
-    ): PreparedGroupSummaryRequest? {
-        if (mode == SummaryMode.Classic) {
-            return buildClassicGroupSummaryRequest(
-                sessionId = sessionId,
-                provider = provider,
-                generationData = initialData,
-                windowSize = initialWindowSize,
-                templates = templates,
-                manual = manual,
-                settings = settings,
-                draft = draft,
-            )
-        }
-        var generationData = initialData
-        var generationDraft = draft
-        val replayBoundary = initialData.summaryToUpdate?.coveredMessageId
-        val intermediateVersions = mutableListOf<SummaryDraftVersion>()
-        // 完整重做可以跨多次请求，各次仍受原有条数和 Token 预算约束。
-        while (true) {
-            val prepared = buildRawGroupSummaryRequest(
-                sessionId = sessionId,
-                provider = provider,
-                initialData = generationData,
-                initialWindowSize = initialWindowSize,
-                maximumCandidates = maximumCandidates,
-                templates = templates,
-                manual = manual,
-                settings = settings,
-                draft = generationDraft,
-            ) ?: return null
-            if (replayBoundary == null || prepared.coveredMessageId == replayBoundary) {
-                return prepared.copy(
-                    summaryIdToUpdate = initialData.summaryToUpdate?.id,
-                    intermediateVersions = intermediateVersions.toList(),
-                )
-            }
-            // 取消或失败时丢弃中间批次，原草稿和持久化摘要继续生效。
-            val content = generateSummaryContent(
-                sessionId = sessionId,
-                provider = provider,
-                request = prepared.request,
-            )
-            val currentDraft = checkNotNull(generationDraft)
-            generationDraft = currentDraft.copy(
-                current = currentDraft.current.copy(
-                    summary = SummaryVersion(
-                        content = content,
-                        coveredMessageId = prepared.coveredMessageId
-                    ),
-                    inputSnapshot = prepared.inputSnapshot,
-                    sources = prepared.sourceSummaries,
-                ),
-                throughMessageId = replayBoundary,
-            )
-            intermediateVersions.add(generationDraft.current)
-            generationData = withContext(Dispatchers.IO) {
-                mGroupChatRepository.getGroupChatSummaryData(
-                    sessionId = sessionId,
-                    maxCandidateMessages = initialWindowSize,
-                    manual = manual,
-                    draft = generationDraft,
-                    protectedMessageId = initialData.protectedMessageId,
-                    editSession = { settings?.applyToSession(it) ?: it },
-                )
-            } ?: return null
-        }
-    }
-
-    /**
-     * 按需扩展群聊 Raw 窗口，选择单次预算内可覆盖的连续前缀。
-     * @param sessionId 群聊会话 ID。
-     * @param provider 本轮摘要模型。
-     * @param initialData 从本批记忆边界读取的会话及候选消息。
-     * @param initialWindowSize 初始候选上限。
-     * @param maximumCandidates 本批最多可以探测的消息数。
-     * @param templates 本轮预设快照。
-     * @param manual 是否允许覆盖末条原文。
-     * @param settings 手动操作捕获的设置表单。
-     * @param draft 本批继承的记忆及生成依赖。
-     * @return 已完成预算选择的请求，没有可摘要消息时返回 null。
-     */
-    private suspend fun buildRawGroupSummaryRequest(
-        sessionId: Long,
-        provider: LLMProvider,
-        initialData: GroupChatSummaryGenerationData,
-        initialWindowSize: Int,
-        maximumCandidates: Int,
-        templates: PromptTemplateSnapshot,
-        manual: Boolean,
-        settings: GroupChatSettingsState?,
-        draft: SummaryDraftContext?,
-    ): PreparedGroupSummaryRequest? {
-        var windowSize = initialWindowSize
-        var generationData = initialData
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val data = generationData.data
-            val inputSnapshot =
-                mGroupChatRepository.getSummaryInputSnapshot(sessionId, data.messages.map { it.id })
-            require(
-                mGroupChatRepository.getGroupChatSummaryData(
-                    sessionId = sessionId,
-                    maxCandidateMessages = windowSize,
-                    manual = manual,
-                    draft = draft,
-                    protectedMessageId = initialData.protectedMessageId,
-                    editSession = { settings?.applyToSession(it) ?: it },
-                ) == generationData
-            ) {
-                "Summary input changed, retry"
-            }
-            val summaryImages = mImageRuntime.prepareCandidates(inputSnapshot.messages)
-            // 群聊历史格式化和 BPE 统计不得阻塞 Compose 所在的主线程
-            val built = withContext(Dispatchers.Default) {
-                mSummaryPromptBuilder.buildWithSelection(
-                    userName = data.persona.name,
-                    templates = templates,
-                    session = data.session,
-                    memberNames = data.members.map { member -> member.character.name },
-                    existingSummary = data.summary?.content.orEmpty(),
-                    messages = data.messages,
-                    messageImages = summaryImages.references,
-                    unavailableImages = summaryImages.unavailable,
-                    provider = provider,
-                    includeLastMessage = true,
-                )
-            }
-            val shouldExpand = built.selectedMessages.size == data.messages.size
-                && generationData.hasMoreCandidateMessages
-                && windowSize < maximumCandidates
-            if (!shouldExpand) {
-                val coveredMessageId = built.selectedMessages.lastOrNull()?.id ?: return null
-                return PreparedGroupSummaryRequest(
-                    request = built.request,
-                    coveredMessageId = coveredMessageId,
-                    summaryIdToUpdate = initialData.summaryToUpdate?.id,
-                    inputSnapshot = inputSnapshot.withDependency(generationData.draftBase?.inputSnapshot),
-                    sourceSummaries = generationData.draftBase?.sources.orEmpty(),
-                )
-            }
-            // 扩展仍从同一摘要边界读取，探测过程不会改变持久化覆盖位置
-            windowSize = nextSummaryCandidateWindowSize(windowSize, maximumCandidates)
-            val expandedData = withContext(Dispatchers.IO) {
-                mGroupChatRepository.getGroupChatSummaryData(
-                    sessionId = sessionId,
-                    maxCandidateMessages = windowSize,
-                    manual = manual,
-                    draft = draft,
-                    protectedMessageId = initialData.protectedMessageId,
-                    editSession = { settings?.applyToSession(it) ?: it },
-                )
-            } ?: return null
-            check(
-                expandedData.summaryToUpdate == generationData.summaryToUpdate
-                    && expandedData.data.copy(messages = data.messages) == data
-                    && expandedData.data.messages.take(data.messages.size) == data.messages
-            ) { "Summary input changed, retry" }
-            generationData = expandedData
-        }
-    }
-
-    /**
-     * 用近期群聊上下文构建 Classic 摘要，手动摘要可覆盖末条原文。
-     *
-     * - 手动摘要覆盖末条原文；自动摘要保留末条或受保护触发消息供后续发言使用。
-     * - 手动和自动摘要都要求覆盖边界实际进入请求。
-     * @param sessionId 群聊会话 ID。
-     * @param provider 摘要模型。
-     * @param generationData 已读取的会话、成员、摘要与近期消息。
-     * @param windowSize 近期消息查询上限。
-     * @param templates 本轮预设快照。
-     * @param manual 是否允许覆盖末条消息或重做当前摘要。
-     * @param settings 手动操作捕获的表单草稿。
-     * @param draft 与初次读取相同的摘要草稿。
-     * @return 可以提交的摘要请求；无法覆盖目标消息或缺少成员时返回 null。
-     */
-    private suspend fun buildClassicGroupSummaryRequest(
-        sessionId: Long,
-        provider: LLMProvider,
-        generationData: GroupChatSummaryGenerationData,
-        windowSize: Int,
-        templates: PromptTemplateSnapshot,
-        manual: Boolean,
-        settings: GroupChatSettingsState?,
-        draft: SummaryDraftContext?,
-    ): PreparedGroupSummaryRequest? {
-        val data = generationData.data
-        // 有触发消息时，数据层已排除受保护范围；其余自动摘要在此保留末条原文。
-        val candidates = if (!manual && generationData.protectedMessageId == null) {
-            data.messages.dropLast(1)
-        } else {
-            data.messages
-        }
-        val boundary = candidates.lastOrNull()?.id ?: return null
-        // 将末条原文留给续写时，仍沿用裁剪前的角色卡、宏和绑定世界书。
-        val contextSpeakerId = data.messages.lastOrNull()?.speakerCharacterId
-        val speaker = data.members.firstOrNull { member ->
-            member.character.id == contextSpeakerId
-        } ?: data.members.firstOrNull() ?: return null
-        // 校验原始快照；旧摘要或输入消息变更时拒绝提交失效结果。
-        val snapshot =
-            mGroupChatRepository.getSummaryInputSnapshot(sessionId, candidates.map { it.id })
-        require(
-            mGroupChatRepository.getGroupChatSummaryData(
-                sessionId = sessionId,
-                maxCandidateMessages = windowSize,
-                mode = SummaryMode.Classic,
-                manual = manual,
-                draft = draft,
-                protectedMessageId = generationData.protectedMessageId,
-                editSession = { settings?.applyToSession(it) ?: it },
-            ) == generationData
-        ) { "Summary input changed, retry" }
-        val historyLimit = AppModel.maxPromptHistoryMessages.takeIf { it > 0 } ?: candidates.size
-        val messages = candidates.takeLast(historyLimit)
-        val lorebookContext = loadLorebookContext(data, speaker)
-        val images = mImageRuntime.prepareCandidates(snapshot.messages.takeLast(historyLimit))
-        val scripts = mRegexRepository.activeScripts(data.members.map { it.character })
-        val totalMessageCount = mGroupChatRepository.getMessageCount(sessionId)
-        // 普通构建器统一处理多角色背景和最终预算，不创建角色回复或推进世界书状态。
-        val built = withContext(Dispatchers.Default) {
-            mPromptBuilder.buildWithMetadata(
-                preferences = templates,
-                context = GroupChatPromptContext(
-                    persona = data.persona,
-                    session = data.session,
-                    members = data.members,
-                    speaker = speaker.character,
-                    messages = messages,
-                    provider = provider,
-                    totalMessageCount = totalMessageCount,
-                    summary = data.summary?.content.orEmpty(),
-                    candidateLorebookEntries = lorebookContext.entries,
-                    candidateLorebooks = lorebookContext.lorebooks,
-                    recursiveScanningLorebookIds = lorebookContext.recursiveLorebookIds,
-                    regexScripts = scripts,
-                    messageImages = images.references,
-                    unavailableImages = images.unavailable,
-                    summaryInstruction = classicSummaryInstruction(
-                        templates.groupSummarizePrompt,
-                        AppModel.summaryWordsLimit
-                    ),
-                ),
-            )
-        }
-        // 正则或预算可能移除边界消息，提交摘要后该条原文将退出普通回复的历史窗口。
-        val coversBoundary = built.inspection.items.any { item ->
-            item.sources.any { source ->
-                source.kind == PromptSourceKind.ChatHistory && source.referenceId == boundary
-            }
-        }
-        if (!coversBoundary) {
-            if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
-            return null
-        }
-        return PreparedGroupSummaryRequest(
-            request = built.request,
-            coveredMessageId = boundary,
-            summaryIdToUpdate = generationData.summaryToUpdate?.id,
-            inputSnapshot = snapshot.withDependency(generationData.draftBase?.inputSnapshot),
-            sourceSummaries = generationData.draftBase?.sources.orEmpty(),
-        )
-    }
-
-    /**
-     * 聚合群聊本轮生成所需的世界书上下文。
-     *
-     * 规则策略：
-     * - 提取当前群聊会话中手动勾选启用的条目 ID；
-     * - 依据角色卡模式（Join 合并卡模式提取所有未静音角色的世界书，Single 模式仅提取当前发言者的世界书）；
-     * - 收集所有相关世界书及其条目，并计算支持递归扫描的世界书 ID 集合。
-     *
-     * @param data 群聊聚合数据快照
-     * @param speaker 当前发言角色
-     * @return 组装完成的世界书上下文 [GroupLorebookContext]
-     */
-    private suspend fun loadLorebookContext(
-        data: GroupChatData,
-        speaker: GroupChatMemberData,
-    ): GroupLorebookContext {
-        // 提取会话勾选的条目 ID
-        val selectedEntryIds = mGroupChatRepository
-            .getSessionLorebookEntryIds(data.session)
-            .toSet()
-        // 根据角色卡模式确定参与世界书匹配的成员集合
-        val cardMembers = data.session.cardMembers(data.members, speaker.character)
-        val characterLorebookIds = cardMembers
-            .map { it.character.characterLorebookId }
-            .filter { it > 0L }
-            .toSet()
-        // 批量读取全部世界书及条目，再过滤当前会话需要的资源。
-        val lorebooksWithEntries = mLorebookRepository.getAllLorebooksWithEntries()
-        val lorebooks = lorebooksWithEntries.map { it.lorebook }
-        val allEntries = lorebooksWithEntries.flatMap { it.entries }
-        val entries = allEntries.filter { entry ->
-            entry.id in selectedEntryIds || entry.lorebookId in characterLorebookIds
-        }
-        val activeLorebookIds = entries.map { it.lorebookId }.toSet()
-        val activeLorebooks = lorebooks
-            .filter { it.id in activeLorebookIds }
-            .associateBy { it.id }
-        // 组装返回上下文
-        return GroupLorebookContext(
-            entries = entries,
-            lorebooks = activeLorebooks,
-            recursiveLorebookIds = activeLorebooks.values
-                .filter { it.recursiveScanning }
-                .map { it.id }
-                .toSet(),
-        )
     }
 
     /**
@@ -4558,6 +4153,7 @@ class GroupChatViewModel :
             latestMessageId = pageData.latestMessageId,
         )
         val state = GroupChatUiState.Normal(
+            agentState = mAgentPanelState,
             imageState = mImageCoordinator.state,
             sessionId = sessionId,
             title = data.session.title,
@@ -4816,7 +4412,6 @@ class GroupChatViewModel :
         const val PREVIEW_USER_MESSAGE_ID = -1L
 
         /** 自动群聊模式下，两轮生成之间的短暂缓冲延时（毫秒）。 */
-        const val AUTO_MODE_DELAY_MS = 500L
 
         /** 群聊页面首次和后续向前加载的单页消息数量。 */
         const val MESSAGE_PAGE_SIZE = 50

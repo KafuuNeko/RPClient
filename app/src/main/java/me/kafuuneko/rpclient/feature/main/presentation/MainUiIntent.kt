@@ -133,6 +133,8 @@ sealed class MainUiIntent {
 
     data class ToggleStreamEnabled(val enabled: Boolean) : MainUiIntent()
 
+    data class ToggleDefaultAgentEnabled(val enabled: Boolean) : MainUiIntent()
+
     data class SelectPostProcessingMode(val mode: PromptPostProcessingMode) : MainUiIntent()
 
     data class SelectExampleDialogueBehavior(
@@ -185,7 +187,14 @@ sealed class MainUiIntent {
         val role: SummaryInjectionRole
     ) : MainUiIntent()
 
+    data object OpenMemoryCenter : MainUiIntent()
+
     data object OpenPromptPreset : MainUiIntent()
+    data object OpenAgentPolicies : MainUiIntent()
+
+    data object OpenToolSettings : MainUiIntent()
+
+    data object OpenMcpSettings : MainUiIntent()
 
     data object OpenRegexScripts : MainUiIntent()
 

@@ -2,7 +2,7 @@ package me.kafuuneko.rpclient.feature.groupchat.presentation
 
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.ImageBitmap
-import me.kafuuneko.rpclient.model.ModelSettingsGuideContent
+import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatAvailableCharacterItem
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatGenerationState
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatMemberItem
@@ -16,6 +16,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
 import me.kafuuneko.rpclient.model.ProviderBannerState
+import me.kafuuneko.rpclient.model.ModelSettingsGuideContent
 import me.kafuuneko.rpclient.model.SummaryEditorUiState
 
 /** 群聊页面状态树，统一承载会话、成员、消息、设置草稿和生成状态。 */
@@ -34,6 +35,7 @@ sealed class GroupChatUiState {
      * [dialogState] 统一表达设置保存、分支创建、会话删除与手动摘要的进度。
      */
     data class Normal(
+        val agentState: AgentUiState = AgentUiState(),
         val imageState: MessageImageState = MessageImageState(),
         /** 当前操作关联的会话 ID。 */
         val sessionId: Long,
@@ -167,6 +169,8 @@ data class GroupChatSettingsState(
 
 /** 群聊页面互斥显示的业务对话框。 */
 sealed class GroupChatDialogState {
+    data class RemoveMember(val characterId: Long, val memoryCount: Int) : GroupChatDialogState()
+
     data object Saving : GroupChatDialogState()
 
     /** 群聊设置存在未保存修改，等待用户选择保存、放弃或继续编辑。 */

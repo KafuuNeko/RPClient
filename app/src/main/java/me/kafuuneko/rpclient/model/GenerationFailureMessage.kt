@@ -102,6 +102,11 @@ internal fun GenerationFailure.toFailureAction(): GenerationFailureAction = when
         ImageRequestFailure.TooMany -> GenerationFailureAction.DismissOnly
     }
 
+    GenerationFailure.ConversationBusy, GenerationFailure.AgentCostLimit, GenerationFailure.AgentContractChanged -> GenerationFailureAction.DismissOnly
+
+    GenerationFailure.AgentProtocolFailure,
+    GenerationFailure.AgentToolExecutionFailed,
+    GenerationFailure.ActiveTimeLimit,
     GenerationFailure.Network,
     GenerationFailure.RateLimited,
     GenerationFailure.RequestFailure,
@@ -169,6 +174,12 @@ private fun GenerationFailure.toGenerationFailureMessage(
     providerName: String?,
     needsLocalNetworkGuide: Boolean,
 ): String = when (this) {
+    GenerationFailure.AgentCostLimit -> context.getString(R.string.agent_cost_limit)
+    GenerationFailure.AgentProtocolFailure -> context.getString(R.string.agent_protocol_failure)
+    GenerationFailure.AgentContractChanged -> context.getString(R.string.agent_contract_changed)
+    GenerationFailure.ConversationBusy -> context.getString(R.string.generation_already_running)
+    GenerationFailure.AgentToolExecutionFailed -> context.getString(R.string.agent_tool_execution_failed)
+    GenerationFailure.ActiveTimeLimit -> context.getString(R.string.agent_active_time_limit)
     // 附件失败给出可处理的限制提示，避免引用文件路径或请求内容。
     is GenerationFailure.Image -> context.getString(
         when (kind) {

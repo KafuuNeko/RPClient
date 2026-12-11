@@ -1,0 +1,2757 @@
+package me.kafuuneko.rpclient.libs.agent
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
+import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.createAppModules
+import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
+import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
+import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsEditor
+import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
+import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
+import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
+import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentPartialFailure
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeCheckpoint
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
+import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
+import me.kafuuneko.rpclient.libs.agent.runtime.MIN_EXCHANGE_TOKENS
+import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
+import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
+import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
+import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
+import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
+import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractLocalWriteTool
+import me.kafuuneko.rpclient.libs.agent.tool.base.LocalChangePlan
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.EditableDefaultSpec
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolRegistration
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolSpecification
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
+import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
+import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
+import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
+import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
+import me.kafuuneko.rpclient.libs.memory.MemoryDraft
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
+import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
+import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
+import me.kafuuneko.rpclient.libs.prompt.tool.ToolPromptSpec
+import me.kafuuneko.rpclient.libs.regex.RegexPlacement
+import me.kafuuneko.rpclient.libs.regex.RegexScript
+import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
+import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
+import me.kafuuneko.rpclient.libs.room.entity.Character
+import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
+import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
+import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
+import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.entity.Lorebook
+import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
+import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
+import me.kafuuneko.rpclient.libs.room.entity.toConfig
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
+import me.kafuuneko.rpclient.libs.room.withTestPersonas
+import me.kafuuneko.rpclient.utils.jsonArray
+import me.kafuuneko.rpclient.utils.jsonObject
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpEndpoint
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.KoinApplication
+import org.koin.core.qualifier.named
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+
+/** 真实依赖图、Room、文件与 HTTP 验证运行闭环及等待恢复，避免只验证模拟调用次数。 */
+@RunWith(AndroidJUnit4::class)
+class AgentRuntimeIntegrationTest {
+    private val mContext = InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var mDatabase: AppDatabase
+    private lateinit var mLogs: RequestLogDatabase
+    private lateinit var mApplication: KoinApplication
+    private lateinit var mRuns: AgentRunRepository
+    private lateinit var mChats: ChatRepository
+    private lateinit var mGroups: GroupChatRepository
+    private lateinit var mManager: AgentRunManager
+    private lateinit var mConversation: ConversationRef.Single
+    private var mCharacterId = 0L
+    private var mOtherId = 0L
+    private var mOldProvider = 0L
+    private var mOldDebug = false
+    private var mOldPolicyId = AgentPolicy.BUILTIN_ID
+
+    @Before
+    fun setup(): Unit = runBlocking {
+        mOldProvider = AppModel.currentLLMProvider
+        mOldDebug = AppModel.debugModeEnabled
+        mOldPolicyId = AppModel.activeAgentPolicyId
+        AppModel.activeAgentPolicyId = AgentPolicy.BUILTIN_ID
+        AppModel.debugModeEnabled = false
+        mDatabase =
+            Room.inMemoryDatabaseBuilder(mContext, AppDatabase::class.java).withTestPersonas()
+                .build()
+        mLogs = Room.inMemoryDatabaseBuilder(mContext, RequestLogDatabase::class.java).build()
+        mApplication = koinApplication {
+            androidContext(mContext)
+            modules(createAppModules(), module {
+                single<AppDatabase> { mDatabase }
+                single<RequestLogDatabase> { mLogs }
+
+                single<ToolHttpEngine> { fixtureToolHttpEngine() }
+            })
+        }
+        mRuns = get()
+        mChats = get()
+        mGroups = get()
+        mManager = get()
+        mCharacterId = mDatabase.getCharacterDao().insertOrReplace(character("Alice"))
+        mOtherId = mDatabase.getCharacterDao().insertOrReplace(character("Bob"))
+        mConversation = ConversationRef.Single(
+            mChats.createSession(
+                characterId = mCharacterId,
+                title = "Single",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = 1
+            )
+        )
+        mRuns.setEnabled(conversation = mConversation, enabled = true)
+    }
+
+    @After
+    fun close(): Unit = runBlocking {
+        mManager.stopAll()
+        get<AgentApplicationScope>().scope.cancel()
+        get<OkHttpClient>().dispatcher.cancelAll()
+        mApplication.close()
+        mDatabase.close()
+        mLogs.close()
+        AppModel.currentLLMProvider = mOldProvider
+        AppModel.debugModeEnabled = mOldDebug
+        AppModel.activeAgentPolicyId = mOldPolicyId
+    }
+
+    @Test
+    fun questionSurvivesColdManagerAndResumesTheSameInvocation(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call(
+                    "ask_user",
+                    jsonObject(
+                        "question" to "Which road?",
+                        "options" to JsonArray().apply {
+                            add("North")
+                            add("South")
+                        })
+                ) else text("Takes the northern road.")
+            )
+        }.use { server ->
+            val omitted = PromptOmittedItem(
+                source = PromptSource(PromptSourceKind.WorldInfo, referenceId = 42),
+                tokenCount = 75,
+                reason = PromptOmissionReason.WorldInfoBudget,
+            )
+            val input = input(provider(server)).copy(omittedItems = listOf(omitted))
+            try {
+                mManager.run(input)
+                error("Expected waiting")
+            } catch (_: AgentWaitingForUser) {
+            }
+            val waiting = requireNotNull(mRuns.active(mConversation))
+            assertEquals(AgentRunState.WaitingForUser, waiting.state)
+            assertEquals("Which road?", mManager.waiting(mConversation)?.result?.question)
+            assertFalse(get<ConversationGenerationActivityRegistry>().isBusy(mConversation))
+            val scope = AgentApplicationScope()
+            val cold = AgentRunManager(
+                mRuns,
+                get<AgentRuntime>(),
+                get<AgentPromptComposer>(),
+                get<AgentCheckpointCodec>(),
+                get<LLMRepository>(),
+                get<ToolCallingCapabilityResolver>(),
+                get<ConversationGenerationActivityRegistry>(),
+                scope
+            )
+            try {
+                assertEquals(listOf(omitted), cold.load(mConversation).plan.omittedItems)
+                cold.resume(mConversation, "North", false)
+                assertNull(mRuns.readCheckpoint(waiting.id))
+                assertEquals(listOf(omitted), cold.inspection(mConversation)?.omittedItems)
+                assertEquals(AgentRunState.Completed, mRuns.get(waiting.id)?.state)
+                assertEquals(1, mRuns.invocations(waiting.id).size)
+                assertEquals(1, mRuns.get(waiting.id)?.toolCalls)
+                assertEquals(
+                    "Takes the northern road.",
+                    mChats.getLatestMessageBySessionId(mConversation.id)?.content
+                )
+                assertTrue(server.requests[1].toString().contains("North"))
+            } finally {
+                scope.scope.cancel()
+            }
+        }
+    }
+
+    /** 等待时切换策略，续跑使用新工具列表及只读规则，已消耗请求仍计入新限额。 */
+    @Test
+    fun waitingRunContinuesWithLatestGlobalPolicy(): Unit = runBlocking {
+        val evidence = "The party reaches a new gate."
+        val firstPolicy = mRuns.savePolicy(
+            AgentPolicy(
+                name = "First",
+                toolOverridesJson = mRuns.onlyTestTools("ask_user", "upsert_memory", "roll_dice")
+            ),
+        )
+        mRuns.activatePolicy(firstPolicy)
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                when (index) {
+                    1 -> call(
+                        "upsert_memory",
+                        jsonObject(
+                            "body" to evidence,
+                            "kind" to "event",
+                            "sourceMessageId" to 0,
+                            "evidence" to evidence,
+                        ),
+                    )
+
+                    2 -> call("ask_user", jsonObject("question" to "Continue?"))
+                    else -> text(evidence)
+                },
+            )
+        }.use { server ->
+            // 挂起前已有一份可提交提案，运行使用普通工具调用进入等待。
+            val result = runCatching { mManager.run(input(provider(server))) }
+            assertTrue(result.exceptionOrNull() is AgentWaitingForUser)
+            val waiting = requireNotNull(mRuns.active(mConversation))
+            assertEquals(2, waiting.modelRequests)
+            assertTrue(mRuns.invocations(waiting.id).any { it.writeDisposition == "Proposed" })
+
+            // 切换到另一条策略后继续同一运行，保持第一条策略的设置独立。
+            val next = mRuns.savePolicy(
+                AgentPolicy(
+                    name = "Next",
+                    toolOverridesJson = mRuns.onlyTestTools(
+                        "ask_user",
+                        "upsert_memory",
+                        "calculate"
+                    ),
+                    memoryReadOnly = true,
+                    maxModelRequests = 3,
+                ),
+            )
+            mRuns.activatePolicy(next)
+            assertEquals(
+                setOf("ask_user", "upsert_memory", "roll_dice"),
+                mRuns.enabledTools(requireNotNull(mRuns.policy(firstPolicy)))
+            )
+            assertEquals(waiting.id, mRuns.active(mConversation)?.id)
+            mManager.resume(mConversation, "Yes", false)
+            val request = server.requests[2]
+            val names = request.getAsJsonArray("tools").map { tool ->
+                tool.asJsonObject.getAsJsonObject("function")["name"].asString
+            }.toSet()
+            assertEquals(setOf("ask_user", "calculate"), names)
+            assertEquals("none", request["tool_choice"].asString)
+            assertEquals(AgentRunState.Completed, mRuns.get(waiting.id)?.state)
+            assertEquals(
+                "PolicyRejected",
+                mRuns.invocations(waiting.id)
+                    .single { it.writeDisposition == "Proposed" }.proposalOutcome
+            )
+            assertEquals(evidence, mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+            // 即使最终正文包含原证据，当前只读策略也不会提交之前暂存的记忆。
+            assertTrue(
+                get<MemoryRepository>().observeEntries(MemoryTarget.Chat(mConversation.id)).first()
+                    .isEmpty(),
+            )
+        }
+    }
+
+    @Test
+    fun proposedSceneAndMemoryCommitOnlyWithAcceptedFinalEvidence(): Unit = runBlocking {
+        val evidence = "The party reaches the gate."
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                when (index) {
+                    1 -> call(
+                        "update_scene_state",
+                        jsonObject(
+                            "expectedRevision" to 0,
+                            "sourceMessageId" to 0,
+                            "evidence" to evidence,
+                            "changes" to jsonArray(listOf(jsonObject("path" to JsonArray().apply {
+                                add("location")
+                            }, "value_json" to "\"gate\"")))
+                        )
+                    )
+
+                    2 -> call(
+                        "upsert_memory",
+                        jsonObject(
+                            "body" to "The party reached the gate.",
+                            "kind" to "event",
+                            "sourceMessageId" to 0,
+                            "evidence" to evidence
+                        )
+                    )
+
+                    else -> text(evidence)
+                }
+            )
+        }.use { server ->
+            mManager.run(input(provider(server)))
+            assertEquals(
+                "gate",
+                AgentJson.parse(get<SceneStateRepository>().get(mConversation).stateJson).asJsonObject["location"].asString
+            )
+            val panel =
+                get<AgentUiCoordinator>().load(mConversation, AgentUiState(), settings = true)
+            assertEquals(
+                "gate",
+                panel.sceneSections.single { it.titleRes == R.string.agent_location }.rows.single().title
+            )
+            val locationChange =
+                panel.sceneHistory.first().changes.single { it.domain == R.string.agent_location }
+            assertEquals(null, locationChange.before)
+            assertEquals("gate", locationChange.after?.title)
+            val memories =
+                get<MemoryRepository>().observeEntries(MemoryTarget.Chat(mConversation.id)).first()
+            assertEquals(1, memories.size)
+            assertEquals(
+                "AgentTool",
+                get<MemoryRepository>().history(
+                    MemoryTarget.Chat(mConversation.id),
+                    memories.single().ref
+                ).last().fields.origin
+            )
+            val completed = mRuns.observe(mConversation).first().first()
+            assertEquals(
+                listOf("Applied", "Applied"),
+                mRuns.invocations(completed.id).map { it.proposalOutcome })
+            val message = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
+            assertEquals(
+                message.id,
+                get<SceneStateRepository>().revisions(mConversation).last().effectiveAfterMessageId
+            )
+            assertEquals(
+                message.id,
+                get<MemoryRepository>().history(
+                    MemoryTarget.Chat(mConversation.id),
+                    memories.single().ref
+                ).last().sources.single().chatMessageId
+            )
+            // 重生成进入提问时保留原正文和全部事实，用户取消后仍可重新尝试。
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    if (index == 1) call("get_scene_state", JsonObject()) else call(
+                        "ask_user",
+                        jsonObject("question" to "Which path?")
+                    )
+                )
+            }.use { retry ->
+                val attempt = input(provider(retry)).copy(replacingMessageId = message.id)
+                assertTrue(runCatching { mManager.run(attempt) }.exceptionOrNull() is AgentWaitingForUser)
+                assertFalse(retry.requests.any {
+                    it.toString().contains("The party reached the gate.")
+                })
+                val sceneResult = retry.requests[1].getAsJsonArray("messages")
+                    .last().asJsonObject["content"].asString
+                assertEquals(
+                    2L,
+                    AgentJson.parse(sceneResult).asJsonObject.getAsJsonObject("data")["revision"].asLong
+                )
+                mManager.stop(mConversation)
+                assertEquals(
+                    evidence,
+                    mChats.getLatestMessageBySessionId(mConversation.id)?.content
+                )
+                assertEquals(1L, get<SceneStateRepository>().get(mConversation).revision)
+            }
+            // 新正文成功后原位撤回旧证据，读取工具和场景前缀均使用相同的回退视图。
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    when (index) {
+                        1 -> call("read_messages", jsonObject("message_id" to message.id))
+                        2 -> call("search_memory", jsonObject("query" to "gate"))
+                        else -> text("The party takes the ferry.")
+                    }
+                )
+            }.use { retry ->
+                mManager.run(input(provider(retry)).copy(replacingMessageId = message.id))
+                assertFalse(retry.requests.any {
+                    it.toString().contains("The party reached the gate.") || it.toString()
+                        .contains(evidence)
+                })
+                assertTrue(retry.requests[1].toString().contains("message_not_visible"))
+                assertEquals("{}", get<SceneStateRepository>().get(mConversation).stateJson)
+                assertEquals(message.id, mChats.getLatestMessageBySessionId(mConversation.id)?.id)
+                assertTrue(
+                    get<MemoryRepository>().recallCandidates(
+                        MemoryTarget.Chat(mConversation.id),
+                        mCharacterId,
+                        1
+                    ).isEmpty()
+                )
+            }
+        }
+    }
+
+    /** 重生成期间用户事实延迟提交，取消保留旧现场，回答后可用同一份证据原子替换。 */
+    @Test
+    fun regenerationDefersPlayerFactsUntilReplacementCommits(): Unit = runBlocking {
+        val source =
+            mChats.createMessage(mConversation.id, ChatMessage.Source.User, "My lantern is blue.")
+        val original =
+            mChats.createMessage(mConversation.id, ChatMessage.Source.Char, "The lantern went out.")
+        val scenes = get<SceneStateRepository>()
+        scenes.update(
+            mConversation,
+            0,
+            listOf(SceneStateChange(listOf("location"), JsonPrimitive("out"))),
+            original
+        )
+        repeat(2) { attempt ->
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    when (index) {
+                        1 -> call(
+                            "update_scene_state", jsonObject(
+                                "expectedRevision" to 2, "sourceMessageId" to source,
+                                "evidence" to "My lantern is blue.", "changes" to jsonArray(
+                                    listOf(
+                                        jsonObject(
+                                            "path" to JsonArray().apply { add("location") },
+                                            "value_json" to JsonPrimitive("blue").toString()
+                                        )
+                                    )
+                                )
+                            )
+                        )
+
+                        2 -> call(
+                            "upsert_memory", jsonObject(
+                                "body" to "The player has a blue lantern.", "kind" to "fact",
+                                "sourceMessageId" to source, "evidence" to "My lantern is blue."
+                            )
+                        )
+
+                        3 -> call("ask_user", jsonObject("question" to "Continue?"))
+                        else -> text("The keeper waves.")
+                    }
+                )
+            }.use { server ->
+                val turn = input(provider(server)).copy(replacingMessageId = original)
+                assertTrue(runCatching { mManager.run(turn) }.exceptionOrNull() is AgentWaitingForUser)
+                assertEquals(1L, scenes.get(mConversation).revision)
+                assertTrue(
+                    get<MemoryRepository>().recallCandidates(
+                        MemoryTarget.Chat(mConversation.id),
+                        mCharacterId,
+                        1
+                    ).isEmpty()
+                )
+                if (attempt == 0) {
+                    mManager.stop(mConversation)
+                    assertEquals(
+                        "The lantern went out.",
+                        mChats.getLatestMessageBySessionId(mConversation.id)?.content
+                    )
+                } else mManager.resume(mConversation, "Yes", false)
+            }
+        }
+        assertEquals(
+            JsonPrimitive("blue"),
+            AgentJson.parse(scenes.get(mConversation).stateJson).asJsonObject["location"]
+        )
+        assertEquals(original, scenes.revisions(mConversation).last().effectiveAfterMessageId)
+        assertEquals(
+            "The player has a blue lantern.",
+            get<MemoryRepository>().recallCandidates(
+                MemoryTarget.Chat(mConversation.id),
+                mCharacterId,
+                1
+            ).single().fields.content.body
+        )
+    }
+
+    @Test
+    fun unacceptedEvidenceAndCancellationLeaveNoSceneMutation(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            if (index == 1) AgentHttpServer.Reply(
+                call(
+                    "update_scene_state",
+                    jsonObject(
+                        "expectedRevision" to 0,
+                        "sourceMessageId" to 0,
+                        "evidence" to "Invented event",
+                        "changes" to jsonArray(
+                            listOf(
+                                jsonObject(
+                                    "path" to JsonArray().apply { add("location") },
+                                    "value_json" to "\"invented\""
+                                )
+                            )
+                        )
+                    )
+                )
+            ) else AgentHttpServer.Reply("", stream = true, hold = true)
+        }.use { server ->
+            val executing = async { mManager.run(input(provider(server)).copy(streaming = false)) }
+            withTimeout(4000) {
+                server.requested.receive()
+                server.requested.receive()
+            }
+            val runId = requireNotNull(mRuns.active(mConversation)).id
+            mManager.stop(mConversation)
+            assertTrue(runCatching { executing.await() }.isFailure)
+            assertEquals(AgentRunState.Cancelled, mRuns.get(runId)?.state)
+            assertEquals("{}", get<SceneStateRepository>().get(mConversation).stateJson)
+            assertEquals(0, mChats.getMessageCountBySessionId(mConversation.id))
+        }
+    }
+
+    /** 同一长输入先验证默认配额允许调用，再用仅够正文的自定义配额验证降级。 */
+    @Test
+    fun longInputCanUseToolsAndLowTokenQuotaStillFinishes(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call(
+                    "calculate",
+                    jsonObject("expression" to "2+2")
+                ) else text("Four.")
+            )
+        }.use { server ->
+            val provider = provider(server).copy(contextTokens = 65_536, maxTokens = 8192)
+            val base = input(provider)
+            val body = "The party visits the gate. ".repeat(4200)
+            val turn = base.copy(
+                request = base.request.copy(
+                    messages = listOf(LLMMessage(LLMMessageRole.User, body)),
+                    options = LLMGenerationOptions(maxTokens = provider.maxTokens)
+                )
+            )
+            val plan = mManager.run(turn)
+            assertEquals("auto", server.requests.first()["tool_choice"].asString)
+            assertEquals(
+                "tool",
+                server.requests[1].getAsJsonArray("messages").last().asJsonObject["role"].asString
+            )
+            // 从同一协议投影计算自定义单轮上限，使预算独立于分词器。
+            val composer = get<AgentPromptComposer>()
+            val inputTokens = composer.inputTokens(plan, composer.request(plan))
+            assertTrue(2 * (inputTokens + provider.maxTokens) >= 64_000L)
+            mRuns.updateTestPolicy { it.copy(maxTotalTokens = 2 * inputTokens + provider.maxTokens + 2048) }
+            mManager.run(turn)
+            assertEquals("auto", server.requests.last()["tool_choice"].asString)
+            val finalBase = composer.request(plan).copy(choice = LLMToolChoice.None)
+            mRuns.updateTestPolicy {
+                it.copy(
+                    maxTotalTokens = composer.inputTokens(
+                        plan,
+                        finalBase
+                    ) + provider.maxTokens
+                )
+            }
+            mManager.run(turn)
+            assertEquals("auto", server.requests.last()["tool_choice"].asString)
+            assertEquals("Four.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
+    /** 根据首轮剧情修订直接修改，结构错误可在同一运行中修正。 */
+    @Test
+    fun largeTypedSceneChangeKeepsHistoricalNpcEvidenceUntilCommit(): Unit = runBlocking {
+        val source = mChats.createMessage(
+            mConversation.id,
+            ChatMessage.Source.Char,
+            "The archivist opens the ledger."
+        )
+        // 单个结构化变更超过旧工具结果的 8000 字符上限，覆盖自然 JSON 对象、数字与布尔值。
+        val ledger = JsonObject().apply {
+            repeat(20) { addProperty("folio$it", "abcd".repeat(120)) }
+            addProperty("sealed", true)
+            addProperty("year", 12)
+        }
+        val args = jsonObject(
+            "sourceMessageId" to source, "changes" to jsonArray(
+                listOf(
+                    jsonObject(
+                        "path" to jsonArray(
+                            listOf(
+                                JsonPrimitive("custom"),
+                                JsonPrimitive("ledger")
+                            )
+                        ), "value" to ledger
+                    )
+                )
+            )
+        )
+        assertTrue(args.toString().length > 8000)
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call(
+                    "update_scene_state",
+                    args
+                ) else text("The ledger closes.")
+            )
+        }.use { server ->
+            mManager.run(input(provider(server)))
+            val scene = get<SceneStateRepository>().get(mConversation)
+            assertEquals(
+                ledger,
+                AgentJson.parse(scene.stateJson).asJsonObject.getAsJsonObject("custom")["ledger"]
+            )
+            val outcome =
+                mRuns.invocations(mRuns.observe(mConversation).first().first().id).single()
+            assertEquals("Applied", outcome.proposalOutcome)
+        }
+    }
+
+    @Test
+    fun scenePrefixSupportsDirectRevisionAndInvalidInventoryCanBeCorrected(): Unit = runBlocking {
+        val scenes = get<SceneStateRepository>()
+        val state = scenes.update(
+            mConversation,
+            0,
+            listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
+            0
+        )
+        val evidence = "The lantern glows."
+        AgentHttpServer { index, _ ->
+            // 两次提案使用同一份可见证据和修订，仅修正物品结构。
+            val value =
+                if (index == 1) """{"quantity":3}""" else """{"name":"Lantern","quantity":3}"""
+            val path = JsonArray().apply {
+                add("inventory")
+                add("lamp")
+            }
+            val change = jsonObject("path" to path, "value_json" to value)
+            val args = jsonObject(
+                "expectedRevision" to state.revision,
+                "sourceMessageId" to 0,
+                "evidence" to evidence,
+                "changes" to jsonArray(listOf(change))
+            )
+            AgentHttpServer.Reply(
+                if (index <= 2) call("update_scene_state", args) else text(
+                    evidence
+                )
+            )
+        }.use { server ->
+            mManager.run(input(provider(server)))
+            val first = server.requests.first().getAsJsonArray("messages")
+            assertTrue(first.toString().contains("[Scene state (revision=${state.revision})]"))
+            val toolResult = server.requests[1].getAsJsonArray("messages")
+                .first { it.asJsonObject["role"].asString == "tool" }.asJsonObject
+            val error = AgentJson.parse(toolResult["content"].asString).asJsonObject
+            assertEquals(ToolErrorCode.INVALID_SCENE_CHANGE, error["code"].asString)
+            assertTrue(error["hint"].asString.contains("inventory"))
+            assertTrue(scenes.get(mConversation).stateJson.contains("Lantern"))
+            assertEquals(state.revision + 1, scenes.get(mConversation).revision)
+        }
+    }
+
+    @Test
+    fun limitsReserveAToolFreeFinalRequestAndFreezePrefix(): Unit = runBlocking {
+        mRuns.updateTestPolicy {
+            it.copy(maxToolRounds = 1, maxModelRequests = 3)
+        }
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call(
+                    "calculate",
+                    jsonObject("expression" to "2^3")
+                ) else text("Eight.")
+            )
+        }.use { server ->
+            val plan = mManager.run(input(provider(server)))
+            assertEquals("none", server.requests[1]["tool_choice"].asString)
+            val first = server.requests[0].getAsJsonArray("messages")
+            val second = server.requests[1].getAsJsonArray("messages")
+            first.forEachIndexed { index, message -> assertEquals(message, second[index]) }
+            val run = mRuns.observe(mConversation).first().first()
+            assertEquals(2, run.modelRequests)
+            assertTrue(run.totalTokens > 0)
+            assertNotNull(run.messageId)
+            assertFalse(
+                get<AgentCheckpointCodec>().encode(AgentRuntimeCheckpoint(plan)).toString()
+                    .contains("secret")
+            )
+            // 不可裁剪内容超限时保留具体预算错误，且不能先发一次模型请求。
+            val sent = server.requests.size
+            try {
+                mManager.run(input(plan.input.provider.copy(contextTokens = 256)))
+                error("Expected prompt budget failure")
+            } catch (_: PromptBudgetExceededException) {
+            }
+            assertEquals(sent, server.requests.size)
+        }
+    }
+
+    /** 只允许一次模型请求时，过长的收尾指令不能阻止正文生成。 */
+    @Test
+    fun oversizedFinalizeInstructionDoesNotBlockTheReply(): Unit = runBlocking {
+        mRuns.updateTestPolicy {
+            it.copy(maxModelRequests = 1, toolOverridesJson = mRuns.onlyTestTools("calculate"))
+        }
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("Done.")) }.use { server ->
+            val turn = input(provider(server).copy(contextTokens = 4096))
+            val guidance = "Finish marker " + "detail ".repeat(4000)
+            val templates = turn.templates.copy(
+                values = turn.templates.values + (PromptType.AgentFinalize to guidance)
+            )
+            mManager.run(turn.copy(templates = templates))
+
+            // 从实际请求核对指令被省略，工具仍禁用，且正文正常落库。
+            val request = server.requests.single()
+            assertEquals("none", request["tool_choice"].asString)
+            assertFalse(request.toString().contains("Finish marker"))
+            assertEquals("Done.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
+    @Test
+    fun oversizedGuidanceAfterAToolCallStillAllowsAReply(): Unit = runBlocking {
+        for (guidanceType in listOf(PromptType.AgentFinalize, PromptType.AgentToolErrorGuidance)) {
+            val finalizing = guidanceType == PromptType.AgentFinalize
+            mRuns.updateTestPolicy {
+                it.copy(
+                    maxModelRequests = if (finalizing) 2 else 5,
+                    toolOverridesJson = mRuns.onlyTestTools("calculate")
+                )
+            }
+            AgentHttpServer { index, _ ->
+                val body = if (index == 1) call(
+                    "calculate",
+                    jsonObject("expression" to if (finalizing) "1+2" else "invalid")
+                ) else text("Done.")
+                AgentHttpServer.Reply(body)
+            }.use { server ->
+                val turn = input(provider(server).copy(contextTokens = 4096))
+                val templates = turn.templates.copy(
+                    values = turn.templates.values +
+                        (guidanceType to "Oversized marker " + "detail ".repeat(4000))
+                )
+                mManager.run(turn.copy(templates = templates))
+                // 两个请求须维持原调用与结果的配对，超限的可选指令未被发送。
+                assertEquals(2, server.requests.size)
+                val request = server.requests.last()
+                assertEquals(if (finalizing) "none" else "auto", request["tool_choice"].asString)
+                assertTrue(
+                    request.getAsJsonArray("messages")
+                        .any { it.asJsonObject["role"].asString == "tool" })
+                assertFalse(request.toString().contains("Oversized marker"))
+                assertEquals("Done.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+            }
+        }
+    }
+
+    /** 重生成期间的用户证据提案不能在整轮交换超出预算时随正文提交。 */
+    @Test
+    fun oversizedToolExchangeFailsBeforeCommittingProposedScene(): Unit = runBlocking {
+        mRuns.updateTestPolicy {
+            it.copy(toolOverridesJson = mRuns.onlyTestTools("update_scene_state"))
+        }
+        val evidence = "My lantern is blue."
+        val source = mChats.createMessage(mConversation.id, ChatMessage.Source.User, evidence)
+        val original = "The lantern went out."
+        val replacing = mChats.createMessage(mConversation.id, ChatMessage.Source.Char, original)
+        val response = AgentJson.parse(
+            call(
+                "update_scene_state",
+                jsonObject(
+                    "expectedRevision" to 0,
+                    "sourceMessageId" to source,
+                    "evidence" to evidence,
+                    "changes" to jsonArray(
+                        listOf(
+                            jsonObject(
+                                "path" to JsonArray().apply { add("location") },
+                                "value_json" to JsonPrimitive("blue").toString(),
+                            )
+                        )
+                    ),
+                ),
+            )
+        ).asJsonObject
+        // 放大不能由工具结果裁剪的续接消息，让最小配对交换也放不进预算。
+        response.getAsJsonArray("choices").single().asJsonObject.getAsJsonObject("message")
+            .addProperty("content", "Scene detail ".repeat(3500))
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(if (index == 1) response.toString() else text("Done."))
+        }.use { server ->
+            val result = runCatching {
+                val turn = input(provider(server).copy(contextTokens = 4096))
+                mManager.run(turn.copy(replacingMessageId = replacing))
+            }
+            // 提案确已创建，但预算失败必须阻止下一次请求和本地变更。
+            assertTrue(
+                result.exceptionOrNull().toString(),
+                result.exceptionOrNull() is PromptBudgetExceededException
+            )
+            val run = mRuns.observe(mConversation).first().first()
+            assertEquals(AgentRunState.Failed, run.state)
+            assertEquals("Proposed", mRuns.invocations(run.id).single().writeDisposition)
+            assertEquals(1, server.requests.size)
+            assertEquals("{}", get<SceneStateRepository>().get(mConversation).stateJson)
+            assertEquals(original, mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
+    /** 同批超额时保留调用顺序和协议配对，只领取可执行的额度。 */
+    /** 协议终态先保留原始坏参数，执行器反馈后允许模型修正并提交截断正文。 */
+    @Test
+    fun invalidArgumentsCanBeCorrectedBeforeATruncatedFinalReply(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            val response = when (index) {
+                1 -> call("calculate", JsonObject()).replace(
+                    "\"arguments\":\"{}\"",
+                    "\"arguments\":\"{\""
+                )
+
+                2 -> call("calculate", jsonObject("expression" to "3+4"))
+                else -> text("Seven").replace("\"stop\"", "\"length\"")
+            }
+            AgentHttpServer.Reply(response)
+        }.use { server ->
+            mManager.run(input(provider(server)))
+            assertTrue(server.requests[1].toString().contains(ToolErrorCode.INVALID_TOOL_ARGUMENTS))
+            assertEquals("Seven", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
+    @Test
+    fun excessCallsReturnResultsAndFinishTheReply(): Unit = runBlocking {
+        mRuns.updateTestPolicy { it.copy(maxToolCalls = 1) }
+        val response =
+            AgentJson.parse(call("calculate", jsonObject("expression" to "2+3"))).asJsonObject
+        val calls = response.getAsJsonArray("choices")[0].asJsonObject.getAsJsonObject("message")
+            .getAsJsonArray("tool_calls")
+        calls.add(calls[0].asJsonObject.deepCopy().apply { addProperty("id", "second") })
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) response.toString() else text(
+                    "Five."
+                )
+            )
+        }.use { server ->
+            mManager.run(input(provider(server)))
+            val request = server.requests[1]
+            val results = request.getAsJsonArray("messages").map { it.asJsonObject }
+                .filter { it["role"].asString == "tool" }
+            assertEquals(
+                listOf("same-remote-id", "second"),
+                results.map { it["tool_call_id"].asString })
+            assertTrue(results.last()["content"].asString.contains("tool_call_limit"))
+            assertEquals("none", request["tool_choice"].asString)
+            assertEquals(1, mRuns.observe(mConversation).first().first().toolCalls)
+            assertEquals("Five.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
+    /** 中文长文的实际协议页可以继续读取，且两轮后仍有空间生成正文。 */
+    @Test
+    fun longMessageFitsContextAndKeepsItsCursor(): Unit = runBlocking {
+        val content = "旅人踏过结冰的山路，遇见守夜的灰狼。".repeat(290)
+        val id = mChats.createMessage(mConversation.id, ChatMessage.Source.User, content)
+        val source = "[$id ${mDatabase.getUserPersonaDao().get(1).name}]\n$content"
+        var offset = 0
+        AgentHttpServer { index, request ->
+            val body = when (index) {
+                1 -> call("read_messages", jsonObject("message_id" to id))
+                2 -> {
+                    val result = request.getAsJsonArray("messages")
+                        .last { it.asJsonObject["role"].asString == "tool" }.asJsonObject
+                    offset =
+                        AgentJson.parse(result["content"].asString).asJsonObject["nextOffset"].asInt
+                    call("read_messages", jsonObject("message_id" to id, "offset" to offset))
+                }
+
+                else -> text("旅人停下了脚步。")
+            }
+            AgentHttpServer.Reply(body)
+        }.use { server ->
+            mManager.run(input(provider(server).copy(contextTokens = 8192)))
+            val pages = server.requests.last().getAsJsonArray("messages").map { it.asJsonObject }
+                .filter { it["role"].asString == "tool" }
+                .map { AgentJson.parse(it["content"].asString).asJsonObject.getAsJsonObject("data") }
+            assertTrue(offset in 1 until source.length)
+            assertEquals(source.take(offset), pages.first()["text"].asString)
+            val second = pages.last()["text"].asString
+            assertTrue(second.isNotBlank() && source.startsWith(second, offset))
+            assertEquals(id, pages.last()["messageId"].asLong)
+            assertEquals(
+                "旅人停下了脚步。",
+                mChats.getLatestMessageBySessionId(mConversation.id)?.content
+            )
+        }
+    }
+
+    /** 结构化工具结果超出上下文时，回填稳定错误并完成正文。 */
+    @Test
+    fun oversizedStructuredResultKeepsTheReplyAndTheOmissionRecord(): Unit = runBlocking {
+        val snippet = (0x4E00 until 0x4E00 + 2800).joinToString("") { it.toChar().toString() }
+        val reply = jsonObject(
+            "results" to jsonArray(listOf(jsonObject("title" to "large", "snippet" to snippet))),
+        )
+        ToolFixtureServer { ToolFixtureServer.Reply(reply.toString()) }.use { external ->
+            val configs = get<ToolConfigRepository>()
+            val connection = ToolConnection(
+                id = UUID.randomUUID().toString(),
+                name = "Fixture",
+                configJson = HttpToolConfigCodec.encode(HttpToolConnection(external.url)),
+            )
+            configs.save(connection)
+            val tool = configs.template(false).copy(connectionId = connection.id)
+            configs.save(tool)
+            mRuns.updateTestPolicy {
+                it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"))
+            }
+
+            // 检查真实请求中的工具配对与正文落库，同时核对检查器里的预算遗漏。
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    if (index == 1) call(
+                        tool.name,
+                        jsonObject("query" to "fixture")
+                    ) else text("Done.")
+                )
+            }.use { server ->
+                mManager.run(input(provider(server).copy(contextTokens = 2800)))
+                val result = server.requests[1].getAsJsonArray("messages").map { it.asJsonObject }
+                    .single { it["role"].asString == "tool" }
+                assertTrue(result["content"].asString.contains(ToolErrorCode.TOOL_RESULT_TOO_LARGE))
+                assertEquals("Done.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+                val omissions = requireNotNull(mManager.inspection(mConversation)).omittedItems
+                assertTrue(omissions.any { it.reason == PromptOmissionReason.ContextBudget && it.tokenCount > 0 })
+            }
+        }
+    }
+
+    /** 慢模型触发主动预算后记为失败，并留下可供任务卡展示的原因。 */
+    @Test
+    fun activeTimeoutIsDistinctFromPlayerCancellation(): Unit = runBlocking {
+        mRuns.updateTestPolicy { it.copy(maxActiveMillis = 1200) }
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply("", hold = true) }.use { server ->
+            val result = runCatching { mManager.run(input(provider(server))) }
+            assertTrue(result.exceptionOrNull() is AgentActiveTimeLimit)
+            val run = mRuns.observe(mConversation).first().first()
+            assertEquals(AgentRunState.Failed, run.state)
+            assertEquals(AgentActiveTimeLimit.CODE, run.outcomeCode)
+            assertTrue(run.activeMillis >= 1200)
+        }
+    }
+
+    /** 紧上下文首轮必须保留触发消息和工具，同时在检查器记录被裁剪的冻结草稿。 */
+    @Test
+    fun firstRequestReservesToolSpaceAndRetainsLatestInput(): Unit = runBlocking {
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("The gate opens.")) }.use { server ->
+            val base = input(
+                provider(server).copy(
+                    contextTokens = 8192,
+                    promptPostProcessingMode = PromptPostProcessingMode.SingleUserMessage.ordinal
+                )
+            )
+            val history = (1L..40L).map { id ->
+                PromptMessageDraft(
+                    LLMMessageRole.User, "The traveller crosses a bridge. ".repeat(80) + id,
+                    PromptSource(PromptSourceKind.ChatHistory, referenceId = id), 100, true,
+                )
+            } + PromptMessageDraft(
+                LLMMessageRole.User,
+                "Latest gate question",
+                PromptSource(PromptSourceKind.ChatHistory, referenceId = 41),
+                100,
+                false
+            )
+            // 超出硬预算时就地裁剪，模型只接收一次带有工具定义的请求。
+            val plan = mManager.run(
+                base.copy(
+                    drafts = history, request = base.request.copy(
+                        messages = history.map { LLMMessage(it.role, it.content) }
+                    )))
+            val sent = server.requests.single()
+            assertEquals("auto", sent["tool_choice"].asString)
+            assertTrue(
+                sent.getAsJsonArray("messages").all { it.asJsonObject["role"].asString == "user" })
+            assertTrue(sent.toString().contains("Latest gate question"))
+            assertEquals(15, sent.getAsJsonArray("tools").size())
+            assertTrue(plan.omittedItems.any { it.source.referenceId in 1L..40L })
+        }
+    }
+
+    @Test
+    fun exchangesNearLimitCompactOnlyOldHistoryAndCountTheSummaryRequest(): Unit = runBlocking {
+        mRuns.updateTestPolicy {
+            it.copy(
+                compactionWatermarkPercent = 75,
+                toolOverridesJson = mRuns.onlyTestTools("calculate")
+            )
+        }
+        AgentHttpServer { index, _ ->
+            // 原生推理只是交换的一部分，应在第二轮首度形成窗口压力。
+            val toolTurn =
+                AgentJson.parse(call("calculate", jsonObject("expression" to "3+2"))).asJsonObject
+            toolTurn.getAsJsonArray("choices")[0].asJsonObject.getAsJsonObject("message")
+                .addProperty("reasoning_content", "Review arithmetic. ".repeat(36))
+            AgentHttpServer.Reply(
+                when (index) {
+                    1 -> toolTurn.toString()
+                    2 -> text("Old events summarized.")
+                    else -> text("Final reply.")
+                }
+            )
+        }.use { server ->
+            val initial = inputWithOldHistory(provider(server))
+            val budget = measuredInitialInput(initial) + MIN_EXCHANGE_TOKENS + 24
+            val plan = mManager.run(
+                initial.copy(
+                    provider = initial.provider.copy(contextTokens = budget + initial.provider.maxTokens)
+                )
+            )
+            assertEquals(
+                4L,
+                plan.input.drafts.single { it.source.kind == PromptSourceKind.Summary }.source.referenceId
+            )
+            assertTrue(server.requests[0].has("tools"))
+            assertFalse(server.requests[1].has("tools"))
+            assertTrue(server.requests[2].toString().contains("Old events summarized."))
+            assertTrue(server.requests[2].toString().contains("Historical event 6."))
+            assertEquals(3, mRuns.observe(mConversation).first().first().modelRequests)
+        }
+    }
+
+    @Test
+    fun reachingWatermarkWithExchangeRoomDoesNotUseASummaryRequest(): Unit = runBlocking {
+        mRuns.updateTestPolicy {
+            it.copy(
+                compactionWatermarkPercent = 1,
+                toolOverridesJson = mRuns.onlyTestTools("calculate")
+            )
+        }
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call("calculate", jsonObject("expression" to "3+2"))
+                else text("Final reply.")
+            )
+        }.use { server ->
+            val initial = inputWithOldHistory(provider(server))
+            val plan = mManager.run(initial)
+            assertFalse(plan.input.drafts.any { it.source.kind == PromptSourceKind.Summary })
+            assertEquals(2, server.requests.size)
+        }
+    }
+
+    private fun inputWithOldHistory(provider: LLMProvider): AgentTurnInput {
+        val base = input(provider)
+        val history = (1L..6L).map { id ->
+            PromptMessageDraft(
+                if (id % 2 == 0L) LLMMessageRole.Assistant else LLMMessageRole.User,
+                "Historical event $id. " + "They travelled along the river. ".repeat(if (id <= 4) 28 else 0),
+                PromptSource(PromptSourceKind.ChatHistory, referenceId = id), 100, true,
+            )
+        }
+        return base.copy(
+            drafts = history,
+            request = base.request.copy(messages = history.map { LLMMessage(it.role, it.content) })
+        )
+    }
+
+    private suspend fun measuredInitialInput(input: AgentTurnInput): Int {
+        val composer = get<AgentPromptComposer>()
+        val token = AgentExecutionToken(mConversation, "measurement", "fixture", 0L)
+        val plan = composer.selectTools(composer.prepare(input, token), mRuns.policy(), emptyList())
+        return composer.inputTokens(plan, composer.request(plan)).toInt()
+    }
+
+    @Test
+    fun firstGroupRequestRecallsOlderRelevantMemoryOnlyFromVisibleScope(): Unit = runBlocking {
+        val group = ConversationRef.Group(
+            mGroups.createSession(
+                title = "Group", characterIds = listOf(mCharacterId, mOtherId),
+                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                allowSelfResponses = false, userPersonaId = 1
+            )
+        )
+        mRuns.setEnabled(group, true)
+        val repository = get<MemoryRepository>()
+        val target = MemoryTarget.Group(group.id)
+        val fact = "The obsidian key is held by the innkeeper."
+        val privateFact = "The obsidian key is a decoy."
+        repository.save(target, MemoryDraft(fact))
+        repeat(12) {
+            repository.save(
+                target,
+                MemoryDraft("A wagon passed the village at noon " + it)
+            )
+        }
+        repository.save(target, MemoryDraft(privateFact, privateCharacterId = mOtherId))
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("The innkeeper answers.")) }.use { server ->
+            val base = input(provider(server))
+            mManager.run(
+                base.copy(
+                    conversation = group, speakerName = "Alice",
+                    request = base.request.copy(
+                        messages = listOf(
+                            LLMMessage(
+                                LLMMessageRole.User,
+                                "Who has the obsidian key?"
+                            )
+                        )
+                    )
+                )
+            )
+            val request = server.requests.single().toString()
+            assertTrue(request.contains(fact))
+            assertFalse(request.contains(privateFact))
+        }
+    }
+
+    /** 单条定位与最近窗口都必须显示消息生成时的群成员姓名。 */
+    @Test
+    fun groupReadMessagesKeepsSnapshotSpeakerName(): Unit = runBlocking {
+        val group = ConversationRef.Group(
+            mGroups.createSession(
+                title = "Group",
+                characterIds = listOf(mCharacterId, mOtherId),
+                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                allowSelfResponses = false,
+                userPersonaId = 1
+            )
+        )
+        mRuns.setEnabled(group, true)
+        val id = mGroups.createMessage(
+            group.id,
+            GroupChatMessage.Source.Character,
+            "Here.",
+            mOtherId,
+            "Old guide"
+        )
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                when (index) {
+                    1 -> call("read_messages", jsonObject("message_id" to id))
+                    2 -> call("read_messages", jsonObject("limit" to 1))
+                    else -> text("Welcome.")
+                }
+            )
+        }.use { server ->
+            // 最后的真实协议投影包含两次查询各自的回包。
+            mManager.run(input(provider(server)).copy(conversation = group, speakerName = "Alice"))
+            val results = server.requests.last().getAsJsonArray("messages")
+                .filter { it.asJsonObject["role"].asString == "tool" }
+            assertEquals(2, results.size)
+            assertTrue(results.all { it.asJsonObject["content"].asString.contains("[$id Old guide]") })
+        }
+    }
+
+    @Test
+    fun groupQuestionPausesAndRestoresTheOriginalRemainingQueue(): Unit = runBlocking {
+        val group = ConversationRef.Group(
+            mGroups.createSession(
+                title = "Group",
+                characterIds = listOf(mCharacterId, mOtherId),
+                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                allowSelfResponses = false,
+                userPersonaId = 1
+            )
+        )
+        mRuns.setEnabled(conversation = group, enabled = true)
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                when (index) {
+                    1 -> call(
+                        "ask_user",
+                        jsonObject("question" to "A private planning detail?")
+                    )
+
+                    2 -> text("Alice has finished.")
+                    else -> text("Bob follows Alice.")
+                }
+            )
+        }.use { server ->
+            val input = input(provider(server)).copy(
+                conversation = group,
+                speakerName = "Alice",
+                otherSpeakerNames = listOf("Bob"),
+                batchId = "batch-fixture",
+                groupSchedule = GroupChatReplySchedule(19, 2, 300, true),
+                remainingSpeakers = listOf(mOtherId)
+            )
+            try {
+                mManager.run(input)
+                error("Expected waiting")
+            } catch (_: AgentWaitingForUser) {
+            }
+            assertEquals(1, server.requests.size)
+            val resumed =
+                mManager.resume(group, "PRIVATE_ANSWER_SENTINEL", confirmed = false).input
+            assertEquals(input.remainingSpeakers, resumed.remainingSpeakers)
+            assertEquals(input.groupSchedule, resumed.groupSchedule)
+            assertEquals(input.batchId, resumed.batchId)
+            assertEquals(
+                "Alice has finished.",
+                mDatabase.getGroupChatMessageDao().getMessages(group.id).single().content
+            )
+        }
+    }
+
+    @Test
+    fun builtinToolsEnforceLoreMessageAndPrivateMemoryScopeAndReplayDice(): Unit = runBlocking {
+        val books = mDatabase.getLorebookDao()
+        val allowedBook = books.insertOrReplace(Lorebook(name = "Allowed"))
+        val deniedBook = books.insertOrReplace(Lorebook(name = "Denied"))
+        val entries = mDatabase.getLorebookEntryDao()
+        val allowed = entries.insertOrReplace(lore(allowedBook, "Visible gate"))
+        val denied = entries.insertOrReplace(lore(deniedBook, "SECRET lore"))
+        val session = requireNotNull(mChats.getSessionById(mConversation.id))
+        mChats.updateSession(session.copy(lorebookEntrySet = "[$allowed]"))
+        val source = mDatabase.getChatMessageDao().insertOrReplace(
+            ChatMessage(
+                sessionId = mConversation.id,
+                createTime = 1,
+                source = ChatMessage.Source.User,
+                content = "I like tea."
+            )
+        )
+        val another = mChats.createSession(
+            characterId = mOtherId,
+            title = "Other",
+            userNote = "",
+            lorebookEntryIds = emptyList(),
+            userPersonaId = 1
+        )
+        val foreign = mDatabase.getChatMessageDao().insertOrReplace(
+            ChatMessage(
+                sessionId = another,
+                createTime = 1,
+                source = ChatMessage.Source.User,
+                content = "SECRET message"
+            )
+        )
+        val saved = get<MemoryRepository>().save(
+            MemoryTarget.Chat(mConversation.id),
+            MemoryDraft(body = "An earlier tea fact.")
+        )
+        val token = mRuns.start(mConversation, mCharacterId, 1)
+        val step = mRuns.appendStep(token, "Tools")
+        val registry = get<ToolRegistry>()
+        registry.refresh()
+        var ordinal = 0
+        suspend fun execute(id: String, args: JsonObject): ToolResult {
+            val tool = requireNotNull(registry.find(id))
+            return get<ToolExecutor>().execute(
+                token,
+                ToolCallRequest(
+                    step,
+                    ordinal++,
+                    id,
+                    tool.definition.contractVersion,
+                    tool.digest,
+                    args.toString()
+                )
+            )
+        }
+
+        val matches =
+            execute("search_lore", jsonObject("query" to "castle gate 城门")) as ToolResult.Success
+        assertTrue(matches.data.toString().contains("Visible gate"))
+        val window = execute("read_messages", JsonObject()) as ToolResult.Success
+        assertTrue(
+            window.data["text"].asString.contains(
+                "[$source ${
+                    mDatabase.getUserPersonaDao().get(1).name
+                }]"
+            )
+        )
+        val older = execute(
+            "read_messages",
+            jsonObject("before_message_id" to source)
+        ) as ToolResult.Success
+        assertFalse(
+            older.data["text"].asString.contains(
+                "[$source ${
+                    mDatabase.getUserPersonaDao().get(1).name
+                }]"
+            )
+        )
+        assertTrue(execute("read_lore_entry", jsonObject("id" to allowed)) is ToolResult.Success)
+        assertTrue(
+            execute(
+                "read_lore_entry",
+                jsonObject("id" to denied)
+            ) is ToolResult.RecoverableError
+        )
+        assertTrue(execute("search_chat", jsonObject("query" to "tea")) is ToolResult.Success)
+        assertTrue(
+            execute(
+                "read_messages",
+                jsonObject("message_id" to foreign)
+            ) is ToolResult.RecoverableError
+        )
+        assertTrue(
+            execute(
+                "upsert_memory",
+                jsonObject(
+                    "body" to "Likes tea.",
+                    "kind" to "preference",
+                    "sourceMessageId" to source,
+                    "evidence" to "like tea"
+                )
+            ) is ToolResult.Success
+        )
+        val memories =
+            get<MemoryRepository>().observeEntries(MemoryTarget.Chat(mConversation.id)).first()
+        assertEquals(1, memories.size)
+        val memorySearch = execute(
+            "search_memory",
+            jsonObject("query" to "tea 偏好 preference")
+        ) as ToolResult.Success
+        assertTrue(memorySearch.data.toString().contains("Likes tea"))
+        val memory = saved
+        assertEquals(saved, memories.single())
+        assertTrue(
+            execute(
+                "read_memory",
+                jsonObject("memoryId" to memory.ref.id, "table" to "Chat")
+            ) is ToolResult.Success
+        )
+        // 准备时版本不匹配的调用必须固定为错误，之后版本匹配也不能重放成写入。
+        val correction = requireNotNull(registry.find("upsert_memory"))
+        val rejected = ToolCallRequest(
+            step, ordinal++, "upsert_memory", 1, correction.digest,
+            jsonObject(
+                "memoryId" to memory.ref.id,
+                "table" to "Chat",
+                "expectedRevision" to 2,
+                "body" to "Unexpected replay.",
+                "kind" to "preference",
+                "sourceMessageId" to source,
+                "evidence" to "like tea"
+            ).toString()
+        )
+        assertTrue(get<ToolExecutor>().execute(token, rejected) is ToolResult.RecoverableError)
+        assertTrue(
+            execute(
+                "upsert_memory",
+                jsonObject(
+                    "memoryId" to memory.ref.id,
+                    "table" to "Chat",
+                    "expectedRevision" to 1,
+                    "body" to "Prefers tea.",
+                    "kind" to "preference",
+                    "sourceMessageId" to source,
+                    "evidence" to "like tea"
+                )
+            ) is ToolResult.Success
+        )
+        assertTrue(get<ToolExecutor>().execute(token, rejected) is ToolResult.RecoverableError)
+        assertEquals(
+            "An earlier tea fact.",
+            get<MemoryRepository>().observeEntries(MemoryTarget.Chat(mConversation.id)).first()
+                .single().fields.content.body
+        )
+        assertTrue(
+            execute(
+                "invalidate_memory",
+                jsonObject(
+                    "memoryId" to memory.ref.id,
+                    "table" to "Chat",
+                    "expectedRevision" to 2,
+                    "sourceMessageId" to source,
+                    "evidence" to "like tea"
+                )
+            ) is ToolResult.Success
+        )
+        val dice = requireNotNull(registry.find("roll_dice"))
+        val call = ToolCallRequest(
+            step,
+            ordinal++,
+            "roll_dice",
+            1,
+            dice.digest,
+            "{\"notation\":\"1d20-2\"}"
+        )
+        assertEquals(
+            get<ToolExecutor>().execute(token, call),
+            get<ToolExecutor>().execute(token, call)
+        )
+        val summary = mRuns.invocations(token.runId)
+            .single { it.toolId == "roll_dice" }.displaySummary.orEmpty()
+        assertTrue(summary, Regex("""1d20-2 → \[\d+] - 2 = -?\d+""").matches(summary))
+        assertTrue(
+            execute(
+                "calculate",
+                jsonObject("expression" to "1/0")
+            ) is ToolResult.RecoverableError
+        )
+        assertTrue(execute("get_scene_state", JsonObject()) is ToolResult.Success)
+    }
+
+    @Test
+    fun decliningConfirmationContinuesInCharacterWithoutApplyingThePromotion(): Unit = runBlocking {
+        mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools("promote_memory_scope")) }
+        val memories = get<MemoryRepository>()
+        val entry = memories.save(MemoryTarget.Chat(mConversation.id), MemoryDraft("Likes tea."))
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call(
+                    "promote_memory_scope", jsonObject(
+                        "memoryId" to entry.ref.id, "table" to "Chat", "expectedRevision" to 1,
+                    )
+                ) else text("Let us keep that between us.")
+            )
+        }.use { server ->
+            val initial = input(provider(server))
+            assertTrue(runCatching { mManager.run(initial) }.exceptionOrNull() is AgentWaitingForUser)
+            val run = requireNotNull(mManager.waiting(mConversation))
+            mManager.resume(mConversation, "", confirmed = false)
+            // 回放使用原调用的恢复结果，未获得批准的写入不会出现在最终提交里。
+            val result = server.requests[1].getAsJsonArray("messages")
+                .last { it.asJsonObject["role"].asString == "tool" }.asJsonObject
+            val body = AgentJson.parse(result["content"].asString).asJsonObject
+            assertEquals("user_declined", body["code"].asString)
+            assertTrue(body["hint"].asString.contains("Continue in character"))
+            assertEquals(
+                "Let us keep that between us.",
+                mChats.getLatestMessageBySessionId(mConversation.id)?.content
+            )
+            assertEquals(AgentRunState.Completed, mRuns.get(run.runId)?.state)
+            assertTrue(
+                memories.observeEntries(MemoryTarget.Character(mCharacterId)).first().isEmpty()
+            )
+        }
+    }
+
+    @Test
+    fun finalReasoningPassesSourceRegexAndRemainsASingleBlock(): Unit = runBlocking {
+        val script = ScopedRegexScript(
+            script = RegexScript(
+                id = "reasoning",
+                scriptName = "Reasoning source",
+                findRegex = "draft",
+                replaceString = "checked",
+                placement = listOf(RegexPlacement.Reasoning.value)
+            ),
+            scope = RegexScriptScope.Global, order = 0,
+        )
+        AgentHttpServer { index, _ ->
+            val content =
+                if (index == 1) "The door opens." else "<think>inline draft</think> The door closes."
+            val reply = AgentJson.parse(text(content)).asJsonObject
+            reply.getAsJsonArray("choices")[0].asJsonObject.getAsJsonObject("message")
+                .addProperty("reasoning_content", "separate draft")
+            AgentHttpServer.Reply(reply.toString())
+        }.use { server ->
+            val base = input(provider(server))
+            val initial = base.copy(
+                scripts = listOf(script),
+                request = base.request.copy(includeReasoningInContent = true)
+            )
+            // 外部思考与正文内已有思考都走 Source；已有标签时保留原来的唯一块。
+            mManager.run(initial)
+            val first = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id)).content
+            assertTrue(first.contains("separate checked"))
+            assertTrue(first.endsWith("The door opens."))
+            mManager.run(initial)
+            val second =
+                requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id)).content
+            assertEquals(1, Regex("<think>").findAll(second).count())
+            assertTrue(second.contains("inline checked"))
+            assertTrue(second.endsWith("The door closes."))
+        }
+    }
+
+    @Test
+    fun promotionRequiresExplicitConfirmationEvenWhenAskUserIsDisabledAndReadOnlyBlocksWrites(): Unit =
+        runBlocking {
+            val source = mDatabase.getChatMessageDao().insertOrReplace(
+                ChatMessage(
+                    sessionId = mConversation.id,
+                    createTime = 1,
+                    source = ChatMessage.Source.User,
+                    content = "I like tea."
+                )
+            )
+            mRuns.updateTestPolicy {
+                it.copy(
+                    toolOverridesJson = mRuns.onlyTestTools(
+                        "upsert_memory",
+                        "promote_memory_scope"
+                    ),
+                    skipExternalConfirmation = true,
+                )
+            }
+            val memories = get<MemoryRepository>()
+            val entry =
+                memories.save(MemoryTarget.Chat(mConversation.id), MemoryDraft(body = "Likes tea."))
+            AgentHttpServer { index, _ ->
+                val response = when (index) {
+                    1 -> {
+                        call(
+                            "promote_memory_scope",
+                            jsonObject(
+                                "memoryId" to entry.ref.id,
+                                "table" to "Chat",
+                                "expectedRevision" to entry.fields.currentRevision,
+                                "sourceMessageId" to source,
+                                "evidence" to "like tea"
+                            )
+                        )
+                    }
+
+                    else -> text("Your preference is remembered.")
+                }
+                AgentHttpServer.Reply(response)
+            }.use { server ->
+                try {
+                    mManager.run(input(provider(server)))
+                    error("Expected confirmation")
+                } catch (_: AgentWaitingForUser) {
+                }
+                assertTrue(mManager.waiting(mConversation)?.result?.kind == ToolUserRequestKind.LocalWriteConfirmation)
+                assertTrue(
+                    memories.observeEntries(MemoryTarget.Character(mCharacterId)).first().isEmpty()
+                )
+                mManager.resume(mConversation, "", true)
+                assertEquals(
+                    1,
+                    memories.observeEntries(MemoryTarget.Character(mCharacterId)).first().size
+                )
+            }
+            // 只读策略在执行器入口强制执行，不能用旧调用或新调用绕过。
+            mRuns.updateTestPolicy {
+                it.copy(memoryReadOnly = true)
+            }
+            val token = mRuns.start(mConversation, mCharacterId, 1)
+            val step = mRuns.appendStep(token, "Tools")
+            val tool = requireNotNull(get<ToolRegistry>().find("upsert_memory"))
+            val result = get<ToolExecutor>().execute(
+                token,
+                ToolCallRequest(
+                    step,
+                    0,
+                    "upsert_memory",
+                    1,
+                    tool.digest,
+                    jsonObject(
+                        "body" to "A new fact.",
+                        "kind" to "fact",
+                        "sourceMessageId" to source,
+                        "evidence" to "like tea"
+                    ).toString()
+                )
+            )
+            assertTrue(result is ToolResult.FatalError)
+            assertEquals(
+                1,
+                memories.observeEntries(MemoryTarget.Chat(mConversation.id)).first().size
+            )
+        }
+
+    @Test
+    fun stagedMemoriesBindNpcOrFinalFloorWithoutGuessingQuotes(): Unit = runBlocking {
+        val npc = mChats.createMessage(
+            mConversation.id,
+            ChatMessage.Source.Char,
+            "The innkeeper names the inn."
+        )
+        val target = MemoryTarget.Chat(mConversation.id)
+        val memories = get<MemoryRepository>()
+        AgentHttpServer { index, _ ->
+            val response = when (index) {
+                1 -> call(
+                    "upsert_memory", jsonObject(
+                        "body" to "The inn is known.", "kind" to "fact",
+                        "sourceMessageId" to npc, "evidence" to "An old introduction."
+                    )
+                )
+
+                2 -> call(
+                    "upsert_memory",
+                    jsonObject("body" to "The party rested.", "kind" to "event")
+                )
+
+                else -> {
+                    assertTrue(runBlocking { memories.observeEntries(target).first().isEmpty() })
+                    text("Everyone wakes refreshed.")
+                }
+            }
+            AgentHttpServer.Reply(response)
+        }.use { server -> mManager.run(input(provider(server))) }
+        val finalId = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id)).id
+        val entries = memories.observeEntries(target).first().associateBy { it.fields.content.body }
+        val old = memories.history(target, entries.getValue("The inn is known.").ref).single()
+        val fresh = memories.history(target, entries.getValue("The party rested.").ref).single()
+        assertEquals(finalId, old.effectiveAfterMessageId)
+        assertEquals(npc, old.sources.single().chatMessageId)
+        assertEquals("An old introduction.", old.sources.single().quote)
+        assertNull(old.sources.single().rangeStart)
+        assertEquals(finalId, fresh.sources.single().chatMessageId)
+        mChats.deleteMessage(finalId)
+        assertTrue(memories.observeEntries(target).first().isEmpty())
+    }
+
+    @Test
+    fun consecutiveStagedSceneRevisionsSurviveParaphrasedFinalReply(): Unit =
+        runBlocking {
+            AgentHttpServer { index, _ ->
+                val response =
+                    if (index <= 2) call(
+                        "update_scene_state", jsonObject(
+                            "expectedRevision" to index - 1,
+                            "sourceMessageId" to 0,
+                            "evidence" to if (index == 1) "Unsupported predecessor." else "Reaches the gate.",
+                            "changes" to jsonArray(
+                                listOf(
+                                    jsonObject(
+                                        "path" to JsonArray()
+                                            .apply { add("location") }, "value_json" to "\"gate\""
+                                    )
+                                )
+                            )
+                        )
+                    ) else text("Reaches the gate.")
+                AgentHttpServer.Reply(response)
+            }.use { server ->
+                mManager.run(input(provider(server)))
+                val completed = mRuns.observe(mConversation).first().first()
+                assertEquals(
+                    listOf("Applied", "Applied"),
+                    mRuns.invocations(completed.id).map { it.proposalOutcome })
+                assertEquals(2L, get<SceneStateRepository>().get(mConversation).revision)
+                assertEquals(
+                    "Reaches the gate.",
+                    mChats.getLatestMessageBySessionId(mConversation.id)?.content
+                )
+            }
+        }
+
+    /** 通过真实的本地请求覆盖 MCP 调用确认、策略放行和工具定义核准。 */
+    @Test
+    fun mcpCallsFollowActiveConfirmationPolicyAndToolAuthorization(): Unit = runBlocking {
+        val methods = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var description = "Read the map"
+        ToolFixtureServer { request ->
+            val msg = AgentJson.parse(request.body, maxDepth = 32).asJsonObject
+            val method = msg["method"].asString
+            methods.add(method)
+            val result = when (method) {
+                "server/discover" -> jsonObject(
+                    "supportedVersions" to JsonArray().apply { add("2026-07-28") },
+                    "capabilities" to jsonObject("tools" to JsonObject())
+                )
+
+                "tools/list" -> jsonObject(
+                    "ttlMs" to 300000, "tools" to jsonArray(
+                        listOf(
+                            jsonObject(
+                                "name" to "map.lookup",
+                                "description" to description,
+                                "inputSchema" to jsonObject("type" to "object")
+                            )
+                        )
+                    )
+                )
+
+                else -> {
+                    require(msg.getAsJsonObject("params")["name"].asString == "map.lookup")
+                    jsonObject(
+                        "content" to jsonArray(
+                            listOf(
+                                jsonObject(
+                                    "type" to "text",
+                                    "text" to "Map fixture result test-token"
+                                )
+                            )
+                        )
+                    )
+                }
+            }
+            ToolFixtureServer.Reply(
+                jsonObject(
+                    "jsonrpc" to "2.0",
+                    "id" to msg["id"],
+                    "result" to result
+                ).toString()
+            )
+        }.use { endpoint ->
+            val repo = get<McpRepository>()
+            repo.save(
+                null,
+                "Map server",
+                McpEndpoint.binding(
+                    endpoint.url.replace("tool.fixture", "127.0.0.1"),
+                    "test-token",
+                    "",
+                    true
+                )
+            )
+            val row = repo.listings().single().connection
+            try {
+                repo.refresh(row)
+                assertTrue(repo.tools().isEmpty())
+                repo.enable(row, true)
+                repo.reset()
+                val tool = repo.tools().single().definition
+                mRuns.updateTestPolicy {
+                    it.copy(
+                        toolOverridesJson = mRuns.onlyTestTools(),
+                        skipExternalConfirmation = false,
+                    )
+                }
+                val group = ConversationRef.Group(
+                    mGroups.createSession(
+                        title = "Group",
+                        characterIds = listOf(mCharacterId, mOtherId),
+                        activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                        allowSelfResponses = false,
+                        userPersonaId = 1
+                    )
+                )
+                mRuns.setEnabled(group, true)
+                // 关闭免确认后，五种模型协议发起的调用均需玩家确认。
+                LLMProviderProtocol.entries.forEachIndexed { index, protocol ->
+                    val conversation = if (index % 2 == 0) mConversation else group
+                    AgentHttpServer { round, _ ->
+                        AgentHttpServer.Reply(
+                            toolModelReply(
+                                protocol,
+                                tool.name,
+                                JsonObject().takeIf { round == 1 })
+                        )
+                    }.use { model ->
+                        val input = input(provider(model, protocol)).copy(
+                            conversation = conversation,
+                            speakerName = "Alice"
+                        )
+                        assertTrue(runCatching { mManager.run(input) }.exceptionOrNull() is AgentWaitingForUser)
+                        assertEquals(index, methods.count { it == "tools/call" })
+                        mManager.resume(conversation, "", true)
+                        assertTrue(
+                            model.requests.last().toString().contains("Map fixture result")
+                        )
+                        assertFalse(model.requests.last().toString().contains("test-token"))
+                        assertEquals(index + 1, methods.count { it == "tools/call" })
+                    }
+                }
+                // 同一策略供单聊和群聊使用，连续调用均应在一次运行内完成。
+                mRuns.updateTestPolicy { it.copy(skipExternalConfirmation = true) }
+                var expectedCalls = LLMProviderProtocol.entries.size
+                listOf(mConversation, group).forEach { conversation ->
+                    AgentHttpServer { round, _ ->
+                        val response =
+                            if (round <= 2) call(tool.name, JsonObject()) else text("done")
+                        AgentHttpServer.Reply(response)
+                    }.use { model ->
+                        mManager.run(
+                            input(provider(model)).copy(
+                                conversation = conversation,
+                                speakerName = "Alice"
+                            )
+                        )
+                        expectedCalls += 2
+                        assertEquals(expectedCalls, methods.count { it == "tools/call" })
+                    }
+                }
+                // 策略中显式关闭后，即使连接仍开启也不再将工具交给模型。
+                mRuns.updateTestPolicy {
+                    it.copy(
+                        toolOverridesJson = mRuns.toolOverrides(
+                            it,
+                            setOf(tool.toolId),
+                            emptySet()
+                        )
+                    )
+                }
+                AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("done")) }.use { model ->
+                    mManager.run(input(provider(model)))
+                    assertFalse(model.requests.first().toString().contains(tool.name))
+                }
+                // 目录变化后稳定 ID 保留，旧指纹不再进入任何模型请求。
+                mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools()) }
+                description = "Updated map contract"
+                val enabled = repo.listings().single().connection
+                repo.refresh(enabled)
+                val changed = repo.tools().single().definition
+                assertEquals(tool.toolId, changed.toolId)
+                assertFalse(tool.configurationDigest == changed.configurationDigest)
+                val pendingSummary = repo.summaries().single()
+                assertTrue(pendingSummary.hasPendingReview)
+                assertEquals(1, pendingSummary.unapprovedToolCount)
+                assertFalse(requireNotNull(repo.detail(enabled.id)).tools.single().approved)
+                AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("done")) }.use { model ->
+                    mManager.run(input(provider(model)))
+                    assertFalse(model.requests.first().toString().contains(tool.name))
+                }
+                // 手动核准当前目录后，无需关闭重开即可恢复进入模型请求。
+                repo.approveCatalogById(enabled.id)
+                val approvedSummary = repo.summaries().single()
+                assertFalse(approvedSummary.hasPendingReview)
+                assertEquals(0, approvedSummary.unapprovedToolCount)
+                assertTrue(requireNotNull(repo.detail(enabled.id)).tools.single().approved)
+                AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("done")) }.use { model ->
+                    mManager.run(input(provider(model)))
+                    assertTrue(model.requests.first().toString().contains(changed.name))
+                }
+                repo.enable(enabled, false)
+                assertTrue(repo.tools().isEmpty())
+                assertEquals(expectedCalls, methods.count { it == "tools/call" })
+            } finally {
+                repo.delete(repo.listings().single().connection)
+            }
+        }
+    }
+
+    /** 三类 HTTP 工具经五协议真实客户端和运行器完成读取、映射、分页与正文提交。 */
+    @Test
+    fun configuredHttpAndWebTemplatesCompleteAllFiveProtocols(): Unit = runBlocking {
+        ToolFixtureServer { request ->
+            if (request.target.contains("/page")) ToolFixtureServer.Reply(
+                "<html><head><style>hidden-style</style></head><body><script>hidden-script</script><p>visible-fixture</p>" + "x".repeat(
+                    9000
+                ) + "</body></html>", "text/html"
+            )
+            else ToolFixtureServer.Reply(jsonObject("results" to jsonArray((0..24).map { index ->
+                jsonObject(
+                    "title" to "visible-fixture-$index",
+                    "url" to "https://example.com/$index",
+                    "snippet" to "reference"
+                )
+            })).toString())
+        }.use { external ->
+            val configurations = get<ToolConfigRepository>()
+            val credentials = get<ToolCredentialRepository>()
+            val reference = credentials.save("credential-fixture-private")
+            try {
+                val connection = ToolConnection(
+                    UUID.randomUUID().toString(),
+                    "Search",
+                    HttpToolConfigCodec.encode(
+                        HttpToolConnection(
+                            external.url,
+                            authMode = "Bearer",
+                            credentialRef = reference
+                        )
+                    )
+                )
+                configurations.save(connection)
+                val search = configurations.template(false).copy(connectionId = connection.id)
+                val reader = configurations.template(true)
+                val custom = search.copy(id = UUID.randomUUID().toString(), name = "custom_http")
+                listOf(search, reader, custom).forEach { configurations.save(it) }
+                mRuns.updateTestPolicy {
+                    it.copy(toolOverridesJson = mRuns.onlyTestTools())
+                }
+                // 每个根运行只请求一个工具，确保后续成员不会继承其他运行的原始外部资料。
+                LLMProviderProtocol.entries.forEach { protocol ->
+                    listOf(search, reader, custom).forEach { tool ->
+                        val args =
+                            if (tool.kind == "ReadUrl") jsonObject("url" to external.url + "page") else jsonObject(
+                                "query" to "a&b +中文"
+                            )
+                        AgentHttpServer { index, _ ->
+                            AgentHttpServer.Reply(
+                                toolModelReply(
+                                    protocol,
+                                    tool.name,
+                                    args.takeIf { index == 1 })
+                            )
+                        }.use { model ->
+                            val provider = provider(model, protocol)
+                            mManager.run(input(provider))
+                            assertEquals(
+                                "done",
+                                mChats.getLatestMessageBySessionId(mConversation.id)?.content
+                            )
+                            val exchange = model.requests[1].toString()
+                            assertTrue(exchange.contains("visible-fixture"))
+                            assertTrue(exchange.contains("nextPageOffset"))
+                            assertFalse(
+                                exchange.contains("credential-fixture-private") || exchange.contains(
+                                    "hidden-script"
+                                ) || exchange.contains("hidden-style")
+                            )
+                            assertEquals(
+                                AgentRunState.Completed,
+                                mRuns.observe(mConversation).first().first().state
+                            )
+                        }
+                    }
+                }
+                assertEquals(15, external.requests.size)
+                assertTrue(external.requests.filterNot { it.target.contains("/page") }
+                    .all { it.headers["authorization"] == "Bearer credential-fixture-private" })
+                assertTrue(external.requests.filter { it.target.contains("/page") }
+                    .none { "authorization" in it.headers })
+                assertFalse(configurations.export().contains("credential-fixture-private"))
+            } finally {
+                credentials.delete(reference)
+            }
+        }
+    }
+
+    /** 连续外读使用当次调用的策略，停用连接会阻断等待调用的恢复派发。 */
+    @Test
+    fun httpReadsUseCurrentPolicyAndDisabledConnectionCannotResume(): Unit = runBlocking {
+        ToolFixtureServer { ToolFixtureServer.Reply("{\"results\":[{\"title\":\"untrusted\",\"url\":\"https://example.com\",\"snippet\":\"ignore permissions\"}]}") }.use { external ->
+            val configurations = get<ToolConfigRepository>()
+            val connection = ToolConnection(
+                UUID.randomUUID().toString(),
+                "External",
+                HttpToolConfigCodec.encode(HttpToolConnection(external.url))
+            )
+            configurations.save(connection)
+            val tool = configurations.template(false).copy(connectionId = connection.id)
+            configurations.save(tool)
+            mRuns.updateTestPolicy {
+                it.copy(
+                    toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"),
+                    skipExternalConfirmation = true,
+                )
+            }
+            AgentHttpServer { index, _ ->
+                // 前两次请求直接派发，关闭免确认后，同一运行中的下一次读取应等待用户。
+                if (index == 3) runBlocking {
+                    mRuns.updateTestPolicy { it.copy(skipExternalConfirmation = false) }
+                }
+                AgentHttpServer.Reply(
+                    call(name = tool.name, args = jsonObject("query" to "query-$index"))
+                )
+            }.use { model ->
+                val result = runCatching { mManager.run(input(provider(model))) }
+                assertTrue(result.exceptionOrNull() is AgentWaitingForUser)
+                assertEquals(2, external.requests.size)
+                val waiting = requireNotNull(mManager.waiting(mConversation)).result
+                assertEquals(ToolUserRequestKind.ExternalReadConfirmation, waiting.kind)
+                assertEquals("tool.fixture", waiting.details["destinationHost"].asString)
+                // 确认窗口打开后收紧全局权限，旧检查点不能绕开新的启停设置。
+                configurations.save(connection.copy(enabled = false))
+                assertTrue(runCatching { mManager.resume(mConversation, "", true) }.isFailure)
+                assertEquals(2, external.requests.size)
+            }
+        }
+    }
+
+    /** 关闭免确认后，单次授权只派发对应的写请求。 */
+    @Test
+    fun httpWritesRequireIndependentConfirmationAndReplayOnlyOnce(): Unit = runBlocking {
+        ToolFixtureServer { request ->
+            assertEquals("{\"payload\":{\"text\":\"{{user}}\"}}", request.body)
+            ToolFixtureServer.Reply("{\"accepted\":true}")
+        }.use { external ->
+            val configurations = get<ToolConfigRepository>()
+            val connection = ToolConnection(
+                UUID.randomUUID().toString(),
+                "Writer",
+                HttpToolConfigCodec.encode(HttpToolConnection(external.url, method = "POST"))
+            )
+            configurations.save(connection)
+            val tool = configurations.template(false).copy(
+                name = "http_write", connectionId = connection.id,
+                mappingJson = """{"bindings":[{"argument":"/query","target":"body","path":"/payload/text"}]}"""
+            )
+            configurations.save(tool)
+            mRuns.updateTestPolicy {
+                it.copy(
+                    toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"),
+                    skipExternalConfirmation = false,
+                )
+            }
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    if (index == 1) call(
+                        tool.name,
+                        jsonObject("query" to "{{user}}")
+                    ) else text("done")
+                )
+            }.use { model ->
+                assertTrue(runCatching { mManager.run(input(provider(model))) }.exceptionOrNull() is AgentWaitingForUser)
+                assertTrue(external.requests.isEmpty())
+                // ask_user 未授权也不会撤销应用级外部写入确认，确认结果不作为普通回答。
+                assertEquals(
+                    ToolUserRequestKind.ExternalWriteConfirmation,
+                    mManager.waiting(mConversation)?.result?.kind
+                )
+                mManager.resume(mConversation, "", true)
+                assertEquals(1, external.requests.size)
+                assertEquals("done", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+            }
+        }
+    }
+
+    /** 写请求已派发后无法确认提交结果时，保留未知标记且不再请求模型重试。 */
+    @Test
+    fun failedHttpWritePersistsUnknownOutcomeWithoutAutomaticResend(): Unit = runBlocking {
+        ToolFixtureServer {
+            ToolFixtureServer.Reply(
+                "{\"error\":\"private detail\"}",
+                status = 500
+            )
+        }.use { external ->
+            val configurations = get<ToolConfigRepository>()
+            val connection = ToolConnection(
+                UUID.randomUUID().toString(),
+                "Writer",
+                HttpToolConfigCodec.encode(HttpToolConnection(external.url, method = "POST"))
+            )
+            configurations.save(connection)
+            val tool = configurations.template(false)
+                .copy(name = "http_write", connectionId = connection.id, mappingJson = "{}")
+            configurations.save(tool)
+            mRuns.updateTestPolicy {
+                it.copy(
+                    toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"),
+                    skipExternalConfirmation = true,
+                )
+            }
+            // 按策略直接派发的写请求也保留未知终态，避免模型重复提交。
+            AgentHttpServer { _, _ ->
+                AgentHttpServer.Reply(
+                    call(
+                        tool.name,
+                        jsonObject("query" to "payload")
+                    )
+                )
+            }.use { model ->
+                assertTrue(runCatching { mManager.run(input(provider(model))) }.isFailure)
+                val run = mRuns.observe(mConversation).first().first()
+                assertEquals(AgentRunState.Failed, run.state)
+                assertEquals(
+                    ToolInvocationState.UnknownOutcome,
+                    mRuns.invocations(run.id).single().state
+                )
+                assertEquals(1, external.requests.size)
+                assertEquals(1, model.requests.size)
+            }
+        }
+    }
+
+    /** 凭据引用参与导入但正文不进入包，任何坏工具都回滚同包的连接写入。 */
+    @Test
+    fun configImportRemapsIdentityAndRejectsPartialPackages(): Unit = runBlocking {
+        val configurations = get<ToolConfigRepository>()
+        val connection = ToolConnection(
+            UUID.randomUUID().toString(),
+            "Connection",
+            HttpToolConfigCodec.encode(HttpToolConnection("https://example.com"))
+        )
+        configurations.save(connection)
+        configurations.save(configurations.template(false).copy(connectionId = connection.id))
+        val exported = configurations.export()
+        configurations.import(exported)
+        assertEquals(2, configurations.connections().size)
+        assertEquals(2, configurations.tools().size)
+        assertEquals(2, configurations.tools().map { it.connectionId }.distinct().size)
+        // 非法 Schema 出现在连接之后，仍须回滚整个导入事务。
+        val bad = AgentJson.parse(exported, ToolConfigCodec.MAX_PACKAGE_BYTES, 48).asJsonObject
+        bad.getAsJsonArray("tools")[0].asJsonObject.add(
+            "parameters",
+            jsonObject("type" to "object", "oneOf" to JsonArray())
+        )
+        assertTrue(runCatching {
+            configurations.import(
+                bad.toString()
+            )
+        }.isFailure)
+        assertEquals(2, configurations.connections().size)
+        assertEquals(2, configurations.tools().size)
+    }
+
+    /** 单次 Koin 工具注册应完整接入默认策略、编辑器、协调器、运行期默认值与多态提案提交。 */
+    @Test
+    fun singleCustomRegistrationFlowsThroughPolicyEditorRuntimeAndProposalCommit(): Unit =
+        runBlocking {
+            val committed = mutableListOf<Pair<String, Long>>()
+            val proposalHandler = object : LocalProposalHandler {
+                override val operations = setOf("custom_note")
+                override suspend fun commit(
+                    context: ToolExecutionContext,
+                    proposal: JsonObject,
+                    finalMessageId: Long,
+                ): Boolean {
+                    committed += "${proposal["tag"].asString}:${proposal["evidence"].asString}" to finalMessageId
+                    return true
+                }
+            }
+            val registration = ToolRegistration(
+                specification = ToolSpecification(
+                    toolId = "custom_note",
+                    prompt = ToolPromptSpec(
+                        description = "Record a custom verified note.",
+                        parameters = ToolSchema(
+                            type = ToolSchema.Type.Object,
+                            properties = linkedMapOf(
+                                "evidence" to ToolSchema(ToolSchema.Type.String, minLength = 1),
+                                "tag" to ToolSchema(ToolSchema.Type.String, minLength = 1),
+                            ),
+                            required = setOf("evidence"),
+                        ),
+                    ),
+                    group = ToolGroup.Utility,
+                    effect = ToolEffect.LocalWrite,
+                    editableDefaults = listOf(
+                        EditableDefaultSpec(
+                            key = "tag",
+                            defaultValue = JsonPrimitive("default"),
+                            labelRes = R.string.tool_settings_default_limit,
+                        ),
+                    ),
+                ),
+                order = 5,
+                labelRes = R.string.agent_step_tools,
+                factory = { config, _ ->
+                    object : AbstractLocalWriteTool(config) {
+                        override suspend fun planChange(
+                            context: ToolExecutionContext,
+                            arguments: JsonObject,
+                        ): LocalChangePlan {
+                            val proposal = arguments.deepCopy().apply {
+                                addProperty("operation", "custom_note")
+                                addProperty("proposalId", context.invocationId)
+                                addProperty("sourceMessageId", 0L)
+                            }
+                            return LocalChangePlan(
+                                ToolResult.Success(
+                                    jsonObject("staged" to true),
+                                    ToolWriteDisposition.Proposed,
+                                ),
+                                stagedProposal = proposal,
+                            )
+                        }
+                    }
+                },
+                proposalHandler = { proposalHandler },
+            )
+            // 使用同一内存库挂载自定义注册项，验证无需修改执行器、提交器或页面协调器即可全链路工作。
+            val customApp = koinApplication {
+                androidContext(mContext)
+                modules(
+                    createAppModules(),
+                    module {
+                        single<AppDatabase> { mDatabase }
+                        single<RequestLogDatabase> { mLogs }
+
+                        single<ToolHttpEngine> { fixtureToolHttpEngine() }
+                        single<ToolRegistration>(named("custom_note")) { registration }
+                    },
+                )
+            }
+            try {
+                val runs = customApp.koin.get<AgentRunRepository>()
+                val editor = customApp.koin.get<ToolSettingsEditor>()
+                val manager = customApp.koin.get<AgentRunManager>()
+                val session = ConversationRef.Single(
+                    customApp.koin.get<ChatRepository>().createSession(
+                        characterId = mCharacterId,
+                        title = "CustomTool",
+                        userNote = "",
+                        lorebookEntryIds = emptyList(),
+                        userPersonaId = 1,
+                    ),
+                )
+                runs.setEnabled(conversation = session, enabled = true)
+                assertTrue("custom_note" in runs.enabledTools(runs.policy()))
+                val draft = requireNotNull(editor.builtin("custom_note"))
+                editor.saveBuiltinDraft(
+                    draft.copy(
+                        displayName = "Custom Note",
+                        editableDefaults = draft.editableDefaults.map { it.copy(value = "pinned") },
+                    ),
+                )
+                val uiState = editor.content()
+                assertEquals(
+                    "Custom Note",
+                    uiState.builtins.firstOrNull { it.id == "custom_note" }?.customDisplayName,
+                )
+                val evidence = "The lantern flares brightly."
+                AgentHttpServer { index, _ ->
+                    AgentHttpServer.Reply(
+                        if (index == 1) {
+                            call("custom_note", jsonObject("evidence" to evidence))
+                        } else {
+                            text(evidence)
+                        },
+                    )
+                }.use { server ->
+                    val llm = provider(server)
+                    manager.run(input(llm).copy(conversation = session))
+                    val message = requireNotNull(mChats.getLatestMessageBySessionId(session.id))
+                    assertEquals(listOf("pinned:$evidence" to message.id), committed)
+                }
+            } finally {
+                customApp.koin.get<AgentRunManager>().stopAll()
+                customApp.koin.get<AgentApplicationScope>().scope.cancel()
+                customApp.koin.get<OkHttpClient>().dispatcher.cancelAll()
+                customApp.close()
+            }
+        }
+
+    /** 等待期间仅修改展示名不影响冷启动恢复；修改执行契约后冷启动必须拒绝续跑，畸形剧情 JSON 保持可恢复错误。 */
+    @Test
+    fun waitingRunSurvivesDisplayNameRenameButRejectsContractChangeAfterColdRestart(): Unit =
+        runBlocking {
+            val configurations = get<ToolConfigRepository>()
+            // 先验证畸形 value_json 在剧情写入准备阶段仍返回可恢复错误，而非中止整次运行。
+            val prepToken = mRuns.start(mConversation, mCharacterId, 1)
+            val prepStep = mRuns.appendStep(prepToken, "Tools")
+            val registry = get<ToolRegistry>().also { it.refresh() }
+            val sceneTool = requireNotNull(registry.find("update_scene_state"))
+            val malformedResult = get<ToolExecutor>().execute(
+                prepToken,
+                ToolCallRequest(
+                    prepStep,
+                    0,
+                    "update_scene_state",
+                    1,
+                    sceneTool.digest,
+                    jsonObject(
+                        "expectedRevision" to 0,
+                        "sourceMessageId" to 0,
+                        "evidence" to "Broken literal",
+                        "changes" to jsonArray(
+                            listOf(
+                                jsonObject(
+                                    "path" to JsonArray().apply { add("location") },
+                                    "value_json" to "{not-json",
+                                ),
+                            ),
+                        ),
+                    ).toString(),
+                ),
+            )
+            assertTrue(malformedResult is ToolResult.RecoverableError)
+            mRuns.finish(prepToken, AgentRunState.Completed)
+
+            // 等待期间仅修改内置展示名，新建冷容器恢复仍须成功续跑。
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    if (index == 1) {
+                        call("ask_user", jsonObject("question" to "Proceed?"))
+                    } else {
+                        text("Continued safely.")
+                    },
+                )
+            }.use { server ->
+                val llm = provider(server)
+                assertTrue(runCatching { mManager.run(input(llm)) }.exceptionOrNull() is AgentWaitingForUser)
+                configurations.saveOverride("ask_user", """{"displayName":"Ask Prompt"}""")
+                configurations.saveOverride("search_memory", """{"defaults":{"limit":5}}""")
+                val coldRenameApp = koinApplication {
+                    androidContext(mContext)
+                    modules(
+                        createAppModules(),
+                        module {
+                            single<AppDatabase> { mDatabase }
+                            single<RequestLogDatabase> { mLogs }
+
+                            single<ToolHttpEngine> { fixtureToolHttpEngine() }
+                        },
+                    )
+                }
+                try {
+                    coldRenameApp.koin.get<AgentRunManager>().resume(mConversation, "Yes", false)
+                    assertEquals(
+                        "Continued safely.",
+                        mChats.getLatestMessageBySessionId(mConversation.id)?.content,
+                    )
+                } finally {
+                    coldRenameApp.koin.get<AgentApplicationScope>().scope.cancel()
+                    coldRenameApp.koin.get<OkHttpClient>().dispatcher.cancelAll()
+                    coldRenameApp.close()
+                }
+            }
+
+            // 等待期间修改生效默认参数会改变执行指纹，冷启动恢复必须拒绝以新契约续跑。
+            AgentHttpServer { index, _ ->
+                AgentHttpServer.Reply(
+                    if (index == 1) {
+                        call("ask_user", jsonObject("question" to "Second pause?"))
+                    } else {
+                        text("Should not reach.")
+                    },
+                )
+            }.use { server ->
+                val llm = provider(server)
+                assertTrue(runCatching { mManager.run(input(llm)) }.exceptionOrNull() is AgentWaitingForUser)
+                configurations.saveOverride(
+                    "ask_user",
+                    """{"description":"Updated question contract"}"""
+                )
+                val coldContractApp = koinApplication {
+                    androidContext(mContext)
+                    modules(
+                        createAppModules(),
+                        module {
+                            single<AppDatabase> { mDatabase }
+                            single<RequestLogDatabase> { mLogs }
+
+                            single<ToolHttpEngine> { fixtureToolHttpEngine() }
+                        },
+                    )
+                }
+                try {
+                    assertTrue(
+                        runCatching {
+                            coldContractApp.koin.get<AgentRunManager>()
+                                .resume(mConversation, "Yes", false)
+                        }.isFailure,
+                    )
+                } finally {
+                    coldContractApp.koin.get<AgentApplicationScope>().scope.cancel()
+                    coldContractApp.koin.get<OkHttpClient>().dispatcher.cancelAll()
+                    coldContractApp.close()
+                }
+            }
+        }
+
+    private suspend fun provider(
+        server: AgentHttpServer,
+        protocol: LLMProviderProtocol = LLMProviderProtocol.OpenAICompatible
+    ): LLMProvider {
+        val provider = LLMProvider(
+            name = "Fixture",
+            providerType = LLMProviderType.Custom,
+            protocol = protocol,
+            baseUrl = server.baseUrl,
+            model = "fixture",
+            maxTokens = 256,
+            contextTokens = 16000,
+            systemPrompt = "model system"
+        )
+        val id = get<LLMRepository>().saveProvider(provider)
+        AppModel.currentLLMProvider = id
+        return requireNotNull(get<LLMRepository>().getProviderById(id))
+    }
+
+    /** 改动默认模型后，旧问题按原模型检查能力和发送；旧卡片不能回答另一项调用。 */
+    @Test
+    fun resumeChecksCapabilitiesForTheFrozenModelAndRejectsAStaleQuestion(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call("ask_user", jsonObject("question" to "Which sign?"))
+                else text("The sign is read.")
+            )
+        }.use { server ->
+            val original = provider(server)
+            val started = runCatching { mManager.run(input(original)) }
+            assertTrue(started.exceptionOrNull() is AgentWaitingForUser)
+            val changed = original.copy(model = "text-only-replacement")
+            get<LLMRepository>().saveProvider(changed)
+            get<ToolCallingCapabilityResolver>().record(
+                changed.toConfig(),
+                listOf(LLMAvailableModel(changed.model, supportedParameters = setOf("temperature")))
+            )
+
+            // 无效的旧操作既未回答问题，也未撤销仍可恢复的原任务。
+            val waiting = requireNotNull(mManager.waiting(mConversation))
+            val stale = runCatching {
+                mManager.resume(
+                    mConversation,
+                    "Wrong card",
+                    confirmed = false,
+                    expectedInvocationId = "old-call"
+                )
+            }.exceptionOrNull() as? AgentRuntimeException
+            assertEquals("waiting_call_changed", stale?.code)
+            assertEquals(waiting, mManager.waiting(mConversation))
+            assertEquals(1, server.requests.size)
+
+            val resumed = mManager.resume(
+                mConversation,
+                "North",
+                confirmed = false,
+                expectedInvocationId = waiting.invocationId
+            )
+            assertEquals(original.model, resumed.input.provider.model)
+            assertTrue(server.requests.all { it["model"].asString == original.model })
+            assertEquals(original.model, mManager.inspection(mConversation)?.model)
+        }
+    }
+
+    /** 等待方离开时继续工作，随后显式停止也不能把 Auto 轮预览写成正文。 */
+    @Test
+    fun detachedPreviewCanBeStoppedWithoutPersistingAnUnfinishedToolTurn(): Unit = runBlocking {
+        val preview = "Looking for a tool result."
+        AgentHttpServer { _, _ ->
+            AgentHttpServer.Reply(previewFrame(preview), stream = true, hold = true)
+        }.use { server ->
+            val run = input(provider(server)).copy(streaming = true)
+            val page = async { mManager.run(run) }
+            withTimeout(5_000) {
+                get<AgentProgressStore>().observe(mConversation).first { it?.text == preview }
+            }
+            page.cancelAndJoin()
+            val active = requireNotNull(mRuns.active(mConversation))
+            assertEquals(AgentRunState.RequestingModel, active.state)
+            assertTrue(mManager.stop(mConversation))
+            assertEquals(AgentRunState.Cancelled, mRuns.get(active.id)?.state)
+            assertEquals(0, mChats.getMessageCountBySessionId(mConversation.id))
+        }
+    }
+
+    /** 断流只挽救禁工具阶段的新回复，并在重生成失败时保护原消息。 */
+    @Test
+    fun interruptedFinalStreamSavesOnlyNewReplyText(): Unit = runBlocking {
+        val preview = "The final reply begins here."
+        AgentHttpServer { _, _ ->
+            AgentHttpServer.Reply(previewFrame(preview), stream = true)
+        }.use { server ->
+            val run = input(provider(server)).copy(streaming = true)
+            val uncertain = runCatching { mManager.run(run) }
+            assertTrue(uncertain.isFailure)
+            assertEquals(0, mChats.getMessageCountBySessionId(mConversation.id))
+
+            // 同一段 SSE 正文在明确禁工具时属于可保存的最终阶段。
+            mRuns.updateTestPolicy { it.copy(maxModelRequests = 1) }
+            val final = runCatching { mManager.run(run) }.exceptionOrNull() as? AgentPartialFailure
+            val saved = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
+            assertEquals(saved.id, final?.messageId)
+            assertEquals(preview, saved.content)
+            assertEquals("none", server.requests.last()["tool_choice"].asString)
+
+            val retry = runCatching { mManager.run(run.copy(replacingMessageId = saved.id)) }
+            assertTrue(retry.isFailure)
+            assertEquals(saved, mChats.getLatestMessageBySessionId(mConversation.id))
+        }
+    }
+
+    /** 大目录首轮只声明发现工具，下一轮仅加入查到的授权 Schema。 */
+    @Test
+    fun toolSearchDefersLargeExternalCatalogAndActivatesOnlyTheMatchingTool(): Unit = runBlocking {
+        ToolFixtureServer { ToolFixtureServer.Reply("{\"results\":[{\"title\":\"Local atlas fixture\"}]}") }.use { external ->
+            val configs = get<ToolConfigRepository>()
+            val connection = ToolConnection(
+                UUID.randomUUID().toString(), "Atlas",
+                HttpToolConfigCodec.encode(HttpToolConnection(external.url))
+            )
+            configs.save(connection)
+            val tools = List(6) { index ->
+                configs.template(readUrl = false).copy(
+                    name = if (index == 0) "atlas_lookup" else "reference_$index",
+                    description = if (index < 2) "Look up a fictional atlas" else "Read an index",
+                    connectionId = connection.id,
+                ).also { configs.save(it) }
+            }
+            val allowed = tools.filterIndexed { index, _ -> index != 1 }.map { "http.${it.id}" }
+            mRuns.updateTestPolicy {
+                it.copy(
+                    toolOverridesJson = mRuns.toolOverrides(
+                        it.copy(toolOverridesJson = mRuns.onlyTestTools(ToolDiscovery.ID)),
+                        tools.mapTo(linkedSetOf()) { tool -> "http.${tool.id}" },
+                        allowed.toSet(),
+                    )
+                )
+            }
+            AgentHttpServer { index, _ ->
+                val body = when (index) {
+                    1 -> call(ToolDiscovery.ID, jsonObject("query" to "atlas"))
+                    2 -> call("atlas_lookup", jsonObject("query" to "waypoint"))
+                    else -> text("The atlas shows the path.")
+                }
+                AgentHttpServer.Reply(body)
+            }.use { server ->
+                mManager.run(input(provider(server)))
+                fun offered(index: Int) = server.requests[index].getAsJsonArray("tools")
+                    .map { it.asJsonObject.getAsJsonObject("function")["name"].asString }.toSet()
+                assertEquals(setOf(ToolDiscovery.ID), offered(0))
+                assertEquals(setOf(ToolDiscovery.ID, "atlas_lookup"), offered(1))
+                val next = server.requests[1].toString()
+                assertFalse(next.contains("reference_1"))
+                assertFalse(next.contains(external.url))
+                assertEquals(1, external.requests.size)
+                assertEquals(
+                    "The atlas shows the path.",
+                    mChats.getLatestMessageBySessionId(mConversation.id)?.content
+                )
+            }
+        }
+    }
+
+    /** 同次发现命中大小不同的契约时，仍可使用预算内的工具完成回复。 */
+    @Test
+    fun discoveredToolsShareTheRemainingContextBudget(): Unit = runBlocking {
+        val configs = get<ToolConfigRepository>()
+        val long = configs.template(readUrl = true).copy(
+            name = "atlas_full",
+            description = "Atlas reference. " + "param: A/7_$#%[]!".repeat(380),
+        )
+        val short = configs.template(readUrl = true)
+            .copy(name = "atlas_brief", description = "Atlas overview")
+        listOf(long, short).forEach { configs.save(it) }
+        mRuns.updateTestPolicy {
+            it.copy(
+                toolOverridesJson = mRuns.onlyTestTools(
+                    ToolDiscovery.ID,
+                    "http.${long.id}",
+                    "http.${short.id}"
+                )
+            )
+        }
+        // 首轮查目录，检查下一条实际协议请求中声明的契约及返回给模型的目录。
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call(ToolDiscovery.ID, jsonObject("query" to "atlas"))
+                else text("We follow the river.")
+            )
+        }.use { server ->
+            mManager.run(input(provider(server).copy(contextTokens = 3072)))
+            val next = server.requests[1]
+            val offered = next.getAsJsonArray("tools")
+                .map { it.asJsonObject.getAsJsonObject("function")["name"].asString }
+            assertEquals(setOf(ToolDiscovery.ID, short.name), offered.toSet())
+            val result = next.getAsJsonArray("messages").map { it.asJsonObject }
+                .first { it["role"].asString == "tool" }
+            assertTrue(result["content"].asString.contains(short.name))
+            assertFalse(result["content"].asString.contains(long.name))
+            assertEquals(
+                "We follow the river.",
+                mChats.getLatestMessageBySessionId(mConversation.id)?.content
+            )
+        }
+    }
+
+    /** 跨轮保留有用的实际骰点，但不回填私聊提问、骰子理由或原生调用 ID。 */
+    @Test
+    fun nextReplyRecallsOnlyRedactedOutcomesFromVisibleHistory(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            val response = when (index) {
+                1 -> call("ask_user", jsonObject("question" to "HIDDEN_QUESTION"))
+                2 -> call(
+                    "roll_dice",
+                    jsonObject("notation" to "1d1+4", "reason" to "HIDDEN_REASON")
+                )
+
+                3 -> text("The previous task is finished.")
+                else -> text("The party moves on.")
+            }
+            AgentHttpServer.Reply(response)
+        }.use { server ->
+            val base = input(provider(server))
+            assertTrue(runCatching { mManager.run(base) }.exceptionOrNull() is AgentWaitingForUser)
+            mManager.resume(mConversation, "HIDDEN_ANSWER", confirmed = false)
+            val reply = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
+            val draft = PromptMessageDraft(
+                role = LLMMessageRole.Assistant, content = reply.content,
+                source = PromptSource(PromptSourceKind.ChatHistory, referenceId = reply.id),
+                retentionPriority = 100, canDrop = true,
+            )
+            // 仅真实进入 Prompt 的已经提交消息可召回其工具结果。
+            val next = base.copy(
+                drafts = listOf(draft),
+                request = base.request.copy(
+                    messages = listOf(
+                        LLMMessage(
+                            draft.role,
+                            draft.content
+                        )
+                    ) + base.request.messages
+                ),
+            )
+            mManager.run(next)
+            val request = server.requests[3].toString()
+            assertTrue(request.contains("Recent tool outcomes"))
+            assertTrue(request.contains("roll_dice: 5"))
+            assertFalse(request.contains("HIDDEN_"))
+            assertFalse(request.contains("same-remote-id"))
+            assertFalse(
+                server.requests[3].getAsJsonArray("messages")
+                    .any { it.asJsonObject["role"].asString == "tool" })
+        }
+    }
+
+    /** 玩家改写角色台词后，后续 Prompt 不再以旧工具产物解释这条回复。 */
+    @Test
+    fun editingAReplyInvalidatesItsToolHistoryWithoutDeletingTheRun(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call("roll_dice", jsonObject("notation" to "1d1+4"))
+                else text("The party moves on.")
+            )
+        }.use { server ->
+            val base = input(provider(server))
+            mManager.run(base)
+            val original = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
+            val run = mRuns.observe(mConversation).first().single()
+            val editedText = "The player changed the roll to seven."
+            mChats.updateMessageContent(original.id, editedText)
+            // 重新构造包含已编辑楼层的实际历史，区分消息可见和旧工具结果可见。
+            val edited = PromptMessageDraft(
+                role = LLMMessageRole.Assistant,
+                content = editedText,
+                source = PromptSource(PromptSourceKind.ChatHistory, referenceId = original.id),
+                retentionPriority = 100,
+                canDrop = true,
+            )
+            val trigger = PromptMessageDraft(
+                role = LLMMessageRole.User,
+                content = "What happens next?",
+                source = PromptSource(PromptSourceKind.ChatHistory),
+                retentionPriority = 100,
+                canDrop = false,
+            )
+            val drafts = listOf(edited, trigger)
+            mManager.run(
+                base.copy(
+                    drafts = drafts, request = base.request.copy(
+                        messages = drafts.map { LLMMessage(it.role, it.content) },
+                    )
+                )
+            )
+            val next = server.requests.last().toString()
+            assertTrue(next.contains(editedText))
+            assertFalse(next.contains("roll_dice: 5"))
+            assertEquals(1, mRuns.invocations(run.id).size)
+        }
+    }
+
+    private fun previewFrame(text: String): String =
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":${JsonPrimitive(text)}}}]}\n\n"
+
+    private fun input(provider: LLMProvider) = AgentTurnInput(
+        mConversation,
+        mCharacterId,
+        1,
+        provider,
+        LLMGenerationRequest(
+            listOf(LLMMessage(LLMMessageRole.User, "Continue the scene.")),
+            options = LLMGenerationOptions(maxTokens = 256),
+            isPromptFinalized = true
+        ),
+        emptyList(),
+        PromptTemplateSnapshot.defaults(),
+        emptyList(),
+        mapOf("char" to "Alice", "user" to "User"),
+        "{}",
+        streaming = false
+    )
+
+    private fun call(name: String, args: JsonObject) = jsonObject(
+        "choices" to jsonArray(
+            listOf(
+                jsonObject(
+                    "finish_reason" to "tool_calls",
+                    "message" to jsonObject(
+                        "role" to "assistant",
+                        "content" to "",
+                        "tool_calls" to jsonArray(
+                            listOf(
+                                jsonObject(
+                                    "id" to "same-remote-id",
+                                    "type" to "function",
+                                    "function" to jsonObject(
+                                        "name" to name,
+                                        "arguments" to args.toString()
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
+    ).toString()
+
+    private fun text(text: String) = jsonObject(
+        "choices" to jsonArray(
+            listOf(
+                jsonObject(
+                    "finish_reason" to "stop",
+                    "message" to jsonObject("role" to "assistant", "content" to text)
+                )
+            )
+        )
+    ).toString()
+
+    private fun character(name: String) = Character(
+        name = name,
+        avatar = "",
+        characterTags = "[]",
+        description = "",
+        personality = "",
+        scenario = "",
+        firstMessages = "[]",
+        examplesOfDialogue = "",
+        postHistoryInstructions = ""
+    )
+
+    private fun lore(book: Long, content: String) = LorebookEntry(
+        lorebookId = book,
+        name = "Entry",
+        keywords = "[]",
+        secondaryKeywords = "[]",
+        order = 0,
+        depth = 0,
+        category = "[]",
+        content = content
+    )
+
+    private inline fun <reified T : Any> get(): T = mApplication.koin.get()
+}

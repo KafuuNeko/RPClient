@@ -11,6 +11,19 @@ import me.kafuuneko.rpclient.libs.room.model.MessageType
 @Dao
 interface ChatSessionDao : MutableDao<ChatSession> {
     /**
+     * 原子更新 Agent 开关和设置版本，使旧运行持有的版本失效。
+     *
+     * @param id 单聊会话 ID。
+     * @param enabled 是否启用 Agent。
+     */
+    @Query("UPDATE chat_sessions SET agentEnabled = :enabled WHERE id = :id")
+    suspend fun updateAgentSettings(id: Long, enabled: Boolean)
+
+    /** 仅更新记忆开关，避免会话草稿覆盖其他字段。 */
+    @Query("UPDATE chat_sessions SET inheritCharacterMemory = :inherit, recallMemoryInNormalChat = :recall WHERE id = :id")
+    suspend fun updateMemorySettings(id: Long, inherit: Boolean, recall: Boolean)
+
+    /**
      * 获取所有会话。
      *
      * @return 按最近活跃时间倒序排列的会话列表。

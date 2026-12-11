@@ -23,6 +23,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveCodec
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveImageStore
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
@@ -40,6 +41,8 @@ import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
 import me.kafuuneko.rpclient.libs.room.model.MessageKey
 import me.kafuuneko.rpclient.libs.room.model.MessageType
 import me.kafuuneko.rpclient.libs.room.model.PreparedFile
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.withTestPersonas
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -82,14 +85,25 @@ class MessageImageLifecycleTest {
         images = MessageImageRepository(database, files)
         chat = ChatRepository(
             mAppDatabase = database,
-            mPersonas = UserPersonaRepository(database, files), mGson = Gson(), mImages = images
+            mMemory = MemoryRepository(database),
+            mPersonas = UserPersonaRepository(database, files), mGson = Gson(), mImages = images,
+            mScenes = SceneStateRepository(
+                database,
+                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
         )
         group = GroupChatRepository(
             mAppDatabase = database,
-            mPersonas = UserPersonaRepository(database, files), mGson = Gson(), mImages = images
+            mMemory = MemoryRepository(database),
+            mPersonas = UserPersonaRepository(database, files), mGson = Gson(), mImages = images,
+            mScenes = SceneStateRepository(
+                database,
+                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+            ),
         )
         characters = CharacterRepository(
             mAppDatabase = database,
+            mMemory = MemoryRepository(database),
             mGson = Gson(),
             mRegexCodec = RegexScriptCodec(Gson()),
             mImages = images,
@@ -532,12 +546,17 @@ class MessageImageLifecycleTest {
                 MessageImageInput.Prepared(b),
             ),
         )
-        // 编辑覆盖范围内的图片，旧摘要必须与正文一同失效。
+        // 原样保存保留摘要，单独调换附件顺序才撤销其覆盖。
         chat.saveSummary(sessionId, "summary", message.key.messageId)
+        chat.editMessageWithImages(
+            sessionId, message.key.messageId, "before",
+            listOf(MessageImageInput.Existing(a.file.uuid), MessageImageInput.Existing(b.file.uuid))
+        )
+        assertNotNull(chat.getLatestSummary(sessionId))
         val edited = chat.editMessageWithImages(
             sessionId = sessionId,
             messageId = message.key.messageId,
-            content = "after",
+            content = "before",
             images = listOf(
                 MessageImageInput.Existing(b.file.uuid),
                 MessageImageInput.Existing(a.file.uuid),
@@ -548,16 +567,18 @@ class MessageImageLifecycleTest {
             edited.images.map { messageImageWithFile -> messageImageWithFile.image.imageUuid },
         )
         assertNull(database.getChatMessageDao().getLatestSummaryBySessionId(sessionId))
+        chat.saveSummary(sessionId, "replacement summary", message.key.messageId)
         val replacement = prepared("replacement")
         chat.editMessageWithImages(
             sessionId = sessionId,
             messageId = message.key.messageId,
-            content = "",
+            content = "before",
             images = listOf(MessageImageInput.Prepared(replacement)),
         )
+        assertNull(chat.getLatestSummary(sessionId))
         assertNull(files.getFileEntity(a.file.uuid))
         rejected { chat.editMessageWithImages(sessionId, message.key.messageId, "", emptyList()) }
-        assertEquals("", chat.getMessageById(message.key.messageId)?.content)
+        assertEquals("before", chat.getMessageById(message.key.messageId)?.content)
         chat.editMessageWithImages(sessionId, message.key.messageId, "text", emptyList())
         assertNull(files.getFileEntity(replacement.file.uuid))
     }
