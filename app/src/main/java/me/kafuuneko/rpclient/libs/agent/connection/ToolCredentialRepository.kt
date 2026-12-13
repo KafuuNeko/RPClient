@@ -115,7 +115,11 @@ class ToolCredentialRepository private constructor(private val mDirectory: File)
     }
 
     companion object {
-        /** MCP 密文使用独立目录，HTTP 凭据清理不会删除 MCP 修订。 */
+        /**
+         * MCP 密文使用独立目录，HTTP 凭据清理不会删除 MCP 修订。
+         *
+         * @param context 用于定位本机加密存储的应用上下文。
+         */
         fun forMcp(context: Context) =
             ToolCredentialRepository(File(context.noBackupFilesDir, "mcp_credentials"))
 

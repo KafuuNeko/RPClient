@@ -145,6 +145,95 @@ class ToolProtocolContractTest {
         }
     }
 
+    /** Responses 的成功终帧可显式携带空错误，非空错误不能被完成状态掩盖。 */
+    @Test
+    fun responsesAcceptsNullErrorButRejectsProviderErrors() {
+        val codec = OpenAIResponsesToolCodec()
+        val response = parseObject(
+            """{"status":"completed","error":null,"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ready"}]}]}"""
+        )
+
+        fun streamed() = codec.stream().apply {
+            accept("response.completed", jsonObject("response" to response))
+        }.finish("model")
+
+        // 普通响应与嵌在 SSE 终帧中的完整快照都必须校验错误字段的值。
+        assertEquals("Ready", codec.decode(response, "model").requireValidToolTurn().content)
+        assertEquals("Ready", streamed().requireValidToolTurn().content)
+        response.add("error", jsonObject("code" to "server_error"))
+        assertThrows(LLMToolProtocolException::class.java) { codec.decode(response, "model") }
+        assertThrows(LLMToolProtocolException::class.java) { streamed() }
+    }
+
+    /** 兼容网关的可空调用列表不影响正文预览，格式错误的调用仍会阻断执行。 */
+    @Test
+    fun compatibleOptionalCallsAcceptNullButRejectNonArrays() {
+        val codec = OpenAICompatibleToolCodec()
+        val response = parseObject(
+            """{"choices":[{"finish_reason":"stop","message":{"content":"Ready","tool_calls":null}}]}"""
+        )
+        assertEquals("Ready", codec.decode(response, "model").requireValidToolTurn().content)
+
+        // 使用同一个消息对象构造增量，检查预览和最终聚合路径。
+        val choice = response.getAsJsonArray("choices").single().asJsonObject
+        val delta = choice.remove("message").asJsonObject
+        choice.add("delta", delta)
+        val stream = codec.stream()
+        assertEquals(listOf(LLMToolStreamEvent.Preview("Ready")), stream.preview("", response))
+        stream.accept("", response)
+        assertEquals("Ready", stream.finish("model").requireValidToolTurn().content)
+        delta.add("tool_calls", JsonObject())
+        assertThrows(LLMToolProtocolException::class.java) { codec.stream().accept("", response) }
+    }
+
+    /** 同一串参数中的字符串和 JSON 空值都能被独立切成 null 分片。 */
+    @Test
+    fun toolArgumentFragmentsPreserveLiteralNullAndNullableFields() {
+        val compatible = OpenAICompatibleToolCodec().stream()
+        val anthropic = AnthropicToolCodec().stream()
+        anthropic.accept(
+            "content_block_start",
+            parseObject("""{"index":0,"content_block":{"type":"tool_use","name":"lookup","id":"a","input":{}}}""")
+        )
+        // 以同样的分片边界分别走函数增量和内容块增量。
+        val fragments = listOf("{\"query\":\"", "null", "\",\"optional\":", "null", "}")
+        for (fragment in fragments) {
+            val call = jsonObject(
+                "index" to 0, "id" to "a",
+                "function" to jsonObject("name" to "lookup", "arguments" to fragment)
+            )
+            val delta = jsonObject("tool_calls" to jsonArray(listOf(call)))
+            compatible.accept(
+                "",
+                jsonObject("choices" to jsonArray(listOf(jsonObject("delta" to delta))))
+            )
+            anthropic.accept(
+                "content_block_delta",
+                jsonObject(
+                    "index" to 0,
+                    "delta" to jsonObject("type" to "input_json_delta", "partial_json" to fragment)
+                )
+            )
+        }
+        compatible.accept("", parseObject("""{"choices":[{"finish_reason":"tool_calls"}]}"""))
+        anthropic.accept("content_block_stop", jsonObject("index" to 0))
+        anthropic.accept(
+            "message_delta",
+            jsonObject("delta" to jsonObject("stop_reason" to "tool_use"))
+        )
+        anthropic.accept("message_stop", JsonObject())
+
+        // 续接所需的原生对象和交给工具的原串都要保留相同语义。
+        val expected = fragments.joinToString("")
+        val messages = anthropic.finish("model").requireValidToolTurn()
+        assertEquals(parseObject(expected), messages.continuation.single().asJsonObject["input"])
+        assertEquals(expected, messages.calls.single().arguments)
+        assertEquals(
+            expected,
+            compatible.finish("model").requireValidToolTurn().calls.single().arguments
+        )
+    }
+
     @Test
     fun nativeTruncationAndEofNeverProduceExecutableCalls() {
         val responses = mapOf(

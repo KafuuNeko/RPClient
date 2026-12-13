@@ -64,6 +64,7 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
     }
 
     private fun appendInstruction(messages: JsonArray, text: String) {
+        // 保留已有消息内容及块顺序，追加指令不能覆盖工具结果。
         if (text.isBlank()) return
         val last = messages.lastOrNull()?.asJsonObject
         if (last?.cleanString("role") != "user") {
@@ -184,6 +185,7 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
             ?: throw LLMToolProtocolException("invalid_block_index")
 
         private fun delta(data: JsonObject) {
+            // 以流式内容块索引归并参数片段，不能跨调用复用缓冲区。
             val index = index(data)
             if (index !in mOpen) throw LLMToolProtocolException("block_not_open")
             val block = mBlocks.getValue(index)
@@ -193,7 +195,7 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
                 "input_json_delta" -> {
                     val buffer =
                         mArguments[index] ?: throw LLMToolProtocolException("unexpected_arguments")
-                    buffer.append(delta.cleanString("partial_json"))
+                    buffer.append(delta.stringFragment("partial_json"))
                     if (buffer.length > 65_536) throw LLMToolProtocolException("arguments_too_large")
                 }
 

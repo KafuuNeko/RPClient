@@ -48,6 +48,13 @@ object DiceNotation {
         val amount: Int
     )
 
+    /**
+     * 解析骰子表达式并在数量及面数限制内完成掷骰。
+     *
+     * @param notation 含骰数、面数和修正项的骰子表达式。
+     * @param random 提供掷骰结果的随机源。
+     * @return 各次掷骰明细和应用修正后的总点数。
+     */
     fun roll(notation: String, random: Random = Random.Default): DiceResult {
         val expression = notation.filterNot(Char::isWhitespace)
         require(expression.length in 1..80)
@@ -69,6 +76,7 @@ object DiceNotation {
     }
 
     private fun parse(term: String): Pool {
+        // 先限制骰子数量和面数，再处理可能放大掷骰次数的修饰符。
         val groups = requireNotNull(mPool.matchEntire(term)) { "Invalid dice notation" }.groupValues
         val count = groups[2].toIntOrNull() ?: 1
         val sides = when (groups[3].lowercase()) {
@@ -125,7 +133,12 @@ object DiceNotation {
  * - 输入、深度和运算步数均有上限，非有限结果直接拒绝。
  */
 object RestrictedCalculator {
-    /** 计算四则、幂、括号和白名单数学函数，返回有限数值。 */
+    /**
+     * 计算四则、幂、括号和白名单数学函数，返回有限数值。
+     *
+     * @param expression 待求值的数学表达式。
+     * @return 表达式的数值结果。
+     */
     fun calculate(expression: String): Double = Parser(expression).calculate()
 
     private class Parser(private val mInput: String) {
@@ -213,6 +226,7 @@ object RestrictedCalculator {
         }
 
         private fun function(name: String, values: List<Double>): Double {
+            // 仅允许内置数学函数，参数和返回值都受表达式求值边界约束。
             if (name == "min") return values.min()
             if (name == "max") return values.max()
             if (name == "clamp") {

@@ -80,27 +80,78 @@ class ToolConfigRepository(
         AppModel.defaultSearchToolsInitialized = true
     }
 
-    /** 读取非敏感连接列表。 */
+    /**
+     * 读取非敏感连接列表。
+     *
+     * @return 已保存的连接记录，包含停用项。
+     */
     suspend fun connections(): List<ToolConnection> = mDao.connections()
 
-    /** 读取工具列表，包括缺少连接的待配置项。 */
+    /**
+     * 读取工具列表，包括缺少连接的待配置项。
+     *
+     * @return 已保存的工具定义，包含待配置项。
+     */
     suspend fun tools(): List<ToolDefinition> = mDao.tools()
 
-    /** 读取单个工具。 */
+    /**
+     * 读取单个工具。
+     *
+     * @param id 目标工具的稳定标识。
+     * @return 匹配的工具定义，不存在时为空。
+     */
     suspend fun tool(id: String): ToolDefinition? = mDao.tool(id)
 
-    /** 读取单个连接。 */
+    /**
+     * 读取单个连接。
+     *
+     * @param id HTTP 连接标识。
+     * @return 对应的连接记录，不存在时为空。
+     */
     suspend fun connection(id: String): ToolConnection? = mDao.connection(id)
 
-    /** 读取内置工具稀疏覆盖。 */
+    /**
+     * 读取内置工具稀疏覆盖。
+     *
+     * @return 用户保存的内置工具覆写列表。
+     */
     suspend fun overrides(): List<BuiltinToolOverride> = mDao.overrides()
 
-    /** 校验后保存连接，禁止把认证正文写入静态头或查询参数，同时复核已绑定工具的 body 兼容性。 */
-    suspend fun save(value: ToolConnection) = mutate { saveConnection(value) }
+    /**
+     * 校验连接及既有工具绑定，在同一事务中合并保留的请求头。
+     *
+     * @param value 待保存的连接，认证正文只能经加密仓库绑定。
+     * @param keepHeaders 是否从本机原记录读取请求头，编辑器无需持有其值。
+     */
+    suspend fun save(value: ToolConnection, keepHeaders: Boolean = false) =
+        mutate { saveConnection(value, keepHeaders) }
 
-    /** 在调用方事务内验证连接与既有绑定的兼容性。 */
-    private suspend fun saveConnection(value: ToolConnection) {
-        val (checked, config) = ToolConfigCodec.checkedConnection(value)
+    /**
+     * 只允许同源编辑复用绑定，空地址不能作为跨主机迁移密钥的中间状态。
+     * @param value 本次提交的连接记录。
+     * @param keepHeaders 是否从同一事务中读取原有自定义请求头。
+     */
+    private suspend fun saveConnection(value: ToolConnection, keepHeaders: Boolean = false) {
+        val previous =
+            mDao.connection(value.id)?.let { HttpToolConfigCodec.connection(it.configJson) }
+        val draft = HttpToolConfigCodec.connection(value.configJson)
+        val retainsCredential =
+            draft.credentialRef != null && draft.credentialRef == previous?.credentialRef
+        val retainsHeaders = keepHeaders && !previous?.headers.isNullOrEmpty()
+        if (previous != null && (retainsCredential || retainsHeaders) && previous.url != draft.url) {
+            val before = previous.url.takeIf { it.isNotBlank() }?.let(ToolNetworkPolicy::url)
+            val after = draft.url.takeIf { it.isNotBlank() }?.let(ToolNetworkPolicy::url)
+            requireConfig(
+                before != null && after != null && before.scheme == after.scheme &&
+                    before.host == after.host && before.port == after.port,
+                ToolErrorCode.ORIGIN_CHANGED, "Credentials cannot be reused across origins"
+            )
+        }
+        // 合并后重新校验，认证方式变化也可能与保留的静态头冲突。
+        val merged = if (keepHeaders && previous != null) {
+            value.copy(configJson = HttpToolConfigCodec.encode(draft.copy(headers = previous.headers)))
+        } else value
+        val (checked, config) = ToolConfigCodec.checkedConnection(merged)
         // 同时复核已绑定工具，避免更改认证参数或方法后产生不可执行的配置。
         mDao.tools().filter { it.connectionId == checked.id }.forEach { tool ->
             val mapping = HttpToolConfigCodec.mapping(tool.mappingJson)
@@ -113,7 +164,11 @@ class ToolConfigRepository(
         mDao.saveConnection(checked)
     }
 
-    /** 保存工具定义并检查连接归属、重名与参数绑定。 */
+    /**
+     * 保存工具定义并检查连接归属、重名与参数绑定。
+     *
+     * @param value 待校验并保存的工具定义。
+     */
     suspend fun save(value: ToolDefinition) = mutate { saveTool(value) }
 
     /** 在调用方事务内验证工具身份及参数映射。 */
@@ -139,13 +194,26 @@ class ToolConfigRepository(
         mDao.saveTool(checked.row)
     }
 
-    /** 删除连接；旧处理器派发前仍会核验该连接是否存在。 */
+    /**
+     * 删除连接；旧处理器派发前仍会核验该连接是否存在。
+     *
+     * @param id HTTP 连接标识。
+     */
     suspend fun deleteConnection(id: String) = mutate { mDao.deleteConnection(id) }
 
-    /** 删除工具；会话中的历史稳定 ID 不会指向其他新工具。 */
+    /**
+     * 删除工具；会话中的历史稳定 ID 不会指向其他新工具。
+     *
+     * @param id 目标工具的稳定标识。
+     */
     suspend fun deleteTool(id: String) = mutate { mDao.deleteTool(id) }
 
-    /** 保存已由内置契约校验过的稀疏覆盖；空覆盖自动删除以恢复默认状态。 */
+    /**
+     * 保存已由内置契约校验过的稀疏覆盖；空覆盖自动删除以恢复默认状态。
+     *
+     * @param id 目标工具的稳定标识。
+     * @param raw 待校验的内置工具覆写 JSON。
+     */
     suspend fun saveOverride(id: String, raw: String) = mutate {
         persistOverride(id, validateOverride(id, raw))
     }
@@ -173,10 +241,20 @@ class ToolConfigRepository(
         else mDao.saveOverride(BuiltinToolOverride(id, AgentJson.canonical(parsed)))
     }
 
-    /** 恢复内置默认说明和默认参数。 */
+    /**
+     * 恢复内置默认说明和默认参数。
+     *
+     * @param id 目标工具的稳定标识。
+     */
     suspend fun resetOverride(id: String) = mutate { mDao.deleteOverride(id) }
 
-    /** 确认全局启停和连接身份仍有效，固定的请求目标不能在确认期间替换。 */
+    /**
+     * 确认全局启停和连接身份仍有效，固定的请求目标不能在确认期间替换。
+     *
+     * @param tool 需要核验配置的工具定义。
+     * @param connection 工具绑定的连接，未绑定时为空。
+     * @return 当前配置是否仍允许执行该工具。
+     */
     suspend fun permitted(tool: ToolDefinition, connection: ToolConnection?): Boolean {
         val latest = mDao.tool(tool.id) ?: return false
         if (!latest.enabled || latest.connectionId != tool.connectionId || latest.kind != tool.kind) return false
@@ -186,7 +264,11 @@ class ToolConfigRepository(
         return current.enabled && current.configJson == bound.configJson
     }
 
-    /** 导出权威配置与稀疏覆盖，只保存凭据引用。 */
+    /**
+     * 导出权威配置与稀疏覆盖，只保存凭据引用。
+     *
+     * @return 供用户保存的工具配置 JSON 文本。
+     */
     suspend fun export(): String = mDatabase.withTransaction {
         ToolConfigCodec.export(
             mDao.connections(),
@@ -194,7 +276,11 @@ class ToolConfigRepository(
             mDao.overrides().associate { it.toolId to it.configJson })
     }
 
-    /** 导入时重建稳定身份和连接绑定，不覆盖已有配置与本地内置覆写，也不自动授权会话。 */
+    /**
+     * 导入时重建稳定身份和连接绑定，不覆盖已有配置与本地内置覆写，也不自动授权会话。
+     *
+     * @param raw 用户选择的工具配置包文本。
+     */
     suspend fun import(raw: String) = mutate {
         validateConfig(ToolErrorCode.INVALID_PACKAGE) {
             val (root, connectionRows, toolRows) = parsePackageRoot(raw)
@@ -280,7 +366,17 @@ class ToolConfigRepository(
             )
             val id = UUID.randomUUID().toString()
             ids[old] = id
-            saveConnection(ToolConfigCodec.connectionDraft(value, id))
+            // 校验原包后丢弃本机授权信息，不能让新身份沿用凭据或私网访问许可。
+            val draft = ToolConfigCodec.connectionDraft(value, id)
+            val config = HttpToolConfigCodec.connection(draft.configJson)
+            saveConnection(
+                draft.copy(
+                    enabled = false,
+                    configJson = HttpToolConfigCodec.encode(
+                        config.copy(credentialRef = null, allowPrivateAddresses = false)
+                    ),
+                )
+            )
         }
         return ids
     }
@@ -310,11 +406,17 @@ class ToolConfigRepository(
             }
             used += name
             value.addProperty("name", name)
-            saveTool(ToolConfigCodec.toolDraft(value, UUID.randomUUID().toString()))
+            saveTool(
+                ToolConfigCodec.toolDraft(value, UUID.randomUUID().toString()).copy(enabled = false)
+            )
         }
     }
 
-    /** 创建空的自定义 HTTP 工具草稿，连接、Schema 和映射均需用户配置。 */
+    /**
+     * 创建空的自定义 HTTP 工具草稿，连接、Schema 和映射均需用户配置。
+     *
+     * @return 拥有独立标识的空白工具草稿。
+     */
     fun newTool(): ToolDefinition = ToolDefinition(
         id = UUID.randomUUID().toString(),
         name = "",
@@ -322,7 +424,12 @@ class ToolConfigRepository(
         parametersJson = """{"type":"object","properties":{}}""",
     )
 
-    /** 创建联网模板；搜索连接未配置时明确保持待配置。 */
+    /**
+     * 创建联网模板；搜索连接未配置时明确保持待配置。
+     *
+     * @param readUrl 是否创建网页读取模板。
+     * @return 与所选用途匹配的 HTTP 工具草稿。
+     */
     fun template(readUrl: Boolean): ToolDefinition {
         // 模板保持未绑定，保存连接并由会话明确选用后才允许派发。
         val parameters =

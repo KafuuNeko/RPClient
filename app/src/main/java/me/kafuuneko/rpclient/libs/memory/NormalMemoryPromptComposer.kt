@@ -98,9 +98,13 @@ object NormalMemoryPromptComposer {
                 result = candidate
             }
         }
-        // 合并基线与记忆裁剪项到最终检查报告。
+        // 重计量只包含保留的草稿。将实际记忆增量加回原始估算，避免丢掉已裁剪历史的摘要触发信号。
+        val addedTokens =
+            (result.inspection.finalTokenCount - base.inspection.finalTokenCount).coerceAtLeast(0)
+        val untrimmed = base.inspection.inputTokensBeforeTrimming.toLong() + addedTokens
         return result.copy(
             inspection = result.inspection.copy(
+                inputTokensBeforeTrimming = untrimmed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                 omittedItems = base.inspection.omittedItems + omitted,
             ),
         )

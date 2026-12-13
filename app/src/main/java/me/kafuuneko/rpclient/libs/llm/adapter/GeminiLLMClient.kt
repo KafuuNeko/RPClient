@@ -48,11 +48,21 @@ class GeminiLLMClient(
         )
     }
 
-    /** 原生工具请求与普通文本生成分别编码。 */
+    /**
+     * 原生工具请求与普通文本生成分别编码。
+     *
+     * @param request 本轮需要发送的工具请求。
+     * @return 含正文或工具调用的完整模型轮次。
+     */
     override suspend fun generateToolTurn(request: LLMToolGenerationRequest): LLMToolTurn =
         mToolClient.generate(request)
 
-    /** 仅完整工具轮次可交给运行引擎执行。 */
+    /**
+     * 仅完整工具轮次可交给运行引擎执行。
+     *
+     * @param request 本轮需要发送的工具请求。
+     * @return 按协议顺序发布的工具调用和正文事件流。
+     */
     override fun streamToolTurn(request: LLMToolGenerationRequest): Flow<LLMToolStreamEvent> =
         mToolClient.stream(request)
 

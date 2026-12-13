@@ -37,6 +37,7 @@ internal fun DialogSwitch(
 
         is ToolSettingsDialogState.ConnectionEditor -> ConnectionEditorDialog(
             dialog = dialog,
+            localNetworkAction = state.localNetworkAction,
             busy = state.busy,
             emit = emit,
         )

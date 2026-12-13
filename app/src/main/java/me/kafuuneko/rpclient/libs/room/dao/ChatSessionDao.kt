@@ -19,7 +19,13 @@ interface ChatSessionDao : MutableDao<ChatSession> {
     @Query("UPDATE chat_sessions SET agentEnabled = :enabled WHERE id = :id")
     suspend fun updateAgentSettings(id: Long, enabled: Boolean)
 
-    /** 仅更新记忆开关，避免会话草稿覆盖其他字段。 */
+    /**
+     * 仅更新记忆开关，避免会话草稿覆盖其他字段。
+     *
+     * @param id 需要更新记忆设置的会话主键。
+     * @param inherit 是否继承角色范围的记忆。
+     * @param recall 是否启用普通回复的记忆召回。
+     */
     @Query("UPDATE chat_sessions SET inheritCharacterMemory = :inherit, recallMemoryInNormalChat = :recall WHERE id = :id")
     suspend fun updateMemorySettings(id: Long, inherit: Boolean, recall: Boolean)
 

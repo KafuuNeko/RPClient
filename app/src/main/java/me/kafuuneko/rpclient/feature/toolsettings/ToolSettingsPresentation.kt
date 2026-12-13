@@ -78,6 +78,7 @@ internal fun validationErrorResource(error: Exception): Int {
         ToolErrorCode.DUPLICATE_NAME -> R.string.tool_settings_error_duplicate_name
         ToolErrorCode.INVALID_URL -> R.string.tool_settings_error_invalid_url
         ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG -> R.string.tool_settings_error_plain_credential
+        ToolErrorCode.ORIGIN_CHANGED -> R.string.tool_settings_error_origin_changed
         ToolErrorCode.INVALID_HEADERS, ToolErrorCode.INVALID_AUTH, ToolErrorCode.INVALID_METHOD, ToolErrorCode.INVALID_LIMITS ->
             R.string.tool_settings_error_invalid_connection
 

@@ -70,7 +70,10 @@ class StreamPartParserTest {
         val separatedEvents = collectEvents(
             lines = lines,
             parser = ::parseOpenAIStreamParts,
-            mapper = LLMStreamPartMapper(includeReasoningInContent = false, captureReasoning = true),
+            mapper = LLMStreamPartMapper(
+                includeReasoningInContent = false,
+                captureReasoning = true
+            ),
         )
         val reasoning = separatedEvents.filterIsInstance<LLMStreamEvent.ReasoningDelta>()
             .joinToString(separator = "") { event -> event.content }

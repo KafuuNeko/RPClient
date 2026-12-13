@@ -148,7 +148,14 @@ class GroupChatRepository(
     private val mMemory: MemoryRepository,
     private val mScenes: SceneStateRepository,
 ) {
-    /** 原子保存用户正文、最终图片索引及有序附件；调用方须先完成图片处理。 */
+    /**
+     * 在同一事务内替换旧提问并保存用户消息，图片处理须在事务前完成。
+     * @param sessionId 接收消息的会话主键。
+     * @param content 经用户输入正则处理的正文。
+     * @param images 已完成处理并按展示顺序排列的附件。
+     * @param speakerNameSnapshot 发送时固定的用户显示名。
+     * @return 已提交的消息及其有序附件。
+     */
     suspend fun createUserMessageWithImages(
         sessionId: Long,
         content: String,
@@ -158,7 +165,9 @@ class GroupChatRepository(
         require(images.size <= MessageImagePolicy.MAX_IMAGES_PER_MESSAGE) { "A message can contain at most four images" }
         require(content.isNotBlank() || images.isNotEmpty()) { "A message cannot have empty content and no images" }
         return mImages.mutate(images.map { it.value }) {
-            // 最终图片已在事务外发布；正文、索引和图片关系共同提交。
+            // 只有正文、图片和消息关系全部成功提交后，旧任务才会丧失恢复资格。
+            mAppDatabase.getAgentRunDao()
+                .replaceWaitingForUserMessage(ConversationRef.Group(sessionId))
             val now = System.currentTimeMillis()
             val id = mMessageDao.insertOrReplace(
                 data = GroupChatMessage(
@@ -926,8 +935,11 @@ class GroupChatRepository(
         if (mMessageDao.getMessageCountAfterId(message.sessionId, id) == 0) {
             mMemory.rollbackFloor(MemoryTarget.Group(message.sessionId), id)
         }
-        mAppDatabase.getAgentRunDao().detachReply(ConversationRef.Group(message.sessionId).key, id)
-        mScenes.rewindForEdit(ConversationRef.Group(message.sessionId), id)
+        val conversation = ConversationRef.Group(message.sessionId)
+        val runs = mAppDatabase.getAgentRunDao()
+        runs.invalidateWaitingForHistoryChange(conversation)
+        runs.detachReply(conversation.key, id)
+        mScenes.rewindForEdit(conversation, id)
         mMemory.groupMessageChanged(id)
         mSummaryDao.deleteCovering(message.sessionId, id)
         if (message.content != content) mMessageDao.updateContent(id, content)
@@ -940,13 +952,11 @@ class GroupChatRepository(
             if (mMessageDao.getMessageCountAfterId(message.sessionId, id) == 0) {
                 mMemory.rollbackFloor(MemoryTarget.Group(message.sessionId), id)
             }
-            mAppDatabase.getAgentRunDao()
-                .removeMessageRuns(ConversationRef.Group(message.sessionId).key, id, id)
-            mScenes.rewindForEdit(
-                ConversationRef.Group(message.sessionId),
-                message.id,
-                deleting = true
-            )
+            val conversation = ConversationRef.Group(message.sessionId)
+            val runs = mAppDatabase.getAgentRunDao()
+            runs.invalidateWaitingForHistoryChange(conversation)
+            runs.removeMessageRuns(conversation.key, id, id)
+            mScenes.rewindForEdit(conversation, message.id, deleting = true)
             mMemory.groupMessageChanged(id, hardDelete = true)
             mSummaryDao.deleteCovering(message.sessionId, message.id)
             mImages.deleteInTransaction(this, MessageType.Group, listOf(id))
@@ -965,6 +975,7 @@ class GroupChatRepository(
         content: String,
     ): Boolean =
         mAppDatabase.withTransaction {
+            // 原位替换必须与旧楼层派生状态的撤回共同提交。
             if (original.source != GroupChatMessage.Source.Character || content.isBlank()) return@withTransaction false
             if (mMessageDao.getLatestMessage(original.sessionId) != original) return@withTransaction false
             if (content == original.content) {
@@ -1051,7 +1062,13 @@ class GroupChatRepository(
         }
     }
 
-    /** 查询移除成员将清理的本群私有记忆数量。 */
+    /**
+     * 查询移除成员将清理的本群私有记忆数量。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param characterId 当前角色的主键。
+     * @return 该角色在群内的私有记忆条数。
+     */
     suspend fun privateMemoryCount(sessionId: Long, characterId: Long): Int =
         mMemory.privateMemoryCount(sessionId, characterId)
 

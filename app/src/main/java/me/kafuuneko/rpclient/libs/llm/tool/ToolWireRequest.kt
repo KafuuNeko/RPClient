@@ -48,13 +48,22 @@ internal object ToolWireRequest {
         LLMProviderProtocol.GeminiInteractions -> GeminiInteractionsToolCodec()
     }
 
-    /** 先合并受保护的扩展，再合入已校验的服务端工具；授权字段不能被补丁覆盖。 */
+    /**
+     * 先合并受保护的扩展，再合入已校验的服务端工具；授权字段不能被补丁覆盖。
+     *
+     * @param provider 本轮使用的模型服务配置。
+     * @param request 本轮需要发送的工具请求。
+     * @param stream 是否使用流式响应协议。
+     * @param image 将图片引用转换为请求所需内容的回调。
+     * @return 可发送给目标模型服务的请求 JSON。
+     */
     fun encode(
         provider: LLMProviderConfig,
         request: LLMToolGenerationRequest,
         stream: Boolean,
         image: (LLMImageReference) -> String
     ): String {
+        // 先应用服务端配置，再合并本轮允许的工具声明和协议字段。
         val effective = provider.copy(model = request.base.model ?: provider.model)
         val patch = parseProtocolObject(provider.requestBodyPatchJson.ifBlank { "{}" })
         val hosted = patch.remove("tools")?.takeUnless { request.choice == LLMToolChoice.None }
@@ -176,6 +185,7 @@ internal object ToolWireRequest {
         stream: Boolean,
         image: (LLMImageReference) -> String
     ): JsonObject {
+        // 按协议选择原生消息结构，工具轮不能复用其他协议的字段名称。
         val base = request.base
         val options = base.options.resolveFor(provider)
         return when (provider.protocol) {
@@ -265,6 +275,7 @@ internal object ToolWireRequest {
         provider: LLMProviderConfig,
         image: (LLMImageReference) -> String
     ): JsonElement {
+        // 多模态内容按原始块顺序编码，图片与调用结果不能相互替换。
         if (message.images.isEmpty() && provider.protocol != LLMProviderProtocol.Gemini) return JsonPrimitive(
             message.content
         )

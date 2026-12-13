@@ -44,7 +44,13 @@ class ToolExecutor(
     private val mRegistry: ToolRegistry,
     private val mRuns: AgentRunRepository,
 ) {
-    /** 按序执行本轮调用；等待用户或致命错误后不再派发后续动作。 */
+    /**
+     * 按序执行本轮调用；等待用户或致命错误后不再派发后续动作。
+     *
+     * @param token 绑定会话与运行版本的执行令牌。
+     * @param calls 本轮按原始顺序排列的调用。
+     * @return 与原调用顺序对应的执行结果。
+     */
     suspend fun executeBatch(
         token: AgentExecutionToken,
         calls: List<ToolCallRequest>
@@ -71,7 +77,13 @@ class ToolExecutor(
         results
     }
 
-    /** 执行或回放一个调用，任何取消都向结构化协程上抛。 */
+    /**
+     * 执行或回放一个调用，任何取消都向结构化协程上抛。
+     *
+     * @param token 绑定会话与运行版本的执行令牌。
+     * @param call 当前待执行的工具调用。
+     * @return 已处理授权及重复派发的调用结果。
+     */
     suspend fun execute(token: AgentExecutionToken, call: ToolCallRequest): ToolResult {
         mRegistry.refresh()
         val tool = mRegistry.find(call.toolId, call.definitionDigest)

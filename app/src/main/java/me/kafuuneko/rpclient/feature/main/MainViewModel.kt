@@ -1590,7 +1590,11 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         ).setup()
     }
 
-    /** 切换新建单聊与群聊默认是否开启 Agent 模式，不影响既有会话。 */
+    /**
+     * 切换新建单聊与群聊默认是否开启 Agent 模式，不影响既有会话。
+     *
+     * @param intent 新建会话默认使用的 Agent 开关。
+     */
     @UiIntentObserver(MainUiIntent.ToggleDefaultAgentEnabled::class)
     private fun onToggleDefaultAgentEnabled(intent: MainUiIntent.ToggleDefaultAgentEnabled) {
         val uiState = getOrNull<MainUiState.Normal>() ?: return

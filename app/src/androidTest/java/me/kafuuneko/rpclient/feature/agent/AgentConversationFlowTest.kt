@@ -8,12 +8,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.chat.ChatViewModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
@@ -26,6 +29,8 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.core.AppViewEvent
+import me.kafuuneko.rpclient.libs.llm.model.ToolCallingSetting
 import me.kafuuneko.rpclient.libs.agent.AgentHttpServer
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
@@ -293,6 +298,112 @@ class AgentConversationFlowTest {
             } finally {
                 release.countDown()
                 mKoin.get<AgentRunManager>().stop(conversation)
+            }
+        }
+    }
+
+    /** 新消息在能力校验被拒绝后，原问题、恢复凭据和输入草稿必须全部保留。 */
+    @Test
+    fun unsupportedSendKeepsWaitingAgentAndDraft(): Unit = runBlocking {
+        server().use { server ->
+            configure(server)
+            val id = mChats.createSession(
+                characterId = mCharacter,
+                title = "Pending question",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Single(id)
+            val models = mKoin.get<LLMRepository>()
+            val original = requireNotNull(models.getProviderById(mProvider))
+            try {
+                // 先产生一个可恢复的提问，再模拟用户关闭当前模型的工具能力。
+                mRuns.setEnabled(conversation, true)
+                withModel(::ChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                    vm.emit(ChatUiIntent.Init(id.toString()))
+                    withTimeout(15_000) { states.first() }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Ask a question."))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    val waiting = withTimeout(15_000) {
+                        states.first {
+                            it.agentState.question != null && !it.agentState.running &&
+                                it.conversationState.generationState == ChatGenerationState.Idle
+                        }
+                    }
+                    models.saveProvider(original.copy(toolCallingSetting = ToolCallingSetting.Disabled))
+                    vm.emit(ChatUiIntent.ChangeInputDraft("New message"))
+                    // 等待实际拒绝事件，不能在发送协程启动前就检查旧状态。
+                    withTimeout(15_000) {
+                        val failure = async(start = CoroutineStart.UNDISPATCHED) {
+                            vm.viewEventFlow.first { wrapper ->
+                                var rejected = false
+                                wrapper.consumeIfNotHandled {
+                                    rejected =
+                                        it is AppViewEvent.PopupToastMessage || it is AppViewEvent.PopupToastMessageByResId
+                                }
+                                rejected
+                            }
+                        }
+                        vm.emit(ChatUiIntent.SendMessage)
+                        failure.await()
+                    }
+                    assertEquals("New message", states.first().conversationState.inputDraft)
+                    assertEquals(waiting.agentState.question?.runId, mRuns.active(conversation)?.id)
+                    models.saveProvider(original)
+                    assertWaitingHistory(conversation)
+                    assertEquals(1, server.requests.size)
+                }
+            } finally {
+                mKoin.get<AgentRunManager>().stop(conversation)
+                mChats.deleteSession(id)
+            }
+        }
+    }
+
+    /** 后台 Agent 回复不会持有页面回调，摘要预算失败仍应显示可关闭的会话提示。 */
+    @Test
+    fun agentReplyPreservesSummaryBudgetNoticeUntilDismissed(): Unit = runBlocking {
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(groupReply("Agent reply.")) }.use { server ->
+            configure(server)
+            val previousBudget = AppModel.summaryResponseTokens
+            val id = mChats.createSession(
+                characterId = mCharacter,
+                title = "Summary warning",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Single(id)
+            try {
+                // 只让摘要输出额度占满上下文，原始回复仍有足够预算。
+                enableContextSummary()
+                AppModel.summaryResponseTokens = 16000
+                mRuns.setEnabled(conversation, true)
+                mChats.createMessage(id, ChatMessage.Source.User, "Earlier context. ".repeat(100))
+                withModel(::ChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                    vm.emit(ChatUiIntent.Init(id.toString()))
+                    withTimeout(15_000) { states.first() }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Keep latest."))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    withTimeout(20_000) {
+                        states.first {
+                            it.conversationState.summaryBudgetNoticeResId == R.string.summary_output_budget_too_high_title &&
+                                it.conversationState.generationState == ChatGenerationState.Idle &&
+                                mChats.getLatestMessageBySessionId(id)?.content == "Agent reply."
+                        }
+                    }
+                    vm.emit(ChatUiIntent.DismissSummaryBudgetNotice)
+                    withTimeout(5000) { states.first { it.conversationState.summaryBudgetNoticeResId == null } }
+                }
+                assertEquals(1, server.requests.size)
+                assertEquals(null, mChats.getLatestSummary(id))
+            } finally {
+                AppModel.summaryResponseTokens = previousBudget
+                mKoin.get<AgentRunManager>().stop(conversation)
+                mChats.deleteSession(id)
             }
         }
     }

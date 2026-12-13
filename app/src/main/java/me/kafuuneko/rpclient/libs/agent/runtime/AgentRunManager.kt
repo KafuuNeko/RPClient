@@ -77,7 +77,11 @@ class AgentRunManager(
             mRuns.recoverInterrupted()
         }
 
-    /** 返回独立工具请求的同源预算检查信息，不影响普通生成的检查器快照。 */
+    /**
+     * 返回独立工具请求的同源预算检查信息，不影响普通生成的检查器快照。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     */
     fun inspection(conversation: ConversationRef) = mComposer.inspection(conversation)
 
     /**
@@ -148,6 +152,7 @@ class AgentRunManager(
      * @param answer 普通提问的用户答案。
      * @param confirmed 明确授权确认类工具请求时为 true。
      * @param expectedInvocationId 用户提交时所看到的具体调用，防止旧卡片授权新请求。
+     * @param publishToGroup 是否将回答写入群聊历史。
      * @return 续跑完成时实际使用的计划。
      */
     suspend fun resume(
@@ -275,7 +280,12 @@ class AgentRunManager(
             }
         }
 
-    /** 先以短事务撤权，随后至多等待五秒本地取消收尾。 */
+    /**
+     * 先以短事务撤权，随后至多等待五秒本地取消收尾。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 是否存在需要停止的执行任务或等待记录。
+     */
     suspend fun stop(conversation: ConversationRef): Boolean = withContext(Dispatchers.IO) {
         mInitialization.await()
         // 同时覆盖尚未开始成员生成的群聊批次和已经持久化的等待状态。
@@ -303,6 +313,12 @@ class AgentRunManager(
         withTimeoutOrNull(5000) { jobs.forEach { it.join() } }
     }
 
+    /**
+     * 会话删除提交后释放本机预览和请求快照，保留其他会话的检查记录。
+     * @param conversation 已停止并删除的单聊或群聊。
+     */
+    internal fun clearConversation(conversation: ConversationRef) = mRuntime.clear(conversation)
+
     /** 恢复数据库完成后清理本机旧载荷，避免跨库 ID 碰撞。 */
     suspend fun clearCheckpoints() {
         mRuntime.clear()
@@ -310,7 +326,12 @@ class AgentRunManager(
         mComposer.clearTools()
     }
 
-    /** 读取等待问题的可展示投影，不把原始参数与协议续接放入 UI。 */
+    /**
+     * 读取等待问题的可展示投影，不把原始参数与协议续接放入 UI。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 当前待回答的问题或授权请求，无等待时为空。
+     */
     suspend fun waiting(conversation: ConversationRef): AgentWaitingQuestion? {
         mInitialization.await()
         mRuns.expireWaiting()
@@ -332,7 +353,12 @@ class AgentRunManager(
         return AgentWaitingQuestion(run.id, invocation.id, result, canPublish)
     }
 
-    /** 获取冻结队列和模板，群聊在恢复当前成员后继续原批次剩余成员。 */
+    /**
+     * 获取冻结队列和模板，群聊在恢复当前成员后继续原批次剩余成员。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 通过恢复检查的运行快照。
+     */
     suspend fun load(conversation: ConversationRef): AgentRuntimeCheckpoint {
         val run = mRuns.active(conversation) ?: throw AgentRuntimeException("run_missing")
         val payload =

@@ -19,6 +19,8 @@ import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpServerSaveInput
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -37,6 +39,31 @@ class McpSettingsViewModel :
     private val mMcpRepository by inject<McpRepository>()
     private var mActionJob: Job? = null
 
+    private val mLocalNetworkPermissionStore by inject<LocalNetworkPermissionStore>()
+
+    /**
+     * 同步工具服务器需要的系统授权，保留当前表单及后台任务。
+     * @param intent 宿主查询到的权限说明标记。
+     */
+    @UiIntentObserver(McpSettingsUiIntent.LocalNetworkPermissionChanged::class)
+    private suspend fun onLocalNetworkPermissionChanged(intent: McpSettingsUiIntent.LocalNetworkPermissionChanged) {
+        val access = mLocalNetworkPermissionStore.sync(intent.showRationale)
+        val state = getOrNull<McpSettingsUiState.Normal>() ?: return
+        state.copy(localNetworkAccess = access).setup()
+    }
+
+    /**
+     * 仅在仍有待授权的连接时发出系统操作。
+     * @param intent 用户选择的授权入口。
+     */
+    @UiIntentObserver(McpSettingsUiIntent.AllowLocalNetwork::class)
+    private fun onAllowLocalNetwork(intent: McpSettingsUiIntent.AllowLocalNetwork) {
+        val state = getOrNull<McpSettingsUiState.Normal>() ?: return
+        val banner = state.localNetworkBanner as? LocalNetworkBannerState.Visible ?: return
+        McpSettingsViewEvent.RequestLocalNetworkAccess(intent.openSettings || banner.openSettings)
+            .tryEmit()
+    }
+
     /** 首次进入管理页时加载已保存的 MCP 服务器列表，不触发任何网络请求。 */
     @UiIntentObserver(McpSettingsUiIntent.Init::class)
     private fun onInit() {
@@ -45,11 +72,12 @@ class McpSettingsViewModel :
         mActionJob = viewModelScope.launch {
             try {
                 val servers = mMcpRepository.summaries()
-                McpSettingsUiState.Normal(servers = servers).setup()
+                getOrNull<McpSettingsUiState.Normal>()?.copy(servers = servers, busy = false)
+                    ?.setup()
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                McpSettingsUiState.Normal().setup()
+                getOrNull<McpSettingsUiState.Normal>()?.copy(busy = false)?.setup()
             }
         }
     }
@@ -59,6 +87,7 @@ class McpSettingsViewModel :
      */
     @UiIntentObserver(McpSettingsUiIntent.Back::class)
     private suspend fun onBack() {
+        // 优先处理在途操作和弹窗，避免返回时销毁尚需恢复的父页面。
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
         if (uiState.busy) {
             mActionJob?.cancel()
@@ -99,7 +128,11 @@ class McpSettingsViewModel :
         uiState.copy(dialog = McpSettingsDialogState.None).setup()
     }
 
-    /** 打开指定 MCP 服务器详情页并读取本机缓存的指令、能力、工具、提示词与资源。 */
+    /**
+     * 打开指定 MCP 服务器详情页并读取本机缓存的指令、能力、工具、提示词与资源。
+     *
+     * @param intent 要查看本地目录的服务器标识。
+     */
     @UiIntentObserver(McpSettingsUiIntent.OpenServerDetail::class)
     private fun onOpenServerDetail(intent: McpSettingsUiIntent.OpenServerDetail) {
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
@@ -115,7 +148,11 @@ class McpSettingsViewModel :
         }
     }
 
-    /** 切换详情页当前选中的分段标签。 */
+    /**
+     * 切换详情页当前选中的分段标签。
+     *
+     * @param intent 用户选择的服务器详情分区。
+     */
     @UiIntentObserver(McpSettingsUiIntent.SelectDetailTab::class)
     private fun onSelectDetailTab(intent: McpSettingsUiIntent.SelectDetailTab) {
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
@@ -124,7 +161,11 @@ class McpSettingsViewModel :
         uiState.copy(page = detailPage.copy(selectedTab = intent.tab)).setup()
     }
 
-    /** 展开或折叠详情页单个工具的参数列表与原始 Schema 预览。 */
+    /**
+     * 展开或折叠详情页单个工具的参数列表与原始 Schema 预览。
+     *
+     * @param intent 要展开或收起的工具标识。
+     */
     @UiIntentObserver(McpSettingsUiIntent.ToggleToolExpanded::class)
     private fun onToggleToolExpanded(intent: McpSettingsUiIntent.ToggleToolExpanded) {
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
@@ -150,9 +191,14 @@ class McpSettingsViewModel :
         ).setup()
     }
 
-    /** 读取非敏感元数据并进入编辑 MCP 服务器表单，密钥和请求头值不进入 UiState。 */
+    /**
+     * 读取非敏感元数据并进入编辑 MCP 服务器表单，密钥和请求头值不进入 UiState。
+     *
+     * @param intent 要读取编辑元数据的连接标识。
+     */
     @UiIntentObserver(McpSettingsUiIntent.EditServer::class)
     private fun onEditServer(intent: McpSettingsUiIntent.EditServer) {
+        // 编辑器只取凭据存在性及请求头名称，原值留在本机密文中。
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
         if (uiState.busy) return
         val returnToDetailId = (uiState.page as? McpSettingsPageState.Detail)?.detail?.summary?.id
@@ -184,19 +230,31 @@ class McpSettingsViewModel :
         }
     }
 
-    /** 更新编辑表单中的服务器名称草稿并清除旧校验错误。 */
+    /**
+     * 更新编辑表单中的服务器名称草稿并清除旧校验错误。
+     *
+     * @param intent 用户输入的服务器显示名称。
+     */
     @UiIntentObserver(McpSettingsUiIntent.ChangeEditorName::class)
     private fun onChangeEditorName(intent: McpSettingsUiIntent.ChangeEditorName) {
         updateEditor { editor -> editor.copy(name = intent.value, validationError = null) }
     }
 
-    /** 更新编辑表单中的服务器地址草稿并清除旧校验错误。 */
+    /**
+     * 更新编辑表单中的服务器地址草稿并清除旧校验错误。
+     *
+     * @param intent 用户输入的服务器地址。
+     */
     @UiIntentObserver(McpSettingsUiIntent.ChangeEditorUrl::class)
     private fun onChangeEditorUrl(intent: McpSettingsUiIntent.ChangeEditorUrl) {
         updateEditor { editor -> editor.copy(url = intent.value, validationError = null) }
     }
 
-    /** 切换编辑表单中的传输方式（Streamable HTTP / 旧版 SSE）。 */
+    /**
+     * 切换编辑表单中的传输方式（Streamable HTTP / 旧版 SSE）。
+     *
+     * @param intent 本连接使用的 MCP 传输方式。
+     */
     @UiIntentObserver(McpSettingsUiIntent.SelectEditorTransport::class)
     private fun onSelectEditorTransport(intent: McpSettingsUiIntent.SelectEditorTransport) {
         updateEditor { editor ->
@@ -204,7 +262,11 @@ class McpSettingsViewModel :
         }
     }
 
-    /** 切换编辑表单中的局域网与本机地址访问开关。 */
+    /**
+     * 切换编辑表单中的局域网与本机地址访问开关。
+     *
+     * @param intent 是否允许该服务器访问局域网地址。
+     */
     @UiIntentObserver(McpSettingsUiIntent.ToggleEditorAllowLocal::class)
     private fun onToggleEditorAllowLocal(intent: McpSettingsUiIntent.ToggleEditorAllowLocal) {
         updateEditor { editor ->
@@ -376,6 +438,7 @@ class McpSettingsViewModel :
      */
     @UiIntentObserver(McpSettingsUiIntent.ToggleServerEnabled::class)
     private fun onToggleServerEnabled(intent: McpSettingsUiIntent.ToggleServerEnabled) {
+        // 未刷新目录的服务器不能直接启用，先引导用户完成连接验证。
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
         if (uiState.busy) return
         val target = uiState.servers.firstOrNull { it.id == intent.serverId }
@@ -396,7 +459,11 @@ class McpSettingsViewModel :
         }
     }
 
-    /** 显示删除指定 MCP 服务器的危险确认弹窗。 */
+    /**
+     * 显示删除指定 MCP 服务器的危险确认弹窗。
+     *
+     * @param intent 待删除服务器的标识。
+     */
     @UiIntentObserver(McpSettingsUiIntent.ShowDeleteDialog::class)
     private fun onShowDeleteDialog(intent: McpSettingsUiIntent.ShowDeleteDialog) {
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
@@ -412,6 +479,7 @@ class McpSettingsViewModel :
     /** 确认后删除服务器记录、加密凭据及本机快照，并回到列表视图。 */
     @UiIntentObserver(McpSettingsUiIntent.ConfirmDeleteServer::class)
     private fun onConfirmDeleteServer() {
+        // 删除后重新读取目录，防止详情页继续指向已释放的连接。
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
         val dialog = uiState.dialog as? McpSettingsDialogState.DeleteServer ?: return
         if (uiState.busy) return
@@ -447,6 +515,7 @@ class McpSettingsViewModel :
     }
 
     private suspend fun syncCurrentState(targetDetailId: String) {
+        // 用同一轮查询更新列表与详情，已删除的服务器回退到列表。
         val servers = mMcpRepository.summaries()
         val current = getOrNull<McpSettingsUiState.Normal>() ?: return
         val nextPage = when (val page = current.page) {
@@ -473,6 +542,7 @@ class McpSettingsViewModel :
         onError: (Exception) -> Unit = { error -> emitErrorToast(mapError(error)) },
         block: suspend () -> Unit,
     ) {
+        // 串行处理管理操作，返回键只取消当前页面仍持有的任务。
         val initial = getOrNull<McpSettingsUiState.Normal>() ?: return
         if (initial.busy) return
         initial.copy(busy = true, refreshingServerId = refreshingServerId).setup()
@@ -492,12 +562,15 @@ class McpSettingsViewModel :
     }
 
     private fun mapError(error: Exception): McpUiError {
+        // 按稳定错误类别映射提示，仅向界面传递允许展示的状态码。
         if (error is McpException) {
             return when (error.code) {
                 McpErrorCode.InvalidName -> McpUiError(R.string.mcp_error_invalid_name)
                 McpErrorCode.InvalidUrl -> McpUiError(R.string.mcp_error_invalid_url)
                 McpErrorCode.HttpsRequired -> McpUiError(R.string.mcp_error_https_required)
+                McpErrorCode.OriginChanged -> McpUiError(R.string.tool_settings_error_origin_changed)
                 McpErrorCode.InvalidHeaders -> McpUiError(R.string.mcp_error_invalid_headers)
+                McpErrorCode.EmptyHeaderReplacement -> McpUiError(R.string.mcp_error_empty_header_replacement)
                 McpErrorCode.AddressBlocked -> McpUiError(R.string.mcp_error_address_blocked)
                 McpErrorCode.AuthFailed -> McpUiError(R.string.tool_settings_test_auth_failed)
                 McpErrorCode.HttpError -> McpUiError(

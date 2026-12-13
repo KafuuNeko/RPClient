@@ -21,11 +21,21 @@ abstract class AbstractAgentTool(
     final override val definition: AgentToolDefinition = config.definition
     private val mDefaults = config.defaults.deepCopy()
 
-    /** 缺配置保留可恢复语义，只有撤权阻止旧结果回放。 */
+    /**
+     * 缺配置保留可恢复语义，只有撤权阻止旧结果回放。
+     *
+     * @return 当前配置是否允许工具参与执行。
+     */
     final override suspend fun isEnabled(): Boolean =
         mAvailability.state() != ToolAvailabilityState.Revoked
 
-    /** @return 本次独立动作计划，不修改调用者参数或共享配置。 */
+    /**
+     * 为当前调用创建独立计划，避免并发时复用可变参数。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 本次独立动作计划，不修改调用者参数或共享配置。
+     */
     final override suspend fun prepare(
         context: ToolExecutionContext,
         arguments: JsonObject
@@ -41,7 +51,13 @@ abstract class AbstractAgentTool(
         return createAction(context, effective)
     }
 
-    /** @return 延后执行的动作，禁止在此进行外发或持久化写入。 */
+    /**
+     * 将通过校验的调用封装为可由执行器统一调度的动作。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 延后执行的动作，禁止在此进行外发或持久化写入。
+     */
     protected abstract suspend fun createAction(
         context: ToolExecutionContext,
         arguments: JsonObject

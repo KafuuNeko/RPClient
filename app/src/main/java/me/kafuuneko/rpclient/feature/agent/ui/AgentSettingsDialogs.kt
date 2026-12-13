@@ -36,7 +36,12 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 
-/** 展示单聊和群聊设置页的剧情状态弹窗。 */
+/**
+ * 展示单聊和群聊设置页的剧情状态弹窗。
+ *
+ * @param state 当前页面持有的展示状态。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @Composable
 fun AgentSettingsDialogHost(
     state: AgentUiState,

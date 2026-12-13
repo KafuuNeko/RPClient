@@ -19,8 +19,18 @@ import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsEditor
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolInvoker
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpErrorCode
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpException
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpSecretEditMode
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpServerSaveInput
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpTransportType
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.room.repository.historyFingerprint
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
@@ -37,6 +47,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPartialFailure
@@ -101,6 +112,7 @@ import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
+import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
@@ -195,6 +207,156 @@ class AgentRuntimeIntegrationTest {
         AppModel.currentLLMProvider = mOldProvider
         AppModel.debugModeEnabled = mOldDebug
         AppModel.activeAgentPolicyId = mOldPolicyId
+    }
+
+    private suspend fun createAgentGroup(): ConversationRef.Group {
+        val group = ConversationRef.Group(
+            mGroups.createSession(
+                title = "Group",
+                characterIds = listOf(mCharacterId, mOtherId),
+                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                allowSelfResponses = false,
+                userPersonaId = 1
+            )
+        )
+        mRuns.setEnabled(group, true)
+        return group
+    }
+
+    /** 单聊和群聊仅在消息实际变更并提交后撤销旧提问。 */
+    @Test
+    fun editingHistoryCancelsOnlyTheAffectedWaitingQuestion(): Unit = runBlocking {
+        val group = createAgentGroup()
+        val original = "Continue the scene."
+        val singleId = mChats.createMessage(mConversation.id, ChatMessage.Source.User, original)
+        val groupId = mGroups.createUserMessageWithImages(
+            group.id,
+            original,
+            emptyList(),
+            "User"
+        ).key.messageId
+        AgentHttpServer { _, _ ->
+            AgentHttpServer.Reply(call("ask_user", jsonObject("question" to "Which road?")))
+        }.use { server ->
+            // 同时保留两张等待卡，验证撤权范围按会话类型隔离。
+            val base = input(provider(server))
+            for (conversation in listOf(mConversation, group)) {
+                val turn = base.copy(conversation = conversation, speakerName = "Alice")
+                assertTrue(runCatching { mManager.run(turn) }.exceptionOrNull() is AgentWaitingForUser)
+            }
+            val singleRun = requireNotNull(mRuns.active(mConversation))
+            val groupRun = requireNotNull(mRuns.active(group))
+            mChats.editMessageWithImages(mConversation.id, singleId, original, emptyList())
+            assertEquals(singleRun.id, mManager.waiting(mConversation)?.runId)
+
+            // 让正文写入在撤权后失败，原检查点必须随消息事务一起回滚。
+            val db = mDatabase.openHelper.writableDatabase
+            db.execSQL("CREATE TRIGGER reject_edit BEFORE UPDATE OF content ON chat_messages BEGIN SELECT RAISE(ABORT, 'fixture'); END")
+            try {
+                assertTrue(runCatching { mChats.updateMessageContent(singleId, "West") }.isFailure)
+                assertEquals(singleRun.id, mManager.waiting(mConversation)?.runId)
+            } finally {
+                db.execSQL("DROP TRIGGER reject_edit")
+            }
+            mChats.editMessageWithImages(mConversation.id, singleId, "West", emptyList())
+            assertNull(mManager.waiting(mConversation))
+            assertEquals(groupRun.id, mManager.waiting(group)?.runId)
+            mGroups.editMessageWithImages(group.id, groupId, "North", emptyList())
+            assertNull(mManager.waiting(group))
+            for (run in listOf(singleRun, groupRun)) {
+                assertEquals(AgentRunState.Cancelled, mRuns.get(run.id)?.state)
+                assertNull(mRuns.readCheckpoint(run.id))
+            }
+            assertEquals(2, server.requests.size)
+        }
+    }
+
+    /** 已持久化的历史冲突在恢复失败后也要释放会话，避免反复展示失效提问。 */
+    @Test
+    fun staleCheckpointIsReleasedBeforeResumeFails(): Unit = runBlocking {
+        val id =
+            mChats.createMessage(mConversation.id, ChatMessage.Source.User, "Continue the scene.")
+        AgentHttpServer { _, _ ->
+            AgentHttpServer.Reply(call("ask_user", jsonObject("question" to "Which road?")))
+        }.use { server ->
+            val started = runCatching { mManager.run(input(provider(server))) }
+            assertTrue(started.exceptionOrNull() is AgentWaitingForUser)
+            val waiting = requireNotNull(mManager.waiting(mConversation))
+            // 直接构造旧库中已改写正文、仍保留原检查点的状态。
+            mDatabase.getChatMessageDao().updateMessageContent(id, "Go west.")
+            val failure = runCatching {
+                mManager.resume(
+                    mConversation,
+                    "North",
+                    confirmed = false,
+                    expectedInvocationId = waiting.invocationId
+                )
+            }.exceptionOrNull()
+            assertTrue(failure is AgentAuthorizationException)
+            assertNull(mManager.waiting(mConversation))
+            assertNull(mRuns.readCheckpoint(waiting.runId))
+            assertEquals(1, server.requests.size)
+        }
+    }
+
+    /** 角色级联删除只清除已删除单聊，群聊在单独删除前仍可查看最近的请求。 */
+    @Test
+    fun deletionReleasesOnlyRemovedConversationSnapshots(): Unit = runBlocking {
+        val group = createAgentGroup()
+        val lifecycle = get<AgentDataLifecycle>()
+        val progress = get<AgentProgressStore>()
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("The gate opens.")) }.use { server ->
+            val base = input(provider(server))
+            mManager.run(base)
+            mManager.run(base.copy(conversation = group, speakerName = "Alice"))
+        }
+        val singleRun = mRuns.observe(mConversation).first().single().id
+        val groupRun = mRuns.observe(group).first().single().id
+
+        // 等待确认时不能提前释放，提交后只清理实际级联删除的单聊。
+        assertFalse(lifecycle.deleteCharacters(listOf(mCharacterId), chatsConfirmed = false))
+        assertNotNull(mManager.inspection(mConversation))
+        assertNotNull(progress.get(mConversation, singleRun))
+        assertTrue(lifecycle.deleteCharacters(listOf(mCharacterId), chatsConfirmed = true))
+        assertNull(mManager.inspection(mConversation))
+        assertNull(progress.get(mConversation, singleRun))
+        assertNotNull(mManager.inspection(group))
+        assertNotNull(progress.get(group, groupRun))
+
+        lifecycle.deleteConversation(group)
+        assertNull(mManager.inspection(group))
+        assertNull(progress.get(group, groupRun))
+    }
+
+    /** 消息落库失败必须恢复原等待任务，重试成功才一次性清除旧检查点。 */
+    @Test
+    fun replacingWaitingQuestionRollsBackWithMessage(): Unit = runBlocking {
+        AgentHttpServer { _, _ ->
+            AgentHttpServer.Reply(call("ask_user", jsonObject("question" to "Which road?")))
+        }.use { server ->
+            val failure = runCatching { mManager.run(input(provider(server))) }.exceptionOrNull()
+            assertTrue(failure is AgentWaitingForUser)
+            val waiting = requireNotNull(mRuns.active(mConversation))
+
+            // 在真实的消息事务中模拟插入被拒绝，确保撤权与检查点清理都会回滚。
+            val db = mDatabase.openHelper.writableDatabase
+            db.execSQL("CREATE TRIGGER reject_message BEFORE INSERT ON chat_messages BEGIN SELECT RAISE(ABORT, 'fixture'); END")
+            try {
+                assertTrue(runCatching {
+                    mChats.createUserMessageWithImages(mConversation.id, "new input", emptyList())
+                }.isFailure)
+                assertEquals(waiting.id, mRuns.active(mConversation)?.id)
+                assertEquals("Which road?", mManager.waiting(mConversation)?.result?.question)
+            } finally {
+                db.execSQL("DROP TRIGGER reject_message")
+            }
+
+            // 同一份输入重试成功后不能再恢复已被替换的问题。
+            mChats.createUserMessageWithImages(mConversation.id, "new input", emptyList())
+            assertNull(mRuns.active(mConversation))
+            assertEquals(AgentRunState.Cancelled, mRuns.get(waiting.id)?.state)
+            assertNull(mRuns.readCheckpoint(waiting.id))
+        }
     }
 
     @Test
@@ -1044,6 +1206,31 @@ class AgentRuntimeIntegrationTest {
             assertTrue(sent.toString().contains("Latest gate question"))
             assertEquals(15, sent.getAsJsonArray("tools").size())
             assertTrue(plan.omittedItems.any { it.source.referenceId in 1L..40L })
+        }
+    }
+
+    /** 系统提示词已进入协议前缀，预留工具空间时不应再次挤占历史预算。 */
+    @Test
+    fun exchangeReservationCountsProviderSystemPromptOnce(): Unit = runBlocking {
+        AgentHttpServer { _, _ -> error("No network expected") }.use { server ->
+            val system = "Keep the story consistent with the previous chapter. ".repeat(100)
+            val initial = inputWithOldHistory(provider(server).copy(systemPrompt = system))
+            val composer = get<AgentPromptComposer>()
+            val token = AgentExecutionToken(mConversation, "measurement", "fixture", 0L)
+            val plan =
+                composer.selectTools(composer.prepare(initial, token), mRuns.policy(), emptyList())
+            // 以真实请求开销为界，只让首条较长历史超出窗口。
+            val limit =
+                composer.inputTokens(plan, composer.request(plan)).toInt() + MIN_EXCHANGE_TOKENS
+            val provider = initial.provider.copy(contextTokens = limit + initial.provider.maxTokens)
+            val fitted = composer.reserveExchange(
+                plan.copy(input = plan.input.copy(provider = provider)),
+                reserve = MIN_EXCHANGE_TOKENS
+            )
+            val request = composer.request(fitted)
+            assertEquals(system, fitted.input.request.messages.first().content)
+            assertEquals(initial.drafts.drop(1), fitted.input.drafts)
+            assertTrue(composer.inputTokens(fitted, request) + MIN_EXCHANGE_TOKENS < limit)
         }
     }
 
@@ -2000,6 +2187,121 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 空图文正文和清空的摘要仍须参与历史授权，非空正文的变更也必须可见。 */
+    @Test
+    fun fingerprintAcceptsEmptyContentAndTracksEdits(): Unit = runBlocking {
+        val database = mDatabase.openHelper.writableDatabase
+        val before = database.historyFingerprint(mConversation)
+        val message = ChatMessage(
+            sessionId = mConversation.id,
+            createTime = 1L,
+            source = ChatMessage.Source.User,
+            content = "",
+        )
+        val id = mDatabase.getChatMessageDao().insertOrReplace(message)
+        val empty = database.historyFingerprint(mConversation)
+        assertFalse(before == empty)
+        mDatabase.getChatMessageDao().insertOrReplace(message.copy(id = id, content = "caption"))
+        assertFalse(empty == database.historyFingerprint(mConversation))
+    }
+
+    /** POST 搜索按显式映射传递服务端游标，保留写入确认与本地偏移拦截。 */
+    @Test
+    fun postSearchUsesMappedCursorWithoutReplayingTheFirstPage(): Unit = runBlocking {
+        ToolFixtureServer { request ->
+            val body = AgentJson.parse(request.body).asJsonObject
+            if (body["after"]?.asString == "p2") {
+                ToolFixtureServer.Reply("""{"items":["second"]}""")
+            } else {
+                ToolFixtureServer.Reply("""{"items":["first"],"next":"p2"}""")
+            }
+        }.use { server ->
+            // 自定义参数名和服务端字段名可以不同，翻页必须通过已保存的请求绑定。
+            val configs = get<ToolConfigRepository>()
+            val connection = ToolConnection(
+                UUID.randomUUID().toString(), "Search",
+                HttpToolConfigCodec.encode(HttpToolConnection(server.url, method = "POST")),
+            )
+            val tool = configs.template(readUrl = false).copy(
+                connectionId = connection.id,
+                enabled = true,
+                parametersJson = """{"type":"object","properties":{"query":{"type":"string"},"token":{"type":"string"}},"required":["query"],"additionalProperties":true}""",
+                mappingJson = """{"bindings":[{"argument":"/query","target":"body","path":"/q"},{"argument":"/token","target":"body","path":"/after"}],"responsePath":"/items","nextCursorPath":"/next"}""",
+            )
+            configs.save(connection)
+            configs.save(tool)
+            assertEquals(
+                ToolEffect.ExternalWrite,
+                ToolConfigCodec.definition(tool, connection).effect
+            )
+
+            val http = get<HttpAgentTools>()
+            val first = http.test(tool.id, jsonObject("query" to "tea")) as ToolResult.Success
+            val cursor = first.data["remoteCursor"].asString
+            assertEquals("p2", cursor)
+            assertNull(first.nextCursor)
+            assertFalse(first.data.has("nextPageOffset"))
+
+            // 开放额外参数的契约也不能用本地偏移重放原请求。
+            val rejected = http.test(tool.id, jsonObject("query" to "tea", "page_offset" to 20))
+            assertEquals(
+                ToolErrorCode.HTTP_INVALID_CURSOR,
+                (rejected as ToolResult.RecoverableError).code
+            )
+            assertEquals(1, server.requests.size)
+            val second = http.test(
+                tool.id,
+                jsonObject("query" to "tea", "token" to cursor)
+            ) as ToolResult.Success
+            assertEquals("second", second.data.getAsJsonArray("items").single().asString)
+            assertFalse(second.data.has("remoteCursor"))
+            assertEquals(2, server.requests.size)
+        }
+    }
+
+    /** 同一大响应只允许读请求提供本地分页偏移，写请求不能因翻页再次派发。 */
+    @Test
+    fun writeResultDoesNotInviteOrAcceptPaging(): Unit = runBlocking {
+        ToolFixtureServer { ToolFixtureServer.Reply((1..21).toList().toString()) }.use { server ->
+            val invoker = get<HttpToolInvoker>()
+            val connection = ToolConnection(
+                UUID.randomUUID().toString(), "Writer",
+                HttpToolConfigCodec.encode(HttpToolConnection(server.url, method = "POST")),
+            )
+            val tool = get<ToolConfigRepository>().template(false)
+                .copy(connectionId = connection.id, mappingJson = "{}")
+            assertFalse(
+                "page_offset" in ToolConfigCodec.definition(
+                    tool,
+                    connection
+                ).parameters.properties
+            )
+            val result =
+                invoker.plan(tool, connection, JsonObject()).execute() as ToolResult.Success
+            assertTrue(result.truncated)
+            assertNull(result.nextCursor)
+            assertFalse(result.data.has("nextPageOffset"))
+            val failure = runCatching {
+                invoker.plan(tool, connection, jsonObject("page_offset" to 20))
+            }.exceptionOrNull()
+            assertTrue(failure is ToolPreparationException)
+            assertEquals(1, server.requests.size)
+
+            // 对照同一接口的只读方法，确保未误关搜索工具的分页能力。
+            val read =
+                connection.copy(configJson = HttpToolConfigCodec.encode(HttpToolConnection(server.url)))
+            assertTrue(
+                "page_offset" in ToolConfigCodec.definition(
+                    tool,
+                    read
+                ).parameters.properties
+            )
+            val page = invoker.plan(tool, read, JsonObject()).execute() as ToolResult.Success
+            assertEquals("20", page.nextCursor)
+            assertEquals(20, page.data["nextPageOffset"].asInt)
+        }
+    }
+
     /** 关闭免确认后，单次授权只派发对应的写请求。 */
     @Test
     fun httpWritesRequireIndependentConfirmationAndReplayOnlyOnce(): Unit = runBlocking {
@@ -2094,14 +2396,106 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
-    /** 凭据引用参与导入但正文不进入包，任何坏工具都回滚同包的连接写入。 */
+    /** 编辑地址只能在同源路径间沿用旧凭据和请求头，跨端口也要重新绑定。 */
+    @Test
+    fun httpEditRequiresRebindingAcrossOrigins(): Unit = runBlocking {
+        val repo = get<ToolConfigRepository>()
+        val config = HttpToolConnection(
+            "https://example.org/a",
+            headers = mapOf("X-Mode" to "test"),
+            credentialRef = UUID.randomUUID().toString(),
+        )
+        val row =
+            ToolConnection(UUID.randomUUID().toString(), "Test", HttpToolConfigCodec.encode(config))
+        repo.save(row)
+        val sameOrigin = config.copy(url = "https://example.org:443/b", headers = emptyMap())
+        repo.save(row.copy(configJson = HttpToolConfigCodec.encode(sameOrigin)), keepHeaders = true)
+        assertEquals(
+            config.headers,
+            HttpToolConfigCodec.connection(repo.connection(row.id)!!.configJson).headers
+        )
+
+        // 仅保留凭据、仅保留请求头都不能跨源；拒绝保存后原记录仍然可用。
+        val other = sameOrigin.copy(url = "https://example.org:8443/b")
+        for (keepHeaders in listOf(false, true)) {
+            val next = if (keepHeaders) other.copy(credentialRef = null) else other
+            val error = runCatching {
+                repo.save(row.copy(configJson = HttpToolConfigCodec.encode(next)), keepHeaders)
+            }.exceptionOrNull() as ToolConfigValidationException
+            assertEquals(ToolErrorCode.ORIGIN_CHANGED, error.code)
+        }
+        repo.save(row.copy(configJson = HttpToolConfigCodec.encode(other.copy(credentialRef = null))))
+        val saved = HttpToolConfigCodec.connection(repo.connection(row.id)!!.configJson)
+        assertNull(saved.credentialRef)
+        assertTrue(saved.headers.isEmpty())
+    }
+
+    /** MCP 编辑器的保留模式不能把任意一类旧密文带到新主机。 */
+    @Test
+    fun mcpEditRequiresRebindingAcrossOrigins(): Unit = runBlocking {
+        val repo = get<McpRepository>()
+        val input = McpServerSaveInput(
+            existingId = null, name = "Test", url = "https://a.example.org/mcp",
+            transport = McpTransportType.StreamableHttp, allowLocal = false,
+            bearerMode = McpSecretEditMode.Replace, bearerValue = "fixture",
+            headersMode = McpSecretEditMode.Replace, customHeaders = listOf("X-Mode" to "test"),
+        )
+        val id = repo.saveServer(input)
+        try {
+            // 显式默认端口仍属同源，保留模式应继续生效。
+            val edit = input.copy(
+                existingId = id,
+                url = "https://a.example.org:443/new",
+                bearerMode = McpSecretEditMode.KeepExisting,
+                headersMode = McpSecretEditMode.KeepExisting,
+            )
+            repo.saveServer(edit)
+            // 页面重建可保留替换模式却丢失输入，空替换不能冒充显式清除。
+            val emptyReplacement =
+                edit.copy(headersMode = McpSecretEditMode.Replace, customHeaders = emptyList())
+            val emptyError =
+                runCatching { repo.saveServer(emptyReplacement) }.exceptionOrNull() as McpException
+            assertEquals(McpErrorCode.EmptyHeaderReplacement, emptyError.code)
+            assertEquals(listOf("X-Mode"), repo.editorMeta(id)?.headerNames)
+
+            val other = edit.copy(url = "https://b.example.org/mcp")
+            listOf(
+                other.copy(bearerMode = McpSecretEditMode.Clear),
+                other.copy(headersMode = McpSecretEditMode.Clear)
+            )
+                .forEach { draft ->
+                    val error =
+                        runCatching { repo.saveServer(draft) }.exceptionOrNull() as McpException
+                    assertEquals(McpErrorCode.OriginChanged, error.code)
+                }
+            repo.saveServer(
+                other.copy(
+                    bearerMode = McpSecretEditMode.Clear,
+                    headersMode = McpSecretEditMode.Clear
+                )
+            )
+            val meta = requireNotNull(repo.editorMeta(id))
+            assertFalse(meta.hasBearer)
+            assertTrue(meta.headerNames.isEmpty())
+        } finally {
+            repo.deleteById(id)
+        }
+    }
+
+    /** 导入不继承启用状态、本机密钥和私网授权，任何坏工具都回滚同包的连接写入。 */
     @Test
     fun configImportRemapsIdentityAndRejectsPartialPackages(): Unit = runBlocking {
         val configurations = get<ToolConfigRepository>()
         val connection = ToolConnection(
             UUID.randomUUID().toString(),
             "Connection",
-            HttpToolConfigCodec.encode(HttpToolConnection("https://example.com"))
+            HttpToolConfigCodec.encode(
+                HttpToolConnection(
+                    "https://example.com",
+                    credentialRef = UUID.randomUUID().toString(),
+                    allowPrivateAddresses = true,
+                )
+            )
         )
         configurations.save(connection)
         configurations.save(configurations.template(false).copy(connectionId = connection.id))
@@ -2110,6 +2504,12 @@ class AgentRuntimeIntegrationTest {
         assertEquals(2, configurations.connections().size)
         assertEquals(2, configurations.tools().size)
         assertEquals(2, configurations.tools().map { it.connectionId }.distinct().size)
+        val imported = configurations.connections().single { it.id != connection.id }
+        val importedConfig = HttpToolConfigCodec.connection(imported.configJson)
+        assertFalse(imported.enabled)
+        assertNull(importedConfig.credentialRef)
+        assertFalse(importedConfig.allowPrivateAddresses)
+        assertFalse(configurations.tools().single { it.connectionId == imported.id }.enabled)
         // 非法 Schema 出现在连接之后，仍须回滚整个导入事务。
         val bad = AgentJson.parse(exported, ToolConfigCodec.MAX_PACKAGE_BYTES, 48).asJsonObject
         bad.getAsJsonArray("tools")[0].asJsonObject.add(

@@ -77,6 +77,7 @@ import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
  *
  * @param state 页面及其弹窗的渲染状态。
  * @param emit 提交目录页用户操作。
+ * @param avatars 角色头像与身份的对应关系。
  */
 @Composable
 fun MemoryCenterLayout(
@@ -84,6 +85,7 @@ fun MemoryCenterLayout(
     emit: MemoryCenterUiIntent.() -> Unit,
     avatars: Map<Long, ImageBitmap> = emptyMap(),
 ) {
+    // 管理入口按角色与会话分区，退出过渡仍显示最后一帧内容。
     BackHandler(enabled = state is MemoryCenterUiState.Normal) {
         MemoryCenterUiIntent.Back.emit()
     }

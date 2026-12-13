@@ -34,6 +34,12 @@ class AgentCheckpointCodec(
         }
     ).create()
 
+    /**
+     * 冻结运行计划和待执行调用的契约，便于恢复时核验。
+     *
+     * @param checkpoint 等待或恢复时使用的运行快照。
+     * @return 绑定执行计划和待处理调用的检查点对象。
+     */
     fun encode(checkpoint: AgentRuntimeCheckpoint): JsonObject {
         val plan = checkpoint.plan
         val input = plan.input
@@ -75,6 +81,14 @@ class AgentCheckpointCodec(
         ).asJsonObject
     }
 
+    /**
+     * 用当前会话和模型配置重建检查点，拒绝不匹配的运行快照。
+     *
+     * @param value 解密后待校验的检查点对象。
+     * @param provider 本轮使用的模型服务配置。
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 可继续执行的运行检查点。
+     */
     suspend fun decode(
         value: JsonObject,
         provider: LLMProvider,

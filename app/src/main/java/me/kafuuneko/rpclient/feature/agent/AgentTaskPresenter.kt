@@ -30,7 +30,14 @@ class AgentTaskPresenter(
     private val mProgress: AgentProgressStore,
     private val mCatalog: ToolCatalog
 ) {
-    /** @return 对齐步骤和调用记录的任务列表，正文预览只用于活动运行。 */
+    /**
+     * 依据持久化记录构建面板，避免把已提交正文重复展示为流式预览。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param runs 当前会话的运行摘要。
+     * @param customToolLabels 工具标识对应的自定义展示名称。
+     * @return 对齐步骤和调用记录的任务列表，正文预览只用于活动运行。
+     */
     suspend fun tasks(
         conversation: ConversationRef,
         runs: List<AgentRun>,
@@ -89,7 +96,15 @@ class AgentTaskPresenter(
         }
     }
 
-    /** 将挂起的用户提问或确认载荷转换为结构化卡片模型。 */
+    /**
+     * 将挂起的用户提问或确认载荷转换为结构化卡片模型。
+     *
+     * @param runId 所属运行的唯一标识。
+     * @param invocationId 本次工具调用的唯一标识。
+     * @param result 当前调用的结构化结果。
+     * @param allowPublishToGroup 是否允许将回答发布到群聊。
+     * @return 可直接展示的提问或授权卡片。
+     */
     fun toQuestionItem(
         runId: String,
         invocationId: String,

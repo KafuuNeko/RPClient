@@ -120,6 +120,11 @@ class MemoryCenterViewModel :
         ).tryEmit()
     }
 
+    /**
+     * 打开所选会话的记忆编辑器，保留单聊和群聊的范围区别。
+     *
+     * @param intent 用户选中的会话范围。
+     */
     @UiIntentObserver(MemoryCenterUiIntent.OpenConversation::class)
     private fun onOpenConversation(intent: MemoryCenterUiIntent.OpenConversation) {
         AppViewEvent.StartActivity(

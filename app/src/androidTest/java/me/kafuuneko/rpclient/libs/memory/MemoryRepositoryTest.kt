@@ -591,6 +591,30 @@ class MemoryRepositoryTest {
         )
     }
 
+    /** 外部 Agent 修订在本机从导入楼层生效，但不属于该楼层的生成结果。 */
+    @Test
+    fun editingImportBoundaryPreservesImportedAgentMemory(): Unit = runBlocking {
+        val target = MemoryTarget.Chat(mSession)
+        val source = message("old message")
+        val entry = mMemory.saveAgent(
+            target,
+            MemoryDraft("imported fact"),
+            null,
+            0,
+            listOf(chatEvidence(source, "old message")),
+        )
+        val exported = MemoryPackageCodec.decode(mMemory.exportPackage(target))
+        mMemory.delete(target, entry.ref, 1)
+
+        // 模拟在另一条无关消息后导入，再编辑这条本机消息。
+        val boundary = message("unrelated")
+        mMemory.importPackage(target, exported, emptyMap(), emptyMap())
+        mChat.updateMessageContent(boundary, "unrelated edit")
+        val restored = mDatabase.getMemoryDao().list(target.ownerKey).single()
+        assertEquals("imported fact", restored.fields.content.body)
+        MemoryRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
+    }
+
     /** 单聊中途导入的全部修订只从导入边界生效，较早分支不能看到它们。 */
     @Test
     fun importedChatHistoryStartsAtImportBoundary() = runBlocking {

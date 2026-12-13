@@ -30,7 +30,11 @@ class MemoryEditActivity : CoreActivityWithEvent() {
             mViewModel.emit(MemoryEditUiIntent.ExportResult(uri))
         }
 
-    /** 配置变化后仍使用原 ViewModel，不重置尚未保存的草稿。 */
+    /**
+     * 配置变化后仍使用原 ViewModel，不重置尚未保存的草稿。
+     *
+     * @param savedInstanceState 系统保留的宿主恢复状态。
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mViewModel.emit(
@@ -44,7 +48,11 @@ class MemoryEditActivity : CoreActivityWithEvent() {
     /** 交由统一宿主消费导航及本地化提示。 */
     override fun getViewEventFlow() = mViewModel.viewEventFlow
 
-    /** 系统文件授权与业务导入分离，取消也清理冻结的导出快照。 */
+    /**
+     * 系统文件授权与业务导入分离，取消也清理冻结的导出快照。
+     *
+     * @param viewEvent 需要由宿主执行的一次性操作。
+     */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
         try {
             when (viewEvent) {

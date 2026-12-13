@@ -24,7 +24,12 @@ object SceneStateCodec {
         "relationships"
     )
 
-    /** 校验并规范化快照，备份恢复与运行写入使用相同约束。 */
+    /**
+     * 校验并规范化快照，备份恢复与运行写入使用相同约束。
+     *
+     * @param raw 变更前的剧情状态 JSON。
+     * @return 已规范化的剧情状态 JSON。
+     */
     fun normalize(raw: String): String {
         val value = AgentJson.parse(raw).asJsonObject
         require(value.keySet().all { it in mDomains }) { "Unknown scene state domain" }
@@ -49,7 +54,13 @@ object SceneStateCodec {
         return AgentJson.canonical(value)
     }
 
-    /** 在快照副本上应用增量，任一字段非法时整批失败。 */
+    /**
+     * 在快照副本上应用增量，任一字段非法时整批失败。
+     *
+     * @param raw 变更前的剧情状态 JSON。
+     * @param changes 按顺序应用的剧情状态变更。
+     * @return 应用变更并通过校验的剧情状态 JSON。
+     */
     fun apply(raw: String, changes: List<SceneStateChange>): String {
         require(changes.size in 1..100) { "Invalid scene change count" }
         val value = AgentJson.parse(normalize(raw)).asJsonObject

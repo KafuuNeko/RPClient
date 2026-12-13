@@ -139,8 +139,14 @@ internal class GeminiToolCodec : ToolProtocolCodec {
             if (finish.isNotEmpty()) mReason = finish
         }
 
-        /** 校验终态及未闭合块后生成可执行轮次。 */
+        /**
+         * 校验终态及未闭合块后生成可执行轮次。
+         *
+         * @param model 当前响应对应的模型标识。
+         * @return 经过完整性检查的模型工具轮次。
+         */
         override fun finish(model: String): LLMToolTurn {
+            // 模型原始内容块需随工具结果回放，避免丢失协议要求的上下文。
             if (mReason.isEmpty()) throw LLMToolProtocolException("stream_interrupted")
             mRoot.add(
                 "candidates",

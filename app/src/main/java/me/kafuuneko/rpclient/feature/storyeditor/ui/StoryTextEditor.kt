@@ -357,7 +357,14 @@ private fun storyNativeTextStyle(): StoryNativeTextStyle {
     }
 }
 
-/** 原文确认与预览定位共用的悬浮按钮。 */
+/**
+ * 原文确认与预览定位共用的悬浮按钮。
+ *
+ * @param icon 操作或空状态使用的图标。
+ * @param description 滚动操作的无障碍说明。
+ * @param modifier 外部布局约束与样式。
+ * @param onClick 用户触发该操作时的回调。
+ */
 @Composable
 internal fun StoryPreviewScrollButton(
     icon: ImageVector,
@@ -365,6 +372,7 @@ internal fun StoryPreviewScrollButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    // 长文预览的跳转操作由外层滚动容器执行，按钮不持有正文。
     AppSurface(
         modifier = modifier,
         shape = CircleShape,

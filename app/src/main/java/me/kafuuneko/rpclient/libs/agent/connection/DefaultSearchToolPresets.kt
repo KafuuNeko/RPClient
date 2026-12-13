@@ -87,6 +87,7 @@ internal object DefaultSearchToolPresets {
         mapping: HttpToolMapping = mSearchMapping,
         enabled: Boolean = true,
     ) = Preset(
+        // 预置连接与工具使用固定标识，重复初始化时能识别已有配置。
         connection = ToolConnection(
             id = connectionId,
             name = connectionName,

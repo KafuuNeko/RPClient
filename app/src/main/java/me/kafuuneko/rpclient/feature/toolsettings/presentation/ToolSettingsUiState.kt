@@ -7,6 +7,11 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
 import me.kafuuneko.rpclient.libs.agent.connection.ToolBindingTarget
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
+import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
+import me.kafuuneko.rpclient.libs.llm.mayRequireToolLocalNetworkAccess
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
+import me.kafuuneko.rpclient.model.resolveLocalNetworkBannerState
 
 /** 工具管理页状态树，凭据正文与底层响应头不进入页面状态。 */
 sealed interface ToolSettingsUiState {
@@ -17,7 +22,30 @@ sealed interface ToolSettingsUiState {
         val dialog: ToolSettingsDialogState = ToolSettingsDialogState.None,
         val busy: Boolean = false,
         val choosingDocument: Boolean = false,
-    ) : ToolSettingsUiState
+        val localNetworkAccess: LocalNetworkAccess = LocalNetworkAccess.Available,
+    ) : ToolSettingsUiState {
+        // 允许私网的公网预设无需主动提示，列表只考虑启用的明确局域网地址。
+        val localNetworkBanner: LocalNetworkBannerState = resolveLocalNetworkBannerState(
+            mayRequireLocalNetwork = content.tab in setOf(
+                ToolSettingsTab.Tools,
+                ToolSettingsTab.Connections
+            ) &&
+                content.connections.any {
+                    it.enabled && it.allowPrivateAddresses && isExplicitLocalNetworkHost(it.url)
+                },
+            localNetworkAccess = localNetworkAccess,
+        )
+
+        // 分流域名无法仅凭主机名判断，在连接表单中保留手动授权入口。
+        val localNetworkAction: LocalNetworkBannerState =
+            if (dialog is ToolSettingsDialogState.ConnectionEditor) {
+                resolveLocalNetworkBannerState(
+                    mayRequireLocalNetwork = dialog.enabled && dialog.allowPrivateAddresses &&
+                        mayRequireToolLocalNetworkAccess(dialog.url),
+                    localNetworkAccess = localNetworkAccess,
+                )
+            } else localNetworkBanner
+    }
 
     data class Finished(val previous: ToolSettingsUiState) : ToolSettingsUiState
 }
@@ -138,7 +166,7 @@ sealed interface ToolSettingsDialogState {
         val maxResponseBytes: Int = HttpToolConnection.MAX_RESPONSE_BYTES,
         val allowPrivateAddresses: Boolean = true,
         val queryParams: List<KeyValueDraft> = emptyList(),
-        val headers: List<KeyValueDraft> = emptyList(),
+        val savedHeaderNames: List<String> = emptyList(),
         val enabled: Boolean = true,
         @param:StringRes val errorRes: Int? = null,
     ) : ToolSettingsDialogState

@@ -1875,7 +1875,11 @@
     <string name="tool_settings_function_name_hint">Lowercase letters, digits, underscores, or hyphens</string>
     <string name="tool_settings_function_name_label">Function name (for the model)</string>
     <string name="tool_settings_http_method">HTTP method</string>
-    <string name="tool_settings_import_success">Tool configuration imported</string>
+    <string name="tool_settings_lan_allow">Allow tools to access the local network</string>
+    <string name="tool_settings_error_origin_changed">The scheme, host or port changed. Clear or replace saved credentials and headers before saving.</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">Imported connections and tools are disabled. Review them and bind credentials before enabling them.</string>
     <string name="tool_settings_key_label">Key</string>
     <string name="tool_settings_kind_http">HTTP API</string>
     <string name="tool_settings_kind_read_url">URL reader</string>
@@ -1928,8 +1932,8 @@
     <string name="agent_policy_load_failed">Could not open this policy.</string>
     <string name="agent_policy_save_failed">Could not save the policy.</string>
     <string name="agent_policy_tab_permissions">Permissions &amp; tools</string>
-    <string name="agent_policy_skip_external_confirmation">Skip network tool confirmations</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Agent can run authorized network tools directly, including operations that change remote data.</string>
+    <string name="agent_policy_skip_external_confirmation">Skip confirmations for writes and follow-up reads</string>
+    <string name="agent_policy_skip_external_confirmation_desc">When off, Agent asks before remote writes and before reads after receiving external data in the same run. Initial reads do not require confirmation.</string>
     <string name="agent_policy_view">View</string>
     <string name="agent_active_time_limit">Agent active time limit reached</string>
     <string name="agent_proposal_evidence">Skipped · evidence missing</string>
@@ -2022,6 +2026,7 @@
     <string name="mcp_error_invalid_url">Please enter a valid HTTP or HTTPS server URL.</string>
     <string name="mcp_error_https_required">Public endpoints require HTTPS. Enable local network access to use HTTP.</string>
     <string name="mcp_error_invalid_headers">Custom headers are invalid or conflict with reserved protocol headers.</string>
+    <string name="mcp_error_empty_header_replacement">Enter new headers or undo the change to keep the saved headers.</string>
     <string name="mcp_error_address_blocked">Target address was blocked by network policy. Enable local network access for LAN or localhost servers.</string>
     <string name="mcp_error_http_status">Server returned HTTP %1$d. Check the endpoint URL, credentials, and transport type.</string>
     <string name="mcp_error_protocol">Protocol negotiation or response parsing failed. Try switching between Streamable HTTP and SSE.</string>

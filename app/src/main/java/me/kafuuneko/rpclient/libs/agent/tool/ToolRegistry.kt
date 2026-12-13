@@ -92,11 +92,22 @@ class ToolRegistry(
         }
     }
 
-    /** 根据客户端稳定 ID 查找已发布工具；动态目录来源需先经 [refresh] 发布。 */
+    /**
+     * 根据客户端稳定 ID 查找已发布工具；动态目录来源需先经 [refresh] 发布。
+     *
+     * @param toolId 工具的稳定标识，不依赖展示名称。
+     * @param digest 用于核对契约版本的摘要。
+     * @return 匹配的工具注册项，不存在时为空。
+     */
     fun find(toolId: String, digest: String? = null): RegisteredAgentTool? =
         mTools.firstOrNull { it.definition.toolId == toolId && (digest == null || it.digest == digest) }
 
-    /** 保持注册顺序并按会话白名单选择，用于冻结模型请求前缀。 */
+    /**
+     * 保持注册顺序并按会话白名单选择，用于冻结模型请求前缀。
+     *
+     * @param enabledIds 当前选中的工具标识集合。
+     * @return 当前策略下可供模型选择的工具。
+     */
     fun available(enabledIds: Set<String>): List<RegisteredAgentTool> =
         available { it.toolId in enabledIds }
 

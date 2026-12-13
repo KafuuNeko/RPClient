@@ -107,6 +107,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetNotice
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPreparationIssue
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
@@ -182,6 +183,17 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         mAgentObservation?.cancel()
         val conversation = ConversationRef.Single(sessionId)
         mAgentObservation = viewModelScope.launch {
+            // 后台任务只发布会话级错误类别，页面退出时取消收集，不把 ViewModel 交给应用协程。
+            launch {
+                mSummaryGenerator.budgetNotices.observe(sessionId).collect { notice ->
+                    val message = when (notice) {
+                        SummaryBudgetNotice.BudgetTooHigh -> R.string.summary_output_budget_too_high_title
+                        SummaryBudgetNotice.Truncated -> R.string.summary_token_limit_title
+                        null -> null
+                    }
+                    setSummaryBudgetNotice(message)
+                }
+            }
             launch {
                 mAgentCoordinator.progress(conversation).collect {
                     updateAgentPanel(mAgentPanelState)
@@ -285,7 +297,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
     }
 
-    /** Agent 控件经同一个宿主意图入口分发，长运行使用独立的生成 Job。 */
+    /**
+     * Agent 控件经同一个宿主意图入口分发，长运行使用独立的生成 Job。
+     *
+     * @param intent 任务卡片或会话设置发出的操作。
+     */
     @UiIntentObserver(ChatUiIntent.AgentAction::class)
     private suspend fun onAgentAction(intent: ChatUiIntent.AgentAction) {
         val ui = getOrNull<ChatUiState.Normal>() ?: return
@@ -299,7 +315,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         mAgentCoordinator.local(ui.agentState, action)?.let { updateAgentPanel(it); return }
         if (action is AgentUiAction.SubmitAnswer) {
-            if (isGenerating || ui.agentState.question?.invocationId != action.invocationId) return
+            if (mIsGenerating || ui.agentState.question?.invocationId != action.invocationId) return
             val draft = mAgentPanelState.answerDraft
             val task = runCatching {
                 mAgentRuntime.startResume(
@@ -392,7 +408,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if ((uiState.conversationState.generationState as? ChatGenerationState.Failed)?.canRetryReply != true) return
         val sessionId = mSessionId ?: return
         val target = mRetryTarget?.takeIf { item -> item.sessionId == sessionId } ?: return
-        if (isGenerating) return
+        if (mIsGenerating) return
         // 按当前会话再次校验持久化触发消息，防止目标被删除后仍沿用旧快照。
         if (target.triggerUserMessageId != null) {
             val trigger = withContext(Dispatchers.IO) {
@@ -451,6 +467,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         templates: PromptTemplateSnapshot? = null,
         page: ChatPage = ChatPage.Conversation,
     ) {
+        // 页面只负责等待结果，离开页面不能连带取消已接管的后台回复。
         val agent = runCatching {
             if (target.generationMode.usesCharacterReplyTask()) {
                 mAgentCoordinator.replaceWaiting(ConversationRef.Single(target.sessionId))
@@ -523,6 +540,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     maySummarize = !mAgentCoordinator.hasActiveRun(conversation),
                     onCommitted = {
                         refreshSummaryState(target.sessionId)
+                        mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
                         setSummaryBudgetNotice(messageResId = null)
                     },
                     onFailure = { error ->
@@ -711,7 +729,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             || action is MessageImageAction.Remove
             || action is MessageImageAction.Move)
         if (shouldBlockImageMutation) return
-        val shouldBlockImageActionDuringGeneration = isGenerating
+        val shouldBlockImageActionDuringGeneration = mIsGenerating
             && action !is MessageImageAction.Load
             && action !is MessageImageAction.RegisterDisplay
             && action !is MessageImageAction.ReleaseDisplay
@@ -774,7 +792,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
     /** 当前大模型生成任务协程 Job，用于防止并发重复请求及响应用户的停止生成操作。 */
     private var mGenerationJob: Job? = null
-    private val isGenerating: Boolean
+    private val mIsGenerating: Boolean
         get() = mGenerationJob?.isCompleted == false || mAgentPanelState.running
 
 
@@ -1126,7 +1144,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     @UiIntentObserver(ChatUiIntent.ChangeInputDraft::class)
     private suspend fun onChangeInputDraft(intent: ChatUiIntent.ChangeInputDraft) {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
-        if (isGenerating) return
+        if (mIsGenerating) return
         if (intent.value == uiState.conversationState.inputDraft) return
         uiState.copy(
             conversationState = uiState.conversationState.copy(
@@ -1169,7 +1187,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             continueLastAssistantMessage(sessionId, templates)
             return
         }
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -1179,7 +1197,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         mGenerationJob = viewModelScope.launch {
             var committed = false
             runCatching {
-                mAgentCoordinator.replaceWaiting(ConversationRef.Single(sessionId))
                 val agentEnabled = mChatRepository.getSessionById(sessionId)?.agentEnabled == true
                 if (agentEnabled) {
                     val character =
@@ -1208,11 +1225,15 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 }
                 // 将用户消息写入数据库
                 val (target, agent) = mImageCoordinator.submit { finalInputs ->
-                    val messageWithImages = mChatRepository.createUserMessageWithImages(
-                        sessionId = sessionId,
-                        content = input,
-                        images = finalInputs.filterIsInstance<MessageImageInput.Prepared>(),
-                    )
+                    // 提交期间独占会话，阻止另一页面同时恢复即将被替换的旧提问。
+                    val messageWithImages =
+                        mGenerationActivities.withActivity(ConversationRef.Single(sessionId)) {
+                            mChatRepository.createUserMessageWithImages(
+                                sessionId = sessionId,
+                                content = input,
+                                images = finalInputs.filterIsInstance<MessageImageInput.Prepared>(),
+                            )
+                        }
                     val target = ChatReplyRetryTarget(
                         sessionId = sessionId,
                         generationMode = PromptGenerationMode.Normal,
@@ -1314,7 +1335,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun onImpersonateUser() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
-        if (isGenerating || mSummaryJob?.isActive == true) return
+        if (mIsGenerating || mSummaryJob?.isActive == true) return
         if (uiState.dialogState.isBlocking() || mImageCoordinator.state.loadState.isBusy) return
         if (ImpersonationOutput.fromKey(AppModel.impersonationOutput) == ImpersonationOutput.Message) {
             generateUserImpersonation(sessionId)
@@ -1343,7 +1364,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun startUserWriting(originalDraft: String) {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
-        if (isGenerating || mSummaryJob?.isActive == true) return
+        if (mIsGenerating || mSummaryJob?.isActive == true) return
         if (mImageCoordinator.state.loadState.isBusy) return
         if (!ensureProviderConfigured(sessionId, uiState.character.id)) return
         if (!saveSettingsBeforeGeneration(uiState)) return
@@ -1504,7 +1525,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val sessionId = mSessionId ?: return
         val messageId = intent.messageId.toLongOrNull() ?: return
         // 拦截并发生成
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -1877,7 +1898,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         // 生成或摘要占用会话时保留对话页，避免设置切换与正文提交并行。
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.page != ChatPage.Conversation) return
-        if (isGenerating || mSummaryJob?.isActive == true) return
+        if (mIsGenerating || mSummaryJob?.isActive == true) return
         if (uiState.dialogState.isBlocking()) return
         updateAgentPanel(withContext(Dispatchers.IO) {
             mAgentCoordinator.load(
@@ -1987,7 +2008,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         // 校验是否正处于忙碌或已在导出中
         if (uiState.loadState != ChatLoadState.None || mChatExportJob?.isActive == true) return
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_exporting)
                 .tryEmit()
             return
@@ -2015,7 +2036,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val sessionId = mSessionId ?: return
         // 校验前置互斥状态
         if (uiState.loadState != ChatLoadState.None || mChatExportJob?.isActive == true) return
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_exporting)
                 .tryEmit()
             return
@@ -2059,7 +2080,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking()) return
         val sessionId = mSessionId ?: return
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_summarizing)
                 .tryEmit()
             return
@@ -2078,7 +2099,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
         if (uiState.page != ChatPage.Settings) return
-        if (isGenerating || mSummaryJob?.isActive == true) return
+        if (mIsGenerating || mSummaryJob?.isActive == true) return
         if (uiState.dialogState.isBlocking()) return
         val editor = mSummaryEditor
         // 连续输入只撤销到本轮编辑前的正文，不按每次击键回退。
@@ -2144,7 +2165,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private fun onDeleteSessionClick() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_deleting)
                 .tryEmit()
             return
@@ -2174,7 +2195,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
         // 生成中禁止删除
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_deleting)
                 .tryEmit()
             uiState.copy(dialogState = ChatDialogState.None).setup()
@@ -2203,7 +2224,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     @UiIntentObserver(ChatUiIntent.DeleteMessageClick::class)
     private fun onDeleteMessageClick(intent: ChatUiIntent.DeleteMessageClick) {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_deleting_message)
                 .tryEmit()
             return
@@ -2220,7 +2241,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun onConfirmDeleteMessage(intent: ChatUiIntent.ConfirmDeleteMessage) {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val sessionId = mSessionId ?: return
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_deleting_message)
                 .tryEmit()
             uiState.copy(dialogState = ChatDialogState.None).setup()
@@ -2361,7 +2382,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun onSaveSettings() {
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.page != ChatPage.Settings || uiState.dialogState.isBlocking()) return
-        if (isGenerating || mSummaryJob?.isActive == true) return
+        if (mIsGenerating || mSummaryJob?.isActive == true) return
         saveSettingsDraft(uiState, page = ChatPage.Conversation)
     }
 
@@ -2478,6 +2499,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             else -> false
         }
         if (!hasSettingsEntry) return
+        mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
         // 清除当前提示，返回会话后由下一次摘要重新检查预算。
         uiState.copy(
             dialogState = ChatDialogState.None,
@@ -2497,6 +2519,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     /** 关闭回复前摘要的预算提示。 */
     @UiIntentObserver(ChatUiIntent.DismissSummaryBudgetNotice::class)
     private fun onDismissSummaryBudgetNotice() {
+        mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
         setSummaryBudgetNotice(messageResId = null)
     }
 
@@ -2789,7 +2812,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
         // 并发拦截：若已有生成任务在运行则拒绝
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -2838,7 +2861,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
         // 并发拦截
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -2878,7 +2901,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
         // 并发拦截
-        if (isGenerating) {
+        if (mIsGenerating) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_already_running).tryEmit()
             return
         }
@@ -3276,6 +3299,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 saveAutoSummary(sessionId = sessionId, candidate = candidate)
             }
             // 成功完成后清除遗留的预算不足提示条，并在手动触发时弹出反馈。
+            mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
             setSummaryBudgetNotice(messageResId = null)
             if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_updated).tryEmit()
             return true
@@ -3309,6 +3333,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         persona: UserPersona?,
         summaryEditor: SummaryEditorState?,
     ): GeneratedSummaryCandidate? {
+        // 预算确认可能跨越多次请求，先核对页面仍绑定本次摘要的会话。
         val settings = if (manual) {
             val current = getOrNull<ChatUiState.Normal>() ?: return null
             if (current.page != ChatPage.Settings) return null
@@ -3407,16 +3432,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         // 回复前失败时仍要发送已构建的请求，提示条可与回复同时显示。
         if (beforeReply) {
-            when (error) {
-                is SummaryOutputBudgetTooHighException ->
-                    setSummaryBudgetNotice(R.string.summary_output_budget_too_high_title)
-
-                is SummaryOutputTruncatedException ->
-                    setSummaryBudgetNotice(R.string.summary_token_limit_title)
-
-                else -> if (!imageFailure) {
-                    AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
-                }
+            // 预算问题由会话订阅统一呈现，避免页面回调和后台任务各自覆盖提示。
+            if (!imageFailure && error !is SummaryOutputBudgetTooHighException && error !is SummaryOutputTruncatedException) {
+                AppViewEvent.PopupToastMessageByResId(R.string.summary_failed).tryEmit()
             }
             return
         }

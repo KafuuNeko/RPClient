@@ -13,7 +13,13 @@ class MemoryWriteTool(
     private val mOperation: MemoryOperation
 ) :
     AbstractLocalWriteTool(config) {
-    /** @return 记忆领域校验后的写入或延后提案计划。 */
+    /**
+     * 将领域变更与实际提交分开，保留用户确认的机会。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 记忆领域校验后的写入或延后提案计划。
+     */
     override suspend fun planChange(
         context: ToolExecutionContext,
         arguments: JsonObject

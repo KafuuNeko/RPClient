@@ -22,7 +22,12 @@ class ConfiguredHttpTool(
     EffectiveToolConfig(ToolConfigCodec.definition(mTool, mConnection)),
     mAvailability
 ) {
-    /** @return 请求计划；派发前再次复核授权，等待期间停用不能绕过检查。 */
+    /**
+     * 固定确认时使用的目标和参数，网络请求留到派发阶段。
+     *
+     * @param arguments 此次调用的结构化参数。
+     * @return 请求计划；派发前再次复核授权，等待期间停用不能绕过检查。
+     */
     override suspend fun planRequest(arguments: JsonObject): ExternalRequestPlan {
         val plan = mInvoker.plan(mTool, mConnection, arguments)
         return plan.copy(execute = {

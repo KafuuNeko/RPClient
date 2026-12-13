@@ -1859,7 +1859,11 @@
     <string name="tool_settings_function_name_hint">建议使用小写字母、数字与下划线</string>
     <string name="tool_settings_function_name_label">函数名（供模型调用）</string>
     <string name="tool_settings_http_method">请求方法</string>
-    <string name="tool_settings_import_success">工具配置已导入</string>
+    <string name="tool_settings_lan_allow">允许工具访问局域网</string>
+    <string name="tool_settings_error_origin_changed">协议、主机或端口已更改。请先清除或替换已保存的凭据和请求头。</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">导入的连接和工具已停用。请核对配置、按需绑定凭据后再启用。</string>
     <string name="tool_settings_key_label">键名</string>
     <string name="tool_settings_kind_http">HTTP 接口</string>
     <string name="tool_settings_kind_read_url">网页读取</string>
@@ -1912,8 +1916,8 @@
     <string name="agent_policy_load_failed">无法打开此策略。</string>
     <string name="agent_policy_save_failed">无法保存策略。</string>
     <string name="agent_policy_tab_permissions">权限与工具</string>
-    <string name="agent_policy_skip_external_confirmation">联网工具免确认</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Agent 可直接调用已授权的联网工具，包括会修改远端数据的操作。</string>
+    <string name="agent_policy_skip_external_confirmation">写入与后续读取免确认</string>
+    <string name="agent_policy_skip_external_confirmation_desc">关闭后，远程写入需要确认。同一任务收到外部数据后，再次读取也需要确认。在此之前的读取无需确认。</string>
     <string name="agent_policy_view">查看</string>
     <string name="agent_active_time_limit">Agent 主动执行时间已达上限</string>
     <string name="agent_proposal_evidence">已舍弃 · 正文缺少证据</string>
@@ -2006,6 +2010,7 @@
     <string name="mcp_error_invalid_url">请输入有效的 HTTP 或 HTTPS 服务器地址。</string>
     <string name="mcp_error_https_required">公网地址必须使用 HTTPS；如需使用 HTTP，请开启允许局域网地址。</string>
     <string name="mcp_error_invalid_headers">自定义请求头格式无效或与协议保留头冲突。</string>
+    <string name="mcp_error_empty_header_replacement">请填写新的请求头，或点“撤销修改”保留已保存的请求头。</string>
     <string name="mcp_error_address_blocked">目标地址被网络策略拦截；若为局域网或本机服务，请开启允许局域网地址。</string>
     <string name="mcp_error_http_status">服务器返回 HTTP %1$d 错误，请检查地址、凭据与传输方式。</string>
     <string name="mcp_error_protocol">协议协商或响应解析失败，请检查传输方式（Streamable HTTP / SSE）是否匹配。</string>

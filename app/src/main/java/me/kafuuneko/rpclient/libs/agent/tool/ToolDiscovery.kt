@@ -70,6 +70,7 @@ class ToolDiscovery(
             exchange: LLMToolExchange,
             names: Set<String>
         ): LLMToolExchange {
+            // 仅展示实际加入本轮模型目录的工具，避免推荐无法派发的名称。
             if (exchange.turn.calls.none { it.name == ID }) return exchange
             val results = exchange.turn.calls.zip(exchange.results).map { (call, result) ->
                 if (call.name != ID || result["kind"]?.asString != "success") return@map result

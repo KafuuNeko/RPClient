@@ -180,12 +180,16 @@ internal fun selectPendingAgentTasks(state: AgentUiState): List<AgentTaskItem> {
 /**
  * 在输入栏上方展示待处理和最近一次未绑定消息的异常终态任务。
  * - 生成中的正文与已绑定消息的任务由对应聊天气泡承载。
+ *
+ * @param state 当前页面持有的展示状态。
+ * @param emit 将用户操作交回页面处理的回调。
  */
 @Composable
 fun AgentPendingTasks(
     state: AgentUiState,
     emit: (AgentUiAction) -> Unit
 ) {
+    // 同一轮可能有多个待处理调用，面板保留各自的任务身份。
     val tasks = selectPendingAgentTasks(state)
     if (tasks.isEmpty()) return
     Column(
@@ -207,7 +211,13 @@ fun AgentPendingTasks(
     }
 }
 
-/** 共用气泡内的任务过程卡，展开选择由运行 ID 在页面 UiState 中持有。 */
+/**
+ * 共用气泡内的任务过程卡，展开选择由运行 ID 在页面 UiState 中持有。
+ *
+ * @param messageId 对应的消息主键。
+ * @param state 当前页面持有的展示状态。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @Composable
 fun AgentMessageTasks(messageId: Long, state: AgentUiState, emit: (AgentUiAction) -> Unit) {
     state.tasks
@@ -626,7 +636,14 @@ private fun AgentToolCallRow(call: AgentToolCallItem) {
     }
 }
 
-/** 渲染等待用户提问或写入确认的快捷交互区。 */
+/**
+ * 渲染等待用户提问或写入确认的快捷交互区。
+ *
+ * @param question 当前用户需要处理的提问或授权请求。
+ * @param answerDraft 用户尚未提交的回答。
+ * @param publish 是否将回答发布到群聊。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @Composable
 private fun AgentQuestionSection(
     question: AgentQuestionItem,
@@ -634,6 +651,7 @@ private fun AgentQuestionSection(
     publish: Boolean,
     emit: (AgentUiAction) -> Unit,
 ) {
+    // 回答草稿归属当前等待卡，提交时仍需回传原调用标识。
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -833,7 +851,13 @@ private fun AgentAnswerControls(
     }
 }
 
-/** 候选回答与自由输入使用同一份草稿，玩家仍要主动提交。 */
+/**
+ * 候选回答与自由输入使用同一份草稿，玩家仍要主动提交。
+ *
+ * @param options 本次提问提供的候选回答。
+ * @param answerDraft 用户尚未提交的回答。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AgentAnswerOptions(
@@ -841,6 +865,7 @@ private fun AgentAnswerOptions(
     answerDraft: String,
     emit: (AgentUiAction) -> Unit
 ) {
+    // 选项和自由输入共用一份回答草稿，切换选项后只保留当前选择。
     if (options.isNotEmpty()) {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),

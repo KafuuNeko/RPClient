@@ -60,6 +60,11 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
      */
     fun observeConversations() = mDao.observeConversations()
 
+    /**
+     * 订阅记忆管理页的角色范围列表。
+     *
+     * @return 可用于选择记忆归属的角色概览流。
+     */
     fun observeCharacters() = mDao.observeCharacters()
 
     /**
@@ -471,6 +476,8 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
                 MemoryRevisionEntity(
                     fields = revision.fields.copy(
                         entryId = entryId,
+                        // 本机导入边界只限定分支可见性，编辑该楼层不应撤销外部 Agent 的修订。
+                        origin = if (revision.fields.origin == "AgentTool") "Import" else revision.fields.origin,
                         snapshotPersonaId = historicalPersona,
                         snapshotPrivateCharacterId = historicalPrivate,
                     ),
@@ -729,7 +736,12 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
 
     /**
      * 在同一读事务中合并可见的本地记忆和未被覆盖的通用事实。
+     *
      * @param normalChat 普通回复还需复核会话的召回开关。
+     * @param target 本次记忆操作的目标范围。
+     * @param speakerId 本次召回的发言角色主键。
+     * @param personaId 实际使用的用户人设主键。
+     * @param excludedMessageId 重生成时要排除的消息主键。
      * @return 通过人设、发言者及当前修订证据校验的条目。
      */
     suspend fun recallCandidates(
@@ -789,12 +801,19 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         }
     }
 
-    /** 随消息事务撤回本楼层或截断区间内的暂存成果。恢复旧正文时版本号仍递增。 */
+    /**
+     * 随消息事务撤回本楼层或截断区间内的暂存成果。恢复旧正文时版本号仍递增。
+     *
+     * @param target 本次记忆操作的目标范围。
+     * @param floor 本次操作所依据的消息楼层。
+     * @param truncate 是否同时撤回指定楼层之后的修订。
+     */
     internal suspend fun rollbackFloor(
         target: MemoryTarget,
         floor: Long,
         truncate: Boolean = false
     ) {
+        // 只撤回本地生成的修订，若还有独立编辑则恢复到最近的保留版本。
         require(target !is MemoryTarget.Character && floor > 0)
         for (row in mDao.atFloor(target.ownerKey, floor, truncate)) {
             val retained = mDao.beforeRollback(row.id, floor, truncate)
@@ -1127,7 +1146,14 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
     private suspend fun characterEntry(id: Long) =
         mDao.get(id)?.takeIf { it.characterId != null }?.entry()
 
-    /** 宿主键与所有者外键均从同一类型化目标派生。 */
+    /**
+     * 宿主键与所有者外键均从同一类型化目标派生。
+     *
+     * @param target 本次记忆操作的目标范围。
+     * @param privateId 有权读取私有记忆的角色主键。
+     * @param overrideId 当前条目覆盖的角色记忆主键。
+     * @param fields 已通过校验的记忆字段。
+     */
     private suspend fun insertEntry(
         target: MemoryTarget,
         privateId: Long?,
@@ -1135,6 +1161,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         fields: MemoryFields
     ) =
         mDao.insert(
+            // 归属与可见范围在首次写入时固定，后续修订沿用同一条目身份。
             MemoryEntity(
                 scope = target.table.name,
                 ownerKey = target.ownerKey,

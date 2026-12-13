@@ -33,6 +33,8 @@ enum class McpErrorCode {
     InvalidUrl,
     HttpsRequired,
     InvalidHeaders,
+    EmptyHeaderReplacement,
+    OriginChanged,
     AddressBlocked,
     AuthFailed,
     HttpError,

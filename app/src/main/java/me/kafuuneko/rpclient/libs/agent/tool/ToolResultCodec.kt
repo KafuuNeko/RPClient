@@ -10,7 +10,12 @@ object ToolResultCodec {
     const val MAX_RESULT_BYTES = 64 * 1024
     const val MAX_TEXT_CHARACTERS = 8000
 
-    /** 编码完整结果，超限时交由执行器报告错误，禁止截断 JSON。 */
+    /**
+     * 编码完整结果，超限时交由执行器报告错误，禁止截断 JSON。
+     *
+     * @param result 当前调用的结构化结果。
+     * @return 供模型或检查点读取的结构化结果。
+     */
     fun encode(result: ToolResult): JsonObject = JsonObject().apply {
         // 结果类别使用稳定键，用户提问与程序确认保留各自身份。
         when (result) {
@@ -55,8 +60,15 @@ object ToolResultCodec {
         require(toString().toByteArray(Charsets.UTF_8).size <= MAX_RESULT_BYTES && contentLength <= MAX_TEXT_CHARACTERS) { "Tool result is too large" }
     }
 
-    /** 仅缩小工具显式声明可续读的文本页，保留外部资料标签和对应的续读偏移。 */
+    /**
+     * 仅缩小工具显式声明可续读的文本页，保留外部资料标签和对应的续读偏移。
+     *
+     * @param result 当前调用的结构化结果。
+     * @param limit 允许保留的最大文本长度。
+     * @return 满足当前文本额度的结果页。
+     */
     fun limitTextPage(result: JsonObject, limit: Int): JsonObject {
+        // 缩短正文时同步修正游标，避免后续读取跳过被裁剪的内容。
         val offset = result["textOffset"]?.asInt ?: return result
         val data = result.getAsJsonObject("data")
         val text = data["text"].asString
@@ -74,7 +86,12 @@ object ToolResultCodec {
         }
     }
 
-    /** 解码已通过信封指纹校验的结果，未知结果类型显式失败。 */
+    /**
+     * 解码已通过信封指纹校验的结果，未知结果类型显式失败。
+     *
+     * @param value 已保存的工具结果对象。
+     * @return 从结构化记录恢复的工具结果。
+     */
     fun decode(value: JsonObject): ToolResult {
         // 等待用户的结果按显式请求类型恢复读取和写入确认。
         return when (value["kind"].asString) {

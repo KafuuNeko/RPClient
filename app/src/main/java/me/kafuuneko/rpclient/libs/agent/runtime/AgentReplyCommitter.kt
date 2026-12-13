@@ -30,7 +30,13 @@ class AgentReplyCommitter(
     private val mRegex: RegexMessageProcessor,
     private val mSanitizer: GroupChatOutputSanitizer,
 ) {
-    /** 由调用结果的 Room 事务承载公开回答，和普通群聊共用署名、消息与会话更新时间规则。 */
+    /**
+     * 由调用结果的 Room 事务承载公开回答，和普通群聊共用署名、消息与会话更新时间规则。
+     *
+     * @param plan 当前轮冻结的执行计划。
+     * @param text 当前回复的文本内容。
+     * @return 已公开到群聊的用户消息主键。
+     */
     suspend fun publishAnswer(plan: AgentTurnPlan, text: String): Long = mGroups.createMessage(
         plan.input.conversation.id,
         GroupChatMessage.Source.User,
@@ -39,6 +45,13 @@ class AgentReplyCommitter(
         plan.input.macros["user"].orEmpty()
     )
 
+    /**
+     * 将准备公开的回答应用用户输入正则，拒绝处理后为空的正文。
+     *
+     * @param plan 当前轮冻结的执行计划。
+     * @param answer 用户提交的回答。
+     * @return 可写入群聊的非空回答。
+     */
     fun preparePublicAnswer(plan: AgentTurnPlan, answer: String): String =
         mRegex.applyUserInput(answer, plan.input.scripts, plan.input.macros)
             .also { require(it.isNotBlank() && it.length <= 4000) }

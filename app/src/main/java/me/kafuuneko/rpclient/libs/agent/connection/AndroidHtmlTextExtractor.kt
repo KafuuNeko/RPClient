@@ -7,6 +7,11 @@ class AndroidHtmlTextExtractor : HtmlTextExtractor {
     private val mExtractor =
         SanitizingHtmlTextExtractor { Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString() }
 
-    /** @return Android 文本渲染并净化后的网页正文。 */
+    /**
+     * 提取适合分页返回的网页文本，移除页面中的非正文节点。
+     *
+     * @param rawHtml 尚未提取正文的 HTML 文本。
+     * @return Android 文本渲染并净化后的网页正文。
+     */
     override fun extract(rawHtml: String): String = mExtractor.extract(rawHtml)
 }

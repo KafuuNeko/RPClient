@@ -57,7 +57,13 @@ data class ToolServices(
 
 /** 通过构造函数将冻结配置交给业务工具，不增加运行期装饰层。 */
 fun interface ToolFactory {
-    /** @return 新配置版本对应的无调用状态工具实例。 */
+    /**
+     * 按已验证配置构造工具，避免复用上次调用的运行状态。
+     *
+     * @param config 已合并用户覆写的工具配置。
+     * @param services 创建工具所需的领域服务。
+     * @return 新配置版本对应的无调用状态工具实例。
+     */
     fun create(config: EffectiveToolConfig, services: ToolServices): AgentTool
 }
 

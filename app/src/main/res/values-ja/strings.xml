@@ -1858,7 +1858,11 @@
     <string name="tool_settings_function_name_hint">小文字英数字、アンダースコア、ハイフン推奨</string>
     <string name="tool_settings_function_name_label">関数名 (モデル呼び出し用)</string>
     <string name="tool_settings_http_method">HTTP メソッド</string>
-    <string name="tool_settings_import_success">ツール設定をインポートしました</string>
+    <string name="tool_settings_lan_allow">ツールによるローカルネットワークへのアクセスを許可</string>
+    <string name="tool_settings_error_origin_changed">プロトコル、ホスト、またはポートが変更されました。保存前に既存の認証情報とヘッダーを削除するか、再設定してください。</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">インポートした接続とツールは無効です。設定を確認し、必要な認証情報を紐付けてから有効にしてください。</string>
     <string name="tool_settings_key_label">キー</string>
     <string name="tool_settings_kind_http">HTTP API</string>
     <string name="tool_settings_kind_read_url">URL リーダー</string>
@@ -1911,8 +1915,8 @@
     <string name="agent_policy_load_failed">このポリシーを開けませんでした。</string>
     <string name="agent_policy_save_failed">ポリシーを保存できませんでした。</string>
     <string name="agent_policy_tab_permissions">権限とツール</string>
-    <string name="agent_policy_skip_external_confirmation">ネットワークツールの確認を省略</string>
-    <string name="agent_policy_skip_external_confirmation_desc">エージェントは許可済みのネットワークツールを、外部データを変更する操作も含めて直接実行できます。</string>
+    <string name="agent_policy_skip_external_confirmation">書き込みと後続の読み取りの確認を省略</string>
+    <string name="agent_policy_skip_external_confirmation_desc">オフにすると、リモートへの書き込みと、同じタスクで外部データを受け取った後の読み取りに確認が必要です。それ以前の読み取りには確認は不要です。</string>
     <string name="agent_policy_view">表示</string>
     <string name="agent_active_time_limit">エージェントの実行時間が上限に達しました</string>
     <string name="agent_proposal_evidence">破棄 · 本文に根拠なし</string>
@@ -2005,6 +2009,7 @@
     <string name="mcp_error_invalid_url">有効な HTTP または HTTPS のサーバー URL を入力してください。</string>
     <string name="mcp_error_https_required">公開エンドポイントには HTTPS が必要です。HTTP を使う場合はローカルネットワーク接続を許可してください。</string>
     <string name="mcp_error_invalid_headers">カスタムヘッダーが無効か、予約済みプロトコルヘッダーと競合しています。</string>
+    <string name="mcp_error_empty_header_replacement">新しいヘッダーを入力するか、「変更を元に戻す」をタップして保存済みのヘッダーを保持してください。</string>
     <string name="mcp_error_address_blocked">接続先アドレスがネットワークポリシーで遮断されました。LAN/localhost の場合はローカルネットワーク許可を有効にしてください。</string>
     <string name="mcp_error_http_status">サーバーが HTTP %1$d を返しました。URL・認証情報・通信方式を確認してください。</string>
     <string name="mcp_error_protocol">プロトコルネゴシエーションまたは応答の解析に失敗しました。Streamable HTTP と SSE の切替を確認してください。</string>

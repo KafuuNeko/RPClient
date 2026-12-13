@@ -8,11 +8,24 @@ import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 /** 群聊消息的顺序查询、更新和截断删除接口。 */
 @Dao
 interface GroupChatMessageDao : MutableDao<GroupChatMessage> {
-    /** 删除中间消息时用于重锚定，起始楼层为零。 */
+    /**
+     * 删除中间消息时用于重锚定，起始楼层为零。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param floor 本次操作所依据的消息楼层。
+     * @return 前一条普通消息的主键，无历史时为零。
+     */
     @Query("SELECT COALESCE(MAX(id), 0) FROM group_chat_messages WHERE sessionId = :sessionId AND id < :floor")
     suspend fun previousFloor(sessionId: Long, floor: Long): Long
 
-    /** 工具有限邻域读取：同会话锚点前后各取至多五条消息。 */
+    /**
+     * 工具有限邻域读取：同会话锚点前后各取至多五条消息。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param anchor 邻域窗口的中心消息主键。
+     * @param radius 锚点前后各自最多读取的消息数。
+     * @return 锚点邻域内按时间排列的消息主键。
+     */
     @Query(
         """SELECT id FROM group_chat_messages WHERE sessionId = :sessionId AND id IN (
         SELECT id FROM (SELECT id FROM group_chat_messages WHERE sessionId = :sessionId AND id <= :anchor ORDER BY id DESC LIMIT :radius + 1)
@@ -21,7 +34,15 @@ interface GroupChatMessageDao : MutableDao<GroupChatMessage> {
     )
     suspend fun agentWindow(sessionId: Long, anchor: Long, radius: Int): List<Long>
 
-    /** 先限制会话与重生成边界，再按消息主键向前分页。 */
+    /**
+     * 先限制会话与重生成边界，再按消息主键向前分页。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param before 向前读取的排他消息边界，空值表示从最新记录开始。
+     * @param excluded 本次重生成排除的消息主键。
+     * @param limit 允许返回的最大条数。
+     * @return 边界之前按时间倒序排列的消息。
+     */
     @Query("SELECT * FROM group_chat_messages WHERE sessionId = :sessionId AND (:before IS NULL OR (createTime, id) < (SELECT createTime, id FROM group_chat_messages WHERE sessionId = :sessionId AND id = :before)) AND id != :excluded AND (trim(content) != '' OR EXISTS(SELECT 1 FROM message_images i WHERE i.messageId = group_chat_messages.id AND i.messageType = 'group')) ORDER BY createTime DESC, id DESC LIMIT :limit")
     suspend fun agentRecent(
         sessionId: Long,

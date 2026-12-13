@@ -30,7 +30,12 @@ data class AgentPolicy(
     companion object {
         const val BUILTIN_ID = -1L
 
-        /** 负数身份保留给只读策略；实际可选项以目录为准。 */
+        /**
+         * 负数身份保留给只读策略；实际可选项以目录为准。
+         *
+         * @param id 策略的稳定标识。
+         * @return 该标识是否属于预置策略。
+         */
         fun isBuiltin(id: Long): Boolean = id < 0
 
         val builtins = listOf(AgentPolicy(id = BUILTIN_ID))

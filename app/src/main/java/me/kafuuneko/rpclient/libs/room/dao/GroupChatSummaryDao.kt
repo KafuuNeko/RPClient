@@ -12,10 +12,23 @@ interface GroupChatSummaryDao : MutableDao<GroupChatSummary> {
     @Query("SELECT * FROM group_chat_summaries WHERE id = :id")
     suspend fun getById(id: Long): GroupChatSummary?
 
+    /**
+     * 查询当前重生成边界之前可供工具读取的最新摘要。
+     *
+     * @param session 所属会话的主键。
+     * @param before 向前读取的排他消息边界，空值表示从最新记录开始。
+     * @return 最新可见摘要，不存在时为空。
+     */
     @Query("SELECT * FROM group_chat_summaries WHERE sessionId = :session AND (:before IS NULL OR coveredMessageId < :before) ORDER BY id DESC LIMIT 1")
     suspend fun agentSummary(session: Long, before: Long?): GroupChatSummary?
 
-    /** 收集删除或失效前的摘要来源，零边界表示全部。 */
+    /**
+     * 收集删除或失效前的摘要来源，零边界表示全部。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param messageId 对应的消息主键。
+     * @return 受影响的摘要主键集合。
+     */
     @Query("SELECT id FROM group_chat_summaries WHERE sessionId = :sessionId AND coveredMessageId >= :messageId")
     suspend fun memorySummaryIds(sessionId: Long, messageId: Long): List<Long>
 

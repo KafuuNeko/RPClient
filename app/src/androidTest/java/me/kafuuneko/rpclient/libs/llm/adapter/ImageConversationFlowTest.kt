@@ -394,86 +394,88 @@ class ImageConversationFlowTest {
 
     /** 群聊候选摘要即使满足首位成员预算，只要超出本批剩余成员预算就不得落库。 */
     @Test
-    fun groupPreReplySummaryExceedingRemainingSpeakerBudgetFallsBackWithoutPersisting() = runBlocking {
-        withFixture(contextTokens = 16_384) { fixture ->
-            val groups = GlobalContext.get().get<GroupChatRepository>()
-            val llm = GlobalContext.get().get<LLMRepository>()
-            val tightProviderId = llm.saveProvider(
-                provider = LLMProvider(
-                    name = "Tight speaker fixture",
-                    providerType = LLMProviderType.Custom,
-                    protocol = LLMProviderProtocol.OpenAICompatible,
-                    baseUrl = "http://127.0.0.1:${fixture.server.port}",
-                    model = "fixture-tight",
-                    contextTokens = 2_048,
-                    maxTokens = 512,
-                ),
-            )
-            val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
-                data = GroupChatSession(
-                    title = "Group pre-reply summary overflow",
-                    createTime = 1,
-                    latestTime = 1,
-                    userName = "User",
-                    userDescription = "",
-                    activationStrategy = GroupChatSession.ActivationStrategy.List,
-                ),
-            )
-            try {
-                // 首位成员与摘要共用 16384 窗口，第二位成员使用 2048 窗口，超长摘要会阻塞第二位成员。
-                fixture.db.getCharacterLLMProviderAssociationDao().insertOrReplace(
-                    data = CharacterLLMProviderAssociation(
-                        characterId = fixture.characters.last(),
-                        llmProviderId = tightProviderId,
+    fun groupPreReplySummaryExceedingRemainingSpeakerBudgetFallsBackWithoutPersisting() =
+        runBlocking {
+            withFixture(contextTokens = 16_384) { fixture ->
+                val groups = GlobalContext.get().get<GroupChatRepository>()
+                val llm = GlobalContext.get().get<LLMRepository>()
+                val tightProviderId = llm.saveProvider(
+                    provider = LLMProvider(
+                        name = "Tight speaker fixture",
+                        providerType = LLMProviderType.Custom,
+                        protocol = LLMProviderProtocol.OpenAICompatible,
+                        baseUrl = "http://127.0.0.1:${fixture.server.port}",
+                        model = "fixture-tight",
+                        contextTokens = 2_048,
+                        maxTokens = 512,
                     ),
                 )
-                configureReplySummary(responseTokens = 3_000)
-                val oversizedSummary = "Oversized group summary detail sequence. ".repeat(350)
-                fixture.server.responseAtRequest[1] =
-                    """{"choices":[{"message":{"content":${JSONObject.quote(oversizedSummary)}},"finish_reason":"stop"}]}"""
-                fixture.characters.forEachIndexed { index, characterId ->
-                    fixture.db.getGroupChatMemberDao().insertOrReplace(
-                        data = GroupChatMember(
-                            sessionId = id,
-                            characterId = characterId,
-                            sortOrder = index,
+                val id = fixture.db.getGroupChatSessionDao().insertOrReplace(
+                    data = GroupChatSession(
+                        title = "Group pre-reply summary overflow",
+                        createTime = 1,
+                        latestTime = 1,
+                        userName = "User",
+                        userDescription = "",
+                        activationStrategy = GroupChatSession.ActivationStrategy.List,
+                    ),
+                )
+                try {
+                    // 首位成员与摘要共用 16384 窗口，第二位成员使用 2048 窗口，超长摘要会阻塞第二位成员。
+                    fixture.db.getCharacterLLMProviderAssociationDao().insertOrReplace(
+                        data = CharacterLLMProviderAssociation(
+                            characterId = fixture.characters.last(),
+                            llmProviderId = tightProviderId,
                         ),
                     )
-                }
-                groups.createMessage(
-                    sessionId = id,
-                    source = GroupChatMessage.Source.User,
-                    content = "An earlier group turn. ".repeat(40),
-                    speakerCharacterId = null,
-                    speakerNameSnapshot = "User",
-                )
-                ActivityScenario.launch<GroupChatActivity>(
-                    Intent(fixture.context, GroupChatActivity::class.java)
-                        .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
-                ).use { scenario ->
-                    lateinit var vm: GroupChatViewModel
-                    scenario.onActivity {
-                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    configureReplySummary(responseTokens = 3_000)
+                    val oversizedSummary = "Oversized group summary detail sequence. ".repeat(350)
+                    fixture.server.responseAtRequest[1] =
+                        """{"choices":[{"message":{"content":${JSONObject.quote(oversizedSummary)}},"finish_reason":"stop"}]}"""
+                    fixture.characters.forEachIndexed { index, characterId ->
+                        fixture.db.getGroupChatMemberDao().insertOrReplace(
+                            data = GroupChatMember(
+                                sessionId = id,
+                                characterId = characterId,
+                                sortOrder = index,
+                            ),
+                        )
                     }
-                    await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
-                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Send group message"))
-                    vm.emit(GroupChatUiIntent.SendMessage)
-                    await("both group speakers replied") {
-                        val state =
-                            vm.uiStateFlow.value as? GroupChatUiState.Normal ?: return@await false
-                        state.conversationState.generationState == GroupChatGenerationState.Idle &&
-                            groups.getMessageCount(id) == 4
+                    groups.createMessage(
+                        sessionId = id,
+                        source = GroupChatMessage.Source.User,
+                        content = "An earlier group turn. ".repeat(40),
+                        speakerCharacterId = null,
+                        speakerNameSnapshot = "User",
+                    )
+                    ActivityScenario.launch<GroupChatActivity>(
+                        Intent(fixture.context, GroupChatActivity::class.java)
+                            .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString()),
+                    ).use { scenario ->
+                        lateinit var vm: GroupChatViewModel
+                        scenario.onActivity {
+                            vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                        }
+                        await("group chat initialization") { vm.uiStateFlow.value is GroupChatUiState.Normal }
+                        vm.emit(GroupChatUiIntent.ChangeInputDraft("Send group message"))
+                        vm.emit(GroupChatUiIntent.SendMessage)
+                        await("both group speakers replied") {
+                            val state =
+                                vm.uiStateFlow.value as? GroupChatUiState.Normal
+                                    ?: return@await false
+                            state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                                groups.getMessageCount(id) == 4
+                        }
+                        // 候选摘要未写入数据库，且本批第二位成员不会重复发起摘要请求。
+                        assertEquals(3, fixture.server.requests.size)
+                        assertNull(fixture.db.getGroupChatSummaryDao().getLatest(id))
                     }
-                    // 候选摘要未写入数据库，且本批第二位成员不会重复发起摘要请求。
-                    assertEquals(3, fixture.server.requests.size)
-                    assertNull(fixture.db.getGroupChatSummaryDao().getLatest(id))
+                } finally {
+                    groups.deleteSession(id)
+                    llm.deleteProvider(tightProviderId)
                 }
-            } finally {
-                groups.deleteSession(id)
-                llm.deleteProvider(tightProviderId)
             }
         }
-    }
 
     /** 首位成员写入长回复后导致暂存候选摘要超出下一位成员预算时，应放弃提交并让下一位按原请求成功回复。 */
     @Test
@@ -551,7 +553,8 @@ class ImageConversationFlowTest {
                         vm.emit(GroupChatUiIntent.SendMessage)
                         await("both group speakers replied after dynamic fallback") {
                             val state =
-                                vm.uiStateFlow.value as? GroupChatUiState.Normal ?: return@await false
+                                vm.uiStateFlow.value as? GroupChatUiState.Normal
+                                    ?: return@await false
                             state.conversationState.generationState == GroupChatGenerationState.Idle &&
                                 groups.getMessageCount(id) == 4
                         }
@@ -2305,7 +2308,8 @@ class ImageConversationFlowTest {
                             route == "POST /responses HTTP/1.1" ->
                                 responsesReply(filtered = requests.size == filterResponsesAtRequest)
 
-                            else -> responseAtRequest[requests.size] ?: chatCompletionResponse ?: response
+                            else -> responseAtRequest[requests.size] ?: chatCompletionResponse
+                            ?: response
                         }
                         val bytes = responseBody.toByteArray()
                         val mimeType =

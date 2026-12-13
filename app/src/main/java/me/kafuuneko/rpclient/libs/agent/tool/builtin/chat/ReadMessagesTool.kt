@@ -11,7 +11,13 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 /** read_messages 的领域读取实现，结果与重试由统一执行器管理。 */
 class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLocalDataRepository) :
     AbstractReadTool(config) {
-    /** @return 当前授权范围内的有界结果。 */
+    /**
+     * 按会话边界读取消息窗口，限制单次暴露的历史范围。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 当前授权范围内的有界结果。
+     */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
         // 定位窗口和最近窗口共用历史快照里的发言者名。
         val id = arguments["message_id"]?.asLong

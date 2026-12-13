@@ -19,9 +19,15 @@ object HttpToolResultCodec {
      * @param payload 已限流和脱敏的响应。
      * @param mapping 用户配置的结构化响应映射。
      * @param offset 本地页偏移，首屏为零。
+     * @param method 实际请求方法，决定能否重放请求或返回显式映射的服务端游标。
      * @return 完整资料页或固定错误码。
      */
-    fun map(payload: ToolHttpPayload, mapping: HttpToolMapping, offset: Int): ToolResult {
+    fun map(
+        payload: ToolHttpPayload,
+        mapping: HttpToolMapping,
+        offset: Int,
+        method: String = ToolHttpMethod.Get,
+    ): ToolResult {
         // HTTP 状态优先于格式错误；配置了远程错误路径时仍允许读取错误正文。
         val statusError = when (payload.status) {
             in 200..299 -> null
@@ -79,7 +85,11 @@ object HttpToolResultCodec {
         if (statusError != null) return failure(statusError)
         val selected = ToolJsonPointer.read(root, mapping.responsePath)
             ?: return ToolResult.RecoverableError(ToolErrorCode.HTTP_MAPPING_MISSING)
-        val remoteCursor = mapping.nextCursorPath?.let { ToolJsonPointer.read(root, it) }
+        // POST 查询可显式映射服务端游标，下一次调用仍走原参数绑定与写入确认。
+        val allowLocalPaging = method in ToolHttpMethod.reads
+        val remoteCursor = mapping.nextCursorPath
+            ?.takeIf { allowLocalPaging || method == ToolHttpMethod.Post }
+            ?.let { ToolJsonPointer.read(root, it) }
         if (remoteCursor != null && remoteCursor.toString().length > 2000) return ToolResult.RecoverableError(
             ToolErrorCode.HTTP_CURSOR_TOO_LARGE
         )
@@ -102,16 +112,19 @@ object HttpToolResultCodec {
             }
             next++
         }
+        // 本地偏移只改变响应切片，重发原请求可能重复写入。
+        val nextOffset = next.takeIf { allowLocalPaging && it < values.size }
         val data = untrusted().apply {
             add("items", items)
             addProperty("offset", offset)
-            if (next < values.size) addProperty("nextPageOffset", next)
+            nextOffset?.let { addProperty("nextPageOffset", it) }
             remoteCursor?.let { add("remoteCursor", it.deepCopy()) }
         }
         return ToolResult.Success(
             data,
             truncated = next < values.size,
-            nextCursor = next.toString().takeIf { next < values.size })
+            nextCursor = nextOffset?.toString(),
+        )
     }
 
     /**

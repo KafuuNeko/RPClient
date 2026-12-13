@@ -161,7 +161,7 @@ import me.kafuuneko.rpclient.utils.rememberPromptMacroOutputTransformation
 internal val USER_PERSONA_MACROS = listOf("{{char}}", "{{user}}")
 
 /** 摘要面板之前的固定条目数量，模型列表的条目另计。 */
-private const val SUMMARY_PANEL_INDEX_WITHOUT_PROVIDER_ROWS = 12
+private const val SUMMARY_PANEL_INDEX_WITHOUT_PROVIDER_ROWS = 14
 
 /** 设置主体，按身份、外观、模型、上下文及系统配置分组展示。 */
 @Composable
@@ -1052,6 +1052,7 @@ private fun PromptPresetEntryCard(
 
 @Composable
 private fun MemoryCenterEntryCard(onClick: () -> Unit) {
+    // 记忆中心由独立页面负责范围选择，设置页只保留导航入口。
     RpSettingsGroup {
         RpSettingsTile(
             icon = Icons.Rounded.Psychology,
@@ -1077,6 +1078,7 @@ private fun ToolSettingsEntryCard(
     onPolicy: () -> Unit,
     onMcp: () -> Unit,
 ) {
+    // 连接和授权信息由工具页读取，设置入口不持有连接快照。
     RpSettingsGroup {
         RpSettingsTile(
             icon = Icons.Rounded.Tune,

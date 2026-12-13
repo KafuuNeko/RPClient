@@ -4,6 +4,9 @@ import android.net.Uri
 
 /** 工具管理用户行为，按连接、工具、内置覆写、测试及导入导出清晰拆分。 */
 sealed interface ToolSettingsUiIntent {
+    data class LocalNetworkPermissionChanged(val showRationale: Boolean) : ToolSettingsUiIntent
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : ToolSettingsUiIntent
+
     data class Init(val openPolicy: Boolean = false) : ToolSettingsUiIntent
     data object Back : ToolSettingsUiIntent
     data class SelectTab(val tab: ToolSettingsTab) : ToolSettingsUiIntent
@@ -38,11 +41,10 @@ sealed interface ToolSettingsUiIntent {
         ToolSettingsUiIntent
 
     data class RemoveConnectionQuery(val index: Int) : ToolSettingsUiIntent
-    data object AddConnectionHeader : ToolSettingsUiIntent
-    data class UpdateConnectionHeader(val index: Int, val key: String, val value: String) :
-        ToolSettingsUiIntent
+    data object UnbindConnectionCredential : ToolSettingsUiIntent
 
-    data class RemoveConnectionHeader(val index: Int) : ToolSettingsUiIntent
+    /** 请求头只随本次提交传递，空列表表示清除，null 表示保留。 */
+    data class SaveConnection(val headers: List<KeyValueDraft>?) : ToolSettingsUiIntent
 
     // HTTP 工具管理
     data object CreateTool : ToolSettingsUiIntent

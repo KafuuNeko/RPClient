@@ -1854,7 +1854,11 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_function_name_hint">Lettere minuscole, cifre, underscore o trattini</string>
     <string name="tool_settings_function_name_label">Nome funzione (per il modello)</string>
     <string name="tool_settings_http_method">Metodo HTTP</string>
-    <string name="tool_settings_import_success">Configurazione strumenti importata</string>
+    <string name="tool_settings_lan_allow">Consenti agli strumenti di accedere alla rete locale</string>
+    <string name="tool_settings_error_origin_changed">Protocollo, host o porta modificati. Elimina o sostituisci le credenziali e le intestazioni salvate prima di salvare.</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">Le connessioni e gli strumenti importati sono disattivati. Verificali e associa le credenziali prima di attivarli.</string>
     <string name="tool_settings_key_label">Chiave</string>
     <string name="tool_settings_kind_http">API HTTP</string>
     <string name="tool_settings_kind_read_url">Lettore URL</string>
@@ -1907,8 +1911,8 @@ Non riusciti: %2$d</string>
     <string name="agent_policy_load_failed">Impossibile aprire questi criteri.</string>
     <string name="agent_policy_save_failed">Impossibile salvare i criteri.</string>
     <string name="agent_policy_tab_permissions">Permessi e strumenti</string>
-    <string name="agent_policy_skip_external_confirmation">Salta le conferme per gli strumenti di rete</string>
-    <string name="agent_policy_skip_external_confirmation_desc">L’agente può usare direttamente gli strumenti di rete autorizzati, anche per modificare dati remoti.</string>
+    <string name="agent_policy_skip_external_confirmation">Salta la conferma di scritture e letture successive</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Se disattivato, l’agente chiede conferma per le scritture remote e le letture dopo aver ricevuto dati esterni nella stessa attività. Le letture iniziali non richiedono conferma.</string>
     <string name="agent_policy_view">Visualizza</string>
     <string name="agent_active_time_limit">Tempo attivo massimo per l’agente raggiunto</string>
     <string name="agent_proposal_evidence">Scartata · prova assente</string>
@@ -2001,6 +2005,7 @@ Non riusciti: %2$d</string>
     <string name="mcp_error_invalid_url">Inserisci un URL server HTTP o HTTPS valido.</string>
     <string name="mcp_error_https_required">Gli endpoint pubblici richiedono HTTPS. Abilita l\'accesso alla rete locale per usare HTTP.</string>
     <string name="mcp_error_invalid_headers">Intestazioni personalizzate non valide o in conflitto con intestazioni riservate.</string>
+    <string name="mcp_error_empty_header_replacement">Inserisci nuove intestazioni o annulla la modifica per mantenere quelle salvate.</string>
     <string name="mcp_error_address_blocked">Indirizzo bloccato dalla policy di rete. Abilita l\'accesso locale per server LAN o localhost.</string>
     <string name="mcp_error_http_status">Il server ha restituito HTTP %1$d. Controlla URL, credenziali e tipo di trasporto.</string>
     <string name="mcp_error_protocol">Negoziazione del protocollo o lettura risposta non riuscita. Prova a cambiare tra Streamable HTTP e SSE.</string>

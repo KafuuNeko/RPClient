@@ -17,7 +17,14 @@ import java.security.MessageDigest
  * - 规范化对象键用于内容指纹；数组顺序始终保留。
  */
 object AgentJson {
-    /** 严格解析单个 JSON 值，不接受尾随内容、重复键及非有限数值。 */
+    /**
+     * 严格解析单个 JSON 值，不接受尾随内容、重复键及非有限数值。
+     *
+     * @param raw 需要执行严格校验的 JSON 文本。
+     * @param maxBytes 允许的最大字节数。
+     * @param maxDepth 允许的最大嵌套深度。
+     * @return 通过大小和嵌套深度校验的 JSON 节点。
+     */
     fun parse(raw: String, maxBytes: Int = 64 * 1024, maxDepth: Int = 8): JsonElement {
         require(raw.toByteArray(Charsets.UTF_8).size <= maxBytes) { "JSON payload is too large" }
         var nodes = 0
@@ -69,7 +76,12 @@ object AgentJson {
         }
     }
 
-    /** 对象属性顺序不影响幂等指纹，缺失字段与显式 null 保持不同。 */
+    /**
+     * 对象属性顺序不影响幂等指纹，缺失字段与显式 null 保持不同。
+     *
+     * @param value 待规范化的 JSON 节点。
+     * @return 字段顺序稳定、可用于指纹比较的 JSON 文本。
+     */
     fun canonical(value: JsonElement): String = when {
         value.isJsonObject -> value.asJsonObject.entrySet().sortedBy { it.key }
             .joinToString(
@@ -85,10 +97,20 @@ object AgentJson {
         else -> value.toString()
     }
 
-    /** 生成不可逆内容标识，日志及数据库无需保存原始参数。 */
+    /**
+     * 生成不可逆内容标识，日志及数据库无需保存原始参数。
+     *
+     * @param value 按 UTF-8 编码后参与散列的文本。
+     * @return SHA-256 摘要的十六进制表示。
+     */
     fun digest(value: String): String = digest(value.toByteArray(Charsets.UTF_8))
 
-    /** @return 原始字节的 SHA-256 指纹，供检查点与 Room 中的引用比对。 */
+    /**
+     * 生成不含正文的内容指纹，便于跨存储核对。
+     *
+     * @param bytes 参与摘要计算的原始字节。
+     * @return 原始字节的 SHA-256 指纹，供检查点与 Room 中的引用比对。
+     */
     fun digest(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
         .digest(bytes).joinToString("") { "%02x".format(it) }
 }

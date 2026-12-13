@@ -99,9 +99,19 @@ sealed interface ToolAction {
 interface AgentTool {
     val definition: AgentToolDefinition
 
-    /** 全局配置撤权在回放之前同样生效，本地固定工具默认仍由会话策略授权。 */
+    /**
+     * 全局配置撤权在回放之前同样生效，本地固定工具默认仍由会话策略授权。
+     *
+     * @return 当前配置是否允许工具参与执行。
+     */
     suspend fun isEnabled(): Boolean = true
 
-    /** 根据已校验参数准备动作；写入动作在执行器再次授权后执行。 */
+    /**
+     * 根据已校验参数准备动作；写入动作在执行器再次授权后执行。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 通过准备阶段校验的待执行动作。
+     */
     suspend fun prepare(context: ToolExecutionContext, arguments: JsonObject): ToolAction
 }

@@ -15,7 +15,11 @@ import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 class AgentPolicyActivity : CoreActivityWithEvent() {
     private val mViewModel by viewModels<AgentPolicyViewModel>()
 
-    /** 通过固定入参打开详情或创建草稿。 */
+    /**
+     * 通过固定入参打开详情或创建草稿。
+     *
+     * @param savedInstanceState 系统保留的宿主恢复状态。
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mViewModel.emit(
@@ -41,7 +45,13 @@ class AgentPolicyActivity : CoreActivityWithEvent() {
         private const val EXTRA_POLICY_ID = "policy_id"
         private const val EXTRA_CREATE_COPY = "create_copy"
 
-        /** 将列表操作绑定到所选策略。 */
+        /**
+         * 将列表操作绑定到所选策略。
+         *
+         * @param id 策略的稳定标识。
+         * @param createCopy 是否从已有策略创建独立副本。
+         * @return 供策略编辑页读取的启动参数。
+         */
         fun extras(id: Long, createCopy: Boolean): Bundle = Bundle().apply {
             putLong(EXTRA_POLICY_ID, id)
             putBoolean(EXTRA_CREATE_COPY, createCopy)

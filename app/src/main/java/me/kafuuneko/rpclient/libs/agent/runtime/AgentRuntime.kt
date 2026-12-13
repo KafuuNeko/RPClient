@@ -68,11 +68,21 @@ class AgentRuntime(
         )
     }
 
-    /** 将玩家主动公开的回答写入该群聊的正常消息历史。 */
+    /**
+     * 将玩家主动公开的回答写入该群聊的正常消息历史。
+     *
+     * @param plan 当前轮冻结的执行计划。
+     * @param text 当前回复的文本内容。
+     */
     suspend fun publishAnswer(plan: AgentTurnPlan, text: String) =
         mCommitter.publishAnswer(plan, text)
 
-    /** 在提交事务外执行玩家回答的 Source 正则。 */
+    /**
+     * 在提交事务外执行玩家回答的 Source 正则。
+     *
+     * @param plan 当前轮冻结的执行计划。
+     * @param answer 用户提交的回答。
+     */
     fun preparePublicAnswer(plan: AgentTurnPlan, answer: String) =
         mCommitter.preparePublicAnswer(plan, answer)
 
@@ -244,19 +254,38 @@ class AgentRuntime(
     internal suspend fun persistPartial(partial: AgentPartialReply): Long? =
         mCommitter.persistPartial(partial.plan, partial.content)
 
+    /**
+     * 释放已删除会话的临时状态，包括正常结束后留给页面查看的内容。
+     * @param conversation 已删除的单聊或群聊。
+     */
+    internal fun clear(conversation: ConversationRef) {
+        release(conversation)
+        mProgress.clear(conversation)
+        mComposer.clearInspection(conversation)
+    }
+
     /** 停止全部运行并替换数据库后清理本机临时状态。 */
     fun clear() {
         mPartials.clear()
         mProgress.clear()
     }
 
-    /** 撤权或异常收尾后释放内存预览引用。 */
+    /**
+     * 撤权或异常收尾后释放内存预览引用。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     */
     fun release(conversation: ConversationRef) {
         mComposer.release(conversation)
         mPartials.remove(conversation.key)
     }
 
-    /** 检查点在轮次边界发布，签名和原始结果不进入 Room 或 UiState。 */
+    /**
+     * 检查点在轮次边界发布，签名和原始结果不进入 Room 或 UiState。
+     *
+     * @param token 绑定会话与运行版本的执行令牌。
+     * @param checkpoint 等待或恢复时使用的运行快照。
+     */
     suspend fun save(token: AgentExecutionToken, checkpoint: AgentRuntimeCheckpoint) {
         mRuns.checkpoint(token, mCodec.encode(checkpoint))
     }

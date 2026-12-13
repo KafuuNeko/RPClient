@@ -168,6 +168,11 @@ class MemoryEditViewModel :
         publish()
     }
 
+    /**
+     * 更新本地检索条件并重新筛选当前范围内的记忆。
+     *
+     * @param intent 当前记忆列表的检索词。
+     */
     @UiIntentObserver(MemoryEditUiIntent.Search::class)
     private fun onSearch(intent: MemoryEditUiIntent.Search) {
         val state = getOrNull<MemoryEditUiState.Normal>() ?: return
@@ -183,6 +188,7 @@ class MemoryEditViewModel :
 
     /** 按状态、人设和共享／成员视图筛选，默认全部与目录总数一致。 */
     private fun publish() {
+        // 检索与可见范围同时生效，切换筛选条件时从完整候选重新计算。
         val state = getOrNull<MemoryEditUiState.Normal>() ?: return
         val filter = state.content
         val entries = mEntries.filter { entry ->

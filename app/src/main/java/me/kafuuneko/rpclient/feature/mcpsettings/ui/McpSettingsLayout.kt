@@ -51,6 +51,7 @@ fun McpSettingsLayout(
     uiState: McpSettingsUiState,
     emit: McpSettingsUiIntent.() -> Unit = {},
 ) {
+    // 结束过渡期只复用上一帧画面，不能再次向已结束的页面派发操作。
     BackHandler(enabled = uiState is McpSettingsUiState.Normal) {
         McpSettingsUiIntent.Back.emit()
     }
@@ -65,6 +66,7 @@ fun McpSettingsLayout(
             when (val page = uiState.page) {
                 McpSettingsPageState.ServerList -> {
                     McpServerListScreen(
+                        localNetworkBanner = uiState.localNetworkBanner,
                         servers = uiState.servers,
                         busy = uiState.busy,
                         refreshingServerId = uiState.refreshingServerId,
@@ -74,6 +76,7 @@ fun McpSettingsLayout(
 
                 is McpSettingsPageState.Detail -> {
                     McpServerDetailScreen(
+                        localNetworkBanner = uiState.localNetworkBanner,
                         state = page,
                         busy = uiState.busy,
                         refreshing = uiState.refreshingServerId == page.detail.summary.id,
@@ -109,13 +112,20 @@ internal fun McpUiError.resolveText(): String = if (httpStatus != null) {
     stringResource(messageRes)
 }
 
-/** 渲染带浅底与细描边的语义状态胶囊，与 Agent 工具页保持统一视觉密度。 */
+/**
+ * 渲染带浅底与细描边的语义状态胶囊，与 Agent 工具页保持统一视觉密度。
+ *
+ * @param text 状态的本地化说明。
+ * @param color 区分状态的语义颜色。
+ * @param modifier 外部布局约束与样式。
+ */
 @Composable
 internal fun McpStatusPill(
     text: String,
     color: Color,
     modifier: Modifier = Modifier,
 ) {
+    // 使用同一语义色区分状态，文字同时保留可读的状态说明。
     AppSurface(
         modifier = modifier,
         shape = RoundedCornerShape(9.dp),
@@ -135,7 +145,15 @@ internal fun McpStatusPill(
     }
 }
 
-/** 渲染卡片底部的紧凑带图标操作胶囊。 */
+/**
+ * 渲染卡片底部的紧凑带图标操作胶囊。
+ *
+ * @param icon 操作或空状态使用的图标。
+ * @param label 当前字段或操作的显示名称。
+ * @param enabled 操作后的启用状态。
+ * @param emphasized 是否突出显示主操作。
+ * @param onClick 用户触发该操作时的回调。
+ */
 @Composable
 internal fun McpActionPill(
     icon: ImageVector,
@@ -144,6 +162,7 @@ internal fun McpActionPill(
     emphasized: Boolean,
     onClick: () -> Unit,
 ) {
+    // 禁用态与执行态共用点击入口，避免进度切换期间重复提交。
     val containerColor = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
         emphasized -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
@@ -191,12 +210,18 @@ internal fun McpActionPill(
     }
 }
 
-/** 渲染详情页与编辑页通用的内联错误提示卡片。 */
+/**
+ * 渲染详情页与编辑页通用的内联错误提示卡片。
+ *
+ * @param error 供页面展示的脱敏错误信息。
+ * @param modifier 外部布局约束与样式。
+ */
 @Composable
 internal fun McpErrorBanner(
     error: McpUiError,
     modifier: Modifier = Modifier,
 ) {
+    // 错误文本来自本地映射，只在允许的类别中附加 HTTP 状态码。
     val tint = MaterialTheme.colorScheme.error
     AppSurface(
         modifier = modifier.fillMaxWidth(),
@@ -305,7 +330,11 @@ private fun McpSettingsDetailPreview() {
                     detail = McpServerDetail(
                         summary = summary,
                         instructions = "DeepWiki MCP provides AI-powered documentation for GitHub repositories.",
-                        capabilities = McpCapabilities(tools = true, prompts = true, resources = true),
+                        capabilities = McpCapabilities(
+                            tools = true,
+                            prompts = true,
+                            resources = true
+                        ),
                         tools = listOf(
                             McpToolCatalogItem(
                                 name = "ask_wiki_question",
@@ -314,8 +343,18 @@ private fun McpSettingsDetailPreview() {
                                 compatible = true,
                                 approved = true,
                                 parameters = listOf(
-                                    McpToolParameterInfo("repoName", "string | array", true, "owner/repo"),
-                                    McpToolParameterInfo("question", "string", true, "Question to ask"),
+                                    McpToolParameterInfo(
+                                        "repoName",
+                                        "string | array",
+                                        true,
+                                        "owner/repo"
+                                    ),
+                                    McpToolParameterInfo(
+                                        "question",
+                                        "string",
+                                        true,
+                                        "Question to ask"
+                                    ),
                                 ),
                                 inputSchemaJson = "{}",
                             ),

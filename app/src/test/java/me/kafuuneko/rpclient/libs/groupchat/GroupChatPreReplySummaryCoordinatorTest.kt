@@ -211,7 +211,10 @@ class GroupChatPreReplySummaryCoordinatorTest {
             build = { summary ->
                 val candidate = requireNotNull(summary) { "Should not build the original request" }
                 builder.buildWithMetadata(
-                    context = historyB.copy(messages = listOf(trigger, replyA), summary = candidate),
+                    context = historyB.copy(
+                        messages = listOf(trigger, replyA),
+                        summary = candidate
+                    ),
                 )
             },
             commit = { summary ->
@@ -264,7 +267,10 @@ class GroupChatPreReplySummaryCoordinatorTest {
             },
             build = { summary ->
                 if (summary != null) {
-                    throw PromptBudgetExceededException(requiredTokens = 3_400, promptBudget = 3_072)
+                    throw PromptBudgetExceededException(
+                        requiredTokens = 3_400,
+                        promptBudget = 3_072
+                    )
                 }
                 "orig-B"
             },

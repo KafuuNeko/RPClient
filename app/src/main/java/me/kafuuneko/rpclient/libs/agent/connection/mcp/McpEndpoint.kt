@@ -90,6 +90,7 @@ internal class McpEndpoint(
      * @return 脱敏后的全新 JSON 节点。
      */
     fun redact(value: JsonElement, session: String?): JsonElement {
+        // 递归处理字符串和对象键，避免服务端把凭据回显在嵌套字段中。
         fun clean(text: String): String {
             val withoutSession = if (session.isNullOrEmpty()) {
                 text
@@ -171,6 +172,7 @@ internal class McpEndpoint(
             local: Boolean,
             transport: McpTransportType = McpTransportType.StreamableHttp,
         ): JsonObject {
+            // 逐项校验原始名称后再写入对象，防止重复键被静默覆盖。
             val headersObject = JsonObject().apply {
                 customHeaders.forEach { (rawName, value) ->
                     val name = rawName.trim()
@@ -183,7 +185,9 @@ internal class McpEndpoint(
                     addProperty(name, value)
                 }
             }
-            if (headersObject.toString().toByteArray(Charsets.UTF_8).size > MAX_CUSTOM_HEADERS_BYTES) {
+            if (headersObject.toString()
+                    .toByteArray(Charsets.UTF_8).size > MAX_CUSTOM_HEADERS_BYTES
+            ) {
                 throw McpException(McpErrorCode.InvalidHeaders)
             }
             return jsonObject(
@@ -212,6 +216,7 @@ internal class McpEndpoint(
             local: Boolean,
             transport: McpTransportType = McpTransportType.StreamableHttp,
         ): JsonObject {
+            // 先约束旧输入的 JSON 类型，再交给结构化入口执行统一校验。
             val headers = if (custom.isBlank()) {
                 JsonObject()
             } else {
@@ -293,7 +298,12 @@ internal class McpEndpoint(
             )
             if (endpoint.isLiteralHost) {
                 val literalAddress = runCatching { InetAddress.getByName(url.host) }
-                    .getOrElse { error -> throw McpException(McpErrorCode.InvalidUrl, cause = error) }
+                    .getOrElse { error ->
+                        throw McpException(
+                            McpErrorCode.InvalidUrl,
+                            cause = error
+                        )
+                    }
                 endpoint.checkAddress(literalAddress)
             }
             return endpoint

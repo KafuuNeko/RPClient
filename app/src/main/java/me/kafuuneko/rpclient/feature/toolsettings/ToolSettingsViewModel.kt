@@ -41,6 +41,8 @@ import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -63,7 +65,36 @@ class ToolSettingsViewModel :
     private var mPendingExport: String? = null
     private var mTestJob: Job? = null
 
-    /** 首次进入加载配置快照，屏幕旋转复用已有 ViewModel 状态。 */
+    private val mLocalNetworkPermissionStore by inject<LocalNetworkPermissionStore>()
+
+    /**
+     * 同步工具服务器需要的系统授权，保留当前表单及后台任务。
+     * @param intent 宿主查询到的权限说明标记。
+     */
+    @UiIntentObserver(ToolSettingsUiIntent.LocalNetworkPermissionChanged::class)
+    private suspend fun onLocalNetworkPermissionChanged(intent: ToolSettingsUiIntent.LocalNetworkPermissionChanged) {
+        val access = mLocalNetworkPermissionStore.sync(intent.showRationale)
+        val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
+        state.copy(localNetworkAccess = access).setup()
+    }
+
+    /**
+     * 仅在仍有待授权的连接时发出系统操作。
+     * @param intent 用户选择的授权入口。
+     */
+    @UiIntentObserver(ToolSettingsUiIntent.AllowLocalNetwork::class)
+    private fun onAllowLocalNetwork(intent: ToolSettingsUiIntent.AllowLocalNetwork) {
+        val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
+        val banner = state.localNetworkAction as? LocalNetworkBannerState.Visible ?: return
+        ToolSettingsViewEvent.RequestLocalNetworkAccess(intent.openSettings || banner.openSettings)
+            .tryEmit()
+    }
+
+    /**
+     * 首次进入加载配置快照，屏幕旋转复用已有 ViewModel 状态。
+     *
+     * @param intent 是否直接打开策略分区。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.Init::class)
     private fun onInit(intent: ToolSettingsUiIntent.Init) {
         if (!isStateOf<ToolSettingsUiState.None>()) return
@@ -96,7 +127,11 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 切换管理分区。 */
+    /**
+     * 切换管理分区。
+     *
+     * @param intent 本次切换到的设置分区。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.SelectTab::class)
     private fun onSelectTab(intent: ToolSettingsUiIntent.SelectTab) {
         val state = ready() ?: return
@@ -114,24 +149,40 @@ class ToolSettingsViewModel :
     @UiIntentObserver(ToolSettingsUiIntent.CreatePolicy::class)
     private fun onCreatePolicy() = openPolicy(AgentPolicy.BUILTIN_ID, createCopy = true)
 
-    /** 查看或编辑指定策略。 */
+    /**
+     * 查看或编辑指定策略。
+     *
+     * @param intent 要查看的策略标识。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.OpenPolicy::class)
     private fun onOpenPolicy(intent: ToolSettingsUiIntent.OpenPolicy) =
         openPolicy(intent.id, createCopy = false)
 
-    /** 使用所选策略初始化新草稿。 */
+    /**
+     * 使用所选策略初始化新草稿。
+     *
+     * @param intent 创建副本时使用的来源策略。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.CopyPolicy::class)
     private fun onCopyPolicy(intent: ToolSettingsUiIntent.CopyPolicy) =
         openPolicy(intent.id, createCopy = true)
 
-    /** 切换应用正在使用的策略。 */
+    /**
+     * 切换应用正在使用的策略。
+     *
+     * @param intent 希望后续运行采用的策略。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ActivatePolicy::class)
     private fun onActivatePolicy(intent: ToolSettingsUiIntent.ActivatePolicy) = perform {
         withContext(Dispatchers.IO) { mRuns.activatePolicy(intent.id) }
         reloadPolicies()
     }
 
-    /** 确认对话框始终绑定发起删除时的策略。 */
+    /**
+     * 确认对话框始终绑定发起删除时的策略。
+     *
+     * @param intent 待确认删除的自定义策略。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ShowDeletePolicy::class)
     private fun onShowDeletePolicy(intent: ToolSettingsUiIntent.ShowDeletePolicy) {
         val state = ready() ?: return
@@ -160,7 +211,11 @@ class ToolSettingsViewModel :
         state.copy(dialog = draft).setup()
     }
 
-    /** 打开已有连接的结构化编辑表单。 */
+    /**
+     * 打开已有连接的结构化编辑表单。
+     *
+     * @param intent 需要编辑的连接标识。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.EditConnection::class)
     private fun onEditConnection(intent: ToolSettingsUiIntent.EditConnection) = perform {
         val source = mConfigurations.connection(intent.id) ?: return@perform
@@ -168,7 +223,11 @@ class ToolSettingsViewModel :
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = editor)?.setup()
     }
 
-    /** 复制连接并清空原凭据引用，避免新目标主机意外继承旧站点密钥。 */
+    /**
+     * 复制连接并清空原凭据引用，避免新目标主机意外继承旧站点密钥。
+     *
+     * @param intent 作为新草稿来源的连接标识。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.CopyConnection::class)
     private fun onCopyConnection(intent: ToolSettingsUiIntent.CopyConnection) = perform {
         val source = mConfigurations.connection(intent.id) ?: return@perform
@@ -181,7 +240,11 @@ class ToolSettingsViewModel :
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = copied)?.setup()
     }
 
-    /** 立即切换连接全局启停状态。 */
+    /**
+     * 立即切换连接全局启停状态。
+     *
+     * @param intent 连接标识及全局启用状态。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ToggleConnectionEnabled::class)
     private fun onToggleConnectionEnabled(intent: ToolSettingsUiIntent.ToggleConnectionEnabled) =
         perform {
@@ -190,7 +253,11 @@ class ToolSettingsViewModel :
             reload()
         }
 
-    /** 打开连接删除确认框，同时提示受影响的绑定工具数量。 */
+    /**
+     * 打开连接删除确认框，同时提示受影响的绑定工具数量。
+     *
+     * @param intent 将要解除工具绑定的连接标识。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ShowDeleteConnection::class)
     private fun onShowDeleteConnection(intent: ToolSettingsUiIntent.ShowDeleteConnection) {
         val state = ready() ?: return
@@ -205,7 +272,11 @@ class ToolSettingsViewModel :
         ).setup()
     }
 
-    /** 打开连接加密凭据管理弹窗。 */
+    /**
+     * 打开连接加密凭据管理弹窗。
+     *
+     * @param intent 要管理加密凭据的连接。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ShowCredentialDialog::class)
     private fun onShowCredentialDialog(intent: ToolSettingsUiIntent.ShowCredentialDialog) {
         val state = ready() ?: return
@@ -221,7 +292,11 @@ class ToolSettingsViewModel :
         ).setup()
     }
 
-    /** 加密保存凭据并绑定至连接；无认证模式自动切为 Bearer，并清理未被引用的旧密文。 */
+    /**
+     * 加密保存凭据并绑定至连接；无认证模式自动切为 Bearer，并清理未被引用的旧密文。
+     *
+     * @param intent 仅随本次保存传递的凭据正文。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.SaveCredential::class)
     private fun onSaveCredential(intent: ToolSettingsUiIntent.SaveCredential) = perform(
         onError = ::showDialogError,
@@ -278,25 +353,41 @@ class ToolSettingsViewModel :
         AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_credential_cleared).tryEmit()
     }
 
-    /** 更新连接名称草稿。 */
+    /**
+     * 更新连接名称草稿。
+     *
+     * @param intent 当前连接的显示名称。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeConnectionName::class)
     private fun onChangeConnectionName(intent: ToolSettingsUiIntent.ChangeConnectionName) {
         updateConnectionDraft { it.copy(name = intent.value.take(120), errorRes = null) }
     }
 
-    /** 更新连接目标 URL 草稿。 */
+    /**
+     * 更新连接目标 URL 草稿。
+     *
+     * @param intent 尚待校验的 HTTP 目标地址。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeConnectionUrl::class)
     private fun onChangeConnectionUrl(intent: ToolSettingsUiIntent.ChangeConnectionUrl) {
         updateConnectionDraft { it.copy(url = intent.value.take(4096), errorRes = null) }
     }
 
-    /** 切换连接 HTTP 方法。 */
+    /**
+     * 切换连接 HTTP 方法。
+     *
+     * @param intent 连接使用的 HTTP 方法。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.SelectConnectionMethod::class)
     private fun onSelectConnectionMethod(intent: ToolSettingsUiIntent.SelectConnectionMethod) {
         updateConnectionDraft { it.copy(method = intent.method, errorRes = null) }
     }
 
-    /** 切换连接认证方式，并在认证字段仍为默认值时自动适配建议名称。 */
+    /**
+     * 切换连接认证方式，并在认证字段仍为默认值时自动适配建议名称。
+     *
+     * @param intent 连接使用的认证方式。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.SelectConnectionAuthMode::class)
     private fun onSelectConnectionAuthMode(intent: ToolSettingsUiIntent.SelectConnectionAuthMode) {
         updateConnectionDraft { draft ->
@@ -310,20 +401,32 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 更新连接认证头或 Query 认证参数名。 */
+    /**
+     * 更新连接认证头或 Query 认证参数名。
+     *
+     * @param intent 用于携带凭据的请求头或查询参数名。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeConnectionAuthHeader::class)
     private fun onChangeConnectionAuthHeader(intent: ToolSettingsUiIntent.ChangeConnectionAuthHeader) {
         updateConnectionDraft { it.copy(authHeader = intent.value.take(100), errorRes = null) }
     }
 
-    /** 更新连接超时时间草稿（秒）。 */
+    /**
+     * 更新连接超时时间草稿（秒）。
+     *
+     * @param intent 用户输入的超时秒数。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeConnectionTimeout::class)
     private fun onChangeConnectionTimeout(intent: ToolSettingsUiIntent.ChangeConnectionTimeout) {
         val digits = intent.value.filter { it.isDigit() }.take(3)
         updateConnectionDraft { it.copy(timeoutSeconds = digits, errorRes = null) }
     }
 
-    /** 切换连接局域网/私有地址访问开关。 */
+    /**
+     * 切换连接局域网/私有地址访问开关。
+     *
+     * @param intent 是否放行当前连接的私网地址。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ToggleConnectionAllowPrivate::class)
     private fun onToggleConnectionAllowPrivate(intent: ToolSettingsUiIntent.ToggleConnectionAllowPrivate) {
         updateConnectionDraft { it.copy(allowPrivateAddresses = intent.enabled, errorRes = null) }
@@ -340,7 +443,11 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 修改指定索引的静态 Query 参数。 */
+    /**
+     * 修改指定索引的静态 Query 参数。
+     *
+     * @param intent 目标行及最新查询参数键值。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.UpdateConnectionQuery::class)
     private fun onUpdateConnectionQuery(intent: ToolSettingsUiIntent.UpdateConnectionQuery) {
         updateConnectionDraft { draft ->
@@ -351,7 +458,11 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 删除指定索引的静态 Query 参数。 */
+    /**
+     * 删除指定索引的静态 Query 参数。
+     *
+     * @param intent 需要移除的查询参数行号。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.RemoveConnectionQuery::class)
     private fun onRemoveConnectionQuery(intent: ToolSettingsUiIntent.RemoveConnectionQuery) {
         updateConnectionDraft { draft ->
@@ -363,34 +474,34 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 追加一条连接静态请求头草稿。 */
-    @UiIntentObserver(ToolSettingsUiIntent.AddConnectionHeader::class)
-    private fun onAddConnectionHeader() {
-        updateConnectionDraft { it.copy(headers = it.headers + KeyValueDraft(), errorRes = null) }
-    }
-
-    /** 修改指定索引的静态请求头。 */
-    @UiIntentObserver(ToolSettingsUiIntent.UpdateConnectionHeader::class)
-    private fun onUpdateConnectionHeader(intent: ToolSettingsUiIntent.UpdateConnectionHeader) {
-        updateConnectionDraft { draft ->
-            if (intent.index !in draft.headers.indices) return@updateConnectionDraft draft
-            val updated = draft.headers.toMutableList()
-            updated[intent.index] = KeyValueDraft(intent.key.take(128), intent.value.take(2048))
-            draft.copy(headers = updated, errorRes = null)
-        }
-    }
-
-    /** 删除指定索引的静态请求头。 */
-    @UiIntentObserver(ToolSettingsUiIntent.RemoveConnectionHeader::class)
-    private fun onRemoveConnectionHeader(intent: ToolSettingsUiIntent.RemoveConnectionHeader) {
-        updateConnectionDraft { draft ->
-            if (intent.index !in draft.headers.indices) return@updateConnectionDraft draft
-            draft.copy(
-                headers = draft.headers.filterIndexed { idx, _ -> idx != intent.index },
-                errorRes = null,
+    /** 仅在草稿中解绑，放弃编辑时原连接和凭据均保持不变。 */
+    @UiIntentObserver(ToolSettingsUiIntent.UnbindConnectionCredential::class)
+    private fun onUnbindConnectionCredential() {
+        updateConnectionDraft {
+            it.copy(
+                credentialRef = null,
+                hasCredential = false,
+                errorRes = null
             )
         }
     }
+
+    /**
+     * 将临时请求头直接交给编辑器，提交成功后回收解绑的凭据。
+     * @param intent 当前表单提交的替换内容或保留标记。
+     */
+    @UiIntentObserver(ToolSettingsUiIntent.SaveConnection::class)
+    private fun onSaveConnection(intent: ToolSettingsUiIntent.SaveConnection) =
+        perform(onError = ::showDialogError) {
+            val dialog =
+                getOrNull<ToolSettingsUiState.Normal>()?.dialog as? ToolSettingsDialogState.ConnectionEditor
+                    ?: return@perform
+            withContext(Dispatchers.IO) { mEditor.saveConnectionDraft(dialog, intent.headers) }
+            if (dialog.mode == ToolSettingsEditorMode.Edit && dialog.credentialRef == null) pruneUnusedCredentials()
+            closeDialog()
+            reload()
+            AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_saved).tryEmit()
+        }
 
     /** 打开空白自定义 HTTP 工具表单。 */
     @UiIntentObserver(ToolSettingsUiIntent.CreateTool::class)
@@ -401,7 +512,11 @@ class ToolSettingsViewModel :
         state.copy(dialog = editor).setup()
     }
 
-    /** 打开网页搜索或网页读取模板表单；若默认函数名已存在则自动生成不冲突名称。 */
+    /**
+     * 打开网页搜索或网页读取模板表单；若默认函数名已存在则自动生成不冲突名称。
+     *
+     * @param intent 是否从网页读取模板创建工具。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.CreateTemplate::class)
     private fun onCreateTemplate(intent: ToolSettingsUiIntent.CreateTemplate) {
         val state = ready() ?: return
@@ -415,7 +530,11 @@ class ToolSettingsViewModel :
         state.copy(dialog = editor).setup()
     }
 
-    /** 打开已有 HTTP 工具的结构化编辑表单。 */
+    /**
+     * 打开已有 HTTP 工具的结构化编辑表单。
+     *
+     * @param intent 要读取的自定义工具标识。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.EditTool::class)
     private fun onEditTool(intent: ToolSettingsUiIntent.EditTool) = perform {
         val source = mConfigurations.tool(intent.id) ?: return@perform
@@ -423,7 +542,11 @@ class ToolSettingsViewModel :
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = editor)?.setup()
     }
 
-    /** 复制 HTTP 工具并分配新稳定身份与不冲突函数名。 */
+    /**
+     * 复制 HTTP 工具并分配新稳定身份与不冲突函数名。
+     *
+     * @param intent 用于创建独立副本的工具标识。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.CopyTool::class)
     private fun onCopyTool(intent: ToolSettingsUiIntent.CopyTool) = perform {
         val source = mConfigurations.tool(intent.id) ?: return@perform
@@ -436,7 +559,11 @@ class ToolSettingsViewModel :
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = copied)?.setup()
     }
 
-    /** 立即切换 HTTP 工具全局启停状态。 */
+    /**
+     * 立即切换 HTTP 工具全局启停状态。
+     *
+     * @param intent 工具标识及新的全局开关。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ToggleToolEnabled::class)
     private fun onToggleToolEnabled(intent: ToolSettingsUiIntent.ToggleToolEnabled) = perform {
         val tool = mConfigurations.tool(intent.id) ?: return@perform
@@ -444,7 +571,11 @@ class ToolSettingsViewModel :
         reload()
     }
 
-    /** 打开 HTTP 工具删除确认框。 */
+    /**
+     * 打开 HTTP 工具删除确认框。
+     *
+     * @param intent 待确认删除的工具标识。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ShowDeleteTool::class)
     private fun onShowDeleteTool(intent: ToolSettingsUiIntent.ShowDeleteTool) {
         val state = ready() ?: return
@@ -458,37 +589,61 @@ class ToolSettingsViewModel :
         ).setup()
     }
 
-    /** 更新 HTTP 工具模型函数名草稿。 */
+    /**
+     * 更新 HTTP 工具模型函数名草稿。
+     *
+     * @param intent 提供给模型的函数名称。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeToolName::class)
     private fun onChangeToolName(intent: ToolSettingsUiIntent.ChangeToolName) {
         updateToolDraft { it.copy(name = intent.value.take(64), errorRes = null) }
     }
 
-    /** 更新 HTTP 工具面向模型的说明草稿。 */
+    /**
+     * 更新 HTTP 工具面向模型的说明草稿。
+     *
+     * @param intent 工具用途和调用约束的描述文本。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeToolDescription::class)
     private fun onChangeToolDescription(intent: ToolSettingsUiIntent.ChangeToolDescription) {
         updateToolDraft { it.copy(description = intent.value.take(8000), errorRes = null) }
     }
 
-    /** 选择 HTTP 工具绑定的连接。 */
+    /**
+     * 选择 HTTP 工具绑定的连接。
+     *
+     * @param intent 工具将绑定的连接标识。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.SelectToolConnection::class)
     private fun onSelectToolConnection(intent: ToolSettingsUiIntent.SelectToolConnection) {
         updateToolDraft { it.copy(connectionId = intent.id, errorRes = null) }
     }
 
-    /** 更新响应数据根路径。 */
+    /**
+     * 更新响应数据根路径。
+     *
+     * @param intent 选取响应内容的 JSON 指针。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeToolResponsePath::class)
     private fun onChangeToolResponsePath(intent: ToolSettingsUiIntent.ChangeToolResponsePath) {
         updateToolDraft { it.copy(responsePath = intent.value.take(1024), errorRes = null) }
     }
 
-    /** 更新业务错误判断路径。 */
+    /**
+     * 更新业务错误判断路径。
+     *
+     * @param intent 识别远端错误字段的 JSON 指针。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeToolErrorPath::class)
     private fun onChangeToolErrorPath(intent: ToolSettingsUiIntent.ChangeToolErrorPath) {
         updateToolDraft { it.copy(errorPath = intent.value.take(1024), errorRes = null) }
     }
 
-    /** 更新远端下一页游标路径。 */
+    /**
+     * 更新远端下一页游标路径。
+     *
+     * @param intent 提取远端游标的 JSON 指针。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeToolNextCursorPath::class)
     private fun onChangeToolNextCursorPath(intent: ToolSettingsUiIntent.ChangeToolNextCursorPath) {
         updateToolDraft { it.copy(nextCursorPath = intent.value.take(1024), errorRes = null) }
@@ -500,7 +655,11 @@ class ToolSettingsViewModel :
         updateToolDraft { it.copy(bindings = it.bindings + HttpBindingDraft(), errorRes = null) }
     }
 
-    /** 修改指定索引的参数绑定。 */
+    /**
+     * 修改指定索引的参数绑定。
+     *
+     * @param intent 映射行及参数绑定的最新内容。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.UpdateToolBinding::class)
     private fun onUpdateToolBinding(intent: ToolSettingsUiIntent.UpdateToolBinding) {
         updateToolDraft { draft ->
@@ -515,7 +674,11 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 删除指定索引的参数绑定。 */
+    /**
+     * 删除指定索引的参数绑定。
+     *
+     * @param intent 需要删除的参数映射行号。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.RemoveToolBinding::class)
     private fun onRemoveToolBinding(intent: ToolSettingsUiIntent.RemoveToolBinding) {
         updateToolDraft { draft ->
@@ -533,7 +696,11 @@ class ToolSettingsViewModel :
         updateToolDraft { it.copy(fields = it.fields + KeyValueDraft(), errorRes = null) }
     }
 
-    /** 修改指定索引的响应字段投影。 */
+    /**
+     * 修改指定索引的响应字段投影。
+     *
+     * @param intent 目标行及响应字段的映射内容。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.UpdateToolField::class)
     private fun onUpdateToolField(intent: ToolSettingsUiIntent.UpdateToolField) {
         updateToolDraft { draft ->
@@ -544,7 +711,11 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 删除指定索引的响应字段投影。 */
+    /**
+     * 删除指定索引的响应字段投影。
+     *
+     * @param intent 需要移除的响应字段行号。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.RemoveToolField::class)
     private fun onRemoveToolField(intent: ToolSettingsUiIntent.RemoveToolField) {
         updateToolDraft { draft ->
@@ -556,13 +727,21 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 在工具表单之上打开独立 JSON 代码编辑器，避免表单内双层滚动冲突。 */
+    /**
+     * 在工具表单之上打开独立 JSON 代码编辑器，避免表单内双层滚动冲突。
+     *
+     * @param intent 要展开编辑的配置字段。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.OpenCodeEditor::class)
     private fun onOpenCodeEditor(intent: ToolSettingsUiIntent.OpenCodeEditor) {
         updateToolDraft { it.copy(activeCodeEditor = intent.target, errorRes = null) }
     }
 
-    /** 确认独立 JSON 代码编辑器修改并刷新参数摘要预览。 */
+    /**
+     * 确认独立 JSON 代码编辑器修改并刷新参数摘要预览。
+     *
+     * @param intent 编辑目标及本次确认的 JSON 文本。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ApplyCodeEditor::class)
     private fun onApplyCodeEditor(intent: ToolSettingsUiIntent.ApplyCodeEditor) {
         // 截断超长文本并按编辑目标回填对应 JSON 草稿与摘要，同时关闭子编辑器。
@@ -591,7 +770,11 @@ class ToolSettingsViewModel :
         updateToolDraft { it.copy(activeCodeEditor = null) }
     }
 
-    /** 打开内置工具的结构化覆写编辑器，展示原始说明与真实参数清单。 */
+    /**
+     * 打开内置工具的结构化覆写编辑器，展示原始说明与真实参数清单。
+     *
+     * @param intent 要调整显示配置的内置工具。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.EditBuiltin::class)
     private fun onEditBuiltin(intent: ToolSettingsUiIntent.EditBuiltin) = perform {
         val editor =
@@ -599,7 +782,11 @@ class ToolSettingsViewModel :
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = editor)?.setup()
     }
 
-    /** 恢复单个内置工具的默认说明与默认参数。 */
+    /**
+     * 恢复单个内置工具的默认说明与默认参数。
+     *
+     * @param intent 需要恢复默认定义的工具标识。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ResetBuiltinOverride::class)
     private fun onResetBuiltinOverride(intent: ToolSettingsUiIntent.ResetBuiltinOverride) =
         perform {
@@ -614,25 +801,41 @@ class ToolSettingsViewModel :
             AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_reset_done).tryEmit()
         }
 
-    /** 更新内置工具自定义显示名称草稿。 */
+    /**
+     * 更新内置工具自定义显示名称草稿。
+     *
+     * @param intent 本地列表使用的展示名称。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeBuiltinDisplayName::class)
     private fun onChangeBuiltinDisplayName(intent: ToolSettingsUiIntent.ChangeBuiltinDisplayName) {
         updateBuiltinDraft { it.copy(displayName = intent.value.take(120), errorRes = null) }
     }
 
-    /** 更新内置工具说明覆写草稿。 */
+    /**
+     * 更新内置工具说明覆写草稿。
+     *
+     * @param intent 覆写后的工具描述。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeBuiltinDescription::class)
     private fun onChangeBuiltinDescription(intent: ToolSettingsUiIntent.ChangeBuiltinDescription) {
         updateBuiltinDraft { it.copy(description = intent.value.take(8000), errorRes = null) }
     }
 
-    /** 更新内置工具附加提示草稿。 */
+    /**
+     * 更新内置工具附加提示草稿。
+     *
+     * @param intent 额外提供给模型的使用提示。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeBuiltinUsageHint::class)
     private fun onChangeBuiltinUsageHint(intent: ToolSettingsUiIntent.ChangeBuiltinUsageHint) {
         updateBuiltinDraft { it.copy(usageHint = intent.value.take(8000), errorRes = null) }
     }
 
-    /** 更新内置工具单个参数的说明覆写草稿。 */
+    /**
+     * 更新内置工具单个参数的说明覆写草稿。
+     *
+     * @param intent 参数标识及其自定义说明。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeBuiltinParamDescription::class)
     private fun onChangeBuiltinParamDescription(
         intent: ToolSettingsUiIntent.ChangeBuiltinParamDescription,
@@ -651,7 +854,11 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 更新内置工具可选分页默认值草稿。 */
+    /**
+     * 更新内置工具可选分页默认值草稿。
+     *
+     * @param intent 允许覆写的参数标识和默认值文本。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeBuiltinDefault::class)
     private fun onChangeBuiltinDefault(intent: ToolSettingsUiIntent.ChangeBuiltinDefault) {
         updateBuiltinDraft { draft ->
@@ -661,13 +868,12 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 完整校验并保存当前打开的连接、工具或内置覆写弹窗；失败时保留草稿并展示具体错误。 */
+    /** 完整校验并保存当前打开的工具或内置覆写弹窗；失败时保留草稿并展示具体错误。 */
     @UiIntentObserver(ToolSettingsUiIntent.SaveDialog::class)
     private fun onSaveDialog() = perform(onError = ::showDialogError) {
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return@perform
         val saved = withContext(Dispatchers.IO) {
             when (val dialog = state.dialog) {
-                is ToolSettingsDialogState.ConnectionEditor -> mEditor.saveConnectionDraft(dialog)
                 is ToolSettingsDialogState.ToolEditor -> mEditor.saveToolDraft(dialog)
                 is ToolSettingsDialogState.BuiltinEditor -> mEditor.saveBuiltinDraft(dialog)
                 else -> return@withContext false
@@ -720,7 +926,11 @@ class ToolSettingsViewModel :
         state.copy(dialog = ToolSettingsDialogState.None).setup()
     }
 
-    /** 打开测试弹窗，并按工具参数 Schema 自动生成参数模板与提示。 */
+    /**
+     * 打开测试弹窗，并按工具参数 Schema 自动生成参数模板与提示。
+     *
+     * @param intent 要发起真实请求的工具标识。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.OpenTestDialog::class)
     private fun onOpenTestDialog(intent: ToolSettingsUiIntent.OpenTestDialog) = perform {
         // 读取工具及绑定连接摘要，公网读取不绑定连接故目标留空。
@@ -749,7 +959,11 @@ class ToolSettingsViewModel :
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = testDialog)?.setup()
     }
 
-    /** 更新测试参数 JSON 草稿。 */
+    /**
+     * 更新测试参数 JSON 草稿。
+     *
+     * @param intent 用户输入的测试参数 JSON。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeTestArguments::class)
     private fun onChangeTestArguments(intent: ToolSettingsUiIntent.ChangeTestArguments) {
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
@@ -834,7 +1048,11 @@ class ToolSettingsViewModel :
         ToolSettingsViewEvent.OpenExporter.tryEmit()
     }
 
-    /** 事务导入便携 JSON 包，校验失败整包回滚并给出具体错误提示。 */
+    /**
+     * 事务导入便携 JSON 包，校验失败整包回滚并给出具体错误提示。
+     *
+     * @param intent 用户选择的文件位置，取消时为空。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ImportResult::class)
     private fun onImportResult(intent: ToolSettingsUiIntent.ImportResult) {
         getOrNull<ToolSettingsUiState.Normal>()?.copy(choosingDocument = false)?.setup()
@@ -846,7 +1064,11 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 将冻结快照写入用户选择的导出文档。 */
+    /**
+     * 将冻结快照写入用户选择的导出文档。
+     *
+     * @param intent 用户选择的写入位置，取消时为空。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ExportResult::class)
     private fun onExportResult(intent: ToolSettingsUiIntent.ExportResult) {
         getOrNull<ToolSettingsUiState.Normal>()?.copy(choosingDocument = false)?.setup()

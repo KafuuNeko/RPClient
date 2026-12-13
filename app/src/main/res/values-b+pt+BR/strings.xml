@@ -1879,7 +1879,11 @@ Falhas: %2$d</string>
     <string name="tool_settings_function_name_hint">Letras minúsculas, dígitos, sublinhados ou hífens</string>
     <string name="tool_settings_function_name_label">Nome da função (para o modelo)</string>
     <string name="tool_settings_http_method">Método HTTP</string>
-    <string name="tool_settings_import_success">Configuração de ferramentas importada</string>
+    <string name="tool_settings_lan_allow">Permitir que as ferramentas acessem a rede local</string>
+    <string name="tool_settings_error_origin_changed">O protocolo, host ou porta mudou. Remova ou substitua as credenciais e os cabeçalhos salvos antes de salvar.</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">Conexões e ferramentas importadas estão desativadas. Revise as configurações e vincule as credenciais antes de ativá-las.</string>
     <string name="tool_settings_key_label">Chave</string>
     <string name="tool_settings_kind_http">API HTTP</string>
     <string name="tool_settings_kind_read_url">Leitor de URL</string>
@@ -1932,8 +1936,8 @@ Falhas: %2$d</string>
     <string name="agent_policy_load_failed">Não foi possível abrir esta política.</string>
     <string name="agent_policy_save_failed">Não foi possível salvar a política.</string>
     <string name="agent_policy_tab_permissions">Permissões e ferramentas</string>
-    <string name="agent_policy_skip_external_confirmation">Dispensar confirmação de ferramentas de rede</string>
-    <string name="agent_policy_skip_external_confirmation_desc">O agente pode usar diretamente ferramentas de rede autorizadas, inclusive para alterar dados remotos.</string>
+    <string name="agent_policy_skip_external_confirmation">Pular confirmações de gravação e leituras posteriores</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Se desativado, o agente pede confirmação para gravações remotas e leituras após receber dados externos na mesma tarefa. Leituras iniciais dispensam confirmação.</string>
     <string name="agent_policy_view">Visualizar</string>
     <string name="agent_active_time_limit">O tempo ativo do agente atingiu o limite</string>
     <string name="agent_proposal_evidence">Descartada · sem evidência</string>
@@ -2026,6 +2030,7 @@ Falhas: %2$d</string>
     <string name="mcp_error_invalid_url">Insira uma URL HTTP ou HTTPS válida.</string>
     <string name="mcp_error_https_required">Endpoints públicos exigem HTTPS. Ative o acesso à rede local para usar HTTP.</string>
     <string name="mcp_error_invalid_headers">Cabeçalhos personalizados inválidos ou em conflito com cabeçalhos reservados.</string>
+    <string name="mcp_error_empty_header_replacement">Insira novos cabeçalhos ou desfaça a alteração para manter os cabeçalhos salvos.</string>
     <string name="mcp_error_address_blocked">Endereço bloqueado pela política de rede. Ative o acesso local para servidores LAN ou localhost.</string>
     <string name="mcp_error_http_status">O servidor retornou HTTP %1$d. Verifique URL, credenciais e transporte.</string>
     <string name="mcp_error_protocol">Falha na negociação de protocolo ou leitura da resposta. Tente alternar entre Streamable HTTP e SSE.</string>

@@ -178,13 +178,20 @@ private fun CoreLimitsPanel(
     }
 }
 
-/** 压缩水位与核心限额共用操作权限，仍保留独立帮助文案。 */
+/**
+ * 压缩水位与核心限额共用操作权限，仍保留独立帮助文案。
+ *
+ * @param watermark 触发历史压缩的上下文占用百分比。
+ * @param interactive 是否允许调整压缩阈值。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @Composable
 private fun AgentCompressionLimit(
     watermark: String,
     interactive: Boolean,
     emit: AgentPolicyUiIntent.() -> Unit,
 ) {
+    // 设置使用百分比，滑块与展示值必须共用同一限额区间。
     HorizontalDivider(
         thickness = 0.5.dp,
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),

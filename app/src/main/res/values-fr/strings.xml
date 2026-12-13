@@ -1875,7 +1875,11 @@
     <string name="tool_settings_function_name_hint">Minuscules, chiffres, tirets bas ou tirets</string>
     <string name="tool_settings_function_name_label">Nom de fonction (pour le modèle)</string>
     <string name="tool_settings_http_method">Méthode HTTP</string>
-    <string name="tool_settings_import_success">Configuration des outils importée</string>
+    <string name="tool_settings_lan_allow">Autoriser les outils à accéder au réseau local</string>
+    <string name="tool_settings_error_origin_changed">Le protocole, l’hôte ou le port a changé. Effacez ou remplacez les identifiants et les en-têtes enregistrés avant de sauvegarder.</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">Les connexions et outils importés sont désactivés. Vérifiez-les et associez les identifiants avant de les activer.</string>
     <string name="tool_settings_key_label">Clé</string>
     <string name="tool_settings_kind_http">API HTTP</string>
     <string name="tool_settings_kind_read_url">Lecteur d\'URL</string>
@@ -1928,8 +1932,8 @@
     <string name="agent_policy_load_failed">Impossible d’ouvrir cette politique.</string>
     <string name="agent_policy_save_failed">Impossible d’enregistrer la politique.</string>
     <string name="agent_policy_tab_permissions">Droits et outils</string>
-    <string name="agent_policy_skip_external_confirmation">Ignorer les confirmations des outils réseau</string>
-    <string name="agent_policy_skip_external_confirmation_desc">L’agent peut utiliser directement les outils réseau autorisés, y compris pour modifier des données distantes.</string>
+    <string name="agent_policy_skip_external_confirmation">Ne pas confirmer les écritures et lectures suivantes</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Si cette option est désactivée, l’agent demande confirmation avant toute écriture distante et avant toute lecture après réception de données externes dans la même tâche. Les premières lectures restent libres.</string>
     <string name="agent_policy_view">Voir</string>
     <string name="agent_active_time_limit">Temps actif maximal de l’agent atteint</string>
     <string name="agent_proposal_evidence">Écartée · preuve absente</string>
@@ -2022,6 +2026,7 @@
     <string name="mcp_error_invalid_url">Veuillez saisir une URL HTTP ou HTTPS valide.</string>
     <string name="mcp_error_https_required">Les serveurs publics exigent HTTPS. Activez l\'accès réseau local pour utiliser HTTP.</string>
     <string name="mcp_error_invalid_headers">Les en-têtes personnalisés sont invalides ou entrent en conflit avec des en-têtes réservés.</string>
+    <string name="mcp_error_empty_header_replacement">Saisissez de nouveaux en-têtes ou annulez la modification pour conserver les en-têtes enregistrés.</string>
     <string name="mcp_error_address_blocked">Adresse bloquée par la politique réseau. Activez l\'accès local pour les serveurs LAN ou localhost.</string>
     <string name="mcp_error_http_status">Le serveur a renvoyé HTTP %1$d. Vérifiez l\'URL, les identifiants et le transport.</string>
     <string name="mcp_error_protocol">Échec de négociation ou d\'analyse du protocole. Essayez de basculer entre Streamable HTTP et SSE.</string>

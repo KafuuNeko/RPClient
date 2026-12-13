@@ -129,6 +129,7 @@ internal class McpTransport(
     suspend fun openSseSession(
         onRequest: suspend (JsonObject) -> Unit = {},
     ): LegacySseSession {
+        // 旧版 SSE 先建立接收通道，再使用服务端下发的同源地址发送请求。
         val session = LegacySseSession(
             mEndpoint = mEndpoint,
             mStreamClient = buildClient(streaming = true),
@@ -435,6 +436,7 @@ internal class McpTransport(
             message: JsonObject,
             maxResponseBytes: Int,
         ): JsonObject? = suspendCancellableCoroutine { continuation ->
+            // 将协程取消传给底层请求，避免页面停止后继续占用网络连接。
             val call = mPostClient.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
@@ -445,17 +447,26 @@ internal class McpTransport(
                 }
 
                 override fun onResponse(call: Call, response: Response) {
+                    // 响应体的所有权留在回调内，取消与正常完成竞争时也要及时关闭。
                     try {
                         val result = response.use { res ->
                             val body = res.body
                             val source = body?.source()
                             if (!res.isSuccessful) {
-                                val envelope = source?.let { runCatching { readJson(it, MCP_LIMIT) }.getOrNull() }
+                                val envelope = source?.let {
+                                    runCatching {
+                                        readJson(
+                                            it,
+                                            MCP_LIMIT
+                                        )
+                                    }.getOrNull()
+                                }
                                 throw McpHttpError(res.code, envelope)
                             }
                             val subtype = body?.contentType()?.subtype?.lowercase().orEmpty()
                             if (message.has("id") && source != null && isJsonSubtype(subtype)) {
-                                val direct = runCatching { readJson(source, maxResponseBytes) }.getOrNull()
+                                val direct =
+                                    runCatching { readJson(source, maxResponseBytes) }.getOrNull()
                                 if (direct != null && direct.has("jsonrpc") && direct["id"] == message["id"]) {
                                     return@use direct
                                 }
@@ -514,6 +525,7 @@ internal class McpTransport(
             message: JsonObject,
             headers: Headers,
         ): Request {
+            // 请求体与当前会话绑定，发送过程中不能重新读取已变更的配置。
             val bytes = message.toString().toByteArray(Charsets.UTF_8)
             val body = object : RequestBody() {
                 override fun contentType() = JSON_MEDIA_TYPE
@@ -625,6 +637,7 @@ internal class McpTransport(
             maxBytes: Int,
             onRequest: (JsonObject) -> Unit,
         ): JsonObject? {
+            // 先解析完整事件帧，再按消息标识交给等待中的请求。
             if (payload.isBlank() || event !in setOf("", "message")) return null
             val value = AgentJson.parse(payload, maxBytes, 48).asJsonObject
             if (value.has("method") && value.has("id")) {

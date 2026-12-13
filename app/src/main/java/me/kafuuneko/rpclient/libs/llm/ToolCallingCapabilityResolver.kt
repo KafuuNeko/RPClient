@@ -15,7 +15,12 @@ import me.kafuuneko.rpclient.libs.llm.model.UnsupportedToolCalling
 class ToolCallingCapabilityResolver {
     private val mCatalog = ConcurrentHashMap<String, Pair<Boolean, Long>>()
 
-    /** 只采用目录明确提供的参数能力；空集合表示未知。 */
+    /**
+     * 只采用目录明确提供的参数能力；空集合表示未知。
+     *
+     * @param provider 本轮使用的模型服务配置。
+     * @param models 当前服务返回的模型目录。
+     */
     fun record(provider: LLMProviderConfig, models: List<LLMAvailableModel>) {
         models.forEach { model ->
             val key = key(provider.copy(model = model.id))
@@ -30,7 +35,12 @@ class ToolCallingCapabilityResolver {
         }
     }
 
-    /** 返回三态供设置页提示，不依赖模型名字猜测。 */
+    /**
+     * 返回三态供设置页提示，不依赖模型名字猜测。
+     *
+     * @param provider 本轮使用的模型服务配置。
+     * @return 当前模型生效的工具调用设置。
+     */
     fun resolve(provider: LLMProviderConfig): ToolCallingSetting {
         if (provider.toolCallingSetting != ToolCallingSetting.Auto) return provider.toolCallingSetting
         val cached =
@@ -39,7 +49,11 @@ class ToolCallingCapabilityResolver {
         return if (cached.first) ToolCallingSetting.Enabled else ToolCallingSetting.Disabled
     }
 
-    /** 明确禁用时阻断整次运行，不静默降级普通聊天。 */
+    /**
+     * 明确禁用时阻断整次运行，不静默降级普通聊天。
+     *
+     * @param provider 本轮使用的模型服务配置。
+     */
     fun requireSupported(provider: LLMProviderConfig) {
         if (resolve(provider) == ToolCallingSetting.Disabled) throw UnsupportedToolCalling(
             listOf(

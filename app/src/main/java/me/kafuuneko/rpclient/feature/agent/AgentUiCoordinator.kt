@@ -52,25 +52,46 @@ class AgentUiCoordinator(
 ) {
     private val mPrettyGson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
-    /** 观察独立于日志的运行元数据，界面只订阅低频步骤和成本变化。 */
+    /**
+     * 观察独立于日志的运行元数据，界面只订阅低频步骤和成本变化。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     */
     fun observe(conversation: ConversationRef) = mRuns.observe(conversation)
 
-    /** @return 当前会话是否仍有运行占用历史，包括等待玩家回答的运行。 */
+    /**
+     * 判断发起新操作前是否需要先处理已有运行。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 当前会话是否仍有运行占用历史，包括等待玩家回答的运行。
+     */
     suspend fun hasActiveRun(conversation: ConversationRef): Boolean =
         mApplication.isRunning(conversation) || mRuns.active(conversation) != null
 
     /** 观察包括群成员切换在内的应用任务状态，等待玩家时执行任务已释放。 */
     internal fun running(conversation: ConversationRef) = mApplication.running(conversation)
 
-    /** 流式预览只更新内存模型，不为每片正文重新读取 Room。 */
+    /**
+     * 流式预览只更新内存模型，不为每片正文重新读取 Room。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     */
     fun progress(conversation: ConversationRef) = mProgress.observe(conversation)
 
-    /** 只合并当前任务的实时正文与思考摘要，已完成任务不回填重复正文。 */
+    /**
+     * 只合并当前任务的实时正文与思考摘要，已完成任务不回填重复正文。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param state 当前页面持有的展示状态。
+     * @param processor 用于气泡展示阶段的正则处理器。
+     * @return 合并当前运行进度后的面板状态。
+     */
     fun withProgress(
         conversation: ConversationRef,
         state: AgentUiState,
         processor: RegexMessageProcessor
     ): AgentUiState {
+        // 没有实时快照的历史任务沿用已提交内容，避免重绘时清空正文。
         return state.copy(
             running = mApplication.isRunning(conversation),
             tasks = state.tasks.map { task ->
@@ -191,7 +212,13 @@ class AgentUiCoordinator(
         )
     }
 
-    /** 不涉及持久化的展开、弹窗打开关闭与草稿变更；返回空表示需要执行领域操作。 */
+    /**
+     * 不涉及持久化的展开、弹窗打开关闭与草稿变更；返回空表示需要执行领域操作。
+     *
+     * @param state 当前页面持有的展示状态。
+     * @param action 用户在任务面板选择的操作。
+     * @return 可在本地完成的状态更新，需异步处理时为空。
+     */
     fun local(state: AgentUiState, action: AgentUiAction): AgentUiState? {
         // 仅处理纯内存态弹窗切换、草稿编辑与任务折叠，持久化动作交由 update 执行。
         return when (action) {
@@ -284,7 +311,12 @@ class AgentUiCoordinator(
         }
     }
 
-    /** 停止当前会话的应用任务或挂起等待。 */
+    /**
+     * 停止当前会话的应用任务或挂起等待。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 是否实际停止了活动任务。
+     */
     suspend fun stopActive(conversation: ConversationRef): Boolean =
         hasActiveRun(conversation) && mManager().stop(conversation)
 

@@ -62,7 +62,11 @@ object ToolSchemaValidator {
     const val MAX_ARGUMENT_BYTES = 64 * 1024
     private const val MAX_SCHEMA_NODES = 1024
 
-    /** 校验注册定义自身的一致性，非法定义在暴露给模型之前失败。 */
+    /**
+     * 校验注册定义自身的一致性，非法定义在暴露给模型之前失败。
+     *
+     * @param schema 工具参数的结构约束。
+     */
     fun validateDefinition(schema: ToolSchema) {
         var nodes = 0
         fun visit(node: ToolSchema, depth: Int) {
@@ -113,7 +117,14 @@ object ToolSchemaValidator {
         visit(schema, 1)
     }
 
-    /** 返回有限错误列表；调用方只在无错误时派发工具。 */
+    /**
+     * 返回有限错误列表；调用方只在无错误时派发工具。
+     *
+     * @param schema 工具参数的结构约束。
+     * @param value 待处理的输入值。
+     * @param maxBytes 允许的最大字节数。
+     * @return 检出的参数违规项，空列表表示通过。
+     */
     fun validate(
         schema: ToolSchema,
         value: JsonElement,

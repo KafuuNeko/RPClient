@@ -59,6 +59,7 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
     }
 
     private fun appendInstruction(messages: JsonArray, text: String) {
+        // 保留已有消息内容及块顺序，追加指令不能覆盖工具结果。
         if (text.isBlank()) return
         val last = messages.lastOrNull()?.asJsonObject
         if (last?.cleanString("role") != "user") messages.add(
@@ -86,7 +87,7 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             choice.objectOrNull("message") ?: throw LLMToolProtocolException("missing_message")
         if (message.cleanString("refusal").isNotEmpty()) throw LLMToolProtocolException("refusal")
         // 仅接受 function 类型工具调用并校验必填函数名与远程调用 ID。
-        val calls = message.objects("tool_calls").map { call ->
+        val calls = message.toolCalls().map { call ->
             if (call.required("type") != "function") throw LLMToolProtocolException("unsupported_call")
             val function =
                 call.objectOrNull("function") ?: throw LLMToolProtocolException("missing_function")
@@ -123,7 +124,7 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             return previews(
                 delta.cleanString("content"),
                 delta.cleanString("reasoning_content").ifEmpty { delta.cleanString("reasoning") },
-                delta.objects("tool_calls").isNotEmpty()
+                delta.toolCalls().isNotEmpty()
             )
         }
 
@@ -144,7 +145,7 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
                 field,
                 delta.cleanString(field)
             )
-            delta.objects("tool_calls").forEach { mergeCall(it) }
+            delta.toolCalls().forEach { mergeCall(it) }
             choice.cleanString("finish_reason").takeIf { it.isNotEmpty() }
                 ?.let {
                     mReason = it
@@ -180,8 +181,8 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
                     "name",
                     name
                 )
-                function.append("arguments", value.cleanString("arguments"))
-                if (function.cleanString("arguments").length > 65_536) throw LLMToolProtocolException(
+                function.append("arguments", value.stringFragment("arguments"))
+                if (function.stringFragment("arguments").length > 65_536) throw LLMToolProtocolException(
                     "arguments_too_large"
                 )
             }
@@ -199,3 +200,7 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
         }
     }
 }
+
+/** 兼容网关可用 JSON null 表示没有工具调用，非空字段仍须通过数组和元素校验。 */
+private fun JsonObject.toolCalls(): List<JsonObject> =
+    if (get("tool_calls")?.isJsonNull == true) emptyList() else objects("tool_calls")

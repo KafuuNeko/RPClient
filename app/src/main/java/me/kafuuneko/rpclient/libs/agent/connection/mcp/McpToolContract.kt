@@ -95,6 +95,7 @@ internal class McpToolContract(
      * @return 待附加为 Mcp-Param-* 的请求头键值映射。
      */
     fun headerValues(arguments: JsonObject): Map<String, String> = buildMap {
+        // 仅将协议允许的标量转换为头值，数字须满足跨端精度限制。
         mInput.headers.forEach { (key, path) ->
             val value = ToolJsonPointer.read(arguments, path)
                 ?.takeUnless(JsonElement::isJsonNull)
@@ -242,6 +243,7 @@ internal class McpToolContract(
          * @return 按声明顺序排列的参数摘要列表。
          */
         fun extractParameters(inputSchema: JsonObject?): List<McpToolParameterInfo> {
+            // 优先使用参数自身的声明，缺少可读类型时保留原有结构信息。
             val properties = inputSchema?.objectOrNull("properties") ?: return emptyList()
             val requiredSet = inputSchema.arrayOrNull("required")
                 ?.mapNotNull { element ->
@@ -277,6 +279,7 @@ internal class McpToolContract(
         }
 
         private fun describeSchemaType(node: JsonObject): String {
+            // 联合类型可能有多个候选，展示时保留所有可识别的分支。
             node.stringOrNull("type")?.let { return it }
             node.arrayOrNull("type")?.let { array ->
                 val labels = array.mapNotNull { element ->

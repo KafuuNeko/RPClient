@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -39,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +95,11 @@ internal fun McpServerEditorScreen(
         mutableStateOf(state.existingHeaderNames.isNotEmpty())
     }
 
+    // 保存时表单可能停在请求头区域，确保顶部的校验提示进入视口。
+    val listState = rememberLazyListState()
+    LaunchedEffect(state.validationError, busy) {
+        if (!busy && state.validationError != null) listState.scrollToItem(0)
+    }
     val canSave = !busy && state.name.isNotBlank() && state.url.isNotBlank()
     val submitSave = {
         val nonEmptyHeaders = headerRows
@@ -137,6 +144,7 @@ internal fun McpServerEditorScreen(
         }
 
         RpLazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(
@@ -199,6 +207,7 @@ private fun EditorBasicPanel(
     busy: Boolean,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
+    // 同一服务器可提供不同的协议端点，示例和连接说明需与当前选项一致。
     val urlPlaceholder = when (state.transport) {
         McpTransportType.StreamableHttp -> "https://example.com/mcp"
         McpTransportType.LegacySse -> "https://example.com/sse"
@@ -215,7 +224,7 @@ private fun EditorBasicPanel(
             value = state.name,
             onValueChange = { text -> McpSettingsUiIntent.ChangeEditorName(text).emit() },
             label = { Text(stringResource(R.string.name)) },
-            placeholder = { Text("DeepWiki") },
+            placeholder = { Text(stringResource(R.string.mcp_server_name_example)) },
             singleLine = true,
             enabled = !busy,
             shape = RoundedCornerShape(12.dp),
@@ -264,6 +273,7 @@ private fun EditorBasicPanel(
             )
         }
 
+        // 切换协议时保留用户填写的地址，示例只作占位提示。
         PageOutlinedTextField(
             value = state.url,
             onValueChange = { text -> McpSettingsUiIntent.ChangeEditorUrl(text).emit() },
@@ -279,7 +289,21 @@ private fun EditorBasicPanel(
     }
 }
 
-/** 认证与请求头面板：隔离已有密钥正文，同时支持新增/替换与结构化自定义头编辑。 */
+/**
+ * 认证与请求头面板：隔离已有密钥正文，同时支持新增/替换与结构化自定义头编辑。
+ *
+ * @param state 当前服务器的编辑草稿。
+ * @param busy 是否正在处理后台操作。
+ * @param bearerInput 本次编辑期间临时输入的密钥。
+ * @param bearerVisible 是否明文显示当前输入。
+ * @param onBearerChange 更新临时密钥输入的回调。
+ * @param onToggleBearerVisible 切换密钥显示方式的回调。
+ * @param headersExpanded 是否展开自定义请求头。
+ * @param onToggleHeadersExpanded 切换请求头编辑区的回调。
+ * @param headerRows 本次替换时临时编辑的请求头行。
+ * @param onHeaderRowsChange 同步临时请求头草稿的回调。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @Composable
 private fun EditorAuthAndHeadersPanel(
     state: McpSettingsPageState.Editor,
@@ -294,6 +318,7 @@ private fun EditorAuthAndHeadersPanel(
     onHeaderRowsChange: (List<Pair<String, String>>) -> Unit,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
+    // 已保存信息与本次新输入分开传递，避免重组时回填原密钥。
     RpPanel {
         RpSectionHeader(title = stringResource(R.string.mcp_auth_and_headers_section))
 
@@ -326,7 +351,18 @@ private fun EditorAuthAndHeadersPanel(
     }
 }
 
-/** Bearer API 密钥控件：编辑已有连接时支持保留、替换或清除，新建时直接输入。 */
+/**
+ * Bearer API 密钥控件：编辑已有连接时支持保留、替换或清除，新建时直接输入。
+ *
+ * @param hasExistingBearer 本机是否已有可保留的密钥。
+ * @param bearerMode 保存时对原密钥的处置方式。
+ * @param bearerInput 本次编辑期间临时输入的密钥。
+ * @param bearerVisible 是否明文显示当前输入。
+ * @param busy 是否正在处理后台操作。
+ * @param onBearerChange 更新临时密钥输入的回调。
+ * @param onToggleBearerVisible 切换密钥显示方式的回调。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @Composable
 private fun BearerCredentialSection(
     hasExistingBearer: Boolean,
@@ -338,6 +374,7 @@ private fun BearerCredentialSection(
     onToggleBearerVisible: () -> Unit,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
+    // 保留或清除时只展示已保存状态，切换为替换后才接收新值。
     if (hasExistingBearer && bearerMode != McpSecretEditMode.Replace) {
         AppSurface(
             modifier = Modifier.fillMaxWidth(),
@@ -467,7 +504,18 @@ private fun BearerCredentialSection(
     }
 }
 
-/** 可折叠结构化自定义请求头编辑器，避免要求用户手写 JSON。 */
+/**
+ * 可折叠结构化自定义请求头编辑器，避免要求用户手写 JSON。
+ *
+ * @param existingHeaderNames 本机已有的请求头名称，不包含值。
+ * @param headersMode 保存时对原请求头的处置方式。
+ * @param expanded 当前内容是否展开。
+ * @param busy 是否正在处理后台操作。
+ * @param headerRows 本次替换时临时编辑的请求头行。
+ * @param onToggleExpanded 展开或收起请求头编辑区的回调。
+ * @param onHeaderRowsChange 同步临时请求头草稿的回调。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @Composable
 private fun CustomHeadersSection(
     existingHeaderNames: List<String>,
@@ -479,6 +527,7 @@ private fun CustomHeadersSection(
     onHeaderRowsChange: (List<Pair<String, String>>) -> Unit,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
+    // 收起高级选项只影响可见性，请求头的保留方式由编辑状态决定。
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier
@@ -656,13 +705,20 @@ private fun CustomHeadersSection(
     }
 }
 
-/** 网络与安全面板：显式控制局域网/HTTP 放行与修订重置提示。 */
+/**
+ * 网络与安全面板：显式控制局域网/HTTP 放行与修订重置提示。
+ *
+ * @param state 当前服务器的编辑草稿。
+ * @param busy 是否正在处理后台操作。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @Composable
 private fun EditorNetworkSafetyPanel(
     state: McpSettingsPageState.Editor,
     busy: Boolean,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
+    // 此开关只决定本连接的地址范围，系统授权仍由宿主单独处理。
     RpPanel {
         RpSectionHeader(title = stringResource(R.string.mcp_network_security_section))
         AppSurface(

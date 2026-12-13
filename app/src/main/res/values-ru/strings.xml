@@ -1885,7 +1885,11 @@
     <string name="tool_settings_function_name_hint">Строчные буквы, цифры, подчёркивания или дефисы</string>
     <string name="tool_settings_function_name_label">Имя функции (для модели)</string>
     <string name="tool_settings_http_method">HTTP-метод</string>
-    <string name="tool_settings_import_success">Конфигурация инструментов импортирована</string>
+    <string name="tool_settings_lan_allow">Разрешить инструментам доступ к локальной сети</string>
+    <string name="tool_settings_error_origin_changed">Изменился протокол, хост или порт. Перед сохранением удалите или замените прежние учётные данные и заголовки.</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">Импортированные подключения и инструменты отключены. Проверьте их и привяжите учётные данные перед включением.</string>
     <string name="tool_settings_key_label">Ключ</string>
     <string name="tool_settings_kind_http">HTTP API</string>
     <string name="tool_settings_kind_read_url">Чтение URL</string>
@@ -1938,8 +1942,8 @@
     <string name="agent_policy_load_failed">Не удалось открыть эту политику.</string>
     <string name="agent_policy_save_failed">Не удалось сохранить политику.</string>
     <string name="agent_policy_tab_permissions">Права и инструменты</string>
-    <string name="agent_policy_skip_external_confirmation">Пропускать подтверждение сетевых инструментов</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Агент может напрямую использовать разрешённые сетевые инструменты, в том числе для изменения удалённых данных.</string>
+    <string name="agent_policy_skip_external_confirmation">Не подтверждать запись и последующее чтение</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Если выключено, агент запрашивает подтверждение перед удалённой записью и перед чтением после получения внешних данных в той же задаче. До этого чтение не требует подтверждения.</string>
     <string name="agent_policy_view">Просмотр</string>
     <string name="agent_active_time_limit">Достигнут предел активного времени агента</string>
     <string name="agent_proposal_evidence">Отклонено · нет подтверждения</string>
@@ -2032,6 +2036,7 @@
     <string name="mcp_error_invalid_url">Введите корректный URL сервера HTTP или HTTPS.</string>
     <string name="mcp_error_https_required">Для публичных адресов требуется HTTPS. Включите доступ к локальной сети для HTTP.</string>
     <string name="mcp_error_invalid_headers">Пользовательские заголовки некорректны или конфликтуют с зарезервированными.</string>
+    <string name="mcp_error_empty_header_replacement">Введите новые заголовки или отмените изменение, чтобы сохранить прежние.</string>
     <string name="mcp_error_address_blocked">Адрес заблокирован политикой сети. Включите доступ к локальной сети для LAN или localhost.</string>
     <string name="mcp_error_http_status">Сервер вернул HTTP %1$d. Проверьте адрес, учётные данные и транспорт.</string>
     <string name="mcp_error_protocol">Ошибка согласования протокола или разбора ответа. Попробуйте переключить Streamable HTTP / SSE.</string>

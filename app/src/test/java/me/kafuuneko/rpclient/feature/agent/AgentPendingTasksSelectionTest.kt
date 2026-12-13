@@ -21,7 +21,12 @@ class AgentPendingTasksSelectionTest {
         )
         assertTrue(afterSuccess.isEmpty())
 
-        val running = task(id = "run-live", messageId = null, runState = AgentRunState.ExecutingTools, active = true)
+        val running = task(
+            id = "run-live",
+            messageId = null,
+            runState = AgentRunState.ExecutingTools,
+            active = true
+        )
         val duringLiveRun = selectPendingAgentTasks(
             AgentUiState(tasks = listOf(running, oldFail1, oldFail2))
         )
@@ -30,7 +35,8 @@ class AgentPendingTasksSelectionTest {
 
     @Test
     fun showsOnlyLatestUnattachedFailureAndNeverSurfacesOlderOnesAfterDismiss() {
-        val failNewest = task(id = "run-fail-new", messageId = null, runState = AgentRunState.Failed)
+        val failNewest =
+            task(id = "run-fail-new", messageId = null, runState = AgentRunState.Failed)
         val failOlder = task(id = "run-fail-old", messageId = null, runState = AgentRunState.Failed)
 
         val visible = selectPendingAgentTasks(

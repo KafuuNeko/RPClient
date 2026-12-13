@@ -179,6 +179,7 @@ class ChatReplyPreparer(
         providerOverride: LLMProvider? = null,
         sessionOverride: ChatSession? = null,
     ): ChatGenerationData {
+        // 在构建请求前统一解析会话身份，后续试算复用同一角色与人设。
         val session = sessionOverride ?: mChatRepository.getSessionById(sessionId)
         ?: error("Chat session does not exist")
         val character = mCharacterRepository.getCharacterById(session.characterId)
@@ -193,7 +194,15 @@ class ChatReplyPreparer(
         )
     }
 
-    /** 将构建结果与本轮人设、模型及正则环境绑定，后续提交复用同一快照。 */
+    /**
+     * 将构建结果与本轮人设、模型及正则环境绑定，后续提交复用同一快照。
+     *
+     * @param character 本轮发言的角色快照。
+     * @param persona 构建请求时解析的实际用户人设。
+     * @param provider 本轮使用的模型服务配置。
+     * @param templates 本轮选定的提示词模板快照。
+     * @param regexScripts 生成前冻结的正则脚本集合。
+     */
     private fun PromptBuildResult.withReplyContext(
         character: Character,
         persona: UserPersona,
@@ -201,6 +210,7 @@ class ChatReplyPreparer(
         templates: PromptTemplateSnapshot,
         regexScripts: List<ScopedRegexScript>,
     ) = BuiltGenerationRequest(
+        // 将请求与其来源草稿和正则上下文一起冻结，供工具轮次复用。
         characterId = character.id,
         retainedDrafts = retainedDrafts,
         persona = persona,
@@ -220,7 +230,16 @@ class ChatReplyPreparer(
         worldInfoStateJson = worldInfoStateJson,
     )
 
-    /** 使用当前用户触发语句和最近两条消息召回本轮已授权的普通记忆。 */
+    /**
+     * 使用当前用户触发语句和最近两条消息召回本轮已授权的普通记忆。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param character 本轮发言的角色快照。
+     * @param persona 构建请求时解析的实际用户人设。
+     * @param templates 本轮选定的提示词模板快照。
+     * @param messages 用于确定当前对话主题的历史消息。
+     * @param excludedMessageId 重生成时要排除的消息主键。
+     */
     private suspend fun recall(
         sessionId: Long,
         character: Character,
@@ -229,6 +248,7 @@ class ChatReplyPreparer(
         messages: List<MessageWithImages>,
         excludedMessageId: Long?,
     ) = mMemoryRetriever.prepare(
+        // 将正在替换的楼层传入召回范围，防止旧回复的记忆影响重生成。
         target = MemoryTarget.Chat(sessionId),
         speakerId = character.id,
         personaId = persona.id,

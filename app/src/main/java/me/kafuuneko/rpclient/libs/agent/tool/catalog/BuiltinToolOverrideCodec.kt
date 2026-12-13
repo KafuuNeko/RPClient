@@ -127,7 +127,12 @@ object BuiltinToolOverrideCodec {
         }
     }.toString()
 
-    /** 判断覆写对象是否未包含任何有效自定义项，避免保存空白记录误标为已自定义。 */
+    /**
+     * 判断覆写对象是否未包含任何有效自定义项，避免保存空白记录误标为已自定义。
+     *
+     * @param value 需要判断是否含有效覆写的 JSON 对象。
+     * @return 是否没有需要单独保存的覆写内容。
+     */
     fun isEmpty(value: JsonObject): Boolean {
         val hasText = listOf("displayName", "description", "usageHint").any { key ->
             value[key]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
@@ -145,6 +150,7 @@ object BuiltinToolOverrideCodec {
      * @param id 内置工具稳定身份。
      * @param schema 目标内置工具的权威参数 Schema。
      * @param value 已解析的覆写 JSON 对象。
+     * @param editableDefaults 允许用户覆写的默认参数。
      */
     fun validateForSchema(
         id: String, schema: ToolSchema, value: JsonObject,

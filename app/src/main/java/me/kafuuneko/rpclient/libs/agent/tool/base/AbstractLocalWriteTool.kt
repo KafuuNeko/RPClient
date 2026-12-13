@@ -16,7 +16,13 @@ data class LocalChangePlan(
 
 /** 将领域写入规划封装成统一动作，不自行开启事务或提交提案。 */
 abstract class AbstractLocalWriteTool(config: EffectiveToolConfig) : AbstractAgentTool(config) {
-    /** @return 保留确认、提案状态与短事务提交边界的动作。 */
+    /**
+     * 将通过校验的调用封装为可由执行器统一调度的动作。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 保留确认、提案状态与短事务提交边界的动作。
+     */
     final override suspend fun createAction(
         context: ToolExecutionContext,
         arguments: JsonObject
@@ -29,7 +35,13 @@ abstract class AbstractLocalWriteTool(config: EffectiveToolConfig) : AbstractAge
         )
     }
 
-    /** @return 已完成前置校验的变更计划。 */
+    /**
+     * 将领域变更与实际提交分开，保留用户确认的机会。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 已完成前置校验的变更计划。
+     */
     protected abstract suspend fun planChange(
         context: ToolExecutionContext,
         arguments: JsonObject

@@ -19,6 +19,7 @@ internal fun DialogSwitch(
     state: McpSettingsUiState.Normal,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
+    // 确认操作沿用弹窗关联的服务器，避免列表刷新后按位置误删。
     when (val dialog = state.dialog) {
         McpSettingsDialogState.None -> Unit
         is McpSettingsDialogState.DeleteServer -> {

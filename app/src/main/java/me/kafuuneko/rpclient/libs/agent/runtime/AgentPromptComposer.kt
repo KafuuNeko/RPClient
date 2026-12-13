@@ -72,11 +72,24 @@ class AgentPromptComposer(
 
     private val mPrefixCosts = ConcurrentHashMap<String, List<PrefixCost>>()
 
+    /**
+     * 释放会话级前缀计量缓存，避免后续生成沿用旧请求的开销。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     */
     fun release(conversation: ConversationRef) {
         mPrefixCosts.remove(conversation.key)
     }
 
     private val mInspections = ConcurrentHashMap<String, PromptInspection>()
+
+    /**
+     * 删除会话时丢弃最后一次请求的检查器快照。
+     * @param conversation 已删除的单聊或群聊。
+     */
+    internal fun clearInspection(conversation: ConversationRef) {
+        mInspections.remove(conversation.key)
+    }
 
     /** 整库替换后丢弃旧前缀，检查器不能跨库复用会话 ID。 */
     fun clearInspections() {
@@ -86,7 +99,12 @@ class AgentPromptComposer(
     /** 等待恢复及新运行开始前重新读取配置，用冻结指纹定位对应版本。 */
     suspend fun refreshTools() = mRegistry.refresh()
 
-    /** 回答或确认之前核对待执行工具的现行契约和授权。 */
+    /**
+     * 回答或确认之前核对待执行工具的现行契约和授权。
+     *
+     * @param checkpoint 等待或恢复时使用的运行快照。
+     * @param token 绑定会话与运行版本的执行令牌。
+     */
     suspend fun validatePending(checkpoint: AgentRuntimeCheckpoint, token: AgentExecutionToken) {
         val plan = checkpoint.plan
         checkpoint.pending?.calls.orEmpty().mapNotNull { plan.toolNames[it.name] }.distinct()
@@ -103,7 +121,12 @@ class AgentPromptComposer(
     /** 整库替换后丢弃旧工具处理器及检查器引用。 */
     suspend fun clearTools() = mRegistry.clear()
 
-    /** 返回最近的 Agent 发送投影，原始交换链不进入页面状态。 */
+    /**
+     * 返回最近的 Agent 发送投影，原始交换链不进入页面状态。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 最近一次请求的检查信息，尚未生成时为空。
+     */
     fun inspection(conversation: ConversationRef): PromptInspection? =
         mInspections[conversation.key]
 
@@ -112,6 +135,7 @@ class AgentPromptComposer(
      *
      * @param plan 当前轮次的预算、来源与工具指纹。
      * @param projection 实际发送的工具请求。
+     * @param projectedTokens 当前请求的预估输入量。
      */
     fun recordProjection(
         plan: AgentTurnPlan,
@@ -296,7 +320,13 @@ class AgentPromptComposer(
         return MemoryPromptRenderer.renderContext(items, templates, scope)
     }
 
-    /** 输入和输出预留使用与 HTTP 相同的编码投影；图片只计资源 Token，不计 Base64。 */
+    /**
+     * 输入和输出预留使用与 HTTP 相同的编码投影；图片只计资源 Token，不计 Base64。
+     *
+     * @param plan 当前轮冻结的执行计划。
+     * @param request 本轮需要发送的工具请求。
+     * @return 按当前模型协议估算的输入 Token 总数。
+     */
     fun inputTokens(plan: AgentTurnPlan, request: LLMToolGenerationRequest): Long {
         val tokenizer = mTokenizers.resolve(plan.input.provider)
         // 包装、模型补丁和图片随前缀一次计量，工具轮仅追加可见的调用、结果和尾部指令。
@@ -350,6 +380,7 @@ class AgentPromptComposer(
         history: List<LLMToolExchange>,
         exchange: LLMToolExchange
     ): LLMToolExchange {
+        // 估算时为最终回复和错误收尾留出空间，裁剪只作用于结果页。
         val budget = plan.input.provider.contextTokens - plan.input.provider.maxTokens
         val base = request(plan)
         fun cost(candidate: LLMToolExchange): Long {
@@ -388,6 +419,7 @@ class AgentPromptComposer(
         original: LLMToolExchange,
         fitted: LLMToolExchange,
     ): List<PromptOmittedItem> {
+        // 比较裁剪前后的同序结果，未变化的工具页不产生省略记录。
         val tokenizer = mTokenizers.resolve(plan.input.provider)
         return original.results.mapIndexedNotNull { index, result ->
             val kept = fitted.results[index]
@@ -453,7 +485,12 @@ class AgentPromptComposer(
         toolNames = tools.associate { it.definition.name to it.definition.toolId },
     )
 
-    /** 用请求发出时的指纹定位处理器，保证已返回的工具调用使用原契约。 */
+    /**
+     * 用请求发出时的指纹定位处理器，保证已返回的工具调用使用原契约。
+     *
+     * @param plan 当前轮冻结的执行计划。
+     * @return 含工具目录及交换记录的模型请求。
+     */
     fun request(plan: AgentTurnPlan): LLMToolGenerationRequest {
         val tools = plan.toolDigests.map { (id, digest) ->
             mRegistry.find(id, digest)?.definition
@@ -472,7 +509,12 @@ class AgentPromptComposer(
         )
     }
 
-    /** 只压缩来源明确的旧聊天历史，活动工具交换和最新用户输入始终保留。 */
+    /**
+     * 只压缩来源明确的旧聊天历史，活动工具交换和最新用户输入始终保留。
+     *
+     * @param input 本次生成的上下文与模型快照。
+     * @return 本轮可参与历史压缩的提示词草稿。
+     */
     fun compactionCandidates(input: AgentTurnInput): List<PromptMessageDraft> {
         val histories =
             input.drafts.filter { draft -> draft.sources.all { it.kind == PromptSourceKind.ChatHistory } }
@@ -530,7 +572,13 @@ class AgentPromptComposer(
         )
     }
 
-    /** 按真实协议开销重排冻结草稿，保护最新输入和首轮工具交换余量。 */
+    /**
+     * 按真实协议开销重排冻结草稿，保护最新输入和首轮工具交换余量。
+     *
+     * @param plan 当前轮冻结的执行计划。
+     * @param reserve 需要为后续协议交换预留的空间。
+     * @return 为工具交换预留空间后的执行计划。
+     */
     fun reserveExchange(plan: AgentTurnPlan, reserve: Int): AgentTurnPlan {
         val input = plan.input
         val budget = input.provider.contextTokens - input.provider.maxTokens
@@ -588,7 +636,8 @@ class AgentPromptComposer(
         val overhead = inputTokens(prefixPlan, request(prefixPlan))
         return mFinalizer.finalize(
             drafts = drafts,
-            provider = input.provider,
+            // 模型系统提示词已计入固定前缀，历史草稿的预算只承担剩余消息。
+            provider = input.provider.copy(systemPrompt = ""),
             model = input.provider.model,
             options = input.request.options,
             includeReasoningInContent = input.request.includeReasoningInContent,

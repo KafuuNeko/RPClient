@@ -196,7 +196,12 @@ class CharacterRepository(
         }
     }
 
-    /** 检查所选角色是否包含需要确认的单聊。 */
+    /**
+     * 检查所选角色是否包含需要确认的单聊。
+     *
+     * @param ids 目标角色的主键集合。
+     * @return 是否至少有一个角色仍关联会话。
+     */
     suspend fun hasAssociatedChats(ids: List<Long>): Boolean =
         ids.chunked(900).any { mCharacterDao.hasAssociatedChats(it) }
 
@@ -221,21 +226,36 @@ class CharacterRepository(
         ids: List<Long>,
         chatsConfirmed: Boolean,
         lorebookId: Long? = null,
-    ): Boolean {
-        if (ids.isEmpty()) return true
+    ): Boolean = deleteCharactersWithSessions(ids, chatsConfirmed, lorebookId) != null
+
+    /**
+     * 在删除事务内收集实际级联删除的单聊，供提交后清理会话缓存。
+     * @param ids 待删除的角色主键。
+     * @param chatsConfirmed 用户是否已确认处理关联对话。
+     * @param lorebookId 一并删除的世界书主键。
+     * @return 已删除的单聊主键列表，仍需用户确认时返回 null。
+     */
+    internal suspend fun deleteCharactersWithSessions(
+        ids: List<Long>,
+        chatsConfirmed: Boolean,
+        lorebookId: Long?,
+    ): List<Long>? {
+        if (ids.isEmpty()) return emptyList()
         val characterIds = ids.distinct()
         return mImages.mutate {
             // 分批绑定 ID，在同一事务内检查整个选择，防止并发创建的对话绕过确认。
             if (!chatsConfirmed && characterIds.chunked(900)
                     .any { mCharacterDao.hasAssociatedChats(it) }
             ) {
-                return@mutate false
+                return@mutate null
             }
             // 世界书也在对话确认后处理，取消时不会提前解除绑定或删除条目。
             if (lorebookId != null) mAppDatabase.deleteLorebookInTransaction(lorebookId)
+            val deletedSessions = mutableListOf<Long>()
             for (id in characterIds) {
                 val character = mCharacterDao.getCharacterById(id) ?: continue
                 mAppDatabase.getChatSessionDao().getSessionsByCharacterId(id).forEach { session ->
+                    deletedSessions.add(session.id)
                     mMemory.conversationDeleted(MemoryTarget.Chat(session.id))
                     mImages.deleteInTransaction(
                         mutation = this,
@@ -253,7 +273,7 @@ class CharacterRepository(
                     )
                 )
             }
-            true
+            deletedSessions
         }
     }
 

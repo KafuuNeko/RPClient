@@ -11,7 +11,12 @@ class ToolConfigurationStatus(
     private val mConfigurations: ToolConfigRepository,
     private val mCredentials: ToolCredentialRepository,
 ) {
-    /** @return 连接与凭据的非敏感就绪投影，每次解析只探测一次 Keystore。 */
+    /**
+     * 核对目标和凭据是否齐备，避免为每个绑定工具重复读密钥。
+     *
+     * @param connection 工具绑定的连接，未绑定时为空。
+     * @return 连接与凭据的非敏感就绪投影，每次解析只探测一次 Keystore。
+     */
     suspend fun connectionState(connection: ToolConnection?): ToolConnectionReadiness {
         val config =
             connection?.let { runCatching { HttpToolConfigCodec.connection(it.configJson) }.getOrNull() }
@@ -21,11 +26,22 @@ class ToolConfigurationStatus(
         return ToolConnectionReadiness(config, hasCredential, missing)
     }
 
-    /** @return 连接是否缺少有效目标或必需凭据。 */
+    /**
+     * 判断连接是否需要用户补全配置。
+     *
+     * @param connection 工具绑定的连接，未绑定时为空。
+     * @return 连接是否缺少有效目标或必需凭据。
+     */
     suspend fun connectionNeedsConfiguration(connection: ToolConnection?): Boolean =
         connectionState(connection).needsConfiguration
 
-    /** @return 该工具是否尚未具备完整可用的连接；公网读取无需绑定。 */
+    /**
+     * 根据工具类型决定是否需要补全连接配置。
+     *
+     * @param tool 需要核验配置的工具定义。
+     * @param connection 工具绑定的连接，未绑定时为空。
+     * @return 该工具是否尚未具备完整可用的连接；公网读取无需绑定。
+     */
     suspend fun needsConfiguration(tool: ToolDefinition, connection: ToolConnection?): Boolean =
         needsConfiguration(
             tool.kind,
@@ -33,7 +49,14 @@ class ToolConfigurationStatus(
             connectionNeedsConfiguration(connection)
         )
 
-    /** @return 已解析连接投影对应的工具就绪状态，列表批量展示无需重复访问凭据。 */
+    /**
+     * 根据工具类型决定是否需要补全连接配置。
+     *
+     * @param kind 工具类型。
+     * @param connectionEnabled 绑定连接的全局启用状态。
+     * @param connectionMissing 是否缺少所需的连接配置。
+     * @return 已解析连接投影对应的工具就绪状态，列表批量展示无需重复访问凭据。
+     */
     fun needsConfiguration(
         kind: String,
         connectionEnabled: Boolean,
@@ -41,7 +64,13 @@ class ToolConfigurationStatus(
     ): Boolean =
         kind != HttpToolKind.ReadUrl && (!connectionEnabled || connectionMissing)
 
-    /** @return 对冻结身份实时复核撤权及缺配置的组合策略。 */
+    /**
+     * 为执行阶段提供可重新检查的工具状态。
+     *
+     * @param tool 需要核验配置的工具定义。
+     * @param connection 工具绑定的连接，未绑定时为空。
+     * @return 对冻结身份实时复核撤权及缺配置的组合策略。
+     */
     fun availability(tool: ToolDefinition, connection: ToolConnection?): ToolAvailability =
         ToolAvailability {
             when {

@@ -40,29 +40,53 @@ class AgentDataLifecycle(
         mManager().clearCheckpoints()
     }
 
-    /** 删除人设前中止所有使用该实际身份的运行，覆盖跟随默认的会话。 */
+    /**
+     * 删除人设前中止所有使用该实际身份的运行，覆盖跟随默认的会话。
+     *
+     * @param personaId 实际使用的用户人设主键。
+     * @return 是否成功删除该人设。
+     */
     suspend fun deletePersona(personaId: Long): Boolean {
         mRuns.activeForPersona(personaId).forEach { mManager().stop(it) }
         return mPersonas.delete(personaId)
     }
 
-    /** 删除会话及其附件前先撤回已存在的执行授权。 */
+    /**
+     * 删除会话及其附件前先撤回已存在的执行授权。
+     *
+     * @param ref 即将删除的单聊或群聊。
+     */
     suspend fun deleteConversation(ref: ConversationRef) {
-        mManager().stop(ref)
+        val manager = mManager()
+        manager.stop(ref)
         when (ref) {
             is ConversationRef.Single -> mChats.deleteSession(ref.id)
             is ConversationRef.Group -> mGroups.deleteSession(ref.id)
         }
+        manager.clearConversation(ref)
     }
 
-    /** 检查关联对话的用户确认，再终止受角色删除影响的运行。 */
+    /**
+     * 检查关联对话的用户确认，再终止受角色删除影响的运行。
+     *
+     * @param ids 目标角色的主键集合。
+     * @param chatsConfirmed 用户是否已确认一并删除关联会话。
+     * @param lorebookId 需要一并处理的关联世界书主键。
+     * @return 是否已完成关联数据检查和角色删除。
+     */
     suspend fun deleteCharacters(
         ids: List<Long>,
         chatsConfirmed: Boolean,
         lorebookId: Long? = null
     ): Boolean {
         if (!chatsConfirmed && mCharacters.hasAssociatedChats(ids)) return false
-        mRuns.activeForCharacters(ids).forEach { mManager().stop(it) }
-        return mCharacters.deleteCharacters(ids, chatsConfirmed, lorebookId)
+        val manager = mManager()
+        mRuns.activeForCharacters(ids).forEach { manager.stop(it) }
+        // 角色删除只级联删除单聊，仍存在的群聊保留其检查器记录。
+        val deletedSessions =
+            mCharacters.deleteCharactersWithSessions(ids, chatsConfirmed, lorebookId)
+                ?: return false
+        deletedSessions.forEach { manager.clearConversation(ConversationRef.Single(it)) }
+        return true
     }
 }

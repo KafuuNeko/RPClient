@@ -65,7 +65,13 @@ class ChatPromptBuilder(
         ExampleDialogueBehaviorProvider { ExampleDialogueBehavior.default },
     private val mRegexProcessor: RegexMessageProcessor = RegexMessageProcessor(mRegexRuntime)
 ) {
-    /** Agent 复用普通构建的宏、正则和世界书结果，并取得只读来源草稿。 */
+    /**
+     * Agent 复用普通构建的宏、正则和世界书结果，并取得只读来源草稿。
+     *
+     * @param context 已解析的会话、角色和历史素材。
+     * @param preferences 本次构建使用的提示词偏好快照。
+     * @return 保留草稿来源和裁剪信息的提示词构建结果。
+     */
     fun buildAgentDraft(
         context: PromptBuildContext,
         preferences: PromptPreferences = mPreferences

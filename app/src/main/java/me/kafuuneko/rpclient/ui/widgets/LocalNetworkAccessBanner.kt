@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.ui.widgets
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,6 +79,7 @@ internal fun ProviderStatusBanner(
  * @param bannerState 已确认可见的局域网授权横幅状态。
  * @param onClick 用户点击授权提示条后的回调。
  * @param modifier 外部传入的布局修饰符。
+ * @param accessLabelRes 直接申请权限时按模型或工具页面区分入口文案。
  * @param onOpenSettings 可选的系统设置入口，供没有本机拒绝记录时手动授权。
  */
 @Composable
@@ -86,6 +88,7 @@ internal fun LocalNetworkAccessBanner(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenSettings: (() -> Unit)? = null,
+    @StringRes accessLabelRes: Int = R.string.provider_lan_allow,
 ) {
     // 统一收敛在单张圆角卡片内，保证壁纸与半透明主题下主操作和兜底入口共用一致的底板。
     val shape = RoundedCornerShape(10.dp)
@@ -123,7 +126,7 @@ internal fun LocalNetworkAccessBanner(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = stringResource(id = localNetworkBannerLabelResId(bannerState.openSettings)),
+                    text = stringResource(if (bannerState.openSettings) R.string.provider_lan_open_settings else accessLabelRes),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,

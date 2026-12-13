@@ -209,11 +209,18 @@ internal object MarkdownParser {
     /** 从左到右解析受支持的行内 Markdown，并保留可嵌套的样式结构。 */
     fun parseInline(source: String): List<MarkdownInline> = parseInline(source, 0, null)
 
-    /** 解析行内文本的同时，把原文范围投影到可见字符，跳过格式标记和转义前缀。 */
+    /**
+     * 解析行内文本的同时，把原文范围投影到可见字符，跳过格式标记和转义前缀。
+     *
+     * @param source 待解析的 Markdown 源文本。
+     * @param ranges 相对于源文本的高亮范围。
+     * @return 解析后的行内节点及换算到展示文本的高亮范围。
+     */
     fun parseInlineWithHighlight(
         source: String,
         ranges: List<IntRange>,
     ): Pair<List<MarkdownInline>, List<IntRange>> {
+        // 高亮区间与普通文本分段解析，避免同一段内容被重复消费。
         if (ranges.isEmpty()) return parseInline(source) to emptyList()
         var displayedLength = 0
         val visibleRanges = mutableListOf<IntRange>()
@@ -408,6 +415,7 @@ internal object MarkdownParser {
         startIndex: Int,
         checkCancelled: () -> Unit,
     ): ParsedBlock {
+        // 逐行识别引用边界并响应取消，首个非引用行留给后续块解析。
         val text = SourceTextBuilder()
         var index = startIndex
         while (index < lines.size) {
@@ -458,6 +466,7 @@ internal object MarkdownParser {
         startIndex: Int,
         checkCancelled: () -> Unit,
     ): ParsedBlock {
+        // 段落在下一个块级标记前结束，长文本扫描期间保留取消检查。
         val text = SourceTextBuilder()
         var index = startIndex
         while (index < lines.size) {

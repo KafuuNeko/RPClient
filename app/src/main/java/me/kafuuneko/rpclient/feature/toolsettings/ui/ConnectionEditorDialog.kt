@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,11 +33,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
@@ -48,6 +51,7 @@ import me.kafuuneko.rpclient.ui.widgets.PageSwitch
 @Composable
 internal fun ConnectionEditorDialog(
     dialog: ToolSettingsDialogState.ConnectionEditor,
+    localNetworkAction: LocalNetworkBannerState,
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
@@ -56,6 +60,10 @@ internal fun ConnectionEditorDialog(
         ToolSettingsEditorMode.Create -> R.string.tool_settings_create_connection_title
         ToolSettingsEditorMode.Edit -> R.string.tool_settings_edit_connection_title
         ToolSettingsEditorMode.Copy -> R.string.tool_settings_copy_connection_title
+    }
+    // 只在弹窗存活期间保存新输入的头值，不随 UiState 或系统状态快照恢复。
+    var headers by remember(dialog.id) {
+        mutableStateOf<List<KeyValueDraft>?>(if (dialog.savedHeaderNames.isEmpty()) emptyList() else null)
     }
     AppDialogScaffold(
         onDismissRequest = { ToolSettingsUiIntent.DismissDialog.emit() },
@@ -67,7 +75,7 @@ internal fun ConnectionEditorDialog(
         dismissText = stringResource(R.string.cancel),
         confirmEnabled = !busy,
         isConfirmLoading = busy,
-        onConfirm = { ToolSettingsUiIntent.SaveDialog.emit() },
+        onConfirm = { ToolSettingsUiIntent.SaveConnection(headers).emit() },
         onDismiss = { ToolSettingsUiIntent.DismissDialog.emit() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
@@ -83,8 +91,22 @@ internal fun ConnectionEditorDialog(
             ConnectionAuthenticationFields(dialog = dialog, busy = busy, emit = emit)
 
             ConnectionSafetyFields(dialog = dialog, busy = busy, emit = emit)
+            if (localNetworkAction is LocalNetworkBannerState.Visible) {
+                TextButton(
+                    enabled = !busy,
+                    onClick = { ToolSettingsUiIntent.AllowLocalNetwork().emit() },
+                ) {
+                    val label = if (localNetworkAction.openSettings) {
+                        R.string.provider_lan_open_settings
+                    } else R.string.tool_settings_lan_allow
+                    Text(stringResource(label))
+                }
+            }
 
-            ConnectionAdvancedFields(dialog = dialog, busy = busy, emit = emit)
+            ConnectionAdvancedFields(
+                dialog = dialog, busy = busy, emit = emit,
+                headers = headers, onHeadersChange = { headers = it },
+            )
 
             dialog.errorRes?.let { resId ->
                 ErrorMessageText(resId = resId)
@@ -196,6 +218,12 @@ private fun ConnectionAuthenticationFields(
             },
         )
     }
+    if (dialog.credentialRef != null) {
+        TextButton(
+            enabled = !busy,
+            onClick = { ToolSettingsUiIntent.UnbindConnectionCredential.emit() },
+        ) { Text(stringResource(R.string.tool_settings_credential_clear)) }
+    }
 }
 
 /** 网络安全限制保留独立状态，局域网授权由显式开关决定。 */
@@ -261,12 +289,14 @@ private fun ConnectionSafetyFields(
 /** 高级字段折叠只影响显示，不清除静态 Query 与请求头草稿。 */
 @Composable
 private fun ConnectionAdvancedFields(
+    headers: List<KeyValueDraft>?,
+    onHeadersChange: (List<KeyValueDraft>?) -> Unit,
     dialog: ToolSettingsDialogState.ConnectionEditor,
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit
 ) {
     var showAdvanced by remember(dialog.id) {
-        mutableStateOf(dialog.queryParams.isNotEmpty() || dialog.headers.isNotEmpty())
+        mutableStateOf(dialog.queryParams.isNotEmpty() || dialog.savedHeaderNames.isNotEmpty())
     }
 
     // 可折叠静态 Query 与静态请求头键值对表单。
@@ -291,20 +321,41 @@ private fun ConnectionAdvancedFields(
                     ToolSettingsUiIntent.RemoveConnectionQuery(idx).emit()
                 },
             )
-            KeyValueListSection(
-                title = stringResource(R.string.tool_settings_static_headers),
-                rows = dialog.headers,
-                keyLabel = stringResource(R.string.tool_settings_key_label),
-                valueLabel = stringResource(R.string.tool_settings_value_label),
-                enabled = !busy,
-                onAdd = { ToolSettingsUiIntent.AddConnectionHeader.emit() },
-                onUpdate = { idx, key, value ->
-                    ToolSettingsUiIntent.UpdateConnectionHeader(idx, key, value).emit()
-                },
-                onRemove = { idx ->
-                    ToolSettingsUiIntent.RemoveConnectionHeader(idx).emit()
-                },
-            )
+            // 已保存的头仅显示名称；替换和清除都需用户主动选择后再保存。
+            if (dialog.savedHeaderNames.isNotEmpty()) {
+                Text(
+                    stringResource(
+                        R.string.mcp_custom_headers_saved_summary,
+                        dialog.savedHeaderNames.size,
+                        dialog.savedHeaderNames.joinToString(),
+                    )
+                )
+                TextButton(
+                    onClick = { onHeadersChange(if (headers == null) emptyList() else null) },
+                    enabled = !busy,
+                ) {
+                    Text(stringResource(if (headers == null) R.string.mcp_custom_headers_replace else R.string.reset))
+                }
+                if (headers != null && headers.isEmpty()) {
+                    Text(stringResource(R.string.mcp_custom_headers_cleared_hint))
+                }
+            }
+            if (headers != null) {
+                KeyValueListSection(
+                    title = stringResource(R.string.tool_settings_static_headers),
+                    rows = headers,
+                    keyLabel = stringResource(R.string.tool_settings_key_label),
+                    valueLabel = stringResource(R.string.tool_settings_value_label),
+                    enabled = !busy,
+                    onAdd = { onHeadersChange(headers + KeyValueDraft()) },
+                    onUpdate = { index, key, value ->
+                        onHeadersChange(headers.toMutableList().apply {
+                            this[index] = KeyValueDraft(key.take(128), value.take(2048))
+                        })
+                    },
+                    onRemove = { index -> onHeadersChange(headers.filterIndexed { idx, _ -> idx != index }) },
+                )
+            }
         }
     }
 }

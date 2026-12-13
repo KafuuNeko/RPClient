@@ -679,6 +679,7 @@ private fun modelCatalogFailureText(
     failure: LLMModelCatalogFailure,
     showLocalNetworkHint: Boolean,
 ): String {
+    // 只展示可操作的错误分类和状态码，避免透出服务端响应正文。
     return when (failure) {
         LLMModelCatalogFailure.Unauthorized -> stringResource(R.string.generation_error_unauthorized)
         LLMModelCatalogFailure.Forbidden -> stringResource(R.string.generation_error_forbidden)

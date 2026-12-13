@@ -18,7 +18,13 @@ class HttpAgentTools(
     private val mInvoker: HttpToolInvoker,
     private val mStatus: ToolConfigurationStatus,
 ) {
-    /** @return 冻结外部工具集合，配置目录负责与本地工具合成及冲突检查。 */
+    /**
+     * 为同一配置快照建立工具实例，避免跨版本混用连接。
+     *
+     * @param tools 当前工具定义集合。
+     * @param connections 工具可绑定的连接快照。
+     * @return 冻结外部工具集合，配置目录负责与本地工具合成及冲突检查。
+     */
     fun create(tools: List<ToolDefinition>, connections: List<ToolConnection>): List<AgentTool> {
         val indexed = connections.associateBy { it.id }
         return tools.filter { it.enabled }.map { tool ->
@@ -35,7 +41,13 @@ class HttpAgentTools(
         }
     }
 
-    /** @return 用户明确触发的有界测试结果，不创建或伪造聊天运行身份。 */
+    /**
+     * 使用实际连接验证工具映射，调用不进入聊天历史。
+     *
+     * @param id 目标工具的稳定标识。
+     * @param arguments 此次调用的结构化参数。
+     * @return 用户明确触发的有界测试结果，不创建或伪造聊天运行身份。
+     */
     suspend fun test(id: String, arguments: JsonObject): ToolResult {
         val tool = mConfigurations.tool(id)
             ?: throw ToolConfigValidationException(ToolErrorCode.INVALID_TOOL, "Tool is missing")

@@ -26,7 +26,11 @@ class PromptTemplateListActivity : CoreActivityWithEvent() {
             mViewModel.emit(PromptTemplateListUiIntent.ExportResult(uri))
         }
 
-    /** 仅打开系统文档选择器，取消结果也回传以清理待导出快照。 */
+    /**
+     * 仅打开系统文档选择器，取消结果也回传以清理待导出快照。
+     *
+     * @param viewEvent 需要由宿主执行的一次性操作。
+     */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
         when (viewEvent) {
             PromptTemplateListViewEvent.OpenImporter -> mImporter.launch(

@@ -96,6 +96,7 @@ class GroupChatAgentRuntime(
         input: AgentTurnInput,
         partialId: Long? = null
     ): GroupChatReplyBatch {
+        // 按保存的成员顺序恢复队列，不能使用当前列表顺序替换待发言者。
         val session = requireNotNull(mGroups.getSessionById(groupId)) { "Group no longer exists" }
         val persona = mPersonas.resolve(session)
         check(persona.id == input.personaId) { "Group persona changed" }
@@ -127,6 +128,7 @@ class GroupChatAgentRuntime(
         resumedBatchId: String? = null,
         resumedTemplates: PromptTemplateSnapshot? = null,
     ): GroupChatReplyCompletion = mScheduler.run(
+        // 恢复和首次执行使用相同调度器，确保后续成员遵守同一批次边界。
         initial = batch,
         initialSchedule = schedule,
         resumedBatchId = resumedBatchId,

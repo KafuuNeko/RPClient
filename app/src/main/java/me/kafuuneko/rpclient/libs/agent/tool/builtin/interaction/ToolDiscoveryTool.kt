@@ -12,7 +12,13 @@ class ToolDiscoveryTool(
     config: EffectiveToolConfig,
     private val mDiscovery: ToolDiscovery,
 ) : AbstractReadTool(config) {
-    /** @return 当前策略中的一页工具名称和说明。 */
+    /**
+     * 从当前可见工具中查找与请求匹配的能力。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 当前策略中的一页工具名称和说明。
+     */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult =
         mDiscovery.search(
             arguments["query"].asString,

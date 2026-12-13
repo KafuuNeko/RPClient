@@ -63,7 +63,11 @@ class UnsupportedToolCalling(val models: List<String> = emptyList()) :
 internal val LLMToolTurn.isTruncated: Boolean
     get() = finishReason.lowercase() in setOf("length", "max_tokens", "incomplete")
 
-/** 协议层校验调用信封，参数错误由执行器反馈给模型修正。 */
+/**
+ * 协议层校验调用信封，参数错误由执行器反馈给模型修正。
+ *
+ * @return 通过协议完整性校验的模型轮次。
+ */
 fun LLMToolTurn.requireValidToolTurn(): LLMToolTurn {
     // 文本和调用都必须有供应商认可的终态，未完成参数不得进入执行器。
     val complete = finishReason.lowercase() in setOf(

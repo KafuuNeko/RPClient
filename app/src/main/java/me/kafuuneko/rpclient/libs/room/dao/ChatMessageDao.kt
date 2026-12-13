@@ -12,14 +12,34 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
  */
 @Dao
 interface ChatMessageDao : MutableDao<ChatMessage> {
+    /**
+     * 查询当前重生成边界之前可供工具读取的最新摘要。
+     *
+     * @param session 所属会话的主键。
+     * @param before 向前读取的排他消息边界，空值表示从最新记录开始。
+     * @return 最新可见摘要，不存在时为空。
+     */
     @Query("SELECT * FROM chat_messages WHERE sessionId = :session AND source = 'Summary' AND (:before IS NULL OR coveredMessageId < :before) ORDER BY id DESC LIMIT 1")
     suspend fun agentSummary(session: Long, before: Long?): ChatMessage?
 
-    /** 删除中间消息时用于重锚定，起始楼层为零。 */
+    /**
+     * 删除中间消息时用于重锚定，起始楼层为零。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param floor 本次操作所依据的消息楼层。
+     * @return 前一条普通消息的主键，无历史时为零。
+     */
     @Query("SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE sessionId = :sessionId AND id < :floor AND source != 'Summary'")
     suspend fun previousFloor(sessionId: Long, floor: Long): Long
 
-    /** 工具有限邻域读取：同会话锚点前后各取至多五条消息。 */
+    /**
+     * 工具有限邻域读取：同会话锚点前后各取至多五条消息。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param anchor 邻域窗口的中心消息主键。
+     * @param radius 锚点前后各自最多读取的消息数。
+     * @return 锚点邻域内按时间排列的消息主键。
+     */
     @Query(
         """SELECT id FROM chat_messages WHERE sessionId = :sessionId AND source != 'Summary' AND id IN (
         SELECT id FROM (SELECT id FROM chat_messages WHERE sessionId = :sessionId AND source != 'Summary' AND id <= :anchor ORDER BY id DESC LIMIT :radius + 1)
@@ -28,7 +48,15 @@ interface ChatMessageDao : MutableDao<ChatMessage> {
     )
     suspend fun agentWindow(sessionId: Long, anchor: Long, radius: Int): List<Long>
 
-    /** 先限制会话与重生成边界，再按消息主键向前分页。 */
+    /**
+     * 先限制会话与重生成边界，再按消息主键向前分页。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param before 向前读取的排他消息边界，空值表示从最新记录开始。
+     * @param excluded 本次重生成排除的消息主键。
+     * @param limit 允许返回的最大条数。
+     * @return 边界之前按时间倒序排列的消息。
+     */
     @Query("SELECT * FROM chat_messages WHERE sessionId = :sessionId AND (:before IS NULL OR (createTime, id) < (SELECT createTime, id FROM chat_messages WHERE sessionId = :sessionId AND id = :before)) AND id != :excluded AND (trim(content) != '' OR EXISTS(SELECT 1 FROM message_images i WHERE i.messageId = chat_messages.id AND i.messageType = 'single')) AND source != 'Summary' ORDER BY createTime DESC, id DESC LIMIT :limit")
     suspend fun agentRecent(
         sessionId: Long,
@@ -38,11 +66,22 @@ interface ChatMessageDao : MutableDao<ChatMessage> {
     ): List<ChatMessage>
 
 
-    /** 记忆来源清理使用完整 ID 集合，包含摘要。 */
+    /**
+     * 记忆来源清理使用完整 ID 集合，包含摘要。
+     *
+     * @param sessionId 当前会话的主键。
+     * @return 记忆来源清理所需的全部消息主键。
+     */
     @Query("SELECT id FROM chat_messages WHERE sessionId = :sessionId")
     suspend fun memoryAllIds(sessionId: Long): List<Long>
 
-    /** 收集即将因历史修改而被删除的摘要来源。 */
+    /**
+     * 收集即将因历史修改而被删除的摘要来源。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param messageId 对应的消息主键。
+     * @return 受影响的摘要主键集合。
+     */
     @Query("SELECT id FROM chat_messages WHERE sessionId = :sessionId AND source = 'Summary' AND coveredMessageId >= :messageId")
     suspend fun memorySummaryIds(sessionId: Long, messageId: Long): List<Long>
 

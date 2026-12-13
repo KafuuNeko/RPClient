@@ -21,6 +21,7 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizer
+import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.MemoryContent
 import me.kafuuneko.rpclient.libs.room.entity.MemoryFields
@@ -119,6 +120,22 @@ class MemoryRecallTest {
             listOf(1L, 3L, 2L),
             MemoryRetriever.rank(entries, listOf("tea")).map { it.ref.id },
         )
+    }
+
+    /** 记忆只占用裁剪后的余量，不能覆盖裁剪前已达到阈值的历史计量。 */
+    @Test
+    fun retainedMemoryPreservesSummaryTriggerAfterHistoryTrimming() {
+        val protocol = LLMProviderProtocol.OpenAICompatible
+        val mode = PromptPostProcessingMode.None
+        val base = build(protocol, mode, null, limit = 130).inspection
+        val result = build(protocol, mode, memory(listOf("tea")), limit = 130).inspection
+        assertTrue(base.omittedItems.isNotEmpty())
+        assertTrue(result.finalTokenCount > base.finalTokenCount)
+        assertEquals(
+            base.inputTokensBeforeTrimming + result.finalTokenCount - base.finalTokenCount,
+            result.inputTokensBeforeTrimming,
+        )
+        assertTrue(result.reachesSummaryContextThreshold(80))
     }
 
     /** 记忆条数、独立 Token 与整体剩余额度不足均只记录记忆预算原因。 */

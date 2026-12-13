@@ -144,19 +144,39 @@ import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration3To4Spe
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
-    /** MCP 连接的非敏感索引。 */
+    /**
+     * MCP 连接的非敏感索引。
+     *
+     * @return MCP 服务器记录的访问接口。
+     */
     abstract fun getMcpConnectionDao(): McpConnectionDao
 
-    /** HTTP 工具、连接与内置工具覆盖的配置入口。 */
+    /**
+     * HTTP 工具、连接与内置工具覆盖的配置入口。
+     *
+     * @return HTTP 连接和工具定义的访问接口。
+     */
     abstract fun getToolConfigDao(): ToolConfigDao
 
-    /** Agent 配置、运行、步骤与调用元数据。 */
+    /**
+     * Agent 配置、运行、步骤与调用元数据。
+     *
+     * @return 策略、运行及工具调用的访问接口。
+     */
     abstract fun getAgentRunDao(): AgentRunDao
 
-    /** 剧情当前状态与可回滚修订。 */
+    /**
+     * 剧情当前状态与可回滚修订。
+     *
+     * @return 剧情状态与修订的访问接口。
+     */
     abstract fun getSceneStateDao(): SceneStateDao
 
-    /** 角色与会话记忆、修订及来源的统一入口。 */
+    /**
+     * 角色与会话记忆、修订及来源的统一入口。
+     *
+     * @return 记忆、修订及来源的访问接口。
+     */
     abstract fun getMemoryDao(): MemoryDao
 
     /** 用户人设及默认选择。 */

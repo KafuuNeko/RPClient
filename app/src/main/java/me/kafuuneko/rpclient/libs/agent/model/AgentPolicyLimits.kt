@@ -22,6 +22,11 @@ enum class AgentPolicyLimits(
     val range: IntRange get() = 1..max
     val storedDefault: Long get() = default.toLong() * unitScale
 
-    /** 数据库存储值可以保留亚秒精度。 */
+    /**
+     * 数据库存储值可以保留亚秒精度。
+     *
+     * @param value 已换算为存储单位的候选限额。
+     * @return 输入是否落在当前限额允许的范围内。
+     */
     fun accepts(value: Long): Boolean = value in unitScale.toLong()..(max.toLong() * unitScale)
 }

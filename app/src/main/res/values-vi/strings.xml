@@ -1864,7 +1864,11 @@ Thất bại: %2$d</string>
     <string name="tool_settings_function_name_hint">Chữ thường, chữ số, dấu gạch dưới hoặc gạch ngang</string>
     <string name="tool_settings_function_name_label">Tên hàm (cho mô hình gọi)</string>
     <string name="tool_settings_http_method">Phương thức HTTP</string>
-    <string name="tool_settings_import_success">Đã nhập cấu hình công cụ</string>
+    <string name="tool_settings_lan_allow">Cho phép công cụ truy cập mạng cục bộ</string>
+    <string name="tool_settings_error_origin_changed">Giao thức, máy chủ hoặc cổng đã thay đổi. Hãy xóa hoặc thay thế thông tin xác thực và tiêu đề đã lưu trước khi lưu.</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">Kết nối và công cụ đã nhập đang bị tắt. Kiểm tra và liên kết thông tin xác thực trước khi bật.</string>
     <string name="tool_settings_key_label">Khóa</string>
     <string name="tool_settings_kind_http">API HTTP</string>
     <string name="tool_settings_kind_read_url">Đọc URL</string>
@@ -1917,8 +1921,8 @@ Thất bại: %2$d</string>
     <string name="agent_policy_load_failed">Không thể mở chính sách này.</string>
     <string name="agent_policy_save_failed">Không thể lưu chính sách.</string>
     <string name="agent_policy_tab_permissions">Quyền &amp; công cụ</string>
-    <string name="agent_policy_skip_external_confirmation">Bỏ qua xác nhận công cụ mạng</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Tác nhân có thể dùng trực tiếp các công cụ mạng đã được cấp quyền, kể cả để sửa đổi dữ liệu từ xa.</string>
+    <string name="agent_policy_skip_external_confirmation">Bỏ qua xác nhận ghi và các lần đọc tiếp theo</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Khi tắt, tác nhân yêu cầu xác nhận trước khi ghi từ xa và khi đọc sau khi nhận dữ liệu bên ngoài trong cùng tác vụ. Các lần đọc ban đầu không cần xác nhận.</string>
     <string name="agent_policy_view">Xem</string>
     <string name="agent_active_time_limit">Đã hết thời gian hoạt động của tác tử</string>
     <string name="agent_proposal_evidence">Đã bỏ · thiếu bằng chứng</string>
@@ -2011,6 +2015,7 @@ Thất bại: %2$d</string>
     <string name="mcp_error_invalid_url">Vui lòng nhập địa chỉ URL HTTP hoặc HTTPS hợp lệ.</string>
     <string name="mcp_error_https_required">Điểm cuối công khai yêu cầu HTTPS. Bật quyền mạng cục bộ nếu dùng HTTP.</string>
     <string name="mcp_error_invalid_headers">Tiêu đề tùy chỉnh không hợp lệ hoặc xung đột với tiêu đề giao thức dành riêng.</string>
+    <string name="mcp_error_empty_header_replacement">Nhập tiêu đề mới hoặc hoàn tác thay đổi để giữ các tiêu đề đã lưu.</string>
     <string name="mcp_error_address_blocked">Địa chỉ đích bị chính sách mạng chặn. Hãy bật quyền mạng cục bộ cho máy chủ LAN hoặc localhost.</string>
     <string name="mcp_error_http_status">Máy chủ trả về lỗi HTTP %1$d. Hãy kiểm tra URL, thông tin xác thực và phương thức truyền.</string>
     <string name="mcp_error_protocol">Thương lượng giao thức hoặc phân tích phản hồi thất bại. Hãy thử chuyển giữa Streamable HTTP và SSE.</string>

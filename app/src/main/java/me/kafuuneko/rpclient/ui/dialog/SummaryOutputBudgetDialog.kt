@@ -18,6 +18,7 @@ internal fun SummaryOutputBudgetDialog(
     onDismissRequest: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    // 展示本次请求实际使用的两项额度，便于判断应调整的预算。
     AppWarningDialog(
         onDismissRequest = onDismissRequest,
         title = stringResource(R.string.summary_output_budget_too_high_title),

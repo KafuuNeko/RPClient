@@ -113,6 +113,7 @@ internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
         private var mResult: JsonObject? = null
         override val isTerminal: Boolean get() = mResult != null
         override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
+            // 预览只提取可展示片段，最终调用参数仍以完成事件为准。
             val item = data.objectOrNull("item")
             val index = data.intOrNull("output_index")
             if (index != null && item?.cleanString("phase") == "commentary") mCommentary.add(index)

@@ -11,7 +11,13 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 /** read_memory 的领域读取实现，结果与重试由统一执行器管理。 */
 class ReadMemoryTool(config: EffectiveToolConfig, private val mMemory: MemoryWriteService) :
     AbstractReadTool(config) {
-    /** @return 当前授权范围内的有界结果。 */
+    /**
+     * 读取当前发言者可见的记忆及本轮提案。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 当前授权范围内的有界结果。
+     */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
         // 优先按提案 ID 定位未提交预览，否则按表与主键匹配可见记忆。
         val entry = mMemory.memoryView(context).firstOrNull {

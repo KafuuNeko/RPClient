@@ -490,11 +490,26 @@ internal class StoryEditText(
      */
     override fun autofill(value: AutofillValue) = Unit
 
+    /**
+     * 在正文重新排版后同步原生滚动范围。
+     * @param changed 视图边界是否发生变化。
+     * @param left 相对父布局的左边界。
+     * @param top 相对父布局的上边界。
+     * @param right 相对父布局的右边界。
+     * @param bottom 相对父布局的下边界。
+     */
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         mNativeScroll.update(this)
     }
 
+    /**
+     * 同步正文滚动位置，连续滚动时推迟空闲通知。
+     * @param left 当前水平偏移量。
+     * @param top 当前垂直偏移量。
+     * @param oldLeft 上一次水平偏移量。
+     * @param oldTop 上一次垂直偏移量。
+     */
     override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
         super.onScrollChanged(left, top, oldLeft, oldTop)
         mNativeScroll.update(this)

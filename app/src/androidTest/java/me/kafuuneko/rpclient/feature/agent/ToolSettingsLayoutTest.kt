@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +24,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEdito
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiState
 import me.kafuuneko.rpclient.feature.toolsettings.ui.ToolSettingsLayout
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,6 +36,99 @@ class ToolSettingsLayoutTest {
     @get:Rule
     val rule = createComposeRule()
     private val mContext = InstrumentationRegistry.getInstrumentation().targetContext
+
+    /** 私网许可与系统授权独立，回环地址和已授权的设备不显示额外引导。 */
+    @Test
+    fun lanAccessFollowsDestinationAndSystemGrant() {
+        val connection = ToolConnectionListItem(
+            id = "lan", name = "Local", url = "http://127.0.0.1/", allowPrivateAddresses = true,
+        )
+        // 预置公网搜索也允许私网，停用或未放行的内网连接均不应触发列表提示。
+        val lan = connection.copy(url = "http://192.168.1.8/")
+        val state = mutableStateOf(
+            ToolSettingsUiState.Normal(
+                content = ToolSettingsContentState(
+                    connections = listOf(
+                        connection,
+                        connection.copy(id = "bing", url = "https://www.bing.com/search"),
+                        lan.copy(id = "disabled", enabled = false),
+                        lan.copy(id = "blocked", allowPrivateAddresses = false),
+                    ),
+                ),
+                localNetworkAccess = LocalNetworkAccess.Requestable,
+            )
+        )
+        val actions = mutableListOf<ToolSettingsUiIntent>()
+        rule.setContent {
+            AppTheme(dynamicColor = false) {
+                ToolSettingsLayout(uiState = state.value, emit = { actions.add(this) })
+            }
+        }
+        val label = mContext.getString(R.string.tool_settings_lan_allow)
+        rule.onNodeWithText(label).assertDoesNotExist()
+
+        // 访问局域网其他主机时提供独立入口，点击不会直接发送测试请求。
+        rule.runOnIdle {
+            state.value = state.value.copy(
+                content = ToolSettingsContentState(connections = listOf(lan)),
+            )
+        }
+        rule.onNodeWithText(label).assertIsDisplayed().performClick()
+        assertEquals(ToolSettingsUiIntent.AllowLocalNetwork(), actions.single())
+        rule.runOnIdle {
+            state.value = state.value.copy(localNetworkAccess = LocalNetworkAccess.SettingsRequired)
+        }
+        rule.onNodeWithText(mContext.getString(R.string.provider_lan_open_settings))
+            .assertIsDisplayed()
+        rule.runOnIdle {
+            state.value = state.value.copy(localNetworkAccess = LocalNetworkAccess.Available)
+        }
+        rule.onNodeWithText(label).assertDoesNotExist()
+        rule.onNodeWithText(mContext.getString(R.string.provider_lan_open_settings))
+            .assertDoesNotExist()
+    }
+
+    /** 分流域名只在编辑当前连接时提供授权操作，拒绝后可以从原表单进入设置。 */
+    @Test
+    fun customDomainKeepsManualNetworkAccessInConnectionEditor() {
+        val connection = ToolConnectionListItem(
+            id = "split",
+            name = "Search",
+            url = "https://search.example.com/",
+            allowPrivateAddresses = true,
+        )
+        val state = mutableStateOf(
+            ToolSettingsUiState.Normal(
+                content = ToolSettingsContentState(connections = listOf(connection)),
+                localNetworkAccess = LocalNetworkAccess.Requestable,
+            )
+        )
+        val actions = mutableListOf<ToolSettingsUiIntent>()
+        rule.setContent {
+            AppTheme(dynamicColor = false) {
+                ToolSettingsLayout(uiState = state.value, emit = { actions.add(this) })
+            }
+        }
+        val label = mContext.getString(R.string.tool_settings_lan_allow)
+        rule.onNodeWithText(label).assertDoesNotExist()
+
+        // 同一域名可通过私网 DNS 解析，编辑表单允许用户主动申请系统权限。
+        val editor = ToolSettingsDialogState.ConnectionEditor(
+            id = connection.id, mode = ToolSettingsEditorMode.Edit, url = connection.url,
+        )
+        rule.runOnIdle { state.value = state.value.copy(dialog = editor) }
+        rule.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(ToolSettingsUiIntent.AllowLocalNetwork(), actions.single())
+        rule.runOnIdle {
+            state.value = state.value.copy(localNetworkAccess = LocalNetworkAccess.SettingsRequired)
+        }
+        val settings = mContext.getString(R.string.provider_lan_open_settings)
+        rule.onNodeWithText(settings).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle {
+            state.value = state.value.copy(dialog = editor.copy(allowPrivateAddresses = false))
+        }
+        rule.onNodeWithText(settings).assertDoesNotExist()
+    }
 
     @Test
     fun narrowLargeFontLayoutsKeepActionsReachableInBothThemes() {

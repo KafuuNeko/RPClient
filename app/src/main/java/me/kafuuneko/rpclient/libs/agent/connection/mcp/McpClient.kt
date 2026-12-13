@@ -202,7 +202,8 @@ internal class McpClient(private val mEndpoint: McpEndpoint) : Closeable {
      * @return 远端返回的匹配 JSON-RPC result 对象。
      */
     suspend fun call(tool: McpToolContract, arguments: JsonObject): JsonObject {
-        val mirroredHeaders = if (version == MODERN_MCP) tool.headerValues(arguments) else emptyMap()
+        val mirroredHeaders =
+            if (version == MODERN_MCP) tool.headerValues(arguments) else emptyMap()
         return rpc(
             method = "tools/call",
             params = jsonObject("name" to tool.name, "arguments" to arguments),
@@ -317,6 +318,7 @@ internal class McpClient(private val mEndpoint: McpEndpoint) : Closeable {
     }
 
     private suspend fun listPrompts(): JsonArray {
+        // 按服务端游标收集提示词声明，目录同步不执行提示词。
         val prompts = JsonArray()
         val seenCursors = mutableSetOf<String>()
         var cursor: String? = null
@@ -345,6 +347,7 @@ internal class McpClient(private val mEndpoint: McpEndpoint) : Closeable {
     }
 
     private suspend fun listResources(): JsonArray {
+        // 只遍历资源目录，连接测试不读取资源正文。
         val resources = JsonArray()
         val seenCursors = mutableSetOf<String>()
         var cursor: String? = null
@@ -367,7 +370,8 @@ internal class McpClient(private val mEndpoint: McpEndpoint) : Closeable {
                     }
                 )
             }
-            val next = page.stringOrNull("nextCursor")?.takeIf(String::isNotEmpty) ?: return resources
+            val next =
+                page.stringOrNull("nextCursor")?.takeIf(String::isNotEmpty) ?: return resources
             if (!seenCursors.add(next)) return resources
             cursor = next
         }
@@ -378,6 +382,7 @@ internal class McpClient(private val mEndpoint: McpEndpoint) : Closeable {
         result: JsonObject,
         negotiatedVersion: String,
     ): McpHandshakeInfo {
+        // 从协商结果提取可展示的服务信息，缺省能力不能推断为已支持。
         val metaServerInfo = result.objectOrNull("_meta")
             ?.objectOrNull("io.modelcontextprotocol/serverInfo")
         val serverInfo = result.objectOrNull("serverInfo") ?: metaServerInfo
@@ -388,10 +393,14 @@ internal class McpClient(private val mEndpoint: McpEndpoint) : Closeable {
             serverVersion = serverInfo?.stringOrNull("version")?.takeIf(String::isNotBlank),
             instructions = result.stringOrNull("instructions")?.takeIf(String::isNotBlank),
             capabilities = McpCapabilities(
-                tools = caps?.get("tools")?.let { it.isJsonObject || (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean) } == true,
-                prompts = caps?.get("prompts")?.let { it.isJsonObject || (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean) } == true,
-                resources = caps?.get("resources")?.let { it.isJsonObject || (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean) } == true,
-                logging = caps?.get("logging")?.let { it.isJsonObject || (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean) } == true,
+                tools = caps?.get("tools")
+                    ?.let { it.isJsonObject || (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean) } == true,
+                prompts = caps?.get("prompts")
+                    ?.let { it.isJsonObject || (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean) } == true,
+                resources = caps?.get("resources")
+                    ?.let { it.isJsonObject || (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean) } == true,
+                logging = caps?.get("logging")
+                    ?.let { it.isJsonObject || (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean) } == true,
             ),
         )
     }
@@ -522,6 +531,7 @@ internal class McpClient(private val mEndpoint: McpEndpoint) : Closeable {
         }
 
     private suspend fun sendCancellationBestEffort(method: String, requestId: String) {
+        // 取消通知可能与远端完成并发，发送失败不能覆盖原始取消原因。
         if (version == MODERN_MCP || method == "initialize") return
         withContext(NonCancellable) {
             withTimeoutOrNull(CANCEL_NOTIFICATION_TIMEOUT_MS) {
@@ -542,7 +552,8 @@ internal class McpClient(private val mEndpoint: McpEndpoint) : Closeable {
     private fun parseRpcError(envelope: JsonObject): McpRpcError? {
         val error = envelope.objectOrNull("error") ?: return null
         val code = error.intOrNull("code") ?: throw McpException(McpErrorCode.ProtocolError)
-        val message = error.stringOrNull("message") ?: throw McpException(McpErrorCode.ProtocolError)
+        val message =
+            error.stringOrNull("message") ?: throw McpException(McpErrorCode.ProtocolError)
         if (message.isEmpty()) throw McpException(McpErrorCode.ProtocolError)
         return McpRpcError(code = code, data = error.objectOrNull("data"))
     }
@@ -554,8 +565,10 @@ internal class McpClient(private val mEndpoint: McpEndpoint) : Closeable {
         const val DEFAULT_HANDSHAKE_TTL_MS = 300_000L
         const val MAX_TTL_MS = 86_400_000L
         const val CANCEL_NOTIFICATION_TIMEOUT_MS = 300L
-        val TOOL_CATALOG_FIELDS = listOf("name", "title", "description", "inputSchema", "outputSchema")
+        val TOOL_CATALOG_FIELDS =
+            listOf("name", "title", "description", "inputSchema", "outputSchema")
         val DISCOVER_FALLBACK_HTTP_STATUS = setOf(400, 404, 405, 406, 415, 422, 500, 501)
-        val DISCOVER_FALLBACK_RPC_CODES = setOf(-32601, -32600, -32602, -32603, -32000, -32001, -32002)
+        val DISCOVER_FALLBACK_RPC_CODES =
+            setOf(-32601, -32600, -32602, -32603, -32000, -32001, -32002)
     }
 }

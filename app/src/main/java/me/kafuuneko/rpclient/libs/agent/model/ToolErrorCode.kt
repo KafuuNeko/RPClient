@@ -33,6 +33,7 @@ object ToolErrorCode {
     const val INCOMPLETE_MEMORY_IDENTITY = "incomplete_memory_identity"
     const val INCOMPLETE_OR_REJECTED = "incomplete_or_rejected"
     const val INHERITED_MEMORY_READ_ONLY = "inherited_memory_read_only"
+    const val ORIGIN_CHANGED = "origin_changed"
     const val INVALID_AUTH = "invalid_auth"
     const val INVALID_CREDENTIAL = "invalid_credential"
     const val INVALID_DESCRIPTION = "invalid_description"

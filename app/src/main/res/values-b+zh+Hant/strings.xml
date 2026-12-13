@@ -1857,7 +1857,11 @@
     <string name="tool_settings_function_name_hint">建議使用小寫字母、數字與底線</string>
     <string name="tool_settings_function_name_label">函式名稱（供模型呼叫）</string>
     <string name="tool_settings_http_method">請求方法</string>
-    <string name="tool_settings_import_success">已匯入工具設定</string>
+    <string name="tool_settings_lan_allow">允許工具存取區域網路</string>
+    <string name="tool_settings_error_origin_changed">通訊協定、主機或連接埠已變更。請先清除或更換已儲存的憑證和請求標頭。</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">匯入的連線和工具已停用。請檢查設定並視需要綁定憑證後再啟用。</string>
     <string name="tool_settings_key_label">鍵名</string>
     <string name="tool_settings_kind_http">HTTP 介面</string>
     <string name="tool_settings_kind_read_url">網頁讀取</string>
@@ -1910,8 +1914,8 @@
     <string name="agent_policy_load_failed">無法開啟此策略。</string>
     <string name="agent_policy_save_failed">無法儲存策略。</string>
     <string name="agent_policy_tab_permissions">權限與工具</string>
-    <string name="agent_policy_skip_external_confirmation">連網工具免確認</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Agent 可直接呼叫已授權的連網工具，包括會修改遠端資料的操作。</string>
+    <string name="agent_policy_skip_external_confirmation">寫入與後續讀取免確認</string>
+    <string name="agent_policy_skip_external_confirmation_desc">關閉後，遠端寫入需要確認。同一工作收到外部資料後，再次讀取也需要確認。在此之前的讀取無需確認。</string>
     <string name="agent_policy_view">檢視</string>
     <string name="agent_active_time_limit">Agent 主動執行時間已達上限</string>
     <string name="agent_proposal_evidence">已捨棄 · 正文缺少證據</string>
@@ -2004,6 +2008,7 @@
     <string name="mcp_error_invalid_url">請輸入有效的 HTTP 或 HTTPS 伺服器位址。</string>
     <string name="mcp_error_https_required">公網位址必須使用 HTTPS；如需使用 HTTP，請開啟允許區域網路位址。</string>
     <string name="mcp_error_invalid_headers">自訂標頭格式無效或與協定保留標頭衝突。</string>
+    <string name="mcp_error_empty_header_replacement">請輸入新的標頭，或點選「復原變更」保留已儲存的標頭。</string>
     <string name="mcp_error_address_blocked">目標位址遭網路策略攔截；若為區域網路或本機服務，請開啟允許區域網路位址。</string>
     <string name="mcp_error_http_status">伺服器回傳 HTTP %1$d 錯誤，請檢查位址、憑證與傳輸方式。</string>
     <string name="mcp_error_protocol">協定協商或回應解析失敗，請確認傳輸方式（Streamable HTTP / SSE）是否相符。</string>

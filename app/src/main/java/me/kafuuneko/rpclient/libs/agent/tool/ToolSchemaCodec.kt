@@ -6,7 +6,12 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 
 /** 显式编码 Schema 快照，不依赖 Gson 反射字段名，R8 后仍保持稳定。 */
 object ToolSchemaCodec {
-    /** 严格读取用户导入的公共子集，未知关键字不能被静默丢弃。 */
+    /**
+     * 严格读取用户导入的公共子集，未知关键字不能被静默丢弃。
+     *
+     * @param raw 工具参数的原始结构声明。
+     * @return 供运行期校验的参数约束树。
+     */
     fun decode(raw: String): ToolSchema {
         val value = AgentJson.parse(raw, maxDepth = 32).asJsonObject
         return decode(value)
@@ -74,7 +79,12 @@ object ToolSchemaCodec {
         )
     }
 
-    /** 输出通用 JSON Schema 子集；协议特有的能力裁剪由各 ToolProtocolCodec 负责。 */
+    /**
+     * 输出通用 JSON Schema 子集；协议特有的能力裁剪由各 ToolProtocolCodec 负责。
+     *
+     * @param schema 工具参数的结构约束。
+     * @return 可写入工具定义的参数约束对象。
+     */
     fun encode(schema: ToolSchema): JsonObject {
         ToolSchemaValidator.validateDefinition(schema)
         return encodeNode(schema)

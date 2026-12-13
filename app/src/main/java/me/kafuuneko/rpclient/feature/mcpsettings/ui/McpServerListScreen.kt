@@ -50,7 +50,9 @@ import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentBlueColor
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.widgets.AppCard
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
+import me.kafuuneko.rpclient.ui.widgets.LocalNetworkAccessBanner
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.PageButton
 import me.kafuuneko.rpclient.ui.widgets.PageSwitch
@@ -66,15 +68,18 @@ import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
  * @param servers 已保存的脱敏服务器摘要列表。
  * @param busy 是否有进行中的刷新或读写任务。
  * @param refreshingServerId 当前正在刷新目录的服务器 ID。
+ * @param localNetworkBanner 当前页面的系统局域网授权入口。
  * @param emit 用户交互意图回调。
  */
 @Composable
 internal fun McpServerListScreen(
+    localNetworkBanner: LocalNetworkBannerState,
     servers: List<McpServerSummary>,
     busy: Boolean,
     refreshingServerId: String?,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
+    // 列表只使用本机快照，刷新状态按连接标识绑定到对应卡片。
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     AppPageScaffold(
         modifier = Modifier.fillMaxSize(),
@@ -115,6 +120,18 @@ internal fun McpServerListScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (localNetworkBanner is LocalNetworkBannerState.Visible) {
+                item(key = "tool-local-network") {
+                    LocalNetworkAccessBanner(
+                        bannerState = localNetworkBanner,
+                        onClick = { McpSettingsUiIntent.AllowLocalNetwork().emit() },
+                        onOpenSettings = {
+                            McpSettingsUiIntent.AllowLocalNetwork(openSettings = true).emit()
+                        },
+                        accessLabelRes = R.string.tool_settings_lan_allow,
+                    )
+                }
+            }
             if (servers.isEmpty() && !busy) {
                 item(key = "mcp-empty") {
                     EmptyMcpServersCard(
@@ -147,12 +164,18 @@ internal fun McpServerListScreen(
     }
 }
 
-/** 暂无 MCP 服务器时的居中引导卡片。 */
+/**
+ * 暂无 MCP 服务器时的居中引导卡片。
+ *
+ * @param enabled 操作后的启用状态。
+ * @param onCreate 请求打开新建服务器表单的回调。
+ */
 @Composable
 private fun EmptyMcpServersCard(
     enabled: Boolean,
     onCreate: () -> Unit,
 ) {
+    // 空列表保留新增入口，加载期间由父级决定是否展示此引导。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -334,7 +357,10 @@ private fun McpServerCard(
 
                     server.compatibleToolCount > 0 -> {
                         McpStatusPill(
-                            text = stringResource(R.string.mcp_tools_count, server.compatibleToolCount),
+                            text = stringResource(
+                                R.string.mcp_tools_count,
+                                server.compatibleToolCount
+                            ),
                             color = AccentEmeraldColor,
                         )
                     }

@@ -59,7 +59,13 @@ class LLMRepository(
     private val mAppDatabase: AppDatabase,
     private val mLLMClientFactory: LLMClientFactory
 ) {
-    /** Agent 已完成最终化和系统指令预算，不能再套用普通路径后处理。 */
+    /**
+     * Agent 已完成最终化和系统指令预算，不能再套用普通路径后处理。
+     *
+     * @param provider 本轮使用的模型服务配置。
+     * @param request 本轮需要发送的工具请求。
+     * @return 含正文或工具调用的完整模型轮次。
+     */
     suspend fun generateToolTurn(
         provider: LLMProvider,
         request: LLMToolGenerationRequest
@@ -68,7 +74,13 @@ class LLMRepository(
         return mLLMClientFactory.create(provider.toConfig()).generateToolTurn(request)
     }
 
-    /** 原生工具流保持结构化调用，错误由运行层映射为本地化提示。 */
+    /**
+     * 原生工具流保持结构化调用，错误由运行层映射为本地化提示。
+     *
+     * @param provider 本轮使用的模型服务配置。
+     * @param request 本轮需要发送的工具请求。
+     * @return 按协议顺序发布的工具调用和正文事件流。
+     */
     fun streamToolTurn(
         provider: LLMProvider,
         request: LLMToolGenerationRequest

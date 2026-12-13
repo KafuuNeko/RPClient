@@ -1864,7 +1864,11 @@ Gagal: %2$d</string>
     <string name="tool_settings_function_name_hint">Huruf kecil, angka, garis bawah, atau tanda hubung</string>
     <string name="tool_settings_function_name_label">Nama fungsi (untuk model)</string>
     <string name="tool_settings_http_method">Metode HTTP</string>
-    <string name="tool_settings_import_success">Konfigurasi alat diimpor</string>
+    <string name="tool_settings_lan_allow">Izinkan alat mengakses jaringan lokal</string>
+    <string name="tool_settings_error_origin_changed">Protokol, host, atau port berubah. Hapus atau ganti kredensial dan header tersimpan sebelum menyimpan.</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">Koneksi dan alat yang diimpor dinonaktifkan. Periksa dan tautkan kredensial sebelum mengaktifkannya.</string>
     <string name="tool_settings_key_label">Kunci</string>
     <string name="tool_settings_kind_http">API HTTP</string>
     <string name="tool_settings_kind_read_url">Pembaca URL</string>
@@ -1917,8 +1921,8 @@ Gagal: %2$d</string>
     <string name="agent_policy_load_failed">Kebijakan ini tidak dapat dibuka.</string>
     <string name="agent_policy_save_failed">Kebijakan tidak dapat disimpan.</string>
     <string name="agent_policy_tab_permissions">Izin &amp; alat</string>
-    <string name="agent_policy_skip_external_confirmation">Lewati konfirmasi alat jaringan</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Agen dapat langsung menggunakan alat jaringan yang diizinkan, termasuk untuk mengubah data jarak jauh.</string>
+    <string name="agent_policy_skip_external_confirmation">Lewati konfirmasi penulisan dan pembacaan lanjutan</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Jika nonaktif, agen meminta konfirmasi untuk penulisan jarak jauh dan pembacaan setelah menerima data eksternal dalam tugas yang sama. Pembacaan awal tidak perlu dikonfirmasi.</string>
     <string name="agent_policy_view">Lihat</string>
     <string name="agent_active_time_limit">Batas waktu aktif agen tercapai</string>
     <string name="agent_proposal_evidence">Diabaikan · bukti tidak ada</string>
@@ -2011,6 +2015,7 @@ Gagal: %2$d</string>
     <string name="mcp_error_invalid_url">Masukkan URL server HTTP atau HTTPS yang valid.</string>
     <string name="mcp_error_https_required">Endpoint publik mewajibkan HTTPS. Aktifkan akses jaringan lokal untuk menggunakan HTTP.</string>
     <string name="mcp_error_invalid_headers">Header kustom tidak valid atau bentrok dengan header protokol tercadang.</string>
+    <string name="mcp_error_empty_header_replacement">Masukkan header baru atau urungkan perubahan untuk mempertahankan header yang tersimpan.</string>
     <string name="mcp_error_address_blocked">Alamat tujuan diblokir kebijakan jaringan. Aktifkan akses lokal untuk server LAN atau localhost.</string>
     <string name="mcp_error_http_status">Server mengembalikan HTTP %1$d. Periksa URL, kredensial, dan jenis transportasi.</string>
     <string name="mcp_error_protocol">Negosiasi protokol atau penguraian respons gagal. Coba ganti antara Streamable HTTP dan SSE.</string>

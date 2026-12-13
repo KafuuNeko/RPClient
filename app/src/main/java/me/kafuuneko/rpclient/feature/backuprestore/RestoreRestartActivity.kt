@@ -9,7 +9,11 @@ import me.kafuuneko.rpclient.feature.main.MainActivity
 
 /** 在独立的前台任务页等待旧主进程退出，再由新主进程加载已恢复的数据。 */
 class RestoreRestartActivity : Activity() {
-    /** 通过 Binder 的死亡通知确认旧缓存已释放，避免依赖固定延时或后台闹钟。 */
+    /**
+     * 通过 Binder 的死亡通知确认旧缓存已释放，避免依赖固定延时或后台闹钟。
+     *
+     * @param savedInstanceState 系统保留的宿主恢复状态。
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val previous = intent.extras?.getBinder(EXTRA_OLD_PROCESS)

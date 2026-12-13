@@ -6,6 +6,9 @@ import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpTransportType
  * MCP 管理页可接收的全部用户交互意图。
  */
 sealed interface McpSettingsUiIntent {
+    data class LocalNetworkPermissionChanged(val showRationale: Boolean) : McpSettingsUiIntent
+    data class AllowLocalNetwork(val openSettings: Boolean = false) : McpSettingsUiIntent
+
     data object Init : McpSettingsUiIntent
     data object Back : McpSettingsUiIntent
     data object DismissDialog : McpSettingsUiIntent

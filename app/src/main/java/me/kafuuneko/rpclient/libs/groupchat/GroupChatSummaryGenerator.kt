@@ -4,6 +4,7 @@ import kotlinx.coroutines.NonCancellable
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetNotices
 import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
 import me.kafuuneko.rpclient.libs.prompt.summary.attemptPreReplySummary
 import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
@@ -54,6 +55,8 @@ class GroupChatSummaryGenerator(
     private val mReplyPreparer: GroupChatReplyPreparer,
     private val mImageCapabilities: ImageInputCapabilityResolver,
 ) {
+    internal val budgetNotices = SummaryBudgetNotices()
+
     /**
      * 为当前队首成员构建请求，并在整批通过预算和图片校验后提交候选摘要。
      * @param batch 截至当前成员的剩余发言队列。
@@ -78,6 +81,7 @@ class GroupChatSummaryGenerator(
             mProviderSelectionResolver.requireCharacterProvider(speaker.character)
         }
         val reportFailure: suspend (Exception) -> Unit = { error ->
+            budgetNotices.report(batch.sessionId, error)
             if (onFailure != null) {
                 onFailure(error)
             } else if (classifyGenerationFailure(error) is GenerationFailure.Image) {
@@ -142,6 +146,7 @@ class GroupChatSummaryGenerator(
                     currentCoroutineContext().ensureActive()
                     commit(batch.sessionId, candidate)
                 }?.let {
+                    budgetNotices.clear(batch.sessionId)
                     onCommitted()
                     true
                 } ?: false

@@ -45,7 +45,12 @@ class ToolSettingsEditor(
     private val mCatalog: ToolCatalog,
     private val mToolStatus: ToolConfigurationStatus,
 ) {
-    /** @return 指定工具的原始值、当前覆盖及生效预览；未知 ID 返回 null。 */
+    /**
+     * 读取内置工具的可编辑部分，不允许更换底层执行器。
+     *
+     * @param id 目标工具的稳定标识。
+     * @return 指定工具的原始值、当前覆盖及生效预览；未知 ID 返回 null。
+     */
     suspend fun builtin(id: String): ToolSettingsDialogState.BuiltinEditor? {
         val registration = mCatalog.find(id) ?: return null
         val definition = registration.specification.definition()
@@ -90,7 +95,12 @@ class ToolSettingsEditor(
         return editor
     }
 
-    /** 即时预览只组合说明文字，完整参数及覆写契约在保存时校验。 */
+    /**
+     * 即时预览只组合说明文字，完整参数及覆写契约在保存时校验。
+     *
+     * @param draft 本次编辑的表单快照。
+     * @return 合并用户说明与使用提示后的编辑草稿。
+     */
     fun preview(draft: ToolSettingsDialogState.BuiltinEditor): ToolSettingsDialogState.BuiltinEditor =
         draft.copy(
             effectiveDescription = builtinToolDescription(
@@ -100,8 +110,15 @@ class ToolSettingsEditor(
             )
         )
 
-    /** 保存结构化连接表单至权威配置仓库。 */
-    suspend fun saveConnectionDraft(draft: ToolSettingsDialogState.ConnectionEditor) {
+    /**
+     * 保存连接时才合并瞬态请求头，编辑期间不回填已存值。
+     * @param draft 连接及认证方式草稿。
+     * @param headers 新输入的完整请求头列表，null 表示保留原值。
+     */
+    suspend fun saveConnectionDraft(
+        draft: ToolSettingsDialogState.ConnectionEditor,
+        headers: List<KeyValueDraft>?
+    ) {
         val timeoutSeconds = draft.timeoutSeconds.trim().toLongOrNull()
             ?: throw ToolConfigValidationException(ToolErrorCode.INVALID_LIMITS, "Invalid timeout")
         // 忽略完全空白的键值对行；填写了键或值其中一项但另一项缺键时明确报错。
@@ -116,7 +133,7 @@ class ToolSettingsEditor(
             queryMap[key] = row.value
         }
         val headerMap = linkedMapOf<String, String>()
-        draft.headers.forEach { row ->
+        headers.orEmpty().forEach { row ->
             val key = row.key.trim()
             if (key.isEmpty() && row.value.isEmpty()) return@forEach
             if (key.isEmpty()) throw ToolConfigValidationException(
@@ -144,10 +161,15 @@ class ToolSettingsEditor(
                 configJson = HttpToolConfigCodec.encode(config),
                 enabled = draft.enabled,
             ),
+            keepHeaders = headers == null,
         )
     }
 
-    /** 保存结构化 HTTP 工具表单至权威配置仓库。 */
+    /**
+     * 保存结构化 HTTP 工具表单至权威配置仓库。
+     *
+     * @param draft 本次编辑的表单快照。
+     */
     suspend fun saveToolDraft(draft: ToolSettingsDialogState.ToolEditor) {
         val mappingJson = if (draft.kind == HttpToolKind.ReadUrl) {
             "{}"
@@ -220,7 +242,11 @@ class ToolSettingsEditor(
         )
     }
 
-    /** 保存内置工具稀疏覆写表单；全部清空时自动恢复内置默认配置。 */
+    /**
+     * 保存内置工具稀疏覆写表单；全部清空时自动恢复内置默认配置。
+     *
+     * @param draft 本次编辑的表单快照。
+     */
     suspend fun saveBuiltinDraft(draft: ToolSettingsDialogState.BuiltinEditor) {
         mConfigurations.saveOverride(draft.toolId, encodeBuiltin(draft))
     }
@@ -268,7 +294,11 @@ class ToolSettingsEditor(
             value.toString()
         }
 
-    /** 从数据库重新构建连接、HTTP 工具与内置工具的非敏感摘要列表。 */
+    /**
+     * 从数据库重新构建连接、HTTP 工具与内置工具的非敏感摘要列表。
+     *
+     * @return 按分区整理并移除敏感字段的工具列表状态。
+     */
     suspend fun content(): ToolSettingsContentState {
         val rawConnections = mConfigurations.connections()
         val rawTools = mConfigurations.tools()
@@ -337,7 +367,13 @@ class ToolSettingsEditor(
         )
     }
 
-    /** 将连接实体解析为结构化表单草稿。 */
+    /**
+     * 将连接实体解析为结构化表单草稿。
+     *
+     * @param value 供编辑器读取的原始配置记录。
+     * @param mode 新建、编辑或复制模式。
+     * @return 不含凭据和请求头正文的连接草稿。
+     */
     suspend fun buildConnectionEditor(
         value: ToolConnection,
         mode: ToolSettingsEditorMode,
@@ -359,12 +395,18 @@ class ToolSettingsEditor(
             maxResponseBytes = config.maxResponseBytes,
             allowPrivateAddresses = config.allowPrivateAddresses,
             queryParams = config.query.map { (k, v) -> KeyValueDraft(k, v) },
-            headers = config.headers.map { (k, v) -> KeyValueDraft(k, v) },
+            savedHeaderNames = if (mode == ToolSettingsEditorMode.Edit) config.headers.keys.toList() else emptyList(),
             enabled = value.enabled,
         )
     }
 
-    /** 将工具实体解析为结构化表单草稿。 */
+    /**
+     * 将工具实体解析为结构化表单草稿。
+     *
+     * @param value 供编辑器读取的原始配置记录。
+     * @param mode 新建、编辑或复制模式。
+     * @return 含参数约束和映射配置的工具草稿。
+     */
     fun buildToolEditor(
         value: ToolDefinition,
         mode: ToolSettingsEditorMode,

@@ -116,6 +116,14 @@ internal fun mayRequireLocalNetworkAccess(
 }
 
 /**
+ * 工具服务器可使用内网分流域名，已允许私网访问时只排除空地址和本机回环。
+ * @param url 工具配置中的服务地址。
+ * @return 是否需要提供系统局域网授权入口。
+ */
+internal fun mayRequireToolLocalNetworkAccess(url: String): Boolean =
+    extractNormalizedHost(url)?.isLoopbackHost() == false
+
+/**
  * 判断地址是否明确指向局域网主机，用于在对话与写作页前置展示非侵入式授权引导。
  *
  * - 仅识别私网 IPv4、链路本地地址、IPv6 ULA/链路本地地址、mDNS、home.arpa 及单标签局域网主机名；

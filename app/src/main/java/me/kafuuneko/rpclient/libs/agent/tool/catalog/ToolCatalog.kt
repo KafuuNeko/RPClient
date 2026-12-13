@@ -27,11 +27,22 @@ class ToolCatalog(registrations: List<ToolRegistration>) {
         this.registrations.forEach { ToolRegistry.snapshot(it.specification.definition()) }
     }
 
-    /** @return 指定稳定 ID 的元数据；未知工具不按名称猜测身份。 */
+    /**
+     * 按稳定标识查找已注册的工具规格。
+     *
+     * @param id 目标工具的稳定标识。
+     * @return 指定稳定 ID 的元数据；未知工具不按名称猜测身份。
+     */
     fun find(id: String): ToolRegistration? =
         registrations.firstOrNull { it.specification.toolId == id }
 
-    /** @return 经规格校验的冻结执行配置，展示名不进入执行指纹。 */
+    /**
+     * 合并允许覆写的字段并校验工具执行配置。
+     *
+     * @param id 目标工具的稳定标识。
+     * @param raw 待解析的原始配置文本。
+     * @return 经规格校验的冻结执行配置，展示名不进入执行指纹。
+     */
     fun resolve(id: String, raw: String?): EffectiveToolConfig {
         val specification = find(id)?.specification
             ?: throw ToolConfigValidationException(
@@ -41,7 +52,13 @@ class ToolCatalog(registrations: List<ToolRegistration>) {
         return BuiltinToolOverrideCodec.resolve(specification, raw)
     }
 
-    /** @return 按稳定顺序构造的配置版本工具集合。 */
+    /**
+     * 按已验证配置构造工具，避免复用上次调用的运行状态。
+     *
+     * @param overrides 按工具标识保存的稀疏覆写。
+     * @param services 创建工具所需的领域服务。
+     * @return 按稳定顺序构造的配置版本工具集合。
+     */
     fun create(overrides: Map<String, String>, services: ToolServices): List<AgentTool> =
         registrations.map { registration ->
             val id = registration.specification.toolId

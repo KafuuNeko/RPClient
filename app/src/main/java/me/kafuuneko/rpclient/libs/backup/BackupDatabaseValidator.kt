@@ -52,8 +52,13 @@ internal object BackupDatabaseValidator {
         }
     }
 
-    /** 无恢复载荷的运行一律释放；本机临时数据和外部工具摘要不能随归档恢复。 */
+    /**
+     * 无恢复载荷的运行一律释放；本机临时数据和外部工具摘要不能随归档恢复。
+     *
+     * @param db 已通过结构检查的待恢复数据库。
+     */
     internal fun finishAgentRestore(db: SupportSQLiteDatabase) {
+        // 恢复库不具备原设备的执行环境，未决派发不能恢复为可重试调用。
         db.beginTransaction()
         try {
             db.execSQL("UPDATE mcp_connections SET enabled = 0, credentialRef = NULL, allowLocal = 0")

@@ -1,6 +1,11 @@
 package me.kafuuneko.rpclient.feature.mcpsettings.presentation
 
 import androidx.annotation.StringRes
+import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
+import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
+import me.kafuuneko.rpclient.libs.llm.mayRequireToolLocalNetworkAccess
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
+import me.kafuuneko.rpclient.model.resolveLocalNetworkBannerState
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpSecretEditMode
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpServerDetail
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpServerSummary
@@ -20,7 +25,26 @@ sealed interface McpSettingsUiState {
         val dialog: McpSettingsDialogState = McpSettingsDialogState.None,
         val busy: Boolean = false,
         val refreshingServerId: String? = null,
-    ) : McpSettingsUiState
+        val localNetworkAccess: LocalNetworkAccess = LocalNetworkAccess.Available,
+    ) : McpSettingsUiState {
+        val localNetworkBanner: LocalNetworkBannerState = resolveLocalNetworkBannerState(
+            mayRequireLocalNetwork = when (page) {
+                is McpSettingsPageState.Detail -> page.detail.summary.let {
+                    it.allowLocal && mayRequireToolLocalNetworkAccess(
+                        it.displayUrl
+                    )
+                }
+
+                // 列表仅提示启用的局域网服务，分流域名仍可从详情页手动授权。
+                McpSettingsPageState.ServerList -> servers.any {
+                    it.enabled && it.allowLocal && isExplicitLocalNetworkHost(it.displayUrl)
+                }
+
+                is McpSettingsPageState.Editor -> false
+            },
+            localNetworkAccess = localNetworkAccess,
+        )
+    }
 
     data class Finished(val previous: McpSettingsUiState) : McpSettingsUiState
 }

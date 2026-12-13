@@ -29,15 +29,33 @@ class AgentProgressStore {
     private val mPublishedAt = ConcurrentHashMap<String, Long>()
     private val mSignals = MutableStateFlow(0L)
 
-    /** 订阅当前会话的低成本刷新信号，正文仍在读取时按运行 ID 过滤。 */
+    /**
+     * 订阅当前会话的低成本刷新信号，正文仍在读取时按运行 ID 过滤。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     */
     fun observe(conversation: ConversationRef) =
         mSignals.map { mValues[conversation.key] }.distinctUntilChanged()
 
-    /** 返回当前运行的可展示预览。 */
+    /**
+     * 返回当前运行的可展示预览。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param runId 所属运行的唯一标识。
+     * @return 对应运行的进度快照，未命中时为空。
+     */
     fun get(conversation: ConversationRef, runId: String): AgentProgress? =
         mValues[conversation.key]?.takeIf { it.runId == runId }
 
-    /** 同轮首片清空旧请求预览，不把过程说明误拼为最终正文。 */
+    /**
+     * 同轮首片清空旧请求预览，不把过程说明误拼为最终正文。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param runId 所属运行的唯一标识。
+     * @param replacingMessageId 原位重生成时被替换的消息主键。
+     * @param scripts 本轮固定的正则脚本。
+     * @param macros 本轮冻结的宏变量。
+     */
     fun begin(
         conversation: ConversationRef,
         runId: String,
@@ -54,7 +72,14 @@ class AgentProgressStore {
         publish(conversation, true)
     }
 
-    /** 追加已由协议层识别的文本或可展示思考，原生签名没有进入本接口的路径。 */
+    /**
+     * 追加已由协议层识别的文本或可展示思考，原生签名没有进入本接口的路径。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param runId 所属运行的唯一标识。
+     * @param text 本次新增的流式文本片段。
+     * @param reasoning 当前片段是否属于思考过程。
+     */
     fun append(conversation: ConversationRef, runId: String, text: String, reasoning: Boolean) {
         val progress = mValues.compute(conversation.key) { _, previous ->
             val current = previous?.takeIf { it.runId == runId } ?: AgentProgress(runId)
@@ -67,7 +92,14 @@ class AgentProgressStore {
         publish(conversation, force = first)
     }
 
-    /** 在轮次结束时补上非流式响应的预览。 */
+    /**
+     * 在轮次结束时补上非流式响应的预览。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param runId 所属运行的唯一标识。
+     * @param text 当前回复的文本内容。
+     * @param reasoning 当前回复的思考内容。
+     */
     fun complete(conversation: ConversationRef, runId: String, text: String, reasoning: String) {
         mValues[conversation.key] =
             (mValues[conversation.key]?.takeIf { it.runId == runId } ?: AgentProgress(runId)).copy(
@@ -78,6 +110,15 @@ class AgentProgressStore {
             conversation,
             true
         )
+    }
+
+    /**
+     * 会话删除后释放预览与节流记录，并通知仍在订阅的页面。
+     * @param conversation 已删除的单聊或群聊。
+     */
+    internal fun clear(conversation: ConversationRef) {
+        mPublishedAt.remove(conversation.key)
+        if (mValues.remove(conversation.key) != null) mSignals.update { it + 1 }
     }
 
     /** 整库替换时清空本机预览，避免相同会话 ID 关联旧库正文。 */

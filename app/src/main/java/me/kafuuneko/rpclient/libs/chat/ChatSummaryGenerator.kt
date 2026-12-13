@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetNotices
 import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
 import me.kafuuneko.rpclient.libs.prompt.summary.attemptPreReplySummary
 import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
@@ -61,6 +62,8 @@ class ChatSummaryGenerator(
     private val mImageCapabilities: ImageInputCapabilityResolver,
     private val mPromptPresets: PromptPresetRepository,
 ) {
+    internal val budgetNotices = SummaryBudgetNotices()
+
     /**
      * 为新角色回复和续写准备请求。候选摘要通过同一请求准备器的预算及图片校验后才提交。
      * @param sessionId 当前单聊 ID。
@@ -105,6 +108,7 @@ class ChatSummaryGenerator(
             mReplyPreparer.loadGenerationData(sessionId = sessionId, personaOverride = persona)
         }
         val reportFailure: suspend (Exception) -> Unit = { error ->
+            budgetNotices.report(sessionId, error)
             if (onFailure != null) {
                 onFailure(error)
             } else if (classifyGenerationFailure(error) is GenerationFailure.Image) {
@@ -155,6 +159,7 @@ class ChatSummaryGenerator(
                     currentCoroutineContext().ensureActive()
                     commit(sessionId, candidate)
                 }?.let {
+                    budgetNotices.clear(sessionId)
                     onCommitted()
                     true
                 } ?: false

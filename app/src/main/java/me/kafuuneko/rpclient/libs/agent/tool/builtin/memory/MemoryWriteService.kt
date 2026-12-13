@@ -41,7 +41,12 @@ class MemoryWriteService(
 ) : LocalProposalHandler {
     override val operations = MemoryOperation.entries.mapTo(linkedSetOf()) { it.id }
 
-    /** 在已授权记忆之上叠加当前运行提案，预览修订不会被误报为永久保存。 */
+    /**
+     * 在已授权记忆之上叠加当前运行提案，预览修订不会被误报为永久保存。
+     *
+     * @param context 本次调用的授权上下文。
+     * @return 合并当前运行待处理提案后的记忆视图。
+     */
     suspend fun memoryView(context: ToolExecutionContext): List<JsonObject> =
         memoryView(mData.memories(context), mData.proposals(context.token.runId))
 
@@ -90,7 +95,14 @@ class MemoryWriteService(
         return view
     }
 
-    /** 规划记忆变更，先校验证据、可见性及乐观版本，提交由统一执行器负责。 */
+    /**
+     * 规划记忆变更，先校验证据、可见性及乐观版本，提交由统一执行器负责。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @param operation 请求的本地变更类型。
+     * @return 等待授权和提交的本地变更计划。
+     */
     suspend fun planChange(
         context: ToolExecutionContext,
         arguments: JsonObject,
@@ -131,6 +143,7 @@ class MemoryWriteService(
         proposal: JsonObject,
         confirmation: ToolResult.AwaitingUser? = null
     ): LocalChangePlan {
+        // 暂存提案只影响本轮预览，正式记忆要等待最终消息提交。
         val preview = jsonObject(
             "staged" to true, "action" to proposal["operation"].asString,
             "proposalId" to proposal["proposalId"].asString,
@@ -261,7 +274,14 @@ class MemoryWriteService(
     private fun privateReader(context: ToolExecutionContext, proposal: JsonObject): Long? =
         context.characterId.takeIf { proposal["visibility"]?.asString == "private" }
 
-    /** 短事务内复核证据与修订，继承条目只能通过显式提升授权写入。 */
+    /**
+     * 短事务内复核证据与修订，继承条目只能通过显式提升授权写入。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param proposal 尚待核验的本地变更提案。
+     * @param finalMessageId 本次最终提交的角色消息主键。
+     * @return 提案是否仍然有效并已写入。
+     */
     override suspend fun commit(
         context: ToolExecutionContext,
         proposal: JsonObject,

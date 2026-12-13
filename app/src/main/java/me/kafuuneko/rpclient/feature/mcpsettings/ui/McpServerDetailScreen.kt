@@ -68,7 +68,9 @@ import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
 import me.kafuuneko.rpclient.ui.theme.AccentVioletColor
 import me.kafuuneko.rpclient.ui.widgets.AppCard
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
+import me.kafuuneko.rpclient.ui.widgets.LocalNetworkAccessBanner
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.PageButton
@@ -91,15 +93,18 @@ import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
  * @param state 当前服务器详情子状态。
  * @param busy 是否有进行中的后台任务。
  * @param refreshing 当前服务器是否正在刷新。
+ * @param localNetworkBanner 当前页面的系统局域网授权入口。
  * @param emit 用户交互意图回调。
  */
 @Composable
 internal fun McpServerDetailScreen(
+    localNetworkBanner: LocalNetworkBannerState,
     state: McpSettingsPageState.Detail,
     busy: Boolean,
     refreshing: Boolean,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
+    // 详情以当前目录快照为准，只有用户主动连接才刷新远端资源。
     val detail = state.detail
     val summary = detail.summary
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -152,6 +157,18 @@ internal fun McpServerDetailScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (localNetworkBanner is LocalNetworkBannerState.Visible) {
+                item(key = "tool-local-network") {
+                    LocalNetworkAccessBanner(
+                        bannerState = localNetworkBanner,
+                        onClick = { McpSettingsUiIntent.AllowLocalNetwork().emit() },
+                        onOpenSettings = {
+                            McpSettingsUiIntent.AllowLocalNetwork(openSettings = true).emit()
+                        },
+                        accessLabelRes = R.string.tool_settings_lan_allow,
+                    )
+                }
+            }
             item(key = "detail-summary") {
                 ServerSummaryCard(
                     summary = summary,
@@ -271,13 +288,20 @@ internal fun McpServerDetailScreen(
     }
 }
 
-/** 服务器概览卡片：图标、远端名称与版本、状态点、开关以及关键连接参数表。 */
+/**
+ * 服务器概览卡片：图标、远端名称与版本、状态点、开关以及关键连接参数表。
+ *
+ * @param summary 已脱敏的服务器摘要。
+ * @param busy 是否正在处理后台操作。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @Composable
 private fun ServerSummaryCard(
     summary: McpServerSummary,
     busy: Boolean,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
+    // 区分全局启用和目录就绪状态，已保存地址并不代表连接可用。
     val (statusColor, statusLabel) = when {
         !summary.hasCredential -> MaterialTheme.colorScheme.error to stringResource(R.string.mcp_status_reconfigure)
         summary.hasPendingReview -> AccentAmberColor to stringResource(R.string.mcp_status_pending_review)
@@ -376,12 +400,18 @@ private fun ServerSummaryCard(
     }
 }
 
-/** 键值元信息行，兼顾窄屏换行与清晰对齐。 */
+/**
+ * 键值元信息行，兼顾窄屏换行与清晰对齐。
+ *
+ * @param label 当前字段或操作的显示名称。
+ * @param value 允许展示的字段内容。
+ */
 @Composable
 private fun DetailMetaRow(
     label: String,
     value: String,
 ) {
+    // 为动态值保留可换行空间，长协议版本或地址不应挤掉字段名。
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
@@ -403,13 +433,20 @@ private fun DetailMetaRow(
     }
 }
 
-/** 未连接或备份恢复后缺少凭据时的引导操作卡。 */
+/**
+ * 未连接或备份恢复后缺少凭据时的引导操作卡。
+ *
+ * @param summary 已脱敏的服务器摘要。
+ * @param busy 是否正在处理后台操作。
+ * @param emit 将用户操作交回页面处理的回调。
+ */
 @Composable
 private fun ServerConnectCalloutCard(
     summary: McpServerSummary,
     busy: Boolean,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
+    // 连接操作只同步目录，实际调用还需独立授权。
     val needsReconfigure = !summary.hasCredential
     AppCard(
         modifier = Modifier.fillMaxWidth(),
@@ -540,13 +577,20 @@ private fun ServerPendingReviewCard(
     }
 }
 
-/** 详情页四段分段选项卡，动态展示工具、提示词与资源计数。 */
+/**
+ * 详情页四段分段选项卡，动态展示工具、提示词与资源计数。
+ *
+ * @param detail 当前服务器已加载的目录详情。
+ * @param selectedTab 当前显示的详情分区。
+ * @param onSelectTab 切换到指定分区的回调。
+ */
 @Composable
 private fun McpDetailSegmentedTabs(
     detail: McpServerDetail,
     selectedTab: McpDetailTab,
     onSelectTab: (McpDetailTab) -> Unit,
 ) {
+    // 选中项跟随详情状态，刷新计数时保持用户正在浏览的分区。
     val toolTotal = detail.tools.size
     val promptTotal = detail.prompts.size
     val resourceTotal = detail.resources.size
@@ -579,13 +623,19 @@ private fun McpDetailSegmentedTabs(
     )
 }
 
-/** 概览页能力摘要与目录统计卡片。 */
+/**
+ * 概览页能力摘要与目录统计卡片。
+ *
+ * @param summary 已脱敏的服务器摘要。
+ * @param capabilities 握手时声明的协议能力。
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ServerCapabilitiesCard(
     summary: McpServerSummary,
     capabilities: McpCapabilities,
 ) {
+    // 这里只展示握手声明的能力，具体可用项以各分区的目录为准。
     RpPanel {
         RpSectionHeader(title = stringResource(R.string.mcp_capabilities))
         FlowRow(
@@ -594,7 +644,10 @@ private fun ServerCapabilitiesCard(
         ) {
             if (capabilities.tools || summary.compatibleToolCount > 0) {
                 McpStatusPill(
-                    text = stringResource(R.string.mcp_tab_tools_count, summary.compatibleToolCount),
+                    text = stringResource(
+                        R.string.mcp_tab_tools_count,
+                        summary.compatibleToolCount
+                    ),
                     color = AccentEmeraldColor,
                 )
             }
@@ -638,9 +691,14 @@ private fun ServerCapabilitiesCard(
     }
 }
 
-/** 概览页服务端指令卡片，支持文本选中复制。 */
+/**
+ * 概览页服务端指令卡片，支持文本选中复制。
+ *
+ * @param instructions 服务器随目录返回的使用说明。
+ */
 @Composable
 private fun ServerInstructionsCard(instructions: String?) {
+    // 将服务器说明作为只读文本展示，不将内容当作本地操作指令。
     RpPanel {
         RpSectionHeader(title = stringResource(R.string.mcp_server_instructions))
         if (instructions.isNullOrBlank()) {
@@ -661,7 +719,14 @@ private fun ServerInstructionsCard(instructions: String?) {
     }
 }
 
-/** 单个 MCP 工具详情卡，支持展开查看结构化参数清单与原始 JSON Schema。 */
+/**
+ * 单个 MCP 工具详情卡，支持展开查看结构化参数清单与原始 JSON Schema。
+ *
+ * @param tool 已加载的工具契约及兼容性信息。
+ * @param pendingReview 工具定义是否仍待用户核准。
+ * @param expanded 当前内容是否展开。
+ * @param onToggleExpand 切换参数详情可见性的回调。
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun McpToolDetailCard(
@@ -670,6 +735,7 @@ private fun McpToolDetailCard(
     expanded: Boolean,
     onToggleExpand: () -> Unit,
 ) {
+    // 协议兼容性与用户核准分别展示，避免把可解析的工具误标为可执行。
     val needsAttention = !tool.compatible || pendingReview
     val statusLabelRes = when {
         !tool.compatible -> R.string.mcp_tool_incompatible
@@ -840,10 +906,15 @@ private fun McpToolDetailCard(
     }
 }
 
-/** 单个 MCP 提示词模板展示卡片。 */
+/**
+ * 单个 MCP 提示词模板展示卡片。
+ *
+ * @param prompt 当前提示词的目录信息。
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun McpPromptDetailCard(prompt: McpPromptCatalogItem) {
+    // 目录预览仅显示提示词声明，不向服务器提交参数。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -893,9 +964,14 @@ private fun McpPromptDetailCard(prompt: McpPromptCatalogItem) {
     }
 }
 
-/** 单个 MCP 资源条目展示卡片，仅呈现受限元数据，不自动抓取远端资源正文。 */
+/**
+ * 单个 MCP 资源条目展示卡片，仅呈现受限元数据，不自动抓取远端资源正文。
+ *
+ * @param resource 当前资源的目录信息。
+ */
 @Composable
 private fun McpResourceDetailCard(resource: McpResourceCatalogItem) {
+    // 只呈现资源元信息，打开详情不自动下载远端内容。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -944,12 +1020,18 @@ private fun McpResourceDetailCard(resource: McpResourceCatalogItem) {
     }
 }
 
-/** 详情子标签为空时的居中占位卡片。 */
+/**
+ * 详情子标签为空时的居中占位卡片。
+ *
+ * @param icon 操作或空状态使用的图标。
+ * @param message 当前分区的空状态说明。
+ */
 @Composable
 private fun DetailTabEmptyCard(
     icon: ImageVector,
     message: String,
 ) {
+    // 空目录对应当前分区，其他分区的能力和连接状态仍然有效。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),

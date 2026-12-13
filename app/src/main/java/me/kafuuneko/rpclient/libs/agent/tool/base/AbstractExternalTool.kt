@@ -17,7 +17,13 @@ data class ExternalRequestPlan(
 /** 外部家族按冻结执行性质包装动作，确认与重试始终由执行器决定。 */
 abstract class AbstractExternalTool(config: EffectiveToolConfig, availability: ToolAvailability) :
     AbstractAgentTool(config, availability) {
-    /** @return 明确区分外发读取与外部写入的动作。 */
+    /**
+     * 将通过校验的调用封装为可由执行器统一调度的动作。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 明确区分外发读取与外部写入的动作。
+     */
     final override suspend fun createAction(
         context: ToolExecutionContext,
         arguments: JsonObject
@@ -41,6 +47,11 @@ abstract class AbstractExternalTool(config: EffectiveToolConfig, availability: T
         }
     }
 
-    /** @return 无上下文请求规划，禁止在准备阶段派发 HTTP。 */
+    /**
+     * 固定确认时使用的目标和参数，网络请求留到派发阶段。
+     *
+     * @param arguments 此次调用的结构化参数。
+     * @return 无上下文请求规划，禁止在准备阶段派发 HTTP。
+     */
     protected abstract suspend fun planRequest(arguments: JsonObject): ExternalRequestPlan
 }

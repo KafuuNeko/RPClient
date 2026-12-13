@@ -26,7 +26,12 @@ class SceneStateService(
 ) : LocalProposalHandler {
     override val operations = setOf(OPERATION)
 
-    /** 场景读取叠加本次尚未提交的增量，并明确标记预览状态。 */
+    /**
+     * 场景读取叠加本次尚未提交的增量，并明确标记预览状态。
+     *
+     * @param context 本次调用的授权上下文。
+     * @return 当前运行可见的剧情状态对象。
+     */
     suspend fun scene(context: ToolExecutionContext): JsonObject {
         val state =
             mScenes.forGeneration(context.token.conversation, context.token.replacingMessageId)
@@ -42,7 +47,13 @@ class SceneStateService(
     }
 
 
-    /** @return 已验证的剧情提案，不在准备阶段修改持久化状态。 */
+    /**
+     * 将领域变更与实际提交分开，保留用户确认的机会。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param arguments 此次调用的结构化参数。
+     * @return 已验证的剧情提案，不在准备阶段修改持久化状态。
+     */
     suspend fun planChange(context: ToolExecutionContext, arguments: JsonObject): LocalChangePlan {
         val proposal = arguments.deepCopy().apply {
             addProperty("operation", OPERATION)
@@ -90,7 +101,14 @@ class SceneStateService(
         return LocalChangePlan(result, stagedProposal = proposal)
     }
 
-    /** @return 证据及前序修订均满足时提交成功，否则跳过不受正文支持的提案。 */
+    /**
+     * 在回复提交事务中验证提案的来源和写入条件。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param proposal 尚待核验的本地变更提案。
+     * @param finalMessageId 本次最终提交的角色消息主键。
+     * @return 证据及前序修订均满足时提交成功，否则跳过不受正文支持的提案。
+     */
     override suspend fun commit(
         context: ToolExecutionContext,
         proposal: JsonObject,

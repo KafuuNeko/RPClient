@@ -16,10 +16,21 @@ import me.kafuuneko.rpclient.libs.room.model.MemoryConversationOverview
  */
 @Dao
 interface MemoryDao {
+    /**
+     * 检查当前数据库是否已有记忆条目。
+     *
+     * @return 是否至少存在一条记忆。
+     */
     @Query("SELECT EXISTS(SELECT 1 FROM memories)")
     suspend fun hasMemories(): Boolean
 
-    /** 统计被移除成员在此群的私有条目，复合索引覆盖此查询。 */
+    /**
+     * 统计被移除成员在此群的私有条目，复合索引覆盖此查询。
+     *
+     * @param sessionId 当前会话的主键。
+     * @param characterId 当前角色的主键。
+     * @return 该成员在当前群聊中的私有记忆条数。
+     */
     @Query("SELECT COUNT(*) FROM memories WHERE groupSessionId = :sessionId AND privateCharacterId = :characterId")
     suspend fun privateCount(sessionId: Long, characterId: Long): Int
 
@@ -194,6 +205,11 @@ interface MemoryDao {
     @Query("SELECT c.id, c.name, c.avatar, COUNT(m.id) AS memoryCount FROM character c LEFT JOIN memories m ON m.characterId = c.id GROUP BY c.id, c.name, c.avatar ORDER BY c.id DESC")
     fun observeCharacters(): Flow<List<MemoryCharacterOverview>>
 
+    /**
+     * 订阅记忆管理页可选择的单聊和群聊概览。
+     *
+     * @return 按会话范围聚合的记忆概览流。
+     */
     @Query(
         """SELECT id, title, 0 AS isGroup, latestTime AS latest FROM chat_sessions
         UNION ALL SELECT id, title, 1 AS isGroup, latestTime AS latest FROM group_chat_sessions
@@ -258,7 +274,15 @@ interface MemoryDao {
     @Query("DELETE FROM memory_revisions WHERE entryId = :id AND NOT EXISTS(SELECT 1 FROM memory_sources s WHERE s.revisionId = memory_revisions.id AND s.valid = 1)")
     suspend fun pruneUnsupportedRevisions(id: Long)
 
-    /** 已作废的局部覆盖仍屏蔽通用记忆，重生成时排除只在该楼创建的覆盖。 */
+    /**
+     * 已作废的局部覆盖仍屏蔽通用记忆，重生成时排除只在该楼创建的覆盖。
+     *
+     * @param owner 限定角色、单聊或群聊范围的归属键。
+     * @param persona 当前有效的用户人设主键。
+     * @param speaker 当前发言角色的主键。
+     * @param excludedFloor 重生成时排除的楼层，零表示不排除。
+     * @return 已被本地记忆覆盖的角色记忆主键。
+     */
     @Query(
         """SELECT m.overrideCharacterMemoryId FROM memories m
         WHERE m.ownerKey = :owner AND m.overrideCharacterMemoryId IS NOT NULL
@@ -274,11 +298,26 @@ interface MemoryDao {
         excludedFloor: Long
     ): List<Long>
 
-    /** 按唯一事实身份检测提升冲突。 */
+    /**
+     * 按唯一事实身份检测提升冲突。
+     *
+     * @param owner 限定角色、单聊或群聊范围的归属键。
+     * @param slot 需要查重的记忆槽位键。
+     * @param subject 规范化后的事实主体键。
+     * @param fact 规范化后的事实键。
+     * @return 同一范围内是否已有相同事实。
+     */
     @Query("SELECT EXISTS(SELECT 1 FROM memories WHERE ownerKey = :owner AND slotKey = :slot AND subjectKey = :subject AND factKey = :fact)")
     suspend fun hasFact(owner: String, slot: String, subject: String, fact: String): Boolean
 
-    /** 索引定位楼层上产生的 Agent 修订，同时保留手动编辑和其他宿主。 */
+    /**
+     * 索引定位楼层上产生的 Agent 修订，同时保留手动编辑和其他宿主。
+     *
+     * @param owner 限定角色、单聊或群聊范围的归属键。
+     * @param floor 本次操作所依据的消息楼层。
+     * @param truncate 是否同时撤回指定楼层之后的修订。
+     * @return 在回滚区间内含有本地 Agent 修订的记忆。
+     */
     @Query(
         """SELECT DISTINCT m.* FROM memory_revisions r JOIN memories m ON m.id = r.entryId
         WHERE m.ownerKey = :owner AND r.origin = 'AgentTool' AND r.effectiveAfterMessageId >= :floor
@@ -286,7 +325,14 @@ interface MemoryDao {
     )
     suspend fun atFloor(owner: String, floor: Long, truncate: Boolean): List<MemoryEntity>
 
-    /** 查找撤回后最近的一版，包含玩家独立保存的编辑。 */
+    /**
+     * 查找撤回后最近的一版，包含玩家独立保存的编辑。
+     *
+     * @param id 待回滚的记忆条目主键。
+     * @param floor 本次操作所依据的消息楼层。
+     * @param truncate 是否同时撤回指定楼层之后的修订。
+     * @return 撤回后仍有效的最新修订，无可保留版本时为空。
+     */
     @Query(
         """SELECT * FROM memory_revisions WHERE entryId = :id AND
         (origin != 'AgentTool' OR effectiveAfterMessageId < :floor OR
@@ -294,7 +340,13 @@ interface MemoryDao {
     )
     suspend fun beforeRollback(id: Long, floor: Long, truncate: Boolean): MemoryRevisionEntity?
 
-    /** 删除指定楼层的 Agent 修订，来源随修订级联。 */
+    /**
+     * 删除指定楼层的 Agent 修订，来源随修订级联。
+     *
+     * @param id 待回滚的记忆条目主键。
+     * @param floor 本次操作所依据的消息楼层。
+     * @param truncate 是否同时撤回指定楼层之后的修订。
+     */
     @Query(
         """DELETE FROM memory_revisions WHERE entryId = :id AND origin = 'AgentTool' AND
         effectiveAfterMessageId >= :floor AND (:truncate OR effectiveAfterMessageId = :floor)"""

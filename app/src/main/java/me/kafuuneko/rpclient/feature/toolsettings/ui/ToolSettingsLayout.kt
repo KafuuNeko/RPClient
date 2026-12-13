@@ -38,7 +38,9 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiSta
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
 import me.kafuuneko.rpclient.ui.theme.AppTheme
+import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
+import me.kafuuneko.rpclient.ui.widgets.LocalNetworkAccessBanner
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
@@ -112,6 +114,19 @@ private fun ToolSettingsNormalView(
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                val localNetworkBanner = state.localNetworkBanner
+                if (localNetworkBanner is LocalNetworkBannerState.Visible) {
+                    item(key = "tool-local-network") {
+                        LocalNetworkAccessBanner(
+                            bannerState = localNetworkBanner,
+                            onClick = { ToolSettingsUiIntent.AllowLocalNetwork().emit() },
+                            onOpenSettings = {
+                                ToolSettingsUiIntent.AllowLocalNetwork(openSettings = true).emit()
+                            },
+                            accessLabelRes = R.string.tool_settings_lan_allow,
+                        )
+                    }
+                }
                 toolSettingsItems(state = state, emit = emit)
             }
         }

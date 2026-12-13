@@ -140,6 +140,7 @@ class McpRepository(
      * @return 编辑表单元数据；连接不存在时返回 null。
      */
     suspend fun editorMeta(id: String): McpEditorBindingMeta? = withContext(Dispatchers.IO) {
+        // 编辑时只公开已有密钥标记和头名称，密文内容不能回填到页面。
         mMutex.withLock {
             val row = mDao.find(id) ?: return@withContext null
             val secret = binding(row)
@@ -180,8 +181,9 @@ class McpRepository(
             McpSecretEditMode.Replace -> input.bearerValue.trim()
             McpSecretEditMode.Clear -> ""
         }
+        val existingHeaders = existingSecret?.objectOrNull("headers")
         val resolvedHeaders = when (input.headersMode) {
-            McpSecretEditMode.KeepExisting -> existingSecret?.objectOrNull("headers")
+            McpSecretEditMode.KeepExisting -> existingHeaders
                 ?.entrySet()
                 ?.mapNotNull { (key, value) ->
                     if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
@@ -192,7 +194,14 @@ class McpRepository(
                 }
                 .orEmpty()
 
-            McpSecretEditMode.Replace -> input.customHeaders
+            McpSecretEditMode.Replace -> {
+                // 页面重建会丢失尚未保存的敏感输入，已有请求头只能通过显式清除操作删除。
+                if (input.customHeaders.isEmpty() && (existingHeaders?.size() ?: 0) > 0) {
+                    throw McpException(McpErrorCode.EmptyHeaderReplacement)
+                }
+                input.customHeaders
+            }
+
             McpSecretEditMode.Clear -> emptyList()
         }
 
@@ -204,6 +213,16 @@ class McpRepository(
             local = input.allowLocal,
             transport = input.transport,
         )
+        // 地址已通过协议校验。跨源变更必须显式替换或清除旧密钥及自定义请求头。
+        val keepsBearer =
+            input.bearerMode == McpSecretEditMode.KeepExisting && resolvedBearer.isNotEmpty()
+        val keepsHeaders =
+            input.headersMode == McpSecretEditMode.KeepExisting && resolvedHeaders.isNotEmpty()
+        if (existingSecret != null && (keepsBearer || keepsHeaders) &&
+            !McpEndpoint.decode(existingSecret).isSameOrigin(McpEndpoint.decode(nextBinding).url)
+        ) {
+            throw McpException(McpErrorCode.OriginChanged)
+        }
         return@withContext persistConnection(existingRow, trimmedName, nextBinding)
     }
 
@@ -260,7 +279,11 @@ class McpRepository(
         }
     }
 
-    /** 兼容集成测试读取已发布目录索引。 */
+    /**
+     * 兼容集成测试读取已发布目录索引。
+     *
+     * @return 已保存的服务器与本机目录快照。
+     */
     suspend fun listings(): List<McpListing> = withContext(Dispatchers.IO) {
         mMutex.withLock {
             mDao.all().map { row ->
@@ -286,7 +309,12 @@ class McpRepository(
         persistConnection(existing, name.trim(), binding)
     }
 
-    /** 兼容集成测试按实体启停连接。 */
+    /**
+     * 兼容集成测试按实体启停连接。
+     *
+     * @param row 目标服务器的持久化记录。
+     * @param enabled 操作后的启用状态。
+     */
     suspend fun enable(row: McpConnection, enabled: Boolean) = withContext(Dispatchers.IO) {
         mMutex.withLock {
             require(mDao.find(row.id) == row) { "Stale MCP connection revision" }
@@ -294,7 +322,11 @@ class McpRepository(
         }
     }
 
-    /** 兼容集成测试按实体删除连接。 */
+    /**
+     * 兼容集成测试按实体删除连接。
+     *
+     * @param row 目标服务器的持久化记录。
+     */
     suspend fun delete(row: McpConnection) = withContext(Dispatchers.IO) {
         mMutex.withLock {
             require(mDao.find(row.id) == row) { "Stale MCP connection revision" }
@@ -305,7 +337,11 @@ class McpRepository(
         }
     }
 
-    /** 兼容集成测试手动刷新目录。 */
+    /**
+     * 兼容集成测试手动刷新目录。
+     *
+     * @param row 目标服务器的持久化记录。
+     */
     suspend fun refresh(row: McpConnection) = load(row, force = true)
 
     /**
@@ -318,6 +354,7 @@ class McpRepository(
     internal suspend fun prepare(
         allows: (ToolAuthorization) -> Boolean,
     ): Set<String> = withContext(Dispatchers.IO) {
+        // 只刷新本机已有授权的目录，单台服务器不可用时继续准备其他连接。
         val rows = mMutex.withLock {
             mDao.all().filter { row ->
                 val catalog = if (row.enabled) cached(row) else null
@@ -625,6 +662,7 @@ class McpRepository(
         requireEnabled: Boolean,
         block: suspend () -> T,
     ): T = coroutineScope {
+        // 注册在途任务前重验绑定版本，避免切换目标后仍发出旧请求。
         val job = currentCoroutineContext().job
         mMutex.withLock {
             val current = mDao.find(row.id)
@@ -812,6 +850,7 @@ class McpRepository(
 
     private fun toSummary(row: McpConnection, catalog: CompiledCatalog?): McpServerSummary =
         McpServerSummary(
+            // 列表只保留脱敏地址和目录统计，完整绑定由凭据仓库独立维护。
             id = row.id,
             name = row.name,
             host = row.host,
@@ -860,6 +899,7 @@ internal class McpAgentTool(
         context: ToolExecutionContext,
         arguments: JsonObject,
     ): ToolAction {
+        // 调用前重新核对工具契约，目录变化后不能沿用旧授权。
         try {
             contract.headerValues(arguments)
         } catch (_: Exception) {

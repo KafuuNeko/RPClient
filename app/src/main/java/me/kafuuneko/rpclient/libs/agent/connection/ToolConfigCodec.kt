@@ -132,6 +132,7 @@ object ToolConfigCodec {
      *
      * @param value 经过领域校验的配置或 JSON 值。
      * @param id 客户端持有的稳定身份。
+     * @param reservedNames 不允许自定义工具占用的函数名集合。
      * @return 通过校验的工具定义。
      */
     fun readTool(
@@ -247,7 +248,7 @@ object ToolConfigCodec {
         return schema
     }
 
-    /** 按最保守运行快照计量完整契约体积，避免后续切换写方法导致注册失败。 */
+    /** 按最保守运行快照计量完整契约体积，避免后续切换为带分页参数的读取方法时注册失败。 */
     private fun validateToolSnapshot(tool: ToolDefinition, schema: ToolSchema) {
         try {
             // SHA-256 指纹固定为等长十六进制文本，大小校验可直接复用已解析的参数。
@@ -255,7 +256,7 @@ object ToolConfigCodec {
                 definition(
                     tool,
                     schema,
-                    ToolEffect.ExternalWrite,
+                    ToolEffect.ReadOnly,
                     "0".repeat(64)
                 )
             )
@@ -333,13 +334,11 @@ object ToolConfigCodec {
     fun definition(tool: ToolDefinition, connection: ToolConnection?): AgentToolDefinition {
         val config = connection?.let { HttpToolConfigCodec.connection(it.configJson) }
         val schema = ToolSchemaCodec.decode(tool.parametersJson)
-        val effect = if (config?.method in setOf(
-                ToolHttpMethod.Post,
-                ToolHttpMethod.Put,
-                ToolHttpMethod.Patch,
-                ToolHttpMethod.Delete
-            )
-        ) ToolEffect.ExternalWrite else ToolEffect.ReadOnly
+        val effect = if (config != null && config.method !in ToolHttpMethod.reads) {
+            ToolEffect.ExternalWrite
+        } else {
+            ToolEffect.ReadOnly
+        }
         val digest = AgentJson.digest(tool(tool).toString() + connection?.configJson.orEmpty())
         return definition(tool, schema, effect, digest)
     }
@@ -351,8 +350,8 @@ object ToolConfigCodec {
         effect: ToolEffect,
         digest: String
     ): AgentToolDefinition {
-        // 本地页偏移由程序补入契约，连接和映射只通过不可逆指纹进入模型目录。
-        val pagedSchema = schema.copy(
+        // 本地翻页会重新发送 HTTP 请求，写操作绝不能向模型提供此参数。
+        val pagedSchema = if (effect == ToolEffect.ExternalWrite) schema else schema.copy(
             properties = schema.properties + ("page_offset" to ToolSchema(
                 type = ToolSchema.Type.Integer, minimum = 0.0, maximum = 2_097_152.0,
                 description = "Local page offset from nextPageOffset. Omit for the first page.",

@@ -221,7 +221,11 @@ class LLMProviderEditViewModel :
     private fun onChangeImageInput(intent: LLMProviderEditUiIntent.ChangeImageInput) =
         updateForm { copy(imageInputSetting = intent.value) }
 
-    /** 用户覆盖原生工具能力，不触发额外付费探测。 */
+    /**
+     * 用户覆盖原生工具能力，不触发额外付费探测。
+     *
+     * @param intent 当前模型的工具调用能力选项。
+     */
     @UiIntentObserver(LLMProviderEditUiIntent.ChangeToolCalling::class)
     private fun onChangeToolCalling(intent: LLMProviderEditUiIntent.ChangeToolCalling) =
         updateForm { copy(toolCallingSetting = intent.value) }

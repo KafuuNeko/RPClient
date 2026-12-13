@@ -45,7 +45,11 @@ class AgentPolicyViewModel :
     private lateinit var mSource: AgentPolicy
     private lateinit var mInitialForm: AgentPolicyForm
 
-    /** 加载所选策略与当前可配置工具，新建时复用源策略的配置。 */
+    /**
+     * 加载所选策略与当前可配置工具，新建时复用源策略的配置。
+     *
+     * @param intent 来源策略标识及是否创建副本。
+     */
     @UiIntentObserver(AgentPolicyUiIntent.Init::class)
     private suspend fun onInit(intent: AgentPolicyUiIntent.Init) {
         if (!isStateOf<AgentPolicyUiState.Loading>()) return
@@ -84,7 +88,11 @@ class AgentPolicyViewModel :
         AgentPolicyUiState.Finished(state).setup()
     }
 
-    /** 切换策略详情页的权限与限额分段。 */
+    /**
+     * 切换策略详情页的权限与限额分段。
+     *
+     * @param intent 本次切换到的设置分区。
+     */
     @UiIntentObserver(AgentPolicyUiIntent.SelectTab::class)
     private fun onSelectTab(intent: AgentPolicyUiIntent.SelectTab) {
         val state = getOrNull<AgentPolicyUiState.Normal>() ?: return
@@ -124,17 +132,29 @@ class AgentPolicyViewModel :
         state.copy(dialog = AgentPolicyDialogState.None).setup()
     }
 
-    /** 更新本页的名称草稿。 */
+    /**
+     * 更新本页的名称草稿。
+     *
+     * @param intent 用户输入的策略名称。
+     */
     @UiIntentObserver(AgentPolicyUiIntent.ChangeName::class)
     private fun onChangeName(intent: AgentPolicyUiIntent.ChangeName) =
         updateForm { it.copy(name = intent.name.take(AgentPolicy.MAX_NAME_LENGTH)) }
 
-    /** 修改草稿中的记忆只读状态。 */
+    /**
+     * 修改草稿中的记忆只读状态。
+     *
+     * @param intent 是否禁止工具写入记忆。
+     */
     @UiIntentObserver(AgentPolicyUiIntent.ToggleMemoryReadOnly::class)
     private fun onToggleMemoryReadOnly(intent: AgentPolicyUiIntent.ToggleMemoryReadOnly) =
         updateForm { it.copy(memoryReadOnly = intent.enabled) }
 
-    /** 保留只读状态下暂不生效的自动提升偏好。 */
+    /**
+     * 保留只读状态下暂不生效的自动提升偏好。
+     *
+     * @param intent 是否自动提升符合条件的记忆。
+     */
     @UiIntentObserver(AgentPolicyUiIntent.ToggleAutoPromote::class)
     private fun onToggleAutoPromote(intent: AgentPolicyUiIntent.ToggleAutoPromote) =
         updateForm { if (it.memoryReadOnly) it else it.copy(autoPromoteMemory = intent.enabled) }
@@ -147,7 +167,11 @@ class AgentPolicyViewModel :
     private fun onToggleSkipExternalConfirmation(intent: AgentPolicyUiIntent.ToggleSkipExternalConfirmation) =
         updateForm { it.copy(skipExternalConfirmation = intent.enabled) }
 
-    /** 直接切换本页草稿中指定可见工具的授权状态。 */
+    /**
+     * 直接切换本页草稿中指定可见工具的授权状态。
+     *
+     * @param intent 目标工具及新的授权状态。
+     */
     @UiIntentObserver(AgentPolicyUiIntent.ToggleTool::class)
     private fun onToggleTool(intent: AgentPolicyUiIntent.ToggleTool) {
         updateForm { form ->
@@ -161,7 +185,11 @@ class AgentPolicyViewModel :
         }
     }
 
-    /** 按领域分组批量启用或取消该组下的可见工具。 */
+    /**
+     * 按领域分组批量启用或取消该组下的可见工具。
+     *
+     * @param intent 待批量调整的工具分组和目标状态。
+     */
     @UiIntentObserver(AgentPolicyUiIntent.SetGroupTools::class)
     private fun onSetGroupTools(intent: AgentPolicyUiIntent.SetGroupTools) {
         updateForm { form ->
@@ -176,7 +204,11 @@ class AgentPolicyViewModel :
         }
     }
 
-    /** 全选或清空当前可见工具，同时保留隐藏历史覆盖项。 */
+    /**
+     * 全选或清空当前可见工具，同时保留隐藏历史覆盖项。
+     *
+     * @param intent 当前可见工具的目标授权状态。
+     */
     @UiIntentObserver(AgentPolicyUiIntent.SetAllTools::class)
     private fun onSetAllTools(intent: AgentPolicyUiIntent.SetAllTools) {
         updateForm { form ->
@@ -187,7 +219,11 @@ class AgentPolicyViewModel :
         }
     }
 
-    /** 直接更新页面草稿中的单项运行限额，并清除先前的校验错误。 */
+    /**
+     * 直接更新页面草稿中的单项运行限额，并清除先前的校验错误。
+     *
+     * @param intent 要调整的限额字段和未校验的输入文本。
+     */
     @UiIntentObserver(AgentPolicyUiIntent.ChangeLimit::class)
     private fun onChangeLimit(intent: AgentPolicyUiIntent.ChangeLimit) {
         val state = editable() ?: return

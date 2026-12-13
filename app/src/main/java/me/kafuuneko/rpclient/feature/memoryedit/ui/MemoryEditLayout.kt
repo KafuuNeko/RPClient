@@ -468,6 +468,7 @@ private fun MemoryFilterSection(
     enabled: Boolean,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
+    // 查询草稿与已应用的筛选范围分开传递，避免编辑时丢失当前条件。
     val filter = state.content
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         fun update(

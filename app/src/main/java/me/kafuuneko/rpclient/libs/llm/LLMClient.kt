@@ -19,11 +19,21 @@ import me.kafuuneko.rpclient.libs.llm.model.UnsupportedToolCalling
  * 所有在线模型服务都必须适配到这个接口，业务层只依赖这里的非流式与流式两种能力。
  */
 interface LLMClient {
-    /** 独立原生工具轮次；未适配客户端必须显式失败。 */
+    /**
+     * 独立原生工具轮次；未适配客户端必须显式失败。
+     *
+     * @param request 本轮需要发送的工具请求。
+     * @return 含正文或工具调用的完整模型轮次。
+     */
     suspend fun generateToolTurn(request: LLMToolGenerationRequest): LLMToolTurn =
         throw UnsupportedToolCalling()
 
-    /** 工具流在正常协议终态后才产生可执行调用。 */
+    /**
+     * 工具流在正常协议终态后才产生可执行调用。
+     *
+     * @param request 本轮需要发送的工具请求。
+     * @return 按协议顺序发布的工具调用和正文事件流。
+     */
     fun streamToolTurn(request: LLMToolGenerationRequest): Flow<LLMToolStreamEvent> =
         flow { throw UnsupportedToolCalling() }
 

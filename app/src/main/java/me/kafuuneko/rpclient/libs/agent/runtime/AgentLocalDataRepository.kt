@@ -48,7 +48,12 @@ class AgentLocalDataRepository(
     private val mSearch: ContentSearchRepository,
     private val mRuns: AgentRunRepository,
 ) {
-    /** 读取当前会话准许的世界书条目，执行时重新核对启用状态。 */
+    /**
+     * 读取当前会话准许的世界书条目，执行时重新核对启用状态。
+     *
+     * @param context 本次调用的授权上下文。
+     * @return 当前身份可读取的世界书条目。
+     */
     suspend fun lore(context: ToolExecutionContext): List<LorebookEntry> {
         val conversation = context.token.conversation
         val ids = when (conversation) {
@@ -107,7 +112,13 @@ class AgentLocalDataRepository(
             .map { it.copy(name = expand(it.name), content = expand(it.content)) }
     }
 
-    /** 按重生成边界过滤摘要，两个会话域的主键独立。 */
+    /**
+     * 按重生成边界过滤摘要，两个会话域的主键独立。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param before 向前读取的排他消息边界，空值表示从最新记录开始。
+     * @return 当前可见摘要的标识及正文。
+     */
     suspend fun summary(conversation: ConversationRef, before: Long?): Pair<Long, String> =
         when (conversation) {
             is ConversationRef.Single -> mDatabase.getChatMessageDao()
@@ -117,8 +128,14 @@ class AgentLocalDataRepository(
                 .agentSummary(conversation.id, before)?.let { it.id to it.content }
         } ?: (0L to "")
 
-    /** 使用运行的人设、会话覆盖和人物卡构造可见姓名与世界书宏。 */
+    /**
+     * 使用运行的人设、会话覆盖和人物卡构造可见姓名与世界书宏。
+     *
+     * @param context 本次调用的授权上下文。
+     * @return 固定当前角色和人设后的宏变量映射。
+     */
     suspend fun macros(context: ToolExecutionContext): Map<String, String> {
+        // 宏使用本轮固定的角色与人设，避免等待期间切换身份污染结果。
         val character =
             requireNotNull(mDatabase.getCharacterDao().getCharacterById(context.characterId))
         val persona = mDatabase.getUserPersonaDao().get(context.personaId)
@@ -146,7 +163,13 @@ class AgentLocalDataRepository(
         }
     }
 
-    /** 仅返回附件数量供模型识别纯图消息，图片内容仍由多模态输入处理。 */
+    /**
+     * 仅返回附件数量供模型识别纯图消息，图片内容仍由多模态输入处理。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param ids 需要统计附件的消息主键集合。
+     * @return 按消息主键索引的附件数量。
+     */
     suspend fun imageCounts(conversation: ConversationRef, ids: List<Long>): Map<Long, Int> {
         val type =
             if (conversation is ConversationRef.Single) MessageType.Single else MessageType.Group
@@ -154,7 +177,14 @@ class AgentLocalDataRepository(
             .eachCount()
     }
 
-    /** 搜索范围固定在当前会话，游标含索引版本，不接受模型指定其他会话。 */
+    /**
+     * 搜索范围固定在当前会话，游标含索引版本，不接受模型指定其他会话。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param query 检索聊天记录的关键词。
+     * @param cursor 上一页返回的续读位置。
+     * @return 已限制返回规模的聊天记录搜索页。
+     */
     suspend fun searchChat(
         context: ToolExecutionContext,
         query: String,
@@ -207,7 +237,13 @@ class AgentLocalDataRepository(
         )
     }
 
-    /** 读取当前会话的一条已提交消息，摘要和空占位不作为证据。 */
+    /**
+     * 读取当前会话的一条已提交消息，摘要和空占位不作为证据。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param id 当前会话内的消息主键。
+     * @return 通过会话归属检查的消息。
+     */
     suspend fun message(conversation: ConversationRef, id: Long): AgentMessage =
         when (conversation) {
             is ConversationRef.Single -> mDatabase.getChatMessageDao().getMessageById(id)
@@ -220,7 +256,15 @@ class AgentLocalDataRepository(
         }?.takeIf { it.content.isNotBlank() || id in imageCounts(conversation, listOf(id)) }
             ?: throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
 
-    /** 以锚点时间读取有限上下文，禁止把整段历史载入内存。 */
+    /**
+     * 以锚点时间读取有限上下文，禁止把整段历史载入内存。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param id 当前会话内的消息主键。
+     * @param context 本次调用的授权上下文。
+     * @param excludedMessageId 重生成时要排除的消息主键。
+     * @return 围绕锚点、按时间排序的消息。
+     */
     suspend fun messageWindow(
         conversation: ConversationRef,
         id: Long,
@@ -249,7 +293,14 @@ class AgentLocalDataRepository(
         }
     }
 
-    /** 读取最近窗口，指定向前翻页的锚点必须属于当前会话。 */
+    /**
+     * 读取最近窗口，指定向前翻页的锚点必须属于当前会话。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param before 向前读取的排他消息边界，空值表示从最新记录开始。
+     * @param limit 允许返回的最大条数。
+     * @return 按查询边界筛选的最近消息。
+     */
     suspend fun recentMessages(
         context: ToolExecutionContext,
         before: Long?,
@@ -273,7 +324,12 @@ class AgentLocalDataRepository(
         }.asReversed()
     }
 
-    /** SQL 先过滤会话、人设和当前角色，不能通过物理主键读取其他成员私有记忆。 */
+    /**
+     * SQL 先过滤会话、人设和当前角色，不能通过物理主键读取其他成员私有记忆。
+     *
+     * @param context 本次调用的授权上下文。
+     * @return 当前身份与发言角色可见的记忆候选。
+     */
     suspend fun memories(context: ToolExecutionContext): List<MemoryEntry> =
         mMemories.recallCandidates(
             target(context),
@@ -282,7 +338,12 @@ class AgentLocalDataRepository(
             context.token.replacingMessageId ?: 0
         )
 
-    /** 查询已完成调用里的未提交提案，检查点缺失必须停止，不能重算副作用。 */
+    /**
+     * 查询已完成调用里的未提交提案，检查点缺失必须停止，不能重算副作用。
+     *
+     * @param runId 所属运行的唯一标识。
+     * @return 当前运行尚待处理的变更提案。
+     */
     suspend fun proposals(runId: String): List<JsonObject> = proposedWrites(runId).map { it.body }
 
     /** 读取待提交提案和当时调用的工具身份，供最终写入按当前策略落库。 */
@@ -316,7 +377,12 @@ class AgentLocalDataRepository(
         val body: JsonObject,
     )
 
-    /** 指定历史来源时冻结其指纹，省略来源时由最终回复提供楼层。 */
+    /**
+     * 指定历史来源时冻结其指纹，省略来源时由最终回复提供楼层。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param proposal 尚待核验的本地变更提案。
+     */
     suspend fun bindEvidence(context: ToolExecutionContext, proposal: JsonObject) {
         val id = proposal["sourceMessageId"]?.asLong ?: 0L
         if (id == 0L) return
@@ -330,12 +396,20 @@ class AgentLocalDataRepository(
         )
     }
 
-    /** 重新核实当前会话、来源楼层与指纹；暂存后的编辑或删除会使该条依据失效。 */
+    /**
+     * 重新核实当前会话、来源楼层与指纹；暂存后的编辑或删除会使该条依据失效。
+     *
+     * @param context 本次调用的授权上下文。
+     * @param proposal 尚待核验的本地变更提案。
+     * @param finalMessageId 本次最终提交的角色消息主键。
+     * @return 仍符合证据指纹的消息，已失效时为空。
+     */
     suspend fun proposalSource(
         context: ToolExecutionContext,
         proposal: JsonObject,
         finalMessageId: Long
     ): AgentMessage? {
+        // 历史依据必须早于本轮最终回复，且仍能通过原始内容指纹校验。
         val historicalId = proposal["sourceMessageId"]?.asLong?.takeIf { it > 0 }
         if (historicalId != null && historicalId >= finalMessageId) return null
         val source = try {
@@ -350,7 +424,12 @@ class AgentLocalDataRepository(
         }
     }
 
-    /** 将客户端授权身份转换为记忆范围，不接受模型覆盖。 */
+    /**
+     * 将客户端授权身份转换为记忆范围，不接受模型覆盖。
+     *
+     * @param context 本次调用的授权上下文。
+     * @return 由运行令牌确定的记忆访问范围。
+     */
     fun target(context: ToolExecutionContext): MemoryTarget =
         when (val conversation = context.token.conversation) {
             is ConversationRef.Single -> MemoryTarget.Chat(conversation.id)

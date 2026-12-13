@@ -22,17 +22,33 @@ class SceneStateRepository(
 ) {
     private val mDao = mDatabase.getSceneStateDao()
 
-    /** 读取当前快照，不会为普通会话初始化运行状态。 */
+    /**
+     * 读取当前快照，不会为普通会话初始化运行状态。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 当前剧情状态，不存在时提供初始状态。
+     */
     suspend fun get(conversation: ConversationRef): SceneState =
         mDao.get(conversation.key) ?: SceneState(conversation.key)
 
-    /** 读取保留窗口内的历史快照，调用方可据相邻版本生成差异。 */
+    /**
+     * 读取保留窗口内的历史快照，调用方可据相邻版本生成差异。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 指定会话的剧情状态修订记录。
+     */
     suspend fun revisions(conversation: ConversationRef): List<SceneStateRevision> =
         mDao.revisions(conversation.key)
 
     /**
      * 应用有界增量；用户编辑撤销当前运行，Agent 编辑必须持有有效执行令牌。
+     *
      * @param effectiveAfterMessageId 已提交的生效消息；0 表示会话起点。
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param expectedRevision 发起操作时读取的修订号，用于拒绝过期写入。
+     * @param changes 按顺序应用的剧情状态变更。
+     * @param token 绑定会话与运行版本的执行令牌。
+     * @return 提交后的剧情状态快照。
      */
     suspend fun update(
         conversation: ConversationRef,
@@ -78,7 +94,13 @@ class SceneStateRepository(
         append(current, SceneStateCodec.apply(current.stateJson, changes), boundary)
     }
 
-    /** 在分支事务中复制截断点有效的剧情状态，重映射消息边界。 */
+    /**
+     * 在分支事务中复制截断点有效的剧情状态，重映射消息边界。
+     *
+     * @param source 分支来源的记忆范围。
+     * @param target 本次记忆操作的目标范围。
+     * @param messageIds 对应回复的消息主键集合。
+     */
     suspend fun copyBranch(
         source: ConversationRef,
         target: ConversationRef,
@@ -99,7 +121,13 @@ class SceneStateRepository(
         )
     }
 
-    /** 重生成只预览替换边界之前的快照，成功提交时再持久化同一修订。 */
+    /**
+     * 重生成只预览替换边界之前的快照，成功提交时再持久化同一修订。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param replacingId 即将原位替换的消息主键。
+     * @return 当前生成边界可见的剧情状态。
+     */
     suspend fun forGeneration(conversation: ConversationRef, replacingId: Long?): SceneState =
         mDatabase.withTransaction {
             val current = get(conversation)
@@ -110,12 +138,19 @@ class SceneStateRepository(
             current.copy(revision = current.revision + 1, stateJson = retained?.stateJson ?: "{}")
         }
 
-    /** 单条历史改删保留后续剧情；只有时间线尾部才撤回对应楼层。 */
+    /**
+     * 单条历史改删保留后续剧情；只有时间线尾部才撤回对应楼层。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param boundary 受本次变更影响的消息边界。
+     * @param deleting 是否删除该消息并重新锚定修订。
+     */
     internal suspend fun rewindForEdit(
         conversation: ConversationRef,
         boundary: Long,
         deleting: Boolean = false
     ) {
+        // 根据后续消息是否存在区分单层替换与历史回退。
         if (!mDao.hasFloor(conversation.key, boundary)) return
         val hasLaterMessage = when (conversation) {
             is ConversationRef.Single -> mDatabase.getChatMessageDao()
@@ -149,7 +184,12 @@ class SceneStateRepository(
         }
     }
 
-    /** 截断会话时回到边界之前最后一份快照。 */
+    /**
+     * 截断会话时回到边界之前最后一份快照。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param boundary 受本次变更影响的消息边界。
+     */
     suspend fun rollbackFrom(conversation: ConversationRef, boundary: Long) =
         mDatabase.withTransaction {
             require(boundary > 0) { "Invalid scene rollback boundary" }
@@ -170,15 +210,26 @@ class SceneStateRepository(
         )
     }
 
-    /** 保留窗口内存在撤销目标时，允许继续回到该快照或会话起点。 */
+    /**
+     * 保留窗口内存在撤销目标时，允许继续回到该快照或会话起点。
+     *
+     * @param history 按修订顺序读取的剧情历史。
+     * @return 当前剧情修订是否允许撤销。
+     */
     fun canUndo(history: List<SceneStateRevision>): Boolean {
         val target = history.lastOrNull()?.undoRevision ?: return false
         return target == 0L || history.any { it.revision == target }
     }
 
-    /** 撤销也追加修订，但下一次撤销沿目标快照的历史继续向前。 */
+    /**
+     * 撤销也追加修订，但下一次撤销沿目标快照的历史继续向前。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param expectedRevision 发起操作时读取的修订号，用于拒绝过期写入。
+     */
     suspend fun undo(conversation: ConversationRef, expectedRevision: Long) =
         mDatabase.withTransaction {
+            // 先核验修订并撤销在途授权，防止旧任务覆盖撤销后的状态。
             val current = get(conversation)
             check(current.revision == expectedRevision) { "Scene revision conflict" }
             val history = revisions(conversation)

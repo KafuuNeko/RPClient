@@ -38,6 +38,12 @@ internal interface ToolStreamAccumulator {
     /** 消费已完整解码的 SSE 帧；预览与最终可执行调用分离。 */
     fun accept(type: String, data: JsonObject)
 
+    /**
+     * 提取当前帧可展示的预览及工具开始信号，调用参数由聚合器单独校验。
+     * @param type SSE 事件名称。
+     * @param data 当前帧的协议数据。
+     * @return 按展示顺序排列的事件，无可展示内容时为空列表。
+     */
     fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent>
 
     /** EOF 时校验终态及各调用完整性。 */
@@ -58,9 +64,13 @@ internal fun JsonObject.objects(key: String): List<JsonObject> {
 internal fun JsonObject.required(key: String): String =
     cleanString(key).ifEmpty { throw LLMToolProtocolException("missing_$key") }
 
+/** 原样保留字符串增量，分片边界可能恰好截出参数中的字面量 null。 */
+internal fun JsonObject.stringFragment(key: String): String = get(key)
+    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
+
 /** 只在当前响应内追加协议声明为增量的文本。 */
 internal fun JsonObject.append(field: String, text: String) {
-    if (text.isNotEmpty()) addProperty(field, cleanString(field) + text)
+    if (text.isNotEmpty()) addProperty(field, stringFragment(field) + text)
 }
 
 /** 参数兼容 JSON 字符串与原生对象，最终仍经严格对象解析器校验。 */
@@ -68,9 +78,10 @@ internal fun JsonObject.callArguments(key: String): String =
     get(key)?.let { if (it.isJsonPrimitive && it.asJsonPrimitive.isString) it.asString else it.toString() }
         ?: "{}"
 
-/** Provider 错误信封不能作为普通完成响应继续处理。 */
+/** Responses 成功时也会携带 error 字段，只有非空错误才中止本轮。 */
 internal fun JsonObject.checkError() {
-    if (has("error")) throw LLMToolProtocolException("provider_error")
+    val error = get("error") ?: return
+    if (!error.isJsonNull) throw LLMToolProtocolException("provider_error")
 }
 
 /** 基础协议必须已经提供有序历史，禁止构造空历史降级。 */

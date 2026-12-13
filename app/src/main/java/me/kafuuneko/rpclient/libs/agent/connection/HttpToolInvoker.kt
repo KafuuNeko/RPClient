@@ -19,7 +19,14 @@ class HttpToolInvoker(
     private val mHttp: ToolHttpEngine,
     private val mHtml: HtmlTextExtractor,
 ) {
-    /** @return 固定目标与本次调用的参数摘要，规划本身不产生网络 IO。 */
+    /**
+     * 在读取本机凭据之前校验本次请求的目标。
+     *
+     * @param tool 需要核验配置的工具定义。
+     * @param connection 工具绑定的连接，未绑定时为空。
+     * @param arguments 此次调用的结构化参数。
+     * @return 固定目标与本次调用的参数摘要，规划本身不产生网络 IO。
+     */
     fun plan(
         tool: ToolDefinition,
         connection: ToolConnection?,
@@ -30,6 +37,10 @@ class HttpToolInvoker(
         val url =
             if (tool.kind == HttpToolKind.ReadUrl) arguments["url"].asString else config?.url.orEmpty()
         if (url.isBlank()) throw ToolPreparationException(ToolErrorCode.HTTP_NEEDS_CONFIGURATION)
+        // 拦截旧参数或手工测试传入的页偏移，派发前失败不会产生结果未知的写入。
+        if (config != null && config.method !in ToolHttpMethod.reads && arguments.has("page_offset")) {
+            throw ToolPreparationException(ToolErrorCode.HTTP_INVALID_CURSOR)
+        }
         val host = try {
             ToolNetworkPolicy.url(url).host
         } catch (error: ToolHttpException) {
@@ -38,6 +49,7 @@ class HttpToolInvoker(
         return ExternalRequestPlan(host, arguments) { execute(tool, connection, arguments) }
     }
 
+    /** 按已校验的配置执行一次请求，只有只读方法允许重发原请求获取本地分页。 */
     private suspend fun execute(
         tool: ToolDefinition,
         connection: ToolConnection?,
@@ -86,7 +98,9 @@ class HttpToolInvoker(
                 else -> null
             }
             val payload = mHttp.execute(config, query, bodyPayload, secret)
-            val result = HttpToolResultCodec.map(payload, mapping, offset)
+            val result = HttpToolResultCodec.map(
+                payload, mapping, offset, method = config.method,
+            )
             if (result is ToolResult.Success) result.data.addProperty("httpStatus", payload.status)
             return result
         } catch (error: CancellationException) {

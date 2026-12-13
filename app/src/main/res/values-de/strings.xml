@@ -1868,7 +1868,11 @@
     <string name="tool_settings_function_name_hint">Kleinbuchstaben, Ziffern, Unterstriche oder Bindestriche</string>
     <string name="tool_settings_function_name_label">Funktionsname (für das Modell)</string>
     <string name="tool_settings_http_method">HTTP-Methode</string>
-    <string name="tool_settings_import_success">Tool-Konfiguration importiert</string>
+    <string name="tool_settings_lan_allow">Tools den Zugriff auf das lokale Netzwerk erlauben</string>
+    <string name="tool_settings_error_origin_changed">Protokoll, Host oder Port geändert. Entferne oder ersetze vor dem Speichern die bisherigen Zugangsdaten und Header.</string>
+    <string name="tool_settings_http_status">HTTP %1$d</string>
+    <string name="mcp_server_name_example">DeepWiki</string>
+    <string name="tool_settings_import_success">Importierte Verbindungen und Tools sind deaktiviert. Prüfe sie und verknüpfe bei Bedarf Zugangsdaten vor dem Aktivieren.</string>
     <string name="tool_settings_key_label">Schlüssel</string>
     <string name="tool_settings_kind_http">HTTP-API</string>
     <string name="tool_settings_kind_read_url">URL-Reader</string>
@@ -1921,8 +1925,8 @@
     <string name="agent_policy_load_failed">Diese Richtlinie konnte nicht geöffnet werden.</string>
     <string name="agent_policy_save_failed">Die Richtlinie konnte nicht gespeichert werden.</string>
     <string name="agent_policy_tab_permissions">Rechte &amp; Tools</string>
-    <string name="agent_policy_skip_external_confirmation">Bestätigung für Netzwerktools überspringen</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Der Agent kann autorisierte Netzwerktools direkt aufrufen, auch um Daten auf entfernten Systemen zu ändern.</string>
+    <string name="agent_policy_skip_external_confirmation">Schreiben und spätere Lesezugriffe ohne Bestätigung</string>
+    <string name="agent_policy_skip_external_confirmation_desc">Wenn deaktiviert, fragt der Agent vor externen Schreibzugriffen und vor Lesezugriffen nach dem Empfang externer Daten im selben Lauf. Erste Lesezugriffe sind ohne Bestätigung möglich.</string>
     <string name="agent_policy_view">Ansehen</string>
     <string name="agent_active_time_limit">Zeitlimit für die aktive Agentenausführung erreicht</string>
     <string name="agent_proposal_evidence">Verworfen · Beleg fehlt</string>
@@ -2015,6 +2019,7 @@
     <string name="mcp_error_invalid_url">Bitte gib eine gültige HTTP- oder HTTPS-Server-URL ein.</string>
     <string name="mcp_error_https_required">Öffentliche Endpunkte erfordern HTTPS. Aktiviere lokalen Netzwerkzugriff für HTTP.</string>
     <string name="mcp_error_invalid_headers">Benutzerdefinierte Header sind ungültig oder kollidieren mit reservierten Protokoll-Headern.</string>
+    <string name="mcp_error_empty_header_replacement">Gib neue Header ein oder mache die Änderung rückgängig, um die gespeicherten Header zu behalten.</string>
     <string name="mcp_error_address_blocked">Zieladresse wurde blockiert. Aktiviere lokalen Netzwerkzugriff für LAN- oder Localhost-Server.</string>
     <string name="mcp_error_http_status">Server antwortete mit HTTP %1$d. Prüfe URL, Zugangsdaten und Übertragungsart.</string>
     <string name="mcp_error_protocol">Protokollaushandlung oder Antwortanalyse fehlgeschlagen. Prüfe Streamable HTTP vs. SSE.</string>
