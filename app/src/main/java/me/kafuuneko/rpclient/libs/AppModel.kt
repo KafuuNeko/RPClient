@@ -24,7 +24,7 @@ object AppModel : KotprefModel() {
     const val GITHUB_REPO_NAME = "KafuuNeko/RPClient"
 
     // Discord 社区永久邀请地址。
-    const val DISCORD_INVITE_URL = "https://discord.gg/xAwBTbtbe"
+    const val DISCORD_INVITE_URL = "https://discord.gg/4QfZgEvBYV"
 
     /** 普通生成默认最多读取的最近历史消息数。 */
     const val DEFAULT_MAX_PROMPT_HISTORY_MESSAGES = 500
