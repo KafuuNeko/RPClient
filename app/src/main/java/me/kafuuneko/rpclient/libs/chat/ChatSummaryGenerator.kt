@@ -72,6 +72,7 @@ class ChatSummaryGenerator(
      * @param templates 本轮固定的预设。
      * @param persona 已随用户发送操作捕获的有效身份。
      * @param maySummarize 当前入口是否允许修改持久化摘要。
+     * @param redisplayDismissedNotice 普通聊天允许重显已关闭的同类提示，后台 Agent 默认保持静默。
      * @param onCommitted 通知仍在等待结果的页面刷新摘要。
      * @param onFailure 通知页面预算或图片失败。应用作用域只持久化必要的暂停状态。
      * @return 最终用于此次回复的请求。
@@ -83,6 +84,7 @@ class ChatSummaryGenerator(
         templates: PromptTemplateSnapshot? = null,
         persona: UserPersona? = null,
         maySummarize: Boolean = true,
+        redisplayDismissedNotice: Boolean = false,
         onCommitted: suspend () -> Unit = {},
         onFailure: (suspend (Exception) -> Unit)? = null,
     ): BuiltGenerationRequest {
@@ -108,7 +110,7 @@ class ChatSummaryGenerator(
             mReplyPreparer.loadGenerationData(sessionId = sessionId, personaOverride = persona)
         }
         val reportFailure: suspend (Exception) -> Unit = { error ->
-            budgetNotices.report(sessionId, error)
+            budgetNotices.report(sessionId, error, redisplayDismissed = redisplayDismissedNotice)
             if (onFailure != null) {
                 onFailure(error)
             } else if (classifyGenerationFailure(error) is GenerationFailure.Image) {
@@ -159,7 +161,6 @@ class ChatSummaryGenerator(
                     currentCoroutineContext().ensureActive()
                     commit(sessionId, candidate)
                 }?.let {
-                    budgetNotices.clear(sessionId)
                     onCommitted()
                     true
                 } ?: false
@@ -181,6 +182,8 @@ class ChatSummaryGenerator(
                 summaryIdToUpdate = candidate.prepared.summaryIdToUpdate,
                 expectedSnapshot = candidate.prepared.inputSnapshot,
             )
+            // 保存成功后同步清除关闭状态，避免离页取消导致下次预算问题仍被隐藏。
+            budgetNotices.clear(sessionId)
         }
     }
 

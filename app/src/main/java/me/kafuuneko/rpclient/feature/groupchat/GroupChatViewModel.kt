@@ -1534,8 +1534,8 @@ class GroupChatViewModel :
             else -> false
         }
         if (!hasSettingsEntry) return
-        mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
-        // 清除当前提示，返回群聊后由下一次摘要重新检查预算。
+        // 打开设置只关闭提示，摘要成功后才清除该问题。
+        mSummaryGenerator.budgetNotices.dismiss(uiState.sessionId)
         uiState.copy(
             dialogState = GroupChatDialogState.None,
             conversationState = uiState.conversationState.copy(summaryBudgetNoticeResId = null),
@@ -1554,8 +1554,7 @@ class GroupChatViewModel :
     /** 关闭回复前摘要的预算提示。 */
     @UiIntentObserver(GroupChatUiIntent.DismissSummaryBudgetNotice::class)
     private fun onDismissSummaryBudgetNotice() {
-        mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
-        setSummaryBudgetNotice(messageResId = null)
+        mSessionId?.let(mSummaryGenerator.budgetNotices::dismiss)
     }
 
     /** 独立更新会话提示，避免干扰当前成员的生成状态。 */
@@ -3424,7 +3423,7 @@ class GroupChatViewModel :
                 templates = templates,
                 schedule = schedule,
                 summary = summary,
-                onCommitted = { setSummaryBudgetNotice(messageResId = null) },
+                redisplayDismissedNotice = true,
                 onFailure = { error ->
                     presentSummaryFailure(sessionId, error, manual = false, beforeReply = true)
                 },
@@ -3685,13 +3684,11 @@ class GroupChatViewModel :
                         summaryContent = candidate.content,
                     )
                 ) return false
+                mSummaryGenerator.budgetNotices.clear(sessionId)
                 AppViewEvent.PopupToastMessageByResId(R.string.summary_updated).tryEmit()
             } else {
                 saveAutoSummary(sessionId = sessionId, candidate = candidate)
             }
-            // 成功完成后清除遗留的预算不足提示条。
-            mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
-            setSummaryBudgetNotice(messageResId = null)
             return true
         } catch (error: CancellationException) {
             throw error

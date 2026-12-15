@@ -538,11 +538,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     templates = templates,
                     persona = persona,
                     maySummarize = !mAgentCoordinator.hasActiveRun(conversation),
-                    onCommitted = {
-                        refreshSummaryState(target.sessionId)
-                        mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
-                        setSummaryBudgetNotice(messageResId = null)
-                    },
+                    redisplayDismissedNotice = true,
+                    onCommitted = { refreshSummaryState(target.sessionId) },
                     onFailure = { error ->
                         presentSummaryFailure(
                             target.sessionId,
@@ -2499,8 +2496,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             else -> false
         }
         if (!hasSettingsEntry) return
-        mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
-        // 清除当前提示，返回会话后由下一次摘要重新检查预算。
+        // 打开设置只关闭提示，摘要成功后才清除该问题。
+        mSummaryGenerator.budgetNotices.dismiss(uiState.session.id)
         uiState.copy(
             dialogState = ChatDialogState.None,
             conversationState = uiState.conversationState.copy(summaryBudgetNoticeResId = null),
@@ -2519,8 +2516,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     /** 关闭回复前摘要的预算提示。 */
     @UiIntentObserver(ChatUiIntent.DismissSummaryBudgetNotice::class)
     private fun onDismissSummaryBudgetNotice() {
-        mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
-        setSummaryBudgetNotice(messageResId = null)
+        mSessionId?.let(mSummaryGenerator.budgetNotices::dismiss)
     }
 
     /** 独立更新会话提示，避免与正在进行的回复或弹窗争用状态。 */
@@ -3295,12 +3291,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                         summaryContent = candidate.content,
                     )
                 ) return false
+                mSummaryGenerator.budgetNotices.clear(sessionId)
             } else {
                 saveAutoSummary(sessionId = sessionId, candidate = candidate)
             }
-            // 成功完成后清除遗留的预算不足提示条，并在手动触发时弹出反馈。
-            mSessionId?.let(mSummaryGenerator.budgetNotices::clear)
-            setSummaryBudgetNotice(messageResId = null)
             if (manual) AppViewEvent.PopupToastMessageByResId(R.string.summary_updated).tryEmit()
             return true
         } catch (error: CancellationException) {

@@ -28,6 +28,8 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatDialogState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
+import me.kafuuneko.rpclient.feature.main.MainActivity
+import me.kafuuneko.rpclient.feature.main.model.Route
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.llm.model.ToolCallingSetting
@@ -90,6 +92,7 @@ class AgentConversationFlowTest {
     private var mOldSummaryMode = 0
     private var mOldSummaryByContext = false
     private var mOldSummaryContextPercent = 0
+    private var mOldSummaryResponseTokens = 0
 
     /** 仅创建本测试持有的角色，关闭自动摘要以便精确核对请求与用户消息次数。 */
     @Before
@@ -106,6 +109,7 @@ class AgentConversationFlowTest {
         mOldSummaryMode = AppModel.summaryMode
         mOldSummaryByContext = AppModel.summaryByContextEnabled
         mOldSummaryContextPercent = AppModel.summaryTriggerContextPercent
+        mOldSummaryResponseTokens = AppModel.summaryResponseTokens
         AppModel.summaryByContextEnabled = false
         AppModel.streamEnabled = false
         AppModel.autoSummaryEnabled = false
@@ -142,6 +146,7 @@ class AgentConversationFlowTest {
         AppModel.summaryMode = mOldSummaryMode
         AppModel.summaryByContextEnabled = mOldSummaryByContext
         AppModel.summaryTriggerContextPercent = mOldSummaryContextPercent
+        AppModel.summaryResponseTokens = mOldSummaryResponseTokens
         if (mProvider > 0) mKoin.get<LLMRepository>().deleteProvider(mProvider)
         if (mPreset > 0) {
             mPresets.activate(mOldPreset)
@@ -362,12 +367,13 @@ class AgentConversationFlowTest {
         }
     }
 
-    /** 后台 Agent 回复不会持有页面回调，摘要预算失败仍应显示可关闭的会话提示。 */
+    /** 关闭 Agent 的预算提示后，同类后台失败保持静默，切回普通聊天仍可再次提示。 */
     @Test
     fun agentReplyPreservesSummaryBudgetNoticeUntilDismissed(): Unit = runBlocking {
-        AgentHttpServer { _, _ -> AgentHttpServer.Reply(groupReply("Agent reply.")) }.use { server ->
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(groupReply("Budget reply $index."))
+        }.use { server ->
             configure(server)
-            val previousBudget = AppModel.summaryResponseTokens
             val id = mChats.createSession(
                 characterId = mCharacter,
                 title = "Summary warning",
@@ -379,29 +385,44 @@ class AgentConversationFlowTest {
             try {
                 // 只让摘要输出额度占满上下文，原始回复仍有足够预算。
                 enableContextSummary()
-                AppModel.summaryResponseTokens = 16000
+                AppModel.summaryResponseTokens = 16_000
                 mRuns.setEnabled(conversation, true)
                 mChats.createMessage(id, ChatMessage.Source.User, "Earlier context. ".repeat(100))
                 withModel(::ChatViewModel) { vm ->
-                    val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
                     vm.emit(ChatUiIntent.Init(id.toString()))
-                    withTimeout(15_000) { states.first() }
+                    awaitSingleBudgetState(vm) { true }
                     vm.emit(ChatUiIntent.ChangeInputDraft("Keep latest."))
                     vm.emit(ChatUiIntent.SendMessage)
-                    withTimeout(20_000) {
-                        states.first {
-                            it.conversationState.summaryBudgetNoticeResId == R.string.summary_output_budget_too_high_title &&
-                                it.conversationState.generationState == ChatGenerationState.Idle &&
-                                mChats.getLatestMessageBySessionId(id)?.content == "Agent reply."
-                        }
+                    awaitSingleBudgetState(vm) {
+                        it.conversationState.summaryBudgetNoticeResId == R.string.summary_output_budget_too_high_title &&
+                            mChats.getLatestMessageBySessionId(id)?.content == "Budget reply 1."
                     }
                     vm.emit(ChatUiIntent.DismissSummaryBudgetNotice)
-                    withTimeout(5000) { states.first { it.conversationState.summaryBudgetNoticeResId == null } }
+                    awaitSingleBudgetState(vm) { it.conversationState.summaryBudgetNoticeResId == null }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Continue the scene."))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    val repeated = awaitSingleBudgetState(vm) {
+                        mChats.getLatestMessageBySessionId(id)?.content == "Budget reply 2."
+                    }
+                    assertEquals(null, repeated.conversationState.summaryBudgetNoticeResId)
                 }
-                assertEquals(1, server.requests.size)
+                assertEquals(listOf(true, true), server.requests.map { it.has("tools") })
+                // 同一会话切回普通回复时，先确认旧横幅没有恢复，再触发下一次失败。
+                mRuns.setEnabled(conversation, false)
+                withModel(::ChatViewModel) { vm ->
+                    vm.emit(ChatUiIntent.Init(id.toString()))
+                    awaitSingleBudgetState(vm) { it.conversationState.summaryBudgetNoticeResId == null }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Continue without tools."))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    awaitSingleBudgetState(vm) {
+                        it.conversationState.summaryBudgetNoticeResId == R.string.summary_output_budget_too_high_title &&
+                            mChats.getLatestMessageBySessionId(id)?.content == "Budget reply 3."
+                    }
+                }
+                assertEquals(3, server.requests.size)
+                assertFalse(server.requests.last().has("tools"))
                 assertEquals(null, mChats.getLatestSummary(id))
             } finally {
-                AppModel.summaryResponseTokens = previousBudget
                 mKoin.get<AgentRunManager>().stop(conversation)
                 mChats.deleteSession(id)
             }
@@ -541,6 +562,172 @@ class AgentConversationFlowTest {
         }
     }
 
+    /** 单聊 Agent 在预算过高时继续回复，重进页面可从横幅打开摘要设置。 */
+    @Test
+    fun singleAgentBudgetNoticeReopensSettingsAndMergesRepeatedFailures(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(groupReply("Single budget reply $index."))
+        }.use { server ->
+            configure(server)
+            enableContextSummary()
+            AppModel.summaryResponseTokens = 16_000
+            val id = mChats.createSession(
+                characterId = mCharacter,
+                title = "Single summary budget",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Single(id)
+            try {
+                // 摘要输出预算耗尽上下文，原会话模型仍有足够的回复额度。
+                mChats.createMessage(
+                    id,
+                    ChatMessage.Source.User,
+                    "Earlier story context. ".repeat(60)
+                )
+                mRuns.setEnabled(conversation, true)
+                withModel(::ChatViewModel) { vm ->
+                    vm.emit(ChatUiIntent.Init(id.toString()))
+                    awaitSingleBudgetState(vm) { true }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Continue the scene."))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    awaitSingleBudgetState(vm) { state ->
+                        state.conversationState.summaryBudgetNoticeResId == R.string.summary_output_budget_too_high_title &&
+                            mChats.getLatestMessageBySessionId(id)?.content == "Single budget reply 1."
+                    }
+                }
+                // 横幅随会话保留，点击沿用摘要设置路由并隐藏同类后续提示。
+                withModel(::ChatViewModel) { vm ->
+                    vm.emit(ChatUiIntent.Init(id.toString()))
+                    awaitSingleBudgetState(vm) {
+                        it.conversationState.summaryBudgetNoticeResId == R.string.summary_output_budget_too_high_title
+                    }
+                    val settings = async(start = CoroutineStart.UNDISPATCHED) {
+                        val event = withTimeout(15_000) { vm.viewEventFlow.first() }
+                        event.consumeIfNotHandled {
+                            val activity = it as AppViewEvent.StartActivity
+                            assertEquals(MainActivity::class.java, activity.activity)
+                            assertEquals(
+                                Route.SummarySettings.name,
+                                activity.extras?.getString(MainActivity.EXTRA_ROUTE)
+                            )
+                        }
+                    }
+                    vm.emit(ChatUiIntent.OpenSummarySettings)
+                    assertTrue(settings.await())
+                    awaitSingleBudgetState(vm) { it.conversationState.summaryBudgetNoticeResId == null }
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Continue from this point. ".repeat(60)))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    val replied = awaitSingleBudgetState(vm) {
+                        mChats.getLatestMessageBySessionId(id)?.content == "Single budget reply 2."
+                    }
+                    assertEquals(null, replied.conversationState.summaryBudgetNoticeResId)
+                }
+                assertEquals(null, mChats.getLatestSummary(id))
+                assertEquals(2, server.requests.size)
+                assertTrue(server.requests.all { request -> request.has("tools") })
+            } finally {
+                mKoin.get<AgentRunManager>().stop(conversation)
+                mChats.deleteSession(id)
+            }
+        }
+    }
+
+    /** 群聊 Agent 摘要截断时仍完成批次，下一次成功落库清除原提示。 */
+    @Test
+    fun groupAgentShowsTruncatedSummaryNoticeUntilSummaryCommits(): Unit = runBlocking {
+        AgentHttpServer { index, request ->
+            val response = when {
+                index == 1 -> groupReply("Incomplete history.", finishReason = "length")
+                request.has("tools") -> groupReply("Group budget reply $index.")
+                else -> groupReply("Complete group history.")
+            }
+            AgentHttpServer.Reply(response)
+        }.use { server ->
+            configure(server)
+            enableContextSummary()
+            AppModel.summaryResponseTokens = 256
+            val db = mKoin.get<AppDatabase>()
+            val characters = db.getCharacterDao()
+            mOtherCharacter = characters.insertOrReplace(
+                requireNotNull(characters.getCharacterById(mCharacter)).copy(
+                    id = 0,
+                    name = "Second guide"
+                )
+            )
+            mGroup = mGroups.createSession(
+                title = "Group summary budget",
+                characterIds = listOf(mCharacter, mOtherCharacter),
+                activationStrategy = GroupChatSession.ActivationStrategy.List,
+                allowSelfResponses = false,
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Group(mGroup)
+            val summaries = db.getGroupChatSummaryDao()
+            mGroups.createMessage(
+                sessionId = mGroup,
+                source = GroupChatMessage.Source.User,
+                content = "Earlier group story context. ".repeat(60),
+                speakerCharacterId = null,
+                speakerNameSnapshot = "Player",
+            )
+            try {
+                mRuns.setEnabled(conversation, true)
+                withModel(::GroupChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                    vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                    withTimeout(15_000) { states.first() }
+                    // 截断的候选不能写库，两个成员继续使用原历史。
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Continue the group scene."))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    withTimeout(20_000) {
+                        states.first { state ->
+                            state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                                state.conversationState.summaryBudgetNoticeResId == R.string.summary_token_limit_title &&
+                                state.conversationState.messages.any { it.content == "Group budget reply 3." }
+                        }
+                    }
+                    assertEquals(null, summaries.getLatest(mGroup))
+
+                    // 下一批次完成摘要后，即使用户没有关闭横幅，提示也应消失。
+                    vm.emit(
+                        GroupChatUiIntent.ChangeInputDraft(
+                            "Continue the group story. ".repeat(
+                                60
+                            )
+                        )
+                    )
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    withTimeout(20_000) {
+                        states.first { state ->
+                            state.conversationState.generationState == GroupChatGenerationState.Idle &&
+                                state.conversationState.summaryBudgetNoticeResId == null &&
+                                state.conversationState.messages.any { it.content == "Group budget reply 6." }
+                        }
+                    }
+                }
+                assertEquals("Complete group history.", summaries.getLatest(mGroup)?.content)
+                assertEquals(6, server.requests.size)
+                assertEquals(
+                    listOf(false, true, true, false, true, true),
+                    server.requests.map { it.has("tools") })
+            } finally {
+                mKoin.get<AgentRunManager>().stop(conversation)
+            }
+        }
+    }
+
+    /** 等到单聊回复与所需提示状态均可检查。 */
+    private suspend fun awaitSingleBudgetState(
+        vm: ChatViewModel,
+        predicate: suspend (ChatUiState.Normal) -> Boolean,
+    ): ChatUiState.Normal = withTimeout(20_000) {
+        vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>().first { state ->
+            state.conversationState.generationState == ChatGenerationState.Idle && predicate(state)
+        }
+    }
+
     /** 使用普通 Raw 摘要触发已选输入预算阈值，保留发送本轮的新消息。 */
     private fun enableContextSummary() {
         enableAutoSummary()
@@ -673,11 +860,11 @@ class AgentConversationFlowTest {
         }
     }
 
-    private fun groupReply(content: String): String = jsonObject(
+    private fun groupReply(content: String, finishReason: String = "stop"): String = jsonObject(
         "choices" to jsonArray(
             listOf(
                 jsonObject(
-                    "finish_reason" to "stop",
+                    "finish_reason" to finishReason,
                     "message" to jsonObject("role" to "assistant", "content" to content),
                 )
             )

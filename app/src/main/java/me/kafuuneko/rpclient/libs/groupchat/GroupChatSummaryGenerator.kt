@@ -63,7 +63,7 @@ class GroupChatSummaryGenerator(
      * @param templates 本批固定的预设。
      * @param schedule 包含本批次已发布消息的调度快照。
      * @param summary 暂存本批候选摘要的协调器。
-     * @param onCommitted 通知仍在等待结果的页面清理摘要提示。
+     * @param redisplayDismissedNotice 普通群聊允许重显已关闭的同类提示，后台 Agent 默认保持静默。
      * @param onFailure 通知页面预算或图片失败。应用作用域只持久化必要的暂停状态。
      * @return 使用最终生效记忆构建的当前发言请求。
      */
@@ -72,7 +72,7 @@ class GroupChatSummaryGenerator(
         templates: PromptTemplateSnapshot,
         schedule: GroupChatReplySchedule,
         summary: PreReplySummaryCoordinator<GeneratedGroupSummaryCandidate>,
-        onCommitted: () -> Unit = {},
+        redisplayDismissedNotice: Boolean = false,
         onFailure: (suspend (Exception) -> Unit)? = null,
     ): PreparedGroupRequest {
         // 当前角色的模型在原请求、试算与回退间固定，后续角色按他们自己的模型校验。
@@ -81,7 +81,11 @@ class GroupChatSummaryGenerator(
             mProviderSelectionResolver.requireCharacterProvider(speaker.character)
         }
         val reportFailure: suspend (Exception) -> Unit = { error ->
-            budgetNotices.report(batch.sessionId, error)
+            budgetNotices.report(
+                batch.sessionId,
+                error,
+                redisplayDismissed = redisplayDismissedNotice
+            )
             if (onFailure != null) {
                 onFailure(error)
             } else if (classifyGenerationFailure(error) is GenerationFailure.Image) {
@@ -145,11 +149,7 @@ class GroupChatSummaryGenerator(
                 attemptPreReplySummary(reportFailure) {
                     currentCoroutineContext().ensureActive()
                     commit(batch.sessionId, candidate)
-                }?.let {
-                    budgetNotices.clear(batch.sessionId)
-                    onCommitted()
-                    true
-                } ?: false
+                } != null
             },
         )
     }
@@ -168,6 +168,8 @@ class GroupChatSummaryGenerator(
                 summaryIdToUpdate = candidate.prepared.summaryIdToUpdate,
                 expectedSnapshot = candidate.prepared.inputSnapshot,
             )
+            // 整批校验并保存后再清理，离页取消也不会遗留已解决的问题。
+            budgetNotices.clear(sessionId)
         }
     }
 
