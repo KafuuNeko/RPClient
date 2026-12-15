@@ -33,6 +33,7 @@ import me.kafuuneko.rpclient.feature.main.model.Route
 import me.kafuuneko.rpclient.feature.main.model.items.toUiModel
 import me.kafuuneko.rpclient.feature.main.model.toImportCharacterItem
 import me.kafuuneko.rpclient.feature.main.model.toMainProviderItem
+import me.kafuuneko.rpclient.feature.main.presentation.MainAgentSummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainAppearanceSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainChatDataManagementState
 import me.kafuuneko.rpclient.feature.main.presentation.MainChatImportLoadState
@@ -43,6 +44,7 @@ import me.kafuuneko.rpclient.feature.main.presentation.MainHomeResourceState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeSelectionState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeState
 import me.kafuuneko.rpclient.feature.main.presentation.MainImageSendState
+import me.kafuuneko.rpclient.feature.main.presentation.MainMemorySummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainPage
 import me.kafuuneko.rpclient.feature.main.presentation.MainPromptBehaviorState
 import me.kafuuneko.rpclient.feature.main.presentation.MainProviderPostProcessingState
@@ -50,6 +52,7 @@ import me.kafuuneko.rpclient.feature.main.presentation.MainProviderSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainRecentChatsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainRecentGroupChatsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainRecentStoriesState
+import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsDestination
 import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainSummaryInjectionState
 import me.kafuuneko.rpclient.feature.main.presentation.MainSummarySettingsState
@@ -57,6 +60,7 @@ import me.kafuuneko.rpclient.feature.main.presentation.MainUiIntent
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiState
 import me.kafuuneko.rpclient.feature.main.presentation.MainUserAvatarState
 import me.kafuuneko.rpclient.feature.main.presentation.MainUserIdentityState
+import me.kafuuneko.rpclient.feature.main.presentation.MainVectorSummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainViewEvent
 import me.kafuuneko.rpclient.feature.main.presentation.MainWorldInfoBudgetState
 import me.kafuuneko.rpclient.feature.main.presentation.buildProviderSettingsState
@@ -82,6 +86,8 @@ import me.kafuuneko.rpclient.feature.vectorsettings.VectorSettingsActivity
 import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.PrivacyNoticeModel
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.chat.ChatArchive
@@ -99,7 +105,9 @@ import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionRole
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.summary.SUMMARY_CONTEXT_PERCENT_RANGE
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.ContentSearchRepository
@@ -112,6 +120,7 @@ import me.kafuuneko.rpclient.libs.room.repository.StoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.search.SearchIndexState
 import me.kafuuneko.rpclient.libs.search.SearchKind
+import me.kafuuneko.rpclient.libs.vector.VectorRepository
 import me.kafuuneko.rpclient.model.HomeRecentMode
 import me.kafuuneko.rpclient.ui.theme.AppThemeManager
 import me.kafuuneko.rpclient.utils.stripThinkBlocks
@@ -146,6 +155,10 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     private val mStoryRepository by inject<StoryRepository>()
     private val mFileRepository by inject<FileRepository>()
     private val mChatArchiveRepository by inject<ChatArchiveRepository>()
+    private val mVectorRepository by inject<VectorRepository>()
+    private val mAgentRunRepository by inject<AgentRunRepository>()
+    private val mToolConfigRepository by inject<ToolConfigRepository>()
+    private val mMcpRepository by inject<McpRepository>()
     private val mAppThemeManager by inject<AppThemeManager>()
     private val mContext by inject<Context>()
 
@@ -201,13 +214,23 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             required
         }
         // 装配首页与设置全量状态，并按版本检查结果挂载隐私说明弹窗。
+        val initialDestination = if (intent.route == Route.SummarySettings) {
+            MainSettingsDestination.Summary
+        } else {
+            MainSettingsDestination.Overview
+        }
         MainUiState.Normal(
             selectedPage = when (intent.route) {
                 Route.Main -> MainPage.Home
                 Route.Setting, Route.SummarySettings -> MainPage.Settings
             },
             homeState = buildHomeState(),
-            settingsState = buildSettingsState(providers, selectedProvider, allProviders),
+            settingsState = buildSettingsState(
+                providers = providers,
+                selectedProvider = selectedProvider,
+                allProviders = allProviders,
+                destination = initialDestination,
+            ),
             dialogState = if (showPrivacyNotice) {
                 MainDialogState.PrivacyNotice
             } else {
@@ -239,7 +262,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         ).setup()
     }
 
-    /** 处理返回键操作，摘要设置快捷入口直接返回调用页面。 */
+    /** 处理返回键操作，二级设置页优先退回设置首页，摘要设置快捷入口直接返回调用页面。 */
     @UiIntentObserver(MainUiIntent.Back::class)
     private suspend fun onBack() {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
@@ -258,6 +281,21 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         if (uiState.homeState.activeSelection != null) {
             onExitMultiSelect()
             return
+        }
+        // 二级设置页退回概览目录；若通过摘要快捷路由直达，则直接结束页面回到调用会话。
+        if (
+            uiState.selectedPage == MainPage.Settings
+            && uiState.settingsState.destination != MainSettingsDestination.Overview
+        ) {
+            mUserNameSaveJob?.join()
+            val leaveSummaryShortcut = uiState.initialRoute == Route.SummarySettings
+                && uiState.settingsState.destination == MainSettingsDestination.Summary
+            if (!leaveSummaryShortcut) {
+                uiState.copy(
+                    settingsState = uiState.settingsState.copy(destination = MainSettingsDestination.Overview),
+                ).setup()
+                return
+            }
         }
         if (uiState.selectedPage != MainPage.Home && uiState.initialRoute != Route.SummarySettings) {
             uiState.copy(selectedPage = MainPage.Home).setup()
@@ -705,11 +743,51 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         }
     }
 
-    /** 切换主页底部导航标签页（首页 / 设置）。 */
+    /** 切换主页底部导航标签页（首页 / 设置），切回时复位设置页为概览目录。 */
     @UiIntentObserver(MainUiIntent.SelectPage::class)
     private fun onSelectPage(intent: MainUiIntent.SelectPage) {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
-        uiState.copy(selectedPage = intent.page).setup()
+        uiState.copy(
+            selectedPage = intent.page,
+            settingsState = uiState.settingsState.copy(destination = MainSettingsDestination.Overview),
+        ).setup()
+    }
+
+    /**
+     * 打开指定的二级设置视图。
+     *
+     * @param intent 目标二级设置页标识。
+     */
+    @UiIntentObserver(MainUiIntent.OpenSettingsSubPage::class)
+    private fun onOpenSettingsSubPage(intent: MainUiIntent.OpenSettingsSubPage) {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        if (
+            intent.destination == MainSettingsDestination.Generation
+            && uiState.settingsState.providerState !is MainProviderSettingsState.Available
+        ) {
+            return
+        }
+        uiState.copy(
+            selectedPage = MainPage.Settings,
+            settingsState = uiState.settingsState.copy(destination = intent.destination),
+        ).setup()
+    }
+
+    /** 打开全局当前模型的快捷切换弹窗。 */
+    @UiIntentObserver(MainUiIntent.ShowProviderPickerDialog::class)
+    private fun onShowProviderPickerDialog() {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        if (!uiState.canOpenDialog()) return
+        if (uiState.settingsState.providerState !is MainProviderSettingsState.Available) return
+        uiState.copy(dialogState = MainDialogState.SelectProvider).setup()
+    }
+
+    /** 打开扮演用户输出位置单选弹窗。 */
+    @UiIntentObserver(MainUiIntent.ShowImpersonationOutputDialog::class)
+    private fun onShowImpersonationOutputDialog() {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        if (!uiState.canOpenDialog()) return
+        uiState.copy(dialogState = MainDialogState.SelectImpersonationOutput).setup()
     }
 
     /** 观察持久索引状态，只更新对应面板并撤销已经过期的确认窗口。 */
@@ -828,8 +906,15 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     private fun onSelectImpersonationOutput(intent: MainUiIntent.SelectImpersonationOutput) {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
         AppModel.impersonationOutput = intent.output.key
-        uiState.copy(settingsState = uiState.settingsState.copy(impersonationOutput = intent.output))
-            .setup()
+        val nextDialog = if (uiState.dialogState == MainDialogState.SelectImpersonationOutput) {
+            MainDialogState.None
+        } else {
+            uiState.dialogState
+        }
+        uiState.copy(
+            dialogState = nextDialog,
+            settingsState = uiState.settingsState.copy(impersonationOutput = intent.output),
+        ).setup()
     }
 
     /** 保存故事 Markdown 预览偏好，并同步设置页状态。 */
@@ -1032,6 +1117,16 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         AppViewEvent.StartActivity(
             activity = VectorSettingsActivity::class.java,
             extras = Bundle().apply { putBoolean(VectorSettingsActivity.EXTRA_MANAGE, true) },
+        ).tryEmit()
+    }
+
+    /** 打开统一的世界书全局设置页（包含 Token 预算与语义召回配置）。 */
+    @UiIntentObserver(MainUiIntent.OpenWorldBookSettings::class)
+    private fun onOpenWorldBookSettings() {
+        if (!isStateOf<MainUiState.Normal>()) return
+        AppViewEvent.StartActivity(
+            activity = VectorSettingsActivity::class.java,
+            extras = Bundle().apply { putBoolean(VectorSettingsActivity.EXTRA_MANAGE, false) },
         ).tryEmit()
     }
 
@@ -1344,9 +1439,15 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         val selectedProvider = providers.firstOrNull { it.id == intent.providerId } ?: return
         val current = getOrNull<MainUiState.Normal>() ?: return
         val promptBehaviorState = current.settingsState.promptBehaviorState
+        val nextDialog = if (current.dialogState == MainDialogState.SelectProvider) {
+            MainDialogState.None
+        } else {
+            current.dialogState
+        }
         // 刷新模型供应商面板及后处理能力状态
         current.copy(
             selectedPage = MainPage.Settings,
+            dialogState = nextDialog,
             settingsState = current.settingsState.copy(
                 providerState = buildProviderSettingsState(providers, selectedProvider),
                 promptBehaviorState = promptBehaviorState.copy(
@@ -1612,43 +1713,9 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         AppModel.defaultAgentEnabled = intent.enabled
         uiState.copy(
             settingsState = uiState.settingsState.copy(
-                promptBehaviorState = uiState.settingsState.promptBehaviorState.copy(
-                    defaultAgentEnabled = intent.enabled,
+                agentSummaryState = uiState.settingsState.agentSummaryState.copy(
+                    defaultEnabled = intent.enabled,
                 ),
-            ),
-        ).setup()
-    }
-
-    /** 修改世界书占上下文总量的百分比上限预算。 */
-    @UiIntentObserver(MainUiIntent.ChangeWorldInfoBudgetPercent::class)
-    private fun onChangeWorldInfoBudgetPercent(intent: MainUiIntent.ChangeWorldInfoBudgetPercent) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val percent = intent.value.coerceIn(minimumValue = 0, maximumValue = 100)
-        AppModel.worldInfoBudgetPercent = percent
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                worldInfoBudgetState = uiState.settingsState.worldInfoBudgetState.copy(budgetPercent = percent),
-            ),
-        ).setup()
-    }
-
-    /** 修改世界书硬性 Token 上限预算（Cap）。 */
-    @UiIntentObserver(MainUiIntent.ChangeWorldInfoBudgetCap::class)
-    private fun onChangeWorldInfoBudgetCap(intent: MainUiIntent.ChangeWorldInfoBudgetCap) {
-        updateSettingsInt(value = intent.value, minimum = 0) { value ->
-            AppModel.worldInfoBudgetCap = value
-            copy(worldInfoBudgetState = worldInfoBudgetState.copy(budgetCap = value))
-        }
-    }
-
-    /** 切换当世界书条目超出预算被裁切时是否弹出 Toast 警报。 */
-    @UiIntentObserver(MainUiIntent.ToggleWorldInfoOverflowAlert::class)
-    private fun onToggleWorldInfoOverflowAlert(intent: MainUiIntent.ToggleWorldInfoOverflowAlert) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        AppModel.worldInfoOverflowAlert = intent.enabled
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                worldInfoBudgetState = uiState.settingsState.worldInfoBudgetState.copy(overflowAlert = intent.enabled),
             ),
         ).setup()
     }
@@ -1841,14 +1908,19 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             characters = mCharacterRepository.getRecentCharacters().map { it.toUiModel() }),
     )
 
-    /** 装配设置页全量子状态（用户身份、供应商模型参数、提示词行为、预算、总结与调试）。 */
+    /** 装配设置页全量子状态（用户身份、供应商模型参数、提示词行为、预算、总结、Agent 概览与调试）。 */
     private suspend fun buildSettingsState(
         providers: List<LLMProvider>,
         selectedProvider: LLMProvider?,
         allProviders: List<LLMProvider>,
+        destination: MainSettingsDestination = MainSettingsDestination.Overview,
     ): MainSettingsState {
+        // 读取向量化服务与 Agent 子系统脱敏摘要，用于设置首页实时展示状态。
+        val (vectorSummary, worldBookRecallEnabled) = buildVectorOverview()
+        val agentSummary = buildAgentSummaryState()
         // 全量装配读取共享仓库的当前值，持续变化由状态订阅更新。
         return MainSettingsState(
+            destination = destination,
             separateThinkWhenEditing = AppModel.separateThinkWhenEditing,
             impersonationOutput = ImpersonationOutput.fromKey(AppModel.impersonationOutput),
             activePromptPresetName = mPromptPresetRepository.getActivePresetName(),
@@ -1860,6 +1932,15 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             ),
             identityState = buildIdentityState(),
             providerState = buildProviderSettingsState(providers, selectedProvider),
+            enabledProviderCount = providers.size,
+            totalProviderCount = allProviders.size,
+            vectorSummaryState = vectorSummary,
+            worldBookVectorRecallEnabled = worldBookRecallEnabled,
+            memorySummaryState = MainMemorySummaryState(
+                maxItems = AppModel.normalMemoryMaxItems.coerceAtLeast(0),
+                maxTokens = AppModel.normalMemoryMaxTokens.coerceAtLeast(0),
+            ),
+            agentSummaryState = agentSummary,
             promptBehaviorState = MainPromptBehaviorState(
                 providerPostProcessingState = selectedProvider?.let { provider ->
                     MainProviderPostProcessingState.Available(provider.postProcessingMode())
@@ -1869,7 +1950,6 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
                 maxHistoryMessages = AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
                 contextTrimmingAlert = AppModel.contextTrimmingAlert,
                 streamEnabled = AppModel.streamEnabled,
-                defaultAgentEnabled = AppModel.defaultAgentEnabled,
             ),
             worldInfoBudgetState = MainWorldInfoBudgetState(
                 budgetPercent = AppModel.worldInfoBudgetPercent.coerceIn(
@@ -1897,7 +1977,82 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
                 injectionState = buildSummaryInjectionState(readSummaryInjectionPosition()),
             ),
             debugState = MainDebugSettingsState(enabled = AppModel.debugModeEnabled),
+            appVersionName = resolveAppVersionName(),
         )
+    }
+
+    /**
+     * 读取本机向量化端点脱敏摘要与世界书语义召回状态。
+     *
+     * @return 向量化配置摘要与全局语义召回开关对。
+     */
+    private suspend fun buildVectorOverview(): Pair<MainVectorSummaryState, Boolean> {
+        return withContext(Dispatchers.IO) {
+            try {
+                // 在事务快照内读取默认连接与全部端点数量，避免状态错位。
+                val catalog = mVectorRepository.catalog()
+                val settings = catalog.settings
+                val profile = settings.profile
+                val dimension = settings.actualDimension
+                val summary = when {
+                    profile != null && dimension != null && !settings.needsRetest -> {
+                        MainVectorSummaryState.DefaultReady(
+                            profileName = profile.name,
+                            model = profile.model,
+                            dimension = dimension,
+                        )
+                    }
+
+                    profile != null -> MainVectorSummaryState.DefaultNeedsRetest(profileName = profile.name)
+                    catalog.profiles.isNotEmpty() -> {
+                        MainVectorSummaryState.ConfiguredWithoutDefault(profileCount = catalog.profiles.size)
+                    }
+
+                    else -> MainVectorSummaryState.Empty
+                }
+                summary to (settings.preferences.enabled && dimension != null)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                MainVectorSummaryState.Empty to false
+            }
+        }
+    }
+
+    /**
+     * 读取当前 Agent 策略名称、已启用 HTTP 工具数和 MCP 服务摘要。
+     *
+     * @return 用于设置首页展示的 Agent 脱敏概览。
+     */
+    private suspend fun buildAgentSummaryState(): MainAgentSummaryState {
+        return withContext(Dispatchers.IO) {
+            try {
+                // 分别读取策略、HTTP 工具与 MCP 脱敏摘要，不触发任何网络请求。
+                val activePolicy = mAgentRunRepository.policy()
+                val enabledTools = mToolConfigRepository.tools().count { tool -> tool.enabled }
+                val mcpServers = mMcpRepository.summaries()
+                MainAgentSummaryState(
+                    defaultEnabled = AppModel.defaultAgentEnabled,
+                    activePolicyBuiltin = AgentPolicy.isBuiltin(activePolicy.id),
+                    activePolicyName = activePolicy.name,
+                    enabledHttpToolCount = enabledTools,
+                    enabledMcpServerCount = mcpServers.count { server -> server.enabled },
+                    totalMcpServerCount = mcpServers.size,
+                    pendingReviewMcpToolCount = mcpServers.sumOf { server -> server.unapprovedToolCount },
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                MainAgentSummaryState(defaultEnabled = AppModel.defaultAgentEnabled)
+            }
+        }
+    }
+
+    /** 读取当前应用版本号，异常时返回空串以便界面回退显示。 */
+    private fun resolveAppVersionName(): String {
+        return runCatching {
+            mContext.packageManager.getPackageInfo(mContext.packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
     }
 
     /** 构建总结注入配置子状态（根据注入位置分别构建 System 或 InChat 配置）。 */

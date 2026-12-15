@@ -23,15 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -66,6 +60,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.LocalNetworkAccessBanner
+import me.kafuuneko.rpclient.ui.widgets.ProviderBrandBadge
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
@@ -309,6 +304,7 @@ private fun ProviderListCard(
                 ProviderBrandBadge(
                     providerType = provider.providerType,
                     isEnabled = provider.isEnabled,
+                    contentDescription = provider.providerType.name,
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(
@@ -450,43 +446,6 @@ private fun ProviderStatusDot(isEnabled: Boolean, isConfigured: Boolean) {
                 color = dotColor,
                 modifier = Modifier.size(7.dp),
             ) {}
-        }
-    }
-}
-
-@Composable
-private fun ProviderBrandBadge(
-    providerType: LLMProviderType,
-    isEnabled: Boolean,
-) {
-    val (brandColor, brandIcon) = when (providerType) {
-        LLMProviderType.ChatGPT -> Color(0xFF10A37F) to Icons.Rounded.SmartToy
-        LLMProviderType.Gemini -> Color(0xFF4E82EE) to Icons.Rounded.AutoAwesome
-        LLMProviderType.Claude -> Color(0xFFD97706) to Icons.Rounded.Psychology
-        LLMProviderType.DeepSeek -> Color(0xFF0066FF) to Icons.Rounded.Memory
-        LLMProviderType.Grok -> Color(0xFF475569) to Icons.Rounded.Bolt
-        LLMProviderType.OpenRouter -> Color(0xFF7C3AED) to Icons.Rounded.Hub
-        LLMProviderType.Custom -> MaterialTheme.colorScheme.primary to Icons.Rounded.Dns
-    }
-
-    val activeColor = if (isEnabled) brandColor else brandColor.copy(alpha = 0.4f)
-
-    AppSurface(
-        modifier = Modifier.size(42.dp),
-        shape = RoundedCornerShape(13.dp),
-        color = activeColor.copy(alpha = if (isEnabled) 0.14f else 0.08f),
-        border = BorderStroke(
-            width = 0.5.dp,
-            color = activeColor.copy(alpha = if (isEnabled) 0.28f else 0.15f)
-        ),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = brandIcon,
-                contentDescription = providerType.name,
-                tint = activeColor,
-                modifier = Modifier.size(22.dp),
-            )
         }
     }
 }

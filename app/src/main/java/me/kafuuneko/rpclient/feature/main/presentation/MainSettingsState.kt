@@ -19,14 +19,82 @@ import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 import me.kafuuneko.rpclient.libs.search.SearchIndexState
 import me.kafuuneko.rpclient.model.AppThemeMode
 
+/** 全局设置页层级路由目标，将重型配置表单收拢到对应二级视图。 */
+enum class MainSettingsDestination {
+    Overview,
+
+    UserIdentity,
+
+    Generation,
+
+    Summary,
+
+    ContextBehavior,
+
+    ImageSend
+}
+
+/** 设置首页展示的向量化服务摘要，不包含端点地址与凭据信息。 */
+sealed class MainVectorSummaryState {
+    data object Empty : MainVectorSummaryState()
+
+    data class ConfiguredWithoutDefault(val profileCount: Int) : MainVectorSummaryState()
+
+    data class DefaultReady(
+        val profileName: String,
+        val model: String,
+        val dimension: Int,
+    ) : MainVectorSummaryState()
+
+    data class DefaultNeedsRetest(val profileName: String) : MainVectorSummaryState()
+}
+
+/** 普通回复记忆召回上限摘要。 */
+data class MainMemorySummaryState(
+    val maxItems: Int = 6,
+    val maxTokens: Int = 512,
+)
+
+/** 设置首页展示的 Agent 策略、工具与 MCP 运行概览，不含端点地址与凭据。 */
+data class MainAgentSummaryState(
+    /** 新建单聊或群聊时默认是否启用 Agent 模式。 */
+    val defaultEnabled: Boolean = false,
+    /** 当前生效策略是否为内置默认平衡策略。 */
+    val activePolicyBuiltin: Boolean = true,
+    /** 当前生效自定义策略的名称，内置策略为空。 */
+    val activePolicyName: String = "",
+    /** 当前已启用的 HTTP 工具数量。 */
+    val enabledHttpToolCount: Int = 0,
+    /** 当前已启用的 MCP 服务器数量。 */
+    val enabledMcpServerCount: Int = 0,
+    /** 已配置的 MCP 服务器总数。 */
+    val totalMcpServerCount: Int = 0,
+    /** 所有 MCP 服务器中等待用户核准的工具总数。 */
+    val pendingReviewMcpToolCount: Int = 0,
+)
+
 /** 全局设置页状态树，各子状态与设置页的可渲染面板一一对应。 */
 data class MainSettingsState(
+    /** 当前设置层级所处的页面，默认展示分层概览目录。 */
+    val destination: MainSettingsDestination = MainSettingsDestination.Overview,
     /** 设置页中应用配色主题的状态。 */
     val appearanceState: MainAppearanceSettingsState,
     /** 设置页中全局用户身份区域的状态。 */
     val identityState: MainUserIdentityState,
-    /** 设置页中模型配置选择和流式开关状态。 */
+    /** 设置页中模型配置选择和参数状态。 */
     val providerState: MainProviderSettingsState,
+    /** 已启用的对话模型数量，用于模型管理入口摘要展示。 */
+    val enabledProviderCount: Int = 0,
+    /** 全部已创建的对话模型数量，用于模型管理入口摘要展示。 */
+    val totalProviderCount: Int = 0,
+    /** 向量化 API 端点配置摘要。 */
+    val vectorSummaryState: MainVectorSummaryState = MainVectorSummaryState.Empty,
+    /** 世界书全局语义召回开关状态，供世界书入口摘要展示。 */
+    val worldBookVectorRecallEnabled: Boolean = false,
+    /** 角色记忆中心普通召回额度摘要。 */
+    val memorySummaryState: MainMemorySummaryState = MainMemorySummaryState(),
+    /** Agent 与工具分组状态及子入口摘要。 */
+    val agentSummaryState: MainAgentSummaryState = MainAgentSummaryState(),
     /** 设置页中 Prompt 行为选项的状态。 */
     val promptBehaviorState: MainPromptBehaviorState,
     /** 设置页中世界书 Prompt 预算选项的状态。 */
@@ -47,6 +115,8 @@ data class MainSettingsState(
     val impersonationOutput: ImpersonationOutput = ImpersonationOutput.Message,
     /** 当前启用的自定义提示词预设名称，为空表示使用系统默认预设。 */
     val activePromptPresetName: String? = null,
+    /** 当前安装包版本名称，用于关于入口副标题展示。 */
+    val appVersionName: String = "",
 )
 
 /** 应用外观设置面板状态。 */
@@ -121,8 +191,6 @@ data class MainPromptBehaviorState(
     val contextTrimmingAlert: Boolean,
     /** 当前会话是否启用流式生成。 */
     val streamEnabled: Boolean,
-    /** 新建单聊或群聊时默认是否启用 Agent 模式。 */
-    val defaultAgentEnabled: Boolean = false,
 )
 
 /** 仅在存在当前模型配置时允许修改其 Prompt 后处理模式。 */

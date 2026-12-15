@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.vectorsettings
 
 import androidx.lifecycle.viewModelScope
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -12,9 +13,12 @@ import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorField
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorForm
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorPage
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorProfileItem
+import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorRecallParameter
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorSettingsUiIntent
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorSettingsUiState
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorSettingsUiState.Normal
+import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorWorldBookBudgetState
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
@@ -32,28 +36,30 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
 /**
- * 世界书向量设置的状态持有者。
- * - 隔离认证草稿，地址变更时清空旧凭据。
- * - 保存前测试固定文本，自动索引和聊天查询独立授权。
+ * 向量化 API 管理与统一世界书设置的状态持有者。
+ *
+ * - 入口区分纯向量化端点管理（[VectorPage.Profiles]）与世界书全局设置（[VectorPage.Recall]）。
+ * - 隔离认证草稿，地址变更时清空旧凭据，保存前以固定文本验证端点维度。
+ * - 世界书预算与召回参数通过数值弹窗或滑块即时校验并保存，不引入互斥脏状态锁。
  */
 class VectorSettingsViewModel :
     CoreViewModelWithEvent<VectorSettingsUiIntent, VectorSettingsUiState>(
-        VectorSettingsUiState.None
+        VectorSettingsUiState.None,
     ), KoinComponent {
     private val mRepository by inject<VectorRepository>()
-    private var mHeaders: Headers? = null
     private val mIndex by inject<VectorIndexManager>()
+    private var mHeaders: Headers? = null
     private lateinit var mCatalog: VectorCatalog
     private var mSource: VectorProfile? = null
     private var mDuplicate = false
     private var mRoot = VectorPage.Recall
 
-    /** 两个入口共享导航与草稿生命周期，首次打开不发送网络请求。 */
+    /** 两个入口共享数据加载与草稿生命周期，首次打开不发送网络请求。 */
     @UiIntentObserver(VectorSettingsUiIntent.Init::class)
     private fun onInit(intent: VectorSettingsUiIntent.Init) {
         if (!isStateOf<VectorSettingsUiState.None>()) return
         mRoot = if (intent.manage) VectorPage.Profiles else VectorPage.Recall
-        perform(Normal(page = mRoot)) {}
+        perform(Normal(page = mRoot, budget = readBudgetState())) {}
     }
 
     /** 退回列表、入口页或关闭页面，离开编辑器时销毁凭据草稿。 */
@@ -62,7 +68,10 @@ class VectorSettingsViewModel :
         val state = getOrNull<Normal>() ?: return
         when {
             state.busy -> VectorSettingsUiState.Finished(state).setup()
-            state.dirty -> state.copy(dialog = VectorDialog.Discard).setup()
+            state.page == VectorPage.Editor && state.dirty -> {
+                state.copy(dialog = VectorDialog.Discard).setup()
+            }
+
             else -> leave(state)
         }
     }
@@ -77,15 +86,14 @@ class VectorSettingsViewModel :
         }
     }
 
-    /** 在召回参数与服务列表之间切换，不隐式保存未提交的修改。 */
+    /** 从世界书设置页进入向量化 API 列表选择或配置默认端点。 */
     @UiIntentObserver(VectorSettingsUiIntent.SwitchPage::class)
     private fun onSwitchPage() {
-        val state = idle()?.takeUnless { it.dirty } ?: return
-        val page = if (state.page == VectorPage.Recall) VectorPage.Profiles else VectorPage.Recall
-        screen(page).setup()
+        val state = idle()?.takeIf { it.page == VectorPage.Recall } ?: return
+        screen(VectorPage.Profiles).setup()
     }
 
-    /** 新增、编辑和复制共用表单，凭据只保留存在性提示。 */
+    /** 新增、编辑和复制共用端点表单，凭据只保留存在性提示。 */
     @UiIntentObserver(VectorSettingsUiIntent.OpenEditor::class)
     private fun onOpenEditor(intent: VectorSettingsUiIntent.OpenEditor) {
         val state = idle()?.takeIf { it.page == VectorPage.Profiles } ?: return
@@ -101,8 +109,13 @@ class VectorSettingsViewModel :
             dimensions = source?.dimensions?.toString().orEmpty(),
         )
         state.copy(
-            page = VectorPage.Editor, form = form, credentials = savedCredentials(),
-            address = source?.url, dimension = source?.actualDimension, failure = null,
+            page = VectorPage.Editor,
+            form = form,
+            credentials = savedCredentials(),
+            address = source?.url,
+            dimension = source?.actualDimension,
+            dirty = false,
+            failure = null,
         ).setup()
     }
 
@@ -124,7 +137,7 @@ class VectorSettingsViewModel :
                     dialog = VectorDialog.Select(
                         name = target.name,
                         affectedBooks = count,
-                        address = target.url
+                        address = target.url,
                     ),
                 ).setup()
             } catch (error: CancellationException) {
@@ -146,41 +159,40 @@ class VectorSettingsViewModel :
 
     private fun idle() = getOrNull<Normal>()?.takeUnless { it.busy || !::mCatalog.isInitialized }
 
-    /** 地址预览显示规范化后实际调用的路径。 */
+    /** 编辑端点字段并同步规范化后的实际请求地址，地址变更立即清空未保存凭据。 */
     @UiIntentObserver(VectorSettingsUiIntent.Edit::class)
     private fun onEdit(intent: VectorSettingsUiIntent.Edit) {
-        val state = idle() ?: return
+        val state = idle()?.takeIf { it.page == VectorPage.Editor } ?: return
         val value = intent.value
-        val form = with(state.form) {
-            when (intent.field) {
-                VectorField.Name -> copy(name = value)
-                VectorField.Url -> copy(url = value)
-                VectorField.Model -> copy(model = value)
-                VectorField.Dimensions -> copy(dimensions = value)
-                VectorField.Recent -> copy(recent = value)
-                VectorField.Threshold -> copy(threshold = value)
-                VectorField.Limit -> copy(limit = value)
-            }
-        }
-        if (state.page != VectorPage.Editor) {
-            state.copy(form = form, dirty = true, failure = null).setup()
-            return
+        val form = when (intent.field) {
+            VectorField.Name -> state.form.copy(name = value)
+            VectorField.Url -> state.form.copy(url = value)
+            VectorField.Model -> state.form.copy(model = value)
+            VectorField.Dimensions -> state.form.copy(dimensions = value)
         }
         val address = embeddingUrl(form.url)
         // 修改目的地后不携带之前编辑的认证值，避免误发给其他服务器。
         if (state.address != address) mHeaders = null
-        val credentials = if (address != mSource?.url && mSource?.encryptedHeaders != null)
-            CredentialState.Clear else savedCredentials()
+        val credentials = if (address != mSource?.url && mSource?.encryptedHeaders != null) {
+            CredentialState.Clear
+        } else {
+            savedCredentials()
+        }
         state.copy(
-            form = form, dirty = true, address = address, failure = null,
+            form = form,
+            dirty = true,
+            address = address,
+            failure = null,
             credentials = if (mHeaders == null) credentials else state.credentials,
         ).setup()
     }
 
-    /** 进入不回填明文的临时编辑器。 */
+    /** 进入不回填明文的临时鉴权编辑器。 */
     @UiIntentObserver(VectorSettingsUiIntent.EditCredentials::class)
     private fun onEditCredentials() {
-        idle()?.copy(dialog = VectorDialog.Credentials)?.setup()
+        idle()?.takeIf { it.page == VectorPage.Editor }
+            ?.copy(dialog = VectorDialog.Credentials)
+            ?.setup()
     }
 
     /** 用一组新认证替换全部旧认证，空输入表示明确清空。 */
@@ -196,31 +208,26 @@ class VectorSettingsViewModel :
         // 认证信息只在内存中停留到提交或离开表单。
         mHeaders = headers
         state.copy(
-            dirty = true, dialog = null, failure = null,
+            dirty = true,
+            dialog = null,
+            failure = null,
             credentials = if (headers.size == 0) CredentialState.Clear else CredentialState.Replace,
         ).setup()
     }
 
-    /** 已生效的连接修改前提示授权与索引影响，普通参数修改独立保存。 */
+    /** 保存端点配置；修改当前生效默认连接前弹窗提醒缓存与授权变更。 */
     @UiIntentObserver(VectorSettingsUiIntent.Save::class)
     private fun onSave() {
-        val state = idle() ?: return
-        if (state.page == VectorPage.Recall) {
-            val form = state.form
-            val prefs = mCatalog.settings.preferences.copy(
-                recent = form.recent.toIntOrNull() ?: 0,
-                threshold = form.threshold.replace(',', '.').toDoubleOrNull() ?: Double.NaN,
-                limit = form.limit.toIntOrNull() ?: 0,
-            )
-            perform(state, notify = true) { mRepository.configure(prefs) }
-            return
-        }
+        val state = idle()?.takeIf { it.page == VectorPage.Editor } ?: return
         // 复测、改名和复制不会主动清空默认连接的索引。
         val source = mSource
-        val replace = source != null && !mDuplicate && source.profileId == state.current?.id &&
-            (source.url != state.address || source.model != state.form.model.trim() ||
-                source.dimensions?.toString()
-                    .orEmpty() != state.form.dimensions || mHeaders != null)
+        val replace = source != null
+            && !mDuplicate
+            && source.profileId == state.current?.id
+            && (source.url != state.address
+            || source.model != state.form.model.trim()
+            || source.dimensions?.toString().orEmpty() != state.form.dimensions
+            || mHeaders != null)
         if (replace) state.copy(dialog = VectorDialog.Replace).setup() else saveProfile(state)
     }
 
@@ -228,11 +235,16 @@ class VectorSettingsViewModel :
     private fun saveProfile(state: Normal) {
         val form = state.form
         val options = VectorOptions(
-            name = form.name, url = form.url, model = form.model,
-            dimensions = if (form.dimensions.isBlank()) null else form.dimensions.toIntOrNull()
-                ?: 0,
+            name = form.name,
+            url = form.url,
+            model = form.model,
+            dimensions = if (form.dimensions.isBlank()) {
+                null
+            } else {
+                form.dimensions.toIntOrNull() ?: 0
+            },
         )
-        perform(state, page = VectorPage.Profiles, notify = true) {
+        perform(state = state, page = VectorPage.Profiles, notify = true) {
             mRepository.saveProfile(mSource, options, mHeaders, duplicate = mDuplicate)
         }
     }
@@ -240,28 +252,128 @@ class VectorSettingsViewModel :
     /** 关闭立即生效，开启聊天查询必须确认上传目的地。 */
     @UiIntentObserver(VectorSettingsUiIntent.Toggle::class)
     private fun onToggle() {
-        val state = idle()?.takeUnless { it.dirty } ?: return
+        val state = idle()?.takeIf { it.page == VectorPage.Recall } ?: return
         val address = mCatalog.settings.profile?.url ?: return
-        if (!state.enabled) state.copy(dialog = VectorDialog.Consent(address)).setup()
-        else permissions(state, enabled = false)
+        if (!state.enabled) {
+            state.copy(dialog = VectorDialog.Consent(address)).setup()
+        } else {
+            permissions(state = state, enabled = false)
+        }
     }
 
     /** 自动索引单独授权，聊天开关不决定正文是否允许上传。 */
     @UiIntentObserver(VectorSettingsUiIntent.ToggleAutoIndex::class)
     private fun onToggleAutoIndex() {
-        val state = idle()?.takeUnless { it.dirty } ?: return
+        val state = idle()?.takeIf { it.page == VectorPage.Recall } ?: return
         val address = mCatalog.settings.profile?.url ?: return
-        if (!state.autoIndex) state.copy(dialog = VectorDialog.AutoConsent(address)).setup()
-        else permissions(state, autoIndex = false)
+        if (!state.autoIndex) {
+            state.copy(dialog = VectorDialog.AutoConsent(address)).setup()
+        } else {
+            permissions(state = state, autoIndex = false)
+        }
+    }
+
+    /** 更新世界书占输入上下文预算的百分比并持久化。 */
+    @UiIntentObserver(VectorSettingsUiIntent.ChangeBudgetPercent::class)
+    private fun onChangeBudgetPercent(intent: VectorSettingsUiIntent.ChangeBudgetPercent) {
+        val state = getOrNull<Normal>()?.takeIf { it.page == VectorPage.Recall } ?: return
+        val percent = intent.value.coerceIn(minimumValue = 0, maximumValue = 100)
+        AppModel.worldInfoBudgetPercent = percent
+        state.copy(budget = state.budget.copy(budgetPercent = percent)).setup()
+    }
+
+    /** 切换世界书条目超出独立预算时是否提示用户。 */
+    @UiIntentObserver(VectorSettingsUiIntent.ToggleBudgetOverflowAlert::class)
+    private fun onToggleBudgetOverflowAlert(
+        intent: VectorSettingsUiIntent.ToggleBudgetOverflowAlert,
+    ) {
+        val state = getOrNull<Normal>()?.takeIf { it.page == VectorPage.Recall } ?: return
+        AppModel.worldInfoOverflowAlert = intent.enabled
+        state.copy(budget = state.budget.copy(overflowAlert = intent.enabled)).setup()
+    }
+
+    /** 打开世界书预算上限或语义召回参数的数值编辑弹窗。 */
+    @UiIntentObserver(VectorSettingsUiIntent.ShowNumericDialog::class)
+    private fun onShowNumericDialog(intent: VectorSettingsUiIntent.ShowNumericDialog) {
+        val state = getOrNull<Normal>()?.takeIf { it.page == VectorPage.Recall && !it.busy }
+            ?: return
+        val draft = when (intent.parameter) {
+            VectorRecallParameter.BudgetCap -> state.budget.budgetCap.toString()
+            VectorRecallParameter.Recent -> state.recent.toString()
+            VectorRecallParameter.Threshold -> String.format(Locale.US, "%.2f", state.threshold)
+            VectorRecallParameter.Limit -> state.limit.toString()
+        }
+        state.copy(
+            dialog = VectorDialog.EditNumeric(
+                parameter = intent.parameter,
+                draftValue = draft,
+            ),
+        ).setup()
+    }
+
+    /** 更新数值编辑弹窗中的草稿文本。 */
+    @UiIntentObserver(VectorSettingsUiIntent.ChangeNumericDraft::class)
+    private fun onChangeNumericDraft(intent: VectorSettingsUiIntent.ChangeNumericDraft) {
+        val state = getOrNull<Normal>() ?: return
+        val dialog = state.dialog as? VectorDialog.EditNumeric ?: return
+        state.copy(dialog = dialog.copy(draftValue = intent.value)).setup()
+    }
+
+    /** 校验并保存数值编辑弹窗中的参数，非法输入保留弹窗并给出提示。 */
+    @UiIntentObserver(VectorSettingsUiIntent.ConfirmNumericDialog::class)
+    private fun onConfirmNumericDialog() {
+        val state = getOrNull<Normal>()?.takeIf { !it.busy } ?: return
+        val dialog = state.dialog as? VectorDialog.EditNumeric ?: return
+        val raw = dialog.draftValue.trim()
+        // 预算上限属于本地轻量偏好，校验后直接写入 AppModel 并关闭弹窗。
+        if (dialog.parameter == VectorRecallParameter.BudgetCap) {
+            val cap = raw.toIntOrNull()?.takeIf { it >= 0 }
+            if (cap == null) {
+                AppViewEvent.PopupToastMessageByResId(R.string.vector_invalid).tryEmit()
+                return
+            }
+            AppModel.worldInfoBudgetCap = cap
+            state.copy(
+                dialog = null,
+                budget = state.budget.copy(budgetCap = cap),
+            ).setup()
+            return
+        }
+        if (!::mCatalog.isInitialized) return
+        // 语义召回参数统一交由 VectorRepository 校验范围并落库。
+        val base = mCatalog.settings.preferences
+        val updated = when (dialog.parameter) {
+            VectorRecallParameter.Recent -> {
+                val value = raw.toIntOrNull()?.takeIf { it in 1..10 }
+                if (value == null) null else base.copy(recent = value)
+            }
+
+            VectorRecallParameter.Threshold -> {
+                val value = raw.replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..1.0 }
+                if (value == null) null else base.copy(threshold = value)
+            }
+
+            VectorRecallParameter.Limit -> {
+                val value = raw.toIntOrNull()?.takeIf { it in 1..20 }
+                if (value == null) null else base.copy(limit = value)
+            }
+
+            VectorRecallParameter.BudgetCap -> null
+        }
+        if (updated == null) {
+            AppViewEvent.PopupToastMessageByResId(R.string.vector_invalid).tryEmit()
+            return
+        }
+        perform(state = state, notify = true) { mRepository.configure(updated) }
     }
 
     private fun permissions(
         state: Normal,
         enabled: Boolean = state.enabled,
-        autoIndex: Boolean = state.autoIndex
+        autoIndex: Boolean = state.autoIndex,
     ) {
         val prefs = mCatalog.settings.preferences.copy(enabled = enabled, autoIndex = autoIndex)
-        perform(state) { mRepository.configure(prefs) }
+        perform(state = state) { mRepository.configure(prefs) }
     }
 
     /** 重置前展示缓存失效范围。 */
@@ -277,22 +389,19 @@ class VectorSettingsViewModel :
         val revision = mCatalog.settings.revision
         // 所有跨页面操作都校验用户确认的修订和连接版本。
         when (state.dialog) {
-            is VectorDialog.Consent -> permissions(state, enabled = true)
-            is VectorDialog.AutoConsent -> permissions(state, autoIndex = true)
-            VectorDialog.Reset -> perform(state, notify = true) { mRepository.reset(revision) }
-            VectorDialog.Discard -> leave(state)
-            is VectorDialog.Select -> perform(state) {
-                mRepository.select(
-                    revision,
-                    requireNotNull(mSource)
-                )
+            is VectorDialog.Consent -> permissions(state = state, enabled = true)
+            is VectorDialog.AutoConsent -> permissions(state = state, autoIndex = true)
+            VectorDialog.Reset -> perform(state = state, notify = true) {
+                mRepository.reset(revision)
             }
 
-            is VectorDialog.Delete -> perform(state) {
-                mRepository.delete(
-                    revision,
-                    requireNotNull(mSource)
-                )
+            VectorDialog.Discard -> leave(state)
+            is VectorDialog.Select -> perform(state = state) {
+                mRepository.select(revision, requireNotNull(mSource))
+            }
+
+            is VectorDialog.Delete -> perform(state = state) {
+                mRepository.delete(revision, requireNotNull(mSource))
             }
 
             VectorDialog.Replace -> saveProfile(state)
@@ -303,31 +412,40 @@ class VectorSettingsViewModel :
     /** 放弃本次确认。 */
     @UiIntentObserver(VectorSettingsUiIntent.Dismiss::class)
     private fun onDismiss() {
-        idle()?.copy(dialog = null)?.setup()
+        getOrNull<Normal>()?.takeUnless { it.busy }?.copy(dialog = null)?.setup()
     }
 
     private fun savedCredentials() =
         if (mSource?.encryptedHeaders != null) CredentialState.Saved else CredentialState.Empty
 
+    private fun readBudgetState() = VectorWorldBookBudgetState(
+        budgetPercent = AppModel.worldInfoBudgetPercent.coerceIn(0, 100),
+        budgetCap = AppModel.worldInfoBudgetCap.coerceAtLeast(0),
+        overflowAlert = AppModel.worldInfoOverflowAlert,
+    )
+
     /** 仅将安全的元数据投影到列表，授权弹窗使用实际请求地址。 */
     private fun screen(page: VectorPage): Normal {
         val settings = mCatalog.settings
         val prefs = settings.preferences
-        val profiles = mCatalog.profiles.map {
+        val profiles = mCatalog.profiles.map { profile ->
             VectorProfileItem(
-                id = it.profileId, name = it.name, model = it.model,
-                dimension = it.actualDimension, selected = it.profileId == prefs.defaultId,
+                id = profile.profileId,
+                name = profile.name,
+                model = profile.model,
+                dimension = profile.actualDimension,
+                selected = profile.profileId == prefs.defaultId,
             )
         }
         // 普通列表和召回页都不携带实际服务地址。
         return Normal(
             page = page,
             profiles = profiles,
-            current = profiles.firstOrNull { it.selected },
-            form = VectorForm(
-                recent = prefs.recent.toString(), threshold = prefs.threshold.toString(),
-                limit = prefs.limit.toString()
-            ),
+            current = profiles.firstOrNull { item -> item.selected },
+            budget = readBudgetState(),
+            recent = prefs.recent,
+            threshold = prefs.threshold,
+            limit = prefs.limit,
             enabled = prefs.enabled,
             autoIndex = prefs.autoIndex,
             dimension = settings.actualDimension,
@@ -337,7 +455,9 @@ class VectorSettingsViewModel :
 
     /** 后台执行读写或固定文本测试，验证失败时保留编辑草稿。 */
     private fun perform(
-        state: Normal, page: VectorPage = state.page, notify: Boolean = false,
+        state: Normal,
+        page: VectorPage = state.page,
+        notify: Boolean = false,
         block: suspend () -> Unit,
     ) {
         state.copy(busy = true, dialog = null, failure = null).setup()
@@ -352,16 +472,20 @@ class VectorSettingsViewModel :
                 mHeaders = null
                 mSource = null
                 screen(page).setup()
-                if (notify) AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_saved)
-                    .tryEmit()
+                if (notify) {
+                    AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_saved).tryEmit()
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 // 旧修订失效时重新读取，不把过时的凭据草稿转移到其他连接。
                 if (!isStateOf<Normal>()) return@launch
                 val failure = (error as? VectorException)?.failure ?: VectorFailure.Storage
-                if (failure == VectorFailure.Changed) perform(Normal(page = mRoot)) {}
-                else state.copy(dialog = null, failure = failure).setup()
+                if (failure == VectorFailure.Changed) {
+                    perform(Normal(page = mRoot, budget = readBudgetState())) {}
+                } else {
+                    state.copy(dialog = null, failure = failure).setup()
+                }
             }
         }
     }

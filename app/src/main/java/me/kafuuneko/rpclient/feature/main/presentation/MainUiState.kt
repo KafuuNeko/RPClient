@@ -47,9 +47,20 @@ internal fun MainUiState.Normal.mergeResumeRefresh(
     homeState: MainHomeState,
     settingsState: MainSettingsState,
 ): MainUiState.Normal {
+    // 保留二级设置子页位置；若生成参数页已无可用模型，则安全退回设置首页。
+    val currentDestination = this.settingsState.destination
+    val resolvedDestination = if (
+        currentDestination == MainSettingsDestination.Generation
+        && settingsState.providerState is MainProviderSettingsState.Empty
+    ) {
+        MainSettingsDestination.Overview
+    } else {
+        currentDestination
+    }
     return copy(
         homeState = homeState.preserveBrowsingFrom(this.homeState),
         settingsState = settingsState.copy(
+            destination = resolvedDestination,
             chatDataManagementState = this.settingsState.chatDataManagementState,
             // 恢复页面的读取可能挂起，索引进度以订阅期间收到的最新状态为准。
             searchIndexState = this.settingsState.searchIndexState,
@@ -89,6 +100,10 @@ sealed class MainDialogState {
         /** 当前页面是否正在执行保存操作。 */
         val isSaving: Boolean = false
     ) : MainDialogState()
+
+    data object SelectProvider : MainDialogState()
+
+    data object SelectImpersonationOutput : MainDialogState()
 
     data class EditGenerationParameter(
         /** 当前操作对应的生成参数。 */

@@ -42,6 +42,12 @@ sealed class MainUiIntent {
 
     data class SelectPage(val page: MainPage) : MainUiIntent()
 
+    data class OpenSettingsSubPage(val destination: MainSettingsDestination) : MainUiIntent()
+
+    data object ShowProviderPickerDialog : MainUiIntent()
+
+    data object ShowImpersonationOutputDialog : MainUiIntent()
+
     data class SelectThemeMode(val themeMode: AppThemeMode) : MainUiIntent()
 
     data class SelectHomeContentTab(val tab: MainHomeContentTab) : MainUiIntent()
@@ -88,6 +94,8 @@ sealed class MainUiIntent {
     data object OpenWorldBookManager : MainUiIntent()
 
     data object OpenVectorManager : MainUiIntent()
+
+    data object OpenWorldBookSettings : MainUiIntent()
 
     data object OpenProviderManager : MainUiIntent()
 
@@ -146,12 +154,6 @@ sealed class MainUiIntent {
     data class ToggleIncludeThinkInContext(val enabled: Boolean) : MainUiIntent()
 
     data class ChangeMaxPromptHistoryMessages(val value: String) : MainUiIntent()
-
-    data class ChangeWorldInfoBudgetPercent(val value: Int) : MainUiIntent()
-
-    data class ChangeWorldInfoBudgetCap(val value: String) : MainUiIntent()
-
-    data class ToggleWorldInfoOverflowAlert(val enabled: Boolean) : MainUiIntent()
 
     data class ToggleContextTrimmingAlert(val enabled: Boolean) : MainUiIntent()
 

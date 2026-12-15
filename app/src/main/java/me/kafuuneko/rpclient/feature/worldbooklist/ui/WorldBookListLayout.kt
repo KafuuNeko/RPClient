@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
@@ -57,6 +58,7 @@ import me.kafuuneko.rpclient.libs.vector.VectorIndexStatus
 import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppWarningDialog
+import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionActions
@@ -65,6 +67,8 @@ import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsTile
 import me.kafuuneko.rpclient.ui.widgets.RpTagRow
 import me.kafuuneko.rpclient.ui.widgets.SettingsActionRow
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
@@ -161,12 +165,25 @@ private fun WorldBookListNormal(
                 )
             }
             if (!selectionMode) item {
-                SettingsActionRow(
-                    icon = Icons.AutoMirrored.Rounded.ManageSearch,
-                    title = stringResource(R.string.vector_settings),
-                    enabled = enabled,
-                    onClick = { WorldBookListUiIntent.VectorSettings.emit() },
-                )
+                RpSettingsGroup {
+                    RpSettingsTile(
+                        icon = Icons.AutoMirrored.Rounded.ManageSearch,
+                        iconColor = AccentEmeraldColor,
+                        iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
+                        title = stringResource(R.string.settings_world_book_title),
+                        subtitle = stringResource(R.string.settings_world_book_desc),
+                        enabled = enabled,
+                        onClick = { WorldBookListUiIntent.VectorSettings.emit() },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                    )
+                }
             }
             item {
                 RpSectionHeader(

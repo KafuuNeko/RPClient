@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -43,9 +44,13 @@ import me.kafuuneko.rpclient.feature.main.model.MainGenerationParameter
 import me.kafuuneko.rpclient.feature.main.model.Route
 import me.kafuuneko.rpclient.feature.main.presentation.MainDialogState
 import me.kafuuneko.rpclient.feature.main.presentation.MainPage
+import me.kafuuneko.rpclient.feature.main.presentation.MainProviderSettingsState
+import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsDestination
+import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiIntent
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiState
 import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
+import me.kafuuneko.rpclient.libs.chat.ImpersonationOutput
 import me.kafuuneko.rpclient.libs.defaults.DefaultNames
 import me.kafuuneko.rpclient.libs.search.SearchIndexState
 import me.kafuuneko.rpclient.model.TokenPreset
@@ -53,10 +58,14 @@ import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppInputDialog
 import me.kafuuneko.rpclient.ui.dialog.AppPromptEditorDialog
+import me.kafuuneko.rpclient.ui.dialog.AppSingleChoiceDialog
+import me.kafuuneko.rpclient.ui.dialog.AppSingleChoiceOption
 import me.kafuuneko.rpclient.ui.dialog.LoadingDialog
 import me.kafuuneko.rpclient.ui.dialog.NumericEditDialog
 import me.kafuuneko.rpclient.ui.dialog.NumericEditQuickOption
 import me.kafuuneko.rpclient.ui.dialog.PrivacyNoticeDialog
+import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialog
+import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialogItem
 import me.kafuuneko.rpclient.ui.dialog.SliderConfig
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
@@ -71,8 +80,11 @@ fun MainLayout(
 ) {
     val focusManager = LocalFocusManager.current
     BackHandler(enabled = uiState is MainUiState.Normal) {
-        // 快捷入口可能直接结束 Activity，先提交数值输入框里尚未保存的修改。
-        if ((uiState as? MainUiState.Normal)?.initialRoute == Route.SummarySettings) {
+        // 离开二级设置页或摘要快捷入口前先提交数值与文本输入框里尚未保存的修改。
+        val normal = uiState as? MainUiState.Normal
+        val inSettingsSubPage = normal?.selectedPage == MainPage.Settings
+            && normal.settingsState.destination != MainSettingsDestination.Overview
+        if (normal?.initialRoute == Route.SummarySettings || inSettingsSubPage) {
             focusManager.clearFocus()
         }
         MainUiIntent.Back.emit()
@@ -104,38 +116,46 @@ private fun MainNormal(
                 .background(pageCanvasColor(MaterialTheme.colorScheme.background)),
         ) {
             // 滚动内容单独记录为后景，底栏不会把后方卡片擦成壁纸。
+            val inSettingsSubPage = uiState.selectedPage == MainPage.Settings
+                && uiState.settingsState.destination != MainSettingsDestination.Overview
+            val saveableKey = if (uiState.selectedPage == MainPage.Settings) {
+                "${uiState.selectedPage.name}:${uiState.settingsState.destination.name}"
+            } else {
+                uiState.selectedPage.name
+            }
             PageOverlayHost(
                 content = {
-                    pageStateHolder.SaveableStateProvider(uiState.selectedPage.name) {
+                    pageStateHolder.SaveableStateProvider(saveableKey) {
                         when (uiState.selectedPage) {
                             MainPage.Home -> MainHomePage(uiState.homeState, emit)
                             MainPage.Settings -> MainSettingsPage(
                                 state = uiState.settingsState,
                                 emit = emit,
-                                startAtSummary = uiState.initialRoute == Route.SummarySettings,
                             )
                         }
                     }
                 },
                 overlay = {
-                    Box(Modifier.fillMaxSize()) {
-                        val selectionState = uiState.homeState.activeSelection
-                        val barModifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 24.dp, vertical = 16.dp)
-                            .navigationBarsPadding()
-                        if (selectionState != null && uiState.selectedPage == MainPage.Home) {
-                            MultiSelectBottomBar(
-                                modifier = barModifier,
-                                selectedCount = selectionState.selectedItems.size,
-                                emit = emit,
-                            )
-                        } else {
-                            MainBottomBar(
-                                modifier = barModifier,
-                                selectedPage = uiState.selectedPage,
-                                emit = emit
-                            )
+                    if (!inSettingsSubPage) {
+                        Box(Modifier.fillMaxSize()) {
+                            val selectionState = uiState.homeState.activeSelection
+                            val barModifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 24.dp, vertical = 16.dp)
+                                .navigationBarsPadding()
+                            if (selectionState != null && uiState.selectedPage == MainPage.Home) {
+                                MultiSelectBottomBar(
+                                    modifier = barModifier,
+                                    selectedCount = selectionState.selectedItems.size,
+                                    emit = emit,
+                                )
+                            } else {
+                                MainBottomBar(
+                                    modifier = barModifier,
+                                    selectedPage = uiState.selectedPage,
+                                    emit = emit,
+                                )
+                            }
                         }
                     }
                 },
@@ -145,6 +165,7 @@ private fun MainNormal(
 
     DialogSwitch(
         dialogState = uiState.dialogState,
+        settingsState = uiState.settingsState,
         searchIndexState = uiState.settingsState.searchIndexState.takeIf { uiState.selectedPage == MainPage.Settings },
         emit = emit,
     )
@@ -239,6 +260,7 @@ private fun MultiSelectBottomBar(
 @Composable
 private fun DialogSwitch(
     dialogState: MainDialogState,
+    settingsState: MainSettingsState,
     searchIndexState: SearchIndexState?,
     emit: MainUiIntent.() -> Unit,
 ) {
@@ -321,6 +343,46 @@ private fun DialogSwitch(
             confirmEnabled = dialogState.title.isNotBlank() && !dialogState.isSaving,
             isConfirmLoading = dialogState.isSaving,
             onConfirm = { MainUiIntent.ConfirmItemRename.emit() },
+        )
+
+        MainDialogState.SelectProvider -> {
+            val available = settingsState.providerState as? MainProviderSettingsState.Available
+            if (available != null) {
+                ProviderPickerDialog(
+                    onDismissRequest = { MainUiIntent.DismissDialog.emit() },
+                    providers = available.providers.map { provider ->
+                        ProviderPickerDialogItem(
+                            id = provider.id,
+                            name = provider.name,
+                            providerType = provider.providerType,
+                            model = provider.model,
+                            isEnabled = provider.isEnabled,
+                            isConfigured = provider.isConfigured,
+                        )
+                    },
+                    selectedProviderId = available.selectedProviderId,
+                    onSelect = { providerId -> MainUiIntent.SelectProvider(providerId).emit() },
+                    manageText = stringResource(R.string.manage),
+                    onManage = {
+                        MainUiIntent.DismissDialog.emit()
+                        MainUiIntent.OpenProviderManager.emit()
+                    },
+                )
+            }
+        }
+
+        MainDialogState.SelectImpersonationOutput -> AppSingleChoiceDialog(
+            onDismissRequest = { MainUiIntent.DismissDialog.emit() },
+            title = stringResource(R.string.user_writing_output_title),
+            badgeIcon = Icons.Rounded.Edit,
+            options = ImpersonationOutput.entries.map { choice ->
+                AppSingleChoiceOption(
+                    value = choice,
+                    title = stringResource(choice.titleRes()),
+                )
+            },
+            selectedValue = settingsState.impersonationOutput,
+            onSelect = { choice -> MainUiIntent.SelectImpersonationOutput(choice).emit() },
         )
 
         is MainDialogState.EditGenerationParameter -> NumericEditDialog(

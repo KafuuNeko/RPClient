@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -41,7 +42,8 @@ internal fun ImageSendPanel(state: MainImageSendState, emit: MainUiIntent.() -> 
         ) {
             Text(
                 text = stringResource(R.string.image_send_title),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
             )
             // 窄屏与较长译文允许换行，避免模式按钮挤压参数输入。
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

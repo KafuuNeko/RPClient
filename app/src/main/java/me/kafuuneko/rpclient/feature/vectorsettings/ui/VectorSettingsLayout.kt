@@ -2,316 +2,881 @@ package me.kafuuneko.rpclient.feature.vectorsettings.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Numbers
+import androidx.compose.material.icons.rounded.ScatterPlot
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.CredentialState
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorDialog
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorField
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorPage
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorProfileItem
-import me.kafuuneko.rpclient.ui.widgets.SettingsActionRow
+import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorRecallParameter
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorSettingsUiIntent as Intent
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorSettingsUiState
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorSettingsUiState.Normal
+import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorWorldBookBudgetState
 import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
+import me.kafuuneko.rpclient.ui.dialog.NumericEditDialog
+import me.kafuuneko.rpclient.ui.dialog.NumericEditQuickOption
+import me.kafuuneko.rpclient.ui.dialog.SliderConfig
+import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
+import me.kafuuneko.rpclient.ui.theme.AccentBlueColor
+import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
+import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
+import me.kafuuneko.rpclient.ui.theme.AccentSkyColor
+import me.kafuuneko.rpclient.ui.theme.AccentVioletColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
+import me.kafuuneko.rpclient.ui.widgets.AppCard
+import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
+import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageButton
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
+import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
+import me.kafuuneko.rpclient.ui.widgets.RpPanel
+import me.kafuuneko.rpclient.ui.widgets.RpPercentageSlider
+import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsDivider
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsSwitchTile
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsTile
-import me.kafuuneko.rpclient.ui.widgets.SettingsSection
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsValueTile
+import me.kafuuneko.rpclient.ui.widgets.RpTagPill
+import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 
-/** 本机向量端点、隐私授权与查询范围设置。 */
+/** 向量化 API 管理与统一世界书设置主入口，遵循项目卡片与壁纸透明画布规范。 */
 @Composable
-fun VectorSettingsLayout(uiState: VectorSettingsUiState, emit: Intent.() -> Unit) {
+fun VectorSettingsLayout(
+    uiState: VectorSettingsUiState,
+    emit: Intent.() -> Unit,
+) {
     BackHandler(enabled = uiState is Normal) { Intent.Back.emit() }
     when (uiState) {
         VectorSettingsUiState.None -> Unit
         is Normal -> {
-            SettingsContent(uiState, emit)
-            DialogSwitch(uiState, emit)
+            SettingsContent(state = uiState, emit = emit)
+            DialogSwitch(state = uiState, emit = emit)
         }
 
-        is VectorSettingsUiState.Finished -> VectorSettingsLayout(uiState.previous) {}
+        is VectorSettingsUiState.Finished -> VectorSettingsLayout(
+            uiState = uiState.previous,
+            emit = {},
+        )
     }
 }
 
 @Composable
-private fun SettingsContent(state: Normal, emit: Intent.() -> Unit) {
-    val title = when (state.page) {
-        VectorPage.Recall -> R.string.vector_settings
+private fun SettingsContent(
+    state: Normal,
+    emit: Intent.() -> Unit,
+) {
+    val titleRes = when (state.page) {
+        VectorPage.Recall -> R.string.settings_world_book_title
         VectorPage.Profiles -> R.string.vector_manager
         VectorPage.Editor -> R.string.vector_endpoint
     }
-    // 保存操作始终可见，避免小屏键盘遮住长表单底部。
-    Column(modifier = Modifier.fillMaxSize().background(pageCanvasColor()).imePadding()) {
-        AppTopBar(
-            title = stringResource(title),
-            onBack = { Intent.Back.emit() },
-            actions = {
-                when (state.page) {
-                    VectorPage.Profiles -> TextButton(
-                        enabled = !state.busy, onClick = { Intent.OpenEditor().emit() },
-                    ) { Text(stringResource(R.string.add)) }
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    AppPageScaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentWindowInsets = WindowInsets(left = 0.dp),
+        topBar = {
+            Column {
+                AppTopBar(
+                    title = stringResource(titleRes),
+                    onBack = { Intent.Back.emit() },
+                    actions = {
+                        when (state.page) {
+                            VectorPage.Profiles -> IconButton(
+                                enabled = !state.busy,
+                                onClick = { Intent.OpenEditor().emit() },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = stringResource(R.string.vector_add_endpoint),
+                                )
+                            }
 
-                    VectorPage.Editor -> TextButton(
-                        enabled = !state.busy, onClick = { Intent.Save.emit() },
-                    ) { Text(stringResource(R.string.vector_verify_save)) }
+                            VectorPage.Editor -> TextButton(
+                                enabled = !state.busy,
+                                onClick = { Intent.Save.emit() },
+                            ) {
+                                Text(text = stringResource(R.string.vector_verify_save))
+                            }
 
-                    VectorPage.Recall -> TextButton(
-                        enabled = state.dirty && !state.busy, onClick = { Intent.Save.emit() },
-                    ) { Text(stringResource(R.string.save)) }
+                            VectorPage.Recall -> Unit
+                        }
+                    },
+                )
+                if (state.busy) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
-            },
-        )
-        if (state.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        state.failure?.let {
-            Text(
-                text = stringResource(it.vectorFailureLabel()),
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-        }
-        key(state.page) {
-            Column(
-                modifier = Modifier.navigationBarsPadding().verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (state.page) {
-                    VectorPage.Profiles -> Profiles(state = state, emit = emit)
-                    VectorPage.Editor -> Endpoint(state = state, emit = emit)
-                    VectorPage.Recall -> Recall(state = state, emit = emit)
+            }
+        },
+    ) { paddingValues ->
+        RpLazyColumn(
+            modifier = Modifier
+                .padding(paddingValues)
+                .fillMaxSize()
+                .background(pageCanvasColor()),
+            contentPadding = PaddingValues(
+                start = 18.dp,
+                top = 12.dp,
+                end = 18.dp,
+                bottom = bottomInset + 28.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            state.failure?.let { failure ->
+                item(key = "vector_failure_banner") {
+                    VectorFailureCard(message = stringResource(failure.vectorFailureLabel()))
                 }
+            }
+            when (state.page) {
+                VectorPage.Profiles -> profileItems(state = state, emit = emit)
+                VectorPage.Editor -> endpointItems(state = state, emit = emit)
+                VectorPage.Recall -> worldBookSettingsItems(state = state, emit = emit)
             }
         }
     }
 }
 
-/** 每个命名连接只关联一个模型，列表不会回显请求头。 */
-@Composable
-private fun Profiles(state: Normal, emit: Intent.() -> Unit) {
-    SettingsActionRow(
-        icon = Icons.Rounded.Settings, title = stringResource(R.string.vector_settings),
-        enabled = !state.busy, onClick = { Intent.SwitchPage.emit() },
-    )
+/** 渲染纯向量化 API 端点管理列表，空态与卡片风格对齐对话模型及 MCP 管理页。 */
+private fun LazyListScope.profileItems(
+    state: Normal,
+    emit: Intent.() -> Unit,
+) {
     if (state.profiles.isEmpty() && !state.busy) {
-        SettingsActionRow(
-            icon = Icons.Rounded.Hub, title = stringResource(R.string.add_first_provider),
-            onClick = { Intent.OpenEditor().emit() },
-        )
+        item(key = "vector_profiles_empty") {
+            EmptyVectorProfilesCard(
+                enabled = !state.busy,
+                onCreate = { Intent.OpenEditor().emit() },
+            )
+        }
+        return
     }
-    // 空列表使用独立创建入口，已有连接按名称展示。
-    state.profiles.forEach { profile ->
-        ProfileCard(profile = profile, enabled = !state.busy, emit = emit)
+    items(
+        items = state.profiles,
+        key = { item -> "vector_profile_${item.id}" },
+    ) { profile ->
+        VectorProfileCard(
+            profile = profile,
+            enabled = !state.busy,
+            emit = emit,
+        )
     }
 }
 
+/** 暂无向量化端点时的居中引导卡片。 */
 @Composable
-private fun ProfileCard(profile: VectorProfileItem, enabled: Boolean, emit: Intent.() -> Unit) {
-    SettingsSection(title = profile.name) {
-        Text(text = profile.model, style = MaterialTheme.typography.bodyMedium)
-        if (profile.dimension == null) {
-            Text(
-                text = stringResource(R.string.vector_retest),
-                color = MaterialTheme.colorScheme.error
+private fun EmptyVectorProfilesCard(
+    enabled: Boolean,
+    onCreate: () -> Unit,
+) {
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        ),
+        border = BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RpIconBubble(
+                icon = Icons.Rounded.ScatterPlot,
+                size = 54.dp,
+                contentColor = AccentEmeraldColor,
+                containerColor = AccentEmeraldColor.copy(alpha = 0.14f),
             )
-        } else {
             Text(
-                text = stringResource(R.string.vector_verified, profile.dimension),
-                style = MaterialTheme.typography.bodySmall
+                text = stringResource(R.string.vector_empty_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
             )
-        }
-        // 操作按可用宽度自动换行，为长译文保留完整点击区域。
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (profile.selected) {
-                Text(
-                    text = stringResource(R.string.prompt_status_default),
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.primary
-                )
-            } else {
-                TextButton(
-                    enabled = enabled && profile.dimension != null,
-                    onClick = { Intent.SelectDefault(profile.id).emit() },
-                ) { Text(stringResource(R.string.vector_set_default)) }
-            }
-            TextButton(enabled = enabled, onClick = { Intent.OpenEditor(profile.id).emit() }) {
-                Text(stringResource(R.string.edit))
-            }
-            TextButton(
-                enabled = enabled,
-                onClick = { Intent.OpenEditor(profile.id, duplicate = true).emit() }) {
-                Text(stringResource(R.string.copy))
-            }
-            TextButton(enabled = enabled, onClick = { Intent.Delete(profile.id).emit() }) {
-                Text(
-                    text = stringResource(R.string.delete),
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Recall(state: Normal, emit: Intent.() -> Unit) {
-    val saved = !state.busy && !state.dirty
-    val available = saved && state.dimension != null
-    val form = state.form
-    SettingsSection(title = stringResource(R.string.vector_recall)) {
-        RpSettingsTile(
-            title = stringResource(R.string.vector_manager),
-            subtitle = state.current?.let {
-                stringResource(
-                    R.string.vector_current,
-                    it.name,
-                    it.model
-                )
-            }
-                ?: stringResource(R.string.vector_authorize),
-            icon = Icons.Rounded.Hub, enabled = saved, onClick = { Intent.SwitchPage.emit() },
-        )
-        // 这两类数据由用户分别授权，允许仅构建索引或仅使用已有索引。
-        RpSettingsSwitchTile(
-            title = stringResource(R.string.vector_auto),
-            checked = state.autoIndex, enabled = available,
-            onCheckedChange = { Intent.ToggleAutoIndex.emit() },
-        )
-        RpSettingsSwitchTile(
-            title = stringResource(R.string.vector_enable),
-            checked = state.enabled, enabled = available,
-            onCheckedChange = { Intent.Toggle.emit() },
-        )
-        Field(form.recent, R.string.vector_recent, VectorField.Recent, state, emit)
-        Field(form.threshold, R.string.vector_threshold, VectorField.Threshold, state, emit)
-        Field(form.limit, R.string.vector_limit, VectorField.Limit, state, emit)
-        TextButton(onClick = { Intent.Reset.emit() }, enabled = available) {
             Text(
-                text = stringResource(R.string.vector_reset),
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-    }
-}
-
-@Composable
-private fun Endpoint(state: Normal, emit: Intent.() -> Unit) {
-    val form = state.form
-    SettingsSection(title = stringResource(R.string.vector_endpoint)) {
-        Field(form.name, R.string.name, VectorField.Name, state, emit)
-        Field(form.url, R.string.base_url, VectorField.Url, state, emit)
-        state.address?.let {
-            Text(
-                text = it,
+                text = stringResource(R.string.vector_empty_desc),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            PageButton(
+                onClick = onCreate,
+                enabled = enabled,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.vector_add_endpoint))
+            }
+        }
+    }
+}
+
+/** 单个向量化端点摘要卡片，采用与模型配置、MCP 服务器一致的卡片层次与操作栏。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VectorProfileCard(
+    profile: VectorProfileItem,
+    enabled: Boolean,
+    emit: Intent.() -> Unit,
+) {
+    val verified = profile.dimension != null
+    val activeAccent = if (verified) AccentEmeraldColor else MaterialTheme.colorScheme.error
+    val borderColor = when {
+        !verified -> MaterialTheme.colorScheme.error.copy(alpha = 0.42f)
+        profile.selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    }
+
+    AppCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(enabled = enabled) {
+                Intent.OpenEditor(profile.id).emit()
+            },
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(
+            width = if (profile.selected || !verified) 1.dp else 0.6.dp,
+            color = borderColor,
+        ),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // 首行展示端点图标、名称、模型与当前默认标识。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                RpIconBubble(
+                    icon = Icons.Rounded.ScatterPlot,
+                    size = 42.dp,
+                    contentColor = activeAccent,
+                    containerColor = activeAccent.copy(alpha = 0.14f),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = profile.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = profile.model,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (profile.selected) {
+                    RpTagPill(text = stringResource(R.string.prompt_status_default))
+                }
+            }
+
+            // 次行以状态胶囊展示测试维度或重测警告。
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                VectorStatusPill(
+                    text = if (profile.dimension != null) {
+                        stringResource(R.string.vector_verified, profile.dimension)
+                    } else {
+                        stringResource(R.string.vector_retest)
+                    },
+                    color = activeAccent,
+                )
+            }
+
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+            )
+
+            // 底部快捷操作区：左侧操作胶囊支持小屏换行，右侧保留删除入口。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!profile.selected) {
+                        VectorActionPill(
+                            icon = Icons.Rounded.CheckCircle,
+                            label = stringResource(R.string.vector_set_default),
+                            enabled = enabled && verified,
+                            emphasized = true,
+                            onClick = { Intent.SelectDefault(profile.id).emit() },
+                        )
+                    }
+                    VectorActionPill(
+                        icon = Icons.Rounded.Edit,
+                        label = stringResource(R.string.edit),
+                        enabled = enabled,
+                        emphasized = false,
+                        onClick = { Intent.OpenEditor(profile.id).emit() },
+                    )
+                    VectorActionPill(
+                        icon = Icons.Rounded.ContentCopy,
+                        label = stringResource(R.string.copy),
+                        enabled = enabled,
+                        emphasized = false,
+                        onClick = { Intent.OpenEditor(profile.id, duplicate = true).emit() },
+                    )
+                }
+                IconButton(
+                    onClick = { Intent.Delete(profile.id).emit() },
+                    enabled = enabled,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = stringResource(R.string.delete),
+                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 统一的世界书全局设置页面：上方为 Token 预算配置，下方为语义召回与缓存维护。 */
+private fun LazyListScope.worldBookSettingsItems(
+    state: Normal,
+    emit: Intent.() -> Unit,
+) {
+    val available = !state.busy && state.dimension != null
+    item(key = "worldbook_budget_header") {
+        RpSectionHeader(title = stringResource(R.string.world_info_budget_section))
+    }
+    item(key = "worldbook_budget_card") {
+        WorldBookBudgetCard(budget = state.budget, emit = emit)
+    }
+
+    item(key = "worldbook_recall_header") {
+        RpSectionHeader(title = stringResource(R.string.vector_recall))
+    }
+    item(key = "worldbook_recall_model_and_switches") {
+        RpSettingsGroup {
+            RpSettingsTile(
+                title = stringResource(R.string.vector_default_api),
+                subtitle = state.current?.let { current ->
+                    if (current.dimension != null) {
+                        stringResource(
+                            R.string.settings_vector_summary_verified,
+                            current.name,
+                            current.model,
+                            current.dimension,
+                        )
+                    } else {
+                        stringResource(R.string.settings_vector_summary_retest, current.name)
+                    }
+                } ?: stringResource(R.string.vector_authorize),
+                icon = Icons.Rounded.ScatterPlot,
+                iconColor = AccentEmeraldColor,
+                iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
+                enabled = !state.busy,
+                onClick = { Intent.SwitchPage.emit() },
+                trailing = { VectorChevron() },
+            )
+            RpSettingsDivider()
+            // 聊天语义召回与保存时自动索引各自独立授权，互不隐式开启。
+            RpSettingsSwitchTile(
+                title = stringResource(R.string.vector_enable),
+                icon = Icons.Rounded.AutoAwesome,
+                iconColor = AccentVioletColor,
+                iconContainerColor = AccentVioletColor.copy(alpha = 0.14f),
+                checked = state.enabled,
+                enabled = available,
+                onCheckedChange = { Intent.Toggle.emit() },
+            )
+            RpSettingsDivider()
+            RpSettingsSwitchTile(
+                title = stringResource(R.string.vector_auto),
+                icon = Icons.Rounded.Sync,
+                iconColor = AccentSkyColor,
+                iconContainerColor = AccentSkyColor.copy(alpha = 0.14f),
+                checked = state.autoIndex,
+                enabled = available,
+                onCheckedChange = { Intent.ToggleAutoIndex.emit() },
             )
         }
-        Field(form.model, R.string.model_name, VectorField.Model, state, emit)
-        Field(form.dimensions, R.string.vector_dimensions, VectorField.Dimensions, state, emit)
+    }
 
+    item(key = "worldbook_recall_params_header") {
+        RpSectionHeader(title = stringResource(R.string.vector_recall_params_section))
+    }
+    item(key = "worldbook_recall_params_card") {
+        RpSettingsGroup {
+            RpSettingsValueTile(
+                icon = Icons.Rounded.Forum,
+                iconColor = AccentIndigoColor,
+                iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
+                title = stringResource(R.string.vector_recent),
+                value = state.recent.toString(),
+                enabled = !state.busy,
+                onClick = { Intent.ShowNumericDialog(VectorRecallParameter.Recent).emit() },
+            )
+            RpSettingsDivider()
+            RpSettingsValueTile(
+                icon = Icons.Rounded.Tune,
+                iconColor = AccentBlueColor,
+                iconContainerColor = AccentBlueColor.copy(alpha = 0.14f),
+                title = stringResource(R.string.vector_threshold),
+                value = String.format(Locale.US, "%.2f", state.threshold),
+                enabled = !state.busy,
+                onClick = { Intent.ShowNumericDialog(VectorRecallParameter.Threshold).emit() },
+            )
+            RpSettingsDivider()
+            RpSettingsValueTile(
+                icon = Icons.Rounded.Numbers,
+                iconColor = AccentVioletColor,
+                iconContainerColor = AccentVioletColor.copy(alpha = 0.14f),
+                title = stringResource(R.string.vector_limit),
+                value = state.limit.toString(),
+                enabled = !state.busy,
+                onClick = { Intent.ShowNumericDialog(VectorRecallParameter.Limit).emit() },
+            )
+        }
+    }
+
+    item(key = "worldbook_maintenance_header") {
+        RpSectionHeader(title = stringResource(R.string.vector_maintenance_section))
+    }
+    item(key = "worldbook_maintenance_card") {
+        RpSettingsGroup {
+            RpSettingsTile(
+                icon = Icons.Rounded.DeleteOutline,
+                iconColor = MaterialTheme.colorScheme.error,
+                iconContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                title = stringResource(R.string.vector_reset),
+                enabled = available,
+                onClick = { Intent.Reset.emit() },
+                trailing = { VectorChevron() },
+            )
+        }
+    }
+}
+
+/** 世界书 Token 预算设置卡片，整合上下文占比滑块、固定上限弹窗与溢出提醒。 */
+@Composable
+private fun WorldBookBudgetCard(
+    budget: VectorWorldBookBudgetState,
+    emit: Intent.() -> Unit,
+) {
+    val capLabel = if (budget.budgetCap == 0) {
+        stringResource(R.string.settings_world_info_cap_unlimited)
+    } else {
+        "${budget.budgetCap} ${stringResource(R.string.tokens)}"
+    }
+    RpSettingsGroup {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.world_info_budget_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+            )
+            RpPercentageSlider(
+                title = stringResource(R.string.world_info_context_percent),
+                value = budget.budgetPercent,
+                helper = stringResource(R.string.world_info_context_percent_helper),
+                onValueChange = { value -> Intent.ChangeBudgetPercent(value).emit() },
+            )
+        }
+        RpSettingsDivider(startIndent = false)
+        RpSettingsValueTile(
+            icon = Icons.Rounded.Numbers,
+            iconColor = AccentAmberColor,
+            iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.world_info_budget_cap),
+            subtitle = stringResource(R.string.world_info_budget_cap_helper),
+            value = capLabel,
+            onClick = { Intent.ShowNumericDialog(VectorRecallParameter.BudgetCap).emit() },
+        )
+        RpSettingsDivider()
+        RpSettingsSwitchTile(
+            icon = Icons.Rounded.Book,
+            iconColor = AccentEmeraldColor,
+            iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.world_info_overflow_alert),
+            checked = budget.overflowAlert,
+            onCheckedChange = { enabled -> Intent.ToggleBudgetOverflowAlert(enabled).emit() },
+        )
+    }
+}
+
+/** 向量化端点表单，消除重复标题并补齐壁纸透明模式下的输入框底板。 */
+private fun LazyListScope.endpointItems(
+    state: Normal,
+    emit: Intent.() -> Unit,
+) {
+    val form = state.form
+    item(key = "endpoint_basic_header") {
+        RpSectionHeader(title = stringResource(R.string.basic_info))
+    }
+    item(key = "endpoint_basic_card") {
+        RpPanel {
+            EndpointField(
+                value = form.name,
+                label = R.string.name,
+                field = VectorField.Name,
+                busy = state.busy,
+                emit = emit,
+            )
+            EndpointField(
+                value = form.url,
+                label = R.string.base_url,
+                field = VectorField.Url,
+                busy = state.busy,
+                emit = emit,
+            )
+            state.address?.let { address ->
+                Text(
+                    text = address,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            EndpointField(
+                value = form.model,
+                label = R.string.model_name,
+                field = VectorField.Model,
+                busy = state.busy,
+                emit = emit,
+            )
+            EndpointField(
+                value = form.dimensions,
+                label = R.string.vector_dimensions,
+                field = VectorField.Dimensions,
+                busy = state.busy,
+                emit = emit,
+            )
+        }
+    }
+
+    item(key = "endpoint_auth_header") {
+        RpSectionHeader(title = stringResource(R.string.mcp_auth_and_headers_section))
+    }
+    item(key = "endpoint_auth_card") {
         // 只展示绑定状态，已保存的请求头没有反向填充入口。
-        val status = when (state.credentials) {
+        val statusRes = when (state.credentials) {
             CredentialState.Empty -> R.string.credential_not_set
             CredentialState.Saved -> R.string.credential_set
             CredentialState.Clear -> R.string.credential_clear_on_save
             CredentialState.Replace -> R.string.credential_replace_on_save
         }
-        RpSettingsTile(
-            title = stringResource(R.string.tool_settings_auth_mode),
-            subtitle = stringResource(status),
-            icon = Icons.Rounded.Key,
-            enabled = !state.busy && state.address != null,
-            onClick = { Intent.EditCredentials.emit() },
-        )
-        Text(
-            text = stringResource(R.string.vector_flow),
-            style = MaterialTheme.typography.bodySmall
-        )
-        if (!state.dirty && state.dimension != null) {
-            Text(text = stringResource(R.string.vector_verified, state.dimension))
+        val keyAccent = when (state.credentials) {
+            CredentialState.Saved -> AccentEmeraldColor
+            CredentialState.Replace -> AccentBlueColor
+            CredentialState.Clear -> AccentAmberColor
+            CredentialState.Empty -> MaterialTheme.colorScheme.primary
+        }
+        RpSettingsGroup {
+            RpSettingsTile(
+                title = stringResource(R.string.tool_settings_auth_mode),
+                subtitle = stringResource(statusRes),
+                icon = Icons.Rounded.Key,
+                iconColor = keyAccent,
+                iconContainerColor = keyAccent.copy(alpha = 0.14f),
+                enabled = !state.busy && state.address != null,
+                onClick = { Intent.EditCredentials.emit() },
+                trailing = { VectorChevron() },
+            )
+            RpSettingsDivider(startIndent = false)
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.vector_flow),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                )
+                if (!state.dirty && state.dimension != null) {
+                    VectorStatusPill(
+                        text = stringResource(R.string.vector_verified, state.dimension),
+                        color = AccentEmeraldColor,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun Field(
+private fun EndpointField(
     value: String,
     @StringRes label: Int,
     field: VectorField,
-    state: Normal,
-    emit: Intent.() -> Unit
+    busy: Boolean,
+    emit: Intent.() -> Unit,
 ) {
-    // 相似度允许输入小数，维度、条数和候选上限只接受整数。
-    val type = when (field) {
+    val keyboardType = when (field) {
         VectorField.Url -> KeyboardType.Uri
+        VectorField.Dimensions -> KeyboardType.Number
         VectorField.Model, VectorField.Name -> KeyboardType.Text
-        VectorField.Threshold -> KeyboardType.Decimal
-        else -> KeyboardType.Number
     }
+    val shape = RoundedCornerShape(12.dp)
     PageOutlinedTextField(
         value = value,
-        enabled = !state.busy,
-        modifier = Modifier.fillMaxWidth(),
-        onValueChange = { Intent.Edit(field, it).emit() },
+        enabled = !busy,
+        modifier = Modifier
+            .fillMaxWidth()
+            .generalContentBackground(shape = shape, hasLabel = true),
+        onValueChange = { text -> Intent.Edit(field, text).emit() },
         label = { Text(stringResource(label)) },
-        keyboardOptions = KeyboardOptions(keyboardType = type),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         singleLine = true,
+        shape = shape,
     )
 }
 
 @Composable
-private fun DialogSwitch(state: Normal, emit: Intent.() -> Unit) {
+private fun VectorFailureCard(message: String) {
+    AppSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+        border = BorderStroke(
+            width = 0.6.dp,
+            color = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+        ),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun VectorStatusPill(
+    text: String,
+    color: Color,
+) {
+    AppSurface(
+        shape = RoundedCornerShape(8.dp),
+        color = color.copy(alpha = 0.12f),
+        border = BorderStroke(width = 0.5.dp, color = color.copy(alpha = 0.28f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(color = color, shape = CircleShape),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VectorActionPill(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    emphasized: Boolean,
+    onClick: () -> Unit,
+) {
+    val containerColor = if (emphasized) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    }
+    val contentColor = if (emphasized) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    AppSurface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        border = BorderStroke(
+            width = 0.5.dp,
+            color = if (emphasized) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+            },
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f),
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) contentColor else contentColor.copy(alpha = 0.38f),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VectorChevron() {
+    Icon(
+        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
+        modifier = Modifier.size(18.dp),
+    )
+}
+
+@Composable
+private fun DialogSwitch(
+    state: Normal,
+    emit: Intent.() -> Unit,
+) {
     val dismiss = { Intent.Dismiss.emit() }
     val confirm = { Intent.Confirm.emit() }
     // 确认时再次展示实际地址，避免把授权授予编辑前的服务。
     when (val dialog = state.dialog) {
-        VectorDialog.Credentials -> Credentials(emit)
+        VectorDialog.Credentials -> CredentialsDialog(emit = emit)
+        is VectorDialog.EditNumeric -> VectorNumericDialog(dialog = dialog, emit = emit)
         is VectorDialog.Consent -> AppConfirmDialog(
             title = stringResource(R.string.vector_enable),
             message = stringResource(R.string.vector_consent, dialog.address),
-            onDismissRequest = dismiss, onConfirm = confirm,
+            onDismissRequest = dismiss,
+            onConfirm = confirm,
         )
 
         is VectorDialog.AutoConsent -> AppConfirmDialog(
             title = stringResource(R.string.vector_auto),
             message = stringResource(R.string.vector_auto_consent, dialog.address),
-            onDismissRequest = dismiss, onConfirm = confirm,
+            onDismissRequest = dismiss,
+            onConfirm = confirm,
         )
 
         is VectorDialog.Select -> AppConfirmDialog(
@@ -320,35 +885,40 @@ private fun DialogSwitch(state: Normal, emit: Intent.() -> Unit) {
                 R.string.vector_switch,
                 dialog.name,
                 dialog.affectedBooks,
-                dialog.address
+                dialog.address,
             ),
-            onDismissRequest = dismiss, onConfirm = confirm,
+            onDismissRequest = dismiss,
+            onConfirm = confirm,
         )
 
         is VectorDialog.Delete -> AppDangerDialog(
             title = stringResource(R.string.delete),
             message = stringResource(R.string.vector_delete, dialog.name),
             confirmText = stringResource(R.string.delete),
-            onDismissRequest = dismiss, onConfirm = confirm,
+            onDismissRequest = dismiss,
+            onConfirm = confirm,
         )
 
         VectorDialog.Replace -> AppConfirmDialog(
             title = stringResource(R.string.vector_verify_save),
             message = stringResource(R.string.vector_replace),
-            onDismissRequest = dismiss, onConfirm = confirm,
+            onDismissRequest = dismiss,
+            onConfirm = confirm,
         )
 
         VectorDialog.Reset -> AppDangerDialog(
             title = stringResource(R.string.vector_reset),
             message = stringResource(R.string.vector_reset_message),
             confirmText = stringResource(R.string.reset),
-            onDismissRequest = dismiss, onConfirm = confirm,
+            onDismissRequest = dismiss,
+            onConfirm = confirm,
         )
 
         VectorDialog.Discard -> AppConfirmDialog(
             title = stringResource(R.string.unsaved_changes_title),
             message = stringResource(R.string.unsaved_changes_message),
-            onDismissRequest = dismiss, onConfirm = confirm,
+            onDismissRequest = dismiss,
+            onConfirm = confirm,
         )
 
         null -> Unit
@@ -356,10 +926,83 @@ private fun DialogSwitch(state: Normal, emit: Intent.() -> Unit) {
 }
 
 @Composable
-private fun Credentials(emit: Intent.() -> Unit) {
+private fun VectorNumericDialog(
+    dialog: VectorDialog.EditNumeric,
+    emit: Intent.() -> Unit,
+) {
+    val parameter = dialog.parameter
+    val titleRes = when (parameter) {
+        VectorRecallParameter.BudgetCap -> R.string.world_info_budget_cap
+        VectorRecallParameter.Recent -> R.string.vector_recent
+        VectorRecallParameter.Threshold -> R.string.vector_threshold
+        VectorRecallParameter.Limit -> R.string.vector_limit
+    }
+    val subtitleRes = when (parameter) {
+        VectorRecallParameter.BudgetCap -> R.string.world_info_budget_cap_helper
+        VectorRecallParameter.Recent -> R.string.vector_recent_desc
+        VectorRecallParameter.Threshold -> R.string.vector_threshold_desc
+        VectorRecallParameter.Limit -> R.string.vector_limit_desc
+    }
+    val sliderConfig = if (parameter == VectorRecallParameter.Threshold) {
+        SliderConfig(
+            range = 0.00f..1.00f,
+            step = 0.05f,
+            minLabel = stringResource(R.string.vector_threshold_min_label),
+            maxLabel = stringResource(R.string.vector_threshold_max_label),
+        )
+    } else {
+        null
+    }
+    val quickOptions = when (parameter) {
+        VectorRecallParameter.BudgetCap -> listOf(
+            NumericEditQuickOption(
+                label = stringResource(R.string.settings_world_info_cap_unlimited),
+                value = "0",
+            ),
+            NumericEditQuickOption(label = "2048", value = "2048"),
+            NumericEditQuickOption(label = "4096", value = "4096"),
+            NumericEditQuickOption(label = "8192", value = "8192"),
+        )
+
+        VectorRecallParameter.Recent -> listOf(
+            NumericEditQuickOption(label = "1", value = "1"),
+            NumericEditQuickOption(label = "2", value = "2"),
+            NumericEditQuickOption(label = "4", value = "4"),
+            NumericEditQuickOption(label = "6", value = "6"),
+        )
+
+        VectorRecallParameter.Threshold -> listOf(
+            NumericEditQuickOption(label = "0.45", value = "0.45"),
+            NumericEditQuickOption(label = "0.60", value = "0.60"),
+            NumericEditQuickOption(label = "0.75", value = "0.75"),
+        )
+
+        VectorRecallParameter.Limit -> listOf(
+            NumericEditQuickOption(label = "3", value = "3"),
+            NumericEditQuickOption(label = "5", value = "5"),
+            NumericEditQuickOption(label = "10", value = "10"),
+            NumericEditQuickOption(label = "20", value = "20"),
+        )
+    }
+    NumericEditDialog(
+        title = stringResource(titleRes),
+        subtitle = stringResource(subtitleRes),
+        value = dialog.draftValue,
+        decimalInput = parameter == VectorRecallParameter.Threshold,
+        sliderConfig = sliderConfig,
+        quickOptions = quickOptions,
+        onValueChange = { text -> Intent.ChangeNumericDraft(text).emit() },
+        onConfirm = { Intent.ConfirmNumericDialog.emit() },
+        onDismiss = { Intent.Dismiss.emit() },
+    )
+}
+
+@Composable
+private fun CredentialsDialog(emit: Intent.() -> Unit) {
     // 一次性输入不用 rememberSaveable，避免密钥进入系统保存的页面状态。
     var key by remember { mutableStateOf("") }
     var headers by remember { mutableStateOf("") }
+    val shape = RoundedCornerShape(12.dp)
     AppConfirmDialog(
         title = stringResource(R.string.tool_settings_auth_mode),
         message = stringResource(R.string.vector_credentials),
@@ -367,8 +1010,14 @@ private fun Credentials(emit: Intent.() -> Unit) {
         onConfirm = { Intent.Bind(key, headers).emit() },
     ) {
         PageOutlinedTextField(
-            value = key, onValueChange = { key = it }, singleLine = true,
-            modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.api_key)) },
+            value = key,
+            onValueChange = { key = it },
+            singleLine = true,
+            shape = shape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .generalContentBackground(shape = shape, hasLabel = true),
+            label = { Text(stringResource(R.string.api_key)) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
@@ -377,7 +1026,10 @@ private fun Credentials(emit: Intent.() -> Unit) {
             onValueChange = { headers = it },
             minLines = 2,
             maxLines = 6,
-            modifier = Modifier.fillMaxWidth(),
+            shape = shape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .generalContentBackground(shape = shape, hasLabel = true),
             label = { Text(stringResource(R.string.custom_headers_editor_title)) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -385,17 +1037,47 @@ private fun Credentials(emit: Intent.() -> Unit) {
     }
 }
 
-@Preview
+@Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
-private fun VectorSettingsPreview() {
-    AppTheme(dynamicColor = false) { VectorSettingsLayout(Normal()) {} }
+private fun VectorSettingsRecallPreview() {
+    AppTheme(dynamicColor = false) {
+        VectorSettingsLayout(
+            uiState = Normal(
+                page = VectorPage.Recall,
+                current = VectorProfileItem(
+                    id = "1",
+                    name = "OpenAI",
+                    model = "text-embedding-3-small",
+                    dimension = 1536,
+                    selected = true,
+                ),
+                budget = VectorWorldBookBudgetState(
+                    budgetPercent = 25,
+                    budgetCap = 2048,
+                    overflowAlert = true,
+                ),
+                dimension = 1536,
+                enabled = true,
+            ),
+            emit = {},
+        )
+    }
 }
 
-@Preview
+@Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
-private fun ProfilesPreview() {
-    val item = VectorProfileItem("example", "Local", "embedding", 768, selected = true)
+private fun VectorSettingsProfilesPreview() {
+    val item = VectorProfileItem(
+        id = "example",
+        name = "Local Ollama",
+        model = "bge-m3",
+        dimension = 1024,
+        selected = true,
+    )
     AppTheme(dynamicColor = false) {
-        VectorSettingsLayout(Normal(page = VectorPage.Profiles, profiles = listOf(item))) {}
+        VectorSettingsLayout(
+            uiState = Normal(page = VectorPage.Profiles, profiles = listOf(item)),
+            emit = {},
+        )
     }
 }
