@@ -6,6 +6,10 @@ import me.kafuuneko.rpclient.feature.worldbookedit.model.WorldBookBudgetMode
 sealed class WorldBookEditUiIntent {
     data class Init(val lorebookId: Long?) : WorldBookEditUiIntent()
 
+    data class SelectVectorMode(val enabled: Boolean?) : WorldBookEditUiIntent()
+    data class ChangeVectorThreshold(val value: String) : WorldBookEditUiIntent()
+    data class ChangeVectorLimit(val value: String) : WorldBookEditUiIntent()
+
     data object Resume : WorldBookEditUiIntent()
 
     data object Back : WorldBookEditUiIntent()

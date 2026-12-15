@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.groupchatcreate.model
 import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatLorebookEntryItem
 import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatLorebookGroupItem
 import me.kafuuneko.rpclient.libs.room.model.LorebookWithEntries
+import me.kafuuneko.rpclient.model.strategy
 
 /** 按条目的 order 构建创建页世界书分组，并排除空分组。 */
 internal fun List<LorebookWithEntries>.toGroupChatCreateLorebookGroups(): List<GroupChatLorebookGroupItem> {
@@ -23,7 +24,7 @@ internal fun List<LorebookWithEntries>.toGroupChatCreateLorebookGroups(): List<G
                         content = entry.content,
                         keywords = entry.getKeywordList(),
                         secondaryKeywords = entry.getSecondaryKeywordList(),
-                        constant = entry.constant,
+                        strategy = entry.strategy,
                         order = entry.order,
                         depth = entry.depth,
                         enabled = false,

@@ -44,6 +44,7 @@ import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatSummaryGenerationContext
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+import me.kafuuneko.rpclient.libs.vector.VectorRecallTurn
 
 /**
  * 构建单聊 Raw 与 Classic 摘要。
@@ -101,6 +102,7 @@ class ChatSummaryGenerator(
                     templates = templates,
                     personaOverride = persona,
                     keepLatestMessage = keepLatest,
+                    vectorTurn = VectorRecallTurn(),
                 )
             }
         }
@@ -118,6 +120,7 @@ class ChatSummaryGenerator(
             }
         }
         // 即使原请求超预算，也可以使用保持末条原文的候选摘要重建。
+        val vectorTurn = VectorRecallTurn()
         return PreReplySummaryCoordinator<GeneratedSummaryCandidate>(mHasFixedBoundary = true).resolve(
             summaryEnabled = { AppModel.autoSummaryEnabled && AppModel.summaryByContextEnabled },
             eligibleForSummary = {
@@ -147,6 +150,7 @@ class ChatSummaryGenerator(
                         templates = promptTemplates,
                         keepLatestMessage = true,
                         summaryOverride = candidate?.toSummaryVersion(),
+                        vectorTurn = vectorTurn,
                         generationData = data,
                     )
                     // 摘要释放的预算可能让原来被裁剪的图片重新进入请求。

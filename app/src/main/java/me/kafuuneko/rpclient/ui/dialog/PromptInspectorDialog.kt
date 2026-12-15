@@ -57,6 +57,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.PromptTokenizerStrategy
+import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionError
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionHit
 import me.kafuuneko.rpclient.model.PromptInspectorMessageFilter
@@ -80,6 +81,8 @@ import me.kafuuneko.rpclient.ui.widgets.RpStackedRatioBar
 import me.kafuuneko.rpclient.ui.widgets.AppCard as Card
 import me.kafuuneko.rpclient.ui.widgets.AppSurface as Surface
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.SettingsSection
+import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 
 /**
  * 展示最终 Prompt、来源分段拆解、预算分布、裁剪明细和 Regex 执行记录的调试对话框。
@@ -447,6 +450,10 @@ private fun PromptInspectorOverviewTab(inspection: PromptInspection) {
     ) {
         item(key = "budget_summary") {
             InspectionSummaryCard(inspection = inspection)
+        }
+        val recall = inspection.vectorRecall
+        if (recall.queried || recall.pending || recall.failure != null || recall.scores.isNotEmpty()) {
+            item(key = "vector_recall") { VectorInspection(inspection) }
         }
         if (inspection.items.isNotEmpty()) {
             item(key = "role_breakdown") {
@@ -1061,3 +1068,40 @@ private val previewPromptInspection = PromptInspection(
         ),
     ),
 )
+
+/** 只展示本轮冻结的得分与发送状态，不读取当前条目正文。 */
+@Composable
+private fun VectorInspection(inspection: PromptInspection) {
+    val recall = inspection.vectorRecall
+    val rows = remember(inspection) { inspection.vectorRows() }
+    SettingsSection(title = stringResource(R.string.vector_recall)) {
+        recall.failure?.let { Text(stringResource(it.vectorFailureLabel())) }
+        if (recall.pending) Text(stringResource(R.string.vector_pending))
+        if (recall.queried && recall.scores.isEmpty()) Text(stringResource(R.string.no_matching_entries))
+        // 触发来源和最终是否进入请求独立展示，便于区分规则和预算淘汰。
+        rows.forEach { row ->
+            val source = when (row.match) {
+                WorldBookMatch.Keyword -> R.string.vector_keyword
+                WorldBookMatch.Semantic -> R.string.vector_semantic
+                WorldBookMatch.Both -> R.string.vector_both
+                WorldBookMatch.Sticky -> R.string.entry_sticky
+                null -> R.string.vector_candidate
+            }
+            val status = when {
+                row.included -> R.string.vector_sent
+                row.omitted -> R.string.vector_omitted
+                else -> R.string.vector_excluded
+            }
+            val score = row.score?.let { String.format("%.3f", it) }
+            Text(
+                text = listOfNotNull(
+                    "#${row.id}",
+                    score,
+                    stringResource(source),
+                    stringResource(status)
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}

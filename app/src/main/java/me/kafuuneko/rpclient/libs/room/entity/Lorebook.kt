@@ -27,5 +27,9 @@ data class Lorebook(
     // 是否允许已激活条目的内容继续参与后续递归扫描。
     val recursiveScanning: Boolean = false,
     // 世界书 extensions 原始兼容数据，用于保留当前 App 未识别的第三方字段。
-    val extensionsJson: String = "{}"
+    val extensionsJson: String = "{}",
+    // 空值跟随全局，显式开启时采用本书的阈值和候选上限。设备授权始终优先。
+    val vectorEnabled: Boolean? = null,
+    val vectorThreshold: Double? = null,
+    val vectorLimit: Int? = null,
 )

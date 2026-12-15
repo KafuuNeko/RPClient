@@ -212,6 +212,7 @@ class CharacterCardMapper(
     private fun JsonObject.toLorebookEntry(index: Int): LorebookEntry {
         val extensions = optJsonObject("extensions") ?: JsonObject()
         // 优先从 extensions 读取 SillyTavern 高级特性字段
+        val constant = optBoolean(name = "constant", default = false)
         return LorebookEntry(
             lorebookId = 0L,
             name = optString("name").ifBlank { optString("comment") },
@@ -219,7 +220,8 @@ class CharacterCardMapper(
             secondaryKeywords = mGson.toJsonString(
                 getAsJsonArray("secondary_keys")?.toStringList().orEmpty()
             ),
-            constant = optBoolean(name = "constant", default = false),
+            constant = constant,
+            vectorized = !constant && vectorStrategy(extensions, embedded = true),
             order = optInt("insertion_order", optInt("priority", index)),
             depth = extensions.optInt(name = "depth", default = 4),
             category = "[]",
@@ -296,7 +298,9 @@ class CharacterCardMapper(
 
     /** 将世界书条目实体转换为 character_book.entries 节点元素。 */
     private fun LorebookEntry.toCharacterBookEntry(): JsonObject {
-        val entry = JsonObject()
+        val entry = parseObjectOrEmpty(rawJson)
+        entry.remove("vectorized")
+        entry.remove("case_sensitive")
         entry.add("keys", parseArrayOrEmpty(keywords))
         entry.addProperty("content", content)
         entry.add("extensions", toExtensions())
@@ -321,6 +325,7 @@ class CharacterCardMapper(
     private fun LorebookEntry.toExtensions(): JsonObject {
         val extensions = parseObjectOrEmpty(extensionsJson)
         // 在保留原 extensions 的基础上覆盖当前 App 已支持的字段，避免导出旧值。
+        extensions.addProperty("vectorized", vectorized && !constant)
         extensions.addProperty("position", position)
         extensions.addProperty("depth", depth)
         extensions.addProperty("role", role)

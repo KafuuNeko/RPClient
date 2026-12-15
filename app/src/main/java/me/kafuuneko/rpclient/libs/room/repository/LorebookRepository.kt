@@ -38,6 +38,16 @@ class LorebookRepository(
     private val mLorebookDao = mAppDatabase.getLorebookDao()
     private val mLorebookEntryDao = mAppDatabase.getLorebookEntryDao()
 
+    /** 观察所有可参与索引的正文，供状态刷新及孤立缓存回收使用。 */
+    internal fun observeVectorEntries() = mLorebookEntryDao.observeVectorEntries()
+
+    /** 固定用户明确选中的书。 */
+    internal suspend fun vectorEntries(book: Long) = mLorebookEntryDao.vectorEntries(book)
+
+    /** 仅核对本批涉及的条目，避免每批重读整书。 */
+    internal suspend fun vectorEntries(ids: List<Long>) =
+        ids.chunked(800).flatMap { mLorebookEntryDao.vectorEntries(it) }
+
     /**
      * 获取所有世界书。
      *
@@ -158,6 +168,10 @@ class LorebookRepository(
         }
     }
 
+    /** 不允许常驻条目同时获得发送正文建索引的资格。 */
+    private fun LorebookEntry.normalizedStrategy() =
+        if (constant && vectorized) copy(vectorized = false) else this
+
     /**
      * 保存世界书条目。
      *
@@ -168,9 +182,9 @@ class LorebookRepository(
      */
     suspend fun saveEntry(entry: LorebookEntry): Long {
         if (entry.id == 0L) {
-            return mLorebookEntryDao.insertOrReplace(entry)
+            return mLorebookEntryDao.insertOrReplace(entry.normalizedStrategy())
         }
-        mLorebookEntryDao.update(entry)
+        mLorebookEntryDao.update(entry.normalizedStrategy())
         return entry.id
     }
 
@@ -180,7 +194,7 @@ class LorebookRepository(
      * @param entry 要更新的世界书条目。
      */
     suspend fun updateEntry(entry: LorebookEntry) {
-        mLorebookEntryDao.update(entry)
+        mLorebookEntryDao.update(entry.normalizedStrategy())
     }
 
     /**
@@ -322,7 +336,9 @@ class LorebookRepository(
     suspend fun saveImport(parsed: CharacterBookImport): Long = withContext(Dispatchers.IO) {
         mAppDatabase.withTransaction {
             val bookId = mLorebookDao.insertOrReplace(parsed.lorebook)
-            mLorebookEntryDao.insertOrReplaceAll(parsed.entries.map { entry -> entry.copy(lorebookId = bookId) })
+            mLorebookEntryDao.insertOrReplaceAll(parsed.entries.map { entry ->
+                entry.normalizedStrategy().copy(lorebookId = bookId)
+            })
             bookId
         }
     }

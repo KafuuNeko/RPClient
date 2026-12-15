@@ -9,6 +9,7 @@ import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.SummaryInputSnapshot
 import me.kafuuneko.rpclient.model.SummaryEditorState
+import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.model.toUiState
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -128,7 +129,7 @@ class GroupChatSettingsSnapshotTest {
                     content = "Station dock",
                     keywords = emptyList(),
                     secondaryKeywords = emptyList(),
-                    constant = true,
+                    strategy = WorldBookStrategy.Constant,
                     order = 0,
                     depth = 0,
                     enabled = true,

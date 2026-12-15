@@ -314,6 +314,9 @@ internal class BackupV3Writer(
                 BackupV3.SIDECAR,
                 JSONObject().put("id", id).put("entryIds", entryIds)
                     .put("entryCategories", entryCategories)
+                    .put("vectorEnabled", bookRow.opt("vectorEnabled"))
+                    .put("vectorThreshold", bookRow.opt("vectorThreshold"))
+                    .put("vectorLimit", bookRow.opt("vectorLimit"))
             )
             writeText(
                 docFile("worldbooks", bookRow.optString("name"), id, ".json"),
@@ -946,6 +949,8 @@ internal class BackupV3Reader(
         // 先保留来源标识，条目外键使用对象关系登记而非立即写入数字 ID。
         val bookRow = entityRow(imported.lorebook)
         applyId(side, bookRow)
+        // 单本偏好随备份恢复；设备服务和网络授权不进入归档。
+        copyFrom(side, bookRow, "vectorEnabled", "vectorThreshold", "vectorLimit")
         add("lorebooks", bookRow)
         side?.optLong("id", 0L)?.takeIf { it > 0L }?.let { sourceId ->
             mOriginalLorebookRows.getOrPut(sourceId) { mutableListOf() }.add(bookRow)

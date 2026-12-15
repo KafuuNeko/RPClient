@@ -1,0 +1,58 @@
+package me.kafuuneko.rpclient.feature.vectorsettings.presentation
+
+import me.kafuuneko.rpclient.libs.llm.embedding.VectorFailure
+
+/** 设置页只展示端点元数据，凭据明文不参与状态保存。 */
+sealed class VectorSettingsUiState {
+    data object None : VectorSettingsUiState()
+    data class Normal(
+        val page: VectorPage = VectorPage.Recall,
+        val profiles: List<VectorProfileItem> = emptyList(),
+        val current: VectorProfileItem? = null,
+        val form: VectorForm = VectorForm(),
+        val autoIndex: Boolean = false,
+        val address: String? = null,
+        val credentials: CredentialState = CredentialState.Empty,
+        val dimension: Int? = null,
+        val enabled: Boolean = false,
+        val busy: Boolean = false,
+        val dirty: Boolean = false,
+        val failure: VectorFailure? = null,
+        val dialog: VectorDialog? = null,
+    ) : VectorSettingsUiState()
+
+    data class Finished(val previous: VectorSettingsUiState) : VectorSettingsUiState()
+}
+
+/** 列表仅展示名称、模型和测试结果，端点地址只供编辑与确认。 */
+data class VectorProfileItem(
+    val id: String, val name: String, val model: String, val dimension: Int?,
+    val selected: Boolean,
+)
+
+enum class VectorPage { Recall, Profiles, Editor }
+enum class CredentialState { Empty, Saved, Replace, Clear }
+
+/** 连接地址与受影响书籍数只在相应的确认窗口存活。 */
+sealed interface VectorDialog {
+    data object Credentials : VectorDialog
+    data object Reset : VectorDialog
+    data object Discard : VectorDialog
+    data object Replace : VectorDialog
+    data class Consent(val address: String) : VectorDialog
+    data class AutoConsent(val address: String) : VectorDialog
+    data class Select(val name: String, val affectedBooks: Int, val address: String) : VectorDialog
+    data class Delete(val name: String) : VectorDialog
+}
+
+enum class VectorField { Name, Url, Model, Dimensions, Recent, Threshold, Limit }
+
+data class VectorForm(
+    val name: String = "",
+    val url: String = "",
+    val model: String = "",
+    val dimensions: String = "",
+    val recent: String = "2",
+    val threshold: String = "0.60",
+    val limit: String = "5",
+)

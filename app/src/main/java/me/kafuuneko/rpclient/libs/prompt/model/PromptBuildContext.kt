@@ -9,6 +9,7 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
+import me.kafuuneko.rpclient.libs.vector.VectorRecall
 
 /**
  * 单角色聊天 Prompt 构建所需的完整只读快照。
@@ -61,6 +62,7 @@ data class PromptBuildContext(
     val isReplayingTurn: Boolean = generationMode == PromptGenerationMode.Regenerate,
     /** 已授权且冻结的普通记忆，只由角色回复和重生成使用。 */
     val normalMemory: MemoryPromptInput? = null,
+    val vectorRecall: VectorRecall = VectorRecall(),
 )
 
 /** 本次构建对应的用户操作，会影响尾部指令和世界书生成类型过滤。 */

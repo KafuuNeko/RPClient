@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient
 
 import android.app.ActivityManager
+import android.content.Context
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import android.app.Application
 import android.os.Build
@@ -77,6 +78,7 @@ import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogClientFactory
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogRepository
+import me.kafuuneko.rpclient.libs.llm.embedding.EmbeddingClient
 import me.kafuuneko.rpclient.libs.llm.image.ImageTokenEstimatorRegistry
 import me.kafuuneko.rpclient.libs.media.ImageCropCodec
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
@@ -132,6 +134,10 @@ import me.kafuuneko.rpclient.libs.upgrade.AppModelUpgradeVersionStore
 import me.kafuuneko.rpclient.libs.upgrade.AppUpgradeManager
 import me.kafuuneko.rpclient.libs.upgrade.steps.Upgrade20260103
 import me.kafuuneko.rpclient.libs.upgrade.steps.Upgrade20260404
+import me.kafuuneko.rpclient.libs.vector.VectorIndexManager
+import me.kafuuneko.rpclient.libs.vector.VectorRecallService
+import me.kafuuneko.rpclient.libs.vector.VectorRepository
+import me.kafuuneko.rpclient.libs.vector.WorldBookVectorDatabase
 import me.kafuuneko.rpclient.ui.theme.AppThemeManager
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
@@ -390,6 +396,15 @@ internal fun createAppModules() = module {
     singleOf(::ContentSearchRepository)
     singleOf(::CharacterRepository)
     singleOf(::LorebookRepository)
+    single {
+        val context = get<Context>()
+        val file = File(context.noBackupFilesDir, "worldbook-vector.sqlite")
+        Room.databaseBuilder(context, WorldBookVectorDatabase::class.java, file.path).build()
+    }
+    singleOf(::EmbeddingClient)
+    singleOf(::VectorRepository)
+    singleOf(::VectorIndexManager)
+    singleOf(::VectorRecallService)
     singleOf(::UserPersonaRepository)
     singleOf(::ChatRepository)
     singleOf(::UserWritingRuntime)

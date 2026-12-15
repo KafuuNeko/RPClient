@@ -14,6 +14,7 @@ import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
+import me.kafuuneko.rpclient.libs.vector.VectorIndexManager
 import me.kafuuneko.rpclient.utils.orSingleBlank
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -32,6 +33,7 @@ class WorldBookEntryEditViewModel :
     CoreViewModelWithEvent<WorldBookEntryEditUiIntent, WorldBookEntryEditUiState>(
         WorldBookEntryEditUiState.None
     ), KoinComponent {
+    private val mIndex by inject<VectorIndexManager>()
     private val mLorebookRepository by inject<LorebookRepository>()
 
     /** 初始化条目编辑页，依据是否传入条目 ID 决定创建新条目或加载已有条目。 */
@@ -85,10 +87,10 @@ class WorldBookEntryEditViewModel :
     private fun onSetSecondaryKeywords(intent: WorldBookEntryEditUiIntent.SetSecondaryKeywords) =
         updateForm { copy(secondaryKeywords = intent.secondaryKeywords.orSingleBlank()) }
 
-    /** 修改是否常驻激活（Constant）。 */
-    @UiIntentObserver(WorldBookEntryEditUiIntent.ChangeConstant::class)
-    private fun onChangeConstant(intent: WorldBookEntryEditUiIntent.ChangeConstant) =
-        updateForm { copy(constant = intent.value) }
+    /** 切换激活方式时保留已填写的关键词与扫描范围。 */
+    @UiIntentObserver(WorldBookEntryEditUiIntent.SelectStrategy::class)
+    private fun onSelectStrategy(intent: WorldBookEntryEditUiIntent.SelectStrategy) =
+        updateForm { copy(strategy = intent.strategy) }
 
     /** 修改是否禁用（Disabled）。 */
     @UiIntentObserver(WorldBookEntryEditUiIntent.ChangeDisabled::class)
@@ -268,7 +270,13 @@ class WorldBookEntryEditViewModel :
         uiState.copy(loadState = WorldBookEntryEditLoadState.Saving).setup()
         // 在 IO 线程保存条目
         withContext(Dispatchers.IO) {
-            mLorebookRepository.saveEntry(entry)
+            val id = mLorebookRepository.saveEntry(entry)
+            val original = uiState.initialForm
+            val needsIndex = !original.vectorized || original.disabled ||
+                original.content.trim() != entry.content
+            if (entry.vectorized && !entry.disabled && needsIndex) {
+                mIndex.afterSave(book = entry.lorebookId, entry = id, content = entry.content)
+            }
         }
         // 弹出成功提示并结束页面
         AppViewEvent.PopupToastMessageByResId(

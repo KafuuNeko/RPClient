@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.groupchat.model
 
+import me.kafuuneko.rpclient.model.WorldBookStrategy
+
 /** 群聊发言人选择策略。 */
 enum class GroupChatActivationStrategy {
     Manual,
@@ -62,8 +64,8 @@ data class GroupChatLorebookEntryItem(
     val keywords: List<String>,
     /** 与主关键词共同参与筛选的次要关键词列表。 */
     val secondaryKeywords: List<String>,
-    /** 是否忽略关键词并始终激活当前世界书条目。 */
-    val constant: Boolean,
+    /** 条目的激活策略，与会话是否启用该条目独立。 */
+    val strategy: WorldBookStrategy,
     /** 当前对象在同类数据中的排序值。 */
     val order: Int,
     /** 当前内容相对聊天末尾的插入或扫描深度。 */

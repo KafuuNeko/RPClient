@@ -9,6 +9,7 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
+import me.kafuuneko.rpclient.libs.vector.VectorRecall
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -798,6 +799,72 @@ class WorldBookActivatorTest {
 
         assertEquals(emptyList<LorebookEntry>(), resolved.activatedEntries)
         assertEquals(emptyList<LorebookEntry>(), nextTurn.activatedEntries)
+    }
+
+    /** 语义独立于次关键词，双命中只处理一次，递归仍只扫描正文。 */
+    @Test
+    fun semanticAndKeywordPathsMeetBeforeGroups() {
+        val semantic = lorebookEntry(1, keywords = "[]", content = "harbor").copy(vectorized = true)
+        val both = lorebookEntry(2).copy(vectorized = true)
+        val secondary =
+            lorebookEntry(3, secondaryKeywords = """["absent"]""").copy(vectorized = true)
+        val recursive =
+            lorebookEntry(4, keywords = """["harbor"]""").copy(delayUntilRecursion = true)
+        val keyword = lorebookEntry(5).copy(vectorized = true)
+        val context = context(
+            emptyList(), "key", listOf(semantic, both, secondary, recursive, keyword),
+            recursiveScanningLorebookIds = setOf(1),
+        ).copy(vectorRecall = VectorRecall(mapOf(1L to .9, 2L to .8, 3L to .7)))
+        val result = activator.activateStructured(context)
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), result.activatedEntries.map { it.id }.sorted())
+        assertEquals(WorldBookMatch.Both, result.matches[2L])
+        assertEquals(WorldBookMatch.Semantic, result.matches[3L])
+        assertEquals(WorldBookMatch.Keyword, result.matches[4L])
+        assertEquals(WorldBookMatch.Keyword, result.matches[5L])
+        val offline = activator.activate(context.copy(vectorRecall = VectorRecall()))
+        assertEquals(setOf(2L, 5L), offline.map { it.id }.toSet())
+    }
+
+    /** 向量分数不能越过排他组、禁用、递归、延迟、概率与类型限制。 */
+    @Test
+    fun semanticScoreDoesNotOverrideActivationRules() {
+        val semantic = lorebookEntry(1, keywords = "[]", group = "g", useGroupScoring = true)
+            .copy(vectorized = true)
+        val other = semantic.copy(group = "")
+        val entries = listOf(
+            semantic, lorebookEntry(2, group = "g", useGroupScoring = true),
+            other.copy(id = 3, disabled = true), other.copy(id = 4, delay = 3),
+            other.copy(id = 5, triggers = """["continue"]"""),
+            other.copy(id = 6, delayUntilRecursion = true), other.copy(id = 7, probability = 0),
+            other.copy(id = 8, vectorized = false),
+        )
+        val context = context(emptyList(), "key", entries).copy(
+            vectorRecall = VectorRecall(entries.associate { it.id to 1.0 })
+        )
+        assertEquals(listOf(2L), activator.activate(context).map { it.id })
+    }
+
+    /** 关闭召回保留时序，切换条目策略立即撤销旧时序。 */
+    @Test
+    fun stickyUsesStrategyAndCooldownStillApplies() {
+        val entry =
+            lorebookEntry(1, keywords = "[]", sticky = 2, cooldown = 3).copy(vectorized = true)
+        val first = context(emptyList(), "start", listOf(entry)).copy(
+            vectorRecall = VectorRecall(mapOf(1L to .8))
+        )
+        val json = activator.activateStructured(first).nextStateJson
+        val next = context(emptyList(), "again", listOf(entry), json, totalMessageCount = 2)
+        assertEquals(listOf(entry), activator.activate(next))
+        assertEquals(
+            emptyList<LorebookEntry>(), activator.activate(
+                next.copy(candidateLorebookEntries = listOf(entry.copy(vectorized = false)))
+            )
+        )
+        assertEquals(
+            emptyList<LorebookEntry>(), activator.activate(
+                next.copy(totalMessageCount = 3, vectorRecall = first.vectorRecall)
+            )
+        )
     }
 
     private fun context(

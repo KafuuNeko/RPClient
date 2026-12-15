@@ -53,7 +53,11 @@ internal data class LLMHttpRequest(
 /**
  * 执行普通 HTTP 请求并读取完整响应体。
  */
-internal suspend fun OkHttpClient.await(request: Request, maxBytes: Int? = null): String {
+internal suspend fun OkHttpClient.await(
+    request: Request,
+    maxBytes: Int? = null,
+    includeErrorBody: Boolean = true
+): String {
     val call = newCall(request)
     return suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { call.cancel() }
@@ -67,6 +71,10 @@ internal suspend fun OkHttpClient.await(request: Request, maxBytes: Int? = null)
                     // 读取响应期间的断流或取消也必须恢复挂起调用，不能逸出 OkHttp 回调线程。
                     val result = runCatching {
                         response.use { response ->
+                            // 独立向量服务的错误响应可能回显私密正文，连诊断异常也不携带原文。
+                            if (!response.isSuccessful && !includeErrorBody) {
+                                throw LLMHttpStatusException(response.code)
+                            }
                             val body = if (maxBytes == null) response.body?.string()
                                 .orEmpty() else response.body?.byteStream()?.use { input ->
                                 val buffer = ByteArrayOutputStream()

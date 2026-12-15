@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.worldbooklist.presentation
 
 import me.kafuuneko.rpclient.feature.worldbooklist.model.WorldBookListItem
+import me.kafuuneko.rpclient.libs.vector.VectorIndexStatus
 
 /** 世界书列表页状态。 */
 sealed class WorldBookListUiState {
@@ -11,11 +12,15 @@ sealed class WorldBookListUiState {
         val loadState: WorldBookListLoadState = WorldBookListLoadState.None,
         /** 当前页面或流程可使用的世界书列表。 */
         val lorebooks: List<WorldBookListItem> = emptyList(),
+        val vectorIndexes: Map<Long, VectorIndexStatus> = emptyMap(),
         /** 当前批量操作的世界书 ID 集合。 */
         val selectedLorebookIds: Set<Long> = emptySet(),
         /** 当前页面互斥展示的对话框状态。 */
         val dialogState: WorldBookListDialogState = WorldBookListDialogState.None
-    ) : WorldBookListUiState()
+    ) : WorldBookListUiState() {
+        val canRebuildSelection: Boolean
+            get() = selectedLorebookIds.any { vectorIndexes[it]?.canStart == true }
+    }
 
     data class Finished(val previous: WorldBookListUiState) : WorldBookListUiState()
 
@@ -30,6 +35,9 @@ sealed class WorldBookListUiState {
 /** 世界书列表页对话框状态。 */
 sealed class WorldBookListDialogState {
     data object None : WorldBookListDialogState()
+
+    data class IndexConfirm(val destination: String, val count: Int, val rebuild: Boolean) :
+        WorldBookListDialogState()
 
     data class LowTokenBudgetConfirm(
         val importedTokenBudget: Int,

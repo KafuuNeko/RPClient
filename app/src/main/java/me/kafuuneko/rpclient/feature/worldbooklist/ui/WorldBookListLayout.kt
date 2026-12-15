@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Book
@@ -29,8 +30,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +53,7 @@ import me.kafuuneko.rpclient.feature.worldbooklist.presentation.WorldBookListDia
 import me.kafuuneko.rpclient.feature.worldbooklist.presentation.WorldBookListLoadState
 import me.kafuuneko.rpclient.feature.worldbooklist.presentation.WorldBookListUiIntent
 import me.kafuuneko.rpclient.feature.worldbooklist.presentation.WorldBookListUiState
+import me.kafuuneko.rpclient.libs.vector.VectorIndexStatus
 import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppWarningDialog
@@ -62,7 +66,9 @@ import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.RpTagRow
+import me.kafuuneko.rpclient.ui.widgets.SettingsActionRow
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
+import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 
 /** 世界书列表与文件导入导出操作的 Compose 入口。 */
 @Composable
@@ -146,6 +152,22 @@ private fun WorldBookListNormal(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (selectionMode) item {
+                SettingsActionRow(
+                    icon = Icons.AutoMirrored.Rounded.ManageSearch,
+                    title = stringResource(R.string.vector_rebuild),
+                    enabled = enabled && state.canRebuildSelection,
+                    onClick = { WorldBookListUiIntent.UpdateIndex(rebuild = true).emit() },
+                )
+            }
+            if (!selectionMode) item {
+                SettingsActionRow(
+                    icon = Icons.AutoMirrored.Rounded.ManageSearch,
+                    title = stringResource(R.string.vector_settings),
+                    enabled = enabled,
+                    onClick = { WorldBookListUiIntent.VectorSettings.emit() },
+                )
+            }
             item {
                 RpSectionHeader(
                     title = stringResource(R.string.world_book_library),
@@ -161,6 +183,11 @@ private fun WorldBookListNormal(
             items(items = state.lorebooks, key = { it.id }) { lorebook ->
                 WorldBookCard(
                     lorebook = lorebook,
+                    index = state.vectorIndexes[lorebook.id],
+                    onUpdate = { rebuild ->
+                        WorldBookListUiIntent.UpdateIndex(lorebook.id, rebuild).emit()
+                    },
+                    onCancel = { WorldBookListUiIntent.CancelIndex(lorebook.id).emit() },
                     selectionMode = selectionMode,
                     selected = lorebook.id in state.selectedLorebookIds,
                     enabled = enabled,
@@ -184,6 +211,17 @@ private fun DialogSwitch(
     when (dialogState) {
         // 结果和删除确认复用应用级弹窗，预算确认沿用现有导入策略。
         WorldBookListDialogState.None -> Unit
+        is WorldBookListDialogState.IndexConfirm -> AppConfirmDialog(
+            title = stringResource(if (dialogState.rebuild) R.string.vector_rebuild else R.string.vector_update),
+            message = stringResource(
+                R.string.vector_upload,
+                dialogState.count,
+                dialogState.destination
+            ),
+            onDismissRequest = { WorldBookListUiIntent.DismissDialog.emit() },
+            onConfirm = { WorldBookListUiIntent.ConfirmIndex.emit() },
+        )
+
         is WorldBookListDialogState.DeleteSelectedConfirm -> AppDangerDialog(
             onDismissRequest = { WorldBookListUiIntent.DismissDialog.emit() },
             title = stringResource(R.string.delete_selected_items_title),
@@ -292,6 +330,9 @@ private fun EmptyPanel() {
 @Composable
 private fun WorldBookCard(
     lorebook: WorldBookListItem,
+    index: VectorIndexStatus?,
+    onUpdate: (Boolean) -> Unit,
+    onCancel: () -> Unit,
     selectionMode: Boolean,
     selected: Boolean,
     enabled: Boolean,
@@ -376,6 +417,14 @@ private fun WorldBookCard(
                     }
                 }
                 RpTagRow(tags = listOf(stringResource(R.string.entry_count, lorebook.entryCount)))
+                if (index != null && !selectionMode) {
+                    IndexProgress(
+                        index = index,
+                        enabled = enabled,
+                        onUpdate = onUpdate,
+                        onCancel = onCancel
+                    )
+                }
             }
         }
     }
@@ -394,5 +443,45 @@ private fun WorldBookListLayoutPreview() {
             ),
             emit = {},
         )
+    }
+}
+
+/** 只观察本机提交进度，取消后再次点击即从缺失正文继续。 */
+@Composable
+private fun IndexProgress(
+    index: VectorIndexStatus,
+    enabled: Boolean,
+    onUpdate: (Boolean) -> Unit,
+    onCancel: () -> Unit
+) {
+    if (index.profileName != null && index.model != null) {
+        Text(
+            text = stringResource(R.string.vector_current, index.profileName, index.model),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    Text(
+        text = stringResource(R.string.vector_counts, index.ready, index.pending, index.failed),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    // 失败仅展示类别，服务返回体不能出现在卡片内。
+    index.failure?.let {
+        Text(
+            text = stringResource(it.vectorFailureLabel()),
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+    if (index.running) {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+    } else if (index.pending + index.failed > 0) {
+        TextButton(onClick = { onUpdate(false) }, enabled = enabled && index.canStart) {
+            Text(stringResource(if (index.failed > 0) R.string.retry else R.string.vector_update))
+        }
+    } else if (index.canStart) {
+        TextButton(onClick = { onUpdate(true) }, enabled = enabled) {
+            Text(stringResource(R.string.vector_rebuild))
+        }
     }
 }

@@ -44,6 +44,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
 import me.kafuuneko.rpclient.ui.widgets.RpCheckBadge
@@ -75,8 +76,8 @@ data class SessionLorebookDialogEntry(
     val content: String,
     /** 用于触发世界书条目的主关键词列表。 */
     val keywords: List<String>,
-    /** 是否忽略关键词并始终激活当前世界书条目。 */
-    val constant: Boolean
+    /** 条目的激活策略，与当前会话勾选状态独立。 */
+    val strategy: WorldBookStrategy
 )
 
 /**
@@ -536,7 +537,7 @@ private fun SessionLorebookEntryRow(
     enabled: Boolean,
     onToggle: () -> Unit,
 ) {
-    val constantLabel = stringResource(R.string.entry_constant)
+    val strategyLabel = stringResource(entry.strategy.label)
     // 通过左侧缩进呈现分组归属，整卡点击切换启用状态以保证移动端触控面积
     Surface(
         modifier = Modifier
@@ -585,8 +586,8 @@ private fun SessionLorebookEntryRow(
                 }
                 RpTagRow(
                     tags = buildList {
-                        if (entry.constant) add(constantLabel)
-                        addAll(entry.keywords)
+                        add(strategyLabel)
+                        if (entry.strategy != WorldBookStrategy.Constant) addAll(entry.keywords)
                     },
                     maxCount = 3,
                 )
@@ -662,14 +663,14 @@ private val previewSessionLorebookGroups = listOf(
                 name = "Old District",
                 content = "A rain-soaked district surrounding the abandoned archive.",
                 keywords = listOf("archive", "rain"),
-                constant = false,
+                strategy = WorldBookStrategy.Keyword,
             ),
             SessionLorebookDialogEntry(
                 id = 2,
                 name = "Night Watch",
                 content = "Patrol routes and curfew rules used after midnight.",
                 keywords = listOf("night"),
-                constant = true,
+                strategy = WorldBookStrategy.Constant,
             ),
         ),
     ),

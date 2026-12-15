@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Hub
+import me.kafuuneko.rpclient.ui.widgets.SettingsActionRow
 import androidx.compose.material.icons.rounded.Image as ImageIcon
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
@@ -161,7 +162,7 @@ import me.kafuuneko.rpclient.utils.rememberPromptMacroOutputTransformation
 internal val USER_PERSONA_MACROS = listOf("{{char}}", "{{user}}")
 
 /** 摘要面板之前的固定条目数量，模型列表的条目另计。 */
-private const val SUMMARY_PANEL_INDEX_WITHOUT_PROVIDER_ROWS = 14
+private const val SUMMARY_PANEL_INDEX_WITHOUT_PROVIDER_ROWS = 15
 
 /** 设置主体，按身份、外观、模型、上下文及系统配置分组展示。 */
 @Composable
@@ -238,6 +239,14 @@ internal fun MainSettingsPage(
                 }
                 item { ParameterPanel(providerState.generationParametersState, emit) }
             }
+        }
+
+        item {
+            SettingsActionRow(
+                icon = Icons.Rounded.Hub,
+                title = stringResource(R.string.vector_manager),
+                onClick = { MainUiIntent.OpenVectorManager.emit() },
+            )
         }
 
         // 提示词与上下文记忆

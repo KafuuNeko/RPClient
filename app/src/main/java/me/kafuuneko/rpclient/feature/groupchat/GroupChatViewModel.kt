@@ -146,6 +146,7 @@ import me.kafuuneko.rpclient.model.MessageHistoryLoadState
 import me.kafuuneko.rpclient.model.ProviderBannerState
 import me.kafuuneko.rpclient.model.SummaryEditorState
 import me.kafuuneko.rpclient.model.resolveProviderBannerState
+import me.kafuuneko.rpclient.model.strategy
 import me.kafuuneko.rpclient.model.toUiState
 import me.kafuuneko.rpclient.model.noProviderModelSettingsGuide
 import me.kafuuneko.rpclient.model.toGenerationFailurePresentation
@@ -4146,7 +4147,7 @@ class GroupChatViewModel :
                         content = entry.content,
                         keywords = entry.getKeywordList(),
                         secondaryKeywords = entry.getSecondaryKeywordList(),
-                        constant = entry.constant,
+                        strategy = entry.strategy,
                         order = entry.order,
                         depth = entry.depth,
                         enabled = entry.id in enabledEntryIds,

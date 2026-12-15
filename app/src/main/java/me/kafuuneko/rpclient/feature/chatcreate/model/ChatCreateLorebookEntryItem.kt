@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.chatcreate.model
 
+import me.kafuuneko.rpclient.model.WorldBookStrategy
+
 /** 新建单聊页可选择的世界书条目快照。 */
 data class ChatCreateLorebookEntryItem(
     /** 当前记录或列表项的唯一标识。 */
@@ -16,8 +18,8 @@ data class ChatCreateLorebookEntryItem(
     val secondaryKeywords: List<String>,
     /** 当前世界书条目的分类名称。 */
     val category: List<String>,
-    /** 是否忽略关键词并始终激活当前世界书条目。 */
-    val constant: Boolean,
+    /** 条目的激活策略，与当前会话勾选状态独立。 */
+    val strategy: WorldBookStrategy,
     /** 当前对象在同类数据中的排序值。 */
     val order: Int,
     /** 当前内容相对聊天末尾的插入或扫描深度。 */

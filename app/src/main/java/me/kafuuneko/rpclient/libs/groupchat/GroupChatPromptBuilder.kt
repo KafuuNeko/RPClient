@@ -52,6 +52,7 @@ import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatMemberData
+import me.kafuuneko.rpclient.libs.vector.VectorRecall
 import me.kafuuneko.rpclient.utils.stripThinkBlocks
 
 /**
@@ -100,6 +101,7 @@ data class GroupChatPromptContext(
     val isReplayingTurn: Boolean = generationMode == GroupChatGenerationMode.Regenerate,
     /** 仅普通角色发言使用的已授权参考资料。 */
     val normalMemory: MemoryPromptInput? = null,
+    val vectorRecall: VectorRecall = VectorRecall(),
 )
 
 /** 群聊回复的生成模式。 */
@@ -375,6 +377,8 @@ private class GroupChatPromptBuildSession(
         }
         // 组装调试检查器元数据
         val inspection = finalized.inspection.copy(
+            vectorRecall = context.vectorRecall,
+            worldBookMatches = rawWorldInfo.matches,
             regexExecutions = regexHits,
             regexErrors = regexErrors,
         )
@@ -424,12 +428,8 @@ private class GroupChatPromptBuildSession(
                 candidateLorebookEntries = context.candidateLorebookEntries,
                 candidateLorebooks = context.candidateLorebooks,
                 recursiveScanningLorebookIds = context.recursiveScanningLorebookIds,
-                generationType = when (context.generationMode) {
-                    GroupChatGenerationMode.Normal -> WorldBookGenerationType.Normal
-                    GroupChatGenerationMode.Continue -> WorldBookGenerationType.Continue
-                    GroupChatGenerationMode.Regenerate -> WorldBookGenerationType.Regenerate
-                    GroupChatGenerationMode.Impersonate -> WorldBookGenerationType.Impersonate
-                },
+                generationType = context.generationMode.worldBookType(),
+                vectorRecall = context.vectorRecall,
                 characterDescription = scanField { it.description },
                 userDescription = renderGroupMacros("{{persona}}", mSpeakerMacros),
                 characterPersonality = scanField { it.personality },
@@ -1250,4 +1250,12 @@ private fun Int.toMessageRole(): LLMMessageRole {
         LorebookEntry.ROLE_ASSISTANT -> LLMMessageRole.Assistant
         else -> LLMMessageRole.System
     }
+}
+
+/** 召回和激活必须使用一致的生成类型。 */
+internal fun GroupChatGenerationMode.worldBookType(): WorldBookGenerationType = when (this) {
+    GroupChatGenerationMode.Normal -> WorldBookGenerationType.Normal
+    GroupChatGenerationMode.Continue -> WorldBookGenerationType.Continue
+    GroupChatGenerationMode.Regenerate -> WorldBookGenerationType.Regenerate
+    GroupChatGenerationMode.Impersonate -> WorldBookGenerationType.Impersonate
 }

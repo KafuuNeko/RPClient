@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "d00eacf3b64f4a8d9587f1d824956ab5",
+    "identityHash": "0c763fa384b49cb2ec84a95ec94c77be",
     "entities": [
       {
         "tableName": "mcp_connections",
@@ -2463,7 +2463,7 @@
       },
       {
         "tableName": "lorebooks",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, `scanDepth` INTEGER NOT NULL, `tokenBudget` INTEGER NOT NULL, `recursiveScanning` INTEGER NOT NULL, `extensionsJson` TEXT NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, `scanDepth` INTEGER NOT NULL, `tokenBudget` INTEGER NOT NULL, `recursiveScanning` INTEGER NOT NULL, `extensionsJson` TEXT NOT NULL, `vectorEnabled` INTEGER, `vectorThreshold` REAL, `vectorLimit` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -2506,6 +2506,21 @@
             "columnName": "extensionsJson",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "vectorEnabled",
+            "columnName": "vectorEnabled",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "vectorThreshold",
+            "columnName": "vectorThreshold",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "vectorLimit",
+            "columnName": "vectorLimit",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -2517,7 +2532,7 @@
       },
       {
         "tableName": "lorebook_entries",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `lorebookId` INTEGER NOT NULL, `name` TEXT NOT NULL, `keywords` TEXT NOT NULL, `secondaryKeywords` TEXT NOT NULL, `constant` INTEGER NOT NULL, `order` INTEGER NOT NULL, `depth` INTEGER NOT NULL, `category` TEXT NOT NULL, `content` TEXT NOT NULL, `disabled` INTEGER NOT NULL, `position` INTEGER NOT NULL, `role` INTEGER NOT NULL, `probability` INTEGER NOT NULL, `ignoreBudget` INTEGER NOT NULL, `scanDepth` INTEGER, `selectiveLogic` INTEGER NOT NULL, `matchWholeWords` INTEGER, `caseSensitive` INTEGER, `useGroupScoring` INTEGER NOT NULL, `group` TEXT NOT NULL, `groupOverride` INTEGER NOT NULL, `groupWeight` INTEGER, `preventRecursion` INTEGER NOT NULL, `delayUntilRecursion` INTEGER NOT NULL, `sticky` INTEGER, `cooldown` INTEGER, `delay` INTEGER, `outletName` TEXT NOT NULL, `triggers` TEXT NOT NULL, `matchPersonaDescription` INTEGER NOT NULL, `matchCharacterDescription` INTEGER NOT NULL, `matchCharacterPersonality` INTEGER NOT NULL, `matchCharacterDepthPrompt` INTEGER NOT NULL, `matchScenario` INTEGER NOT NULL, `matchCreatorNotes` INTEGER NOT NULL, `extensionsJson` TEXT NOT NULL, `rawJson` TEXT NOT NULL, FOREIGN KEY(`lorebookId`) REFERENCES `lorebooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `lorebookId` INTEGER NOT NULL, `name` TEXT NOT NULL, `keywords` TEXT NOT NULL, `secondaryKeywords` TEXT NOT NULL, `constant` INTEGER NOT NULL, `order` INTEGER NOT NULL, `depth` INTEGER NOT NULL, `category` TEXT NOT NULL, `content` TEXT NOT NULL, `disabled` INTEGER NOT NULL, `position` INTEGER NOT NULL, `role` INTEGER NOT NULL, `probability` INTEGER NOT NULL, `ignoreBudget` INTEGER NOT NULL, `scanDepth` INTEGER, `selectiveLogic` INTEGER NOT NULL, `matchWholeWords` INTEGER, `caseSensitive` INTEGER, `useGroupScoring` INTEGER NOT NULL, `group` TEXT NOT NULL, `groupOverride` INTEGER NOT NULL, `groupWeight` INTEGER, `preventRecursion` INTEGER NOT NULL, `delayUntilRecursion` INTEGER NOT NULL, `sticky` INTEGER, `cooldown` INTEGER, `delay` INTEGER, `outletName` TEXT NOT NULL, `triggers` TEXT NOT NULL, `matchPersonaDescription` INTEGER NOT NULL, `matchCharacterDescription` INTEGER NOT NULL, `matchCharacterPersonality` INTEGER NOT NULL, `matchCharacterDepthPrompt` INTEGER NOT NULL, `matchScenario` INTEGER NOT NULL, `matchCreatorNotes` INTEGER NOT NULL, `extensionsJson` TEXT NOT NULL, `rawJson` TEXT NOT NULL, `vectorized` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`lorebookId`) REFERENCES `lorebooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -2739,6 +2754,13 @@
             "columnName": "rawJson",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "vectorized",
+            "columnName": "vectorized",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -4497,7 +4519,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd00eacf3b64f4a8d9587f1d824956ab5')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0c763fa384b49cb2ec84a95ec94c77be')"
     ]
   }
 }

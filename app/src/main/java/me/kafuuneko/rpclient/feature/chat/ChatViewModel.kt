@@ -132,6 +132,7 @@ import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+import me.kafuuneko.rpclient.libs.vector.VectorRecallTurn
 import me.kafuuneko.rpclient.model.ChatWritingState
 import me.kafuuneko.rpclient.model.GenerationFailureAction
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
@@ -559,6 +560,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     templates = templates,
                     personaOverride = persona,
                     keepLatestMessage = keepLatest,
+                    vectorTurn = if (target.isUserImpersonation) null else VectorRecallTurn(),
                 )
             }
         }

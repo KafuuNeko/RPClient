@@ -2,6 +2,8 @@ package me.kafuuneko.rpclient.feature.worldbookedit.model
 
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
+import me.kafuuneko.rpclient.model.WorldBookStrategy
+import me.kafuuneko.rpclient.model.strategy
 
 /**
  * 世界书元数据编辑表单。
@@ -23,6 +25,9 @@ data class WorldBookEditForm(
     val tokenBudgetInput: String = "",
     /** 当前世界书是否允许递归激活扫描。 */
     val recursiveScanning: Boolean = false,
+    val vectorEnabled: Boolean? = null,
+    val vectorThreshold: String = "0.6",
+    val vectorLimit: String = "5",
     /** 用于兼容第三方格式的扩展字段 JSON。 */
     val extensionsJson: String = "{}",
     /** 当前分组、请求或结果包含的条目列表。 */
@@ -40,9 +45,15 @@ data class WorldBookEditForm(
                 ?.takeIf { it > 0 }
         }
 
+    private val threshold
+        get() = vectorThreshold.replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..1.0 }
+    private val limit get() = vectorLimit.toIntOrNull()?.takeIf { it in 1..20 }
+    val vectorValid get() = vectorEnabled != true || (threshold != null && limit != null)
+
     companion object {
         /** 从世界书实体及其条目构造可编辑表单。 */
         fun from(lorebook: Lorebook, entries: List<LorebookEntry>): WorldBookEditForm {
+            // 仅本书开启自定义时采用本书参数，继承状态不冻结全局值。
             return WorldBookEditForm(
                 id = lorebook.id,
                 name = lorebook.name,
@@ -58,6 +69,9 @@ data class WorldBookEditForm(
                     ?.toString()
                     .orEmpty(),
                 recursiveScanning = lorebook.recursiveScanning,
+                vectorEnabled = lorebook.vectorEnabled,
+                vectorThreshold = lorebook.vectorThreshold?.toString() ?: "0.6",
+                vectorLimit = lorebook.vectorLimit?.toString() ?: "5",
                 extensionsJson = lorebook.extensionsJson,
                 entries = entries.map { WorldBookEntryListItem.from(it) },
             )
@@ -69,6 +83,8 @@ data class WorldBookEditForm(
         val tokenBudget = requireNotNull(resolvedTokenBudget) {
             "A fixed lorebook token budget must be a positive integer."
         }
+        // 只在启用自定义召回时写入单本限制。
+        require(vectorValid)
         return Lorebook(
             id = id,
             name = name.trim(),
@@ -76,6 +92,9 @@ data class WorldBookEditForm(
             scanDepth = scanDepth,
             tokenBudget = tokenBudget,
             recursiveScanning = recursiveScanning,
+            vectorEnabled = vectorEnabled,
+            vectorThreshold = threshold.takeIf { vectorEnabled == true },
+            vectorLimit = limit.takeIf { vectorEnabled == true },
             extensionsJson = extensionsJson,
         )
     }
@@ -96,8 +115,7 @@ data class WorldBookEntryListItem(
     val name: String,
     /** 用于触发世界书条目的主关键词列表。 */
     val keywords: List<String>,
-    /** 是否忽略关键词并始终激活当前世界书条目。 */
-    val constant: Boolean,
+    val strategy: WorldBookStrategy,
     /** 当前对象或功能是否禁用。 */
     val disabled: Boolean = false,
     /** 当前对象在同类数据中的排序值。 */
@@ -106,12 +124,13 @@ data class WorldBookEntryListItem(
     val depth: Int
 ) {
     companion object {
+        /** 列表只保留渲染及搜索需要的摘要。 */
         fun from(entry: LorebookEntry): WorldBookEntryListItem {
             return WorldBookEntryListItem(
                 id = entry.id,
                 name = entry.name,
                 keywords = entry.getKeywordList(),
-                constant = entry.constant,
+                strategy = entry.strategy,
                 disabled = entry.disabled,
                 order = entry.order,
                 depth = entry.depth,
@@ -135,6 +154,8 @@ fun WorldBookEditForm.withEntryDisabled(entryId: Long, disabled: Boolean): World
 fun WorldBookEditForm.toComparableForm(): WorldBookEditForm {
     return copy(
         name = name.trim(),
+        vectorThreshold = if (vectorEnabled == true) vectorThreshold else "",
+        vectorLimit = if (vectorEnabled == true) vectorLimit else "",
         tokenBudgetInput = when (tokenBudgetMode) {
             WorldBookBudgetMode.FollowGlobal -> ""
             WorldBookBudgetMode.FixedTokens -> resolvedTokenBudget

@@ -48,6 +48,7 @@ import me.kafuuneko.rpclient.feature.chatcreate.presentation.ChatCreateDialogSta
 import me.kafuuneko.rpclient.feature.chatcreate.presentation.ChatCreateLoadState
 import me.kafuuneko.rpclient.feature.chatcreate.presentation.ChatCreateUiIntent
 import me.kafuuneko.rpclient.feature.chatcreate.presentation.ChatCreateUiState
+import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.ui.dialog.CharacterPickerDialog
 import me.kafuuneko.rpclient.ui.dialog.CharacterPickerDialogItem
 import me.kafuuneko.rpclient.ui.dialog.CharacterPickerMode
@@ -327,7 +328,7 @@ private fun ChatCreateLorebookGroupItem.toSessionLorebookDialogGroup(): SessionL
                 name = entry.name,
                 content = entry.content,
                 keywords = entry.keywords,
-                constant = entry.constant,
+                strategy = entry.strategy,
             )
         },
     )
@@ -648,7 +649,7 @@ private fun ChatCreateLayoutPreview() {
                                 depth = 0,
                                 category = emptyList(),
                                 content = "Persistent lore content.",
-                                constant = false,
+                                strategy = WorldBookStrategy.Keyword,
                             ),
                         ),
                     ),

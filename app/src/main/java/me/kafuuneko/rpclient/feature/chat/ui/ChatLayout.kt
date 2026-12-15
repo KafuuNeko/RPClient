@@ -27,6 +27,7 @@ import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
 import me.kafuuneko.rpclient.libs.appearance.RenderedPageBackground
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.model.MessageContentPart
+import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.ui.dialog.AddSessionLorebooksDialog
 import me.kafuuneko.rpclient.ui.dialog.AppActionItem
 import me.kafuuneko.rpclient.ui.dialog.AppActionListDialog
@@ -339,7 +340,7 @@ private fun ChatLorebookGroupItem.toSessionLorebookDialogGroup(): SessionLoreboo
                 name = entry.name,
                 content = entry.content,
                 keywords = entry.keywords,
-                constant = entry.constant,
+                strategy = entry.strategy,
             )
         },
     )
@@ -356,6 +357,7 @@ private fun ChatLoadingPreview() {
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun ChatLayoutPreview() {
+    // 同时展示世界书绑定与消息历史，检查会话页面的可用宽度。
     AppTheme(dynamicColor = false) {
         ChatLayout(
             uiState = ChatUiState.Normal(
@@ -412,7 +414,7 @@ private fun ChatLayoutPreview() {
                                     name = "Old District",
                                     keywords = listOf("rain"),
                                     secondaryKeywords = emptyList(),
-                                    constant = false,
+                                    strategy = WorldBookStrategy.Keyword,
                                     order = 0,
                                     depth = 0,
                                     content = "",

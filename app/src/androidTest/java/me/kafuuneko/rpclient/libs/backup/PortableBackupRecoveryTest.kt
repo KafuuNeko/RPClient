@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
@@ -53,6 +54,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -63,6 +65,10 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class PortableBackupRecoveryTest {
+    @get:Rule
+    val migrationHelper =
+        MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
+
     private lateinit var mRoot: File
     private lateinit var mContext: Context
     private lateinit var mPrimary: AppDatabase
@@ -143,9 +149,18 @@ class PortableBackupRecoveryTest {
     /** 完整往返保留分类及空值，角色内嵌与独立世界书的历史字段都不能复活。 */
     @Test
     fun worldbookCategoriesAndClearedSettingsSurviveFullRestore() = runBlocking {
-        mPrimary.getLorebookDao().insertOrReplace(Lorebook(id = 7L, name = "Book"))
+        mPrimary.getLorebookDao().insertOrReplace(
+            Lorebook(
+                id = 7L,
+                name = "Book",
+                vectorEnabled = true,
+                vectorThreshold = .72,
+                vectorLimit = 3
+            )
+        )
         mPrimary.getLorebookEntryDao().insertOrReplace(
             entry().copy(
+                vectorized = true,
                 category = "[\"location\",\"setting\"]",
                 rawJson = """{"sticky":9,"scanDepth":7,"caseSensitive":true,"custom":"kept"}""",
                 extensionsJson = """{"sticky":9,"scan_depth":7,"case_sensitive":true}"""
@@ -158,11 +173,30 @@ class PortableBackupRecoveryTest {
         // 断言重新打开后的实体，覆盖编解码、暂存重建与实际替换。
         val restored = mPrimary.getLorebookEntryDao().getAllEntries().single()
         assertEquals("[\"location\",\"setting\"]", restored.category)
+        assertTrue(restored.vectorized)
+        val book = mPrimary.getLorebookDao().getAllLorebooks().single()
+        assertEquals(true, book.vectorEnabled)
+        assertEquals(.72, requireNotNull(book.vectorThreshold), .00001)
+        assertEquals(3, book.vectorLimit)
         assertEquals(null, restored.sticky)
         assertEquals(null, restored.scanDepth)
         assertEquals(null, restored.caseSensitive)
         assertEquals("kept", JSONObject(restored.rawJson).getString("custom"))
         assertEquals(7L, mPrimary.getCharacterDao().getCharacterById(5L)!!.characterLorebookId)
+    }
+
+    /** 旧 v3 归档先按 v6 重建，再由正式迁移读取原世界书的策略。 */
+    @Test
+    fun oldPortableArchiveRestoresVectorStrategyFromRawJson() = runBlocking {
+        mPrimary.getLorebookDao().insertOrReplace(Lorebook(id = 7L, name = "Book"))
+        mPrimary.getLorebookEntryDao().insertOrReplace(entry().copy(vectorized = true))
+        val (archive, unpacked) = editableArchive()
+        migrationHelper.createDatabase("vector-old-archive", 6).use { old ->
+            val schema = BackupDatabaseCodec.schemaJson(old)
+            File(unpacked, "app-data/database-schema.json").writeText(schema.toString())
+        }
+        restore(archive, unpacked)
+        assertTrue(mPrimary.getLorebookEntryDao().getAllEntries().single().vectorized)
     }
 
     /** 删除明确绑定的角色后，聊天必须随之移除，不能回退到唯一同名角色。 */

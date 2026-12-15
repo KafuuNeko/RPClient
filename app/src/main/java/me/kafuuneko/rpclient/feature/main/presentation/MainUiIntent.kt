@@ -87,6 +87,8 @@ sealed class MainUiIntent {
 
     data object OpenWorldBookManager : MainUiIntent()
 
+    data object OpenVectorManager : MainUiIntent()
+
     data object OpenProviderManager : MainUiIntent()
 
     data object OpenSelectedProviderEdit : MainUiIntent()

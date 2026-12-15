@@ -284,7 +284,7 @@ private fun ChatLorebookGroupItem.toSessionWorldBookGroupItem(): SessionWorldBoo
                 name = entry.name,
                 content = entry.content,
                 keywords = entry.keywords,
-                constant = entry.constant,
+                strategy = entry.strategy,
                 enabled = entry.enabled,
             )
         },

@@ -64,6 +64,7 @@ import me.kafuuneko.rpclient.feature.worldbookedit.presentation.WorldBookEditMod
 import me.kafuuneko.rpclient.feature.worldbookedit.presentation.WorldBookEditUiIntent
 import me.kafuuneko.rpclient.feature.worldbookedit.presentation.WorldBookEditUiState
 import me.kafuuneko.rpclient.feature.worldbookedit.presentation.WorldBookEntryFilter
+import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
@@ -298,12 +299,65 @@ private fun BasicPanel(
             enabled = loadState == WorldBookEditLoadState.None && !selectionMode,
             shape = RoundedCornerShape(12.dp),
         )
+        VectorBookEditor(
+            form = form,
+            enabled = loadState == WorldBookEditLoadState.None && !selectionMode,
+            emit = emit,
+        )
         WorldBookBudgetEditor(
             form = form,
             enabled = loadState == WorldBookEditLoadState.None && !selectionMode,
             emit = emit,
         )
     }
+}
+
+/** 关闭只影响语义检索，关键词和常驻条目沿用原有触发规则。 */
+@Composable
+private fun VectorBookEditor(
+    form: WorldBookEditForm,
+    enabled: Boolean,
+    emit: WorldBookEditUiIntent.() -> Unit,
+) {
+    Text(text = stringResource(R.string.vector_recall), style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val modes = listOf(
+            null to R.string.world_book_budget_follow_global,
+            true to R.string.regex_enabled, false to R.string.prompt_example_behavior_disabled
+        )
+        modes.forEach { (mode, label) ->
+            FilterChip(
+                selected = form.vectorEnabled == mode,
+                onClick = { WorldBookEditUiIntent.SelectVectorMode(mode).emit() },
+                enabled = enabled,
+                label = { Text(stringResource(label)) },
+            )
+        }
+    }
+    // 跟随和关闭模式不展示无效的输入框。
+    if (form.vectorEnabled != true) return
+    Text(
+        text = stringResource(R.string.vector_book_hint),
+        style = MaterialTheme.typography.bodySmall
+    )
+    OutlinedTextField(
+        value = form.vectorThreshold,
+        onValueChange = { WorldBookEditUiIntent.ChangeVectorThreshold(it).emit() },
+        label = { Text(stringResource(R.string.vector_threshold)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        enabled = enabled,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+    )
+    OutlinedTextField(
+        value = form.vectorLimit,
+        onValueChange = { WorldBookEditUiIntent.ChangeVectorLimit(it).emit() },
+        label = { Text(stringResource(R.string.vector_limit)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        enabled = enabled,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    )
 }
 
 @Composable
@@ -387,6 +441,7 @@ private fun EntrySearchBar(
     filterMode: WorldBookEntryFilter,
     onFilterChange: (WorldBookEntryFilter) -> Unit,
 ) {
+    // 名称与关键词搜索可以和单个策略或启用状态筛选叠加。
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = query,
@@ -426,6 +481,16 @@ private fun EntrySearchBar(
                 selected = filterMode == WorldBookEntryFilter.Constant,
                 onClick = { onFilterChange(WorldBookEntryFilter.Constant) },
                 label = { Text(stringResource(R.string.filter_constant)) },
+            )
+            FilterChip(
+                selected = filterMode == WorldBookEntryFilter.Keyword,
+                onClick = { onFilterChange(WorldBookEntryFilter.Keyword) },
+                label = { Text(stringResource(R.string.vector_keyword)) },
+            )
+            FilterChip(
+                selected = filterMode == WorldBookEntryFilter.Vector,
+                onClick = { onFilterChange(WorldBookEntryFilter.Vector) },
+                label = { Text(stringResource(R.string.vector_strategy)) },
             )
             FilterChip(
                 selected = filterMode == WorldBookEntryFilter.Enabled,
@@ -485,7 +550,7 @@ private fun EntryCard(
     val borderColor = when {
         selected -> MaterialTheme.colorScheme.primary
         entry.disabled -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-        entry.constant -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        entry.strategy == WorldBookStrategy.Constant -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     }
 
@@ -519,7 +584,7 @@ private fun EntryCard(
         ) {
             val entryIndicatorColor = when {
                 entry.disabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
-                entry.constant -> MaterialTheme.colorScheme.primary
+                entry.strategy == WorldBookStrategy.Constant -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.secondary
             }
             Box(
@@ -548,27 +613,24 @@ private fun EntryCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (entry.constant) {
-                        AppSurface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.entry_constant),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    AppSurface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    ) {
+                        Text(
+                            text = stringResource(entry.strategy.label),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-                RpTagRow(
-                    tags = entry.displayTags(stringResource(R.string.no_keywords)),
-                    maxCount = 3,
-                )
+                if (entry.strategy != WorldBookStrategy.Constant && entry.keywords.isNotEmpty()) {
+                    RpTagRow(tags = entry.keywords, maxCount = 3)
+                }
                 Text(
                     text = stringResource(R.string.entry_order_depth, entry.order, entry.depth),
                     style = MaterialTheme.typography.labelSmall,
@@ -586,15 +648,6 @@ private fun EntryCard(
                 )
             }
         }
-    }
-}
-
-private fun WorldBookEntryListItem.displayTags(
-    noKeywordsLabel: String,
-): List<String> {
-    return buildList {
-        addAll(keywords)
-        if (isEmpty()) add(noKeywordsLabel)
     }
 }
 
@@ -692,6 +745,7 @@ private fun DialogSwitch(
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun WorldBookEditLayoutPreview() {
+    // 使用含关键词的向量化条目检查策略标签与条目开关的相对位置。
     AppTheme(dynamicColor = false) {
         WorldBookEditLayout(
             uiState = WorldBookEditUiState.Normal(
@@ -704,7 +758,7 @@ private fun WorldBookEditLayoutPreview() {
                             id = 1L,
                             name = "Old District",
                             keywords = listOf("district", "railway"),
-                            constant = false,
+                            strategy = WorldBookStrategy.Vector,
                             disabled = false,
                             order = 100,
                             depth = 0,
@@ -729,7 +783,7 @@ private fun EntryCardLongTitlePreview() {
                     id = 1L,
                     name = "核心规则-角色创建环节补充修正",
                     keywords = emptyList(),
-                    constant = true,
+                    strategy = WorldBookStrategy.Constant,
                     order = 20,
                     depth = 4,
                 ),

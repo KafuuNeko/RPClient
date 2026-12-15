@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.prompt
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
+import me.kafuuneko.rpclient.libs.macro.MacroExpansion
 import me.kafuuneko.rpclient.libs.macro.MacroScope
 import me.kafuuneko.rpclient.libs.macro.MacroValue
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
@@ -126,6 +127,7 @@ private class ChatPromptBuildSession(
     private val mRegexProcessor: RegexMessageProcessor = RegexMessageProcessor(mRegexRuntime)
 ) {
     private lateinit var mMacroScope: MacroScope
+    private lateinit var mOutletEntries: Map<String, List<LorebookEntry>>
     private val mHasWorldInfoSlot = promptMacroExpander.references(mPreferences.worldInfoFormat)
         .any { it.name == "0" }
 
@@ -194,7 +196,8 @@ private class ChatPromptBuildSession(
         )
         val worldInfo = worldSelection.result
         // 将 outlet 位置的世界书条目按 order 降序聚合为占位字典
-        val outlets = worldInfo.outletEntries.mapValues { (_, entries) ->
+        mOutletEntries = worldInfo.outletEntries
+        val outlets = mOutletEntries.mapValues { (_, entries) ->
             entries.sortedByDescending { entry -> entry.order }
                 .joinToString("\n") { entry -> entry.content }
         }
@@ -337,6 +340,8 @@ private class ChatPromptBuildSession(
         }
         // 组装检查器元数据
         val inspection = finalized.inspection.copy(
+            vectorRecall = context.vectorRecall,
+            worldBookMatches = rawWorldInfo.matches,
             regexExecutions = regexHits,
             regexErrors = regexErrors,
         )
@@ -741,10 +746,13 @@ private class ChatPromptBuildSession(
                 ),
                 depth = 0,
             )
+            val expanded = resolve(regexResult.text, textValue)
+            val source = PromptSource(PromptSourceKind.ChatHistory, "Current user message")
             chatMessages += PromptMessageDraft(
                 role = LLMMessageRole.User,
-                content = resolve(regexResult.text, textValue),
-                source = PromptSource(PromptSourceKind.ChatHistory, "Current user message"),
+                content = expanded.text,
+                source = source,
+                sources = listOf(source) + expanded.outletSources(),
                 retentionPriority = PRIORITY_ESSENTIAL,
                 canDrop = false,
             )
@@ -839,7 +847,7 @@ private class ChatPromptBuildSession(
         require(context.generationMode == PromptGenerationMode.Impersonate) { "User writing requires impersonation mode" }
         val template = mPreferences.userWritingPrompt
         return buildUserWritingPrompt(template, originalDraft) { part ->
-            resolve(part, template)
+            resolve(part, template).text
         }
     }
 
@@ -861,10 +869,12 @@ private class ChatPromptBuildSession(
         if (!context.generationMode.usesCharacterReplyTask()) return drafts
         if (drafts.lastOrNull()?.role == LLMMessageRole.User) return drafts
         val nudge = resolveCharacterReplyNudge(mPreferences.characterReplyNudgePrompt, mMacroScope)
+        val source = PromptSource(PromptSourceKind.CharacterReplyNudge)
         return drafts + PromptMessageDraft(
             role = LLMMessageRole.User,
             content = nudge.text.trim(),
-            source = PromptSource(PromptSourceKind.CharacterReplyNudge),
+            source = source,
+            sources = listOf(source) + nudge.outletSources(),
             retentionPriority = PRIORITY_ESSENTIAL,
             canDrop = false,
         )
@@ -903,11 +913,12 @@ private class ChatPromptBuildSession(
 
     /** 将固定消息片段解析宏变量后转换为消息草稿。 */
     private fun PromptPiece.resolve(): PromptMessageDraft {
-        val resolved = resolve(content, original, templates).trim()
+        val resolved = resolve(content, original, templates)
         return PromptMessageDraft(
             role = role,
-            content = resolved,
+            content = resolved.text.trim(),
             source = source,
+            sources = listOf(source) + resolved.outletSources(),
             retentionPriority = retentionPriority,
             canDrop = canDrop,
         )
@@ -915,15 +926,25 @@ private class ChatPromptBuildSession(
 
     /** 将深度注入片段解析宏变量后转换为消息草稿。 */
     private fun InChatPromptPiece.resolve(): PromptMessageDraft {
-        val resolved = resolve(content).trim()
+        val resolved = resolve(content)
         return PromptMessageDraft(
             role = role,
-            content = resolved,
+            content = resolved.text.trim(),
             source = source,
             retentionPriority = retentionPriority,
             canDrop = canDrop,
-            sources = sources,
+            sources = sources + resolved.outletSources(),
         )
+    }
+
+    /** 将实际求值的插槽绑定到最终消息上，避免只凭激活状态推断已发送。 */
+    private fun MacroExpansion.outletSources(): List<PromptSource> {
+        if (mOutletEntries.isEmpty()) return emptyList()
+        return bindings.filter { it.reference.name == "outlet" }
+            .flatMap { mOutletEntries[it.reference.argument].orEmpty() }
+            .filter { it.content.isNotBlank() }
+            .map { PromptSource(PromptSourceKind.WorldInfo, it.name, it.id) }
+            .distinct()
     }
 
     /** 调用宏解析器执行占位符替换。 */
@@ -931,10 +952,10 @@ private class ChatPromptBuildSession(
         text: String,
         original: String = text,
         templates: Map<String, String> = emptyMap(),
-    ): String {
+    ): MacroExpansion {
         val values = templates.mapValues { MacroValue.Template(it.value, mMacroScope) } +
             ("original" to MacroValue.Template(original))
-        return promptMacroExpander.expand(text, mMacroScope.withValues(values)).text
+        return promptMacroExpander.expand(text, mMacroScope.withValues(values))
     }
 
     /** 将数据库聊天消息实体转换为 Prompt 消息草稿对象。 */

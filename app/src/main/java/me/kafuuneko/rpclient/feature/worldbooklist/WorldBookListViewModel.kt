@@ -10,9 +10,11 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.vectorsettings.VectorSettingsActivity
 import me.kafuuneko.rpclient.feature.worldbookedit.WorldBookEditActivity
 import me.kafuuneko.rpclient.feature.worldbooklist.model.WorldBookListItem
 import me.kafuuneko.rpclient.feature.worldbooklist.presentation.WorldBookListDialogState
@@ -28,7 +30,11 @@ import me.kafuuneko.rpclient.libs.character.LorebookImportPolicy
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
+import me.kafuuneko.rpclient.libs.llm.embedding.VectorException
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
+import me.kafuuneko.rpclient.libs.vector.VectorIndexManager
+import me.kafuuneko.rpclient.libs.vector.VectorIndexRequest
+import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -41,7 +47,9 @@ import org.koin.core.component.inject
 class WorldBookListViewModel : CoreViewModelWithEvent<WorldBookListUiIntent, WorldBookListUiState>(
     WorldBookListUiState.None
 ), KoinComponent {
+    private val mIndex by inject<VectorIndexManager>()
     private val mLorebookRepository by inject<LorebookRepository>()
+    private var mPendingIndex: VectorIndexRequest? = null
     private var mTransferJob: Job? = null
     private var mTransferToken: Any? = null
     private var mRefreshGeneration = 0L
@@ -52,6 +60,13 @@ class WorldBookListViewModel : CoreViewModelWithEvent<WorldBookListUiIntent, Wor
     private suspend fun onInit() {
         if (!isStateOf<WorldBookListUiState.None>()) return
         WorldBookListUiState.Normal(loadState = WorldBookListLoadState.Loading).setup()
+        viewModelScope.launch {
+            mIndex.statuses().catch {
+                AppViewEvent.PopupToastMessageByResId(R.string.vector_storage).tryEmit()
+            }.collect { indexes ->
+                getOrNull<WorldBookListUiState.Normal>()?.copy(vectorIndexes = indexes)?.setup()
+            }
+        }
         refreshLorebooks()
     }
 
@@ -73,6 +88,61 @@ class WorldBookListViewModel : CoreViewModelWithEvent<WorldBookListUiIntent, Wor
         mRefreshGeneration++
         mPendingImport = null
         WorldBookListUiState.finished(state).setup()
+    }
+
+    /** 配置当前设备的独立向量端点。 */
+    @UiIntentObserver(WorldBookListUiIntent.VectorSettings::class)
+    private fun onVectorSettings() {
+        if (idleState() == null) return
+        AppViewEvent.StartActivity(VectorSettingsActivity::class.java).tryEmit()
+    }
+
+    /** 在用户确认前固定书籍范围、内容指纹和实际上传地址。 */
+    @UiIntentObserver(WorldBookListUiIntent.UpdateIndex::class)
+    private suspend fun onUpdateIndex(intent: WorldBookListUiIntent.UpdateIndex) {
+        val state = idleState() ?: return
+        val selected = intent.book?.let { setOf(it) } ?: state.selectedLorebookIds
+        val books = selected.filterTo(mutableSetOf()) { state.vectorIndexes[it]?.canStart == true }
+        if (books.isEmpty()) return
+        try {
+            val request = mIndex.prepare(books, intent.rebuild)
+            val latest = idleState() ?: return
+            if (request.entries.isEmpty()) return
+            mPendingIndex = request
+            latest.copy(
+                dialogState = WorldBookListDialogState.IndexConfirm(
+                    destination = request.destination,
+                    count = request.entries.size,
+                    rebuild = intent.rebuild,
+                )
+            ).setup()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // 连接变化或存储异常都不能触发上传。
+            val label = (error as? VectorException)?.failure?.vectorFailureLabel()
+                ?: R.string.vector_storage
+            AppViewEvent.PopupToastMessageByResId(label).tryEmit()
+        }
+    }
+
+    /** 脱离多选模式后可逐本查看进度或取消。 */
+    @UiIntentObserver(WorldBookListUiIntent.ConfirmIndex::class)
+    private fun onConfirmIndex() {
+        val state = getOrNull<WorldBookListUiState.Normal>() ?: return
+        if (state.dialogState !is WorldBookListDialogState.IndexConfirm) return
+        val request = mPendingIndex ?: return
+        mPendingIndex = null
+        state.copy(dialogState = WorldBookListDialogState.None, selectedLorebookIds = emptySet())
+            .setup()
+        mIndex.start(request)
+    }
+
+    /** 取消本书尚未提交的批次。 */
+    @UiIntentObserver(WorldBookListUiIntent.CancelIndex::class)
+    private fun onCancelIndex(intent: WorldBookListUiIntent.CancelIndex) {
+        if (getOrNull<WorldBookListUiState.Normal>() == null) return
+        mIndex.cancel(intent.book)
     }
 
     /** 打开新建世界书页面。 */
@@ -287,6 +357,7 @@ class WorldBookListViewModel : CoreViewModelWithEvent<WorldBookListUiIntent, Wor
     private fun onDismissDialog() {
         val state = getOrNull<WorldBookListUiState.Normal>() ?: return
         if (state.dialogState is WorldBookListDialogState.LowTokenBudgetConfirm) return
+        mPendingIndex = null
         state.copy(dialogState = WorldBookListDialogState.None).setup()
     }
 

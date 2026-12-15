@@ -78,6 +78,7 @@ import me.kafuuneko.rpclient.feature.storycreate.StoryCreateActivity
 import me.kafuuneko.rpclient.feature.storyeditor.StoryEditorActivity
 import me.kafuuneko.rpclient.feature.tokenusage.TokenUsageActivity
 import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
+import me.kafuuneko.rpclient.feature.vectorsettings.VectorSettingsActivity
 import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.PrivacyNoticeModel
@@ -1022,6 +1023,16 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     private fun onOpenWorldBookManager() {
         if (!isStateOf<MainUiState.Normal>()) return
         AppViewEvent.StartActivity(WorldBookListActivity::class.java).tryEmit()
+    }
+
+    /** 从设置进入向量化服务列表，独立于聊天模型的选择。 */
+    @UiIntentObserver(MainUiIntent.OpenVectorManager::class)
+    private fun onOpenVectorManager() {
+        if (!isStateOf<MainUiState.Normal>()) return
+        AppViewEvent.StartActivity(
+            activity = VectorSettingsActivity::class.java,
+            extras = Bundle().apply { putBoolean(VectorSettingsActivity.EXTRA_MANAGE, true) },
+        ).tryEmit()
     }
 
     /** 打开模型供应商管理列表页。 */

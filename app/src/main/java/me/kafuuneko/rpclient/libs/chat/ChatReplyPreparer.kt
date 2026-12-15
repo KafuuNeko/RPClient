@@ -13,6 +13,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptBuildContext
 import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 import me.kafuuneko.rpclient.libs.prompt.model.usesCharacterReplyTask
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.worldbook.toWorldBookGenerationType
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
 import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
@@ -29,6 +30,8 @@ import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+import me.kafuuneko.rpclient.libs.vector.VectorRecallService
+import me.kafuuneko.rpclient.libs.vector.VectorRecallTurn
 
 /**
  * 单聊生成请求的领域入口。
@@ -45,6 +48,7 @@ class ChatReplyPreparer(
     private val mRegexRepository: RegexScriptRepository,
     private val mImageRuntime: MessageImageRuntime,
     private val mMemoryRetriever: MemoryRetriever,
+    private val mVectorRecall: VectorRecallService,
     private val mChatPromptBuilder: ChatPromptBuilder,
 ) {
     /**
@@ -82,6 +86,7 @@ class ChatReplyPreparer(
         keepLatestMessage: Boolean = false,
         sessionOverride: ChatSession? = null,
         summaryOverride: SummaryVersion? = null,
+        vectorTurn: VectorRecallTurn? = null,
         generationData: ChatGenerationData? = null,
     ): BuiltGenerationRequest {
         val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
@@ -125,11 +130,26 @@ class ChatReplyPreparer(
             excludedMessageId
         ) else null
 
+        // 直接投影重生成已经排除旧回复的历史，摘要和草稿永不进入查询。
+        val vectorRecall = mVectorRecall.recall(
+            books = activeLorebooks,
+            turn = vectorTurn.takeIf { summaryInstruction == null && userWritingDraft == null },
+            entries = lorebookEntries,
+            type = generationMode.toWorldBookGenerationType(),
+        ) {
+            generationHistory.messages.mapNotNull {
+                when (it.source) {
+                    ChatMessage.Source.User.name, ChatMessage.Source.Char.name -> it.content
+                    else -> null
+                }
+            }
+        }
         val buildResult = withContext(Dispatchers.Default) {
             mChatPromptBuilder.buildWithMetadata(
                 preferences = promptTemplates,
                 context = PromptBuildContext(
                     normalMemory = normalMemory,
+                    vectorRecall = vectorRecall,
                     userName = persona.name,
                     userDescription = persona.description,
                     character = character,

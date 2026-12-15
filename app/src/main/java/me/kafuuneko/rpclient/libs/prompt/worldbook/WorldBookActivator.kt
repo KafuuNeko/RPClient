@@ -11,6 +11,7 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import kotlin.random.Random
+import me.kafuuneko.rpclient.libs.vector.VectorRecall
 
 /**
  * SillyTavern 兼容的世界书激活器。
@@ -41,6 +42,7 @@ class WorldBookActivator {
     fun activateStructured(context: PromptBuildContext): WorldBookActivationResult {
         return activateStructured(
             context = WorldBookScanContext(
+                vectorRecall = context.vectorRecall,
                 messages = context.messages.map { message ->
                     WorldBookScanMessage(
                         speakerName = when (message.source) {
@@ -97,6 +99,7 @@ class WorldBookActivator {
                 }
             }
         val activated = linkedMapOf<Long, LorebookEntry>()
+        val matches = linkedMapOf<Long, WorldBookMatch>()
         val timedStickyIds = mutableSetOf<Long>()
         val failedProbabilityIds = mutableSetOf<Long>()
         var recursionBuffer = ""
@@ -109,6 +112,7 @@ class WorldBookActivator {
             .forEach { entry ->
                 activated[entry.id] = entry
                 timedStickyIds += entry.id
+                if (entry.vectorized) matches[entry.id] = WorldBookMatch.Sticky
             }
 
         // 多轮递归扫描匹配（第 0 轮扫描上下文文本；后续轮次扫描递归缓冲区）
@@ -127,14 +131,25 @@ class WorldBookActivator {
                     }
                     if (step == 0 && entry.delayUntilRecursion) return@mapNotNull null
                     if (entry.isOnCooldown(state, messageCount)) return@mapNotNull null
+                    if (entry.disabled || (entry.delay ?: 0) > messageCount) return@mapNotNull null
                     val score = entry.activationScore(
                         context = context,
                         recursionBuffer = recursionBuffer.takeIf {
                             step > 0 && context.isRecursiveScanningEnabled(entry.lorebookId)
                         }.orEmpty(),
-                        messageCount = messageCount,
                     )
-                    score?.let { value -> EntryActivation(entry, value) }
+                    // 仅首轮允许语义独立命中。完整关键词规则仍是组内评分的唯一依据。
+                    val semantic = step == 0 && entry.vectorized && !entry.constant &&
+                        entry.content.isNotBlank() && entry.id in context.vectorRecall.scores
+                    if (!semantic && score == null) return@mapNotNull null
+                    if (!entry.constant) matches.putIfAbsent(
+                        entry.id, when {
+                            semantic && score != null -> WorldBookMatch.Both
+                            semantic -> WorldBookMatch.Semantic
+                            else -> WorldBookMatch.Keyword
+                        }
+                    )
+                    EntryActivation(entry, score ?: 0)
                 }
                 .sortedWith(
                     comparator = compareByDescending<EntryActivation> { it.entry.constant }
@@ -184,7 +199,7 @@ class WorldBookActivator {
             nextState = nextState,
             previousState = state,
             messageCount = messageCount,
-        )
+        ).copy(matches = matches)
     }
 
     /**
@@ -217,10 +232,7 @@ class WorldBookActivator {
     private fun LorebookEntry.activationScore(
         context: WorldBookScanContext,
         recursionBuffer: String,
-        messageCount: Int,
     ): Int? {
-        if (disabled) return null
-        if ((delay ?: 0) > messageCount) return null
         if (constant) return 0
 
         // 构建当前条目的扫描文本缓冲（包含指定深度的历史消息与声明的静态扫描源）
@@ -396,16 +408,6 @@ class WorldBookActivator {
             .distinct()
     }
 
-    /** 校验条目是否允许在当前生成类型（如 Normal / Continue / Impersonate 等）下激活。 */
-    private fun LorebookEntry.allowsGenerationType(
-        generationType: WorldBookGenerationType,
-    ): Boolean {
-        val filters = getTriggerList()
-            .map { it.trim().lowercase() }
-            .filter { it.isNotBlank() }
-        return filters.isEmpty() || generationType.value in filters
-    }
-
     /** 判定指定世界书是否开启了递归扫描模式。 */
     private fun WorldBookScanContext.isRecursiveScanningEnabled(lorebookId: Long): Boolean {
         return candidateLorebooks[lorebookId]?.recursiveScanning
@@ -573,7 +575,8 @@ class WorldBookActivator {
             content,
             keywords,
             secondaryKeywords,
-            constant.toString(),
+            // 旧策略的签名逐字保持，切换向量策略才使旧时序失效。
+            if (vectorized && !constant) "vectorized" else constant.toString(),
             disabled.toString(),
             order.toString(),
             position.toString(),
@@ -739,6 +742,7 @@ data class WorldBookScanContext(
     val worldInfoState: WorldInfoRuntimeState? = null,
     /** 同一轮重新生成或重试，先撤销原回复推进的时序，再执行关键词与预算判断。 */
     val isReplayingTurn: Boolean = generationType == WorldBookGenerationType.Regenerate,
+    val vectorRecall: VectorRecall = VectorRecall(),
 )
 
 /** 世界书扫描使用的轻量消息，显式保留发言者名称。 */
@@ -765,7 +769,7 @@ enum class WorldBookGenerationType(val value: String) {
 }
 
 /** 将 Prompt 生成模式映射为世界书生成类型。 */
-private fun PromptGenerationMode.toWorldBookGenerationType(): WorldBookGenerationType {
+internal fun PromptGenerationMode.toWorldBookGenerationType(): WorldBookGenerationType {
     return when (this) {
         PromptGenerationMode.Normal -> WorldBookGenerationType.Normal
         PromptGenerationMode.Continue -> WorldBookGenerationType.Continue
@@ -773,6 +777,9 @@ private fun PromptGenerationMode.toWorldBookGenerationType(): WorldBookGeneratio
         PromptGenerationMode.Regenerate -> WorldBookGenerationType.Regenerate
     }
 }
+
+/** 候选进入分组和概率裁决之前的匹配来源。 */
+enum class WorldBookMatch { Keyword, Semantic, Both, Sticky }
 
 /** 激活条目按 SillyTavern 插入位置分组后的完整结果。 */
 data class WorldBookActivationResult(
@@ -803,7 +810,8 @@ data class WorldBookActivationResult(
     /** 本轮扫描后生成的世界书时序状态。 */
     val nextState: WorldInfoRuntimeState = WorldInfoRuntimeState(),
     /** 本轮扫描前保存的世界书时序状态。 */
-    val previousState: WorldInfoRuntimeState = WorldInfoRuntimeState()
+    val previousState: WorldInfoRuntimeState = WorldInfoRuntimeState(),
+    val matches: Map<Long, WorldBookMatch> = emptyMap(),
 )
 
 /** 在聊天历史指定深度插入的一组同角色世界书条目。 */
@@ -854,3 +862,14 @@ data class WorldInfoEntryRuntimeState(
     @field:SerializedName("signature")
     val signature: String = ""
 )
+
+/** 校验条目是否允许在当前生成类型（如 Normal / Continue / Impersonate 等）下激活。 */
+internal fun LorebookEntry.allowsGenerationType(
+    generationType: WorldBookGenerationType,
+): Boolean {
+    if (triggers == "[]") return true
+    val filters = getTriggerList()
+        .map { it.trim().lowercase() }
+        .filter { it.isNotBlank() }
+    return filters.isEmpty() || generationType.value in filters
+}

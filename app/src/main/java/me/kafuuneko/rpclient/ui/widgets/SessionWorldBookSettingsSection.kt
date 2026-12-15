@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.utils.toggle
 
@@ -44,7 +45,7 @@ import me.kafuuneko.rpclient.utils.toggle
  * @param name 条目名称
  * @param content 条目正文内容
  * @param keywords 主触发关键词列表
- * @param constant 是否为常驻激活条目
+ * @param strategy 条目的激活策略
  * @param enabled 当前会话是否已启用该条目
  */
 data class SessionWorldBookEntryItem(
@@ -52,7 +53,7 @@ data class SessionWorldBookEntryItem(
     val name: String,
     val content: String,
     val keywords: List<String>,
-    val constant: Boolean,
+    val strategy: WorldBookStrategy,
     val enabled: Boolean,
 )
 
@@ -254,7 +255,7 @@ private fun EnabledWorldBookEntryRow(
     entry: SessionWorldBookEntryItem,
     onToggle: () -> Unit,
 ) {
-    val constantLabel = stringResource(R.string.entry_constant)
+    val strategyLabel = stringResource(entry.strategy.label)
     // 启用状态由描边宽度、高亮色与右侧复选徽章共同表达，底板沿用页面统一外观
     AppSurface(
         modifier = Modifier
@@ -296,8 +297,8 @@ private fun EnabledWorldBookEntryRow(
                 }
                 RpTagRow(
                     tags = buildList {
-                        if (entry.constant) add(constantLabel)
-                        addAll(entry.keywords)
+                        add(strategyLabel)
+                        if (entry.strategy != WorldBookStrategy.Constant) addAll(entry.keywords)
                     },
                     maxCount = 3,
                 )
@@ -328,7 +329,7 @@ private fun SessionWorldBookSettingsSectionPreview() {
                                 name = "Old District",
                                 content = "Lanterns stay lit through every coastal storm.",
                                 keywords = listOf("harbor", "rain"),
-                                constant = true,
+                                strategy = WorldBookStrategy.Constant,
                                 enabled = true,
                             ),
                             SessionWorldBookEntryItem(
@@ -336,7 +337,7 @@ private fun SessionWorldBookSettingsSectionPreview() {
                                 name = "Signal Tower",
                                 content = "Abandoned lighthouse overlooking the outer pier.",
                                 keywords = listOf("tower"),
-                                constant = false,
+                                strategy = WorldBookStrategy.Keyword,
                                 enabled = false,
                             ),
                         ),

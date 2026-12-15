@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.worldbookedit.presentation
 import me.kafuuneko.rpclient.feature.worldbookedit.model.WorldBookEditForm
 import me.kafuuneko.rpclient.feature.worldbookedit.model.WorldBookEntryListItem
 import me.kafuuneko.rpclient.feature.worldbookedit.model.withEntryDisabled
+import me.kafuuneko.rpclient.model.WorldBookStrategy
 
 /** 世界书编辑页状态；initialForm 用于统一判断未保存修改。 */
 sealed class WorldBookEditUiState {
@@ -63,7 +64,9 @@ data class WorldBookEntryListState(
             || entry.keywords.any { it.contains(other = query, ignoreCase = true) }
         val matchesFilter = when (filter) {
             WorldBookEntryFilter.All -> true
-            WorldBookEntryFilter.Constant -> entry.constant
+            WorldBookEntryFilter.Constant -> entry.strategy == WorldBookStrategy.Constant
+            WorldBookEntryFilter.Keyword -> entry.strategy == WorldBookStrategy.Keyword
+            WorldBookEntryFilter.Vector -> entry.strategy == WorldBookStrategy.Vector
             WorldBookEntryFilter.Enabled -> !entry.disabled
             WorldBookEntryFilter.Disabled -> entry.disabled
         }
@@ -82,6 +85,10 @@ enum class WorldBookEntryFilter {
     All,
 
     Constant,
+
+    Keyword,
+
+    Vector,
 
     Enabled,
 

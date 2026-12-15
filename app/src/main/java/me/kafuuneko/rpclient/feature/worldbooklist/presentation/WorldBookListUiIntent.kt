@@ -10,6 +10,15 @@ sealed class WorldBookListUiIntent {
 
     data object Back : WorldBookListUiIntent()
 
+    data object VectorSettings : WorldBookListUiIntent()
+
+    data class UpdateIndex(val book: Long? = null, val rebuild: Boolean = false) :
+        WorldBookListUiIntent()
+
+    data object ConfirmIndex : WorldBookListUiIntent()
+
+    data class CancelIndex(val book: Long) : WorldBookListUiIntent()
+
     data object CreateWorldBook : WorldBookListUiIntent()
 
     data class EditWorldBook(val lorebookId: Long) : WorldBookListUiIntent()

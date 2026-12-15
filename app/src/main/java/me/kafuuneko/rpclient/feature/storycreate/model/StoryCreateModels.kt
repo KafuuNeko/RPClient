@@ -5,6 +5,8 @@ import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.StoryCharacter
 import me.kafuuneko.rpclient.libs.room.model.LorebookWithEntries
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
+import me.kafuuneko.rpclient.model.WorldBookStrategy
+import me.kafuuneko.rpclient.model.strategy
 import me.kafuuneko.rpclient.utils.filterLorebookGroups
 import me.kafuuneko.rpclient.utils.matchesCharacterQuery
 
@@ -133,8 +135,8 @@ data class StoryCreateLorebookEntryItem(
     val content: String,
     /** 用于触发世界书条目的主关键词列表。 */
     val keywords: List<String>,
-    /** 是否忽略关键词并始终激活当前世界书条目。 */
-    val constant: Boolean,
+    /** 条目的激活策略，与当前会话勾选状态独立。 */
+    val strategy: WorldBookStrategy,
     /** 当前对象在同类数据中的排序值。 */
     val order: Int,
     /** 当前内容相对聊天末尾的插入或扫描深度。 */
@@ -245,7 +247,7 @@ internal fun List<LorebookWithEntries>.toStoryCreateLorebookGroups(): List<Story
                         name = entry.name,
                         content = entry.content,
                         keywords = entry.getKeywordList(),
-                        constant = entry.constant,
+                        strategy = entry.strategy,
                         order = entry.order,
                         depth = entry.depth,
                     )

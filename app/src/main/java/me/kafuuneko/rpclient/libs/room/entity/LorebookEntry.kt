@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.room.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -103,7 +104,9 @@ data class LorebookEntry(
     // 条目 extensions 原始兼容数据，用于保留当前 App 未显式支持的第三方字段。
     val extensionsJson: String = "{}",
     // 导入时的原始条目 JSON，便于排查兼容问题和后续扩展映射。
-    val rawJson: String = "{}"
+    val rawJson: String = "{}",
+    // 仅表达条目策略，设备授权和向量不会随世界书导出。
+    @ColumnInfo(defaultValue = "0") val vectorized: Boolean = false,
 ) {
     /** 解析主要关键词列表。 */
     fun getKeywordList(): List<String> {

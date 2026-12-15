@@ -1,0 +1,170 @@
+package me.kafuuneko.rpclient.libs.llm.embedding
+
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.Strictness
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.TimeUnit
+import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
+import me.kafuuneko.rpclient.libs.llm.LLMHttpStatusException
+import me.kafuuneko.rpclient.libs.llm.adapter.JsonMediaType
+import me.kafuuneko.rpclient.libs.llm.adapter.await
+import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+internal const val MAX_DIMENSION = 4096
+
+/** 可跨网络边界传递的失败分类，禁止携带原始异常。 */
+enum class VectorFailure {
+    InvalidSettings, Credentials, Unauthorized, Forbidden, RateLimited, Input, TooLong,
+    Timeout, Network, InvalidResponse, Dimension, Changed, Storage, Cancelled
+}
+
+internal class VectorException(val failure: VectorFailure) : Exception(failure.name)
+
+/** 将用户指定的服务根路径和完整地址归一到唯一的实际请求地址。 */
+internal fun embeddingUrl(value: String): String? {
+    val raw = value.trim()
+    if (!raw.startsWith("https://", true) && !raw.startsWith("http://", true)) return null
+    if ('\\' in raw || '@' in raw.substringAfter("://").substringBefore('/') ||
+        raw.any { it.isISOControl() }
+    ) return null
+    val url = raw.toHttpUrlOrNull() ?: return null
+    if (url.username.isNotEmpty() || url.password.isNotEmpty() ||
+        url.query != null || url.fragment != null
+    ) return null
+    val path = url.encodedPath.trimEnd('/').removeSuffix("/embeddings")
+    return url.newBuilder().encodedPath("$path/embeddings").build().toString()
+}
+
+/** 自定义认证覆盖同名默认值，传输层头和最终请求地址由客户端控制。 */
+internal fun embeddingHeaders(key: String, custom: String): Headers {
+    val headers = Headers.Builder()
+    if (key.isNotBlank()) headers.set("Authorization", "Bearer " + key.trim())
+    // 允许自定义认证覆盖同名头，保留由客户端控制的地址和报文格式。
+    for (line in custom.lines().filter { it.isNotBlank() }) {
+        val name = line.substringBefore(':').trim()
+        require(':' in line && name.matches(Regex("[a-zA-Z0-9_-]+")))
+        require(
+            name.lowercase() !in setOf(
+                "host",
+                "content-length",
+                "content-type",
+                "transfer-encoding",
+                "connection",
+                "accept-encoding"
+            )
+        )
+        headers.set(name, line.substringAfter(':').trim())
+    }
+    return headers.build()
+}
+
+/**
+ * 非流式向量协议客户端。
+ * - 与聊天共用连接池和取消逻辑，关闭重定向、失败重试及请求日志。
+ * - 严格校验整批响应，按输入顺序交付单位向量。
+ */
+class EmbeddingClient(shared: OkHttpClient) {
+    private val mClient = shared.newBuilder()
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+        .callTimeout(60, TimeUnit.SECONDS).build()
+    private val mQuery = mClient.newBuilder().callTimeout(2, TimeUnit.SECONDS).build()
+    private val mJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
+
+    /**
+     * 发送完整批次。只有查询自己的超时可降级，外部取消交还生成任务。
+     * @param expected 测试时校验指定维度，其他请求使用已验证维度。
+     * @return 与输入顺序相同的单位向量。
+     */
+    internal suspend fun embed(
+        url: String, model: String, dimensions: Int?, headers: Headers,
+        texts: List<String>, expected: Int? = dimensions, query: Boolean = false,
+    ): List<FloatArray> {
+        try {
+            // 固定浮点编码，避免兼容服务默认返回 base64。
+            val payload = JsonObject().apply {
+                addProperty("model", model)
+                addProperty("encoding_format", "float")
+                dimensions?.let { addProperty("dimensions", it) }
+                add("input", JsonArray().apply { texts.forEach { add(it) } })
+            }
+            val request = Request.Builder().url(url).headers(headers)
+                .post(payload.toString().toRequestBody(JsonMediaType)).build()
+            // 包括在共享调度器中的排队时间。错误体可能包含服务端回显。
+            val raw = if (query) {
+                withTimeoutOrNull(2000L) {
+                    mQuery.await(request, MAX_RESPONSE, includeErrorBody = false)
+                } ?: throw VectorException(VectorFailure.Timeout)
+            } else {
+                mClient.await(request, MAX_RESPONSE, includeErrorBody = false)
+            }
+            currentCoroutineContext().ensureActive()
+            return decode(raw, texts.size, expected)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: VectorException) {
+            throw error
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            val failure = when (error) {
+                is LLMHttpStatusException -> when (error.statusCode) {
+                    401 -> VectorFailure.Unauthorized
+                    403 -> VectorFailure.Forbidden
+                    429 -> VectorFailure.RateLimited
+                    400, 413, 422 -> VectorFailure.Input
+                    else -> VectorFailure.Network
+                }
+
+                is InterruptedIOException -> VectorFailure.Timeout
+                is IOException -> VectorFailure.Network
+                else -> VectorFailure.InvalidResponse
+            }
+            throw VectorException(failure)
+        }
+    }
+
+    /** 索引必须构成完整排列，归一化前验证浮点范围和维度。 */
+    private fun decode(raw: String, size: Int, expected: Int?): List<FloatArray> {
+        val data = mJson.fromJson(raw, JsonObject::class.java).getAsJsonArray("data")
+        require(data.size() == size && size > 0)
+        val vectors = arrayOfNulls<FloatArray>(size)
+        var dimension = 0
+        for (item in data) {
+            // 不接受字符串索引或截断小数索引。
+            val row = item.asJsonObject
+            val index =
+                row.getAsJsonPrimitive("index").also { require(it.isNumber) }.asString.toInt()
+            require(index in vectors.indices && vectors[index] == null)
+            val values = row.getAsJsonArray("embedding")
+            if (values.size() > MAX_DIMENSION) throw VectorException(VectorFailure.Dimension)
+            require(values.size() > 0)
+            if (dimension == 0) dimension = values.size()
+            require(values.size() == dimension)
+            val vector = FloatArray(dimension) {
+                val number = values[it].asJsonPrimitive
+                require(number.isNumber)
+                number.asFloat.also { value -> require(value.isFinite()) }
+            }
+            val norm = sqrt(vector.sumOf { it.toDouble() * it })
+            require(norm > 0 && norm.isFinite())
+            vectors[index] = FloatArray(dimension) { (vector[it] / norm).toFloat() }
+        }
+        // 单个异常元素不能将整个空间错误标记为维度变化。
+        if (expected != null && dimension != expected) throw VectorException(VectorFailure.Dimension)
+        return vectors.requireNoNulls().toList()
+    }
+
+    private companion object {
+        const val MAX_RESPONSE = 4 * 1024 * 1024
+    }
+}

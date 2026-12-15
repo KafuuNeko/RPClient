@@ -19,6 +19,56 @@ class AppDatabaseMigrationTest {
         databaseClass = AppDatabase::class.java,
     )
 
+    /** 以真实 v6 表测试跨批迁移、两种归档优先级和非法布尔值。 */
+    @Test
+    fun vectorStrategyMigratesFromV6InBatches() {
+        migrationHelper.createDatabase(DatabaseName, 6).use { db ->
+            db.execSQL("INSERT INTO lorebooks VALUES(1,'book','',2,0,0,'{}')")
+            val fields = mutableListOf<String>()
+            val defaults = mutableListOf<String>()
+            // 按旧表的列约束构造无关字段，避免依赖当前实体的默认值。
+            db.query("PRAGMA table_info(lorebook_entries)").use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) in setOf(
+                            "id",
+                            "lorebookId",
+                            "rawJson",
+                            "constant",
+                            "extensionsJson"
+                        )
+                    ) continue
+                    fields += cursor.getString(1)
+                    defaults += if (cursor.getString(2) == "TEXT") "''" else "0"
+                }
+            }
+            val names = fields.joinToString { "`$it`" }
+            val sql =
+                "INSERT INTO lorebook_entries (id,lorebookId,rawJson,constant,extensionsJson,$names) " +
+                    "VALUES (?,1,?,?,'{}',${defaults.joinToString()})"
+            for (id in 1..131) {
+                val json = when (id) {
+                    1 -> """{"key":[],"vectorized":false,"extensions":{"vectorized":true}}"""
+                    2 -> """{"keys":[],"vectorized":true,"extensions":{"vectorized":false}}"""
+                    3 -> """{"vectorized":"true"}"""
+                    4 -> """{"vectorized":true}"""
+                    5 -> """{"vectorized":true,"""
+                    129 -> """{"keys":[],"extensions":{"vectorized":true}}"""
+                    131 -> """{"vectorized":true}"""
+                    else -> "{}"
+                }
+                db.execSQL(sql, arrayOf<Any>(id, json, if (id == 4) 1 else 0))
+            }
+        }
+        migrationHelper.runMigrationsAndValidate(DatabaseName, 7, true).use { db ->
+            db.query("SELECT id FROM lorebook_entries WHERE vectorized=1 ORDER BY id").use { rows ->
+                assertEquals(
+                    listOf(129, 131),
+                    generateSequence { if (rows.moveToNext()) rows.getInt(0) else null }.toList()
+                )
+            }
+        }
+    }
+
     @Test
     fun migrate1To2_removesHistoricalLogsAndKeepsBusinessRows() {
         migrationHelper.createDatabase(name = DatabaseName, version = 1).apply {

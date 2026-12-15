@@ -21,6 +21,8 @@ import me.kafuuneko.rpclient.libs.room.repository.GroupChatData
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatMemberData
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
+import me.kafuuneko.rpclient.libs.vector.VectorRecallService
+import me.kafuuneko.rpclient.libs.vector.VectorRecallTurn
 
 /**
  * 群聊角色回复和代写共用的请求准备器。
@@ -35,6 +37,7 @@ class GroupChatReplyPreparer(
     private val mRegexRepository: RegexScriptRepository,
     private val mImageRuntime: MessageImageRuntime,
     private val mMemoryRetriever: MemoryRetriever,
+    private val mVectorRecall: VectorRecallService,
     private val mPromptBuilder: GroupChatPromptBuilder,
 ) {
     /** 批次开始前核对受保护的触发图片，普通历史图片仍使用各成员实际发送的投影。 */
@@ -72,6 +75,7 @@ class GroupChatReplyPreparer(
         publishedMessageIds: List<Long> = emptyList(),
         providerOverride: LLMProvider? = null,
         summaryOverride: SummaryVersion? = null,
+        vectorTurn: VectorRecallTurn? = null,
         contextMember: (List<GroupChatMemberData>) -> GroupChatMemberData,
     ): PreparedGroupRequest = withContext(Dispatchers.IO) {
         // 普通接话和续写依赖末条原始图文，即使没有新的触发消息。
@@ -122,12 +126,27 @@ class GroupChatReplyPreparer(
                 )
             } else null
 
+        // 每位发言者独立使用已提交的群聊快照和自身可见的世界书范围。
+        val vectorRecall = mVectorRecall.recall(
+            books = lorebookContext.lorebooks,
+            turn = vectorTurn.takeIf { userWritingDraft == null },
+            entries = lorebookContext.entries,
+            type = generationMode.worldBookType(),
+        ) {
+            data.messages.mapNotNull {
+                when (it.source) {
+                    GroupChatMessage.Source.User, GroupChatMessage.Source.Character -> it.content
+                    else -> null
+                }
+            }
+        }
         // 构建多角色群聊 Prompt 请求
         val buildResult = withContext(Dispatchers.Default) {
             mPromptBuilder.buildWithMetadata(
                 preferences = templates,
                 context = GroupChatPromptContext(
                     normalMemory = normalMemory,
+                    vectorRecall = vectorRecall,
                     persona = data.persona,
                     session = data.session,
                     members = data.members,

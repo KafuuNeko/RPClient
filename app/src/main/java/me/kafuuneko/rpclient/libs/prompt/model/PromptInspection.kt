@@ -2,8 +2,10 @@ package me.kafuuneko.rpclient.libs.prompt.model
 
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
+import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionError
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionHit
+import me.kafuuneko.rpclient.libs.vector.VectorRecall
 
 /** Prompt 内容来源，用于检查器展示、预算裁剪记录和领域对象追踪。 */
 enum class PromptSourceKind {
@@ -200,10 +202,33 @@ data class PromptInspection(
     val regexErrors: List<RegexExecutionError> = emptyList(),
     /** 裁剪前的输入 Token 估算，含模型级系统指令。 */
     val inputTokensBeforeTrimming: Int = finalTokenCount,
+    val vectorRecall: VectorRecall = VectorRecall(),
+    val worldBookMatches: Map<Long, WorldBookMatch> = emptyMap(),
 ) {
+    /** 同一条目可能有多个来源，任一最终消息保留该来源都视为已发送。 */
+    fun vectorRows(): List<VectorInspectionRow> {
+        val included = items.flatMap { it.sources }.filter { it.kind == PromptSourceKind.WorldInfo }
+            .mapNotNull { it.referenceId }.toSet()
+        val omitted =
+            omittedItems.map { it.source }.filter { it.kind == PromptSourceKind.WorldInfo }
+                .mapNotNull { it.referenceId }.toSet()
+        return (vectorRecall.scores.keys + worldBookMatches.keys).map { id ->
+            VectorInspectionRow(
+                id, vectorRecall.scores[id], worldBookMatches[id],
+                included = id in included, omitted = id !in included && id in omitted,
+            )
+        }
+    }
+
     val hasOmissions: Boolean
         get() = omittedItems.isNotEmpty()
 }
+
+/** 由已记录的来源投影出的状态，检查时不访问索引或网络。 */
+data class VectorInspectionRow(
+    val id: Long, val score: Double?, val match: WorldBookMatch?,
+    val included: Boolean, val omitted: Boolean,
+)
 
 /**
  * 尚未执行后处理与预算裁剪的消息草稿。

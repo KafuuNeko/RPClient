@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.feature.chatcreate.model
 
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.model.LorebookWithEntries
+import me.kafuuneko.rpclient.model.strategy
 import me.kafuuneko.rpclient.utils.filterLorebookGroups
 
 /** 新建单聊页面中的世界书分组。 */
@@ -68,7 +69,7 @@ internal fun List<LorebookWithEntries>.toChatCreateLorebookGroups(): List<ChatCr
                     keywords = entry.getKeywordList(),
                     secondaryKeywords = entry.getSecondaryKeywordList(),
                     category = entry.getCategoryList(),
-                    constant = entry.constant,
+                    strategy = entry.strategy,
                     order = entry.order,
                     depth = entry.depth,
                 )

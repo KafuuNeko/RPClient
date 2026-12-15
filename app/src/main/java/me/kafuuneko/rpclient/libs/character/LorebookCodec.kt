@@ -132,6 +132,7 @@ class LorebookCodec(
 
     private fun JsonObject.toLorebookEntry(): LorebookEntry {
         val extensions = optJsonObject("extensions") ?: JsonObject()
+        val constant = optBoolean(name = "constant", default = false)
         return LorebookEntry(
             lorebookId = 0L,
             name = optString("comment"),
@@ -139,7 +140,8 @@ class LorebookCodec(
             secondaryKeywords = mStorageGson.toJson(
                 getAsJsonArray("keysecondary")?.toStringList().orEmpty()
             ),
-            constant = optBoolean(name = "constant", default = false),
+            constant = constant,
+            vectorized = !constant && vectorStrategy(extensions, embedded = false),
             order = optInt(name = "order", default = 100),
             depth = optInt(name = "depth", default = 4),
             category = "[]",
@@ -211,7 +213,7 @@ class LorebookCodec(
         entry.addProperty("comment", name)
         entry.addProperty("content", content)
         entry.addProperty("constant", constant)
-        if (!entry.has("vectorized")) entry.addProperty("vectorized", false)
+        entry.addProperty("vectorized", vectorized && !constant)
         entry.addProperty("selective", getSecondaryKeywordList().isNotEmpty())
         entry.addProperty("selectiveLogic", selectiveLogic)
         if (!entry.has("addMemo")) entry.addProperty("addMemo", true)
@@ -242,6 +244,7 @@ class LorebookCodec(
         entry.addProperty("displayIndex", uid)
 
         val extensions = parseObjectOrEmpty(extensionsJson)
+        extensions.remove("vectorized")
         extensions.addProperty("outlet_name", outletName)
         extensions.add("triggers", parseArrayOrEmpty(triggers))
         extensions.addProperty("match_character_description", matchCharacterDescription)

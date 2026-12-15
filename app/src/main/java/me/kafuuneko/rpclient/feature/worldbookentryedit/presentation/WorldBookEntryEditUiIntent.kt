@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.worldbookentryedit.presentation
 
+import me.kafuuneko.rpclient.model.WorldBookStrategy
+
 /**
  * 世界书条目编辑页的用户意图。
  *
@@ -17,7 +19,7 @@ sealed class WorldBookEntryEditUiIntent {
     data class SetSecondaryKeywords(val secondaryKeywords: List<String>) :
         WorldBookEntryEditUiIntent()
 
-    data class ChangeConstant(val value: Boolean) : WorldBookEntryEditUiIntent()
+    data class SelectStrategy(val strategy: WorldBookStrategy) : WorldBookEntryEditUiIntent()
 
     data class ChangeDisabled(val value: Boolean) : WorldBookEntryEditUiIntent()
 

@@ -2,6 +2,8 @@ package me.kafuuneko.rpclient.feature.worldbookentryedit.model
 
 import com.google.gson.Gson
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
+import me.kafuuneko.rpclient.model.WorldBookStrategy
+import me.kafuuneko.rpclient.model.strategy
 import me.kafuuneko.rpclient.utils.orSingleBlank
 import me.kafuuneko.rpclient.utils.toJsonString
 import me.kafuuneko.rpclient.utils.trimmedNotBlank
@@ -23,8 +25,8 @@ data class WorldBookEntryEditForm(
     val keywords: List<String> = listOf(""),
     /** 与主关键词共同参与筛选的次要关键词列表。 */
     val secondaryKeywords: List<String> = listOf(""),
-    /** 是否忽略关键词并始终激活当前世界书条目。 */
-    val constant: Boolean = false,
+    /** 只为新建条目默认选择常驻，已有条目按原策略回填。 */
+    val strategy: WorldBookStrategy = WorldBookStrategy.Constant,
     /** 当前对象在同类数据中的排序值。 */
     val order: String = "100",
     /** 当前内容相对聊天末尾的插入或扫描深度。 */
@@ -90,19 +92,24 @@ data class WorldBookEntryEditForm(
     /** 未经业务转换的原始 JSON 文本。 */
     val rawJson: String = "{}"
 ) {
+    val constant get() = strategy == WorldBookStrategy.Constant
+    val vectorized get() = strategy == WorldBookStrategy.Vector
+
     /** id 为 0 表示尚未持久化的新条目。 */
     val isNew: Boolean
         get() = id == 0L
 
     companion object {
+        /** 回填原始关键词和策略，隐藏面板不清空字段。 */
         fun from(entry: LorebookEntry): WorldBookEntryEditForm {
+            // 同时保留不可见的扩展字段供导出使用。
             return WorldBookEntryEditForm(
                 id = entry.id,
                 lorebookId = entry.lorebookId,
                 name = entry.name,
                 keywords = entry.getKeywordList().orSingleBlank(),
                 secondaryKeywords = entry.getSecondaryKeywordList().orSingleBlank(),
-                constant = entry.constant,
+                strategy = entry.strategy,
                 order = entry.order.toString(),
                 depth = entry.depth.toString(),
                 category = entry.getCategoryList().orSingleBlank(),
@@ -147,6 +154,7 @@ data class WorldBookEntryEditForm(
         val roleValue = role.trim().toIntOrNull() ?: return null
         val probabilityValue = probability.trim().toIntOrNull() ?: return null
         val selectiveLogicValue = selectiveLogic.trim().toIntOrNull() ?: return null
+        // 保存时再将单选策略写回外部格式兼容的两个标志。
         return LorebookEntry(
             id = id,
             lorebookId = lorebookId,
@@ -154,6 +162,7 @@ data class WorldBookEntryEditForm(
             keywords = Gson().toJsonString(keywords.cleanList()),
             secondaryKeywords = Gson().toJsonString(secondaryKeywords.cleanList()),
             constant = constant,
+            vectorized = vectorized,
             order = orderValue,
             depth = depthValue,
             category = Gson().toJsonString(category.cleanList()),
@@ -192,11 +201,11 @@ data class WorldBookEntryEditForm(
 
 /** 规范化列表与文本输入，供未保存修改比较使用。 */
 fun WorldBookEntryEditForm.toComparableForm(): WorldBookEntryEditForm {
+    // 不随面板可见性清空关键词草稿。
     return copy(
         name = name.trim(),
         keywords = keywords.cleanList(),
         secondaryKeywords = secondaryKeywords.cleanList(),
-        constant = constant,
         order = order.trim(),
         depth = depth.trim(),
         category = category.cleanList(),

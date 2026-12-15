@@ -57,6 +57,7 @@ import me.kafuuneko.rpclient.feature.storycreate.presentation.StoryCreateDialogS
 import me.kafuuneko.rpclient.feature.storycreate.presentation.StoryCreateLoadState
 import me.kafuuneko.rpclient.feature.storycreate.presentation.StoryCreateUiIntent
 import me.kafuuneko.rpclient.feature.storycreate.presentation.StoryCreateUiState
+import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.ui.dialog.CharacterPickerDialog
 import me.kafuuneko.rpclient.ui.dialog.CharacterPickerDialogItem
 import me.kafuuneko.rpclient.ui.dialog.CharacterPickerMode
@@ -355,7 +356,7 @@ private fun StoryCreateLorebookGroupItem.toSessionLorebookDialogGroup(): Session
                 name = entry.name,
                 content = entry.content,
                 keywords = entry.keywords,
-                constant = entry.constant,
+                strategy = entry.strategy,
             )
         },
     )
@@ -672,7 +673,7 @@ private fun StoryCreateLayoutPreview() {
                     name = "Old Town",
                     content = "A rain-soaked district surrounding the central archive.",
                     keywords = listOf("old town"),
-                    constant = false,
+                    strategy = WorldBookStrategy.Keyword,
                     order = 100,
                     depth = 0,
                 ),

@@ -31,6 +31,7 @@ import me.kafuuneko.rpclient.libs.backup.BackupDatabaseCodec.schemaJson
 import me.kafuuneko.rpclient.libs.backup.BackupDatabaseCodec.tableNames
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
+import me.kafuuneko.rpclient.libs.vector.VectorIndexManager
 import org.json.JSONObject
 
 /**
@@ -44,6 +45,7 @@ class PortableBackupRepository(
     private val mLegacyRepository: BackupArchiveRepository,
     private val mGson: Gson = Gson(),
     private val mAgentLifecycle: AgentDataLifecycle? = null,
+    private val mVectorIndex: VectorIndexManager? = null,
 ) {
 
     /**
@@ -270,6 +272,15 @@ class PortableBackupRepository(
         }
         val reader = BackupV3Reader(stage, mGson, report, hasPersonas)
         val primaryRows = reader.readPrimary()
+        // 先写归档自己的表结构，旧库随后从保留的原始 JSON 恢复策略。
+        if (primarySchema.getInt("userVersion") < 7) {
+            primaryRows["lorebook_entries"]?.forEach { it.remove("vectorized") }
+            primaryRows["lorebooks"]?.forEach {
+                it.remove("vectorEnabled")
+                it.remove("vectorThreshold")
+                it.remove("vectorLimit")
+            }
+        }
         val requestRows = reader.readLogs()
         val stagedPrimary = File(stage, PRIMARY_DB)
         val stagedLogs = File(stage, LOGS_DB)
@@ -348,6 +359,7 @@ class PortableBackupRepository(
             report
         )
         BackupDatabaseValidator.validateLogs(mContext, stagedLogs)
+        mVectorIndex?.beforeRestore()
         mAgentLifecycle?.beforeRestore()
         BackupDataReplacer.replace(
             rollback, listOf(

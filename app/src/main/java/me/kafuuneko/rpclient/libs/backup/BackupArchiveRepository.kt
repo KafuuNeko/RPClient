@@ -9,6 +9,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFiles.extractArchive
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFiles.sha256
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.vector.VectorIndexManager
 import org.json.JSONObject
 
 /**
@@ -20,6 +21,7 @@ class BackupArchiveRepository(
     private val mContext: Context,
     private val mDatabase: AppDatabase,
     private val mAgentLifecycle: AgentDataLifecycle? = null,
+    private val mVectorIndex: VectorIndexManager? = null,
 ) {
     companion object {
         private const val FORMAT = "rpclient-backup"
@@ -67,6 +69,7 @@ class BackupArchiveRepository(
             stagedPrefs.mkdirs()
             BackupDatabaseValidator.preparePrimaryForRestore(mContext, stagedDatabase, stagedPrefs)
             stagedRepository.mkdirs()
+            mVectorIndex?.beforeRestore()
             mAgentLifecycle?.beforeRestore()
             BackupDataReplacer.replace(
                 rollback = rollbackRoot,

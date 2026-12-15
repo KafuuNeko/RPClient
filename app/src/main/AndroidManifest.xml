@@ -23,6 +23,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.RPClient">
+        <activity android:name=".feature.vectorsettings.VectorSettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".feature.memorycenter.MemoryCenterActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".feature.memoryedit.MemoryEditActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity

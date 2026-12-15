@@ -66,6 +66,37 @@ class LorebookCodecTest {
         assertEquals("kept", embedded.get("unknown").asString)
     }
 
+    /** 显式关闭与常驻优先，跨格式导出时不带回另一位置的旧真值。 */
+    @Test
+    fun vectorStrategyRoundTripsWithFormatPrecedence() {
+        val parsed = codec.parseLorebook(
+            """{"name":"B","entries":{
+            "0":{"vectorized":true,"extensions":{"vectorized":false}},
+            "1":{"constant":true,"vectorized":true},
+            "2":{"vectorized":"true"},
+            "3":{"vectorized":false,"extensions":{"vectorized":true}}
+        }}"""
+        )
+        assertEquals(listOf(true, false, false, false), parsed.entries.map { it.vectorized })
+        val mapper = CharacterCardMapper(Gson())
+        val card = mapper.parseCharacter(
+            """{"data":{"name":"A","character_book":{"entries":[
+            {"keys":[],"vectorized":true,"extensions":{"vectorized":false}},
+            {"keys":[],"vectorized":true,"custom":"kept"}
+        ]}}}"""
+        )
+        val entries = requireNotNull(card.embeddedLorebook).entries
+        assertEquals(listOf(false, true), entries.map { it.vectorized })
+        // 编辑后同时走独立世界书和角色卡 V2 两条序列化路径。
+        val edited = listOf(entries.last().copy(vectorized = false), parsed.entries.first())
+        val standalone = codec.parseLorebook(codec.toLorebookJson(parsed.lorebook, edited))
+        assertEquals(listOf(false, true), standalone.entries.map { it.vectorized })
+        val exported = mapper.toV2Json(card.character, parsed.lorebook, edited)
+        val restored = requireNotNull(mapper.parseCharacter(exported).embeddedLorebook)
+        assertEquals(listOf(false, true), restored.entries.map { it.vectorized })
+        assertTrue(restored.entries.first().rawJson.contains("kept"))
+    }
+
     @Test
     fun blankImportedBookNameUsesStableDefault() {
         val imported = codec.parseLorebook("""{"name":" ","entries":{}}""")

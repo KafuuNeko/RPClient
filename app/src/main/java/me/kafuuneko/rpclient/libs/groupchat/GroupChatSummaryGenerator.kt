@@ -38,6 +38,7 @@ import me.kafuuneko.rpclient.libs.room.model.withDependency
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatSummaryGenerationData
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.libs.vector.VectorRecallTurn
 
 /**
  * 构建群聊 Raw 与 Classic 摘要。
@@ -96,6 +97,7 @@ class GroupChatSummaryGenerator(
             }
         }
         // 正常发言可用候选摘要重建；原位重试与重生成保留重放所需的历史。
+        val vectorTurn = VectorRecallTurn()
         return summary.resolve(
             summaryEnabled = { AppModel.autoSummaryEnabled && AppModel.summaryByContextEnabled },
             eligibleForSummary = { prepared ->
@@ -135,6 +137,7 @@ class GroupChatSummaryGenerator(
                     publishedMessageIds = schedule.publishedMessageIds,
                     providerOverride = provider,
                     summaryOverride = candidate?.toSummaryVersion(),
+                    vectorTurn = vectorTurn,
                 ) { members ->
                     requireNotNull(members.firstOrNull { it.character.id == speaker.character.id }) {
                         "Group member removed"

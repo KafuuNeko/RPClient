@@ -19,6 +19,7 @@ import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizer
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookActivator
+import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch
 import me.kafuuneko.rpclient.libs.regex.RegexPlacement
 import me.kafuuneko.rpclient.libs.regex.RegexScript
 import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
@@ -28,6 +29,7 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
+import me.kafuuneko.rpclient.libs.vector.VectorRecall
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -605,6 +607,23 @@ class ChatPromptBuilderTest {
         assertEquals(true, request.messages.first().content.contains("Outlet lore"))
     }
 
+    /** 只有主提示词实际消费的插槽才显示在已发送来源中。 */
+    @Test
+    fun semanticOutletInspectionTracksActualBindings() {
+        val entry = lorebookEntry(
+            10, 100, 4, "Outlet lore", LorebookEntry.POSITION_OUTLET,
+            outletName = "rules", constant = false
+        ).copy(vectorized = true)
+        val input = context(
+            character = context().character.copy(systemPrompt = "{{outlet::rules}}"),
+            entries = listOf(entry, entry.copy(id = 11, outletName = "unused")),
+        ).copy(vectorRecall = VectorRecall(mapOf(10L to .9, 11L to .8)))
+        val result = builder.buildWithMetadata(context = input)
+        val rows = result.inspection.vectorRows().associateBy { it.id }
+        assertTrue(rows.getValue(10L).included)
+        assertFalse(rows.getValue(11L).included)
+    }
+
     @Test
     fun outletEntriesKeepHigherOrderContentFirst() {
         val request = builder.build(
@@ -1174,6 +1193,28 @@ class ChatPromptBuilderTest {
                     && omittedItem.reason == PromptOmissionReason.ContextBudget
             },
         )
+    }
+
+    /** 已检测到语义候选并不等于最终发送，检查结果以裁剪后的来源为准。 */
+    @Test
+    fun semanticInspectionTracksBudgetRemovalAndInclusion() {
+        val entry = lorebookEntry(
+            32L, 100, 0, "w".repeat(25), LorebookEntry.POSITION_BEFORE,
+            constant = false
+        ).copy(vectorized = true)
+        val input = context(
+            character = context().character.copy(description = "d".repeat(80), systemPrompt = "R"),
+            messages = listOf(chatMessage(1L, ChatMessage.Source.User, "L")),
+            entries = listOf(entry), maxContextTokens = 220, maxResponseTokens = 50,
+        ).copy(vectorRecall = VectorRecall(mapOf(32L to .92)))
+        val builder = builder(ExampleDialogueBehavior.Normal)
+        val removed = builder.buildWithMetadata(context = input).inspection.vectorRows().single()
+        assertEquals(WorldBookMatch.Semantic, removed.match)
+        assertTrue(removed.omitted)
+        assertFalse(removed.included)
+        val roomy = builder.buildWithMetadata(context = input.copy(maxContextTokens = 4096))
+        assertTrue(roomy.inspection.vectorRows().single().included)
+        assertTrue(roomy.request.messages.any { it.content.contains(entry.content) })
     }
 
     @Test

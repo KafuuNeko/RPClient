@@ -19,6 +19,8 @@ import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
+import me.kafuuneko.rpclient.libs.vector.VectorIndexManager
+import me.kafuuneko.rpclient.model.WorldBookStrategy
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -35,6 +37,7 @@ import org.koin.core.component.inject
 class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, WorldBookEditUiState>(
     WorldBookEditUiState.None
 ), KoinComponent {
+    private val mIndex by inject<VectorIndexManager>()
     private val mLorebookRepository by inject<LorebookRepository>()
 
     /** 初始化编辑页，依据是否传入世界书 ID 加载已有数据或开启新建表单。 */
@@ -92,6 +95,21 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
     @UiIntentObserver(WorldBookEditUiIntent.ChangeName::class)
     private fun onChangeName(intent: WorldBookEditUiIntent.ChangeName) =
         updateForm { copy(name = intent.value) }
+
+    /** 仅更新本书的覆盖策略，不改变设备授权。 */
+    @UiIntentObserver(WorldBookEditUiIntent.SelectVectorMode::class)
+    private fun onSelectVectorMode(intent: WorldBookEditUiIntent.SelectVectorMode) =
+        updateForm { copy(vectorEnabled = intent.enabled) }
+
+    /** 保留输入中的小数，保存前再核对范围。 */
+    @UiIntentObserver(WorldBookEditUiIntent.ChangeVectorThreshold::class)
+    private fun onChangeVectorThreshold(intent: WorldBookEditUiIntent.ChangeVectorThreshold) =
+        updateForm { copy(vectorThreshold = intent.value) }
+
+    /** 更新本书参与全局排名的候选上限。 */
+    @UiIntentObserver(WorldBookEditUiIntent.ChangeVectorLimit::class)
+    private fun onChangeVectorLimit(intent: WorldBookEditUiIntent.ChangeVectorLimit) =
+        updateForm { copy(vectorLimit = intent.value) }
 
     /** 选择 Token 预算模式（全局/固定/无限制）。 */
     @UiIntentObserver(WorldBookEditUiIntent.SelectTokenBudgetMode::class)
@@ -176,7 +194,13 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
         // 异步更新数据库中条目的禁用状态
         val persisted = runCatching {
             withContext(Dispatchers.IO) {
-                mLorebookRepository.updateEntryDisabled(intent.entryId, intent.disabled)
+                if (!mLorebookRepository.updateEntryDisabled(intent.entryId, intent.disabled)) {
+                    return@withContext false
+                }
+                if (!intent.disabled && entry.strategy == WorldBookStrategy.Vector) {
+                    mIndex.afterSave(book = uiState.form.id, entry = entry.id)
+                }
+                true
             }
         }.getOrDefault(defaultValue = false)
         if (!persisted) {
@@ -283,17 +307,7 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
     private suspend fun onSaveWorldBook() {
         val uiState = getOrNull<WorldBookEditUiState.Normal>() ?: return
         val form = uiState.form
-        // 校验世界书名称必填
-        if (form.name.isBlank()) {
-            AppViewEvent.PopupToastMessageByResId(R.string.world_book_name_empty).tryEmit()
-            return
-        }
-        // 校验 Token 预算数值合法性
-        if (form.resolvedTokenBudget == null) {
-            AppViewEvent.PopupToastMessageByResId(R.string.world_book_budget_tokens_helper)
-                .tryEmit()
-            return
-        }
+        if (!validate(form)) return
         // 进入保存中状态并在 IO 线程执行持久化
         uiState.copy(loadState = WorldBookEditLoadState.Saving).setup()
         withContext(Dispatchers.IO) {
@@ -353,20 +367,22 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
         uiState.copy(form = uiState.form.block()).setup()
     }
 
+    /** 显式保存与进入条目前的自动保存使用同一组表单约束。 */
+    private fun validate(form: WorldBookEditForm): Boolean {
+        val error = when {
+            form.name.isBlank() -> R.string.world_book_name_empty
+            form.resolvedTokenBudget == null -> R.string.world_book_budget_tokens_helper
+            !form.vectorValid -> R.string.vector_invalid
+            else -> return true
+        }
+        AppViewEvent.PopupToastMessageByResId(error).tryEmit()
+        return false
+    }
+
     /** 跳转条目页面前预存当前世界书，确保新建世界书具有数据库自增主键。 */
     private suspend fun saveWorldBookForEntryNavigation(): Long? {
         val uiState = getOrNull<WorldBookEditUiState.Normal>() ?: return null
-        // 校验基本名称必填
-        if (uiState.form.name.isBlank()) {
-            AppViewEvent.PopupToastMessageByResId(R.string.world_book_name_empty).tryEmit()
-            return null
-        }
-        // 校验 Token 预算数值合法性
-        if (uiState.form.resolvedTokenBudget == null) {
-            AppViewEvent.PopupToastMessageByResId(R.string.world_book_budget_tokens_helper)
-                .tryEmit()
-            return null
-        }
+        if (!validate(uiState.form)) return null
         // 持久化世界书实体并获取最新主键 ID
         val lorebookId = withContext(Dispatchers.IO) {
             mLorebookRepository.saveLorebook(uiState.form.toLorebook())

@@ -73,6 +73,7 @@ import me.kafuuneko.rpclient.feature.worldbookentryedit.presentation.WorldBookEn
 import me.kafuuneko.rpclient.feature.worldbookentryedit.presentation.WorldBookEntryEditUiIntent
 import me.kafuuneko.rpclient.feature.worldbookentryedit.presentation.WorldBookEntryEditUiState
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
+import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppPromptEditorDialog
 import me.kafuuneko.rpclient.ui.theme.AppTheme
@@ -223,14 +224,15 @@ private fun WorldBookEntryEditNormal(
                     WorldBookEntryEditTab.Trigger -> {
                         if (state.form.constant) {
                             item { ConstantNoticeBanner() }
-                        }
-                        item { PrimaryKeywordsPanel(state.form, emit) }
-                        item {
-                            SecondaryKeywordsAndLogicPanel(
-                                form = state.form,
-                                loadState = state.loadState,
-                                emit = emit,
-                            )
+                        } else {
+                            item { PrimaryKeywordsPanel(form = state.form, emit = emit) }
+                            item {
+                                SecondaryKeywordsAndLogicPanel(
+                                    form = state.form,
+                                    loadState = state.loadState,
+                                    emit = emit,
+                                )
+                            }
                         }
                         item {
                             ProbabilityPanel(
@@ -239,7 +241,7 @@ private fun WorldBookEntryEditNormal(
                                 emit = emit
                             )
                         }
-                        item {
+                        if (!state.form.constant) item {
                             ScanDepthAndScopePanel(
                                 form = state.form,
                                 loadState = state.loadState,
@@ -414,9 +416,7 @@ private fun HeroHeaderPanel(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 StatusBadge(
-                    text = if (form.constant) stringResource(R.string.entry_status_constant) else stringResource(
-                        R.string.entry_status_conditional
-                    ),
+                    text = stringResource(form.strategy.label),
                     color = if (form.constant) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
                 )
                 StatusBadge(
@@ -501,22 +501,34 @@ private fun BasicInfoPanel(
             onChange = { text -> WorldBookEntryEditUiIntent.ChangeName(text).emit() },
         )
 
+        // 用单一选择表达互斥策略，禁用状态独立保留。
+        Text(
+            text = stringResource(R.string.vector_activation),
+            style = MaterialTheme.typography.titleSmall
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WorldBookStrategy.entries.forEach { strategy ->
+                FilterChip(
+                    selected = form.strategy == strategy,
+                    enabled = enabled,
+                    onClick = { WorldBookEntryEditUiIntent.SelectStrategy(strategy).emit() },
+                    label = { Text(stringResource(strategy.label)) },
+                )
+            }
+        }
+        if (form.vectorized) {
+            Text(
+                text = stringResource(R.string.vector_optional),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         RpSettingsGroup {
             RpSettingsSwitchTile(
-                title = stringResource(R.string.entry_constant),
-                checked = form.constant,
+                title = stringResource(R.string.regex_enabled),
+                checked = !form.disabled,
                 enabled = enabled,
                 onCheckedChange = { enabled ->
-                    WorldBookEntryEditUiIntent.ChangeConstant(enabled).emit()
-                },
-            )
-            RpSettingsDivider(startIndent = false)
-            RpSettingsSwitchTile(
-                title = stringResource(R.string.entry_disabled),
-                checked = form.disabled,
-                enabled = enabled,
-                onCheckedChange = { enabled ->
-                    WorldBookEntryEditUiIntent.ChangeDisabled(enabled).emit()
+                    WorldBookEntryEditUiIntent.ChangeDisabled(!enabled).emit()
                 },
             )
         }
@@ -639,17 +651,17 @@ private fun PrimaryKeywordsPanel(
     form: WorldBookEntryEditForm,
     emit: WorldBookEntryEditUiIntent.() -> Unit,
 ) {
-    val enabled = !form.constant
+    // 向量化条目保留可选的关键词触发路径。
     RpChipInputField(
         title = stringResource(R.string.primary_keywords),
-        subtitle = if (form.constant) {
-            stringResource(R.string.primary_keywords_constant_desc)
+        subtitle = if (form.vectorized) {
+            stringResource(R.string.vector_optional)
         } else {
             stringResource(R.string.primary_keywords_conditional_desc)
         },
         chips = form.keywords,
         icon = Icons.Rounded.Tag,
-        enabled = enabled,
+        enabled = true,
         onChipsChanged = { WorldBookEntryEditUiIntent.SetKeywords(it).emit() },
         addLabel = stringResource(R.string.add_keyword),
         placeholder = stringResource(R.string.keyword_input_placeholder),
@@ -665,7 +677,7 @@ private fun SecondaryKeywordsAndLogicPanel(
     loadState: WorldBookEntryEditLoadState,
     emit: WorldBookEntryEditUiIntent.() -> Unit,
 ) {
-    val enabled = loadState == WorldBookEntryEditLoadState.None && !form.constant
+    val enabled = loadState == WorldBookEntryEditLoadState.None
 
     Panel {
         RpSectionHeader(title = stringResource(R.string.secondary_keywords))
@@ -1063,28 +1075,31 @@ private fun RecursionAndMatchingPanel(
         RpSectionHeader(title = stringResource(R.string.advanced_definition))
 
         RpSettingsGroup {
-            RpSettingsSwitchTile(
-                title = stringResource(R.string.entry_whole_words),
-                checked = form.matchWholeWords == true,
-                enabled = enabled,
-                onCheckedChange = { enabled ->
-                    WorldBookEntryEditUiIntent.ChangeMatchWholeWords(
-                        enabled
-                    ).emit()
-                },
-            )
-            RpSettingsDivider(startIndent = false)
-            RpSettingsSwitchTile(
-                title = stringResource(R.string.entry_case_sensitive),
-                checked = form.caseSensitive == true,
-                enabled = enabled,
-                onCheckedChange = { enabled ->
-                    WorldBookEntryEditUiIntent.ChangeCaseSensitive(
-                        enabled
-                    ).emit()
-                },
-            )
-            RpSettingsDivider(startIndent = false)
+            // 常驻时不展示只影响关键词判定的选项。
+            if (!form.constant) {
+                RpSettingsSwitchTile(
+                    title = stringResource(R.string.entry_whole_words),
+                    checked = form.matchWholeWords == true,
+                    enabled = enabled,
+                    onCheckedChange = { enabled ->
+                        WorldBookEntryEditUiIntent.ChangeMatchWholeWords(
+                            enabled
+                        ).emit()
+                    },
+                )
+                RpSettingsDivider(startIndent = false)
+                RpSettingsSwitchTile(
+                    title = stringResource(R.string.entry_case_sensitive),
+                    checked = form.caseSensitive == true,
+                    enabled = enabled,
+                    onCheckedChange = { enabled ->
+                        WorldBookEntryEditUiIntent.ChangeCaseSensitive(
+                            enabled
+                        ).emit()
+                    },
+                )
+                RpSettingsDivider(startIndent = false)
+            }
             RpSettingsSwitchTile(
                 title = stringResource(R.string.entry_ignore_budget),
                 checked = form.ignoreBudget,

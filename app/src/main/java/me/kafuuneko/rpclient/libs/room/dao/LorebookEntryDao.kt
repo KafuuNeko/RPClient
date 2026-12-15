@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.room.dao
 
 import androidx.room.Dao
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 import me.kafuuneko.rpclient.libs.room.MutableDao
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.model.LorebookEntryCount
@@ -9,6 +10,18 @@ import me.kafuuneko.rpclient.libs.room.model.LorebookEntryCount
 /** 世界书条目的基础访问接口，不负责触发扫描、预算裁剪或导入兼容转换。 */
 @Dao
 interface LorebookEntryDao : MutableDao<LorebookEntry> {
+    /** 只投影可索引正文，避免列表读取大段归档 JSON。 */
+    @Query("SELECT id, lorebookId, content FROM lorebook_entries WHERE vectorized=1 AND constant=0 AND disabled=0")
+    fun observeVectorEntries(): Flow<List<VectorEntry>>
+
+    /** 按本书固定构建快照。 */
+    @Query("SELECT id, lorebookId, content FROM lorebook_entries WHERE lorebookId=:book AND vectorized=1 AND constant=0 AND disabled=0 ORDER BY id")
+    suspend fun vectorEntries(book: Long): List<VectorEntry>
+
+    /** 批次发布前按条目主键复核正文与启用状态。 */
+    @Query("SELECT id, lorebookId, content FROM lorebook_entries WHERE id IN (:ids) AND vectorized=1 AND constant=0 AND disabled=0")
+    suspend fun vectorEntries(ids: List<Long>): List<VectorEntry>
+
     /**
      * 根据世界书 id 查询该世界书下的所有条目。
      *
@@ -116,3 +129,6 @@ suspend fun LorebookEntryDao.getEntriesByIdsChunked(ids: List<Long>): List<Loreb
 
 /** 为绑定参数留出余量，避免接近 SQLite 的 999 项上限。 */
 private const val SQLITE_IN_QUERY_BATCH_SIZE = 900
+
+/** 本机向量索引只使用当前正文。 */
+data class VectorEntry(val id: Long, val lorebookId: Long, val content: String)

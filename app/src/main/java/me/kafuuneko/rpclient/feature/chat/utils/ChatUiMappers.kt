@@ -16,6 +16,7 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
+import me.kafuuneko.rpclient.model.strategy
 import me.kafuuneko.rpclient.model.toMessageContentParts
 import me.kafuuneko.rpclient.model.SummaryEditorUiState
 import me.kafuuneko.rpclient.ui.theme.DefaultCharacterAccentColor
@@ -136,6 +137,7 @@ fun ChatLorebookEntryData.toChatLorebookGroupItems(
     enabledIds: Set<Long>,
     unknownLorebookName: String,
 ): List<ChatLorebookGroupItem> {
+    // 触发方式来自条目本身，勾选状态只取自当前会话。
     return entries.groupBy { it.lorebookId }
         .toList()
         .sortedWith(comparator = compareBy<Pair<Long, List<LorebookEntry>>> { lorebooks[it.first]?.name.orEmpty() }.thenBy { it.first })
@@ -151,7 +153,7 @@ fun ChatLorebookEntryData.toChatLorebookGroupItems(
                     name = entry.name,
                     keywords = entry.getKeywordList(),
                     secondaryKeywords = entry.getSecondaryKeywordList(),
-                    constant = entry.constant,
+                    strategy = entry.strategy,
                     order = entry.order,
                     depth = entry.depth,
                     content = entry.content,
