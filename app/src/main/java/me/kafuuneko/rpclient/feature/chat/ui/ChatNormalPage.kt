@@ -117,9 +117,7 @@ internal fun ChatNormalPage(
             ChatGenerationState.Requesting
         } else conversation.generationState
     // 活动中的 Agent 运行作为流式助手气泡自然融入消息列表，不以悬浮不透明卡片遮挡对话。
-    val activeLiveAgentTask = remember(state.agentState.tasks) {
-        state.agentState.tasks.firstOrNull { it.messageId == null && it.active && !it.waiting }
-    }
+    val activeLiveAgentTask = state.agentState.liveTask
     val waitingAgentTask = remember(state.agentState.tasks) {
         state.agentState.tasks.firstOrNull { it.messageId == null && it.waiting }
     }

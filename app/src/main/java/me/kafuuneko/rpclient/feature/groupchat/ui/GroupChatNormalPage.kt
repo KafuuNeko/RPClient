@@ -123,9 +123,7 @@ internal fun GroupChatNormalPage(
         && conversation.editingMessageId == null
         && !state.imageState.loadState.isBusy
     val canContinue = conversation.hasCharacterMessage
-    val activeLiveAgentTask = remember(state.agentState.tasks) {
-        state.agentState.tasks.firstOrNull { it.messageId == null && it.active && !it.waiting }
-    }
+    val activeLiveAgentTask = state.agentState.liveTask
     val waitingAgentTask = remember(state.agentState.tasks) {
         state.agentState.tasks.firstOrNull { it.messageId == null && it.waiting }
     }

@@ -207,18 +207,20 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             }
             var attachedReplies = emptySet<Pair<String, Long>>()
             mAgentCoordinator.observe(conversation).collect { runs ->
+                val previous = mAgentPanelState
                 val next = withContext(Dispatchers.IO) {
-                    mAgentCoordinator.load(conversation, mAgentPanelState, runs = runs)
+                    mAgentCoordinator.load(conversation, previous, runs = runs)
                 }
                 // 后台发言的气泡随 Room 中新绑定的正文刷新，流式预览仍只更新 Agent 节点。
                 val attached =
                     runs.mapNotNull { run -> run.messageId?.let { run.id to it } }.toSet()
                 val current = getOrNull<ChatUiState.Normal>()
-                if (current != null && (attached - attachedReplies).isNotEmpty()) {
-                    refreshAgentReplies(sessionId, current.conversationState)
-                }
+                // 正文和任务绑定一起发布，避免新消息与上一帧的预览同时出现。
+                val refreshed = if (current != null && (attached - attachedReplies).isNotEmpty()) {
+                    loadAgentReplies(sessionId, current.conversationState)
+                } else null
                 attachedReplies = attached
-                updateAgentPanel(next, preserveLocalUi = true)
+                updateAgentPanel(state = next, preserveLocalUi = true, refreshed = refreshed)
             }
         }
     }
@@ -227,9 +229,13 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * 后台提交只刷新当前消息窗口，读取期间的导航、设置草稿和编辑状态由页面继续持有。
      * @param sessionId 当前会话。
      * @param before 发起读取时的阅读窗口。
+     * @return 合入新正文的页面。窗口已切换时返回空，由调用方只更新任务状态。
      */
-    private suspend fun refreshAgentReplies(sessionId: Long, before: ChatConversationState) {
-        val display = mMessageDisplayContext ?: return
+    private suspend fun loadAgentReplies(
+        sessionId: Long,
+        before: ChatConversationState,
+    ): ChatUiState.Normal? {
+        val display = mMessageDisplayContext ?: return null
         val anchor = mSearchAnchorId
         val limit = before.messages.size.coerceAtLeast(MESSAGE_PAGE_SIZE)
         val older = anchor?.let { id ->
@@ -244,10 +250,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 page.newerMessageCount
             )
         }
-        val latest = getOrNull<ChatUiState.Normal>() ?: return
+        val latest = getOrNull<ChatUiState.Normal>() ?: return null
         val current = latest.conversationState
         // 用户已切换阅读窗口时，让新的分页结果决定游标。
-        if (anchor != mSearchAnchorId || current.messages !== before.messages) return
+        if (anchor != mSearchAnchorId || current.messages !== before.messages) return null
         mUnloadedNewerMessageCount = data.page.newerMessageCount
         mOldestLoadedMessageCursor = data.page.messages.firstOrNull()?.toChatMessageCursor()
         if (latest.page != ChatPage.Settings) {
@@ -256,7 +262,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 latestMessageId = data.latestMessageId
             )
         }
-        latest.copy(
+        return latest.copy(
             session = latest.session.copy(messageCount = data.page.totalMessageCount),
             settingsState = latest.settingsState.copy(summary = mSummaryEditor.toUiState()),
             conversationState = current.copy(
@@ -266,11 +272,15 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 canLoadNewerMessages = data.page.canLoadNewerMessages,
                 canLoadOlderMessages = data.page.canLoadOlderMessages,
             ),
-        ).setup()
+        )
     }
 
     /** 同步根状态及页面私有快照，后台刷新时保留本地展开态、输入草稿和已打开的配置弹窗。 */
-    private fun updateAgentPanel(state: AgentUiState, preserveLocalUi: Boolean = false) {
+    private fun updateAgentPanel(
+        state: AgentUiState,
+        preserveLocalUi: Boolean = false,
+        refreshed: ChatUiState.Normal? = null,
+    ) {
         // 后台读取期间用户可能正在切换展开态、输入回答或编辑设置弹窗，发布时必须保留最新本地状态。
         val localState = if (preserveLocalUi) {
             state.copy(
@@ -288,7 +298,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             mAgentCoordinator.withProgress(ConversationRef.Single(it), localState, mRegexProcessor)
         } ?: localState
         mAgentPanelState = next
-        getOrNull<ChatUiState.Normal>()?.let { current ->
+        (refreshed ?: getOrNull<ChatUiState.Normal>())?.let { current ->
             val inspection = mSessionId?.takeIf { next.tasks.isNotEmpty() }
                 ?.let { mAgentManager.inspection(ConversationRef.Single(it)) }
             current.copy(
@@ -957,6 +967,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         // 人设刷新可能挂起，发布前保留用户最新的草稿、提示及弹窗状态。
         val latest = getOrNull<ChatUiState.Normal>() ?: return
         refreshed.copy(
+            agentState = mAgentPanelState,
             imageState = mImageCoordinator.state,
             settingsState = settingsState,
             conversationState = refreshed.conversationState.copy(
@@ -3611,7 +3622,6 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         )
         // 状态与编辑基线一起返回，由主线程决定是否替换当前草稿。
         val state = ChatUiState.Normal(
-            agentState = mAgentPanelState,
             imageState = mImageCoordinator.state,
             page = page,
             loadState = loadState,
@@ -3795,7 +3805,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val latest = getOrNull<ChatUiState.Normal>() ?: return
         val nextDialog =
             if (dialogState == dialogBeforeLoad) latest.dialogState else nextState.dialogState
+        // 消息读取期间任务可能已经完成，发布时沿用主线程最新的绑定，避免旧预览重新出现。
         nextState.copy(
+            agentState = mAgentPanelState,
             imageState = mImageCoordinator.state,
             settingsState = settingsState,
             dialogState = nextDialog.resolveExportDialogState(

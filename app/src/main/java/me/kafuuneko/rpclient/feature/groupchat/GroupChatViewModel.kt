@@ -220,18 +220,20 @@ class GroupChatViewModel :
             }
             var attachedReplies = emptySet<Pair<String, Long>>()
             mAgentCoordinator.observe(conversation).collect { runs ->
+                val previous = mAgentPanelState
                 val next = withContext(Dispatchers.IO) {
-                    mAgentCoordinator.load(conversation, mAgentPanelState, runs = runs)
+                    mAgentCoordinator.load(conversation, previous, runs = runs)
                 }
                 // 后台发言的气泡随 Room 中新绑定的正文刷新，流式预览仍只更新 Agent 节点。
                 val attached =
                     runs.mapNotNull { run -> run.messageId?.let { run.id to it } }.toSet()
                 val current = getOrNull<GroupChatUiState.Normal>()
-                if (current != null && (attached - attachedReplies).isNotEmpty()) {
-                    refreshAgentReplies(sessionId, current.conversationState)
-                }
+                // 正文和任务绑定一起发布，避免新消息与上一帧的预览同时出现。
+                val refreshed = if (current != null && (attached - attachedReplies).isNotEmpty()) {
+                    loadAgentReplies(sessionId, current.conversationState)
+                } else null
                 attachedReplies = attached
-                updateAgentPanel(next, preserveLocalUi = true)
+                updateAgentPanel(state = next, preserveLocalUi = true, refreshed = refreshed)
             }
         }
     }
@@ -240,8 +242,12 @@ class GroupChatViewModel :
      * 后台提交只刷新当前消息窗口，读取期间的导航、设置草稿和编辑状态由页面继续持有。
      * @param sessionId 当前会话。
      * @param before 发起读取时的阅读窗口。
+     * @return 合入新正文的页面。窗口已切换时返回空，由调用方只更新任务状态。
      */
-    private suspend fun refreshAgentReplies(sessionId: Long, before: GroupChatConversationState) {
+    private suspend fun loadAgentReplies(
+        sessionId: Long,
+        before: GroupChatConversationState,
+    ): GroupChatUiState.Normal? {
         val anchor = mSearchAnchorId
         val limit = before.messages.size.coerceAtLeast(MESSAGE_PAGE_SIZE)
         val older =
@@ -250,11 +256,11 @@ class GroupChatViewModel :
             val data = mGroupChatRepository.getGroupChatPageData(sessionId, limit, anchor, older)
                 ?: return@withContext null
             data to data.data.toMessageItems(data.messageImages, data.newerMessageCount)
-        } ?: return
-        val latest = getOrNull<GroupChatUiState.Normal>() ?: return
+        } ?: return null
+        val latest = getOrNull<GroupChatUiState.Normal>() ?: return null
         val current = latest.conversationState
         // 用户已切换阅读窗口时，让新的分页结果决定游标。
-        if (anchor != mSearchAnchorId || current.messages !== before.messages) return
+        if (anchor != mSearchAnchorId || current.messages !== before.messages) return null
         mUnloadedNewerMessageCount = data.newerMessageCount
         mOldestLoadedMessageCursor = data.data.messages.firstOrNull()?.toGroupChatMessageCursor()
         if (latest.page != GroupChatPage.Settings) {
@@ -263,7 +269,7 @@ class GroupChatViewModel :
                 latestMessageId = data.latestMessageId
             )
         }
-        latest.copy(
+        return latest.copy(
             settingsState = latest.settingsState.copy(
                 summary = mSummaryEditor.toUiState(),
                 canContinueLatestReply = data.hasCharacterMessage,
@@ -275,11 +281,15 @@ class GroupChatViewModel :
                 canLoadNewerMessages = data.canLoadNewerMessages,
                 canLoadOlderMessages = data.canLoadOlderMessages,
             ),
-        ).setup()
+        )
     }
 
     /** 同步根状态及页面私有快照，后台刷新时保留本地展开态、输入草稿和已打开的配置弹窗。 */
-    private fun updateAgentPanel(state: AgentUiState, preserveLocalUi: Boolean = false) {
+    private fun updateAgentPanel(
+        state: AgentUiState,
+        preserveLocalUi: Boolean = false,
+        refreshed: GroupChatUiState.Normal? = null,
+    ) {
         // 后台读取期间用户可能正在切换展开态、输入回答或编辑设置弹窗，发布时必须保留最新本地状态。
         val localState = if (preserveLocalUi) {
             state.copy(
@@ -297,7 +307,7 @@ class GroupChatViewModel :
             mAgentCoordinator.withProgress(ConversationRef.Group(it), localState, mRegexProcessor)
         } ?: localState
         mAgentPanelState = next
-        getOrNull<GroupChatUiState.Normal>()?.let { current ->
+        (refreshed ?: getOrNull<GroupChatUiState.Normal>())?.let { current ->
             val inspection = mSessionId?.takeIf { next.tasks.isNotEmpty() }
                 ?.let { mAgentManager.inspection(ConversationRef.Group(it)) }
             current.copy(
@@ -3972,7 +3982,9 @@ class GroupChatViewModel :
         applyLoadedContext(loaded)
         mPendingMemberOrder = null
         if (!preserveSettingsDraft) mSummaryEditor = loaded.summaryEditor
+        // 读取群成员和消息期间可能已有成员完成发言，不能回放读取时的任务快照。
         next.copy(
+            agentState = mAgentPanelState,
             conversationState = conversation.copy(
                 summaryBudgetNoticeResId = current.summaryBudgetNoticeResId,
             ),
@@ -4171,7 +4183,6 @@ class GroupChatViewModel :
             latestMessageId = pageData.latestMessageId,
         )
         val state = GroupChatUiState.Normal(
-            agentState = mAgentPanelState,
             imageState = mImageCoordinator.state,
             sessionId = sessionId,
             title = data.session.title,

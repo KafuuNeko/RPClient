@@ -154,6 +154,63 @@ class AgentConversationFlowTest {
         }
     }
 
+    /** 运行完成与整页重载顺序不固定，正式回复出现后不能再追加同一任务的预览。 */
+    @Test
+    fun agentReplyDoesNotKeepLiveBubbleAfterCommit(): Unit = runBlocking {
+        val release = CountDownLatch(1)
+        val reply = "Committed reply."
+        AgentHttpServer { _, _ ->
+            check(release.await(20, TimeUnit.SECONDS)) { "Reply was not released" }
+            AgentHttpServer.Reply(groupReply(reply))
+        }.use { server ->
+            configure(server)
+            val id = mChats.createSession(
+                characterId = mCharacter,
+                title = "Live preview",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            try {
+                mRuns.setEnabled(ConversationRef.Single(id), true)
+                withModel(::ChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                    vm.emit(ChatUiIntent.Init(id.toString()))
+                    withTimeout(15_000) { states.first { it.agentState.enabled } }
+
+                    // 等任务进入预览后再放行响应，防止直接禁用预览也能通过测试。
+                    vm.emit(ChatUiIntent.ChangeInputDraft("Input"))
+                    vm.emit(ChatUiIntent.SendMessage)
+                    val preview = withTimeout(30_000) {
+                        states.first { it.agentState.liveTask != null }
+                    }
+                    val runId = requireNotNull(preview.agentState.liveTask).id
+                    release.countDown()
+
+                    // 检查整个交接过程，直到正文、任务绑定和发送按钮都已就绪。
+                    withTimeout(20_000) {
+                        states.first { state ->
+                            val message = state.conversationState.messages.lastOrNull()
+                            if (message?.content != reply) return@first false
+                            assertEquals(null, state.agentState.liveTask?.id)
+                            state.conversationState.generationState == ChatGenerationState.Idle &&
+                                !state.agentState.running && state.agentState.tasks.any {
+                                it.id == runId && it.messageId?.toString() == message.id &&
+                                    it.runState == AgentRunState.Completed
+                            }
+                        }
+                    }
+                }
+                val saved = mKoin.get<AppDatabase>().getChatMessageDao().getMessagesBySessionId(id)
+                assertEquals(1, saved.count { it.source == ChatMessage.Source.Char })
+                assertEquals(1, server.requests.size)
+            } finally {
+                release.countDown()
+                mChats.deleteSession(id)
+            }
+        }
+    }
+
     /** 单聊使用活动预设，离页后从挂起的请求快照恢复。 */
     @Test
     fun singleChatReentryResumesQuestionWithoutResendingTheUserMessage(): Unit = runBlocking {

@@ -27,7 +27,13 @@ data class AgentUiState(
     val answerDraft: String = "",
     val publishAnswer: Boolean = false,
     @param:StringRes val errorRes: Int? = null,
-)
+) {
+    /** 应用任务结束后，Room 的运行记录可能仍在刷新，旧任务不能继续占用顶栏和预览气泡。 */
+    val liveTask: AgentTaskItem?
+        get() = if (running) {
+            tasks.firstOrNull { it.messageId == null && it.active && !it.waiting }
+        } else null
+}
 
 sealed interface AgentDialogState {
     data object None : AgentDialogState
