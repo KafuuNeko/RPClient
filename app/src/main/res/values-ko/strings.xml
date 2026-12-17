@@ -1653,6 +1653,25 @@
     <string name="memory_inherited_disabled_hint">이 대화에서는 캐릭터 기억 상속이 꺼져 있습니다.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">로컬 재정의</string>
+    <string name="memory_tab_characters">캐릭터 (%1$d)</string>
+    <string name="memory_tab_single_chats">1:1 대화 (%1$d)</string>
+    <string name="memory_tab_group_chats">그룹 (%1$d)</string>
+    <string name="memory_search_single_chats">대화 또는 캐릭터 검색</string>
+    <string name="memory_search_group_chats">그룹 또는 멤버 검색</string>
+    <string name="memory_filter_has_memories">기억 있음만</string>
+    <string name="memory_filter_recall_on">참조 켜짐</string>
+    <string name="memory_filter_group_by_character">캐릭터별 묶기</string>
+    <string name="memory_filter_character_chip">캐릭터: %1$s</string>
+    <string name="memory_clear_filters">필터 초기화</string>
+    <string name="memory_character_sessions_count">대화 %1$d개</string>
+    <string name="memory_character_sessions_with_memories">대화 %1$d개 · 기억 %2$d개</string>
+    <string name="memory_badge_recall_on">참조 켜짐</string>
+    <string name="memory_badge_inherit_off">공통 기억 미상속</string>
+    <string name="memory_no_single_chats_desc">캐릭터와 대화를 시작하면 여기에서 대화 기억을 관리할 수 있습니다.</string>
+    <string name="memory_no_group_chats_desc">그룹 대화를 만들면 여기에서 그룹 기억을 관리할 수 있습니다.</string>
+    <string name="memory_filter_empty_title">일치하는 항목이 없습니다</string>
+    <string name="memory_filter_empty_desc">검색어를 변경하거나 적용된 필터를 초기화해 보세요.</string>
+    <string name="memory_open_character_memory">캐릭터 기억 편집</string>
 
     <string name="prompt_category_agent">에이전트</string>
     <string name="prompt_scope_agent">에이전트</string>

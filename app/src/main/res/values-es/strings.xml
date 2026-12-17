@@ -1672,6 +1672,25 @@
     <string name="memory_inherited_disabled_hint">La herencia está desactivada en esta conversación.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">Variante local</string>
+    <string name="memory_tab_characters">Personajes (%1$d)</string>
+    <string name="memory_tab_single_chats">Chats (%1$d)</string>
+    <string name="memory_tab_group_chats">Grupos (%1$d)</string>
+    <string name="memory_search_single_chats">Buscar chats o personajes</string>
+    <string name="memory_search_group_chats">Buscar grupos o miembros</string>
+    <string name="memory_filter_has_memories">Con memorias</string>
+    <string name="memory_filter_recall_on">Recuerdo activo</string>
+    <string name="memory_filter_group_by_character">Agrupar por personaje</string>
+    <string name="memory_filter_character_chip">Personaje: %1$s</string>
+    <string name="memory_clear_filters">Limpiar filtros</string>
+    <string name="memory_character_sessions_count">%1$d chats</string>
+    <string name="memory_character_sessions_with_memories">%1$d chats · %2$d memorias</string>
+    <string name="memory_badge_recall_on">Recuerdo activo</string>
+    <string name="memory_badge_inherit_off">Sin herencia</string>
+    <string name="memory_no_single_chats_desc">Inicia un chat con un personaje para gestionar sus memorias aquí.</string>
+    <string name="memory_no_group_chats_desc">Crea un chat grupal para gestionar las memorias del grupo aquí.</string>
+    <string name="memory_filter_empty_title">No hay resultados</string>
+    <string name="memory_filter_empty_desc">Prueba a ajustar la búsqueda o a limpiar los filtros activos.</string>
+    <string name="memory_open_character_memory">Memorias del personaje</string>
 
     <string name="prompt_category_agent">Agente</string>
     <string name="prompt_scope_agent">Agente</string>

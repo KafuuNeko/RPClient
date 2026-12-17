@@ -1654,6 +1654,25 @@
     <string name="memory_inherited_disabled_hint">この会話ではキャラクター記憶の継承が無効です。</string>
     <string name="memory_filter_value">%1$s：%2$s</string>
     <string name="memory_override_badge">ローカル上書き</string>
+    <string name="memory_tab_characters">キャラ (%1$d)</string>
+    <string name="memory_tab_single_chats">個人 (%1$d)</string>
+    <string name="memory_tab_group_chats">グループ (%1$d)</string>
+    <string name="memory_search_single_chats">個人チャットやキャラクターを検索</string>
+    <string name="memory_search_group_chats">グループやメンバーを検索</string>
+    <string name="memory_filter_has_memories">記憶ありのみ</string>
+    <string name="memory_filter_recall_on">参照オン</string>
+    <string name="memory_filter_group_by_character">キャラ別に分類</string>
+    <string name="memory_filter_character_chip">キャラ：%1$s</string>
+    <string name="memory_clear_filters">フィルターを解除</string>
+    <string name="memory_character_sessions_count">%1$d 件の会話</string>
+    <string name="memory_character_sessions_with_memories">%1$d 件の会話 · %2$d 件の記憶</string>
+    <string name="memory_badge_recall_on">参照オン</string>
+    <string name="memory_badge_inherit_off">共通記憶を継承しない</string>
+    <string name="memory_no_single_chats_desc">キャラクターと会話を始めると、ここで会話ごとの記憶を管理できます。</string>
+    <string name="memory_no_group_chats_desc">グループチャットを作成すると、ここでグループの記憶を管理できます。</string>
+    <string name="memory_filter_empty_title">一致する項目がありません</string>
+    <string name="memory_filter_empty_desc">検索キーワードを変更するか、フィルターを解除してみてください。</string>
+    <string name="memory_open_character_memory">キャラ記憶を編集</string>
 
     <string name="prompt_category_agent">Agent</string>
     <string name="prompt_scope_agent">Agent</string>

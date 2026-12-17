@@ -337,6 +337,21 @@ class MemoryEditViewModel :
     }
 
     /**
+     * 从会话记忆的只读继承视图直达对应角色的通用记忆编辑器。
+     *
+     * @param intent 包含目标角色主键的打开意图
+     */
+    @UiIntentObserver(MemoryEditUiIntent.OpenCharacterMemory::class)
+    private fun onOpenCharacterMemory(intent: MemoryEditUiIntent.OpenCharacterMemory) {
+        val state = getOrNull<MemoryEditUiState.Normal>() ?: return
+        if (state.busy || state.choosingDocument || intent.characterId <= 0L) return
+        AppViewEvent.StartActivity(
+            MemoryEditActivity::class.java,
+            MemoryEditActivity.extras(MemoryTarget.Character(intent.characterId)),
+        ).tryEmit()
+    }
+
+    /**
      * 打开独立范围调整弹窗，正文保存不隐式更换人设或受众。
      *
      * @param intent 包含待调整范围条目的意图

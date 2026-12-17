@@ -1681,6 +1681,25 @@
     <string name="memory_inherited_disabled_hint">Наследование отключено для этого диалога.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">Локальная замена</string>
+    <string name="memory_tab_characters">Персонажи (%1$d)</string>
+    <string name="memory_tab_single_chats">Чаты (%1$d)</string>
+    <string name="memory_tab_group_chats">Группы (%1$d)</string>
+    <string name="memory_search_single_chats">Поиск чатов или персонажей</string>
+    <string name="memory_search_group_chats">Поиск групп или участников</string>
+    <string name="memory_filter_has_memories">С памятью</string>
+    <string name="memory_filter_recall_on">Выборка вкл.</string>
+    <string name="memory_filter_group_by_character">По персонажам</string>
+    <string name="memory_filter_character_chip">Персонаж: %1$s</string>
+    <string name="memory_clear_filters">Сбросить фильтры</string>
+    <string name="memory_character_sessions_count">Чатов: %1$d</string>
+    <string name="memory_character_sessions_with_memories">Чатов: %1$d · Записей: %2$d</string>
+    <string name="memory_badge_recall_on">Выборка вкл.</string>
+    <string name="memory_badge_inherit_off">Без наследования</string>
+    <string name="memory_no_single_chats_desc">Начните чат с персонажем, чтобы управлять памятью диалогов здесь.</string>
+    <string name="memory_no_group_chats_desc">Создайте групповой чат, чтобы управлять памятью групп здесь.</string>
+    <string name="memory_filter_empty_title">Ничего не найдено</string>
+    <string name="memory_filter_empty_desc">Попробуйте изменить запрос или сбросить активные фильтры.</string>
+    <string name="memory_open_character_memory">Память персонажа</string>
 
     <string name="prompt_category_agent">Агент</string>
     <string name="prompt_scope_agent">Агент</string>

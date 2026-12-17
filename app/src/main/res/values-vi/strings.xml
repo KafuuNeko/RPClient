@@ -1660,6 +1660,25 @@ Thất bại: %2$d</string>
     <string name="memory_inherited_disabled_hint">Tính năng kế thừa đang tắt cho cuộc trò chuyện này.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">Ghi đè cục bộ</string>
+    <string name="memory_tab_characters">Nhân vật (%1$d)</string>
+    <string name="memory_tab_single_chats">Trò chuyện (%1$d)</string>
+    <string name="memory_tab_group_chats">Nhóm (%1$d)</string>
+    <string name="memory_search_single_chats">Tìm cuộc trò chuyện hoặc nhân vật</string>
+    <string name="memory_search_group_chats">Tìm nhóm hoặc thành viên</string>
+    <string name="memory_filter_has_memories">Có ký ức</string>
+    <string name="memory_filter_recall_on">Đang gọi nhớ</string>
+    <string name="memory_filter_group_by_character">Nhóm theo nhân vật</string>
+    <string name="memory_filter_character_chip">Nhân vật: %1$s</string>
+    <string name="memory_clear_filters">Xóa bộ lọc</string>
+    <string name="memory_character_sessions_count">%1$d cuộc trò chuyện</string>
+    <string name="memory_character_sessions_with_memories">%1$d cuộc trò chuyện · %2$d ký ức</string>
+    <string name="memory_badge_recall_on">Đang gọi nhớ</string>
+    <string name="memory_badge_inherit_off">Không kế thừa</string>
+    <string name="memory_no_single_chats_desc">Bắt đầu trò chuyện với một nhân vật để quản lý ký ức hội thoại tại đây.</string>
+    <string name="memory_no_group_chats_desc">Tạo trò chuyện nhóm để quản lý ký ức nhóm tại đây.</string>
+    <string name="memory_filter_empty_title">Không có mục phù hợp</string>
+    <string name="memory_filter_empty_desc">Hãy thử đổi từ khóa tìm kiếm hoặc xóa các bộ lọc đang bật.</string>
+    <string name="memory_open_character_memory">Ký ức nhân vật</string>
 
     <string name="prompt_category_agent">Tác nhân</string>
     <string name="prompt_scope_agent">Tác nhân</string>

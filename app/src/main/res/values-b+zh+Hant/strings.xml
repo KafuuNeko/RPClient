@@ -1653,6 +1653,25 @@
     <string name="memory_inherited_disabled_hint">目前對話已關閉繼承角色通用記憶。</string>
     <string name="memory_filter_value">%1$s：%2$s</string>
     <string name="memory_override_badge">局部覆寫</string>
+    <string name="memory_tab_characters">角色 (%1$d)</string>
+    <string name="memory_tab_single_chats">單聊 (%1$d)</string>
+    <string name="memory_tab_group_chats">群聊 (%1$d)</string>
+    <string name="memory_search_single_chats">搜尋單聊或角色</string>
+    <string name="memory_search_group_chats">搜尋群聊或成員</string>
+    <string name="memory_filter_has_memories">僅看有記憶</string>
+    <string name="memory_filter_recall_on">已開召回</string>
+    <string name="memory_filter_group_by_character">依角色分組</string>
+    <string name="memory_filter_character_chip">角色：%1$s</string>
+    <string name="memory_clear_filters">清除篩選</string>
+    <string name="memory_character_sessions_count">%1$d 個單聊</string>
+    <string name="memory_character_sessions_with_memories">%1$d 個單聊 · %2$d 條記憶</string>
+    <string name="memory_badge_recall_on">已開召回</string>
+    <string name="memory_badge_inherit_off">未繼承通用</string>
+    <string name="memory_no_single_chats_desc">與角色開始對話後即可在此管理單聊記憶。</string>
+    <string name="memory_no_group_chats_desc">建立群聊後即可在此管理群聊記憶。</string>
+    <string name="memory_filter_empty_title">沒有符合條件的結果</string>
+    <string name="memory_filter_empty_desc">可嘗試修改搜尋詞或清除目前的篩選條件。</string>
+    <string name="memory_open_character_memory">編輯角色記憶</string>
 
     <string name="prompt_category_agent">Agent</string>
     <string name="prompt_scope_agent">Agent</string>

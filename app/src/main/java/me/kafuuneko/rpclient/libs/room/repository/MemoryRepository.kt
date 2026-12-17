@@ -54,16 +54,16 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
     private val mDao = mDatabase.getMemoryDao()
 
     /**
-     * 返回含零条角色的目录，角色改名或记忆保存后自动刷新。
+     * 订阅记忆管理页可选择的单聊和群聊概览，包含记忆计数、归属与记忆开关状态。
      *
-     * @return 全部角色及其通用记忆条数的实时流
+     * @return 按会话范围聚合的实时概览流
      */
     fun observeConversations() = mDao.observeConversations()
 
     /**
-     * 订阅记忆管理页的角色范围列表。
+     * 返回含零条角色的目录，包含角色通用记忆与关联单聊聚合统计，改名或保存后自动刷新。
      *
-     * @return 可用于选择记忆归属的角色概览流。
+     * @return 全部角色及其记忆聚合统计的实时流
      */
     fun observeCharacters() = mDao.observeCharacters()
 

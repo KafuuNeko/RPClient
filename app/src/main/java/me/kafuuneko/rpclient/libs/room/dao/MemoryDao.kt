@@ -198,22 +198,104 @@ interface MemoryDao {
     suspend fun snapshotGroupSources(sessionId: Long, characterId: Long)
 
     /**
-     * 左连接保留零条角色，修订与证据数量不影响条目计数。
+     * 预聚合角色通用记忆、关联单聊及会话记忆条数，避免多表左连接产生笛卡尔积膨胀。
+     * - 保留零条记忆的角色，且不查询正文、修订或证据内容。
+     * - 优先展示存在记忆的角色，其次按最近会话活跃时间与主键倒序排列。
      *
-     * @return 包含全部角色及其通用记忆条数的实时流
+     * @return 包含全部角色及其记忆聚合统计的实时流
      */
-    @Query("SELECT c.id, c.name, c.avatar, COUNT(m.id) AS memoryCount FROM character c LEFT JOIN memories m ON m.characterId = c.id GROUP BY c.id, c.name, c.avatar ORDER BY c.id DESC")
+    @Query(
+        """
+        SELECT c.id AS id,
+               c.name AS name,
+               c.avatar AS avatar,
+               COALESCE(cm.cnt, 0) AS memoryCount,
+               COALESCE(cs.sessionCount, 0) AS sessionCount,
+               COALESCE(sm.cnt, 0) AS sessionMemoryCount,
+               COALESCE(cs.latestActivity, 0) AS latestActivity
+        FROM character c
+        LEFT JOIN (
+            SELECT characterId, COUNT(*) AS cnt
+            FROM memories
+            WHERE characterId IS NOT NULL
+            GROUP BY characterId
+        ) cm ON cm.characterId = c.id
+        LEFT JOIN (
+            SELECT characterId, COUNT(*) AS sessionCount, MAX(latestTime) AS latestActivity
+            FROM chat_sessions
+            GROUP BY characterId
+        ) cs ON cs.characterId = c.id
+        LEFT JOIN (
+            SELECT s.characterId, COUNT(m.id) AS cnt
+            FROM chat_sessions s
+            INNER JOIN memories m ON m.chatSessionId = s.id
+            GROUP BY s.characterId
+        ) sm ON sm.characterId = c.id
+        ORDER BY CASE WHEN COALESCE(cm.cnt, 0) > 0 OR COALESCE(sm.cnt, 0) > 0 THEN 1 ELSE 0 END DESC,
+                 COALESCE(cm.cnt, 0) DESC,
+                 COALESCE(sm.cnt, 0) DESC,
+                 COALESCE(cs.latestActivity, 0) DESC,
+                 c.id DESC
+        """,
+    )
     fun observeCharacters(): Flow<List<MemoryCharacterOverview>>
 
     /**
-     * 订阅记忆管理页可选择的单聊和群聊概览。
+     * 订阅记忆管理页可选择的单聊和群聊概览，附带记忆数量、角色归属及记忆开关状态。
      *
-     * @return 按会话范围聚合的记忆概览流。
+     * @return 按会话范围聚合的记忆概览流
      */
     @Query(
-        """SELECT id, title, 0 AS isGroup, latestTime AS latest FROM chat_sessions
-        UNION ALL SELECT id, title, 1 AS isGroup, latestTime AS latest FROM group_chat_sessions
-        ORDER BY latest DESC, isGroup, id DESC"""
+        """
+        SELECT s.id AS id,
+               s.title AS title,
+               0 AS isGroup,
+               s.latestTime AS latest,
+               s.characterId AS characterId,
+               COALESCE(c.name, '') AS subtitle,
+               COALESCE(mc.cnt, 0) AS memoryCount,
+               s.inheritCharacterMemory AS inheritMemory,
+               s.recallMemoryInNormalChat AS recallMemory
+        FROM chat_sessions s
+        LEFT JOIN character c ON c.id = s.characterId
+        LEFT JOIN (
+            SELECT chatSessionId, COUNT(*) AS cnt
+            FROM memories
+            WHERE chatSessionId IS NOT NULL
+            GROUP BY chatSessionId
+        ) mc ON mc.chatSessionId = s.id
+        UNION ALL
+        SELECT g.id AS id,
+               g.title AS title,
+               1 AS isGroup,
+               g.latestTime AS latest,
+               0 AS characterId,
+               COALESCE(
+                   (
+                       SELECT GROUP_CONCAT(orderedMembers.name, ', ')
+                       FROM (
+                           SELECT characters.name AS name
+                           FROM group_chat_members AS members
+                           INNER JOIN character AS characters
+                               ON characters.id = members.characterId
+                           WHERE members.sessionId = g.id
+                           ORDER BY members.sortOrder ASC, members.characterId ASC
+                       ) AS orderedMembers
+                   ),
+                   ''
+               ) AS subtitle,
+               COALESCE(mg.cnt, 0) AS memoryCount,
+               g.inheritCharacterMemory AS inheritMemory,
+               g.recallMemoryInNormalChat AS recallMemory
+        FROM group_chat_sessions g
+        LEFT JOIN (
+            SELECT groupSessionId, COUNT(*) AS cnt
+            FROM memories
+            WHERE groupSessionId IS NOT NULL
+            GROUP BY groupSessionId
+        ) mg ON mg.groupSessionId = g.id
+        ORDER BY latest DESC, isGroup ASC, id DESC
+        """,
     )
     fun observeConversations(): Flow<List<MemoryConversationOverview>>
 

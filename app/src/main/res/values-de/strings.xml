@@ -1664,6 +1664,25 @@
     <string name="memory_inherited_disabled_hint">Die Vererbung ist für dieses Gespräch deaktiviert.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">Lokale Abweichung</string>
+    <string name="memory_tab_characters">Charaktere (%1$d)</string>
+    <string name="memory_tab_single_chats">Chats (%1$d)</string>
+    <string name="memory_tab_group_chats">Gruppen (%1$d)</string>
+    <string name="memory_search_single_chats">Chats oder Charaktere suchen</string>
+    <string name="memory_search_group_chats">Gruppen oder Mitglieder suchen</string>
+    <string name="memory_filter_has_memories">Mit Erinnerungen</string>
+    <string name="memory_filter_recall_on">Abruf aktiv</string>
+    <string name="memory_filter_group_by_character">Nach Charakter gruppieren</string>
+    <string name="memory_filter_character_chip">Charakter: %1$s</string>
+    <string name="memory_clear_filters">Filter zurücksetzen</string>
+    <string name="memory_character_sessions_count">%1$d Chats</string>
+    <string name="memory_character_sessions_with_memories">%1$d Chats · %2$d Erinnerungen</string>
+    <string name="memory_badge_recall_on">Abruf aktiv</string>
+    <string name="memory_badge_inherit_off">Ohne Übernahme</string>
+    <string name="memory_no_single_chats_desc">Starte einen Chat mit einem Charakter, um dessen Gesprächserinnerungen hier zu verwalten.</string>
+    <string name="memory_no_group_chats_desc">Erstelle einen Gruppenchat, um Gruppenerinnerungen hier zu verwalten.</string>
+    <string name="memory_filter_empty_title">Keine passenden Einträge</string>
+    <string name="memory_filter_empty_desc">Passe deine Suche an oder setze die aktiven Filter zurück.</string>
+    <string name="memory_open_character_memory">Charaktererinnerungen</string>
 
     <string name="prompt_category_agent">Agent</string>
     <string name="prompt_scope_agent">Agent</string>

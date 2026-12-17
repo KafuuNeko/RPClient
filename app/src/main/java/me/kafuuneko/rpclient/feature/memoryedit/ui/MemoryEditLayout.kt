@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ChatBubble
@@ -251,7 +252,14 @@ private fun LazyListScope.memoryContentItems(
         }
     } else {
         item(key = "inherited_notice") {
-            InheritedNoticeBanner(inheritEnabled = state.settings?.inherit != false)
+            InheritedNoticeBanner(
+                inheritEnabled = state.settings?.inherit != false,
+                characters = state.settings?.characters.orEmpty(),
+                enabled = enabled,
+                onOpenCharacter = { characterId ->
+                    MemoryEditUiIntent.OpenCharacterMemory(characterId).emit()
+                },
+            )
         }
         if (state.content.inherited.isEmpty()) {
             item(key = "empty_inherited") { EmptyInheritedPanel() }
@@ -265,6 +273,9 @@ private fun LazyListScope.memoryContentItems(
                     entry = item.entry,
                     state = state,
                     enabled = enabled,
+                    onOpenCharacter = {
+                        MemoryEditUiIntent.OpenCharacterMemory(item.owner.id).emit()
+                    },
                     onOverride = { MemoryEditUiIntent.Override(item.entry).emit() },
                 )
             }
@@ -1026,8 +1037,14 @@ private fun QuickConfirmBadge(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InheritedNoticeBanner(inheritEnabled: Boolean) {
+private fun InheritedNoticeBanner(
+    inheritEnabled: Boolean,
+    characters: List<MemoryEditOwnerUiModel>,
+    enabled: Boolean,
+    onOpenCharacter: (Long) -> Unit,
+) {
     // 按会话是否开启继承开关选择提示图标与配色。
     val icon = if (inheritEnabled) Icons.Rounded.Info else Icons.Rounded.Link
     val tint = if (inheritEnabled) {
@@ -1035,7 +1052,7 @@ private fun InheritedNoticeBanner(inheritEnabled: Boolean) {
     } else {
         AccentAmberColor
     }
-    // 顶部提示条说明只读继承或继承已关闭状态。
+    // 顶部提示条说明只读继承状态，并提供直达关联角色通用记忆编辑器的快捷入口。
     AppSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -1045,30 +1062,54 @@ private fun InheritedNoticeBanner(inheritEnabled: Boolean) {
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
         ),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = stringResource(
-                    if (inheritEnabled) {
-                        R.string.memory_inherited
-                    } else {
-                        R.string.memory_inherited_disabled_hint
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(
+                        if (inheritEnabled) {
+                            R.string.memory_inherited
+                        } else {
+                            R.string.memory_inherited_disabled_hint
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (characters.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val singleCharacter = characters.size == 1
+                    characters.forEach { owner ->
+                        CharacterMemoryShortcutPill(
+                            text = if (singleCharacter) {
+                                stringResource(R.string.memory_open_character_memory)
+                            } else {
+                                owner.name
+                            },
+                            enabled = enabled,
+                            onClick = { onOpenCharacter(owner.id) },
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1080,9 +1121,10 @@ private fun InheritedEntryCard(
     entry: MemoryEditEntryItem,
     state: MemoryEditUiState.Normal,
     enabled: Boolean,
+    onOpenCharacter: () -> Unit,
     onOverride: () -> Unit,
 ) {
-    // 只读继承卡片使用柔和次级表面与角色标签，视觉上清晰区分于本会话可编辑条目。
+    // 只读继承卡片使用柔和次级表面与可点击角色标签，方便直达原角色通用记忆进行维护。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -1100,12 +1142,16 @@ private fun InheritedEntryCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // 顶部展示来源角色、记忆类别及置顶标记。
+            // 顶部展示可直达角色记忆的来源标签、记忆类别及置顶标记。
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                RpTagPill(text = owner.name)
+                CharacterMemoryShortcutPill(
+                    text = owner.name,
+                    enabled = enabled,
+                    onClick = onOpenCharacter,
+                )
                 RpMetaPill(text = stringResource(kindLabel(entry.kind)))
                 if (entry.pinned) {
                     PinnedBadge()
@@ -1132,6 +1178,53 @@ private fun InheritedEntryCard(
                 }
                 OverrideActionPill(enabled = enabled, onClick = onOverride)
             }
+        }
+    }
+}
+
+@Composable
+private fun CharacterMemoryShortcutPill(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    // 带角色图标与右箭头的轻强调胶囊，明确提示点击可进入对应角色的通用记忆编辑器。
+    AppSurface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(9.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
+        border = BorderStroke(
+            width = 0.5.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Person,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.80f),
+                modifier = Modifier.size(13.dp),
+            )
         }
     }
 }

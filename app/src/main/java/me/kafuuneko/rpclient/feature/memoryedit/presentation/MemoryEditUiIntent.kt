@@ -22,6 +22,7 @@ sealed class MemoryEditUiIntent {
     data object ConfirmDelete : MemoryEditUiIntent()
     data class ShowHistoryDialog(val entry: MemoryEditEntryItem) : MemoryEditUiIntent()
     data class Override(val entry: MemoryEditEntryItem) : MemoryEditUiIntent()
+    data class OpenCharacterMemory(val characterId: Long) : MemoryEditUiIntent()
     data class ShowScopeDialog(val entry: MemoryEditEntryItem) : MemoryEditUiIntent()
     data class ChangeScope(val personaId: Long?, val privateId: Long?) : MemoryEditUiIntent()
     data object ConfirmScope : MemoryEditUiIntent()

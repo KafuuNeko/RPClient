@@ -1671,6 +1671,25 @@
     <string name="memory_inherited_disabled_hint">L\'héritage est désactivé pour cette conversation.</string>
     <string name="memory_filter_value">%1$s : %2$s</string>
     <string name="memory_override_badge">Variante locale</string>
+    <string name="memory_tab_characters">Personnages (%1$d)</string>
+    <string name="memory_tab_single_chats">Discussions (%1$d)</string>
+    <string name="memory_tab_group_chats">Groupes (%1$d)</string>
+    <string name="memory_search_single_chats">Rechercher des discussions ou personnages</string>
+    <string name="memory_search_group_chats">Rechercher des groupes ou membres</string>
+    <string name="memory_filter_has_memories">Avec souvenirs</string>
+    <string name="memory_filter_recall_on">Rappel actif</string>
+    <string name="memory_filter_group_by_character">Grouper par personnage</string>
+    <string name="memory_filter_character_chip">Personnage : %1$s</string>
+    <string name="memory_clear_filters">Effacer les filtres</string>
+    <string name="memory_character_sessions_count">%1$d discussions</string>
+    <string name="memory_character_sessions_with_memories">%1$d discussions · %2$d souvenirs</string>
+    <string name="memory_badge_recall_on">Rappel actif</string>
+    <string name="memory_badge_inherit_off">Sans héritage</string>
+    <string name="memory_no_single_chats_desc">Démarrez une discussion avec un personnage pour gérer ses souvenirs ici.</string>
+    <string name="memory_no_group_chats_desc">Créez un groupe pour gérer les souvenirs de groupe ici.</string>
+    <string name="memory_filter_empty_title">Aucun résultat</string>
+    <string name="memory_filter_empty_desc">Essayez de modifier votre recherche ou d\'effacer les filtres actifs.</string>
+    <string name="memory_open_character_memory">Souvenirs du personnage</string>
 
     <string name="prompt_category_agent">Agent</string>
     <string name="prompt_scope_agent">Agent</string>

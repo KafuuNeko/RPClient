@@ -1660,6 +1660,25 @@ Gagal: %2$d</string>
     <string name="memory_inherited_disabled_hint">Pewarisan dinonaktifkan untuk percakapan ini.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">Penggantian lokal</string>
+    <string name="memory_tab_characters">Karakter (%1$d)</string>
+    <string name="memory_tab_single_chats">Obrolan (%1$d)</string>
+    <string name="memory_tab_group_chats">Grup (%1$d)</string>
+    <string name="memory_search_single_chats">Cari obrolan atau karakter</string>
+    <string name="memory_search_group_chats">Cari grup atau anggota</string>
+    <string name="memory_filter_has_memories">Punya memori</string>
+    <string name="memory_filter_recall_on">Recall aktif</string>
+    <string name="memory_filter_group_by_character">Kelompokkan per karakter</string>
+    <string name="memory_filter_character_chip">Karakter: %1$s</string>
+    <string name="memory_clear_filters">Hapus filter</string>
+    <string name="memory_character_sessions_count">%1$d obrolan</string>
+    <string name="memory_character_sessions_with_memories">%1$d obrolan · %2$d memori</string>
+    <string name="memory_badge_recall_on">Recall aktif</string>
+    <string name="memory_badge_inherit_off">Tanpa warisan</string>
+    <string name="memory_no_single_chats_desc">Mulai obrolan dengan karakter untuk mengelola memori percakapan di sini.</string>
+    <string name="memory_no_group_chats_desc">Buat obrolan grup untuk mengelola memori grup di sini.</string>
+    <string name="memory_filter_empty_title">Tidak ada item yang cocok</string>
+    <string name="memory_filter_empty_desc">Coba ubah kata pencarian atau hapus filter yang aktif.</string>
+    <string name="memory_open_character_memory">Memori karakter</string>
 
     <string name="prompt_category_agent">Agen</string>
     <string name="prompt_scope_agent">Agen</string>
