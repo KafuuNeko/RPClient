@@ -28,8 +28,7 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatDialogState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
-import me.kafuuneko.rpclient.feature.main.MainActivity
-import me.kafuuneko.rpclient.feature.main.model.Route
+import me.kafuuneko.rpclient.feature.summarysettings.SummarySettingsActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.llm.model.ToolCallingSetting
@@ -664,11 +663,8 @@ class AgentConversationFlowTest {
                         val event = withTimeout(15_000) { vm.viewEventFlow.first() }
                         event.consumeIfNotHandled {
                             val activity = it as AppViewEvent.StartActivity
-                            assertEquals(MainActivity::class.java, activity.activity)
-                            assertEquals(
-                                Route.SummarySettings.name,
-                                activity.extras?.getString(MainActivity.EXTRA_ROUTE)
-                            )
+                            assertEquals(SummarySettingsActivity::class.java, activity.activity)
+                            assertEquals(null, activity.extras)
                         }
                     }
                     vm.emit(ChatUiIntent.OpenSummarySettings)

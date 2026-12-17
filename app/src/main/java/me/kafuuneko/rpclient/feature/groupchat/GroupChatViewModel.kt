@@ -56,9 +56,8 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.toGroupChatDialogSta
 import me.kafuuneko.rpclient.feature.groupchat.presentation.withSettingsDraft
 import me.kafuuneko.rpclient.libs.groupchat.macroContext
 import me.kafuuneko.rpclient.feature.llmproviderlist.LLMProviderListActivity
-import me.kafuuneko.rpclient.feature.main.MainActivity
-import me.kafuuneko.rpclient.feature.main.model.Route
 import me.kafuuneko.rpclient.feature.memoryedit.MemoryEditActivity
+import me.kafuuneko.rpclient.feature.summarysettings.SummarySettingsActivity
 import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
 import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
@@ -1552,13 +1551,7 @@ class GroupChatViewModel :
             conversationState = uiState.conversationState.copy(summaryBudgetNoticeResId = null),
         ).setup()
         AppViewEvent.StartActivity(
-            activity = MainActivity::class.java,
-            extras = Bundle().apply {
-                putString(
-                    MainActivity.EXTRA_ROUTE,
-                    Route.SummarySettings.name
-                )
-            },
+            activity = SummarySettingsActivity::class.java,
         ).tryEmit()
     }
 

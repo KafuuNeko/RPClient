@@ -1,32 +1,28 @@
 package me.kafuuneko.rpclient.feature.main.presentation
 
-import me.kafuuneko.rpclient.feature.main.model.MainGenerationParameter
 import me.kafuuneko.rpclient.feature.main.model.MainHomeItemSelection
 import me.kafuuneko.rpclient.feature.main.model.MainImportCharacterItem
-import me.kafuuneko.rpclient.feature.main.model.Route
-import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 
-/** 应用首页状态树，组合最近内容、全局设置和批量操作对话框。 */
+/** 应用首页状态树，组合最近内容、全局设置概览和互斥对话框。 */
 sealed class MainUiState {
     data object None : MainUiState()
 
     data class Normal(
-        /** 当前导航或设置页选中的页面。 */
+        /** 当前底部导航选中的一级页面。 */
         val selectedPage: MainPage = MainPage.Home,
         /** 主页资源、最近项目与多选模式的状态。 */
         val homeState: MainHomeState,
-        /** 当前页面设置区域的可渲染状态。 */
+        /** 全局设置概览页的可渲染状态。 */
         val settingsState: MainSettingsState,
         /** 当前页面互斥展示的对话框状态。 */
         val dialogState: MainDialogState = MainDialogState.None,
-        /** 决定设置页的初始位置以及返回目标。 */
-        val initialRoute: Route = Route.Main,
     ) : MainUiState()
 
     data class Finished(val previous: MainUiState) : MainUiState()
 
     companion object {
+        /** 构造页面结束状态，避免重复包裹 [Finished] 造成递归渲染。 */
         fun finished(previous: MainUiState): MainUiState {
             if (previous is Finished) return previous
             return Finished(previous)
@@ -43,38 +39,28 @@ sealed class MainUiState {
 internal fun MainUiState.Normal.withRecentState(recent: MainHomeRecentState): MainUiState.Normal =
     copy(homeState = homeState.copy(recentState = recent))
 
+/** 合并后台恢复刷新结果，同时保留用户当前浏览筛选及在途索引/导入任务状态。 */
 internal fun MainUiState.Normal.mergeResumeRefresh(
     homeState: MainHomeState,
     settingsState: MainSettingsState,
 ): MainUiState.Normal {
-    // 保留二级设置子页位置；若生成参数页已无可用模型，则安全退回设置首页。
-    val currentDestination = this.settingsState.destination
-    val resolvedDestination = if (
-        currentDestination == MainSettingsDestination.Generation
-        && settingsState.providerState is MainProviderSettingsState.Empty
-    ) {
-        MainSettingsDestination.Overview
-    } else {
-        currentDestination
-    }
     return copy(
         homeState = homeState.preserveBrowsingFrom(this.homeState),
         settingsState = settingsState.copy(
-            destination = resolvedDestination,
             chatDataManagementState = this.settingsState.chatDataManagementState,
             // 恢复页面的读取可能挂起，索引进度以订阅期间收到的最新状态为准。
             searchIndexState = this.settingsState.searchIndexState,
-            summaryState = settingsState.summaryState.copy(selectedTab = this.settingsState.summaryState.selectedTab),
         ),
     )
 }
 
+/** 仅在无弹窗且未执行聊天存档读取时允许打开新的互斥弹窗。 */
 internal fun MainUiState.Normal.canOpenDialog(): Boolean {
     return dialogState == MainDialogState.None
         && settingsState.chatDataManagementState == MainChatDataManagementState.Idle
 }
 
-/** 首页互斥显示的确认对话框。 */
+/** 首页与设置概览页互斥显示的对话框状态。 */
 sealed class MainDialogState {
     data object None : MainDialogState()
 
@@ -89,7 +75,7 @@ sealed class MainDialogState {
         /** 当前对象或操作涉及的数量。 */
         val count: Int,
         /** 当前页面是否正在执行删除操作。 */
-        val isDeleting: Boolean = false
+        val isDeleting: Boolean = false,
     ) : MainDialogState()
 
     data class RenameItem(
@@ -98,30 +84,12 @@ sealed class MainDialogState {
         /** 供界面展示或持久化的标题。 */
         val title: String,
         /** 当前页面是否正在执行保存操作。 */
-        val isSaving: Boolean = false
+        val isSaving: Boolean = false,
     ) : MainDialogState()
 
     data object SelectProvider : MainDialogState()
 
     data object SelectImpersonationOutput : MainDialogState()
-
-    data class EditGenerationParameter(
-        /** 当前操作对应的生成参数。 */
-        val parameter: MainGenerationParameter,
-        /** 当前编辑控件中尚未提交的值。 */
-        val draftValue: String
-    ) : MainDialogState()
-
-    data class DeletePersona(val id: Long, val name: String, val isLast: Boolean) :
-        MainDialogState()
-
-    data class CreatePersona(val name: String = "") : MainDialogState()
-
-    data class EditUserDescription(
-        val personaId: Long,
-        /** 当前编辑器中尚未提交的文本草稿。 */
-        val draftText: String
-    ) : MainDialogState()
 
     data class ImportChatCharacterSelection(
         val persona: PersonaSelection = PersonaSelection(),
@@ -164,16 +132,4 @@ enum class MainPage {
     Home,
 
     Settings
-}
-
-/** 校验最大生成 Token 是否大于等于上下文总 Token 限制。 */
-internal fun MainDialogState.EditGenerationParameter.hasInvalidTokenRelationship(
-    provider: LLMProvider,
-): Boolean {
-    val value = draftValue.toIntOrNull() ?: return false
-    return when (parameter) {
-        MainGenerationParameter.MaxTokens -> value >= provider.contextTokens
-        MainGenerationParameter.ContextTokens -> value <= provider.maxTokens
-        MainGenerationParameter.Temperature, MainGenerationParameter.TopP -> false
-    }
 }

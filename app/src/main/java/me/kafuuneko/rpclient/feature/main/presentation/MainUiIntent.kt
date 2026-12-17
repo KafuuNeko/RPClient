@@ -1,48 +1,28 @@
 package me.kafuuneko.rpclient.feature.main.presentation
 
 import android.net.Uri
-import me.kafuuneko.rpclient.feature.main.model.ImageSendField
-import me.kafuuneko.rpclient.feature.main.model.MainGenerationParameter
 import me.kafuuneko.rpclient.feature.main.model.MainHomeContentTab
 import me.kafuuneko.rpclient.feature.main.model.MainHomeItemSelection
 import me.kafuuneko.rpclient.feature.main.model.Route
-import me.kafuuneko.rpclient.model.HomeRecentMode
 import me.kafuuneko.rpclient.libs.chat.ImpersonationOutput
-import me.kafuuneko.rpclient.libs.media.ImageSendMode
-import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
-import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
-import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
-import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionRole
-import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.model.AppThemeMode
+import me.kafuuneko.rpclient.model.HomeRecentMode
 
-/** 首页及全局设置页可接收的全部用户意图。 */
+/** 首页及全局设置概览页可接收的全部用户意图。 */
 sealed class MainUiIntent {
-    data object ShowDeletePersona : MainUiIntent()
-    data object ConfirmDeletePersona : MainUiIntent()
-    data object ShowCreatePersona : MainUiIntent()
-    data class ChangePersonaDraft(val value: String) : MainUiIntent()
-    data object ConfirmCreatePersona : MainUiIntent()
-    data class SelectImportPersona(val id: Long) : MainUiIntent()
-    data class SelectPersona(val id: Long) : MainUiIntent()
-
-    data class SelectImpersonationOutput(val output: ImpersonationOutput) : MainUiIntent()
-
     data class Init(val route: Route = Route.Main) : MainUiIntent()
 
     data object Resume : MainUiIntent()
 
     data object Back : MainUiIntent()
 
-    data class SelectImageSendMode(val mode: ImageSendMode) : MainUiIntent()
-
-    data class ChangeImageSendLimit(val field: ImageSendField, val value: String) : MainUiIntent()
-
-    data object SaveImageSendLimits : MainUiIntent()
-
     data class SelectPage(val page: MainPage) : MainUiIntent()
 
-    data class OpenSettingsSubPage(val destination: MainSettingsDestination) : MainUiIntent()
+    data class SelectPersona(val id: Long) : MainUiIntent()
+
+    data class SelectImportPersona(val id: Long) : MainUiIntent()
+
+    data class SelectImpersonationOutput(val output: ImpersonationOutput) : MainUiIntent()
 
     data object ShowProviderPickerDialog : MainUiIntent()
 
@@ -54,8 +34,10 @@ sealed class MainUiIntent {
 
     data class SelectRecentMode(val mode: HomeRecentMode) : MainUiIntent()
 
-    data class VisibleRecentAvatarsChanged(val avatarUuids: Set<String>, val sizePx: Int) :
-        MainUiIntent()
+    data class VisibleRecentAvatarsChanged(
+        val avatarUuids: Set<String>,
+        val sizePx: Int,
+    ) : MainUiIntent()
 
     data class OpenCharacterContent(val characterId: Long) : MainUiIntent()
 
@@ -93,27 +75,21 @@ sealed class MainUiIntent {
 
     data object OpenWorldBookManager : MainUiIntent()
 
+    data object OpenUserIdentitySettings : MainUiIntent()
+
+    data object OpenGenerationSettings : MainUiIntent()
+
+    data object OpenSummarySettings : MainUiIntent()
+
+    data object OpenContextBehaviorSettings : MainUiIntent()
+
+    data object OpenImageSendSettings : MainUiIntent()
+
     data object OpenVectorManager : MainUiIntent()
 
     data object OpenWorldBookSettings : MainUiIntent()
 
     data object OpenProviderManager : MainUiIntent()
-
-    data object OpenSelectedProviderEdit : MainUiIntent()
-
-    data class ShowGenerationParameterDialog(
-        val parameter: MainGenerationParameter
-    ) : MainUiIntent()
-
-    data class ChangeGenerationParameterDraft(val value: String) : MainUiIntent()
-
-    data object ConfirmGenerationParameter : MainUiIntent()
-
-    data object PickUserAvatarClick : MainUiIntent()
-
-    data class UserAvatarCropped(val personaId: Long, val fileUuid: String) : MainUiIntent()
-
-    data object ClearUserAvatar : MainUiIntent()
 
     data object ImportChatClick : MainUiIntent()
 
@@ -129,73 +105,20 @@ sealed class MainUiIntent {
 
     data object ConfirmImportChat : MainUiIntent()
 
-    data class ChangeUserName(val personaId: Long, val value: String) : MainUiIntent()
-
-    data class ChangeUserDescription(val personaId: Long, val value: String) : MainUiIntent()
-
-    data object ShowUserDescriptionEditor : MainUiIntent()
-
-    data class ChangeUserDescriptionEditorDraft(val value: String) : MainUiIntent()
-
-    data object ConfirmUserDescriptionEditor : MainUiIntent()
-
     data class SelectProvider(val providerId: Long) : MainUiIntent()
 
     data class ToggleStreamEnabled(val enabled: Boolean) : MainUiIntent()
 
     data class ToggleDefaultAgentEnabled(val enabled: Boolean) : MainUiIntent()
 
-    data class SelectPostProcessingMode(val mode: PromptPostProcessingMode) : MainUiIntent()
-
-    data class SelectExampleDialogueBehavior(
-        val behavior: ExampleDialogueBehavior
-    ) : MainUiIntent()
-
-    data class ToggleIncludeThinkInContext(val enabled: Boolean) : MainUiIntent()
-
-    data class ChangeMaxPromptHistoryMessages(val value: String) : MainUiIntent()
-
-    data class ToggleContextTrimmingAlert(val enabled: Boolean) : MainUiIntent()
-
     data class ToggleDebugModeEnabled(val enabled: Boolean) : MainUiIntent()
 
     data class ToggleDebugLogAutoPruneEnabled(val enabled: Boolean) : MainUiIntent()
 
-    data class ToggleAutoSummaryEnabled(val enabled: Boolean) : MainUiIntent()
-
-    data class SelectSummaryMode(val mode: SummaryMode) : MainUiIntent()
-
-    data class SelectSummaryProvider(val providerId: Long) : MainUiIntent()
-
-    data class ChangeSummaryTriggerMessageCount(val value: String) : MainUiIntent()
-
-    data class ToggleSummaryByContext(val enabled: Boolean) : MainUiIntent()
-
-    data class ChangeSummaryTriggerContextPercent(val value: Int) : MainUiIntent()
-
-    data class ChangeSummaryWordsLimit(val value: String) : MainUiIntent()
-
-    data class ChangeSummaryMaxMessagesPerRequest(val value: String) : MainUiIntent()
-
-    data class ChangeSummaryResponseTokens(val value: String) : MainUiIntent()
-
-    data class SelectSummarySettingsTab(
-        val tab: MainSummarySettingsTab
-    ) : MainUiIntent()
-
-    data class SelectSummaryInjectionPosition(
-        val position: SummaryInjectionPosition
-    ) : MainUiIntent()
-
-    data class ChangeSummaryInjectionDepth(val value: String) : MainUiIntent()
-
-    data class SelectSummaryInjectionRole(
-        val role: SummaryInjectionRole
-    ) : MainUiIntent()
-
     data object OpenMemoryCenter : MainUiIntent()
 
     data object OpenPromptPreset : MainUiIntent()
+
     data object OpenAgentPolicies : MainUiIntent()
 
     data object OpenToolSettings : MainUiIntent()

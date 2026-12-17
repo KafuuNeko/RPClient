@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.DataObject
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
@@ -48,7 +47,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,33 +62,29 @@ import me.kafuuneko.rpclient.feature.main.model.MainProviderItem
 import me.kafuuneko.rpclient.feature.main.presentation.MainAgentSummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainAppearanceSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainChatDataManagementState
+import me.kafuuneko.rpclient.feature.main.presentation.MainContextBehaviorSummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainDebugSettingsState
-import me.kafuuneko.rpclient.feature.main.presentation.MainGenerationParametersState
+import me.kafuuneko.rpclient.feature.main.presentation.MainExperienceSettingsState
+import me.kafuuneko.rpclient.feature.main.presentation.MainGenerationSummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeRecentState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeResourceState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeState
-import me.kafuuneko.rpclient.feature.main.presentation.MainImageSendState
 import me.kafuuneko.rpclient.feature.main.presentation.MainMemorySummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainPage
-import me.kafuuneko.rpclient.feature.main.presentation.MainPromptBehaviorState
-import me.kafuuneko.rpclient.feature.main.presentation.MainProviderPostProcessingState
+import me.kafuuneko.rpclient.feature.main.presentation.MainPromptMemorySummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainProviderSettingsState
-import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsDestination
 import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsState
-import me.kafuuneko.rpclient.feature.main.presentation.MainSummaryInjectionState
-import me.kafuuneko.rpclient.feature.main.presentation.MainSummarySettingsState
+import me.kafuuneko.rpclient.feature.main.presentation.MainSummaryOverviewState
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiIntent
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiState
 import me.kafuuneko.rpclient.feature.main.presentation.MainUserAvatarState
-import me.kafuuneko.rpclient.feature.main.presentation.MainUserIdentityState
+import me.kafuuneko.rpclient.feature.main.presentation.MainUserIdentitySummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainVectorSummaryState
-import me.kafuuneko.rpclient.feature.main.presentation.MainWorldInfoBudgetState
 import me.kafuuneko.rpclient.libs.chat.ImpersonationOutput
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.media.ImageSendMode
+import me.kafuuneko.rpclient.libs.media.ImageSendSettings
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
-import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
-import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionRole
 import me.kafuuneko.rpclient.model.AppThemeMode
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentBlueColor
@@ -111,62 +105,18 @@ import me.kafuuneko.rpclient.ui.widgets.RpSettingsDivider
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsSwitchTile
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsTile
+import me.kafuuneko.rpclient.ui.widgets.UserAvatarView
 import me.kafuuneko.rpclient.ui.widgets.UserPersonaPicker
-
-/** 设置输入区与全屏人设编辑弹窗共用的宏入口。 */
-internal val USER_PERSONA_MACROS = listOf("{{char}}", "{{user}}")
+import me.kafuuneko.rpclient.ui.widgets.titleRes
 
 /**
- * 全局设置入口，按当前层级路由分发概览目录页或对应二级编辑视图。
+ * 全局设置概览页入口，保留高频快切控件，将全部全屏详情配置统一交由独立 Activity 承载。
  *
- * @param state 设置页全量状态树。
+ * @param state 设置概览页状态树。
  * @param emit 将交互意图回传主页 ViewModel。
  */
 @Composable
 internal fun MainSettingsPage(
-    state: MainSettingsState,
-    emit: MainUiIntent.() -> Unit,
-) {
-    when (state.destination) {
-        MainSettingsDestination.Overview -> MainSettingsOverview(state = state, emit = emit)
-        MainSettingsDestination.UserIdentity -> UserIdentitySubPage(
-            state = state.identityState,
-            emit = emit,
-        )
-
-        MainSettingsDestination.Generation -> {
-            val providerState = state.providerState as? MainProviderSettingsState.Available
-            if (providerState != null) {
-                GenerationSubPage(
-                    providerState = providerState,
-                    postProcessingState = state.promptBehaviorState.providerPostProcessingState,
-                    emit = emit,
-                )
-            } else {
-                MainSettingsOverview(state = state, emit = emit)
-            }
-        }
-
-        MainSettingsDestination.Summary -> SummarySubPage(
-            state = state.summaryState,
-            emit = emit,
-        )
-
-        MainSettingsDestination.ContextBehavior -> ContextBehaviorSubPage(
-            state = state.promptBehaviorState,
-            emit = emit,
-        )
-
-        MainSettingsDestination.ImageSend -> ImageSendSubPage(
-            state = state.imageSendState,
-            emit = emit,
-        )
-    }
-}
-
-/** 分层设置概览目录，保留高频快切入口并将重型表单下沉到独立子页。 */
-@Composable
-private fun MainSettingsOverview(
     state: MainSettingsState,
     emit: MainUiIntent.() -> Unit,
 ) {
@@ -188,7 +138,7 @@ private fun MainSettingsOverview(
             Spacer(modifier = Modifier.statusBarsPadding())
         }
 
-        // 用户身份紧凑卡，支持直接切换/新建/删除人设并跳转详细资料编辑。
+        // 用户身份紧凑卡，支持快速切换当前人设并进入独立身份编辑页。
         item(key = "header_identity") {
             RpSectionHeader(title = stringResource(R.string.user_identity))
         }
@@ -220,7 +170,7 @@ private fun MainSettingsOverview(
             RpSectionHeader(title = stringResource(R.string.prompt_and_memory_section))
         }
         item(key = "panel_prompt_memory") {
-            PromptAndMemoryGroup(state = state, emit = emit)
+            PromptAndMemoryGroup(state = state.promptMemoryState, emit = emit)
         }
 
         // Agent 与工具：独立分区，将默认开关与策略、工具、MCP 收拢在同一卡片内
@@ -236,7 +186,7 @@ private fun MainSettingsOverview(
             RpSectionHeader(title = stringResource(R.string.settings_experience_section))
         }
         item(key = "panel_experience") {
-            ConversationExperienceGroup(state = state, emit = emit)
+            ConversationExperienceGroup(state = state.experienceState, emit = emit)
         }
 
         // 数据与系统：按数据管理与调试/关于收敛为两张标准分组卡片
@@ -256,44 +206,38 @@ private fun MainSettingsOverview(
     }
 }
 
-/** 首页紧凑人设卡片，避免多行表单常驻首屏同时保留快捷切换与增删能力。 */
+/** 首页紧凑人设卡片，提供头像预览、快速人设切换以及完整身份编辑页入口。 */
 @Composable
 private fun UserIdentityCompactPanel(
-    state: MainUserIdentityState,
+    state: MainUserIdentitySummaryState,
     emit: MainUiIntent.() -> Unit,
 ) {
-    val descriptionPreview = state.userDescription
-        .lineSequence()
-        .map(String::trim)
-        .firstOrNull(String::isNotEmpty)
-        ?: stringResource(R.string.settings_edit_user_identity_desc)
+    val avatarImage = (state.avatarState as? MainUserAvatarState.Configured)?.image
+    val subtitle = state.descriptionPreview.ifBlank {
+        stringResource(R.string.settings_edit_user_identity_desc)
+    }
 
+    // 概览页只保留高频快切，人设增删、改名、描述编辑与头像裁剪统一收口至独立页。
     RpSettingsGroup {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, top = 14.dp, end = 8.dp, bottom = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            UserAvatarPicker(
-                state = state,
-                emit = emit,
-                size = 58.dp,
+            UserAvatarView(
+                userName = state.userName,
+                avatarImage = avatarImage,
+                size = 54.dp,
+                showEditBadge = false,
+                onClick = { MainUiIntent.OpenUserIdentitySettings.emit() },
             )
             UserPersonaPicker(
                 state = state.persona,
                 modifier = Modifier.weight(1f),
                 onSelect = { id -> MainUiIntent.SelectPersona(id).emit() },
-                onCreate = { MainUiIntent.ShowCreatePersona.emit() },
             )
-            IconButton(onClick = { MainUiIntent.ShowDeletePersona.emit() }) {
-                Icon(
-                    imageVector = Icons.Rounded.Delete,
-                    contentDescription = stringResource(R.string.persona_delete),
-                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
-                )
-            }
         }
         RpSettingsDivider(startIndent = false)
         RpSettingsTile(
@@ -301,10 +245,8 @@ private fun UserIdentityCompactPanel(
             iconColor = AccentIndigoColor,
             iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
             title = stringResource(R.string.settings_edit_user_identity),
-            subtitle = descriptionPreview,
-            onClick = {
-                MainUiIntent.OpenSettingsSubPage(MainSettingsDestination.UserIdentity).emit()
-            },
+            subtitle = subtitle,
+            onClick = { MainUiIntent.OpenUserIdentitySettings.emit() },
             trailing = { SettingsChevron() },
         )
     }
@@ -484,9 +426,7 @@ private fun ModelServicesGroup(
             title = stringResource(R.string.settings_generation_params_title),
             subtitle = generationSubtitle,
             enabled = state.providerState is MainProviderSettingsState.Available,
-            onClick = {
-                MainUiIntent.OpenSettingsSubPage(MainSettingsDestination.Generation).emit()
-            },
+            onClick = { MainUiIntent.OpenGenerationSettings.emit() },
             trailing = { SettingsChevron() },
         )
         RpSettingsDivider()
@@ -505,9 +445,10 @@ private fun ModelServicesGroup(
 /** 提示词、记忆、摘要、世界书与上下文行为统一分组卡片。 */
 @Composable
 private fun PromptAndMemoryGroup(
-    state: MainSettingsState,
+    state: MainPromptMemorySummaryState,
     emit: MainUiIntent.() -> Unit,
 ) {
+    // 汇总各独立设置页的当前配置摘要，供设置概览行直接展示。
     val activePresetLabel = state.activePromptPresetName
         ?: stringResource(R.string.prompt_template_default)
     val memorySubtitle = if (state.memorySummaryState.maxItems > 0) {
@@ -519,21 +460,21 @@ private fun PromptAndMemoryGroup(
     } else {
         stringResource(R.string.settings_memory_summary_disabled)
     }
-    val summarySubtitle = formatSummaryOverview(state.summaryState)
+    val summarySubtitle = formatSummaryOverview(state.summaryOverviewState)
     val worldBookSubtitle = stringResource(
         if (state.worldBookVectorRecallEnabled) {
             R.string.settings_world_book_summary_recall_on
         } else {
             R.string.settings_world_book_summary_recall_off
         },
-        state.worldInfoBudgetState.budgetPercent,
+        state.worldBookBudgetPercent,
     )
     val exampleBehaviorLabel =
-        stringResource(state.promptBehaviorState.exampleDialogueBehavior.titleRes())
-    val contextSubtitle = if (state.promptBehaviorState.maxHistoryMessages > 0) {
+        stringResource(state.contextBehaviorSummary.exampleDialogueBehavior.titleRes())
+    val contextSubtitle = if (state.contextBehaviorSummary.maxHistoryMessages > 0) {
         stringResource(
             R.string.settings_context_behavior_limited,
-            state.promptBehaviorState.maxHistoryMessages,
+            state.contextBehaviorSummary.maxHistoryMessages,
             exampleBehaviorLabel,
         )
     } else {
@@ -567,9 +508,7 @@ private fun PromptAndMemoryGroup(
             iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
             title = stringResource(R.string.summary_memory),
             subtitle = summarySubtitle,
-            onClick = {
-                MainUiIntent.OpenSettingsSubPage(MainSettingsDestination.Summary).emit()
-            },
+            onClick = { MainUiIntent.OpenSummarySettings.emit() },
             trailing = { SettingsChevron() },
         )
         RpSettingsDivider()
@@ -589,9 +528,7 @@ private fun PromptAndMemoryGroup(
             iconContainerColor = AccentSkyColor.copy(alpha = 0.14f),
             title = stringResource(R.string.settings_context_behavior_title),
             subtitle = contextSubtitle,
-            onClick = {
-                MainUiIntent.OpenSettingsSubPage(MainSettingsDestination.ContextBehavior).emit()
-            },
+            onClick = { MainUiIntent.OpenContextBehaviorSettings.emit() },
             trailing = { SettingsChevron() },
         )
     }
@@ -676,10 +613,10 @@ private fun AgentAndToolsGroup(
 /** 对话与写作交互体验分组卡片。 */
 @Composable
 private fun ConversationExperienceGroup(
-    state: MainSettingsState,
+    state: MainExperienceSettingsState,
     emit: MainUiIntent.() -> Unit,
 ) {
-    val imageSendSubtitle = formatImageSendSummary(state.imageSendState)
+    val imageSendSubtitle = formatImageSendSummary(state.imageSendSettings)
 
     RpSettingsGroup {
         // 将布尔开关集中排列在顶部，减少右侧控件类型交替带来的视觉割裂。
@@ -688,7 +625,7 @@ private fun ConversationExperienceGroup(
             iconColor = AccentSkyColor,
             iconContainerColor = AccentSkyColor.copy(alpha = 0.14f),
             title = stringResource(R.string.streaming_response),
-            checked = state.promptBehaviorState.streamEnabled,
+            checked = state.streamEnabled,
             onCheckedChange = { enabled -> MainUiIntent.ToggleStreamEnabled(enabled).emit() },
         )
         RpSettingsDivider()
@@ -708,13 +645,13 @@ private fun ConversationExperienceGroup(
             iconColor = AccentEmeraldColor,
             iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
             title = stringResource(R.string.story_markdown_rendering),
-            checked = state.appearanceState.storyMarkdownRenderingEnabled,
+            checked = state.storyMarkdownRenderingEnabled,
             onCheckedChange = { enabled ->
                 MainUiIntent.ToggleStoryMarkdownRendering(enabled).emit()
             },
         )
         RpSettingsDivider()
-        // 带当前值摘要的弹窗与二级页入口统一排列在开关之后。
+        // 带当前值摘要的弹窗与独立详情页入口统一排列在开关之后。
         RpSettingsTile(
             icon = Icons.Rounded.Edit,
             iconColor = AccentIndigoColor,
@@ -731,9 +668,7 @@ private fun ConversationExperienceGroup(
             iconContainerColor = AccentPinkColor.copy(alpha = 0.14f),
             title = stringResource(R.string.image_send_title),
             subtitle = imageSendSubtitle,
-            onClick = {
-                MainUiIntent.OpenSettingsSubPage(MainSettingsDestination.ImageSend).emit()
-            },
+            onClick = { MainUiIntent.OpenImageSendSettings.emit() },
             trailing = { SettingsChevron() },
         )
     }
@@ -862,7 +797,7 @@ private fun SettingsChevron() {
 private fun formatGenerationSummary(state: MainProviderSettingsState): String {
     val available = state as? MainProviderSettingsState.Available
         ?: return stringResource(R.string.no_enabled_model)
-    val params = available.generationParametersState
+    val params = available.generationSummary
     val contextLabel = formatCompactTokens(params.contextTokens)
     return if (params.supportsSampling) {
         stringResource(
@@ -902,11 +837,18 @@ private fun formatVectorSummary(state: MainVectorSummaryState): String = when (s
 }
 
 @Composable
-private fun formatSummaryOverview(state: MainSummarySettingsState): String {
-    val providerLabel = state.providers
-        .firstOrNull { provider -> provider.id == state.selectedProviderId }
-        ?.summaryDisplayName()
-        ?: stringResource(R.string.follow_global_model)
+private fun formatSummaryOverview(state: MainSummaryOverviewState): String {
+    val selected = state.selectedProvider
+    val providerLabel = if (selected == null) {
+        stringResource(R.string.follow_global_model)
+    } else {
+        val baseName = selected.name.ifBlank { stringResource(R.string.unnamed_model_config) }
+        if (selected.isEnabled) {
+            baseName
+        } else {
+            stringResource(R.string.disabled_model_config_format, baseName)
+        }
+    }
     return when {
         !state.autoSummaryEnabled -> stringResource(
             R.string.settings_summary_manual,
@@ -928,14 +870,14 @@ private fun formatSummaryOverview(state: MainSummarySettingsState): String {
 }
 
 @Composable
-private fun formatImageSendSummary(state: MainImageSendState): String = when (state.mode) {
+private fun formatImageSendSummary(settings: ImageSendSettings): String = when (settings.mode) {
     ImageSendMode.Auto -> stringResource(R.string.image_send_auto)
     ImageSendMode.Original -> stringResource(R.string.image_send_original)
     ImageSendMode.Custom -> stringResource(
         R.string.settings_image_send_custom_summary,
-        state.maxFileKiB,
-        state.maxWidth,
-        state.maxHeight,
+        settings.maxFileKiB.toString(),
+        settings.maxWidth.toString(),
+        settings.maxHeight.toString(),
     )
 }
 
@@ -974,12 +916,12 @@ private fun MainSettingsLayoutPreview() {
                     recentState = MainHomeRecentState.RecentContent(),
                 ),
                 settingsState = MainSettingsState(
-                    appearanceState = MainAppearanceSettingsState(themeMode = AppThemeMode.FollowSystem),
-                    identityState = MainUserIdentityState(
+                    identityState = MainUserIdentitySummaryState(
                         userName = "KafuuNeko",
-                        userDescription = "A traveler exploring AI worlds.",
+                        descriptionPreview = "A traveler exploring AI worlds.",
                         avatarState = MainUserAvatarState.None,
                     ),
+                    appearanceState = MainAppearanceSettingsState(themeMode = AppThemeMode.FollowSystem),
                     providerState = MainProviderSettingsState.Available(
                         selectedProviderId = 1L,
                         providers = listOf(
@@ -992,7 +934,7 @@ private fun MainSettingsLayoutPreview() {
                                 isEnabled = true,
                             ),
                         ),
-                        generationParametersState = MainGenerationParametersState(
+                        generationSummary = MainGenerationSummaryState(
                             temperature = 0.8f,
                             topP = 1.0f,
                             maxTokens = 8000,
@@ -1006,8 +948,19 @@ private fun MainSettingsLayoutPreview() {
                         model = "text-embedding-3-small",
                         dimension = 1536,
                     ),
-                    worldBookVectorRecallEnabled = true,
-                    memorySummaryState = MainMemorySummaryState(maxItems = 6, maxTokens = 512),
+                    promptMemoryState = MainPromptMemorySummaryState(
+                        memorySummaryState = MainMemorySummaryState(maxItems = 6, maxTokens = 512),
+                        summaryOverviewState = MainSummaryOverviewState(
+                            autoSummaryEnabled = true,
+                            triggerMessageCount = 20,
+                        ),
+                        worldBookBudgetPercent = 25,
+                        worldBookVectorRecallEnabled = true,
+                        contextBehaviorSummary = MainContextBehaviorSummaryState(
+                            exampleDialogueBehavior = ExampleDialogueBehavior.Normal,
+                            maxHistoryMessages = 500,
+                        ),
+                    ),
                     agentSummaryState = MainAgentSummaryState(
                         defaultEnabled = true,
                         activePolicyBuiltin = true,
@@ -1015,31 +968,12 @@ private fun MainSettingsLayoutPreview() {
                         enabledMcpServerCount = 1,
                         totalMcpServerCount = 2,
                     ),
-                    promptBehaviorState = MainPromptBehaviorState(
-                        providerPostProcessingState = MainProviderPostProcessingState.Available(
-                            mode = PromptPostProcessingMode.Strict,
-                        ),
-                        exampleDialogueBehavior = ExampleDialogueBehavior.Normal,
-                        includeThinkInContext = true,
-                        maxHistoryMessages = 500,
-                        contextTrimmingAlert = true,
+                    experienceState = MainExperienceSettingsState(
                         streamEnabled = true,
-                    ),
-                    worldInfoBudgetState = MainWorldInfoBudgetState(
-                        budgetPercent = 25,
-                        budgetCap = 2048,
-                        overflowAlert = true,
-                    ),
-                    summaryState = MainSummarySettingsState(
-                        autoSummaryEnabled = true,
-                        triggerMessageCount = 20,
-                        wordsLimit = 500,
-                        maxMessagesPerRequest = 0,
-                        responseTokens = 800,
-                        injectionState = MainSummaryInjectionState.InChat(
-                            depth = 4,
-                            role = SummaryInjectionRole.System,
-                        ),
+                        separateThinkWhenEditing = true,
+                        storyMarkdownRenderingEnabled = false,
+                        impersonationOutput = ImpersonationOutput.Message,
+                        imageSendSettings = ImageSendSettings(),
                     ),
                     debugState = MainDebugSettingsState(enabled = true),
                     appVersionName = "2026.4.6",

@@ -20,8 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.llmproviderlist.LLMProviderListActivity
-import me.kafuuneko.rpclient.feature.main.MainActivity
-import me.kafuuneko.rpclient.feature.main.model.Route
+import me.kafuuneko.rpclient.feature.summarysettings.SummarySettingsActivity
 import me.kafuuneko.rpclient.model.noProviderModelSettingsGuide
 import me.kafuuneko.rpclient.feature.storyeditor.model.ActiveStoryGeneration
 import me.kafuuneko.rpclient.feature.storyeditor.model.LoadedStory
@@ -555,13 +554,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         // 先清除提示，返回编辑器时允许用户用新预算重新发起摘要。
         uiState.copy(dialogState = StoryEditorDialogState.None).setup()
         AppViewEvent.StartActivity(
-            activity = MainActivity::class.java,
-            extras = Bundle().apply {
-                putString(
-                    MainActivity.EXTRA_ROUTE,
-                    Route.SummarySettings.name
-                )
-            },
+            activity = SummarySettingsActivity::class.java,
         ).tryEmit()
     }
 

@@ -73,21 +73,15 @@ import me.kafuuneko.rpclient.feature.main.presentation.MainDebugSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeRecentState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeResourceState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeState
-import me.kafuuneko.rpclient.feature.main.presentation.MainPromptBehaviorState
-import me.kafuuneko.rpclient.feature.main.presentation.MainProviderPostProcessingState
 import me.kafuuneko.rpclient.feature.main.presentation.MainProviderSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainRecentChatsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainRecentGroupChatsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainRecentStoriesState
 import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsState
-import me.kafuuneko.rpclient.feature.main.presentation.MainSummaryInjectionState
-import me.kafuuneko.rpclient.feature.main.presentation.MainSummarySettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiIntent
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiState
 import me.kafuuneko.rpclient.feature.main.presentation.MainUserAvatarState
-import me.kafuuneko.rpclient.feature.main.presentation.MainUserIdentityState
-import me.kafuuneko.rpclient.feature.main.presentation.MainWorldInfoBudgetState
-import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
+import me.kafuuneko.rpclient.feature.main.presentation.MainUserIdentitySummaryState
 import me.kafuuneko.rpclient.model.AppThemeMode
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
@@ -1032,34 +1026,13 @@ private fun MainHomePagePreview() {
                     ),
                 ),
                 settingsState = MainSettingsState(
-                    appearanceState = MainAppearanceSettingsState(themeMode = AppThemeMode.FollowSystem),
-                    identityState = MainUserIdentityState(
+                    identityState = MainUserIdentitySummaryState(
                         userName = "You",
-                        userDescription = "",
+                        descriptionPreview = "",
                         avatarState = MainUserAvatarState.None,
                     ),
+                    appearanceState = MainAppearanceSettingsState(themeMode = AppThemeMode.FollowSystem),
                     providerState = MainProviderSettingsState.Empty,
-                    promptBehaviorState = MainPromptBehaviorState(
-                        providerPostProcessingState = MainProviderPostProcessingState.Unavailable,
-                        exampleDialogueBehavior = ExampleDialogueBehavior.default,
-                        includeThinkInContext = false,
-                        maxHistoryMessages = 500,
-                        contextTrimmingAlert = true,
-                        streamEnabled = true,
-                    ),
-                    worldInfoBudgetState = MainWorldInfoBudgetState(
-                        budgetPercent = 25,
-                        budgetCap = 0,
-                        overflowAlert = true,
-                    ),
-                    summaryState = MainSummarySettingsState(
-                        autoSummaryEnabled = false,
-                        triggerMessageCount = 20,
-                        wordsLimit = 500,
-                        maxMessagesPerRequest = 0,
-                        responseTokens = 800,
-                        injectionState = MainSummaryInjectionState.AfterMain,
-                    ),
                     debugState = MainDebugSettingsState(enabled = false),
                 ),
             ),

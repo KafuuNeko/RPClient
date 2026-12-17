@@ -20,68 +20,64 @@ import me.kafuuneko.rpclient.feature.characterlist.CharacterListActivity
 import me.kafuuneko.rpclient.feature.chat.ChatActivity
 import me.kafuuneko.rpclient.feature.chatcreate.ChatCreateActivity
 import me.kafuuneko.rpclient.feature.contentsearch.ContentSearchActivity
+import me.kafuuneko.rpclient.feature.contextbehavior.ContextBehaviorActivity
+import me.kafuuneko.rpclient.feature.generationsettings.GenerationSettingsActivity
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatActivity
 import me.kafuuneko.rpclient.feature.groupchatcreate.GroupChatCreateActivity
-import me.kafuuneko.rpclient.feature.llmprovideredit.LLMProviderEditActivity
+import me.kafuuneko.rpclient.feature.imagesend.ImageSendActivity
 import me.kafuuneko.rpclient.feature.llmproviderlist.LLMProviderListActivity
-import me.kafuuneko.rpclient.feature.mcpsettings.McpSettingsActivity
-import me.kafuuneko.rpclient.feature.main.model.ImageSendField
 import me.kafuuneko.rpclient.feature.main.model.MainChatSessionGroup
 import me.kafuuneko.rpclient.feature.main.model.MainHomeContentTab
 import me.kafuuneko.rpclient.feature.main.model.MainHomeItemType
 import me.kafuuneko.rpclient.feature.main.model.Route
 import me.kafuuneko.rpclient.feature.main.model.items.toUiModel
 import me.kafuuneko.rpclient.feature.main.model.toImportCharacterItem
-import me.kafuuneko.rpclient.feature.main.model.toMainProviderItem
 import me.kafuuneko.rpclient.feature.main.presentation.MainAgentSummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainAppearanceSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainChatDataManagementState
 import me.kafuuneko.rpclient.feature.main.presentation.MainChatImportLoadState
+import me.kafuuneko.rpclient.feature.main.presentation.MainContextBehaviorSummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainDebugSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainDialogState
+import me.kafuuneko.rpclient.feature.main.presentation.MainExperienceSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeRecentState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeResourceState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeSelectionState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeState
-import me.kafuuneko.rpclient.feature.main.presentation.MainImageSendState
 import me.kafuuneko.rpclient.feature.main.presentation.MainMemorySummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainPage
-import me.kafuuneko.rpclient.feature.main.presentation.MainPromptBehaviorState
-import me.kafuuneko.rpclient.feature.main.presentation.MainProviderPostProcessingState
+import me.kafuuneko.rpclient.feature.main.presentation.MainPromptMemorySummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainProviderSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainRecentChatsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainRecentGroupChatsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainRecentStoriesState
-import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsDestination
 import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsState
-import me.kafuuneko.rpclient.feature.main.presentation.MainSummaryInjectionState
-import me.kafuuneko.rpclient.feature.main.presentation.MainSummarySettingsState
+import me.kafuuneko.rpclient.feature.main.presentation.MainSummaryOverviewState
+import me.kafuuneko.rpclient.feature.main.presentation.MainSummaryProviderOverview
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiIntent
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiState
 import me.kafuuneko.rpclient.feature.main.presentation.MainUserAvatarState
-import me.kafuuneko.rpclient.feature.main.presentation.MainUserIdentityState
+import me.kafuuneko.rpclient.feature.main.presentation.MainUserIdentitySummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainVectorSummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainViewEvent
-import me.kafuuneko.rpclient.feature.main.presentation.MainWorldInfoBudgetState
 import me.kafuuneko.rpclient.feature.main.presentation.buildProviderSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.canOpenDialog
-import me.kafuuneko.rpclient.feature.main.presentation.hasInvalidTokenRelationship
 import me.kafuuneko.rpclient.feature.main.presentation.mergeAllRecentItems
 import me.kafuuneko.rpclient.feature.main.presentation.mergeResumeRefresh
-import me.kafuuneko.rpclient.feature.main.presentation.postProcessingMode
 import me.kafuuneko.rpclient.feature.main.presentation.preserveBrowsingFrom
-import me.kafuuneko.rpclient.feature.main.presentation.toGenerationParametersState
-import me.kafuuneko.rpclient.feature.main.presentation.toMainSummaryInjectionState
 import me.kafuuneko.rpclient.feature.main.presentation.toggleItem
 import me.kafuuneko.rpclient.feature.main.presentation.withRecentState
+import me.kafuuneko.rpclient.feature.mcpsettings.McpSettingsActivity
 import me.kafuuneko.rpclient.feature.memorycenter.MemoryCenterActivity
 import me.kafuuneko.rpclient.feature.prompttemplatelist.PromptTemplateListActivity
 import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
 import me.kafuuneko.rpclient.feature.requestlog.RequestLogActivity
 import me.kafuuneko.rpclient.feature.storycreate.StoryCreateActivity
 import me.kafuuneko.rpclient.feature.storyeditor.StoryEditorActivity
+import me.kafuuneko.rpclient.feature.summarysettings.SummarySettingsActivity
 import me.kafuuneko.rpclient.feature.tokenusage.TokenUsageActivity
 import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsActivity
+import me.kafuuneko.rpclient.feature.useridentity.UserIdentityActivity
 import me.kafuuneko.rpclient.feature.vectorsettings.VectorSettingsActivity
 import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
@@ -97,13 +93,8 @@ import me.kafuuneko.rpclient.libs.chat.ImpersonationOutput
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
-import me.kafuuneko.rpclient.libs.defaults.normalizedUserName
-import me.kafuuneko.rpclient.libs.media.ImageSendMode
 import me.kafuuneko.rpclient.libs.media.ImageSendSettings
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
-import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
-import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionRole
-import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.summary.SUMMARY_CONTEXT_PERCENT_RANGE
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
@@ -136,10 +127,7 @@ import org.koin.core.component.inject
  * - 聚合展示首页数据：单聊分组列表、群聊会话列表、故事列表及资产统计（角色数、世界书数）；
  * - 驱动首页多选管理模式，支持批量删除单聊、群聊与故事数据；
  * - 驱动单聊存档（ChatArchive）的解析导入流程（角色自动匹配建议与导入落库）；
- * - 管理全局设置：用户身份（头像/昵称/人设）、当前 LLM 供应商参数（温度/TopP/上下文/最大生成Token）、Prompt 后处理模式与流式输出；
- * - 管理世界书 Token 预算分配与溢出提醒；
- * - 管理自动会话总结（Auto Summary）配置与注入策略（System/User/Assistant/深度）；
- * - 调度所有二级功能模块页面的跳转。
+ * - 维护全局设置概览页的快切开关与只读摘要，并将各重型设置详情表单统一调度至独立 Activity。
  */
 class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     MainUiState.None
@@ -197,10 +185,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     /** 导入文件读取与最终事务共用单任务守卫，阻止重复选择或重复提交。 */
     private var mChatImportJob: Job? = null
 
-    /** 名称立即回显，持久化任务按提交顺序串行完成。 */
-    private var mUserNameSaveJob: Job? = null
-
-    /** 初始化主页与设置页全量状态，并在隐私协议版本不匹配时挂载首次提示弹窗。 */
+    /** 初始化主页与设置概览页状态，并在隐私协议版本不匹配时挂载首次提示弹窗。 */
     @UiIntentObserver(MainUiIntent.Init::class)
     private suspend fun onInit(intent: MainUiIntent.Init) {
         if (!isStateOf<MainUiState.None>()) return
@@ -216,41 +201,32 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             if (required) PrivacyNoticeModel.markCurrentVersionShown()
             required
         }
-        // 装配首页与设置全量状态，并按版本检查结果挂载隐私说明弹窗。
-        val initialDestination = if (intent.route == Route.SummarySettings) {
-            MainSettingsDestination.Summary
-        } else {
-            MainSettingsDestination.Overview
-        }
+        // 装配首页与设置概览状态，并按版本检查结果挂载隐私说明弹窗。
         MainUiState.Normal(
             selectedPage = when (intent.route) {
                 Route.Main -> MainPage.Home
-                Route.Setting, Route.SummarySettings -> MainPage.Settings
+                Route.Setting -> MainPage.Settings
             },
             homeState = buildHomeState(),
             settingsState = buildSettingsState(
                 providers = providers,
                 selectedProvider = selectedProvider,
                 allProviders = allProviders,
-                destination = initialDestination,
             ),
             dialogState = if (showPrivacyNotice) {
                 MainDialogState.PrivacyNotice
             } else {
                 MainDialogState.None
             },
-            initialRoute = intent.route,
         ).setup()
         // 订阅应用级任务；旋转页面不会重复启动构建或丢失清理进度。
         observeSearchIndex()
     }
 
-    /** 页面从后台恢复可见时触发，增量刷新首页列表与设置项。 */
+    /** 页面从后台恢复可见时触发，增量刷新首页列表与设置概览摘要。 */
     @UiIntentObserver(MainUiIntent.Resume::class)
     private suspend fun onResume() {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        // 恢复时读取已完成写入的名称，保持持久化快照与页面回显一致。
-        mUserNameSaveJob?.join()
+        if (!isStateOf<MainUiState.Normal>()) return
         val allProviders = mLLMRepository.getAllProviders()
         val providers = allProviders.filter { it.isEnabled }
         val currentId = AppModel.currentLLMProvider
@@ -265,9 +241,9 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         ).setup()
     }
 
-    /** 处理返回键操作，二级设置页优先退回设置首页，摘要设置快捷入口直接返回调用页面。 */
+    /** 处理返回键操作：优先收尾在途索引与多选模式，再从设置页切回首页或退出应用。 */
     @UiIntentObserver(MainUiIntent.Back::class)
-    private suspend fun onBack() {
+    private fun onBack() {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
         // 设置中的索引任务必须通过取消与清理收尾，不能只隐藏进度窗口。
         if (uiState.selectedPage == MainPage.Settings) {
@@ -285,27 +261,10 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             onExitMultiSelect()
             return
         }
-        // 二级设置页退回概览目录；若通过摘要快捷路由直达，则直接结束页面回到调用会话。
-        if (
-            uiState.selectedPage == MainPage.Settings
-            && uiState.settingsState.destination != MainSettingsDestination.Overview
-        ) {
-            mUserNameSaveJob?.join()
-            val leaveSummaryShortcut = uiState.initialRoute == Route.SummarySettings
-                && uiState.settingsState.destination == MainSettingsDestination.Summary
-            if (!leaveSummaryShortcut) {
-                uiState.copy(
-                    settingsState = uiState.settingsState.copy(destination = MainSettingsDestination.Overview),
-                ).setup()
-                return
-            }
-        }
-        if (uiState.selectedPage != MainPage.Home && uiState.initialRoute != Route.SummarySettings) {
+        if (uiState.selectedPage != MainPage.Home) {
             uiState.copy(selectedPage = MainPage.Home).setup()
             return
         }
-        // 退出前完成已接受的名称修改，避免随 ViewModel 销毁取消写入。
-        mUserNameSaveJob?.join()
         MainUiState.finished(uiStateFlow.value).setup()
     }
 
@@ -746,34 +705,47 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         }
     }
 
-    /** 切换主页底部导航标签页（首页 / 设置），切回时复位设置页为概览目录。 */
+    /** 切换主页底部导航标签页（首页 / 设置）。 */
     @UiIntentObserver(MainUiIntent.SelectPage::class)
     private fun onSelectPage(intent: MainUiIntent.SelectPage) {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
-        uiState.copy(
-            selectedPage = intent.page,
-            settingsState = uiState.settingsState.copy(destination = MainSettingsDestination.Overview),
-        ).setup()
+        uiState.copy(selectedPage = intent.page).setup()
     }
 
-    /**
-     * 打开指定的二级设置视图。
-     *
-     * @param intent 目标二级设置页标识。
-     */
-    @UiIntentObserver(MainUiIntent.OpenSettingsSubPage::class)
-    private fun onOpenSettingsSubPage(intent: MainUiIntent.OpenSettingsSubPage) {
+    /** 打开独立的用户身份与人设设置页。 */
+    @UiIntentObserver(MainUiIntent.OpenUserIdentitySettings::class)
+    private fun onOpenUserIdentitySettings() {
+        if (!isStateOf<MainUiState.Normal>()) return
+        AppViewEvent.StartActivity(UserIdentityActivity::class.java).tryEmit()
+    }
+
+    /** 打开独立的当前对话模型生成参数设置页。 */
+    @UiIntentObserver(MainUiIntent.OpenGenerationSettings::class)
+    private fun onOpenGenerationSettings() {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
-        if (
-            intent.destination == MainSettingsDestination.Generation
-            && uiState.settingsState.providerState !is MainProviderSettingsState.Available
-        ) {
-            return
-        }
-        uiState.copy(
-            selectedPage = MainPage.Settings,
-            settingsState = uiState.settingsState.copy(destination = intent.destination),
-        ).setup()
+        if (uiState.settingsState.providerState !is MainProviderSettingsState.Available) return
+        AppViewEvent.StartActivity(GenerationSettingsActivity::class.java).tryEmit()
+    }
+
+    /** 打开独立的摘要记忆设置页。 */
+    @UiIntentObserver(MainUiIntent.OpenSummarySettings::class)
+    private fun onOpenSummarySettings() {
+        if (!isStateOf<MainUiState.Normal>()) return
+        AppViewEvent.StartActivity(SummarySettingsActivity::class.java).tryEmit()
+    }
+
+    /** 打开独立的上下文与提示词行为设置页。 */
+    @UiIntentObserver(MainUiIntent.OpenContextBehaviorSettings::class)
+    private fun onOpenContextBehaviorSettings() {
+        if (!isStateOf<MainUiState.Normal>()) return
+        AppViewEvent.StartActivity(ContextBehaviorActivity::class.java).tryEmit()
+    }
+
+    /** 打开独立的图片发送高级设置页。 */
+    @UiIntentObserver(MainUiIntent.OpenImageSendSettings::class)
+    private fun onOpenImageSendSettings() {
+        if (!isStateOf<MainUiState.Normal>()) return
+        AppViewEvent.StartActivity(ImageSendActivity::class.java).tryEmit()
     }
 
     /** 打开全局当前模型的快捷切换弹窗。 */
@@ -900,8 +872,13 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     private fun onToggleSeparateThinkWhenEditing(intent: MainUiIntent.ToggleSeparateThinkWhenEditing) {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
         AppModel.separateThinkWhenEditing = intent.enabled
-        uiState.copy(settingsState = uiState.settingsState.copy(separateThinkWhenEditing = intent.enabled))
-            .setup()
+        uiState.copy(
+            settingsState = uiState.settingsState.copy(
+                experienceState = uiState.settingsState.experienceState.copy(
+                    separateThinkWhenEditing = intent.enabled,
+                ),
+            ),
+        ).setup()
     }
 
     /** 保存扮演用户输出位置，已有生成任务继续使用启动时的选择。 */
@@ -916,7 +893,11 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         }
         uiState.copy(
             dialogState = nextDialog,
-            settingsState = uiState.settingsState.copy(impersonationOutput = intent.output),
+            settingsState = uiState.settingsState.copy(
+                experienceState = uiState.settingsState.experienceState.copy(
+                    impersonationOutput = intent.output,
+                ),
+            ),
         ).setup()
     }
 
@@ -927,7 +908,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         AppModel.storyMarkdownRenderingEnabled = intent.enabled
         uiState.copy(
             settingsState = uiState.settingsState.copy(
-                appearanceState = uiState.settingsState.appearanceState.copy(
+                experienceState = uiState.settingsState.experienceState.copy(
                     storyMarkdownRenderingEnabled = intent.enabled,
                 ),
             ),
@@ -1140,131 +1121,6 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         AppViewEvent.StartActivity(LLMProviderListActivity::class.java).tryEmit()
     }
 
-    /** 打开当前选中的模型供应商详情编辑页。 */
-    @UiIntentObserver(MainUiIntent.OpenSelectedProviderEdit::class)
-    private fun onOpenSelectedProviderEdit() {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val providerState = uiState.settingsState.providerState
-            as? MainProviderSettingsState.Available
-            ?: return
-        AppViewEvent.StartActivity(
-            activity = LLMProviderEditActivity::class.java,
-            extras = Bundle().apply {
-                putLong(LLMProviderEditActivity.EXTRA_PROVIDER_ID, providerState.selectedProviderId)
-            },
-        ).tryEmit()
-    }
-
-    /** 弹出模型生成参数（温度 / TopP / MaxTokens / ContextTokens）快速编辑弹窗。 */
-    @UiIntentObserver(MainUiIntent.ShowGenerationParameterDialog::class)
-    private suspend fun onShowGenerationParameterDialog(
-        intent: MainUiIntent.ShowGenerationParameterDialog,
-    ) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        if (!uiState.canOpenDialog()) return
-        val providerState = uiState.settingsState.providerState
-            as? MainProviderSettingsState.Available
-            ?: return
-        // 在 IO 线程加载当前供应商最新参数
-        val provider = withContext(Dispatchers.IO) {
-            mLLMRepository.getProviderById(providerState.selectedProviderId)
-        } ?: return
-        val current = getOrNull<MainUiState.Normal>() ?: return
-        if (!current.canOpenDialog()) return
-        val currentProviderState = current.settingsState.providerState
-            as? MainProviderSettingsState.Available
-            ?: return
-        if (currentProviderState.selectedProviderId != provider.id) return
-        // 装填当前参数草稿并弹出对话框
-        current.copy(
-            dialogState = MainDialogState.EditGenerationParameter(
-                parameter = intent.parameter,
-                draftValue = intent.parameter.valueOf(provider),
-            ),
-        ).setup()
-    }
-
-    /** 修改模型生成参数编辑弹窗中的草稿数值。 */
-    @UiIntentObserver(MainUiIntent.ChangeGenerationParameterDraft::class)
-    private fun onChangeGenerationParameterDraft(
-        intent: MainUiIntent.ChangeGenerationParameterDraft,
-    ) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val dialog = uiState.dialogState as? MainDialogState.EditGenerationParameter ?: return
-        uiState.copy(dialogState = dialog.copy(draftValue = intent.value)).setup()
-    }
-
-    /** 确认并持久化修改后的模型生成参数。 */
-    @UiIntentObserver(MainUiIntent.ConfirmGenerationParameter::class)
-    private suspend fun onConfirmGenerationParameter() {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val dialog = uiState.dialogState as? MainDialogState.EditGenerationParameter ?: return
-        val providerState = uiState.settingsState.providerState
-            as? MainProviderSettingsState.Available
-            ?: return
-        val provider = withContext(Dispatchers.IO) {
-            mLLMRepository.getProviderById(providerState.selectedProviderId)
-        } ?: return
-        // 校验输入数值合法性与 Token 上限约束关系
-        val updatedProvider = dialog.parameter.updateProviderOrNull(provider, dialog.draftValue)
-        if (updatedProvider == null) {
-            val messageRes = if (dialog.hasInvalidTokenRelationship(provider)) {
-                R.string.max_tokens_must_be_less_than_context
-            } else {
-                R.string.generation_params_invalid
-            }
-            AppViewEvent.PopupToastMessageByResId(messageRes).tryEmit()
-            return
-        }
-        // 持久化更新到数据库
-        withContext(Dispatchers.IO) {
-            mLLMRepository.saveProvider(updatedProvider)
-        }
-        val current = getOrNull<MainUiState.Normal>() ?: return
-        val currentProviderState = current.settingsState.providerState
-            as? MainProviderSettingsState.Available
-            ?: return
-        if (currentProviderState.selectedProviderId != updatedProvider.id) return
-        // 关闭弹窗并同步更新模型设置面板
-        current.copy(
-            dialogState = if (
-                current.dialogState is MainDialogState.EditGenerationParameter
-            ) {
-                MainDialogState.None
-            } else {
-                current.dialogState
-            },
-            settingsState = current.settingsState.copy(
-                providerState = currentProviderState.copy(
-                    generationParametersState = updatedProvider.toGenerationParametersState(),
-                ),
-            ),
-        ).setup()
-    }
-
-    /** 触发系统图片选择器选择用户自定义头像。 */
-    @UiIntentObserver(MainUiIntent.PickUserAvatarClick::class)
-    private fun onPickUserAvatarClick() {
-        val state = getOrNull<MainUiState.Normal>() ?: return
-        MainViewEvent.OpenUserAvatarPicker(state.settingsState.identityState.persona.selectedId)
-            .tryEmit()
-    }
-
-    /** 接收裁剪页生成的方形头像文件并替换旧头像。 */
-    @UiIntentObserver(MainUiIntent.UserAvatarCropped::class)
-    private suspend fun onUserAvatarCropped(intent: MainUiIntent.UserAvatarCropped) {
-        mPersonas.setAvatar(intent.personaId, intent.fileUuid)
-        refreshIdentity()
-    }
-
-    /** 清空用户自定义头像并删除对应本地文件。 */
-    @UiIntentObserver(MainUiIntent.ClearUserAvatar::class)
-    private suspend fun onClearUserAvatar() {
-        val state = getOrNull<MainUiState.Normal>() ?: return
-        mPersonas.setAvatar(state.settingsState.identityState.persona.selectedId, null)
-        refreshIdentity()
-    }
-
     /** 打开角色记忆目录页。 */
     @UiIntentObserver(MainUiIntent.OpenMemoryCenter::class)
     private fun onOpenMemoryCenter() {
@@ -1344,306 +1200,25 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         AppViewEvent.StartActivity(AboutActivity::class.java).tryEmit()
     }
 
-    /**
-     * 立即回显归一化后的名称，并按提交顺序异步保存到对应人设。
-     * @param intent 被编辑的人设及提交的名称。
-     */
-    @UiIntentObserver(MainUiIntent.ChangeUserName::class)
-    private fun onChangeUserName(intent: MainUiIntent.ChangeUserName) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val value = intent.value.normalizedUserName()
-        val identityState = uiState.settingsState.identityState
-        // 先接受输入并同步选择器名称，后续编辑直接读取最新的页面状态。
-        val options = identityState.persona.options.map { option ->
-            if (option.id == intent.personaId) option.copy(name = value) else option
-        }
-        val userName = if (identityState.persona.selectedId == intent.personaId) {
-            value
-        } else {
-            identityState.userName
-        }
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                identityState = identityState.copy(
-                    userName = userName,
-                    persona = identityState.persona.copy(options = options),
-                ),
-            ),
-        ).setup()
-        // 固定事件所属人设并等待前一次写入，连续修改时按提交顺序落库。
-        val previousSave = mUserNameSaveJob
-        mUserNameSaveJob = viewModelScope.launch {
-            previousSave?.join()
-            mPersonas.rename(intent.personaId, value)
-        }
-    }
-
-    /** 修改用户人设设定描述并持久化。 */
-    @UiIntentObserver(MainUiIntent.ChangeUserDescription::class)
-    private suspend fun onChangeUserDescription(intent: MainUiIntent.ChangeUserDescription) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        mPersonas.describe(intent.personaId, intent.value)
-        if (uiState.settingsState.identityState.persona.selectedId != intent.personaId) return
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                identityState = uiState.settingsState.identityState.copy(
-                    userDescription = intent.value,
-                ),
-            ),
-        ).setup()
-    }
-
-    /** 在全屏 Prompt 编辑器中打开用户人设描述。 */
-    @UiIntentObserver(MainUiIntent.ShowUserDescriptionEditor::class)
-    private fun onShowUserDescriptionEditor() {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        if (!uiState.canOpenDialog()) return
-        uiState.copy(
-            dialogState = MainDialogState.EditUserDescription(
-                personaId = uiState.settingsState.identityState.persona.selectedId,
-                draftText = uiState.settingsState.identityState.userDescription,
-            ),
-        ).setup()
-    }
-
-    /** 修改全屏用户人设描述的暂存文本，确认前不写入偏好设置。 */
-    @UiIntentObserver(MainUiIntent.ChangeUserDescriptionEditorDraft::class)
-    private fun onChangeUserDescriptionEditorDraft(
-        intent: MainUiIntent.ChangeUserDescriptionEditorDraft,
-    ) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val dialog = uiState.dialogState as? MainDialogState.EditUserDescription ?: return
-        uiState.copy(dialogState = dialog.copy(draftText = intent.value)).setup()
-    }
-
-    /** 保存全屏编辑器中的用户人设描述并关闭弹窗。 */
-    @UiIntentObserver(MainUiIntent.ConfirmUserDescriptionEditor::class)
-    private suspend fun onConfirmUserDescriptionEditor() {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val dialog = uiState.dialogState as? MainDialogState.EditUserDescription ?: return
-        mPersonas.describe(dialog.personaId, dialog.draftText)
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                identityState = uiState.settingsState.identityState.copy(
-                    userDescription = dialog.draftText,
-                ),
-            ),
-            dialogState = MainDialogState.None,
-        ).setup()
-    }
-
     /** 切换全局默认使用的 LLM 供应商。 */
     @UiIntentObserver(MainUiIntent.SelectProvider::class)
     private suspend fun onSelectProvider(intent: MainUiIntent.SelectProvider) {
         if (!isStateOf<MainUiState.Normal>()) return
-        // 更新数据库中的当前首选供应商
+        // 更新数据库中的当前首选供应商并刷新快切卡片摘要。
         mLLMRepository.updateCurrentProvider(intent.providerId)
         val providers = mLLMRepository.getEnabledProviders()
         val selectedProvider = providers.firstOrNull { it.id == intent.providerId } ?: return
         val current = getOrNull<MainUiState.Normal>() ?: return
-        val promptBehaviorState = current.settingsState.promptBehaviorState
         val nextDialog = if (current.dialogState == MainDialogState.SelectProvider) {
             MainDialogState.None
         } else {
             current.dialogState
         }
-        // 刷新模型供应商面板及后处理能力状态
         current.copy(
             selectedPage = MainPage.Settings,
             dialogState = nextDialog,
             settingsState = current.settingsState.copy(
                 providerState = buildProviderSettingsState(providers, selectedProvider),
-                promptBehaviorState = promptBehaviorState.copy(
-                    providerPostProcessingState = MainProviderPostProcessingState.Available(
-                        mode = selectedProvider.postProcessingMode(),
-                    ),
-                ),
-            ),
-        ).setup()
-    }
-
-    /** 切换是否启用长对话自动总结功能。 */
-    @UiIntentObserver(MainUiIntent.ToggleAutoSummaryEnabled::class)
-    private fun onToggleAutoSummaryEnabled(intent: MainUiIntent.ToggleAutoSummaryEnabled) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        AppModel.autoSummaryEnabled = intent.enabled
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                summaryState = uiState.settingsState.summaryState.copy(autoSummaryEnabled = intent.enabled),
-            ),
-        ).setup()
-    }
-
-    /**
-     * 保存单聊与群聊的摘要模式，并同步设置面板。
-     * @param intent 用户选择的摘要策略。
-     */
-    @UiIntentObserver(MainUiIntent.SelectSummaryMode::class)
-    private fun onSelectSummaryMode(intent: MainUiIntent.SelectSummaryMode) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        AppModel.summaryMode = intent.mode.persistedValue
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                summaryState = uiState.settingsState.summaryState.copy(mode = intent.mode),
-            ),
-        ).setup()
-    }
-
-    /** 选择用于执行会话总结的专用 LLM 供应商（ID 为 0 时继承当前主供应商）。 */
-    @UiIntentObserver(MainUiIntent.SelectSummaryProvider::class)
-    private fun onSelectSummaryProvider(intent: MainUiIntent.SelectSummaryProvider) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val summaryState = uiState.settingsState.summaryState
-        if (intent.providerId != 0L && summaryState.providers.none { it.id == intent.providerId }) {
-            return
-        }
-        AppModel.summaryLLMProvider = intent.providerId
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                summaryState = summaryState.copy(
-                    selectedProviderId = intent.providerId,
-                    providers = summaryState.providers.filter { mainProviderItem ->
-                        mainProviderItem.isEnabled || mainProviderItem.id == intent.providerId
-                    },
-                ),
-            ),
-        ).setup()
-    }
-
-    /** 修改自动总结的触发消息轮数阈值。 */
-    @UiIntentObserver(MainUiIntent.ChangeSummaryTriggerMessageCount::class)
-    private fun onChangeSummaryTriggerMessageCount(intent: MainUiIntent.ChangeSummaryTriggerMessageCount) {
-        updateSettingsInt(value = intent.value, minimum = 1) { value ->
-            AppModel.summaryTriggerMessageCount = value
-            copy(summaryState = summaryState.copy(triggerMessageCount = value))
-        }
-    }
-
-    /**
-     * 切换自动摘要的触发依据。
-     * @param intent 是否使用输入预算占比。
-     */
-    @UiIntentObserver(MainUiIntent.ToggleSummaryByContext::class)
-    private fun onToggleSummaryByContext(intent: MainUiIntent.ToggleSummaryByContext) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        AppModel.summaryByContextEnabled = intent.enabled
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                summaryState = uiState.settingsState.summaryState.copy(summaryByContextEnabled = intent.enabled),
-            ),
-        ).setup()
-    }
-
-    /**
-     * 更新触发自动摘要的输入预算占比。
-     * @param intent 滑块选定的百分比。
-     */
-    @UiIntentObserver(MainUiIntent.ChangeSummaryTriggerContextPercent::class)
-    private fun onChangeSummaryTriggerContextPercent(intent: MainUiIntent.ChangeSummaryTriggerContextPercent) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val value = intent.value.coerceIn(SUMMARY_CONTEXT_PERCENT_RANGE)
-        AppModel.summaryTriggerContextPercent = value
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                summaryState = uiState.settingsState.summaryState.copy(triggerContextPercent = value),
-            ),
-        ).setup()
-    }
-
-    /** 修改总结生成的目标字数限制。 */
-    @UiIntentObserver(MainUiIntent.ChangeSummaryWordsLimit::class)
-    private fun onChangeSummaryWordsLimit(intent: MainUiIntent.ChangeSummaryWordsLimit) {
-        updateSettingsInt(value = intent.value, minimum = 50) { value ->
-            AppModel.summaryWordsLimit = value
-            copy(summaryState = summaryState.copy(wordsLimit = value))
-        }
-    }
-
-    /** 修改单次总结请求包含的最大历史消息条数。 */
-    @UiIntentObserver(MainUiIntent.ChangeSummaryMaxMessagesPerRequest::class)
-    private fun onChangeSummaryMaxMessagesPerRequest(intent: MainUiIntent.ChangeSummaryMaxMessagesPerRequest) {
-        updateSettingsInt(value = intent.value, minimum = 0) { value ->
-            AppModel.summaryMaxMessagesPerRequest = value
-            copy(summaryState = summaryState.copy(maxMessagesPerRequest = value))
-        }
-    }
-
-    /** 修改普通生成最多读取的最近历史消息条数。 */
-    @UiIntentObserver(MainUiIntent.ChangeMaxPromptHistoryMessages::class)
-    private fun onChangeMaxPromptHistoryMessages(intent: MainUiIntent.ChangeMaxPromptHistoryMessages) {
-        updateSettingsInt(value = intent.value, minimum = 0) { value ->
-            AppModel.maxPromptHistoryMessages = value
-            copy(promptBehaviorState = promptBehaviorState.copy(maxHistoryMessages = value))
-        }
-    }
-
-    /** 修改总结生成请求的最大 Token 限制。 */
-    @UiIntentObserver(MainUiIntent.ChangeSummaryResponseTokens::class)
-    private fun onChangeSummaryResponseTokens(intent: MainUiIntent.ChangeSummaryResponseTokens) {
-        updateSettingsInt(value = intent.value, minimum = 128) { value ->
-            AppModel.summaryResponseTokens = value
-            copy(summaryState = summaryState.copy(responseTokens = value))
-        }
-    }
-
-    /** 切换会话总结设置页内的子标签页。 */
-    @UiIntentObserver(MainUiIntent.SelectSummarySettingsTab::class)
-    private fun onSelectSummarySettingsTab(intent: MainUiIntent.SelectSummarySettingsTab) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                summaryState = uiState.settingsState.summaryState.copy(selectedTab = intent.tab),
-            ),
-        ).setup()
-    }
-
-    /** 选择总结内容在 Prompt 上下文中的注入位置（系统提示词 / 对话历史中）。 */
-    @UiIntentObserver(MainUiIntent.SelectSummaryInjectionPosition::class)
-    private fun onSelectSummaryInjectionPosition(
-        intent: MainUiIntent.SelectSummaryInjectionPosition,
-    ) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        AppModel.summaryInjectionPosition = intent.position.persistedValue
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                summaryState = uiState.settingsState.summaryState.copy(
-                    injectionState = buildSummaryInjectionState(intent.position),
-                ),
-            ),
-        ).setup()
-    }
-
-    /** 修改总结在对话历史中注入的倒数消息深度（Depth）。 */
-    @UiIntentObserver(MainUiIntent.ChangeSummaryInjectionDepth::class)
-    private fun onChangeSummaryInjectionDepth(intent: MainUiIntent.ChangeSummaryInjectionDepth) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val injectionState = uiState.settingsState.summaryState.injectionState
-            as? MainSummaryInjectionState.InChat
-            ?: return
-        val value = intent.value.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        AppModel.summaryInjectionDepth = value
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                summaryState = uiState.settingsState.summaryState.copy(
-                    injectionState = injectionState.copy(depth = value),
-                ),
-            ),
-        ).setup()
-    }
-
-    /** 选择总结注入为消息时的角色标识（System / User / Assistant）。 */
-    @UiIntentObserver(MainUiIntent.SelectSummaryInjectionRole::class)
-    private fun onSelectSummaryInjectionRole(intent: MainUiIntent.SelectSummaryInjectionRole) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val injectionState = uiState.settingsState.summaryState.injectionState
-            as? MainSummaryInjectionState.InChat
-            ?: return
-        AppModel.summaryInjectionRole = intent.role.persistedValue
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                summaryState = uiState.settingsState.summaryState.copy(
-                    injectionState = injectionState.copy(role = intent.role),
-                ),
             ),
         ).setup()
     }
@@ -1655,51 +1230,8 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         AppModel.streamEnabled = intent.enabled
         uiState.copy(
             settingsState = uiState.settingsState.copy(
-                promptBehaviorState = uiState.settingsState.promptBehaviorState.copy(streamEnabled = intent.enabled),
-            ),
-        ).setup()
-    }
-
-    /** 选择模型特定的 Prompt 后处理模式（如 Raw、Claude 强化、DeepSeek 优化等）。 */
-    @UiIntentObserver(MainUiIntent.SelectPostProcessingMode::class)
-    private suspend fun onSelectPostProcessingMode(intent: MainUiIntent.SelectPostProcessingMode) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val providerState = uiState.settingsState.providerState
-            as? MainProviderSettingsState.Available
-            ?: return
-        // 在 IO 线程加载当前供应商
-        val provider = withContext(Dispatchers.IO) {
-            mLLMRepository.getProviderById(providerState.selectedProviderId)
-        } ?: return
-        val updatedProvider = provider.copy(promptPostProcessingMode = intent.mode.ordinal)
-        // 保存后处理模式更新
-        withContext(Dispatchers.IO) {
-            mLLMRepository.saveProvider(updatedProvider)
-        }
-        val current = getOrNull<MainUiState.Normal>() ?: return
-        val currentProviderState = current.settingsState.providerState
-            as? MainProviderSettingsState.Available
-            ?: return
-        if (currentProviderState.selectedProviderId != updatedProvider.id) return
-        // 同步刷新后处理状态
-        current.copy(
-            settingsState = current.settingsState.copy(
-                promptBehaviorState = current.settingsState.promptBehaviorState.copy(
-                    providerPostProcessingState = MainProviderPostProcessingState.Available(mode = intent.mode),
-                ),
-            ),
-        ).setup()
-    }
-
-    /** 切换历史消息中的思考过程（Think Blocks）是否回传给模型作为上下文。 */
-    @UiIntentObserver(MainUiIntent.ToggleIncludeThinkInContext::class)
-    private fun onToggleIncludeThinkInContext(intent: MainUiIntent.ToggleIncludeThinkInContext) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        AppModel.includeThinkInContext = intent.enabled
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                promptBehaviorState = uiState.settingsState.promptBehaviorState.copy(
-                    includeThinkInContext = intent.enabled,
+                experienceState = uiState.settingsState.experienceState.copy(
+                    streamEnabled = intent.enabled,
                 ),
             ),
         ).setup()
@@ -1721,90 +1253,6 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
                 ),
             ),
         ).setup()
-    }
-
-    /** 切换当历史消息因超限被裁切时是否弹出 Toast 警报。 */
-    @UiIntentObserver(MainUiIntent.ToggleContextTrimmingAlert::class)
-    private fun onToggleContextTrimmingAlert(intent: MainUiIntent.ToggleContextTrimmingAlert) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        AppModel.contextTrimmingAlert = intent.enabled
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                promptBehaviorState = uiState.settingsState.promptBehaviorState.copy(
-                    contextTrimmingAlert = intent.enabled,
-                ),
-            ),
-        ).setup()
-    }
-
-    /** 选择示例对话（MES / Example Dialogue）的注入与展示行为。 */
-    @UiIntentObserver(MainUiIntent.SelectExampleDialogueBehavior::class)
-    private fun onSelectExampleDialogueBehavior(
-        intent: MainUiIntent.SelectExampleDialogueBehavior,
-    ) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        AppModel.exampleDialogueBehavior = intent.behavior.persistedValue
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                promptBehaviorState = uiState.settingsState.promptBehaviorState.copy(
-                    exampleDialogueBehavior = intent.behavior,
-                ),
-            ),
-        ).setup()
-    }
-
-    /** 切换后续请求的发送模式；保留已保存的自定义参数，当前请求继续使用冻结快照。 */
-    @UiIntentObserver(MainUiIntent.SelectImageSendMode::class)
-    private fun onSelectImageSendMode(intent: MainUiIntent.SelectImageSendMode) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        if (uiState.settingsState.imageSendState.mode == intent.mode) return
-        val settings = ImageSendSettings.decode(AppModel.imageSendSettings).copy(mode = intent.mode)
-        AppModel.imageSendSettings = settings.encode()
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                imageSendState = MainImageSendState.from(
-                    settings
-                )
-            ),
-        ).setup()
-    }
-
-    /** 保存用户输入草稿；允许暂时清空字段，校验失败不会写入持久偏好。 */
-    @UiIntentObserver(MainUiIntent.ChangeImageSendLimit::class)
-    private fun onChangeImageSendLimit(intent: MainUiIntent.ChangeImageSendLimit) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val state = uiState.settingsState.imageSendState
-        if (state.mode != ImageSendMode.Custom) return
-        val edited = when (intent.field) {
-            ImageSendField.FileKiB -> state.copy(maxFileKiB = intent.value)
-            ImageSendField.Width -> state.copy(maxWidth = intent.value)
-            ImageSendField.Height -> state.copy(maxHeight = intent.value)
-        }
-        uiState.copy(
-            settingsState = uiState.settingsState.copy(
-                imageSendState = edited.copy(hasChanges = true, errorResId = null),
-            ),
-        ).setup()
-    }
-
-    /** 校验完整参数后一次性保存，避免请求读到编辑中的混合上限。 */
-    @UiIntentObserver(MainUiIntent.SaveImageSendLimits::class)
-    private fun onSaveImageSendLimits() {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val state = uiState.settingsState.imageSendState
-        if (state.mode != ImageSendMode.Custom) return
-        // 草稿保留原始输入用于纠错，非法值不自动钳制成意外的发送设置。
-        val settings = ImageSendSettings(
-            mode = state.mode,
-            maxFileKiB = state.maxFileKiB.trim().toIntOrNull() ?: 0,
-            maxWidth = state.maxWidth.trim().toIntOrNull() ?: 0,
-            maxHeight = state.maxHeight.trim().toIntOrNull() ?: 0,
-        )
-        val updated = if (settings.isValid()) {
-            AppModel.imageSendSettings = settings.encode()
-            MainImageSendState.from(settings)
-        } else state.copy(errorResId = R.string.image_send_invalid_limits)
-        uiState.copy(settingsState = uiState.settingsState.copy(imageSendState = updated)).setup()
     }
 
     /** 切换是否开启全局 Debug 调试模式（影响日志捕获与详细错误输出）。 */
@@ -1936,74 +1384,68 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             characters = mCharacterRepository.getRecentCharacters().map { it.toUiModel() }),
     )
 
-    /** 装配设置页全量子状态（用户身份、供应商模型参数、提示词行为、预算、总结、Agent 概览与调试）。 */
+    /** 装配设置概览页全量只读摘要与快切开关状态。 */
     private suspend fun buildSettingsState(
         providers: List<LLMProvider>,
         selectedProvider: LLMProvider?,
         allProviders: List<LLMProvider>,
-        destination: MainSettingsDestination = MainSettingsDestination.Overview,
     ): MainSettingsState {
-        // 读取向量化服务与 Agent 子系统脱敏摘要，用于设置首页实时展示状态。
+        // 读取向量化服务、Agent 子系统脱敏摘要及摘要专用模型快照，供设置概览实时展示。
         val (vectorSummary, worldBookRecallEnabled) = buildVectorOverview()
         val agentSummary = buildAgentSummaryState()
+        val summaryProviderId = AppModel.summaryLLMProvider
+        val summaryProvider = allProviders
+            .firstOrNull { provider -> provider.id == summaryProviderId }
+            ?.let { provider ->
+                MainSummaryProviderOverview(
+                    name = provider.name,
+                    isEnabled = provider.isEnabled,
+                )
+            }
         // 全量装配读取共享仓库的当前值，持续变化由状态订阅更新。
         return MainSettingsState(
-            destination = destination,
-            separateThinkWhenEditing = AppModel.separateThinkWhenEditing,
-            impersonationOutput = ImpersonationOutput.fromKey(AppModel.impersonationOutput),
-            activePromptPresetName = mPromptPresetRepository.getActivePresetName(),
-            searchIndexState = mContentSearchRepository.indexState.value,
-            imageSendState = MainImageSendState.from(ImageSendSettings.decode(AppModel.imageSendSettings)),
+            identityState = buildIdentityState(),
             appearanceState = MainAppearanceSettingsState(
                 themeMode = mAppThemeManager.themeModeFlow.value,
-                storyMarkdownRenderingEnabled = AppModel.storyMarkdownRenderingEnabled,
             ),
-            identityState = buildIdentityState(),
             providerState = buildProviderSettingsState(providers, selectedProvider),
             enabledProviderCount = providers.size,
             totalProviderCount = allProviders.size,
             vectorSummaryState = vectorSummary,
-            worldBookVectorRecallEnabled = worldBookRecallEnabled,
-            memorySummaryState = MainMemorySummaryState(
-                maxItems = AppModel.normalMemoryMaxItems.coerceAtLeast(0),
-                maxTokens = AppModel.normalMemoryMaxTokens.coerceAtLeast(0),
+            promptMemoryState = MainPromptMemorySummaryState(
+                activePromptPresetName = mPromptPresetRepository.getActivePresetName(),
+                memorySummaryState = MainMemorySummaryState(
+                    maxItems = AppModel.normalMemoryMaxItems.coerceAtLeast(0),
+                    maxTokens = AppModel.normalMemoryMaxTokens.coerceAtLeast(0),
+                ),
+                summaryOverviewState = MainSummaryOverviewState(
+                    autoSummaryEnabled = AppModel.autoSummaryEnabled,
+                    summaryByContextEnabled = AppModel.summaryByContextEnabled,
+                    triggerContextPercent = AppModel.summaryTriggerContextPercent.coerceIn(
+                        SUMMARY_CONTEXT_PERCENT_RANGE,
+                    ),
+                    triggerMessageCount = AppModel.summaryTriggerMessageCount,
+                    selectedProvider = summaryProvider,
+                ),
+                worldBookBudgetPercent = AppModel.worldInfoBudgetPercent.coerceIn(
+                    minimumValue = 0,
+                    maximumValue = 100,
+                ),
+                worldBookVectorRecallEnabled = worldBookRecallEnabled,
+                contextBehaviorSummary = MainContextBehaviorSummaryState(
+                    exampleDialogueBehavior = readExampleDialogueBehavior(),
+                    maxHistoryMessages = AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
+                ),
             ),
             agentSummaryState = agentSummary,
-            promptBehaviorState = MainPromptBehaviorState(
-                providerPostProcessingState = selectedProvider?.let { provider ->
-                    MainProviderPostProcessingState.Available(provider.postProcessingMode())
-                } ?: MainProviderPostProcessingState.Unavailable,
-                exampleDialogueBehavior = readExampleDialogueBehavior(),
-                includeThinkInContext = AppModel.includeThinkInContext,
-                maxHistoryMessages = AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
-                contextTrimmingAlert = AppModel.contextTrimmingAlert,
+            experienceState = MainExperienceSettingsState(
                 streamEnabled = AppModel.streamEnabled,
+                separateThinkWhenEditing = AppModel.separateThinkWhenEditing,
+                storyMarkdownRenderingEnabled = AppModel.storyMarkdownRenderingEnabled,
+                impersonationOutput = ImpersonationOutput.fromKey(AppModel.impersonationOutput),
+                imageSendSettings = ImageSendSettings.decode(AppModel.imageSendSettings),
             ),
-            worldInfoBudgetState = MainWorldInfoBudgetState(
-                budgetPercent = AppModel.worldInfoBudgetPercent.coerceIn(
-                    minimumValue = 0,
-                    maximumValue = 100
-                ),
-                budgetCap = AppModel.worldInfoBudgetCap.coerceAtLeast(0),
-                overflowAlert = AppModel.worldInfoOverflowAlert,
-            ),
-            summaryState = MainSummarySettingsState(
-                mode = SummaryMode.fromPersistedValue(AppModel.summaryMode),
-                selectedProviderId = AppModel.summaryLLMProvider,
-                providers = allProviders
-                    .filter { it.isEnabled || it.id == AppModel.summaryLLMProvider }
-                    .map { it.toMainProviderItem() },
-                autoSummaryEnabled = AppModel.autoSummaryEnabled,
-                triggerMessageCount = AppModel.summaryTriggerMessageCount,
-                summaryByContextEnabled = AppModel.summaryByContextEnabled,
-                triggerContextPercent = AppModel.summaryTriggerContextPercent.coerceIn(
-                    SUMMARY_CONTEXT_PERCENT_RANGE
-                ),
-                wordsLimit = AppModel.summaryWordsLimit,
-                maxMessagesPerRequest = AppModel.summaryMaxMessagesPerRequest,
-                responseTokens = AppModel.summaryResponseTokens,
-                injectionState = buildSummaryInjectionState(readSummaryInjectionPosition()),
-            ),
+            searchIndexState = mContentSearchRepository.indexState.value,
             debugState = MainDebugSettingsState(
                 enabled = AppModel.debugModeEnabled,
                 autoPruneEnabled = AppModel.debugLogAutoPruneEnabled,
@@ -2086,49 +1528,35 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         }.getOrDefault("")
     }
 
-    /** 构建总结注入配置子状态（根据注入位置分别构建 System 或 InChat 配置）。 */
-    private fun buildSummaryInjectionState(
-        position: SummaryInjectionPosition,
-    ): MainSummaryInjectionState {
-        return position.toMainSummaryInjectionState(
-            depth = AppModel.summaryInjectionDepth,
-            role = readSummaryInjectionRole(),
-        )
-    }
-
-    /** 读取持久化的总结注入位置枚举。 */
-    private fun readSummaryInjectionPosition(): SummaryInjectionPosition {
-        return SummaryInjectionPosition.fromPersistedValue(AppModel.summaryInjectionPosition)
-    }
-
     /** 读取持久化的示例对话行为枚举。 */
     private fun readExampleDialogueBehavior(): ExampleDialogueBehavior {
         return ExampleDialogueBehavior.fromPersistedValue(AppModel.exampleDialogueBehavior)
     }
 
-    /** 读取持久化的总结注入角色枚举。 */
-    private fun readSummaryInjectionRole(): SummaryInjectionRole {
-        return SummaryInjectionRole.fromPersistedValue(AppModel.summaryInjectionRole)
-    }
-
-    /** 使用同一人设 ID 加载设置卡片资料与头像。 */
-    private suspend fun buildIdentityState(): MainUserIdentityState {
+    /** 使用同一人设 ID 加载设置概览卡片的头像与首行设定摘要。 */
+    private suspend fun buildIdentityState(): MainUserIdentitySummaryState {
         val selection = mPersonas.selection()
         val persona = mPersonas.get(selection.selectedId)
-        val avatar = persona.avatarFileUuid?.let {
+        val avatar = persona.avatarFileUuid?.let { fileUuid ->
             MainUserAvatarState.Configured(
-                mFileRepository.loadAvatarBitmap(it)?.asImageBitmap()
+                mFileRepository.loadAvatarBitmap(fileUuid)?.asImageBitmap(),
             )
         }
-        return MainUserIdentityState(
-            persona = selection, userName = persona.name, userDescription = persona.description,
-            avatarState = avatar ?: MainUserAvatarState.None
+        val preview = persona.description
+            .lineSequence()
+            .map(String::trim)
+            .firstOrNull(String::isNotEmpty)
+            .orEmpty()
+        return MainUserIdentitySummaryState(
+            persona = selection,
+            userName = persona.name,
+            descriptionPreview = preview,
+            avatarState = avatar ?: MainUserAvatarState.None,
         )
     }
 
-    /** 等待名称保存后更新身份卡片，保留其他设置页状态。 */
+    /** 更新设置概览身份卡片，保留其他设置页状态。 */
     private suspend fun refreshIdentity() {
-        mUserNameSaveJob?.join()
         val identity = buildIdentityState()
         val current = getOrNull<MainUiState.Normal>() ?: return
         current.copy(settingsState = current.settingsState.copy(identityState = identity)).setup()
@@ -2152,71 +1580,6 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         if (!isStateOf<MainUiState.Normal>()) return
         mPersonas.select(intent.id)
         refreshIdentity()
-    }
-
-    /** 确认框绑定当前显示的人设，避免确认时按新的默认项删除。 */
-    @UiIntentObserver(MainUiIntent.ShowDeletePersona::class)
-    private fun onShowDeletePersona() {
-        val state = getOrNull<MainUiState.Normal>() ?: return
-        val identity = state.settingsState.identityState
-        if (!state.canOpenDialog()) return
-        state.copy(
-            dialogState = MainDialogState.DeletePersona(
-                id = identity.persona.selectedId,
-                name = identity.userName,
-                isLast = identity.persona.options.size == 1
-            )
-        ).setup()
-    }
-
-    /** 删除确认的人设，并回显其余人设中的默认项。 */
-    @UiIntentObserver(MainUiIntent.ConfirmDeletePersona::class)
-    private suspend fun onConfirmDeletePersona() {
-        val state = getOrNull<MainUiState.Normal>() ?: return
-        val dialog = state.dialogState as? MainDialogState.DeletePersona ?: return
-        mDeletion.deletePersona(dialog.id)
-        state.copy(dialogState = MainDialogState.None).setup()
-        refreshIdentity()
-    }
-
-    /** 打开新建人设的名称输入框。 */
-    @UiIntentObserver(MainUiIntent.ShowCreatePersona::class)
-    private fun onShowCreatePersona() {
-        val state = getOrNull<MainUiState.Normal>() ?: return
-        if (state.canOpenDialog()) state.copy(dialogState = MainDialogState.CreatePersona()).setup()
-    }
-
-    /** 保存未提交的人设名称草稿。 */
-    @UiIntentObserver(MainUiIntent.ChangePersonaDraft::class)
-    private fun onChangePersonaDraft(intent: MainUiIntent.ChangePersonaDraft) {
-        val state = getOrNull<MainUiState.Normal>() ?: return
-        if (state.dialogState is MainDialogState.CreatePersona) state.copy(
-            dialogState = MainDialogState.CreatePersona(
-                intent.value
-            )
-        ).setup()
-    }
-
-    /** 确认后创建并启用新人设。 */
-    @UiIntentObserver(MainUiIntent.ConfirmCreatePersona::class)
-    private suspend fun onConfirmCreatePersona() {
-        val state = getOrNull<MainUiState.Normal>() ?: return
-        val name = (state.dialogState as? MainDialogState.CreatePersona)?.name ?: return
-        if (name.isBlank()) return
-        mPersonas.create(name)
-        state.copy(dialogState = MainDialogState.None).setup()
-        refreshIdentity()
-    }
-
-    /** 辅助函数：安全解析整数设置项并应用更新。 */
-    private fun updateSettingsInt(
-        value: String,
-        minimum: Int,
-        update: MainSettingsState.(Int) -> MainSettingsState,
-    ) {
-        val uiState = getOrNull<MainUiState.Normal>() ?: return
-        val intValue = value.toIntOrNull()?.coerceAtLeast(minimum) ?: minimum
-        uiState.copy(settingsState = uiState.settingsState.update(intValue)).setup()
     }
 
     /**

@@ -24,6 +24,31 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.RPClient">
         <activity android:name=".feature.vectorsettings.VectorSettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.useridentity.UserIdentityActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RPClient"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.generationsettings.GenerationSettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RPClient"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.summarysettings.SummarySettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RPClient"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.contextbehavior.ContextBehaviorActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RPClient"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.imagesend.ImageSendActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RPClient"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".feature.memorycenter.MemoryCenterActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".feature.memoryedit.MemoryEditActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity

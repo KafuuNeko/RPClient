@@ -10,18 +10,19 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.useridentity.UserIdentityActivity
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.koin.core.context.GlobalContext
 
-/** 从真实设置卡片创建新身份并切回已有身份，校验两个选择均已提交。 */
+/** 从独立用户身份设置页创建新身份并切回已有身份，校验两个选择均已提交。 */
 class UserPersonaFlowTest {
     @get:Rule
-    val rule = createAndroidComposeRule<MainActivity>()
+    val rule = createAndroidComposeRule<UserIdentityActivity>()
 
-    /** 通过设置页下拉入口创建身份，再切回原默认项。 */
+    /** 通过用户身份设置页下拉入口创建身份，再切回原默认项并验证删除确认流程。 */
     @Test
     fun settingsCreatesAndSwitchesDefaultPersona() {
         val database = GlobalContext.get().get<AppDatabase>()
@@ -30,8 +31,7 @@ class UserPersonaFlowTest {
         val fixtureName = "Mira " + System.nanoTime()
         fun label(id: Int) = rule.activity.getString(id)
         try {
-            // 从实际入口完成创建，等待数据库与界面状态同步后再切换。
-            rule.onNodeWithContentDescription(label(R.string.settings)).performClick()
+            // 从独立身份页完成创建，等待数据库与界面状态同步后再切换。
             rule.onNodeWithText(label(R.string.persona_label)).performClick()
             rule.onNodeWithText(label(R.string.persona_create)).performClick()
             rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))

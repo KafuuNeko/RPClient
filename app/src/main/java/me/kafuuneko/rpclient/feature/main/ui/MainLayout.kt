@@ -34,59 +34,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
-import me.kafuuneko.rpclient.feature.main.model.MainGenerationParameter
-import me.kafuuneko.rpclient.feature.main.model.Route
 import me.kafuuneko.rpclient.feature.main.presentation.MainDialogState
 import me.kafuuneko.rpclient.feature.main.presentation.MainPage
 import me.kafuuneko.rpclient.feature.main.presentation.MainProviderSettingsState
-import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsDestination
 import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiIntent
 import me.kafuuneko.rpclient.feature.main.presentation.MainUiState
 import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
 import me.kafuuneko.rpclient.libs.chat.ImpersonationOutput
-import me.kafuuneko.rpclient.libs.defaults.DefaultNames
 import me.kafuuneko.rpclient.libs.search.SearchIndexState
-import me.kafuuneko.rpclient.model.TokenPreset
 import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppInputDialog
-import me.kafuuneko.rpclient.ui.dialog.AppPromptEditorDialog
 import me.kafuuneko.rpclient.ui.dialog.AppSingleChoiceDialog
 import me.kafuuneko.rpclient.ui.dialog.AppSingleChoiceOption
 import me.kafuuneko.rpclient.ui.dialog.LoadingDialog
-import me.kafuuneko.rpclient.ui.dialog.NumericEditDialog
-import me.kafuuneko.rpclient.ui.dialog.NumericEditQuickOption
 import me.kafuuneko.rpclient.ui.dialog.PrivacyNoticeDialog
 import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialog
 import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialogItem
-import me.kafuuneko.rpclient.ui.dialog.SliderConfig
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.PageOverlayHost
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 
-/** 主页面 Compose 入口，承载首页聊天与故事列表以及全局设置。 */
+/** 主页面 Compose 入口，承载首页聊天与故事列表以及全局设置概览。 */
 @Composable
 fun MainLayout(
     uiState: MainUiState,
     emit: MainUiIntent.() -> Unit,
 ) {
-    val focusManager = LocalFocusManager.current
     BackHandler(enabled = uiState is MainUiState.Normal) {
-        // 离开二级设置页或摘要快捷入口前先提交数值与文本输入框里尚未保存的修改。
-        val normal = uiState as? MainUiState.Normal
-        val inSettingsSubPage = normal?.selectedPage == MainPage.Settings
-            && normal.settingsState.destination != MainSettingsDestination.Overview
-        if (normal?.initialRoute == Route.SummarySettings || inSettingsSubPage) {
-            focusManager.clearFocus()
-        }
         MainUiIntent.Back.emit()
     }
     when (uiState) {
@@ -101,7 +83,7 @@ private fun MainNormal(
     uiState: MainUiState.Normal,
     emit: MainUiIntent.() -> Unit,
 ) {
-    // 子页离开组合时保存各自列表与可恢复的局部状态，切回后恢复原位置。
+    // 首页与设置概览离开组合时保留各自列表滚动位置，切回后自动恢复。
     val pageStateHolder = rememberSaveableStateHolder()
     AppPageScaffold(
         modifier = Modifier
@@ -115,17 +97,10 @@ private fun MainNormal(
                 .fillMaxSize()
                 .background(pageCanvasColor(MaterialTheme.colorScheme.background)),
         ) {
-            // 滚动内容单独记录为后景，底栏不会把后方卡片擦成壁纸。
-            val inSettingsSubPage = uiState.selectedPage == MainPage.Settings
-                && uiState.settingsState.destination != MainSettingsDestination.Overview
-            val saveableKey = if (uiState.selectedPage == MainPage.Settings) {
-                "${uiState.selectedPage.name}:${uiState.settingsState.destination.name}"
-            } else {
-                uiState.selectedPage.name
-            }
+            // 滚动内容单独记录为后景，悬浮底栏不会把后方卡片擦成壁纸。
             PageOverlayHost(
                 content = {
-                    pageStateHolder.SaveableStateProvider(saveableKey) {
+                    pageStateHolder.SaveableStateProvider(uiState.selectedPage.name) {
                         when (uiState.selectedPage) {
                             MainPage.Home -> MainHomePage(uiState.homeState, emit)
                             MainPage.Settings -> MainSettingsPage(
@@ -136,26 +111,24 @@ private fun MainNormal(
                     }
                 },
                 overlay = {
-                    if (!inSettingsSubPage) {
-                        Box(Modifier.fillMaxSize()) {
-                            val selectionState = uiState.homeState.activeSelection
-                            val barModifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 24.dp, vertical = 16.dp)
-                                .navigationBarsPadding()
-                            if (selectionState != null && uiState.selectedPage == MainPage.Home) {
-                                MultiSelectBottomBar(
-                                    modifier = barModifier,
-                                    selectedCount = selectionState.selectedItems.size,
-                                    emit = emit,
-                                )
-                            } else {
-                                MainBottomBar(
-                                    modifier = barModifier,
-                                    selectedPage = uiState.selectedPage,
-                                    emit = emit,
-                                )
-                            }
+                    Box(Modifier.fillMaxSize()) {
+                        val selectionState = uiState.homeState.activeSelection
+                        val barModifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 24.dp, vertical = 16.dp)
+                            .navigationBarsPadding()
+                        if (selectionState != null && uiState.selectedPage == MainPage.Home) {
+                            MultiSelectBottomBar(
+                                modifier = barModifier,
+                                selectedCount = selectionState.selectedItems.size,
+                                emit = emit,
+                            )
+                        } else {
+                            MainBottomBar(
+                                modifier = barModifier,
+                                selectedPage = uiState.selectedPage,
+                                emit = emit,
+                            )
                         }
                     }
                 },
@@ -304,34 +277,6 @@ private fun DialogSwitch(
             onConfirm = { MainUiIntent.ConfirmDeleteSelected.emit() },
         )
 
-        is MainDialogState.DeletePersona -> AppDangerDialog(
-            onDismissRequest = { MainUiIntent.DismissDialog.emit() },
-            title = stringResource(R.string.persona_delete),
-            message = if (dialogState.isLast) {
-                stringResource(
-                    R.string.persona_delete_last_message,
-                    dialogState.name,
-                    DefaultNames.USER
-                )
-            } else {
-                stringResource(R.string.persona_delete_message, dialogState.name)
-            },
-            confirmText = stringResource(R.string.delete),
-            onConfirm = { MainUiIntent.ConfirmDeletePersona.emit() },
-        )
-
-        is MainDialogState.CreatePersona -> AppInputDialog(
-            onDismissRequest = { MainUiIntent.DismissDialog.emit() },
-            title = stringResource(R.string.persona_create),
-            label = stringResource(R.string.user_display_name),
-            value = dialogState.name,
-            onValueChange = { MainUiIntent.ChangePersonaDraft(it).emit() },
-            confirmText = stringResource(R.string.confirm),
-            dismissText = stringResource(R.string.cancel),
-            confirmEnabled = dialogState.name.isNotBlank(),
-            onConfirm = { MainUiIntent.ConfirmCreatePersona.emit() },
-        )
-
         is MainDialogState.RenameItem -> AppInputDialog(
             onDismissRequest = { MainUiIntent.DismissDialog.emit() },
             title = stringResource(R.string.rename),
@@ -381,29 +326,8 @@ private fun DialogSwitch(
                     title = stringResource(choice.titleRes()),
                 )
             },
-            selectedValue = settingsState.impersonationOutput,
+            selectedValue = settingsState.experienceState.impersonationOutput,
             onSelect = { choice -> MainUiIntent.SelectImpersonationOutput(choice).emit() },
-        )
-
-        is MainDialogState.EditGenerationParameter -> NumericEditDialog(
-            title = stringResource(dialogState.parameter.titleRes()),
-            subtitle = stringResource(dialogState.parameter.subtitleRes()),
-            value = dialogState.draftValue,
-            decimalInput = dialogState.parameter.isDecimalInput(),
-            sliderConfig = dialogState.parameter.sliderConfig(),
-            quickOptions = dialogState.parameter.quickOptions(),
-            onValueChange = { MainUiIntent.ChangeGenerationParameterDraft(it).emit() },
-            onConfirm = { MainUiIntent.ConfirmGenerationParameter.emit() },
-            onDismiss = { MainUiIntent.DismissDialog.emit() },
-        )
-
-        is MainDialogState.EditUserDescription -> AppPromptEditorDialog(
-            onDismissRequest = { MainUiIntent.DismissDialog.emit() },
-            title = stringResource(R.string.user_persona_description),
-            value = dialogState.draftText,
-            availableMacros = USER_PERSONA_MACROS,
-            onValueChange = { MainUiIntent.ChangeUserDescriptionEditorDraft(it).emit() },
-            onConfirm = { MainUiIntent.ConfirmUserDescriptionEditor.emit() },
         )
 
         is MainDialogState.ImportChatCharacterSelection -> ImportChatCharacterDialog(
@@ -446,69 +370,6 @@ private fun SearchIndexProgressDialog(index: SearchIndexState?, emit: MainUiInte
         )
 
         else -> Unit
-    }
-}
-
-private fun MainGenerationParameter.titleRes(): Int = when (this) {
-    MainGenerationParameter.Temperature -> R.string.temperature
-    MainGenerationParameter.TopP -> R.string.top_p
-    MainGenerationParameter.MaxTokens -> R.string.max_tokens
-    MainGenerationParameter.ContextTokens -> R.string.context
-}
-
-private fun MainGenerationParameter.subtitleRes(): Int = when (this) {
-    MainGenerationParameter.Temperature -> R.string.parameter_temperature_desc
-    MainGenerationParameter.TopP -> R.string.parameter_top_p_desc
-    MainGenerationParameter.MaxTokens -> R.string.parameter_max_tokens_desc
-    MainGenerationParameter.ContextTokens -> R.string.parameter_context_tokens_desc
-}
-
-private fun MainGenerationParameter.isDecimalInput(): Boolean = when (this) {
-    MainGenerationParameter.Temperature, MainGenerationParameter.TopP -> true
-    MainGenerationParameter.MaxTokens, MainGenerationParameter.ContextTokens -> false
-}
-
-@Composable
-private fun MainGenerationParameter.sliderConfig(): SliderConfig? = when (this) {
-    MainGenerationParameter.Temperature -> SliderConfig(
-        range = 0.00f..2.00f,
-        step = 0.05f,
-        minLabel = stringResource(R.string.parameter_temp_min_label),
-        maxLabel = stringResource(R.string.parameter_temp_max_label),
-    )
-
-    MainGenerationParameter.TopP -> SliderConfig(
-        range = 0.00f..1.00f,
-        step = 0.05f,
-        minLabel = stringResource(R.string.parameter_topp_min_label),
-        maxLabel = stringResource(R.string.parameter_topp_max_label),
-    )
-
-    MainGenerationParameter.MaxTokens, MainGenerationParameter.ContextTokens -> null
-}
-
-@Composable
-private fun MainGenerationParameter.quickOptions(): List<NumericEditQuickOption> = when (this) {
-    MainGenerationParameter.Temperature -> listOf(
-        NumericEditQuickOption(stringResource(R.string.parameter_preset_precise), "0.20"),
-        NumericEditQuickOption(stringResource(R.string.parameter_preset_balanced), "0.70"),
-        NumericEditQuickOption(stringResource(R.string.parameter_preset_creative), "1.20"),
-    )
-
-    MainGenerationParameter.TopP -> listOf(
-        NumericEditQuickOption(stringResource(R.string.parameter_preset_topp_focused), "0.50"),
-        NumericEditQuickOption(stringResource(R.string.parameter_preset_topp_balanced), "0.80"),
-        NumericEditQuickOption(stringResource(R.string.parameter_preset_topp_rich), "0.95"),
-        NumericEditQuickOption(stringResource(R.string.parameter_preset_topp_full), "1.00"),
-    )
-
-    MainGenerationParameter.MaxTokens, MainGenerationParameter.ContextTokens -> {
-        TokenPreset.entries.map { preset ->
-            NumericEditQuickOption(
-                label = preset.displayName,
-                value = preset.value.toString(),
-            )
-        }
     }
 }
 
