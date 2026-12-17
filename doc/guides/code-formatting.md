@@ -5,7 +5,7 @@
 ## 执行环境
 
 - 安装 JDK，推荐 Java 21，并配置 `JAVA_HOME`；安装 Git。
-- 安装 `tools/formatting/android-studio.properties` 指定的 Android Studio。目前使用 Panda 4 | 2025.3.4 Patch 1，保留安装包内的 Kotlin 插件与 JBR。
+- 安装 Android Studio，优先匹配 `tools/formatting/android-studio.properties` 指定的版本（目前推荐 Panda 4 | 2025.3.4 Patch 1）；当本机版本不一致时允许回退执行并输出版本差异提示，保留安装包内的 Kotlin 插件与 JBR。
 - 从仓库根目录使用 Gradle wrapper，格式化无需 Android SDK。
 - 工具会查找常见安装目录。其他位置使用环境变量 `ANDROID_STUDIO_HOME`，或传入 `"-PandroidStudioHome=安装目录"`。macOS 可指定 `.app` 或其 `Contents` 目录。
 - 首次构建需要下载 Gradle 与 Kotlin 构建依赖，应先说明原因；缓存齐全后可以加入 `--offline`。格式化命令不会自动下载 IDE。

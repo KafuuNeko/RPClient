@@ -4,7 +4,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Properties
 
-/** 定位 Android Studio 的原生命令行入口，固定构建版本以统一各平台的格式化结果。 */
+/** 定位 Android Studio 的原生命令行入口；优先匹配锁定版本，版本不一致时发出告警并回退至本地可用安装。 */
 internal class AndroidStudio private constructor(
     val home: Path,
     val command: List<String>,
@@ -14,7 +14,11 @@ internal class AndroidStudio private constructor(
         get() = home.resolve("jbr/Contents/Home").takeIf(Files::isDirectory) ?: home.resolve("jbr")
 
     companion object {
-        fun locate(root: Path, configuredHome: String? = null): AndroidStudio {
+        fun locate(
+            root: Path,
+            configuredHome: String? = null,
+            report: (String) -> Unit = {},
+        ): AndroidStudio {
             val settings = Properties().apply {
                 Files.newInputStream(root.resolve("tools/formatting/android-studio.properties"))
                     .use(::load)
@@ -27,16 +31,27 @@ internal class AndroidStudio private constructor(
             } else {
                 defaultHomes().map(::normalizeHome).distinct().filter { launcher(it) != null }
             }
-            val matching = homes.filter { build(it) == expectedBuild }
-            require(matching.size == 1) {
-                "Install Android Studio $expectedBuild and set ANDROID_STUDIO_HOME or -PandroidStudioHome to its installation. " +
-                    "Found: ${homes.joinToString { "$it (${build(it) ?: "unavailable"})" }}"
+            // 优先选用与配置锁定版本一致的安装，未命中时允许回退至唯一可用的本地安装。
+            val available = homes.filter { launcher(it) != null }
+            val matching = available.filter { build(it) == expectedBuild }
+            val home = when {
+                matching.size == 1 -> matching.single()
+                matching.isEmpty() && available.size == 1 -> available.single()
+                else -> throw IllegalArgumentException(
+                    "Install Android Studio $expectedBuild or set ANDROID_STUDIO_HOME / -PandroidStudioHome to a valid installation. " +
+                        "Found: ${homes.joinToString { "$it (${build(it) ?: "unavailable"})" }}",
+                )
             }
-            val home = matching.single()
+            val actualBuild = build(home) ?: "unknown"
+            if (actualBuild != expectedBuild) {
+                report(
+                    "Warning: Android Studio build mismatch (expected $expectedBuild, using $actualBuild at $home).",
+                )
+            }
             return AndroidStudio(
-                home,
-                requireNotNull(launcher(home)) { "No Android Studio launcher in $home" },
-                expectedBuild
+                home = home,
+                command = requireNotNull(launcher(home)) { "No Android Studio launcher in $home" },
+                build = actualBuild,
             )
         }
 

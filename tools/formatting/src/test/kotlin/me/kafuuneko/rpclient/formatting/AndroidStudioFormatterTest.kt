@@ -36,9 +36,25 @@ class AndroidStudioFormatterTest {
     }
 
     @Test
-    fun rejectsUnexpectedStudioBuildBeforeLaunching() {
+    fun allowsUnexpectedStudioBuildWithValidLauncher() {
         val root = Path.of(System.getProperty("rpclient.repository"))
-        val home = temporaryFolder.newFolder("Wrong Studio").toPath()
+        val home = temporaryFolder.newFolder("Other Studio").toPath()
+        Files.writeString(home.resolve("build.txt"), "AI-0.0\n")
+        listOf("bin/studio64.exe", "bin/studio.sh", "MacOS/studio").forEach { name ->
+            Files.createDirectories(home.resolve(name).parent)
+            Files.createFile(home.resolve(name))
+        }
+        val warnings = mutableListOf<String>()
+        val studio = AndroidStudio.locate(root, home.toString(), warnings::add)
+        assertEquals(home.toAbsolutePath(), studio.home)
+        assertEquals("AI-0.0", studio.build)
+        assertTrue(warnings.any { it.contains("build mismatch") })
+    }
+
+    @Test
+    fun rejectsStudioHomeWithoutLauncher() {
+        val root = Path.of(System.getProperty("rpclient.repository"))
+        val home = temporaryFolder.newFolder("Broken Studio").toPath()
         Files.writeString(home.resolve("build.txt"), "AI-0.0\n")
         expectFailure { AndroidStudio.locate(root, home.toString()) }
     }

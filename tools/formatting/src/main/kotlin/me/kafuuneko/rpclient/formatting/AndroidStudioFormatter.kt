@@ -14,7 +14,7 @@ internal class AndroidStudioFormatter(
     private val mReport: (String) -> Unit = {},
 ) : SourceFormatter {
     override fun format(root: Path, sources: List<SourceSnapshot>): List<ByteArray> {
-        val studio = AndroidStudio.locate(root, mStudioHome)
+        val studio = AndroidStudio.locate(root, mStudioHome, mReport)
         val workspace = Files.createTempDirectory("rpclient-as-format-")
         try {
             val copies = workspace.resolve("sources")

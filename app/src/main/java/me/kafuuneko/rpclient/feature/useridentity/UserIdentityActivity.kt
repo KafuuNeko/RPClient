@@ -62,8 +62,9 @@ class UserIdentityActivity : CoreActivityWithEvent() {
     /** 恢复待绑定头像的目标人设 ID，并触发页面状态初始化。 */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        mAvatarPersonaId = savedInstanceState?.getLong(KEY_AVATAR_PERSONA_ID, UserPersona.INITIAL_ID)
-            ?: UserPersona.INITIAL_ID
+        mAvatarPersonaId =
+            savedInstanceState?.getLong(KEY_AVATAR_PERSONA_ID, UserPersona.INITIAL_ID)
+                ?: UserPersona.INITIAL_ID
         mViewModel.emit(UserIdentityUiIntent.Init)
     }
 

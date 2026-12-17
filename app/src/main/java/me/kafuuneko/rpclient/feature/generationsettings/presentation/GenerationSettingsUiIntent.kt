@@ -13,7 +13,8 @@ sealed class GenerationSettingsUiIntent {
 
     data object OpenProviderEdit : GenerationSettingsUiIntent()
 
-    data class ShowParameterDialog(val parameter: GenerationParameter) : GenerationSettingsUiIntent()
+    data class ShowParameterDialog(val parameter: GenerationParameter) :
+        GenerationSettingsUiIntent()
 
     data class ChangeParameterDraft(val value: String) : GenerationSettingsUiIntent()
 
