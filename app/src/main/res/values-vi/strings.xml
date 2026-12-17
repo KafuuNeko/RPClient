@@ -2138,4 +2138,7 @@ Thất bại: %2$d</string>
     <string name="vector_count_ready">Sẵn sàng %1$d</string>
     <string name="vector_count_pending">Chờ cập nhật %1$d</string>
     <string name="vector_count_failed">Thất bại %1$d</string>
+    <string name="prompt_inspector_vector_hits">%1$d khớp ngữ nghĩa</string>
+    <string name="prompt_inspector_vector_no_hits">Không khớp</string>
+    <string name="prompt_inspector_vector_other_entries">Mục đã kích hoạt khác (%1$d)</string>
 </resources>

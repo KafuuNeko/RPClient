@@ -2159,4 +2159,7 @@
     <string name="vector_count_ready">Готово %1$d</string>
     <string name="vector_count_pending">Ожидает %1$d</string>
     <string name="vector_count_failed">Ошибки %1$d</string>
+    <string name="prompt_inspector_vector_hits">Семантических совпадений: %1$d</string>
+    <string name="prompt_inspector_vector_no_hits">Нет совпадений</string>
+    <string name="prompt_inspector_vector_other_entries">Другие активные записи (%1$d)</string>
 </resources>

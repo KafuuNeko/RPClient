@@ -2142,4 +2142,7 @@
     <string name="vector_count_ready">Bereit %1$d</string>
     <string name="vector_count_pending">Ausstehend %1$d</string>
     <string name="vector_count_failed">Fehlgeschlagen %1$d</string>
+    <string name="prompt_inspector_vector_hits">%1$d semantische Treffer</string>
+    <string name="prompt_inspector_vector_no_hits">Keine Treffer</string>
+    <string name="prompt_inspector_vector_other_entries">Weitere aktive Einträge (%1$d)</string>
 </resources>

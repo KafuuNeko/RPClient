@@ -20,6 +20,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import kotlin.time.Duration.Companion.milliseconds
 
 internal const val MAX_DIMENSION = 4096
 
@@ -78,7 +79,8 @@ class EmbeddingClient(shared: OkHttpClient) {
     private val mClient = shared.newBuilder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(60, TimeUnit.SECONDS).build()
-    private val mQuery = mClient.newBuilder().callTimeout(2, TimeUnit.SECONDS).build()
+    private val mQuery = mClient.newBuilder()
+        .callTimeout(QUERY_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS).build()
     private val mJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
 
     /**
@@ -102,7 +104,7 @@ class EmbeddingClient(shared: OkHttpClient) {
                 .post(payload.toString().toRequestBody(JsonMediaType)).build()
             // 包括在共享调度器中的排队时间。错误体可能包含服务端回显。
             val raw = if (query) {
-                withTimeoutOrNull(2000L) {
+                withTimeoutOrNull(QUERY_TIMEOUT_MILLIS.milliseconds) {
                     mQuery.await(request, MAX_RESPONSE, includeErrorBody = false)
                 } ?: throw VectorException(VectorFailure.Timeout)
             } else {
@@ -165,6 +167,7 @@ class EmbeddingClient(shared: OkHttpClient) {
     }
 
     private companion object {
+        const val QUERY_TIMEOUT_MILLIS = 5_000L
         const val MAX_RESPONSE = 4 * 1024 * 1024
     }
 }

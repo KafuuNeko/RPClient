@@ -207,7 +207,10 @@ class AgentPromptComposer(
                 .toInt(),
             items = items,
             omittedItems = plan.omittedItems,
-            postProcessingMode = PromptPostProcessingMode.fromOrdinal(plan.input.provider.promptPostProcessingMode)
+            postProcessingMode = PromptPostProcessingMode.fromOrdinal(plan.input.provider.promptPostProcessingMode),
+            vectorRecall = plan.input.vectorRecall,
+            worldBookMatches = plan.input.worldBookMatches,
+            worldBookNames = plan.input.worldBookNames,
         )
     }
 

@@ -15,6 +15,7 @@ import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+import me.kafuuneko.rpclient.libs.vector.VectorRecall
 
 /** 从检查点恢复请求、交换及原始来源，人物、预设与脚本使用仓库的实时值。 */
 class AgentCheckpointCodec(
@@ -77,6 +78,9 @@ class AgentCheckpointCodec(
                 checkpoint.pendingStepId,
                 checkpoint.pendingInstruction,
                 plan.mcpCandidates.orEmpty(),
+                input.vectorRecall,
+                input.worldBookMatches,
+                input.worldBookNames,
             )
         ).asJsonObject
     }
@@ -141,7 +145,10 @@ class AgentCheckpointCodec(
             saved.remaining,
             saved.streaming,
             saved.schedule,
-            saved.omissions
+            saved.omissions,
+            saved.vectorRecall ?: VectorRecall(),
+            saved.worldBookMatches.orEmpty(),
+            saved.worldBookNames.orEmpty(),
         ).withEffectiveModel()
         val plan = input.turnPlan(saved.prefixCount).copy(
             toolDigests = saved.contracts.associate { it.id to it.digest },

@@ -59,6 +59,9 @@
 -keep class me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind { *; }
 -keep class me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason { *; }
 -keep class me.kafuuneko.rpclient.libs.prompt.model.UnavailablePromptImage { *; }
+-keep class me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch { *; }
+-keep class me.kafuuneko.rpclient.libs.vector.VectorRecall { *; }
+-keep class me.kafuuneko.rpclient.libs.llm.embedding.VectorFailure { *; }
 -keep class me.kafuuneko.rpclient.libs.llm.ImageRequestFailure { *; }
 
 

@@ -204,20 +204,51 @@ data class PromptInspection(
     val inputTokensBeforeTrimming: Int = finalTokenCount,
     val vectorRecall: VectorRecall = VectorRecall(),
     val worldBookMatches: Map<Long, WorldBookMatch> = emptyMap(),
+    val worldBookNames: Map<Long, String> = emptyMap(),
 ) {
-    /** 同一条目可能有多个来源，任一最终消息保留该来源都视为已发送。 */
+    /** 同一条目可能有多个来源，任一最终消息保留该来源都视为已发送，并优先展示可读条目名。 */
     fun vectorRows(): List<VectorInspectionRow> {
-        val included = items.flatMap { it.sources }.filter { it.kind == PromptSourceKind.WorldInfo }
-            .mapNotNull { it.referenceId }.toSet()
-        val omitted =
-            omittedItems.map { it.source }.filter { it.kind == PromptSourceKind.WorldInfo }
-                .mapNotNull { it.referenceId }.toSet()
-        return (vectorRecall.scores.keys + worldBookMatches.keys).map { id ->
-            VectorInspectionRow(
-                id, vectorRecall.scores[id], worldBookMatches[id],
-                included = id in included, omitted = id !in included && id in omitted,
-            )
+        val sourceNames = mutableMapOf<Long, String>()
+        val included = buildSet {
+            items.forEach { item ->
+                item.sources.forEach { source ->
+                    if (source.kind == PromptSourceKind.WorldInfo) {
+                        source.referenceId?.let { id ->
+                            add(id)
+                            if (source.detail.isNotBlank()) sourceNames.putIfAbsent(id, source.detail)
+                        }
+                    }
+                }
+            }
         }
+        val omitted = buildSet {
+            omittedItems.forEach { omittedItem ->
+                val source = omittedItem.source
+                if (source.kind == PromptSourceKind.WorldInfo) {
+                    source.referenceId?.let { id ->
+                        add(id)
+                        if (source.detail.isNotBlank()) sourceNames.putIfAbsent(id, source.detail)
+                    }
+                }
+            }
+        }
+        // 语义命中项置顶并按相似度降序，非语义条目按 ID 升序稳定排列。
+        return (vectorRecall.scores.keys + worldBookMatches.keys)
+            .map { id ->
+                VectorInspectionRow(
+                    id = id,
+                    name = worldBookNames[id].orEmpty().ifBlank { sourceNames[id].orEmpty() },
+                    score = vectorRecall.scores[id],
+                    match = worldBookMatches[id],
+                    included = id in included,
+                    omitted = id !in included && id in omitted,
+                )
+            }
+            .sortedWith(
+                compareByDescending<VectorInspectionRow> { it.score != null }
+                    .thenByDescending { it.score ?: Double.NEGATIVE_INFINITY }
+                    .thenBy { it.id },
+            )
     }
 
     val hasOmissions: Boolean
@@ -226,8 +257,12 @@ data class PromptInspection(
 
 /** 由已记录的来源投影出的状态，检查时不访问索引或网络。 */
 data class VectorInspectionRow(
-    val id: Long, val score: Double?, val match: WorldBookMatch?,
-    val included: Boolean, val omitted: Boolean,
+    val id: Long,
+    val score: Double?,
+    val match: WorldBookMatch?,
+    val included: Boolean,
+    val omitted: Boolean,
+    val name: String = "",
 )
 
 /**

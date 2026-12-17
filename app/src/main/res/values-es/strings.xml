@@ -2150,4 +2150,7 @@
     <string name="vector_count_ready">Listos %1$d</string>
     <string name="vector_count_pending">Pendientes %1$d</string>
     <string name="vector_count_failed">Fallidos %1$d</string>
+    <string name="prompt_inspector_vector_hits">%1$d coincidencias semánticas</string>
+    <string name="prompt_inspector_vector_no_hits">Sin coincidencias</string>
+    <string name="prompt_inspector_vector_other_entries">Otras entradas activadas (%1$d)</string>
 </resources>

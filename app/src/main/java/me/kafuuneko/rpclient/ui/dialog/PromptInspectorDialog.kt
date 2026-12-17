@@ -1,7 +1,9 @@
 package me.kafuuneko.rpclient.ui.dialog
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,9 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ScatterPlot
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CardDefaults
@@ -37,15 +42,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import java.util.Locale
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
@@ -57,16 +66,22 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.PromptTokenizerStrategy
+import me.kafuuneko.rpclient.libs.prompt.model.VectorInspectionRow
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionError
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionHit
+import me.kafuuneko.rpclient.libs.vector.VectorRecall
 import me.kafuuneko.rpclient.model.PromptInspectorMessageFilter
 import me.kafuuneko.rpclient.model.PromptInspectorTab
 import me.kafuuneko.rpclient.model.computeTokenSharePercent
 import me.kafuuneko.rpclient.model.formatFullPromptForCopy
 import me.kafuuneko.rpclient.model.label
 import me.kafuuneko.rpclient.model.summarizeRoleTokens
+import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
+import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
+import me.kafuuneko.rpclient.ui.theme.AccentSkyColor
+import me.kafuuneko.rpclient.ui.theme.AccentVioletColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.theme.TokenUsageOutputColor
 import me.kafuuneko.rpclient.ui.widgets.PromptInspectorMessagesTab
@@ -81,7 +96,6 @@ import me.kafuuneko.rpclient.ui.widgets.RpStackedRatioBar
 import me.kafuuneko.rpclient.ui.widgets.AppCard as Card
 import me.kafuuneko.rpclient.ui.widgets.AppSurface as Surface
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
-import me.kafuuneko.rpclient.ui.widgets.SettingsSection
 import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 
 /**
@@ -1067,40 +1081,349 @@ private val previewPromptInspection = PromptInspection(
             reason = PromptOmissionReason.ContextBudget,
         ),
     ),
+    vectorRecall = VectorRecall(
+        scores = mapOf(2L to 0.716, 3L to 0.627),
+        queried = true,
+    ),
+    worldBookMatches = mapOf(
+        2L to WorldBookMatch.Semantic,
+        3L to WorldBookMatch.Sticky,
+        1L to WorldBookMatch.Sticky,
+    ),
+    worldBookNames = mapOf(
+        1L to "【常驻-视觉基准】角色外貌与物理状态",
+        2L to "【全局基调】叙事节奏与自驱引擎",
+        3L to "【地图-边境都市】上中下三城区设定",
+    ),
 )
 
-/** 只展示本轮冻结的得分与发送状态，不读取当前条目正文。 */
+/**
+ * 渲染语义召回诊断卡片：置顶展示带相似度分数的语义命中项，其余关键词或粘滞条目默认折叠收纳。
+ * 只展示本轮冻结的条目名称、得分与发送状态，不访问索引或网络。
+ */
 @Composable
 private fun VectorInspection(inspection: PromptInspection) {
     val recall = inspection.vectorRecall
     val rows = remember(inspection) { inspection.vectorRows() }
-    SettingsSection(title = stringResource(R.string.vector_recall)) {
-        recall.failure?.let { Text(stringResource(it.vectorFailureLabel())) }
-        if (recall.pending) Text(stringResource(R.string.vector_pending))
-        if (recall.queried && recall.scores.isEmpty()) Text(stringResource(R.string.no_matching_entries))
-        // 触发来源和最终是否进入请求独立展示，便于区分规则和预算淘汰。
-        rows.forEach { row ->
-            val source = when (row.match) {
-                WorldBookMatch.Keyword -> R.string.vector_keyword
-                WorldBookMatch.Semantic -> R.string.vector_semantic
-                WorldBookMatch.Both -> R.string.vector_both
-                WorldBookMatch.Sticky -> R.string.entry_sticky
-                null -> R.string.vector_candidate
+    val semanticRows = remember(rows) { rows.filter { it.score != null } }
+    val otherRows = remember(rows) { rows.filter { it.score == null } }
+    var otherExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val badgeColor: Color
+    val badgeText: String
+    when {
+        recall.failure != null -> {
+            badgeColor = MaterialTheme.colorScheme.error
+            badgeText = stringResource(R.string.vector_status_error)
+        }
+
+        semanticRows.isNotEmpty() -> {
+            badgeColor = AccentEmeraldColor
+            badgeText = stringResource(R.string.prompt_inspector_vector_hits, semanticRows.size)
+        }
+
+        else -> {
+            badgeColor = MaterialTheme.colorScheme.onSurfaceVariant
+            badgeText = stringResource(R.string.prompt_inspector_vector_no_hits)
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // 卡片顶栏：左侧展示图标与标题，右侧展示本轮语义命中数量或异常徽章。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ScatterPlot,
+                        contentDescription = null,
+                        tint = AccentEmeraldColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.vector_recall),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = badgeColor.copy(alpha = 0.14f),
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
             }
-            val status = when {
-                row.included -> R.string.vector_sent
-                row.omitted -> R.string.vector_omitted
-                else -> R.string.vector_excluded
+
+            // 失败原因或索引待更新提醒以轻量提示条呈现。
+            recall.failure?.let { failure ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(
+                        width = 0.6.dp,
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(failure.vectorFailureLabel()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
-            val score = row.score?.let { String.format("%.3f", it) }
+            if (recall.pending) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = AccentAmberColor.copy(alpha = 0.12f),
+                    border = BorderStroke(
+                        width = 0.6.dp,
+                        color = AccentAmberColor.copy(alpha = 0.28f),
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(R.string.vector_pending),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AccentAmberColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // 主区域仅直接呈现带相似度分数的语义命中条目，按相似度由高到低排列。
+            if (semanticRows.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    semanticRows.forEachIndexed { index, row ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                            )
+                        }
+                        VectorInspectionEntryItem(row = row)
+                    }
+                }
+            } else if (recall.queried && recall.failure == null) {
+                Text(
+                    text = stringResource(R.string.no_matching_entries),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // 其余无语义分数的粘滞或关键词激活条目默认折叠，点击展开核对明细。
+            if (otherRows.isNotEmpty()) {
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { otherExpanded = !otherExpanded }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.prompt_inspector_vector_other_entries,
+                            otherRows.size,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        imageVector = if (otherExpanded) {
+                            Icons.Rounded.ExpandLess
+                        } else {
+                            Icons.Rounded.ExpandMore
+                        },
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                AnimatedVisibility(visible = otherExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        otherRows.forEachIndexed { index, row ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(
+                                        alpha = 0.20f,
+                                    ),
+                                )
+                            }
+                            VectorInspectionEntryItem(row = row)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 单条世界书召回明细：标题优先展示条目名称，右侧突出相似度得分，次行以胶囊区分来源与发送状态。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VectorInspectionEntryItem(row: VectorInspectionRow) {
+    val displayTitle = row.name.ifBlank { "#${row.id}" }
+    val sourceRes = when (row.match) {
+        WorldBookMatch.Keyword -> R.string.vector_keyword
+        WorldBookMatch.Semantic -> R.string.vector_semantic
+        WorldBookMatch.Both -> R.string.vector_both
+        WorldBookMatch.Sticky -> R.string.entry_sticky
+        null -> R.string.vector_candidate
+    }
+    val sourceColor = when (row.match) {
+        WorldBookMatch.Semantic -> AccentEmeraldColor
+        WorldBookMatch.Both -> AccentVioletColor
+        WorldBookMatch.Sticky -> AccentSkyColor
+        WorldBookMatch.Keyword -> AccentIndigoColor
+        null -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val statusRes = when {
+        row.included -> R.string.vector_sent
+        row.omitted -> R.string.vector_omitted
+        else -> R.string.vector_excluded
+    }
+    val statusColor = when {
+        row.included -> AccentEmeraldColor
+        row.omitted -> AccentAmberColor
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        // 首行展示条目名称，存在语义分值时于右侧用醒目胶囊对齐展示。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(
-                text = listOfNotNull(
-                    "#${row.id}",
-                    score,
-                    stringResource(source),
-                    stringResource(status)
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
+                text = displayTitle,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            row.score?.let { score ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = AccentEmeraldColor.copy(alpha = 0.14f),
+                    border = BorderStroke(
+                        width = 0.5.dp,
+                        color = AccentEmeraldColor.copy(alpha = 0.30f),
+                    ),
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "%.3f", score),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = AccentEmeraldColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            VectorInspectionPill(
+                text = stringResource(sourceRes),
+                color = sourceColor,
+                showDot = false,
+            )
+            VectorInspectionPill(
+                text = stringResource(statusRes),
+                color = statusColor,
+                showDot = true,
+            )
+        }
+    }
+}
+
+/** 召回明细使用的语义色胶囊标签。 */
+@Composable
+private fun VectorInspectionPill(
+    text: String,
+    color: Color,
+    showDot: Boolean,
+) {
+    Surface(
+        shape = RoundedCornerShape(7.dp),
+        color = color.copy(alpha = 0.12f),
+        border = BorderStroke(width = 0.5.dp, color = color.copy(alpha = 0.24f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (showDot) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .background(color = color, shape = CircleShape),
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

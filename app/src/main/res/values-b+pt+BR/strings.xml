@@ -2153,4 +2153,7 @@ Falhas: %2$d</string>
     <string name="vector_count_ready">Prontos %1$d</string>
     <string name="vector_count_pending">Pendentes %1$d</string>
     <string name="vector_count_failed">Falhas %1$d</string>
+    <string name="prompt_inspector_vector_hits">%1$d correspondências semânticas</string>
+    <string name="prompt_inspector_vector_no_hits">Sem correspondências</string>
+    <string name="prompt_inspector_vector_other_entries">Outras entradas ativadas (%1$d)</string>
 </resources>

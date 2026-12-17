@@ -8,8 +8,10 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch
 import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.vector.VectorRecall
 
 /** 页面交给领域运行层的只读输入，页面生命周期不参与后续持久化。 */
 data class AgentTurnInput(
@@ -32,6 +34,9 @@ data class AgentTurnInput(
     val streaming: Boolean = true,
     val groupSchedule: GroupChatReplySchedule = GroupChatReplySchedule(),
     val omittedItems: List<PromptOmittedItem> = emptyList(),
+    val vectorRecall: VectorRecall = VectorRecall(),
+    val worldBookMatches: Map<Long, WorldBookMatch> = emptyMap(),
+    val worldBookNames: Map<Long, String> = emptyMap(),
 ) {
     /** 让能力探测、预算计量和协议发送使用同一个请求模型，并将其写入待恢复请求。 */
     internal fun withEffectiveModel(): AgentTurnInput {

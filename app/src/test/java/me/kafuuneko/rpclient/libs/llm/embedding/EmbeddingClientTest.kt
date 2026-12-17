@@ -2,8 +2,6 @@ package me.kafuuneko.rpclient.libs.llm.embedding
 
 import com.google.gson.JsonParser
 import com.sun.net.httpserver.HttpServer
-import java.net.InetSocketAddress
-import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -18,6 +16,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.time.Duration.Companion.milliseconds
 
 /** 使用回环 HTTP 夹具覆盖协议、错误脱敏和真实协程取消。 */
 class EmbeddingClientTest {
@@ -42,14 +43,16 @@ class EmbeddingClientTest {
     @Before
     fun start() {
         mServer.createContext("/v1/embeddings") { exchange ->
-            exchange.use {
-                mAuth = it.requestHeaders["Authorization"].orEmpty()
-                mRequests += it.requestBody.bufferedReader().readText()
+            try {
+                mAuth = exchange.requestHeaders["Authorization"].orEmpty()
+                mRequests += exchange.requestBody.bufferedReader().readText()
                 if (mDelay > 0) Thread.sleep(mDelay)
-                if (mStatus == 307) it.responseHeaders.set("Location", mUrl)
+                if (mStatus == 307) exchange.responseHeaders.set("Location", mUrl)
                 val bytes = mBody.toByteArray()
-                it.sendResponseHeaders(mStatus, bytes.size.toLong())
-                it.responseBody.write(bytes)
+                exchange.sendResponseHeaders(mStatus, bytes.size.toLong())
+                exchange.responseBody.write(bytes)
+            } finally {
+                exchange.close()
             }
         }
         mServer.start()
@@ -133,8 +136,12 @@ class EmbeddingClientTest {
     /** 只有内部查询时限触发超时状态。 */
     @Test
     fun queryTimesOut() = runBlocking {
-        mDelay = 3000
-        withTimeout(2800) { assertEquals(VectorFailure.Timeout, failure { request(query = true) }) }
+        mDelay = 6000
+        withTimeout(5800.milliseconds) {
+            assertEquals(
+                VectorFailure.Timeout,
+                failure { request(query = true) })
+        }
     }
 
     /** 外层取消不能被转换为降级结果。 */
@@ -142,7 +149,7 @@ class EmbeddingClientTest {
     fun externalCancellationPropagates() = runBlocking {
         mDelay = 700
         val work = async { request(query = true) }
-        withTimeout(1000) { while (mRequests.isEmpty()) delay(5) }
+        withTimeout(1000.milliseconds) { while (mRequests.isEmpty()) delay(5) }
         work.cancelAndJoin()
         assertTrue(work.isCancelled)
     }

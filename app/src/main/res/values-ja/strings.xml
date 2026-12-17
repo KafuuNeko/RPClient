@@ -2132,4 +2132,7 @@
     <string name="vector_count_ready">準備完了 %1$d</string>
     <string name="vector_count_pending">更新待ち %1$d</string>
     <string name="vector_count_failed">失敗 %1$d</string>
+    <string name="prompt_inspector_vector_hits">意味一致 %1$d 件</string>
+    <string name="prompt_inspector_vector_no_hits">一致なし</string>
+    <string name="prompt_inspector_vector_other_entries">その他の有効エントリ（%1$d）</string>
 </resources>

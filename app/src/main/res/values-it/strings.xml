@@ -2128,4 +2128,7 @@ Non riusciti: %2$d</string>
     <string name="vector_count_ready">Pronti %1$d</string>
     <string name="vector_count_pending">In attesa %1$d</string>
     <string name="vector_count_failed">Errori %1$d</string>
+    <string name="prompt_inspector_vector_hits">%1$d risultati semantici</string>
+    <string name="prompt_inspector_vector_no_hits">Nessun risultato</string>
+    <string name="prompt_inspector_vector_other_entries">Altre voci attivate (%1$d)</string>
 </resources>

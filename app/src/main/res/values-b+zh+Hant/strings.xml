@@ -2131,4 +2131,7 @@
     <string name="vector_count_ready">就緒 %1$d</string>
     <string name="vector_count_pending">待更新 %1$d</string>
     <string name="vector_count_failed">失敗 %1$d</string>
+    <string name="prompt_inspector_vector_hits">語義命中 %1$d</string>
+    <string name="prompt_inspector_vector_no_hits">未命中</string>
+    <string name="prompt_inspector_vector_other_entries">其他啟用條目（%1$d）</string>
 </resources>

@@ -338,10 +338,16 @@ private class ChatPromptBuildSession(
                 item.sources.any { it.kind == PromptSourceKind.ChatHistory }
             }) { "No chat history fits in classic summary context" }
         }
-        // 组装检查器元数据
+        // 组装检查器元数据，仅为本轮涉及的世界书条目记录名称供检查器直观展示。
+        val trackedWorldBookIds = context.vectorRecall.scores.keys + rawWorldInfo.matches.keys
+        val worldBookNames = context.candidateLorebookEntries
+            .asSequence()
+            .filter { it.id in trackedWorldBookIds && it.name.isNotBlank() }
+            .associate { it.id to it.name }
         val inspection = finalized.inspection.copy(
             vectorRecall = context.vectorRecall,
             worldBookMatches = rawWorldInfo.matches,
+            worldBookNames = worldBookNames,
             regexExecutions = regexHits,
             regexErrors = regexErrors,
         )

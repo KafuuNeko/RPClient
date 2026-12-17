@@ -7,6 +7,8 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
+import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch
+import me.kafuuneko.rpclient.libs.vector.VectorRecall
 
 /** 仅记录续跑所需的动态状态。等待中的契约逐个绑定，不把完整工具目录和配置写入快照。 */
 @Keep
@@ -32,6 +34,9 @@ internal data class SavedTurn(
     val pendingStep: Long,
     val pendingInstruction: String,
     val mcpCandidates: Map<String, String>?,
+    val vectorRecall: VectorRecall? = null,
+    val worldBookMatches: Map<Long, WorldBookMatch>? = null,
+    val worldBookNames: Map<Long, String>? = null,
 )
 
 @Keep
