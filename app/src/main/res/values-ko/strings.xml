@@ -2098,7 +2098,7 @@
     <string name="settings_summary_auto_context">자동 · 컨텍스트 %1$d%% · %2$s</string>
     <string name="settings_summary_manual">수동 · %1$s</string>
     <string name="settings_world_book_title">월드북 설정</string>
-    <string name="settings_world_book_desc">토큰 예산 및 의미 검색 설정</string>
+    <string name="settings_world_book_help_title">월드북 설정 안내</string>
     <string name="settings_world_book_summary_recall_on">예산 %1$d%% · 의미 검색 켜짐</string>
     <string name="settings_world_book_summary_recall_off">예산 %1$d%% · 의미 검색 꺼짐</string>
     <string name="settings_context_behavior_title">컨텍스트 및 프롬프트 동작</string>

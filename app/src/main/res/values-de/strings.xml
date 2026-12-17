@@ -2109,7 +2109,7 @@
     <string name="settings_summary_auto_context">Auto · %1$d%% Kontext · %2$s</string>
     <string name="settings_summary_manual">Manuell · %1$s</string>
     <string name="settings_world_book_title">Weltbuch-Einstellungen</string>
-    <string name="settings_world_book_desc">Token-Budget und semantischer Abruf</string>
+    <string name="settings_world_book_help_title">Hilfe zu Weltbuch-Einstellungen</string>
     <string name="settings_world_book_summary_recall_on">Budget %1$d%% · Semantischer Abruf ein</string>
     <string name="settings_world_book_summary_recall_off">Budget %1$d%% · Semantischer Abruf aus</string>
     <string name="settings_context_behavior_title">Kontext- &amp; Prompt-Verhalten</string>

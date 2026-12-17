@@ -2095,7 +2095,7 @@ Non riusciti: %2$d</string>
     <string name="settings_summary_auto_context">Auto · %1$d%% contesto · %2$s</string>
     <string name="settings_summary_manual">Manuale · %1$s</string>
     <string name="settings_world_book_title">Impostazioni libro del mondo</string>
-    <string name="settings_world_book_desc">Budget token e richiamo semantico</string>
+    <string name="settings_world_book_help_title">Guida alle impostazioni del libro del mondo</string>
     <string name="settings_world_book_summary_recall_on">Budget %1$d%% · Richiamo semantico attivo</string>
     <string name="settings_world_book_summary_recall_off">Budget %1$d%% · Richiamo semantico disattivo</string>
     <string name="settings_context_behavior_title">Contesto e comportamento prompt</string>

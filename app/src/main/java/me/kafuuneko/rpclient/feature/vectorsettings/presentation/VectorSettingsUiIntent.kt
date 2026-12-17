@@ -40,6 +40,8 @@ sealed class VectorSettingsUiIntent {
 
     data class ToggleBudgetOverflowAlert(val enabled: Boolean) : VectorSettingsUiIntent()
 
+    data object ShowHelpDialog : VectorSettingsUiIntent()
+
     data class ShowNumericDialog(val parameter: VectorRecallParameter) : VectorSettingsUiIntent()
 
     data class ChangeNumericDraft(val value: String) : VectorSettingsUiIntent()

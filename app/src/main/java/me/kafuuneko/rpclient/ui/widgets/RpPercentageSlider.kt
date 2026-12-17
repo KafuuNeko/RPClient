@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 fun RpPercentageSlider(
     title: String,
     value: Int,
-    helper: String,
+    helper: String? = null,
     onValueChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -54,11 +54,13 @@ fun RpPercentageSlider(
             enabled = enabled,
             valueRange = minimum.toFloat()..maximum.toFloat(),
         )
-        Text(
-            text = helper,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (!helper.isNullOrBlank()) {
+            Text(
+                text = helper,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

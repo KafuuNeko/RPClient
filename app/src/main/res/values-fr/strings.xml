@@ -2116,7 +2116,7 @@
     <string name="settings_summary_auto_context">Auto · %1$d%% contexte · %2$s</string>
     <string name="settings_summary_manual">Manuel · %1$s</string>
     <string name="settings_world_book_title">Paramètres du livre de monde</string>
-    <string name="settings_world_book_desc">Budget de tokens et rappel sémantique</string>
+    <string name="settings_world_book_help_title">Aide sur les paramètres du livre de monde</string>
     <string name="settings_world_book_summary_recall_on">Budget %1$d%% · Rappel sémantique activé</string>
     <string name="settings_world_book_summary_recall_off">Budget %1$d%% · Rappel sémantique désactivé</string>
     <string name="settings_context_behavior_title">Contexte et comportement du prompt</string>

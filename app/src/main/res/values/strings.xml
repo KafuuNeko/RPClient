@@ -2116,7 +2116,7 @@
     <string name="settings_summary_auto_context">Auto · %1$d%% context · %2$s</string>
     <string name="settings_summary_manual">Manual · %1$s</string>
     <string name="settings_world_book_title">World book settings</string>
-    <string name="settings_world_book_desc">Token budget and semantic recall</string>
+    <string name="settings_world_book_help_title">World book settings help</string>
     <string name="settings_world_book_summary_recall_on">Budget %1$d%% · Semantic recall on</string>
     <string name="settings_world_book_summary_recall_off">Budget %1$d%% · Semantic recall off</string>
     <string name="settings_context_behavior_title">Context &amp; prompt behavior</string>

@@ -2098,7 +2098,7 @@
     <string name="settings_summary_auto_context">自動 · 上下文 %1$d%% · %2$s</string>
     <string name="settings_summary_manual">手動 · %1$s</string>
     <string name="settings_world_book_title">世界書設定</string>
-    <string name="settings_world_book_desc">Token 預算與語意召回設定</string>
+    <string name="settings_world_book_help_title">世界書設定說明</string>
     <string name="settings_world_book_summary_recall_on">預算 %1$d%% · 語意召回已開啟</string>
     <string name="settings_world_book_summary_recall_off">預算 %1$d%% · 語意召回未開啟</string>
     <string name="settings_context_behavior_title">上下文與提示詞行為</string>

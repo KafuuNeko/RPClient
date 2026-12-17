@@ -2105,7 +2105,7 @@ Gagal: %2$d</string>
     <string name="settings_summary_auto_context">Otomatis · %1$d%% konteks · %2$s</string>
     <string name="settings_summary_manual">Manual · %1$s</string>
     <string name="settings_world_book_title">Pengaturan buku dunia</string>
-    <string name="settings_world_book_desc">Anggaran token dan pencarian semantik</string>
+    <string name="settings_world_book_help_title">Bantuan pengaturan buku dunia</string>
     <string name="settings_world_book_summary_recall_on">Anggaran %1$d%% · Semantik aktif</string>
     <string name="settings_world_book_summary_recall_off">Anggaran %1$d%% · Semantik nonaktif</string>
     <string name="settings_context_behavior_title">Perilaku konteks &amp; prompt</string>

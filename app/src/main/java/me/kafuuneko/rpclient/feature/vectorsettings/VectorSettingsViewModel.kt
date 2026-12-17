@@ -367,6 +367,14 @@ class VectorSettingsViewModel :
         state.copy(budget = state.budget.copy(overflowAlert = intent.enabled)).setup()
     }
 
+    /** 打开世界书设置说明弹窗，展示预算计算规则、默认向量化状态与召回参数解释。 */
+    @UiIntentObserver(VectorSettingsUiIntent.ShowHelpDialog::class)
+    private fun onShowHelpDialog() {
+        val state = getOrNull<Normal>()?.takeIf { it.page == VectorPage.Recall && !it.busy }
+            ?: return
+        state.copy(dialog = VectorDialog.Help).setup()
+    }
+
     /** 打开世界书预算上限或语义召回参数的数值编辑弹窗。 */
     @UiIntentObserver(VectorSettingsUiIntent.ShowNumericDialog::class)
     private fun onShowNumericDialog(intent: VectorSettingsUiIntent.ShowNumericDialog) {

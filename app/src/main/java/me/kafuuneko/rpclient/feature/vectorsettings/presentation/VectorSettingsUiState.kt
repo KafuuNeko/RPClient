@@ -65,6 +65,8 @@ enum class CredentialState { Empty, Saved, Replace, Clear }
 
 /** 连接地址与受影响书籍数只在相应的确认窗口存活。 */
 sealed interface VectorDialog {
+    data object Help : VectorDialog
+
     data object Credentials : VectorDialog
 
     data object Reset : VectorDialog

@@ -2100,7 +2100,7 @@
     <string name="settings_summary_auto_context">自动 · 上下文 %1$d%% · %2$s</string>
     <string name="settings_summary_manual">手动 · %1$s</string>
     <string name="settings_world_book_title">世界书设置</string>
-    <string name="settings_world_book_desc">Token 预算与语义召回设置</string>
+    <string name="settings_world_book_help_title">世界书设置说明</string>
     <string name="settings_world_book_summary_recall_on">预算 %1$d%% · 语义召回已开启</string>
     <string name="settings_world_book_summary_recall_off">预算 %1$d%% · 语义召回未开启</string>
     <string name="settings_context_behavior_title">上下文与提示词行为</string>

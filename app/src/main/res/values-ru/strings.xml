@@ -2126,7 +2126,7 @@
     <string name="settings_summary_auto_context">Авто · %1$d%% контекста · %2$s</string>
     <string name="settings_summary_manual">Вручную · %1$s</string>
     <string name="settings_world_book_title">Настройки книги мира</string>
-    <string name="settings_world_book_desc">Бюджет токенов и семантический поиск</string>
+    <string name="settings_world_book_help_title">Справка по настройкам книги мира</string>
     <string name="settings_world_book_summary_recall_on">Бюджет %1$d%% · Семантический поиск вкл.</string>
     <string name="settings_world_book_summary_recall_off">Бюджет %1$d%% · Семантический поиск выкл.</string>
     <string name="settings_context_behavior_title">Контекст и поведение промпта</string>

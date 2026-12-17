@@ -175,7 +175,6 @@ private fun WorldBookListNormal(
                         iconColor = AccentEmeraldColor,
                         iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
                         title = stringResource(R.string.settings_world_book_title),
-                        subtitle = stringResource(R.string.settings_world_book_desc),
                         enabled = enabled,
                         onClick = { WorldBookListUiIntent.VectorSettings.emit() },
                         trailing = {

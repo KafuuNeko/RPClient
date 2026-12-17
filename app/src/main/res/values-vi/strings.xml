@@ -2105,7 +2105,7 @@ Thất bại: %2$d</string>
     <string name="settings_summary_auto_context">Tự động · %1$d%% ngữ cảnh · %2$s</string>
     <string name="settings_summary_manual">Thủ công · %1$s</string>
     <string name="settings_world_book_title">Cài đặt sổ thế giới</string>
-    <string name="settings_world_book_desc">Ngân sách token và truy xuất ngữ nghĩa</string>
+    <string name="settings_world_book_help_title">Hướng dẫn cài đặt sổ thế giới</string>
     <string name="settings_world_book_summary_recall_on">Ngân sách %1$d%% · Đã bật truy xuất ngữ nghĩa</string>
     <string name="settings_world_book_summary_recall_off">Ngân sách %1$d%% · Đã tắt truy xuất ngữ nghĩa</string>
     <string name="settings_context_behavior_title">Ngữ cảnh &amp; hành vi prompt</string>

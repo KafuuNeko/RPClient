@@ -2120,7 +2120,7 @@ Falhas: %2$d</string>
     <string name="settings_summary_auto_context">Auto · %1$d%% contexto · %2$s</string>
     <string name="settings_summary_manual">Manual · %1$s</string>
     <string name="settings_world_book_title">Configurações de livro de mundo</string>
-    <string name="settings_world_book_desc">Orçamento de tokens e busca semântica</string>
+    <string name="settings_world_book_help_title">Ajuda das configurações de livro de mundo</string>
     <string name="settings_world_book_summary_recall_on">Orçamento %1$d%% · Busca semântica ativada</string>
     <string name="settings_world_book_summary_recall_off">Orçamento %1$d%% · Busca semântica desativada</string>
     <string name="settings_context_behavior_title">Contexto e comportamento de prompt</string>

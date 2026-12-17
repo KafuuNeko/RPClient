@@ -2099,7 +2099,7 @@
     <string name="settings_summary_auto_context">自動 · コンテキスト %1$d%% · %2$s</string>
     <string name="settings_summary_manual">手動 · %1$s</string>
     <string name="settings_world_book_title">ワールドブック設定</string>
-    <string name="settings_world_book_desc">Token 予算と意味検索設定</string>
+    <string name="settings_world_book_help_title">ワールドブック設定の説明</string>
     <string name="settings_world_book_summary_recall_on">予算 %1$d%% · 意味検索オン</string>
     <string name="settings_world_book_summary_recall_off">予算 %1$d%% · 意味検索オフ</string>
     <string name="settings_context_behavior_title">コンテキストとプロンプト動作</string>

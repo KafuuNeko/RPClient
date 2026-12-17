@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -93,6 +95,8 @@ import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorSettingsU
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorWorldBookBudgetState
 import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
+import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
+import me.kafuuneko.rpclient.ui.dialog.DialogBadgeTone
 import me.kafuuneko.rpclient.ui.dialog.NumericEditDialog
 import me.kafuuneko.rpclient.ui.dialog.NumericEditQuickOption
 import me.kafuuneko.rpclient.ui.dialog.SliderConfig
@@ -191,7 +195,17 @@ private fun SettingsContent(
                                 Text(text = stringResource(R.string.vector_verify_save))
                             }
 
-                            VectorPage.Recall -> Unit
+                            VectorPage.Recall -> IconButton(
+                                enabled = !state.busy,
+                                onClick = { Intent.ShowHelpDialog.emit() },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                                    contentDescription = stringResource(
+                                        R.string.settings_world_book_help_title,
+                                    ),
+                                )
+                            }
                         }
                     },
                 )
@@ -479,18 +493,6 @@ private fun LazyListScope.worldBookSettingsItems(
         RpSettingsGroup {
             RpSettingsTile(
                 title = stringResource(R.string.vector_default_api),
-                subtitle = state.current?.let { current ->
-                    if (current.dimension != null) {
-                        stringResource(
-                            R.string.settings_vector_summary_verified,
-                            current.name,
-                            current.model,
-                            current.dimension,
-                        )
-                    } else {
-                        stringResource(R.string.settings_vector_summary_retest, current.name)
-                    }
-                } ?: stringResource(R.string.vector_authorize),
                 icon = Icons.Rounded.ScatterPlot,
                 iconColor = AccentEmeraldColor,
                 iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
@@ -589,29 +591,23 @@ private fun WorldBookBudgetCard(
         "${budget.budgetCap} ${stringResource(R.string.tokens)}"
     }
     RpSettingsGroup {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.world_info_budget_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-            )
-            RpPercentageSlider(
-                title = stringResource(R.string.world_info_context_percent),
-                value = budget.budgetPercent,
-                helper = stringResource(R.string.world_info_context_percent_helper),
-                onValueChange = { value -> Intent.ChangeBudgetPercent(value).emit() },
-            )
-        }
+        RpPercentageSlider(
+            title = stringResource(R.string.world_info_context_percent),
+            value = budget.budgetPercent,
+            onValueChange = { value -> Intent.ChangeBudgetPercent(value).emit() },
+            modifier = Modifier.padding(
+                start = 16.dp,
+                top = 14.dp,
+                end = 16.dp,
+                bottom = 8.dp,
+            ),
+        )
         RpSettingsDivider(startIndent = false)
         RpSettingsValueTile(
             icon = Icons.Rounded.Numbers,
             iconColor = AccentAmberColor,
             iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
             title = stringResource(R.string.world_info_budget_cap),
-            subtitle = stringResource(R.string.world_info_budget_cap_helper),
             value = capLabel,
             onClick = { Intent.ShowNumericDialog(VectorRecallParameter.BudgetCap).emit() },
         )
@@ -1016,6 +1012,11 @@ private fun DialogSwitch(
     val confirm = { Intent.Confirm.emit() }
     // 确认时再次展示实际地址，避免把授权授予编辑前的服务。
     when (val dialog = state.dialog) {
+        VectorDialog.Help -> WorldBookSettingsHelpDialog(
+            current = state.current,
+            onDismiss = dismiss,
+        )
+
         VectorDialog.Credentials -> CredentialsDialog(emit = emit)
         is VectorDialog.EditNumeric -> VectorNumericDialog(dialog = dialog, emit = emit)
         is VectorDialog.Consent -> AppConfirmDialog(
@@ -1075,6 +1076,141 @@ private fun DialogSwitch(
         )
 
         null -> Unit
+    }
+}
+
+/** 展示世界书预算规则、当前默认向量化 API 状态与召回参数的说明弹窗。 */
+@Composable
+private fun WorldBookSettingsHelpDialog(
+    current: VectorProfileItem?,
+    onDismiss: () -> Unit,
+) {
+    // 汇总当前默认向量化端点状态，避免将多行摘要直接挂在设置项下方。
+    val defaultApiSummary = current?.let { profile ->
+        if (profile.dimension != null) {
+            stringResource(
+                R.string.settings_vector_summary_verified,
+                profile.name,
+                profile.model,
+                profile.dimension,
+            )
+        } else {
+            stringResource(R.string.settings_vector_summary_retest, profile.name)
+        }
+    } ?: stringResource(R.string.vector_authorize)
+    AppDialogScaffold(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.settings_world_book_help_title),
+        badgeIcon = Icons.AutoMirrored.Rounded.HelpOutline,
+        badgeTone = DialogBadgeTone.Primary,
+        compactHeader = true,
+        scrollableContent = true,
+        confirmText = stringResource(R.string.close),
+        dismissText = null,
+        onConfirm = onDismiss,
+        onDismiss = null,
+    ) {
+        // 按设置页分区纵向展示预算规则、向量化端点与召回参数说明，便于对照查看。
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            WorldBookHelpSectionCard(title = stringResource(R.string.world_info_budget_section)) {
+                Text(
+                    text = stringResource(R.string.world_info_budget_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                )
+                WorldBookHelpEntry(
+                    title = stringResource(R.string.world_info_context_percent),
+                    description = stringResource(R.string.world_info_context_percent_helper),
+                )
+                WorldBookHelpEntry(
+                    title = stringResource(R.string.world_info_budget_cap),
+                    description = stringResource(R.string.world_info_budget_cap_helper),
+                )
+            }
+            WorldBookHelpSectionCard(title = stringResource(R.string.vector_recall)) {
+                WorldBookHelpEntry(
+                    title = stringResource(R.string.vector_default_api),
+                    description = defaultApiSummary,
+                )
+            }
+            WorldBookHelpSectionCard(
+                title = stringResource(R.string.vector_recall_params_section),
+            ) {
+                WorldBookHelpEntry(
+                    title = stringResource(R.string.vector_recent),
+                    description = stringResource(R.string.vector_recent_desc),
+                )
+                WorldBookHelpEntry(
+                    title = stringResource(R.string.vector_threshold),
+                    description = stringResource(R.string.vector_threshold_desc),
+                )
+                WorldBookHelpEntry(
+                    title = stringResource(R.string.vector_limit),
+                    description = stringResource(R.string.vector_limit_desc),
+                )
+            }
+        }
+    }
+}
+
+/** 说明弹窗中的分区卡片，提供柔和表面底色与清晰层次。 */
+@Composable
+private fun WorldBookHelpSectionCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // 弹窗内部卡片复用 AppSurface，自动跟随透明弹窗外观设置。
+    AppSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(
+            width = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            content()
+        }
+    }
+}
+
+/** 说明弹窗中的单个配置项解释行，以标题和副文本分层呈现。 */
+@Composable
+private fun WorldBookHelpEntry(
+    title: String,
+    description: String,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
