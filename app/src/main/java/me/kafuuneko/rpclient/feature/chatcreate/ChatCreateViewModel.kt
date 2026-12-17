@@ -23,6 +23,7 @@ import me.kafuuneko.rpclient.feature.chatcreate.presentation.ChatCreateDialogSta
 import me.kafuuneko.rpclient.feature.chatcreate.presentation.ChatCreateLoadState
 import me.kafuuneko.rpclient.feature.chatcreate.presentation.ChatCreateUiIntent
 import me.kafuuneko.rpclient.feature.chatcreate.presentation.ChatCreateUiState
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
@@ -137,12 +138,13 @@ class ChatCreateViewModel : CoreViewModelWithEvent<ChatCreateUiIntent, ChatCreat
         mCharactersById = data.first.associateBy { it.id }
         // 注册全部角色头像 UUID，并优先固定加载当前已预选角色摘要卡头像
         mAvatarLoader.registerCharacters(data.first.associate { it.id to it.avatar })
-        // 定向入口仅预选指定角色；已删除时保持未选择，避免误用其他角色开聊
-        val selectedCharacter = if (intent.characterId == null) {
-            data.first.firstOrNull()
-        } else {
-            mCharactersById[intent.characterId]
-        }
+        // 定向入口仅预选指定角色；普通入口优先沿用最近创建或打开单聊的角色，不存在时回退至首个角色
+        val selectedCharacter = resolveInitialCharacter(
+            explicitCharacterId = intent.characterId,
+            lastChatCharacterId = AppModel.lastChatCharacterId,
+            characters = data.first,
+            charactersById = mCharactersById,
+        )
         val selectedLorebookEntryIds = selectedCharacter
             ?.defaultLorebookEntryIds(data.second)
             .orEmpty()
@@ -549,6 +551,8 @@ class ChatCreateViewModel : CoreViewModelWithEvent<ChatCreateUiIntent, ChatCreat
                 includeCharacterExamples = uiState.form.includeCharacterExamples,
             )
         }
+        // 记录本次创建绑定的角色，供下次普通入口新建单聊时默认预选
+        AppModel.lastChatCharacterId = character.id
         // 导航至聊天页并等待返回
         AppViewEvent.StartActivity(
             activity = ChatActivity::class.java,
@@ -557,6 +561,33 @@ class ChatCreateViewModel : CoreViewModelWithEvent<ChatCreateUiIntent, ChatCreat
             },
         ).emitAndAwait()
         ChatCreateUiState.finished(uiStateFlow.value).setup()
+    }
+
+    /**
+     * 解析新建单聊页初始化时应默认绑定的角色。
+     *
+     * - 定向入口显式传入目标角色 ID 时仅匹配该角色；若角色已删除则保持未选择，避免误用其他角色开聊。
+     * - 普通入口优先沿用最近创建或打开单聊时绑定的角色；未记录或角色不存在时回退至候选列表首位。
+     *
+     * @param explicitCharacterId 定向入口指定的角色 ID，普通入口为 null。
+     * @param lastChatCharacterId 最近一次创建或打开单聊记录的角色 ID；0 表示尚未记录。
+     * @param characters 按默认顺序排列的候选角色列表。
+     * @param charactersById 按角色 ID 索引的候选角色查找表。
+     * @return 初始化阶段应默认绑定的角色；无可匹配角色时返回 null。
+     */
+    private fun resolveInitialCharacter(
+        explicitCharacterId: Long?,
+        lastChatCharacterId: Long,
+        characters: List<Character>,
+        charactersById: Map<Long, Character>,
+    ): Character? {
+        if (explicitCharacterId != null) {
+            return charactersById[explicitCharacterId]
+        }
+        return lastChatCharacterId
+            .takeIf { id -> id > 0L }
+            ?.let(charactersById::get)
+            ?: characters.firstOrNull()
     }
 
     /** 辅助方法：以不可变方式更新表单数据。 */

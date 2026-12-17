@@ -42,6 +42,9 @@ object AppModel : KotprefModel() {
         commitByDefault = true
     )
 
+    /** 最近一次创建或打开单聊会话时绑定的角色 ID；0 表示尚未记录。 */
+    var lastChatCharacterId by longPref(default = 0L)
+
     /** 编辑消息时只展示正文，保存时保留原消息的思考链。 */
     var separateThinkWhenEditing by booleanPref(default = true)
 

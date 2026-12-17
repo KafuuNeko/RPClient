@@ -849,6 +849,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * 处理流程：
      * - 校验传入的会话 ID 有效性，无效时弹出 Toast 并结束页面。
      * - 从数据库加载会话基础信息、角色人设、历史消息及世界书列表。
+     * - 首次读取成功后记录最近打开的单聊角色，供新建单聊页默认预选。
      * - 首次读取独立运行，加载期间返回可以取消读取并结束页面。
      *
      * @param intent 包含 sessionId 的初始化意图
@@ -874,7 +875,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 finishWithToast(R.string.session_not_found)
                 return@launch
             }
-            // 完整会话状态准备好后再开放交互。
+            // 完整会话状态准备好后再记录最近打开的单聊角色并开放交互。
+            AppModel.lastChatCharacterId = loaded.state.character.id
             mSummaryEditor = loaded.summaryEditor
             mHasExplicitLocalNetworkProvider = loaded.hasExplicitLocalNetworkProvider
             loaded.state.withCurrentLocalNetworkState().setup()
