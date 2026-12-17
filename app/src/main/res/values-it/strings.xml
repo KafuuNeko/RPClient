@@ -130,6 +130,7 @@
     <string name="unknown_character">Personaggio sconosciuto</string>
     <string name="no_messages_yet">Ancora nessun messaggio</string>
     <string name="debug_mode">Modalità debug</string>
+    <string name="debug_log_auto_prune_title">Elimina automaticamente i vecchi log</string>
     <string name="request_logs">Log delle richieste</string>
     <string name="request_logs_subtitle">JSON grezzi di richiesta e risposta LLM, dai più recenti</string>
     <string name="no_request_logs">Nessun log delle richieste</string>

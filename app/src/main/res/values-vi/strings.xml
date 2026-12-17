@@ -132,6 +132,7 @@
     <string name="unknown_character">Nhân vật không xác định</string>
     <string name="no_messages_yet">Chưa có tin nhắn nào</string>
     <string name="debug_mode">Chế độ gỡ lỗi</string>
+    <string name="debug_log_auto_prune_title">Tự động xóa nhật ký cũ</string>
     <string name="request_logs">Nhật ký yêu cầu</string>
     <string name="request_logs_subtitle">JSON yêu cầu và phản hồi LLM thô, mới nhất trước</string>
     <string name="no_request_logs">Không có nhật ký yêu cầu</string>

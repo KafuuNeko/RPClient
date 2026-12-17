@@ -132,6 +132,7 @@
     <string name="unknown_character">Karakter tidak dikenal</string>
     <string name="no_messages_yet">Belum ada pesan</string>
     <string name="debug_mode">Mode Debug</string>
+    <string name="debug_log_auto_prune_title">Hapus Log Lama Otomatis</string>
     <string name="request_logs">Log Permintaan</string>
     <string name="request_logs_subtitle">JSON permintaan dan respons LLM mentah, terbaru di atas</string>
     <string name="no_request_logs">Tidak ada log permintaan</string>

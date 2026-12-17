@@ -132,6 +132,7 @@
     <string name="unknown_character">Personaje desconocido</string>
     <string name="no_messages_yet">No hay mensajes todavía</string>
     <string name="debug_mode">Modo depuración</string>
+    <string name="debug_log_auto_prune_title">Eliminar registros antiguos automáticamente</string>
     <string name="request_logs">Registros de solicitudes</string>
     <string name="request_logs_subtitle">JSON sin procesar de solicitudes y respuestas, los más recientes primero</string>
     <string name="no_request_logs">No hay registros de solicitudes</string>

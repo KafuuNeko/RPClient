@@ -39,6 +39,20 @@ interface LLMRequestLogDao : MutableDao<LLMRequestLog> {
     @Query("SELECT SUBSTR(CAST(responseJson AS BLOB), :start, :length) FROM llm_request_logs WHERE id = :id")
     suspend fun getResponseJsonChunk(id: Long, start: Int, length: Int): ByteArray?
 
+    /** 仅保留按时间倒序排列的最新 [maxCount] 条日志，淘汰其余更早记录。 */
+    @Query(
+        """
+        DELETE FROM llm_request_logs
+        WHERE id NOT IN (
+            SELECT id
+            FROM llm_request_logs
+            ORDER BY createTime DESC, id DESC
+            LIMIT :maxCount
+        )
+        """
+    )
+    suspend fun pruneOldLogs(maxCount: Int): Int
+
     /** 清空全部调试日志。 */
     @Query("DELETE FROM llm_request_logs")
     suspend fun deleteAll()

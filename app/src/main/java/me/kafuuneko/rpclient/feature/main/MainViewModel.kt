@@ -114,6 +114,7 @@ import me.kafuuneko.rpclient.libs.room.repository.ContentSearchRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.libs.room.repository.LLMRequestLogRepository
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.StoryRepository
@@ -146,6 +147,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     private val mDeletion by inject<AgentDataLifecycle>()
     private val mPersonas by inject<UserPersonaRepository>()
     private val mLLMRepository by inject<LLMRepository>()
+    private val mLLMRequestLogRepository by inject<LLMRequestLogRepository>()
     private val mLorebookRepository by inject<LorebookRepository>()
     private val mPromptPresetRepository by inject<PromptPresetRepository>()
     private val mChatRepository by inject<ChatRepository>()
@@ -165,6 +167,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     /** 离开最近内容后仅记住筛选项，不保留隐藏的列表和选区。 */
     private var mLastContentTab = MainHomeContentTab.All
     private var mRecentAvatarJob: Job? = null
+    private var mDebugLogPruneJob: Job? = null
 
     /** 文件解析结果只在用户确认角色前暂存，不进入可持久状态或数据库。 */
     private var mPendingChatImport: ChatArchive? = null
@@ -1816,6 +1819,31 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         ).setup()
     }
 
+    /** 切换是否开启调试请求日志自动淘汰；开启时异步裁剪超出上限的历史旧日志，关闭时不执行淘汰。 */
+    @UiIntentObserver(MainUiIntent.ToggleDebugLogAutoPruneEnabled::class)
+    private fun onToggleDebugLogAutoPruneEnabled(intent: MainUiIntent.ToggleDebugLogAutoPruneEnabled) {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        // 先更新偏好并取消上一次裁剪任务，避免快速连续切换造成并发竞争。
+        AppModel.debugLogAutoPruneEnabled = intent.enabled
+        mDebugLogPruneJob?.cancel()
+        if (intent.enabled) {
+            mDebugLogPruneJob = viewModelScope.launch(Dispatchers.IO) {
+                runCatching { mLLMRequestLogRepository.pruneOldLogsIfEnabled() }
+                    .onFailure { error ->
+                        if (error is CancellationException) throw error
+                    }
+            }
+        }
+        // 立即同步设置页开关展示状态。
+        uiState.copy(
+            settingsState = uiState.settingsState.copy(
+                debugState = uiState.settingsState.debugState.copy(
+                    autoPruneEnabled = intent.enabled,
+                ),
+            ),
+        ).setup()
+    }
+
     /** 在 IO 线程读取当前浏览模式，只装配该模式需要的首页数据。 */
     private suspend fun buildHomeState(mode: HomeRecentMode? = null): MainHomeState =
         withContext(Dispatchers.IO) {
@@ -1976,7 +2004,10 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
                 responseTokens = AppModel.summaryResponseTokens,
                 injectionState = buildSummaryInjectionState(readSummaryInjectionPosition()),
             ),
-            debugState = MainDebugSettingsState(enabled = AppModel.debugModeEnabled),
+            debugState = MainDebugSettingsState(
+                enabled = AppModel.debugModeEnabled,
+                autoPruneEnabled = AppModel.debugLogAutoPruneEnabled,
+            ),
             appVersionName = resolveAppVersionName(),
         )
     }

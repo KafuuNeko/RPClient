@@ -159,6 +159,8 @@ sealed class MainUiIntent {
 
     data class ToggleDebugModeEnabled(val enabled: Boolean) : MainUiIntent()
 
+    data class ToggleDebugLogAutoPruneEnabled(val enabled: Boolean) : MainUiIntent()
+
     data class ToggleAutoSummaryEnabled(val enabled: Boolean) : MainUiIntent()
 
     data class SelectSummaryMode(val mode: SummaryMode) : MainUiIntent()

@@ -132,6 +132,7 @@
     <string name="unknown_character">Неизвестный персонаж</string>
     <string name="no_messages_yet">Сообщений пока нет</string>
     <string name="debug_mode">Режим отладки</string>
+    <string name="debug_log_auto_prune_title">Автоочистка старых логов</string>
     <string name="request_logs">Логи запросов</string>
     <string name="request_logs_subtitle">Необработанные JSON запросов и ответов LLM, сначала новые</string>
     <string name="no_request_logs">Нет логов запросов</string>

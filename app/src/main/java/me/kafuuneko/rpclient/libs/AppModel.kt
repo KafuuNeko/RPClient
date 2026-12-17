@@ -169,4 +169,7 @@ object AppModel : KotprefModel() {
     // 是否启用调试模式；开启后记录原始 LLM 请求和响应 JSON。
     var debugModeEnabled by booleanPref(default = false)
 
+    // 调试模式下是否自动淘汰旧请求日志；开启时最多保留最近 150 条，关闭时不执行淘汰。
+    var debugLogAutoPruneEnabled by booleanPref(default = true)
+
 }

@@ -132,6 +132,7 @@
     <string name="unknown_character">Personnage inconnu</string>
     <string name="no_messages_yet">Aucun message pour l\'instant</string>
     <string name="debug_mode">Mode débogage</string>
+    <string name="debug_log_auto_prune_title">Purger automatiquement les anciens journaux</string>
     <string name="request_logs">Journaux de requêtes</string>
     <string name="request_logs_subtitle">JSON brut des requêtes et réponses du LLM, les plus récentes en premier</string>
     <string name="no_request_logs">Aucun journal de requête</string>

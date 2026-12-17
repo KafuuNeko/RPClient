@@ -27,13 +27,16 @@ class LLMRequestLogRepositoryTest {
     private lateinit var database: RequestLogDatabase
     private lateinit var repository: LLMRequestLogRepository
     private var previousDebugMode = false
+    private var previousAutoPrune = true
 
     @Before
     fun setUp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         Kotpref.init(context)
         previousDebugMode = AppModel.debugModeEnabled
+        previousAutoPrune = AppModel.debugLogAutoPruneEnabled
         AppModel.debugModeEnabled = true
+        AppModel.debugLogAutoPruneEnabled = true
         database = Room.inMemoryDatabaseBuilder(context, RequestLogDatabase::class.java).build()
         repository = LLMRequestLogRepository(database)
     }
@@ -42,6 +45,7 @@ class LLMRequestLogRepositoryTest {
     fun tearDown() {
         database.close()
         AppModel.debugModeEnabled = previousDebugMode
+        AppModel.debugLogAutoPruneEnabled = previousAutoPrune
     }
 
     @Test
@@ -197,5 +201,80 @@ class LLMRequestLogRepositoryTest {
         )
         assertEquals(raw, repository.getRequestJson(id))
         assertEquals(raw, repository.getResponseJson(id))
+    }
+
+    /** 开启自动淘汰时，连续写入超出上限的日志后仅保留最新的 150 条。 */
+    @Test
+    fun saveLog_prunesOldLogsBeyondRetentionLimitWhenEnabled() = runBlocking {
+        AppModel.debugLogAutoPruneEnabled = true
+        val provider = testProvider()
+        val total = LLMRequestLogRepository.MAX_RETAINED_LOGS + 5
+        val insertedIds = (1..total).map { index ->
+            repository.saveLog(
+                provider = provider,
+                model = "model",
+                isStreaming = false,
+                requestJson = """{"index":$index}""",
+                responseJson = """{"reply":$index}""",
+            )
+        }
+        val overviews = repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
+        assertEquals(LLMRequestLogRepository.MAX_RETAINED_LOGS, overviews.size)
+        // 最早的 5 条应被淘汰，最新写入的 150 条保持倒序存在。
+        assertEquals(insertedIds.takeLast(LLMRequestLogRepository.MAX_RETAINED_LOGS).reversed(), overviews.map { it.id })
+        assertEquals(null, repository.getRequestJson(insertedIds.first()))
+    }
+
+    /** 关闭自动淘汰时，不裁剪旧日志，主动调用裁剪接口也直接跳过。 */
+    @Test
+    fun saveLog_retainsAllLogsWhenAutoPruneIsDisabled() = runBlocking {
+        AppModel.debugLogAutoPruneEnabled = false
+        val provider = testProvider()
+        val total = LLMRequestLogRepository.MAX_RETAINED_LOGS + 5
+        repeat(total) { index ->
+            repository.saveLog(
+                provider = provider,
+                model = "model",
+                isStreaming = false,
+                requestJson = """{"index":$index}""",
+                responseJson = """{"reply":$index}""",
+            )
+        }
+        assertEquals(0, repository.pruneOldLogsIfEnabled())
+        val overviews = repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
+        assertEquals(total, overviews.size)
+    }
+
+    /** 从关闭重新开启自动淘汰后，调用裁剪应立即删除已超限的最旧记录。 */
+    @Test
+    fun pruneOldLogsIfEnabled_trimsExcessLogsWhenReEnabled() = runBlocking {
+        AppModel.debugLogAutoPruneEnabled = false
+        val provider = testProvider()
+        val total = LLMRequestLogRepository.MAX_RETAINED_LOGS + 5
+        val insertedIds = (1..total).map { index ->
+            repository.saveLog(
+                provider = provider,
+                model = "model",
+                isStreaming = false,
+                requestJson = """{"index":$index}""",
+                responseJson = """{"reply":$index}""",
+            )
+        }
+        AppModel.debugLogAutoPruneEnabled = true
+        val deletedCount = repository.pruneOldLogsIfEnabled()
+        val overviews = repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
+        assertEquals(5, deletedCount)
+        assertEquals(LLMRequestLogRepository.MAX_RETAINED_LOGS, overviews.size)
+        assertEquals(insertedIds.takeLast(LLMRequestLogRepository.MAX_RETAINED_LOGS).reversed(), overviews.map { it.id })
+    }
+
+    private fun testProvider(): LLMProviderConfig {
+        return LLMProviderConfig(
+            name = "Local",
+            providerType = LLMProviderType.Custom,
+            protocol = LLMProviderProtocol.OpenAICompatible,
+            baseUrl = "https://example.invalid",
+            model = "model",
+        )
     }
 }

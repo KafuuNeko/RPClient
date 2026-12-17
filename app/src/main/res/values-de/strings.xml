@@ -133,6 +133,7 @@
     <string name="unknown_character">Unbekannter Charakter</string>
     <string name="no_messages_yet">Noch keine Nachrichten</string>
     <string name="debug_mode">Debug-Modus</string>
+    <string name="debug_log_auto_prune_title">Alte Protokolle automatisch entfernen</string>
     <string name="request_logs">Anfrage-Protokolle</string>
     <string name="request_logs_subtitle">LLM-Rohdaten von Anfrage und Antwort JSON, neueste zuerst</string>
     <string name="no_request_logs">Keine Anfrage-Protokolle</string>

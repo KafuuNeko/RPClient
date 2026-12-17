@@ -313,8 +313,10 @@ sealed class MainChatDataManagementState {
 
 /** Debug 设置面板状态。 */
 data class MainDebugSettingsState(
-    /** 当前对象或功能是否启用。 */
-    val enabled: Boolean
+    /** 是否启用调试模式。 */
+    val enabled: Boolean,
+    /** 是否自动淘汰超出上限的旧请求日志。 */
+    val autoPruneEnabled: Boolean = true,
 )
 
 /** 将 LLMProvider 的生成参数映射为可编辑状态模型。 */

@@ -132,6 +132,7 @@
     <string name="unknown_character">未知角色</string>
     <string name="no_messages_yet">暫無訊息</string>
     <string name="debug_mode">偵錯模式</string>
+    <string name="debug_log_auto_prune_title">自動淘汰舊記錄</string>
     <string name="request_logs">請求記錄</string>
     <string name="request_logs_subtitle">原始 LLM 請求和回應 JSON，最新在前</string>
     <string name="no_request_logs">暫無請求記錄</string>

@@ -133,6 +133,7 @@
     <string name="unknown_character">不明なキャラクター</string>
     <string name="no_messages_yet">メッセージはまだありません</string>
     <string name="debug_mode">デバッグモード</string>
+    <string name="debug_log_auto_prune_title">古いログを自動削除</string>
     <string name="request_logs">リクエストログ</string>
     <string name="request_logs_subtitle">LLMの生のリクエストとレスポンスのJSON（新しい順）</string>
     <string name="no_request_logs">リクエストログはありません</string>

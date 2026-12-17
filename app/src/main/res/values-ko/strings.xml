@@ -132,6 +132,7 @@
     <string name="unknown_character">알 수 없는 캐릭터</string>
     <string name="no_messages_yet">아직 메시지가 없습니다</string>
     <string name="debug_mode">디버그 모드</string>
+    <string name="debug_log_auto_prune_title">오래된 로그 자동 정리</string>
     <string name="request_logs">요청 로그</string>
     <string name="request_logs_subtitle">LLM 원본 요청 및 응답 JSON (최신순)</string>
     <string name="no_request_logs">요청 로그 없음</string>

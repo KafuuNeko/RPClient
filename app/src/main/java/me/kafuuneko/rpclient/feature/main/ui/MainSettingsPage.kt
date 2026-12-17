@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoDelete
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.BugReport
@@ -796,7 +797,7 @@ private fun DataManagementGroup(
     }
 }
 
-/** 调试模式、请求日志与关于入口合并分组卡片。 */
+/** 调试模式、日志自动淘汰、请求日志与关于入口合并分组卡片。 */
 @Composable
 private fun DebugAndAboutGroup(
     debugState: MainDebugSettingsState,
@@ -813,6 +814,17 @@ private fun DebugAndAboutGroup(
             onCheckedChange = { enabled -> MainUiIntent.ToggleDebugModeEnabled(enabled).emit() },
         )
         if (debugState.enabled) {
+            RpSettingsDivider()
+            RpSettingsSwitchTile(
+                icon = Icons.Rounded.AutoDelete,
+                iconColor = AccentAmberColor,
+                iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
+                title = stringResource(R.string.debug_log_auto_prune_title),
+                checked = debugState.autoPruneEnabled,
+                onCheckedChange = { enabled ->
+                    MainUiIntent.ToggleDebugLogAutoPruneEnabled(enabled).emit()
+                },
+            )
             RpSettingsDivider()
             RpSettingsTile(
                 icon = Icons.Rounded.DataObject,
