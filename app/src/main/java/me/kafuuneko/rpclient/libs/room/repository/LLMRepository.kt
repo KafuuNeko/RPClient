@@ -39,7 +39,7 @@ internal const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
 internal const val DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-6"
 internal const val DEFAULT_DEEPSEEK_MODEL = "deepseek-v4-flash"
 internal const val DEFAULT_GROK_MODEL = "grok-4.5-latest"
-internal const val DEFAULT_OPENROUTER_MODEL = "~anthropic/claude-sonnet-latest"
+internal const val DEFAULT_OPENROUTER_MODEL = "openrouter/auto"
 
 /**
  * 模型配置与生成调用的统一业务入口。

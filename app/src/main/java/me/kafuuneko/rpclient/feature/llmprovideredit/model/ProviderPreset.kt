@@ -13,6 +13,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.llm.model.LocalTokenEstimatorType
 import me.kafuuneko.rpclient.libs.room.repository.DEFAULT_CLAUDE_MODEL
 import me.kafuuneko.rpclient.libs.room.repository.DEFAULT_GEMINI_MODEL
+import me.kafuuneko.rpclient.libs.room.repository.DEFAULT_OPENROUTER_MODEL
 
 /**
  * 常用模型配置预设模板，用于快速填入标准接入参数。
@@ -86,7 +87,7 @@ enum class ProviderPreset(
         providerType = LLMProviderType.OpenRouter,
         protocol = LLMProviderProtocol.OpenAICompatible,
         baseUrl = "https://openrouter.ai/api/v1",
-        defaultModel = "openrouter/auto",
+        defaultModel = DEFAULT_OPENROUTER_MODEL,
         defaultRequestBodyPatchJson = DEFAULT_OPENROUTER_REQUEST_BODY_PATCH_JSON
     ),
 
