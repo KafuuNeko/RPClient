@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -488,15 +489,29 @@ fun RpSettingsTile(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
+                modifier = Modifier.basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    initialDelayMillis = 1_200,
+                    repeatDelayMillis = 1_500,
+                    velocity = 30.dp,
+                ),
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(
                     alpha = 0.40f
                 ),
+                maxLines = 1,
+                softWrap = false,
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
+                    modifier = Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 1_200,
+                        repeatDelayMillis = 1_500,
+                        velocity = 30.dp,
+                    ),
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (enabled) {
@@ -504,6 +519,8 @@ fun RpSettingsTile(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
                     },
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
