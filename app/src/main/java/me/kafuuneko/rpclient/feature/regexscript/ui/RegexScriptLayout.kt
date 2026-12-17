@@ -399,19 +399,12 @@ private fun AuthorizationCard(
                     )
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.regex_authorization),
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = stringResource(R.string.regex_authorization_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = stringResource(R.string.regex_authorization),
+                modifier = Modifier.weight(1f),
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium,
+            )
             Switch(
                 checked = state.authorized,
                 enabled = state.scope != RegexScriptScope.Character
@@ -921,6 +914,7 @@ private fun EditorDialog(
                         emitIntent(RegexScriptUiIntent.UpdateDraft(draft.copy(minDepth = text)))
                     },
                     label = { Text(stringResource(R.string.regex_min_depth)) },
+                    singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -935,6 +929,7 @@ private fun EditorDialog(
                         emitIntent(RegexScriptUiIntent.UpdateDraft(draft.copy(maxDepth = text)))
                     },
                     label = { Text(stringResource(R.string.regex_max_depth)) },
+                    singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .weight(1f)

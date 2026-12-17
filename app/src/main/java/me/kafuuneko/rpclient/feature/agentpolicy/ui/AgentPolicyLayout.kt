@@ -379,7 +379,6 @@ private fun PolicyPermissionsCard(
             iconColor = AccentAmberColor,
             iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
             title = stringResource(R.string.agent_memory_read_only),
-            subtitle = stringResource(R.string.agent_memory_read_only_desc),
             checked = memoryReadOnly,
             enabled = enabled,
             onCheckedChange = { checked ->
@@ -392,7 +391,6 @@ private fun PolicyPermissionsCard(
             iconColor = AccentVioletColor,
             iconContainerColor = AccentVioletColor.copy(alpha = 0.14f),
             title = stringResource(R.string.agent_auto_promote),
-            subtitle = stringResource(R.string.agent_auto_promote_desc),
             checked = autoPromoteMemory,
             enabled = enabled && !memoryReadOnly,
             onCheckedChange = { checked ->
@@ -405,7 +403,6 @@ private fun PolicyPermissionsCard(
             iconColor = AccentIndigoColor,
             iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
             title = stringResource(R.string.agent_policy_skip_external_confirmation),
-            subtitle = stringResource(R.string.agent_policy_skip_external_confirmation_desc),
             checked = skipExternalConfirmation,
             enabled = enabled,
             onCheckedChange = { checked ->

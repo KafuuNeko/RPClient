@@ -140,7 +140,6 @@ internal fun PromptInspectorMessagesTab(
                         modifier = Modifier.fillMaxWidth(),
                         icon = Icons.Rounded.SearchOff,
                         title = stringResource(R.string.prompt_inspector_no_matching_messages),
-                        subtitle = stringResource(R.string.prompt_inspector_subtitle),
                     )
                 }
             }

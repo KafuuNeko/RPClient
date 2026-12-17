@@ -215,15 +215,6 @@ private fun ImageCropBottomControls(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 提示文案
-            Text(
-                text = stringResource(if (state.purpose == ImageCropPurpose.Background) R.string.image_crop_background_helper else R.string.image_crop_helper),
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0x99FFFFFF),
-            )
-
-            Spacer(Modifier.height(14.dp))
-
             // 核心编辑工具条（旋转、水平镜像、形态切换）
             Row(
                 modifier = Modifier.fillMaxWidth(),

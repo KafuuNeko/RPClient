@@ -2,7 +2,6 @@
 <resources>
     <string name="back">戻る</string>
     <string name="image_crop_title">アバターを切り抜く</string>
-    <string name="image_crop_helper">ピンチで拡大縮小、ドラッグで位置を調整</string>
     <string name="image_crop_load_failed">選択した画像を開けませんでした。</string>
     <string name="image_crop_save_failed">切り抜いた画像を保存できませんでした。</string>
     <string name="image_crop_rotate">回転</string>
@@ -94,7 +93,6 @@
     <string name="parameter_preset_topp_rich">0.95 多様</string>
     <string name="parameter_preset_topp_full">1.0 全体</string>
     <string name="streaming_response">ストリーミング応答</string>
-    <string name="new_session_desc">キャラクター、ノート、ワールドブックのエントリを選択します</string>
     <string name="no_recent_chats">最近のチャットはありません</string>
     <string name="no_recent_chats_desc">セッションを作成して、新しい会話を開始します。</string>
     <string name="no_recent_content">最近のコンテンツはありません</string>
@@ -108,7 +106,6 @@
     <string name="summary_update_every_messages">メッセージ数ごとに更新</string>
     <string name="summary_by_context">コンテキスト使用率で要約</string>
     <string name="summary_context_percent">入力予算のしきい値</string>
-    <string name="summary_context_percent_helper">切り詰め前の推定入力を、応答用トークンを確保した後の予算と比較します。</string>
     <string name="summary_target_words">目標単語数</string>
     <string name="summary_max_messages_per_request">リクエストあたりの最大メッセージ数</string>
     <string name="summary_max_messages_helper">0に設定するとコンテキストバジェットで決定されます</string>
@@ -410,7 +407,6 @@
     <string name="world_book_editor_subtitle">ローカルライブラリに保存されているロアブックのメタデータとすべてのトリガーエントリを編集します</string>
     <string name="world_book_token_budget">ワールドブックごとの予算</string>
     <string name="world_book_budget_follow_global">グローバル設定に従う</string>
-    <string name="world_book_budget_follow_global_helper">グローバルのワールド情報予算を使用し、このワールドブックには追加の上限を設けません</string>
     <string name="world_book_budget_fixed_tokens">固定トークン</string>
     <string name="world_book_budget_tokens_helper">0より大きい固定トークン上限を入力してください</string>
     <string name="no_world_book_entries">エントリがありません</string>
@@ -489,7 +485,6 @@
     <string name="quick_presets">クイックプリセット</string>
     <string name="preset_custom">カスタム</string>
     <string name="advanced_settings">詳細設定と拡張</string>
-    <string name="advanced_settings_desc">カスタムヘッダー、リクエスト本文パッチ、ルーティング</string>
     <string name="custom_headers_preview">カスタムヘッダーのプレビュー</string>
     <string name="request_body_patch_preview">リクエスト本文パッチのプレビュー</string>
     <string name="basic_info">基本情報</string>
@@ -500,7 +495,6 @@
     <string name="query_models">モデルを取得</string>
     <string name="cancel_model_query">モデル取得をキャンセル</string>
     <string name="querying_models">利用可能なモデルを取得中…</string>
-    <string name="model_manual_input_hint">モデル ID を手動入力するか、モデルサービスから取得します</string>
     <string name="available_models_found">%1$d 件のモデルが利用可能 · 選択</string>
     <string name="no_available_models_returned">テキスト生成に利用できるモデルが返されませんでした。モデル ID は手動で入力できます</string>
     <string name="choose_model">モデルを選択</string>
@@ -521,13 +515,11 @@
     <string name="model_context_kind_input">入力上限</string>
     <string name="model_max_output_tokens">最大出力 %1$,d</string>
     <string name="enabled">有効</string>
-    <string name="enabled_desc">有効にすると、メインページの設定に表示されます</string>
     <string name="protocol">プロトコル</string>
     <string name="provider_type">プロバイダータイプ</string>
     <string name="provider_send_temperature">temperature を送信</string>
     <string name="provider_send_top_p">top_p を送信</string>
     <string name="provider_use_server_reported_usage">サーバー報告のトークン使用量を利用</string>
-    <string name="provider_use_server_reported_usage_description">有効にすると、OpenAI、Gemini、Anthropic が報告したトークン使用量を優先し、不足している値のみを推定します。無効にすると、すべての使用量をローカルで推定します。OpenAI 互換ストリームでは、有効時に使用量を明示的に要求します。</string>
     <string name="prompt_post_processing_provider_title">モデル設定のプロンプト後処理</string>
     <string name="custom_headers_json">カスタムリクエストヘッダー JSON</string>
     <string name="request_body_patch_title">リクエスト本文パッチ JSON</string>
@@ -537,7 +529,6 @@
     <string name="reset_to_default">既定値に戻す</string>
     <string name="save">保存</string>
     <string name="model_test">モデルテスト</string>
-    <string name="send_short_message">接続確認のための短いメッセージを送信します</string>
     <string name="testing">テスト中…</string>
     <string name="test">テスト</string>
 
@@ -565,11 +556,9 @@
     <string name="generation_params_invalid">生成パラメータのフォーマットが無効です</string>
     <string name="token_estimate_reserve">トークン推定リザーブ（%）</string>
     <string name="local_token_estimator">ローカル Token 推定器</string>
-    <string name="local_token_estimator_description">Prompt の予算計算とローカル使用量のフォールバックに使用します。自動は既知のモデルを識別し、別名を識別できない場合は BPE を固定できます。</string>
     <string name="local_token_estimator_automatic">自動</string>
     <string name="local_token_estimator_cl100k">CL100K</string>
     <string name="local_token_estimator_o200k">O200K</string>
-    <string name="token_estimate_reserve_description">プロキシ Tokenizer 用にコンテキストを確保します。値が高いほど超過リスクは下がりますが、保持できる履歴は減ります。正確な Tokenizer はこの値を使用しません。</string>
     <string name="token_estimate_reserve_invalid">トークン推定リザーブは 0～50 の整数で指定してください</string>
     <string name="max_tokens_must_be_less_than_context">最大トークン数はコンテキストトークン数未満にしてください</string>
     <string name="model_query_unsupported">このサービスはモデル取得に対応していません。モデル ID を手動で入力してください</string>
@@ -673,7 +662,6 @@
     <string name="group_chat_search_characters">キャラクターを検索</string>
     <string name="group_chat_turn_strategy">発言方式</string>
     <string name="group_chat_allow_consecutive">連続返信を許可</string>
-    <string name="group_chat_allow_consecutive_desc">同じキャラクターが連続して返信できます。</string>
     <string name="group_chat_no_matching_characters">一致するキャラクターがいません</string>
     <string name="group_chat_ready_to_begin">開始できます</string>
     <string name="group_chat_select_at_least_two">2人以上選択してください</string>
@@ -683,10 +671,6 @@
     <string name="group_chat_strategy_natural">自然</string>
     <string name="group_chat_strategy_list">リスト</string>
     <string name="group_chat_strategy_pooled">順番待ち</string>
-    <string name="group_chat_strategy_manual_desc">毎回、返信するキャラクターを選択します。</string>
-    <string name="group_chat_strategy_natural_desc">名前の呼びかけと発言の活発さから参加者を決めます。</string>
-    <string name="group_chat_strategy_list_desc">有効な全メンバーが表示順に返信します。</string>
-    <string name="group_chat_strategy_pooled_desc">このターンでまだ発言していないメンバーを優先して1人選びます。</string>
     <plurals name="group_chat_member_count">
         <item quantity="other">%1$d人のメンバー</item>
     </plurals>
@@ -713,13 +697,9 @@
     <string name="group_chat_prompt_overrides_desc">空欄の場合はグローバルプリセットを使用します。</string>
     <string name="group_chat_greeting_mode">開始メッセージ</string>
     <string name="group_chat_greeting_random">各キャラクターからランダム</string>
-    <string name="group_chat_greeting_random_desc">選択した各キャラクターの通常または代替の挨拶から1つをランダムに使用します。</string>
     <string name="group_chat_greeting_manual">キャラクターと挨拶を選択</string>
-    <string name="group_chat_greeting_manual_desc">指定したキャラクターの選択した挨拶で開始します。</string>
     <string name="group_chat_greeting_custom">カスタム開始メッセージ</string>
-    <string name="group_chat_greeting_custom_desc">開始メッセージを作成し、送信するキャラクターを選択します。</string>
     <string name="group_chat_greeting_none">開始メッセージなし</string>
-    <string name="group_chat_greeting_none_desc">空のチャットを作成し、最初のユーザーメッセージまたは生成から開始します。</string>
     <string name="group_chat_greeting_choose_character">開始キャラクター</string>
     <string name="group_chat_greeting_choose_message">挨拶</string>
     <string name="group_chat_greeting_select_members_first">先にグループメンバーを選択してください。</string>
@@ -730,7 +710,6 @@
     <string name="close">閉じる</string>
     <string name="prompt_unknown_model">不明なモデル</string>
     <string name="prompt_inspector_title">プロンプトインスペクター</string>
-    <string name="prompt_inspector_subtitle">マクロ、後処理、予算トリミング後の最終メッセージ</string>
     <string name="prompt_inspector_token_summary">%1$d / %2$d 入力トークン · 応答用に %3$d を予約</string>
     <string name="prompt_inspector_model">モデル: %1$s</string>
     <string name="prompt_inspector_tokenizer">Tokenizer: %1$s · %2$s</string>
@@ -777,7 +756,6 @@
     <string name="regex_scope_global">グローバル</string>
     <string name="regex_scope_character">キャラクター</string>
     <string name="regex_authorization">スクリプト実行を許可</string>
-    <string name="regex_authorization_desc">埋め込みスクリプトは保存されますが、明示的に許可されるまで実行されません。</string>
     <string name="regex_no_scripts">このスコープにスクリプトはありません。</string>
     <string name="regex_unnamed">無名のスクリプト</string>
     <string name="regex_test_title">スクリプトをテスト</string>
@@ -988,7 +966,6 @@
     <string name="story_summary_updated">ストーリー要約を更新しました</string>
     <string name="prompt_source_story_summary">ストーリー要約</string>
     <string name="request_extensions">リクエスト拡張</string>
-    <string name="request_body_patch_description">プロバイダー固有の推論設定を含む追加フィールドを、生成されたリクエスト本文にマージします。RPClient が管理する構造および生成フィールドは保護されます。</string>
     <string name="request_body_patch_json">リクエスト本文 Patch JSON</string>
     <string name="edit_request_body_patch">高度な JSON を編集</string>
     <string name="request_body_patch_editor_title">リクエスト本文 Patch を編集</string>
@@ -1022,11 +999,6 @@
     <string name="logic_and_all">AND（すべて）</string>
     <string name="logic_not_any">NOT（いずれか）</string>
     <string name="logic_not_all">NOT（すべて）</string>
-    <string name="logic_and_any_helper">プライマリキーワードが一致し、セカンダリキーワードが1つ以上一致した場合に有効になります。</string>
-    <string name="logic_and_all_helper">プライマリキーワードが一致し、すべてのセカンダリキーワードが一致した場合に有効になります。</string>
-    <string name="logic_not_any_helper">プライマリキーワードが一致しても、セカンダリキーワードが1つでも一致すると除外されます。</string>
-    <string name="logic_not_all_helper">プライマリキーワードが一致しても、すべてのセカンダリキーワードが一致すると除外されます。</string>
-    <string name="entry_probability_helper">条件を満たしたときに項目が有効になる確率です。</string>
     <string name="entry_matching_scope">一致対象</string>
     <string name="entry_matching_scope_desc">このエントリをトリガーするプロンプトセクションを選択します</string>
     <string name="entry_timing_recursion">タイミングと再帰</string>
@@ -1034,9 +1006,7 @@
     <string name="entry_group_name">グループ名</string>
     <string name="entry_group_weight">グループの重み</string>
     <string name="entry_use_group_scoring">グループスコアを使用</string>
-    <string name="entry_use_group_scoring_desc">同じグループ内でキーワード一致数が多い候補を優先します。</string>
     <string name="entry_group_override">グループ内で優先</string>
-    <string name="entry_group_override_desc">同じグループの他の候補よりこの項目を優先します。</string>
     <string name="entry_match_creator_notes">クリエイターノートと照合</string>
     <string name="tab_character_profile">プロフィール</string>
     <string name="tab_character_dialogue">会話</string>
@@ -1053,15 +1023,11 @@
     <string name="entry_matching_scope_select_all">すべて選択</string>
     <string name="entry_matching_scope_reset">リセット</string>
     <string name="entry_char_token_count">%1$d 文字 · 約 %2$d トークン</string>
-    <string name="entry_inclusion_group_desc">同一グループ名の項目は排他的に評価され、最もスコアが高いか重み付け抽選で選ばれた項目のみが有効になります。</string>
-    <string name="entry_timing_desc">発動後の維持ターン数（Sticky）、クールダウンターン数、および初回発動までの遅延ターン数を制御します。</string>
     <string name="entry_group_badge">グループ: %1$s</string>
     <string name="primary_keywords_constant_desc">現在は常時有効項目のため、キーワードスキャンはスキップされます</string>
-    <string name="primary_keywords_conditional_desc">対話またはコンテキスト内で主要キーワードに一致したときに発動します</string>
     <string name="entry_scan_depth_desc">スキャンする履歴メッセージ数（0 または空欄で全体設定を継承）</string>
     <string name="entry_order_desc">ソート優先度（数値が小さいほどプロンプトの前方に挿入）</string>
     <string name="entry_depth_desc">末尾からの挿入深度（下から N 番目のメッセージ位置）</string>
-    <string name="entry_group_weight_desc">グループ内の重み付けランダム抽選の重み</string>
     <string name="entry_sticky_desc">一致後に有効状態を維持するターン数（空欄で維持なし）</string>
     <string name="entry_cooldown_desc">非アクティブ化後に再発動を禁止するクールダウンターン数（空欄でなし）</string>
     <string name="entry_delay_desc">初回発動を許可するまでに待機するメッセージターン数（空欄でなし）</string>
@@ -1081,7 +1047,6 @@
     <string name="generation_error_summary_provider_unavailable_named">選択した要約モデル設定「%1$s」は無効です。</string>
     <string name="follow_global_model">グローバルモデルに従う</string>
     <string name="character_model_config">キャラクターのモデル設定</string>
-    <string name="character_model_config_helper">このキャラクターの返信に使用します。無効化後も変更するまで割り当ては保持されます。</string>
     <string name="summary_model_config">要約モデル設定</string>
     <string name="unnamed_model_config">名前のないモデル設定</string>
     <string name="disabled_model_config_format">%1$s（無効）</string>
@@ -1127,7 +1092,6 @@
     <string name="image_capability_auto">自動</string>
     <string name="image_capability_supported">対応</string>
     <string name="image_capability_unsupported">非対応</string>
-    <string name="image_capability_hint">不明なモデルでも試行できます。画像が黙って省略されることはありません。</string>
     <string name="attach_images">画像を追加</string>
     <string name="message_image">メッセージ画像</string>
     <string name="image_missing">画像が見つかりません</string>
@@ -1209,7 +1173,6 @@
     <string name="appearance_scrim">背景のベール</string>
     <string name="appearance_horizontal">横の位置</string>
     <string name="appearance_vertical">縦の位置</string>
-    <string name="appearance_background_hint">ベールとコンテンツの不透明度を上げると文字が読みやすくなります。変更は保存後に適用されます。</string>
     <string name="appearance_preview">プレビュー</string>
     <string name="appearance_preview_story">夕暮れの光がページに差し込み、新たな物語が始まった。</string>
     <string name="appearance_preview_message">Message1</string>
@@ -1220,7 +1183,6 @@
     <string name="appearance_top_bar_transparency">メニューバーの透明度</string>
     <string name="appearance_bottom_bar_transparency">下部操作バーの透明度</string>
     <string name="appearance_content_transparency">コンテンツ領域の透明度</string>
-    <string name="appearance_transparency_hint" formatted="false">0% は不透明、100% は完全に透明です。文字とボタンは表示を維持します。ページの種類ごとに設定を保存します。</string>
     <string name="appearance_top_bar_blur">メニュー背景のぼかし</string>
     <string name="appearance_bottom_bar_blur">下部操作バー背景のぼかし</string>
     <string name="appearance_content_blur">コンテンツ領域のぼかし</string>
@@ -1229,12 +1191,9 @@
     <string name="appearance_save_changes_title">変更を保存しますか？</string>
     <string name="appearance_save_changes_message">この背景の変更を保存してから戻りますか？</string>
     <string name="appearance_general_background">共通ページ</string>
-    <string name="appearance_general_background_hint">アプリ情報とカラーテーマ以外のページに適用されます。チャット・グループチャット・ストーリーは「共通設定に従う」が有効な場合のみこれらの設定を継承し、各ページの画像を優先して、未設定の場合は共通の画像を使います。</string>
-    <string name="appearance_follow_general_hint">有効な場合は共通設定を使い、独自の画像がなければ共通の画像を使います。無効な場合は、このページ独自の設定と画像のみを使います。</string>
     <string name="appearance_preview_content">コンテンツ領域</string>
     <string name="appearance_follow_general">共通設定に従う</string>
     <string name="appearance_use_character_background">キャラクターの背景を使う</string>
-    <string name="appearance_character_background_hint">キャラクターの画像を優先し、未設定ならチャットの画像を使います。共通の画像を使うのは「共通設定に従う」が有効な場合のみです。</string>
     <string name="character_choose_background">キャラクターの背景を選択</string>
     <string name="character_remove_background">キャラクターの背景を削除</string>
 
@@ -1305,9 +1264,7 @@
     <string name="backup_experimental_title">試験的機能に関する注意</string>
     <string name="backup_experimental_desc">バックアップと復元は現在試験的な機能であり、端末間やバージョン間での完全な信頼性はまだ十分に検証されていません。重要なデータは安全に保管してください。復元を実行すると現在のすべてのデータが上書きされますので、ご注意ください。</string>
     <string name="backup_export_title">完全バックアップのエクスポート</string>
-    <string name="backup_export_desc">キャラクター、ストーリー、チャット、ワールドブック、モデル設定、API キー、環境設定、添付ファイルなどの全アプリデータを ZIP アーカイブにまとめてエクスポートします。</string>
     <string name="backup_restore_section_title">バックアップから復元</string>
-    <string name="backup_restore_section_desc">以前エクスポートした ZIP バックアップからすべてのアプリデータを復元します。復元を行うと現在のデータがすべて置き換えられ、RPClient が自動的に再起動します。</string>
     <string name="backup_security_title">セキュリティとプライバシーについて</string>
     <string name="backup_status_title">現在の状態</string>
     <string name="message_edit_separate_think">思考過程を分離</string>
@@ -1318,7 +1275,6 @@
     <string name="backup_restart_required">データを開き直すには RPClient の再起動が必要です。下の詳細を確認してから再起動してください。</string>
     <string name="backup_restart_now">RPClient を再起動</string>
     <string name="provider_system_prompt">モデルのシステムプロンプト</string>
-    <string name="provider_system_prompt_description">要約や接続テストを含む、このモデルのすべてのリクエストの先頭に追加されます。チャット、ストーリー、要約の入力トークン予算に含まれます。空欄の場合は追加されません。</string>
     <string name="provider_system_prompt_placeholder">このモデル専用の指示（任意）</string>
     <string name="json_export_label">エクスポート</string>
     <string name="json_export_working">ファイルをエクスポート中…</string>
@@ -1332,7 +1288,6 @@
     <string name="json_source_invalid">このログは整形できません。保存された原文を表示しています。</string>
     <string name="chat_include_character_examples">キャラクターカードの会話例を含める</string>
     <string name="image_crop_background_title">背景を切り抜く</string>
-    <string name="image_crop_background_helper">ピンチで拡大・縮小し、ドラッグして背景の範囲を調整</string>
     <string name="image_crop_ratio_screen">画面比率</string>
     <string name="image_crop_ratio_original">元の比率</string>
     <string name="appearance_background_working">背景設定を処理しています…</string>
@@ -1465,7 +1420,6 @@
     <string name="image_quality_high">高</string>
     <string name="image_quality_original">元画像の詳細</string>
     <string name="image_quality_ultra">超高</string>
-    <string name="image_quality_description">画像処理とトークン使用量は、モデルと画像サイズによって異なります。自動ではモデルの現在の設定を使用します。</string>
     <string name="image_error_detail">このモデルは選択した画像品質に対応していません。画像品質の設定を変更してください。</string>
     <string name="image_error_provider_format">このモデルはこの画像形式に対応していません。自動またはカスタム圧縮を使用し、画像を添付し直してください。</string>
     <string name="picker_choose">選択</string>
@@ -1739,13 +1693,9 @@
     <string name="agent_tool_capability">ネイティブツール呼び出し</string>
     <string name="agent_repeated_reads">繰り返しの読み取りで新しい情報が得られなかったため、ツールを無効にして最終返信を生成しました。</string>
     <string name="agent_unsupported_models">次のモデルではツール呼び出しが無効か未対応です：%1$s。別のモデルを選ぶか、Agent を無効にしてください。</string>
-    <string name="agent_enable_desc">返信前にワールドブック・記憶・シーン状態などのツールを利用できるようにします。</string>
-    <string name="agent_memory_read_only_desc">Agent は記憶の検索・閲覧のみ行え、書き込みや編集はできません。</string>
-    <string name="agent_auto_promote_desc">イベント以外の記憶を確認なしでキャラクター共通記憶へ昇格します。</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d 件有効</string>
     <string name="agent_limits_title">実行制限</string>
     <string name="agent_limits_summary">%1$d ラウンド · %2$d 回呼出 · %3$d%%</string>
-    <string name="agent_limit_watermark_desc">入力トークンが利用可能予算のこの割合に達するとコンテキスト圧縮を試行します。</string>
     <string name="agent_reset_defaults">初期値に戻す</string>
     <string name="agent_scene_title">シーン状態</string>
     <string name="agent_scene_revision">リビジョン %1$d</string>
@@ -1793,7 +1743,6 @@
     <string name="tool_settings_schema">引数スキーマ</string>
     <string name="tool_settings_subtitle">ローカルツール、HTTP 接続、Agent の共通設定を管理します。</string>
     <string name="tool_settings_test_failed">リクエストに失敗しました。接続を確認して再試行してください。</string>
-    <string name="tool_settings_test_hint">この引数と関連付けた認証情報を使用し、設定された送信先に実際のリクエストを送信します。</string>
     <string name="tool_settings_test_passed">リクエストと応答のマッピングに成功しました。</string>
     <string name="tool_settings_title">Agent ツール</string>
     <string name="tool_settings_too_large">応答または単一の結果がサイズ制限を超えています。</string>
@@ -1810,7 +1759,6 @@
     <string name="tool_settings_add_entry">項目を追加</string>
     <string name="tool_settings_advanced_mapping">高度なレスポンスマッピング</string>
     <string name="tool_settings_allow_private">ローカルネットワークを許可</string>
-    <string name="tool_settings_allow_private_desc">プライベート IP やローカルホストへの接続を許可します。URL リーダーには引き継がれません。</string>
     <string name="tool_settings_auth_api_key">API キー (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Bearer トークン</string>
     <string name="tool_settings_auth_bind_after_save">認証情報は端末内で個別に暗号化保存されます。まず接続を保存し、一覧から認証情報を設定してください。</string>
@@ -1874,7 +1822,6 @@
     <string name="tool_settings_field_name">出力フィールド名</string>
     <string name="tool_settings_field_pointer">取得元ポインタ (例: /title)</string>
     <string name="tool_settings_fields_title">抽出フィールド</string>
-    <string name="tool_settings_function_name_hint">小文字英数字、アンダースコア、ハイフン推奨</string>
     <string name="tool_settings_function_name_label">関数名 (モデル呼び出し用)</string>
     <string name="tool_settings_http_method">HTTP メソッド</string>
     <string name="tool_settings_lan_allow">ツールによるローカルネットワークへのアクセスを許可</string>
@@ -1935,7 +1882,6 @@
     <string name="agent_policy_save_failed">ポリシーを保存できませんでした。</string>
     <string name="agent_policy_tab_permissions">権限とツール</string>
     <string name="agent_policy_skip_external_confirmation">書き込みと後続の読み取りの確認を省略</string>
-    <string name="agent_policy_skip_external_confirmation_desc">オフにすると、リモートへの書き込みと、同じタスクで外部データを受け取った後の読み取りに確認が必要です。それ以前の読み取りには確認は不要です。</string>
     <string name="agent_policy_view">表示</string>
     <string name="agent_active_time_limit">エージェントの実行時間が上限に達しました</string>
     <string name="agent_proposal_evidence">破棄 · 本文に根拠なし</string>
@@ -1949,7 +1895,6 @@
     <string name="agent_balanced_desc">標準の上限ですべてのツールを使用します。</string>
     <string name="agent_policy_global">すべてのエージェント会話に適用</string>
     <string name="agent_publish_answer">グループに公開</string>
-    <string name="agent_publish_desc">全員にプレイヤーのメッセージとして回答が表示されます。</string>
     <string name="agent_present_characters">その場にいるキャラクター</string>
     <string name="agent_relationships">関係</string>
     <string name="agent_inventory_owner">所有者：%1$s</string>
@@ -1964,10 +1909,7 @@
     <string name="agent_attributes">能力値</string>
     <string name="agent_custom">カスタム項目</string>
     <string name="agent_raw_json">元の JSON を表示</string>
-    <string name="agent_limits_core_help">キャラクターは各ラウンドで複数のツールを使えます。呼び出しはツールごとに数え、モデルへのリクエストには最終返信も含みます。トークンは読み書きする文章量を制限します。稼働時間はプレイヤーの返答待ちを除き、タイムアウトは呼び出しごとに適用します。</string>
-    <string name="agent_limits_group_help">発言者全員でリクエスト数、トークン数、稼働時間を共有します。自動バッチ数は発言グループが連続で応答できる回数です。</string>
     <string name="mcp_servers">MCP サーバー</string>
-    <string name="mcp_setup_hint">Streamable HTTP または旧版 SSE の接続先を追加し、カタログを更新してサーバーを有効にすると、現在のカタログのツールがエージェントポリシーで既定で利用可能になります。</string>
     <string name="mcp_catalog">%1$s · ツール %2$d 件 · 非対応 %3$d 件</string>
     <string name="mcp_review_required">このツールを選択して、現在の定義を承認してください。</string>
     <string name="mcp_refresh_failed">MCP ツール一覧を読み込めません。接続先、プロトコル、ネットワーク権限を確認してください。</string>
@@ -1979,8 +1921,6 @@
     <string name="mcp_transport_label">通信方式</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE（旧版）</string>
-    <string name="mcp_transport_streamable_hint">推奨。最新の 2026-07-28 と 2025 Streamable HTTP を自動ネゴシエーションします。</string>
-    <string name="mcp_transport_sse_hint">旧版 2024-11-05 HTTP+SSE 形式の MCP サーバーに対応します。</string>
     <string name="mcp_server_url_label">サーバー URL</string>
     <string name="mcp_api_key_label">API キー</string>
     <string name="mcp_api_key_placeholder">キーを入力（Bearer Token として送信）</string>
@@ -1992,7 +1932,6 @@
     <string name="mcp_custom_headers_cleared_hint">保存すると保存済みのカスタムヘッダーが削除されます。</string>
     <string name="mcp_custom_headers_replace">ヘッダーを置換</string>
     <string name="mcp_network_security_section">ネットワークとセキュリティ</string>
-    <string name="mcp_allow_local_desc">HTTP・localhost・プライベート LAN 上の MCP サーバーへの接続を許可します。</string>
     <string name="mcp_protocol_version">プロトコルバージョン</string>
     <string name="mcp_status_enabled">有効</string>
     <string name="mcp_status_ready">接続済み</string>
@@ -2037,7 +1976,6 @@
     <string name="mcp_delete_server_title">MCP サーバーを削除</string>
     <string name="mcp_delete_server_message">MCP サーバー「%1$s」とローカル認証情報を削除しますか？許可済みのエージェントポリシーからこのツールを呼び出せなくなります。</string>
     <string name="mcp_enable_requires_refresh">有効にする前にサーバーカタログを更新してください。</string>
-    <string name="mcp_save_retest_hint">URL・通信方式・認証情報・ローカル許可を変更するとカタログがリセットされ、再有効化前に更新が必要です。</string>
     <string name="mcp_review_required_readonly">MCP サーバー設定でこのツールの現在の定義を承認してください。</string>
     <string name="mcp_status_pending_review">承認待ち</string>
     <string name="mcp_pending_review_count">%1$d 件の承認待ち</string>
@@ -2098,7 +2036,6 @@
     <string name="settings_agent_section">Agent とツール</string>
     <string name="settings_experience_section">チャットと執筆体験</string>
     <string name="settings_edit_user_identity">プロフィール詳細を編集</string>
-    <string name="settings_edit_user_identity_desc">表示名とペルソナ説明を設定</string>
     <string name="settings_switch_model">切替</string>
     <string name="settings_select_model_title">使用中のモデルを切り替え</string>
     <string name="settings_chat_models_title">チャットモデル管理</string>

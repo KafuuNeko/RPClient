@@ -387,17 +387,11 @@ private fun BasicPanel(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.enabled),
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Text(
-                    text = stringResource(R.string.enabled_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                )
-            }
+            Text(
+                text = stringResource(R.string.enabled),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+            )
             Switch(
                 checked = form.isEnabled,
                 onCheckedChange = { enabled ->
@@ -450,11 +444,6 @@ private fun ToolCallingCapabilityField(
                 )
             }
         }
-        Text(
-            text = stringResource(R.string.agent_model_capability_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-        )
     }
 }
 
@@ -499,11 +488,6 @@ private fun ImageInputCapabilityField(
                 )
             }
         }
-        Text(
-            text = stringResource(R.string.image_capability_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-        )
     }
 }
 
@@ -524,6 +508,7 @@ private fun ModelField(
                 LLMProviderEditUiIntent.ChangeModel(text).emit()
             },
             label = { Text(stringResource(R.string.model_name)) },
+            singleLine = true,
             trailingIcon = {
                 val loading = catalogState is LLMProviderEditModelCatalogState.Loading
                 IconButton(
@@ -568,14 +553,7 @@ private fun ModelCatalogSupportingView(
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
     when (state) {
-        LLMProviderEditModelCatalogState.Idle -> {
-            Text(
-                text = stringResource(R.string.model_manual_input_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                modifier = Modifier.padding(start = 4.dp),
-            )
-        }
+        LLMProviderEditModelCatalogState.Idle -> Unit
 
         LLMProviderEditModelCatalogState.Loading -> {
             Row(
@@ -1285,21 +1263,12 @@ private fun CollapsibleAdvancedPanel(
                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                 )
                 Spacer(modifier = Modifier.width(14.dp))
-                Column(
+                Text(
+                    text = stringResource(R.string.advanced_settings),
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.advanced_settings),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = stringResource(R.string.advanced_settings_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    )
-                }
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Icon(
                     imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                     contentDescription = null,
@@ -1376,11 +1345,6 @@ private fun CollapsibleAdvancedPanel(
                         onCheckedChange = { enabled ->
                             LLMProviderEditUiIntent.ToggleUseServerReportedUsage(enabled).emit()
                         },
-                    )
-                    Text(
-                        text = stringResource(R.string.provider_use_server_reported_usage_description),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     ModernCredentialControl(
@@ -1621,11 +1585,6 @@ private fun LocalTokenEstimatorSelector(
             label = { localTokenEstimatorType -> labels.getValue(localTokenEstimatorType) },
             onSelect = onSelect,
         )
-        Text(
-            text = stringResource(R.string.local_token_estimator_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -1661,11 +1620,6 @@ private fun TokenEstimateReserveSlider(
             onValueChange = { float -> onChange(float.roundToInt()) },
             valueRange = MIN_TOKEN_ESTIMATE_RESERVE_PERCENT.toFloat()..
                 MAX_TOKEN_ESTIMATE_RESERVE_PERCENT.toFloat(),
-        )
-        Text(
-            text = stringResource(R.string.token_estimate_reserve_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -1821,7 +1775,7 @@ private fun ModelTestStatus(
         )
         // 成功时显示模型返回的测试信息，失败提示保留本地化文案。
         val testStatusText = when (testState) {
-            LLMProviderEditTestState.None -> stringResource(R.string.send_short_message)
+            LLMProviderEditTestState.None -> null
             LLMProviderEditTestState.Testing -> stringResource(R.string.testing)
             is LLMProviderEditTestState.Success -> testState.message
                 ?: stringResource(R.string.test_success)
@@ -1834,16 +1788,18 @@ private fun ModelTestStatus(
                 },
             )
         }
-        val testStatusTextColor = when (testState) {
-            is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.error
-            is LLMProviderEditTestState.Success -> AccentEmeraldColor
-            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+        if (testStatusText != null) {
+            val testStatusTextColor = when (testState) {
+                is LLMProviderEditTestState.Failed -> MaterialTheme.colorScheme.error
+                is LLMProviderEditTestState.Success -> AccentEmeraldColor
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            }
+            Text(
+                text = testStatusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = testStatusTextColor,
+            )
         }
-        Text(
-            text = testStatusText,
-            style = MaterialTheme.typography.bodySmall,
-            color = testStatusTextColor,
-        )
     }
 }
 
@@ -2086,6 +2042,7 @@ private fun FormTextField(
         enabled = enabled,
         onValueChange = onChange,
         label = { Text(label) },
+        singleLine = minLines == 1,
         minLines = minLines,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         visualTransformation = visualTransformation,
@@ -2110,11 +2067,6 @@ private fun ProviderSystemPromptField(value: String, onChange: (String) -> Unit)
                 modifier = Modifier.weight(1f),
             )
         }
-        Text(
-            text = stringResource(R.string.provider_system_prompt_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         OutlinedTextField(
             value = value,
             onValueChange = onChange,
@@ -2321,11 +2273,6 @@ private fun ModernRequestBodyPatchControl(
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-            )
-            Text(
-                text = stringResource(R.string.request_body_patch_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(

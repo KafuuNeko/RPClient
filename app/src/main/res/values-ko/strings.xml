@@ -1,7 +1,6 @@
 <resources>
     <string name="back">뒤로</string>
     <string name="image_crop_title">프로필 사진 자르기</string>
-    <string name="image_crop_helper">핀치로 확대/축소하고 드래그하여 영역을 조정하세요</string>
     <string name="image_crop_load_failed">선택한 이미지를 열 수 없습니다.</string>
     <string name="image_crop_save_failed">자른 이미지를 저장할 수 없습니다.</string>
     <string name="image_crop_rotate">회전</string>
@@ -93,7 +92,6 @@
     <string name="parameter_preset_topp_rich">0.95 풍부</string>
     <string name="parameter_preset_topp_full">1.0 전체</string>
     <string name="streaming_response">스트리밍 응답</string>
-    <string name="new_session_desc">캐릭터, 메모 및 월드북 항목 선택</string>
     <string name="no_recent_chats">최근 대화 없음</string>
     <string name="no_recent_chats_desc">새 세션을 생성하여 대화를 시작해보세요.</string>
     <string name="no_recent_content">최근 콘텐츠 없음</string>
@@ -107,7 +105,6 @@
     <string name="summary_update_every_messages">메시지 수마다 업데이트</string>
     <string name="summary_by_context">컨텍스트 사용률에 따라 요약</string>
     <string name="summary_context_percent">입력 예산 임계값</string>
-    <string name="summary_context_percent_helper">잘라내기 전의 입력 추정치를 응답 토큰을 예약한 후의 예산과 비교합니다.</string>
     <string name="summary_target_words">대상 단어 수</string>
     <string name="summary_max_messages_per_request">요청당 최대 메시지 수</string>
     <string name="summary_max_messages_helper">0으로 설정 시 컨텍스트 제한량에 따라 결정됩니다</string>
@@ -409,7 +406,6 @@
     <string name="world_book_editor_subtitle">로컬 라이브러리에 저장된 로어북 메타데이터 및 모든 트리거 항목 편집</string>
     <string name="world_book_token_budget">로어북별 예산</string>
     <string name="world_book_budget_follow_global">전역 설정 따름</string>
-    <string name="world_book_budget_follow_global_helper">전역 월드 정보 예산을 사용하며 이 로어북에 추가 제한을 적용하지 않습니다</string>
     <string name="world_book_budget_fixed_tokens">고정 토큰</string>
     <string name="world_book_budget_tokens_helper">0보다 큰 고정 토큰 한도를 입력하세요</string>
     <string name="no_world_book_entries">항목 없음</string>
@@ -488,7 +484,6 @@
     <string name="quick_presets">빠른 프리셋</string>
     <string name="preset_custom">사용자 지정</string>
     <string name="advanced_settings">고급 설정 및 확장</string>
-    <string name="advanced_settings_desc">사용자 지정 헤더, 요청 본문 패치 및 라우팅</string>
     <string name="custom_headers_preview">사용자 지정 헤더 미리보기</string>
     <string name="request_body_patch_preview">요청 본문 패치 미리보기</string>
     <string name="basic_info">기본 정보</string>
@@ -499,7 +494,6 @@
     <string name="query_models">모델 조회</string>
     <string name="cancel_model_query">모델 조회 취소</string>
     <string name="querying_models">사용 가능한 모델을 조회하는 중…</string>
-    <string name="model_manual_input_hint">모델 ID를 직접 입력하거나 모델 서비스에서 조회하세요</string>
     <string name="available_models_found">사용 가능한 모델 %1$d개 · 선택</string>
     <string name="no_available_models_returned">텍스트 생성에 사용할 수 있는 모델이 반환되지 않았습니다. 모델 ID를 직접 입력할 수 있습니다</string>
     <string name="choose_model">모델 선택</string>
@@ -520,13 +514,11 @@
     <string name="model_context_kind_input">입력 한도</string>
     <string name="model_max_output_tokens">최대 출력 %1$,d</string>
     <string name="enabled">활성화됨</string>
-    <string name="enabled_desc">활성화 시 메인 페이지 설정에 표시됩니다</string>
     <string name="protocol">프로토콜</string>
     <string name="provider_type">공급자 유형</string>
     <string name="provider_send_temperature">temperature 전송</string>
     <string name="provider_send_top_p">top_p 전송</string>
     <string name="provider_use_server_reported_usage">서버 보고 토큰 사용량 사용</string>
-    <string name="provider_use_server_reported_usage_description">활성화하면 OpenAI, Gemini 또는 Anthropic이 보고한 토큰 사용량을 우선 사용하고 누락된 값만 추정합니다. 비활성화하면 모든 사용량을 로컬에서 추정합니다. OpenAI 호환 스트림은 활성화된 동안 사용량을 명시적으로 요청합니다.</string>
     <string name="prompt_post_processing_provider_title">모델 구성 프롬프트 후처리</string>
     <string name="custom_headers_json">사용자 정의 요청 헤더 JSON</string>
     <string name="request_body_patch_title">요청 본문 패치 JSON</string>
@@ -536,7 +528,6 @@
     <string name="reset_to_default">기본값으로 재설정</string>
     <string name="save">저장</string>
     <string name="model_test">모델 테스트</string>
-    <string name="send_short_message">연결 확인을 위해 짧은 메시지를 전송합니다</string>
     <string name="testing">테스트 중…</string>
     <string name="test">테스트</string>
 
@@ -564,11 +555,9 @@
     <string name="generation_params_invalid">생성 파라미터 형식이 잘못되었습니다</string>
     <string name="token_estimate_reserve">토큰 추정 여유분(%)</string>
     <string name="local_token_estimator">로컬 Token 추정기</string>
-    <string name="local_token_estimator_description">Prompt 예산 및 로컬 사용량 대체 추정에 사용됩니다. 자동 모드는 알려진 모델을 인식하며, 별칭을 인식하지 못하면 BPE를 고정 선택할 수 있습니다.</string>
     <string name="local_token_estimator_automatic">자동</string>
     <string name="local_token_estimator_cl100k">CL100K</string>
     <string name="local_token_estimator_o200k">O200K</string>
-    <string name="token_estimate_reserve_description">프록시 Tokenizer를 위한 컨텍스트 공간을 확보합니다. 값이 높을수록 초과 위험은 줄지만 보존되는 기록도 줄어듭니다. 정확한 Tokenizer는 이 값을 사용하지 않습니다.</string>
     <string name="token_estimate_reserve_invalid">토큰 추정 여유분은 0에서 50 사이의 정수여야 합니다</string>
     <string name="max_tokens_must_be_less_than_context">최대 토큰은 컨텍스트 토큰보다 작아야 합니다</string>
     <string name="model_query_unsupported">이 서비스는 모델 조회를 지원하지 않습니다. 모델 ID를 직접 입력하세요</string>
@@ -672,7 +661,6 @@
     <string name="group_chat_search_characters">캐릭터 검색</string>
     <string name="group_chat_turn_strategy">발언 전략</string>
     <string name="group_chat_allow_consecutive">연속 답변 허용</string>
-    <string name="group_chat_allow_consecutive_desc">같은 캐릭터가 연속으로 답변할 수 있습니다.</string>
     <string name="group_chat_no_matching_characters">일치하는 캐릭터가 없습니다</string>
     <string name="group_chat_ready_to_begin">시작할 수 있습니다</string>
     <string name="group_chat_select_at_least_two">두 명 이상 선택하세요</string>
@@ -682,10 +670,6 @@
     <string name="group_chat_strategy_natural">자연</string>
     <string name="group_chat_strategy_list">목록</string>
     <string name="group_chat_strategy_pooled">순환</string>
-    <string name="group_chat_strategy_manual_desc">매번 답변할 캐릭터를 직접 선택합니다.</string>
-    <string name="group_chat_strategy_natural_desc">이름 언급과 캐릭터의 활발함으로 참여자를 결정합니다.</string>
-    <string name="group_chat_strategy_list_desc">활성 멤버 모두가 표시 순서대로 답변합니다.</string>
-    <string name="group_chat_strategy_pooled_desc">이번 차례에 아직 말하지 않은 멤버를 우선해 한 명을 선택합니다.</string>
     <plurals name="group_chat_member_count">
         <item quantity="other">멤버 %1$d명</item>
     </plurals>
@@ -712,13 +696,9 @@
     <string name="group_chat_prompt_overrides_desc">비워 두면 전역 프롬프트 프리셋을 사용합니다.</string>
     <string name="group_chat_greeting_mode">시작 메시지</string>
     <string name="group_chat_greeting_random">각 캐릭터에서 무작위 선택</string>
-    <string name="group_chat_greeting_random_desc">선택한 각 캐릭터의 기본 또는 대체 인사말 중 하나를 무작위로 사용합니다.</string>
     <string name="group_chat_greeting_manual">캐릭터와 인사말 선택</string>
-    <string name="group_chat_greeting_manual_desc">지정한 캐릭터의 선택한 인사말로 시작합니다.</string>
     <string name="group_chat_greeting_custom">사용자 지정 시작 메시지</string>
-    <string name="group_chat_greeting_custom_desc">시작 메시지를 작성하고 보낼 캐릭터를 선택합니다.</string>
     <string name="group_chat_greeting_none">시작 메시지 사용 안 함</string>
-    <string name="group_chat_greeting_none_desc">빈 채팅방을 만들고 첫 사용자 메시지나 생성부터 시작합니다.</string>
     <string name="group_chat_greeting_choose_character">시작 캐릭터</string>
     <string name="group_chat_greeting_choose_message">인사말</string>
     <string name="group_chat_greeting_select_members_first">먼저 그룹 멤버를 선택하세요.</string>
@@ -729,7 +709,6 @@
     <string name="close">닫기</string>
     <string name="prompt_unknown_model">알 수 없는 모델</string>
     <string name="prompt_inspector_title">프롬프트 검사기</string>
-    <string name="prompt_inspector_subtitle">매크로, 후처리, 예산 트리밍 후의 최종 메시지</string>
     <string name="prompt_inspector_token_summary">%1$d / %2$d 입력 토큰 · 응답용으로 %3$d 예약</string>
     <string name="prompt_inspector_model">모델: %1$s</string>
     <string name="prompt_inspector_tokenizer">Tokenizer: %1$s · %2$s</string>
@@ -776,7 +755,6 @@
     <string name="regex_scope_global">전역</string>
     <string name="regex_scope_character">캐릭터</string>
     <string name="regex_authorization">스크립트 실행 허용</string>
-    <string name="regex_authorization_desc">내장 스크립트는 저장되지만 명시적으로 승인하기 전까지 실행되지 않습니다.</string>
     <string name="regex_no_scripts">이 범위에는 스크립트가 없습니다.</string>
     <string name="regex_unnamed">이름 없는 스크립트</string>
     <string name="regex_test_title">스크립트 테스트</string>
@@ -987,7 +965,6 @@
     <string name="story_summary_updated">스토리 요약이 업데이트되었습니다</string>
     <string name="prompt_source_story_summary">스토리 요약</string>
     <string name="request_extensions">요청 확장</string>
-    <string name="request_body_patch_description">공급자 고유 추론 설정을 포함한 추가 필드를 생성된 요청 본문에 병합합니다. RPClient가 관리하는 구조 및 생성 필드는 보호됩니다.</string>
     <string name="request_body_patch_json">요청 본문 Patch JSON</string>
     <string name="edit_request_body_patch">고급 JSON 편집</string>
     <string name="request_body_patch_editor_title">요청 본문 Patch 편집</string>
@@ -1021,11 +998,6 @@
     <string name="logic_and_all">AND(모두)</string>
     <string name="logic_not_any">NOT(하나 이상)</string>
     <string name="logic_not_all">NOT(모두)</string>
-    <string name="logic_and_any_helper">기본 키워드가 일치하고 보조 키워드가 하나 이상 일치해야 합니다.</string>
-    <string name="logic_and_all_helper">기본 키워드가 일치하고 모든 보조 키워드가 일치해야 합니다.</string>
-    <string name="logic_not_any_helper">기본 키워드가 일치해도 보조 키워드가 하나라도 일치하면 제외됩니다.</string>
-    <string name="logic_not_all_helper">기본 키워드가 일치해도 모든 보조 키워드가 일치하면 제외됩니다.</string>
-    <string name="entry_probability_helper">발동 조건을 충족했을 때 항목이 활성화될 확률입니다.</string>
     <string name="entry_matching_scope">검색 범위</string>
     <string name="entry_matching_scope_desc">이 항목을 트리거할 프롬프트 섹션을 선택하세요</string>
     <string name="entry_timing_recursion">타이밍 및 재귀</string>
@@ -1033,9 +1005,7 @@
     <string name="entry_group_name">그룹 이름</string>
     <string name="entry_group_weight">그룹 가중치</string>
     <string name="entry_use_group_scoring">그룹 점수 사용</string>
-    <string name="entry_use_group_scoring_desc">같은 그룹에서 키워드 일치 수가 더 많은 후보를 우선합니다.</string>
     <string name="entry_group_override">그룹 내 우선</string>
-    <string name="entry_group_override_desc">같은 그룹의 다른 후보보다 이 항목을 우선합니다.</string>
     <string name="entry_match_creator_notes">제작자 노트 매칭</string>
     <string name="tab_character_profile">프로필</string>
     <string name="tab_character_dialogue">대화</string>
@@ -1052,15 +1022,11 @@
     <string name="entry_matching_scope_select_all">전체 선택</string>
     <string name="entry_matching_scope_reset">초기화</string>
     <string name="entry_char_token_count">%1$d 자 · 약 %2$d 토큰</string>
-    <string name="entry_inclusion_group_desc">동일한 그룹명의 항목들은 상호 배타적으로 적용되며, 가장 점수가 높거나 가중 추첨된 후보만 선택됩니다.</string>
-    <string name="entry_timing_desc">일치 후 유지 턴 수(Sticky), 재사용 대기 턴 수 및 최초 발동 지연 턴 수를 제어합니다.</string>
     <string name="entry_group_badge">그룹: %1$s</string>
     <string name="primary_keywords_constant_desc">현재 항상 활성 항목이므로 키워드 검색을 건너뜁니다</string>
-    <string name="primary_keywords_conditional_desc">대화나 문맥에서 주요 키워드가 일치할 때 발동합니다</string>
     <string name="entry_scan_depth_desc">스캔할 이전 대화 턴 수 (0 또는 비워둘 시 전역 설정 상속)</string>
     <string name="entry_order_desc">정렬 우선순위 (값이 작을수록 프롬프트 앞쪽에 삽입)</string>
     <string name="entry_depth_desc">끝에서의 삽입 깊이 (아래에서 N번째 메시지 위치)</string>
-    <string name="entry_group_weight_desc">그룹 내 가중치 무작위 선택 가중치</string>
     <string name="entry_sticky_desc">일치 후 활성 상태를 유지할 턴 수 (비워둘 시 유지 안 함)</string>
     <string name="entry_cooldown_desc">비활성화 후 재발동까지 대기할 쿨다운 턴 수 (비워둘 시 없음)</string>
     <string name="entry_delay_desc">최초 발동이 허용되기까지 대기할 턴 수 (비워둘 시 없음)</string>
@@ -1080,7 +1046,6 @@
     <string name="generation_error_summary_provider_unavailable_named">선택한 “%1$s” 요약 모델 설정이 비활성화되었습니다.</string>
     <string name="follow_global_model">전역 모델 따르기</string>
     <string name="character_model_config">캐릭터 모델 설정</string>
-    <string name="character_model_config_helper">이 캐릭터의 답변에 사용합니다. 비활성화된 설정도 변경할 때까지 연결이 유지됩니다.</string>
     <string name="summary_model_config">요약 모델 설정</string>
     <string name="unnamed_model_config">이름 없는 모델 설정</string>
     <string name="disabled_model_config_format">%1$s(비활성화됨)</string>
@@ -1126,7 +1091,6 @@
     <string name="image_capability_auto">자동</string>
     <string name="image_capability_supported">지원</string>
     <string name="image_capability_unsupported">지원 안 함</string>
-    <string name="image_capability_hint">알 수 없는 모델도 시도할 수 있습니다. 이미지는 절대 조용히 누락되지 않습니다.</string>
     <string name="attach_images">이미지 추가</string>
     <string name="message_image">메시지 이미지</string>
     <string name="image_missing">이미지 없음</string>
@@ -1208,7 +1172,6 @@
     <string name="appearance_scrim">배경 덮개</string>
     <string name="appearance_horizontal">가로 위치</string>
     <string name="appearance_vertical">세로 위치</string>
-    <string name="appearance_background_hint">덮개와 콘텐츠의 불투명도를 높이면 글자가 더 잘 보입니다. 변경 사항은 저장 후 적용됩니다.</string>
     <string name="appearance_preview">미리 보기</string>
     <string name="appearance_preview_story">저녁빛이 책장 위로 번지고 새로운 이야기가 시작되었다.</string>
     <string name="appearance_preview_message">Message1</string>
@@ -1219,7 +1182,6 @@
     <string name="appearance_top_bar_transparency">메뉴 바 투명도</string>
     <string name="appearance_bottom_bar_transparency">하단 작업 바 투명도</string>
     <string name="appearance_content_transparency">콘텐츠 영역 투명도</string>
-    <string name="appearance_transparency_hint" formatted="false">0%는 불투명, 100%는 완전 투명입니다. 텍스트와 버튼은 계속 표시됩니다. 페이지 유형별로 설정이 저장됩니다.</string>
     <string name="appearance_top_bar_blur">메뉴 배경 흐림</string>
     <string name="appearance_bottom_bar_blur">하단 작업 바 배경 흐림</string>
     <string name="appearance_content_blur">콘텐츠 영역 흐림</string>
@@ -1228,12 +1190,9 @@
     <string name="appearance_save_changes_title">변경 사항을 저장할까요?</string>
     <string name="appearance_save_changes_message">나가기 전에 이 배경의 변경 사항을 저장할까요?</string>
     <string name="appearance_general_background">공통 페이지</string>
-    <string name="appearance_general_background_hint">정보 및 색상 테마 페이지를 제외한 모든 페이지에 적용됩니다. 채팅, 그룹 채팅, 스토리는 공통 설정 따르기가 켜져 있을 때만 이 설정을 상속하며, 각 페이지의 이미지를 우선 사용하고 없으면 공통 이미지를 사용합니다.</string>
-    <string name="appearance_follow_general_hint">켜면 공통 설정을 사용하고, 페이지에 별도 이미지가 없으면 공통 이미지를 사용합니다. 끄면 이 페이지의 설정과 이미지만 사용합니다.</string>
     <string name="appearance_preview_content">콘텐츠 영역</string>
     <string name="appearance_follow_general">공통 설정 따르기</string>
     <string name="appearance_use_character_background">캐릭터 배경 사용</string>
-    <string name="appearance_character_background_hint">캐릭터 이미지가 있으면 우선 사용하고, 없으면 채팅 이미지를 사용합니다. 공통 이미지는 공통 설정 따르기가 켜져 있을 때만 사용합니다.</string>
     <string name="character_choose_background">캐릭터 배경 선택</string>
     <string name="character_remove_background">캐릭터 배경 제거</string>
 
@@ -1304,9 +1263,7 @@
     <string name="backup_experimental_title">실험적 기능 안내</string>
     <string name="backup_experimental_desc">백업 및 복원은 현재 실험적 기능이며, 기기 및 버전 간 백업 및 복원의 완전한 신뢰성은 아직 충분히 검증되지 않았습니다. 중요한 데이터는 안전하게 보관해 주십시오. 복원 시 현재의 모든 데이터가 덮어쓰기되므로 주의하시기 바랍니다.</string>
     <string name="backup_export_title">전체 백업 내보내기</string>
-    <string name="backup_export_desc">캐릭터, 스토리, 대화, 월드북, 모델 설정, API 키, 환경설정 및 첨부파일을 포함한 모든 앱 데이터를 ZIP 아카이브로 내보냅니다.</string>
     <string name="backup_restore_section_title">백업에서 복원</string>
-    <string name="backup_restore_section_desc">이전에 내보낸 ZIP 백업 파일에서 모든 앱 데이터를 복원합니다. 복원하면 현재 데이터가 모두 대체되며 RPClient가 자동으로 다시 시작됩니다.</string>
     <string name="backup_security_title">보안 및 개인정보 안내</string>
     <string name="backup_status_title">현재 상태</string>
     <string name="message_edit_separate_think">사고 과정 분리</string>
@@ -1317,7 +1274,6 @@
     <string name="backup_restart_required">데이터를 다시 열려면 RPClient를 다시 시작해야 합니다. 아래 세부 정보를 확인한 뒤 다시 시작하세요.</string>
     <string name="backup_restart_now">RPClient 다시 시작</string>
     <string name="provider_system_prompt">모델 시스템 프롬프트</string>
-    <string name="provider_system_prompt_description">요약과 연결 테스트를 포함하여 이 모델의 모든 요청 맨 앞에 추가됩니다. 채팅, 스토리, 요약의 입력 예산에 포함됩니다. 비워 두면 추가되지 않습니다.</string>
     <string name="provider_system_prompt_placeholder">이 모델에 사용할 지침 (선택 사항)</string>
     <string name="json_export_label">내보내기</string>
     <string name="json_export_working">파일 내보내는 중…</string>
@@ -1331,7 +1287,6 @@
     <string name="json_source_invalid">이 로그는 서식을 지정할 수 없습니다. 저장된 원문을 표시합니다.</string>
     <string name="chat_include_character_examples">캐릭터 카드의 대화 예시 포함</string>
     <string name="image_crop_background_title">배경 자르기</string>
-    <string name="image_crop_background_helper">두 손가락으로 확대하거나 축소하고 드래그하여 배경 영역을 조정하세요</string>
     <string name="image_crop_ratio_screen">화면 비율</string>
     <string name="image_crop_ratio_original">원본 비율</string>
     <string name="appearance_background_working">배경 설정 처리 중…</string>
@@ -1464,7 +1419,6 @@
     <string name="image_quality_high">높음</string>
     <string name="image_quality_original">원본 세부 정보</string>
     <string name="image_quality_ultra">매우 높음</string>
-    <string name="image_quality_description">이미지 처리와 토큰 사용량은 모델 및 이미지 크기에 따라 달라집니다. 자동은 현재 모델 설정을 유지합니다.</string>
     <string name="image_error_detail">이 모델은 선택한 이미지 품질을 지원하지 않습니다. 이미지 품질 설정을 변경하세요.</string>
     <string name="image_error_provider_format">이 모델은 이 이미지 형식을 지원하지 않습니다. 자동 또는 사용자 지정 압축을 사용하고 이미지를 다시 첨부하세요.</string>
     <string name="picker_choose">선택</string>
@@ -1738,13 +1692,9 @@
     <string name="agent_tool_capability">기본 도구 호출</string>
     <string name="agent_repeated_reads">반복 읽기에서 새로운 정보를 얻지 못했습니다. 최종 답변을 위해 도구를 비활성화했습니다.</string>
     <string name="agent_unsupported_models">다음 모델은 도구 호출이 비활성화되었거나 지원되지 않습니다: %1$s. 다른 모델을 선택하거나 Agent를 끄세요.</string>
-    <string name="agent_enable_desc">답변 전에 월드북, 기억, 장면 상태 등의 도구를 호출할 수 있도록 허용합니다.</string>
-    <string name="agent_memory_read_only_desc">Agent가 기억을 검색하고 읽을 수만 있으며 쓰거나 수정할 수 없습니다.</string>
-    <string name="agent_auto_promote_desc">사건 외 기억을 매번 확인하지 않고 캐릭터 공통 기억으로 자동 승격합니다.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d개 사용</string>
     <string name="agent_limits_title">실행 제한</string>
     <string name="agent_limits_summary">%1$d라운드 · %2$d회 호출 · %3$d%%</string>
-    <string name="agent_limit_watermark_desc">입력 토큰이 가용 예산의 이 비율에 도달하면 이전 대화 압축을 시도합니다.</string>
     <string name="agent_reset_defaults">기본값 복원</string>
     <string name="agent_scene_title">장면 상태</string>
     <string name="agent_scene_revision">리비전 %1$d</string>
@@ -1792,7 +1742,6 @@
     <string name="tool_settings_schema">매개변수 스키마</string>
     <string name="tool_settings_subtitle">로컬 도구, HTTP 연결 및 Agent 공통 설정을 관리합니다.</string>
     <string name="tool_settings_test_failed">요청에 실패했습니다. 연결을 확인하고 다시 시도하세요.</string>
-    <string name="tool_settings_test_hint">이 인수와 연결된 자격 증명으로 설정된 대상에 실제 요청을 보냅니다.</string>
     <string name="tool_settings_test_passed">요청 및 응답 매핑에 성공했습니다.</string>
     <string name="tool_settings_title">Agent 도구</string>
     <string name="tool_settings_too_large">응답 또는 단일 결과가 크기 제한을 초과했습니다.</string>
@@ -1809,7 +1758,6 @@
     <string name="tool_settings_add_entry">항목 추가</string>
     <string name="tool_settings_advanced_mapping">고급 응답 매핑</string>
     <string name="tool_settings_allow_private">로컬 네트워크 주소 허용</string>
-    <string name="tool_settings_allow_private_desc">사설 IP 대역(localhost, LAN 등)을 허용합니다. URL 리더에는 상속되지 않습니다.</string>
     <string name="tool_settings_auth_api_key">API 키 (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Bearer 토큰</string>
     <string name="tool_settings_auth_bind_after_save">비밀 키는 기기에 별도로 암호화되어 저장됩니다. 먼저 연결을 저장한 뒤 목록에서 자격 증명을 연결하세요.</string>
@@ -1873,7 +1821,6 @@
     <string name="tool_settings_field_name">출력 필드</string>
     <string name="tool_settings_field_pointer">원본 포인터 (예: /title)</string>
     <string name="tool_settings_fields_title">추출 필드</string>
-    <string name="tool_settings_function_name_hint">소문자, 숫자, 밑줄 또는 하이픈 권장</string>
     <string name="tool_settings_function_name_label">함수 이름 (모델 호출용)</string>
     <string name="tool_settings_http_method">HTTP 메서드</string>
     <string name="tool_settings_lan_allow">도구의 로컬 네트워크 액세스 허용</string>
@@ -1934,7 +1881,6 @@
     <string name="agent_policy_save_failed">정책을 저장할 수 없습니다.</string>
     <string name="agent_policy_tab_permissions">권한 및 도구</string>
     <string name="agent_policy_skip_external_confirmation">쓰기 및 후속 읽기 확인 생략</string>
-    <string name="agent_policy_skip_external_confirmation_desc">끄면 원격 쓰기와 같은 작업에서 외부 데이터를 받은 후의 읽기에 확인을 요청합니다. 그 전의 읽기에는 확인이 필요하지 않습니다.</string>
     <string name="agent_policy_view">보기</string>
     <string name="agent_active_time_limit">에이전트 실행 시간이 한도에 도달했습니다</string>
     <string name="agent_proposal_evidence">폐기됨 · 근거 없음</string>
@@ -1948,7 +1894,6 @@
     <string name="agent_balanced_desc">표준 한도로 모든 도구를 사용합니다.</string>
     <string name="agent_policy_global">모든 에이전트 대화에 적용</string>
     <string name="agent_publish_answer">그룹에 공개</string>
-    <string name="agent_publish_desc">모든 구성원이 플레이어 메시지로 답변을 볼 수 있습니다.</string>
     <string name="agent_present_characters">현재 장면의 캐릭터</string>
     <string name="agent_relationships">관계</string>
     <string name="agent_inventory_owner">소유자: %1$s</string>
@@ -1963,10 +1908,7 @@
     <string name="agent_attributes">속성</string>
     <string name="agent_custom">사용자 지정 항목</string>
     <string name="agent_raw_json">원본 JSON 보기</string>
-    <string name="agent_limits_core_help">캐릭터는 한 라운드에서 여러 도구를 쓸 수 있습니다. 호출 수는 도구마다 따로 세며 모델 요청에는 최종 답변도 포함됩니다. 토큰은 읽고 쓰는 글의 양을 제한합니다. 실행 시간에서 플레이어 응답 대기는 제외되며 시간 초과는 호출마다 적용됩니다.</string>
-    <string name="agent_limits_group_help">모든 발언자가 요청 수, 토큰, 시간을 공유합니다. 자동 배치 수는 연이어 응답할 수 있는 발언자 그룹 수입니다.</string>
     <string name="mcp_servers">MCP 서버</string>
-    <string name="mcp_setup_hint">Streamable HTTP 또는 구버전 SSE 엔드포인트를 추가하고 카탈로그를 새로 고친 뒤 서버를 활성화하면, 현재 카탈로그의 도구를 에이전트 정책에서 기본적으로 사용할 수 있습니다.</string>
     <string name="mcp_catalog">%1$s · 도구 %2$d개 · 호환되지 않음 %3$d개</string>
     <string name="mcp_review_required">이 도구를 선택하여 현재 정의를 승인하세요.</string>
     <string name="mcp_refresh_failed">MCP 도구 목록을 읽을 수 없습니다. 엔드포인트, 프로토콜, 네트워크 접근 권한을 확인하세요.</string>
@@ -1978,8 +1920,6 @@
     <string name="mcp_transport_label">전송 방식</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE(구버전)</string>
-    <string name="mcp_transport_streamable_hint">권장. 최신 2026-07-28 및 2025 Streamable HTTP를 자동 협상합니다.</string>
-    <string name="mcp_transport_sse_hint">구버전 2024-11-05 HTTP+SSE MCP 서버와 호환됩니다.</string>
     <string name="mcp_server_url_label">서버 주소</string>
     <string name="mcp_api_key_label">API 키</string>
     <string name="mcp_api_key_placeholder">키 입력 (Bearer Token으로 전송)</string>
@@ -1991,7 +1931,6 @@
     <string name="mcp_custom_headers_cleared_hint">저장 시 기존 사용자 지정 헤더가 삭제됩니다.</string>
     <string name="mcp_custom_headers_replace">헤더 교체</string>
     <string name="mcp_network_security_section">네트워크 및 보안</string>
-    <string name="mcp_allow_local_desc">HTTP, localhost 또는 사설 LAN MCP 서버 연결을 허용합니다.</string>
     <string name="mcp_protocol_version">프로토콜 버전</string>
     <string name="mcp_status_enabled">활성화됨</string>
     <string name="mcp_status_ready">연결됨</string>
@@ -2036,7 +1975,6 @@
     <string name="mcp_delete_server_title">MCP 서버 삭제</string>
     <string name="mcp_delete_server_message">MCP 서버 \"%1$s\" 및 로컬 자격 증명을 삭제할까요? 승인된 에이전트 정책에서 더 이상 도구를 호출할 수 없습니다.</string>
     <string name="mcp_enable_requires_refresh">서버를 활성화하기 전에 먼저 카탈로그를 새로 고치세요.</string>
-    <string name="mcp_save_retest_hint">주소, 전송 방식, 자격 증명 또는 로컬 네트워크 설정을 변경하면 카탈로그가 초기화되며 다시 활성화하기 전에 새로 고침이 필요합니다.</string>
     <string name="mcp_review_required_readonly">MCP 서버 설정에서 이 도구의 현재 정의를 승인하세요.</string>
     <string name="mcp_status_pending_review">승인 필요</string>
     <string name="mcp_pending_review_count">%1$d개 승인 대기</string>
@@ -2097,7 +2035,6 @@
     <string name="settings_agent_section">Agent 및 도구</string>
     <string name="settings_experience_section">대화 및 집필 환경</string>
     <string name="settings_edit_user_identity">프로필 세부 정보 편집</string>
-    <string name="settings_edit_user_identity_desc">표시 이름 및 페르소나 설명 설정</string>
     <string name="settings_switch_model">전환</string>
     <string name="settings_select_model_title">활성 모델 전환</string>
     <string name="settings_chat_models_title">대화 모델 관리</string>

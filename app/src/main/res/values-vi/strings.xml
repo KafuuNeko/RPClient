@@ -1,7 +1,6 @@
 <resources>
     <string name="back">Quay lại</string>
     <string name="image_crop_title">Cắt ảnh đại diện</string>
-    <string name="image_crop_helper">Chụm để thu phóng và kéo để điều chỉnh vùng ảnh đại diện</string>
     <string name="image_crop_load_failed">Không thể mở hình ảnh đã chọn.</string>
     <string name="image_crop_save_failed">Không thể lưu hình ảnh đã chỉnh sửa.</string>
     <string name="image_crop_rotate">Xoay</string>
@@ -93,7 +92,6 @@
     <string name="parameter_preset_topp_rich">0.95 Phong phú</string>
     <string name="parameter_preset_topp_full">1.0 Tối đa</string>
     <string name="streaming_response">Phản hồi dạng luồng</string>
-    <string name="new_session_desc">Chọn nhân vật, ghi chú và các mục sách thế giới</string>
     <string name="no_recent_chats">Không có cuộc trò chuyện gần đây</string>
     <string name="no_recent_chats_desc">Tạo một phiên để bắt đầu cuộc trò chuyện mới.</string>
     <string name="no_recent_content">Không có nội dung gần đây</string>
@@ -107,7 +105,6 @@
     <string name="summary_update_every_messages">Cập nhật sau mỗi số tin nhắn</string>
     <string name="summary_by_context">Tóm tắt theo mức sử dụng ngữ cảnh</string>
     <string name="summary_context_percent">Ngưỡng ngân sách đầu vào</string>
-    <string name="summary_context_percent_helper">So sánh đầu vào ước tính trước khi cắt bớt với ngân sách còn lại sau khi dành token cho phản hồi.</string>
     <string name="summary_target_words">Số từ mục tiêu</string>
     <string name="summary_max_messages_per_request">Số tin nhắn tối đa mỗi yêu cầu</string>
     <string name="summary_max_messages_helper">0 để ngân sách ngữ cảnh tự quyết định</string>
@@ -410,7 +407,6 @@ Thất bại: %2$d</string>
     <string name="world_book_editor_subtitle">Chỉnh sửa siêu dữ liệu sách thế giới và từng mục kích hoạt được lưu trong thư viện cục bộ</string>
     <string name="world_book_token_budget">Ngân sách cuốn sách</string>
     <string name="world_book_budget_follow_global">Theo toàn cục</string>
-    <string name="world_book_budget_follow_global_helper">Sử dụng ngân sách Sách thế giới toàn cục mà không thêm giới hạn riêng cho sách này</string>
     <string name="world_book_budget_fixed_tokens">Token cố định</string>
     <string name="world_book_budget_tokens_helper">Nhập giới hạn token cố định (số dương) cho cuốn sách này</string>
     <string name="no_world_book_entries">Không có mục nào</string>
@@ -496,11 +492,6 @@ Thất bại: %2$d</string>
     <string name="logic_and_all">AND (Tất cả)</string>
     <string name="logic_not_any">NOT (Bất kỳ)</string>
     <string name="logic_not_all">NOT (Tất cả)</string>
-    <string name="logic_and_any_helper">Khớp từ khóa chính, và ít nhất một từ khóa phụ khớp.</string>
-    <string name="logic_and_all_helper">Khớp từ khóa chính, và tất cả từ khóa phụ phải khớp.</string>
-    <string name="logic_not_any_helper">Khớp từ khóa chính, nhưng bị loại trừ nếu có bất kỳ từ khóa phụ nào khớp.</string>
-    <string name="logic_not_all_helper">Khớp từ khóa chính, nhưng bị loại trừ nếu tất cả từ khóa phụ đều khớp.</string>
-    <string name="entry_probability_helper">Xác suất kích hoạt khi đáp ứng các điều kiện.</string>
     <string name="entry_matching_scope">Phạm vi quét khớp</string>
     <string name="entry_matching_scope_desc">Chọn các phần ngữ cảnh prompt tham gia quét từ khóa</string>
     <string name="entry_timing_recursion">Thời gian &amp; Đệ quy</string>
@@ -508,9 +499,7 @@ Thất bại: %2$d</string>
     <string name="entry_group_name">Tên nhóm</string>
     <string name="entry_group_weight">Trọng số nhóm</string>
     <string name="entry_use_group_scoring">Sử dụng tính điểm nhóm</string>
-    <string name="entry_use_group_scoring_desc">Ưu tiên các ứng viên có nhiều từ khóa khớp hơn trong cùng một nhóm.</string>
     <string name="entry_group_override">Ghi đè nhóm</string>
-    <string name="entry_group_override_desc">Ưu tiên mục này hơn các ứng viên khác trong cùng nhóm.</string>
     <string name="entry_match_creator_notes">Khớp ghi chú người tạo</string>
     <string name="tab_character_profile">Hồ sơ</string>
     <string name="tab_character_dialogue">Đối thoại</string>
@@ -527,15 +516,11 @@ Thất bại: %2$d</string>
     <string name="entry_matching_scope_select_all">Chọn tất cả</string>
     <string name="entry_matching_scope_reset">Đặt lại</string>
     <string name="entry_char_token_count">%1$d ký tự · ~%2$d token</string>
-    <string name="entry_inclusion_group_desc">Các mục có cùng tên nhóm sẽ loại trừ lẫn nhau; chỉ một mục ứng viên được chọn.</string>
-    <string name="entry_timing_desc">Kiểm soát thời gian duy trì kích hoạt (Sticky), thời gian hồi chiêu và độ trễ kích hoạt theo lượt hội thoại.</string>
     <string name="entry_group_badge">Nhóm: %1$s</string>
     <string name="primary_keywords_constant_desc">Hiện tại luôn kích hoạt; việc quét từ khóa được bỏ qua</string>
-    <string name="primary_keywords_conditional_desc">Kích hoạt khi bất kỳ từ khóa chính nào khớp với đối thoại hoặc ngữ cảnh</string>
     <string name="entry_scan_depth_desc">Quét các lượt tin nhắn lịch sử (0 hoặc để trống sẽ kế thừa toàn cục)</string>
     <string name="entry_order_desc">Ưu tiên sắp xếp (giá trị nhỏ hơn sẽ được chèn sớm hơn vào prompt)</string>
     <string name="entry_depth_desc">Độ sâu chèn từ cuối (tại tin nhắn thứ N tính từ dưới lên)</string>
-    <string name="entry_group_weight_desc">Trọng số lựa chọn ngẫu nhiên có trọng số trong nhóm</string>
     <string name="entry_sticky_desc">Số lượt duy trì kích hoạt sau khi khớp (để trống nếu không dùng)</string>
     <string name="entry_cooldown_desc">Số lượt hồi chiêu trước lần kích hoạt tiếp theo (để trống nếu không dùng)</string>
     <string name="entry_delay_desc">Số lượt trì hoãn trước khi cho phép kích hoạt lần đầu (để trống nếu không dùng)</string>
@@ -569,7 +554,6 @@ Thất bại: %2$d</string>
     <string name="quick_presets">Mẫu cấu hình nhanh</string>
     <string name="preset_custom">Tùy chỉnh</string>
     <string name="advanced_settings">Nâng cao &amp; Mở rộng</string>
-    <string name="advanced_settings_desc">Tiêu đề tùy chỉnh, JSON Patch yêu cầu và định tuyến</string>
     <string name="custom_headers_preview">Xem trước tiêu đề tùy chỉnh</string>
     <string name="request_body_patch_preview">Xem trước Patch thân yêu cầu</string>
     <string name="basic_info">Thông tin cơ bản</string>
@@ -580,7 +564,6 @@ Thất bại: %2$d</string>
     <string name="query_models">Truy vấn mô hình</string>
     <string name="cancel_model_query">Hủy truy vấn mô hình</string>
     <string name="querying_models">Đang truy vấn các mô hình khả dụng…</string>
-    <string name="model_manual_input_hint">Nhập ID mô hình thủ công hoặc truy vấn từ dịch vụ mô hình</string>
     <string name="available_models_found">Tìm thấy %1$d mô hình khả dụng · Chọn</string>
     <string name="no_available_models_returned">Không có mô hình tạo văn bản nào được trả về; bạn vẫn có thể nhập ID thủ công</string>
     <string name="choose_model">Chọn mô hình</string>
@@ -601,13 +584,11 @@ Thất bại: %2$d</string>
     <string name="model_context_kind_input">Giới hạn đầu vào</string>
     <string name="model_max_output_tokens">Đầu ra tối đa %1$,d</string>
     <string name="enabled">Đã bật</string>
-    <string name="enabled_desc">Sẽ xuất hiện trong cài đặt trang chính sau khi bật</string>
     <string name="protocol">Giao thức</string>
     <string name="provider_type">Loại nhà cung cấp</string>
     <string name="provider_send_temperature">Gửi temperature</string>
     <string name="provider_send_top_p">Gửi top_p</string>
     <string name="provider_use_server_reported_usage">Sử dụng lượng token do máy chủ báo cáo</string>
-    <string name="provider_use_server_reported_usage_description">Khi bật, lượng token do OpenAI, Gemini hoặc Anthropic báo cáo sẽ được ưu tiên và chỉ ước tính các giá trị bị thiếu. Khi tắt, tất cả mức sử dụng được ước tính cục bộ. Các luồng tương thích OpenAI sẽ yêu cầu rõ ràng lượng token khi được bật.</string>
     <string name="prompt_post_processing_provider_title">Hậu xử lý prompt của cấu hình mô hình</string>
     <string name="custom_headers_json">JSON tiêu đề yêu cầu tùy chỉnh</string>
     <string name="credential_not_set">Chưa cấu hình</string>
@@ -629,7 +610,6 @@ Thất bại: %2$d</string>
     <string name="request_body_patch_status_default">Cấu trúc yêu cầu mặc định ({})</string>
     <string name="reset">Đặt lại</string>
     <string name="reset_to_default">Đặt lại</string>
-    <string name="request_body_patch_description">Hợp nhất các trường bổ sung, bao gồm cài đặt suy luận gốc của nhà cung cấp, vào thân yêu cầu được tạo. RPClient bảo vệ các trường cấu trúc và tạo nội dung do ứng dụng quản lý.</string>
     <string name="request_body_patch_json">JSON Patch thân yêu cầu</string>
     <string name="edit_request_body_patch">Chỉnh sửa</string>
     <string name="request_body_patch_editor_title">Chỉnh sửa JSON Patch thân yêu cầu</string>
@@ -640,7 +620,6 @@ Thất bại: %2$d</string>
     <string name="openrouter_session_affinity_note">Ở chế độ Tự động, RPClient sẽ gửi một ID phiên ẩn danh và ổn định cho mỗi cuộc trò chuyện để định tuyến cố định. Thứ tự nhà cung cấp thượng nguồn ưu tiên sẽ được áp dụng trước khi được bật.</string>
     <string name="save">Lưu</string>
     <string name="model_test">Kiểm tra mô hình</string>
-    <string name="send_short_message">Gửi một tin nhắn ngắn để xác minh kết nối</string>
     <string name="testing">Đang kiểm tra…</string>
     <string name="test">Kiểm tra</string>
 
@@ -668,11 +647,9 @@ Thất bại: %2$d</string>
     <string name="generation_params_invalid">Định dạng tham số tạo văn bản không hợp lệ</string>
     <string name="token_estimate_reserve">Dự phòng ước tính token (%)</string>
     <string name="local_token_estimator">Công cụ ước tính token cục bộ</string>
-    <string name="local_token_estimator_description">Dùng cho ngân sách prompt và dự phòng ước tính cục bộ. Tự động nhận diện các mô hình đã biết; chọn BPE cố định khi tên bí danh không được nhận diện.</string>
     <string name="local_token_estimator_automatic">Tự động</string>
     <string name="local_token_estimator_cl100k">CL100K</string>
     <string name="local_token_estimator_o200k">O200K</string>
-    <string name="token_estimate_reserve_description">Dự trữ không gian ngữ cảnh cho các tokenizer proxy. Giá trị cao hơn giúp giảm nguy cơ tràn ngữ cảnh nhưng giữ lại ít lịch sử hơn; tokenizer chính xác sẽ bỏ qua giá trị này.</string>
     <string name="token_estimate_reserve_invalid">Dự phòng ước tính token phải là số nguyên từ 0 đến 50</string>
     <string name="max_tokens_must_be_less_than_context">Token tối đa phải nhỏ hơn token ngữ cảnh</string>
     <string name="model_query_unsupported">Dịch vụ này không hỗ trợ truy vấn mô hình; vui lòng nhập ID mô hình thủ công</string>
@@ -776,7 +753,6 @@ Thất bại: %2$d</string>
     <string name="group_chat_search_characters">Tìm kiếm nhân vật</string>
     <string name="group_chat_turn_strategy">Chiến lược lượt phát ngôn</string>
     <string name="group_chat_allow_consecutive">Cho phép trả lời liên tiếp</string>
-    <string name="group_chat_allow_consecutive_desc">Cùng một nhân vật có thể trả lời hai lần liên tiếp.</string>
     <string name="group_chat_no_matching_characters">Không có nhân vật phù hợp</string>
     <string name="group_chat_ready_to_begin">Sẵn sàng bắt đầu</string>
     <string name="group_chat_select_at_least_two">Chọn ít nhất hai</string>
@@ -786,10 +762,6 @@ Thất bại: %2$d</string>
     <string name="group_chat_strategy_natural">Tự nhiên</string>
     <string name="group_chat_strategy_list">Theo danh sách</string>
     <string name="group_chat_strategy_pooled">Luân phiên</string>
-    <string name="group_chat_strategy_manual_desc">Bạn tự chọn chính xác người trả lời trong mỗi lượt.</string>
-    <string name="group_chat_strategy_natural_desc">Việc nhắc tên và mức độ nói nhiều của nhân vật sẽ quyết định người tham gia.</string>
-    <string name="group_chat_strategy_list_desc">Mọi thành viên hoạt động sẽ trả lời theo thứ tự hiển thị.</string>
-    <string name="group_chat_strategy_pooled_desc">Một thành viên trả lời, ưu tiên các nhân vật chưa nói trong lượt này.</string>
     <plurals name="group_chat_member_count">
         <item quantity="other">%1$d thành viên</item>
     </plurals>
@@ -816,13 +788,9 @@ Thất bại: %2$d</string>
     <string name="group_chat_prompt_overrides_desc">Để trống một trường để kế thừa cấu hình sẵn prompt toàn cục.</string>
     <string name="group_chat_greeting_mode">Lời mở đầu</string>
     <string name="group_chat_greeting_random">Ngẫu nhiên cho mỗi nhân vật</string>
-    <string name="group_chat_greeting_random_desc">Mỗi nhân vật đã chọn đóng góp một lời chào chính hoặc thay thế ngẫu nhiên.</string>
     <string name="group_chat_greeting_manual">Chọn nhân vật và lời chào</string>
-    <string name="group_chat_greeting_manual_desc">Bắt đầu bằng lời chào đã chọn của một nhân vật được chỉ định.</string>
     <string name="group_chat_greeting_custom">Lời mở đầu tùy chỉnh</string>
-    <string name="group_chat_greeting_custom_desc">Viết một lời mở đầu và chọn nhân vật gửi nó.</string>
     <string name="group_chat_greeting_none">Không có lời mở đầu</string>
-    <string name="group_chat_greeting_none_desc">Tạo một phòng trống và bắt đầu từ tin nhắn hoặc lượt tạo đầu tiên của người dùng.</string>
     <string name="group_chat_greeting_choose_character">Nhân vật mở đầu</string>
     <string name="group_chat_greeting_choose_message">Lời chào</string>
     <string name="group_chat_greeting_select_members_first">Chọn thành viên nhóm trước khi chỉ định nhân vật mở đầu.</string>
@@ -833,7 +801,6 @@ Thất bại: %2$d</string>
     <string name="close">Đóng</string>
     <string name="prompt_unknown_model">Mô hình không xác định</string>
     <string name="prompt_inspector_title">Trình kiểm tra Prompt</string>
-    <string name="prompt_inspector_subtitle">Tin nhắn cuối cùng sau khi mở rộng macro, hậu xử lý và cắt giảm ngân sách</string>
     <string name="prompt_inspector_token_summary">%1$d / %2$d token đầu vào · %3$d dự lưu cho phản hồi</string>
     <string name="prompt_inspector_model">Mô hình: %1$s</string>
     <string name="prompt_inspector_tokenizer">Tokenizer: %1$s · %2$s</string>
@@ -880,7 +847,6 @@ Thất bại: %2$d</string>
     <string name="regex_scope_global">Toàn cục</string>
     <string name="regex_scope_character">Thẻ nhân vật</string>
     <string name="regex_authorization">Cho phép thực thi tập lệnh</string>
-    <string name="regex_authorization_desc">Tập lệnh nhúng vẫn được lưu trữ nhưng sẽ không chạy cho đến khi được ủy quyền rõ ràng.</string>
     <string name="regex_no_scripts">Không có tập lệnh nào trong phạm vi này.</string>
     <string name="regex_unnamed">Tập lệnh chưa đặt tên</string>
     <string name="regex_test_title">Kiểm tra tập lệnh</string>
@@ -1110,7 +1076,6 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="generation_error_summary_provider_unavailable_named">Cấu hình mô hình tóm tắt đã chọn "%1$s" đã bị tắt.</string>
     <string name="follow_global_model">Theo mô hình toàn cục</string>
     <string name="character_model_config">Cấu hình mô hình nhân vật</string>
-    <string name="character_model_config_helper">Được dùng cho các câu trả lời của nhân vật này. Các cấu hình bị tắt vẫn giữ liên kết cho đến khi thay đổi.</string>
     <string name="summary_model_config">Cấu hình mô hình tóm tắt</string>
     <string name="unnamed_model_config">Cấu hình mô hình chưa đặt tên</string>
     <string name="disabled_model_config_format">%1$s (đã tắt)</string>
@@ -1132,7 +1097,6 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="image_capability_auto">Tự động</string>
     <string name="image_capability_supported">Được hỗ trợ</string>
     <string name="image_capability_unsupported">Không được hỗ trợ</string>
-    <string name="image_capability_hint">Có thể thử với các mô hình không xác định. Hình ảnh không bao giờ bị bỏ qua một cách âm thầm.</string>
     <string name="attach_images">Thêm hình ảnh</string>
     <string name="message_image">Hình ảnh tin nhắn</string>
     <string name="image_missing">Thiếu hình ảnh</string>
@@ -1214,7 +1178,6 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="appearance_scrim">Lớp phủ nền</string>
     <string name="appearance_horizontal">Vị trí ngang</string>
     <string name="appearance_vertical">Vị trí dọc</string>
-    <string name="appearance_background_hint">Tăng lớp phủ và độ đục của thẻ để chữ dễ đọc hơn. Thay đổi chỉ áp dụng sau khi lưu.</string>
     <string name="appearance_preview">Xem trước</string>
     <string name="appearance_preview_story">Ánh chiều phủ lên những trang sách, và một câu chuyện mới bắt đầu.</string>
     <string name="appearance_preview_message">Message1</string>
@@ -1225,7 +1188,6 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="appearance_top_bar_transparency">Độ trong suốt thanh menu</string>
     <string name="appearance_bottom_bar_transparency">Độ trong suốt thanh thao tác dưới</string>
     <string name="appearance_content_transparency">Độ trong suốt vùng nội dung</string>
-    <string name="appearance_transparency_hint" formatted="false">0% là đục; 100% là trong suốt. Văn bản và nút vẫn hiển thị. Mỗi loại trang có cài đặt riêng.</string>
     <string name="appearance_top_bar_blur">Độ mờ nền menu</string>
     <string name="appearance_bottom_bar_blur">Độ mờ nền thanh thao tác dưới</string>
     <string name="appearance_content_blur">Độ mờ vùng nội dung</string>
@@ -1234,12 +1196,9 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="appearance_save_changes_title">Lưu thay đổi?</string>
     <string name="appearance_save_changes_message">Lưu các thay đổi của hình nền này trước khi thoát?</string>
     <string name="appearance_general_background">Trang chung</string>
-    <string name="appearance_general_background_hint">Áp dụng cho mọi trang trừ Giới thiệu và chủ đề màu. Trò chuyện, nhóm và truyện chỉ kế thừa các cài đặt này khi bật Theo cài đặt chung, ưu tiên ảnh riêng hoặc dùng ảnh chung nếu chưa đặt ảnh.</string>
-    <string name="appearance_follow_general_hint">Khi bật, dùng cài đặt chung và ảnh chung nếu trang chưa có ảnh riêng. Khi tắt, chỉ dùng cài đặt và ảnh riêng của trang này.</string>
     <string name="appearance_preview_content">Vùng nội dung</string>
     <string name="appearance_follow_general">Theo cài đặt chung</string>
     <string name="appearance_use_character_background">Dùng hình nền nhân vật</string>
-    <string name="appearance_character_background_hint">Ưu tiên ảnh nhân vật; nếu chưa đặt, dùng ảnh cuộc trò chuyện. Chỉ dùng ảnh chung khi bật Theo cài đặt chung.</string>
     <string name="character_choose_background">Chọn hình nền nhân vật</string>
     <string name="character_remove_background">Xóa hình nền nhân vật</string>
 
@@ -1310,9 +1269,7 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="backup_experimental_title">Tính năng thử nghiệm</string>
     <string name="backup_experimental_desc">Sao lưu và khôi phục hiện là tính năng thử nghiệm. Độ tin cậy và khả năng tương thích giữa các thiết bị và phiên bản chưa được xác minh đầy đủ. Vui lòng bảo lưu an toàn dữ liệu quan trọng của bạn. Thao tác khôi phục sẽ ghi đè toàn bộ dữ liệu hiện tại, vui lòng thận trọng.</string>
     <string name="backup_export_title">Xuất bản sao lưu đầy đủ</string>
-    <string name="backup_export_desc">Đóng gói và xuất toàn bộ dữ liệu ứng dụng bao gồm nhân vật, truyện, trò chuyện, sách thế giới, cấu hình nhà cung cấp, khóa API, tùy chọn và tệp đính kèm vào tệp ZIP.</string>
     <string name="backup_restore_section_title">Khôi phục từ bản sao lưu</string>
-    <string name="backup_restore_section_desc">Khôi phục toàn bộ dữ liệu ứng dụng từ tệp sao lưu ZIP đã xuất trước đó. Thao tác khôi phục sẽ thay thế toàn bộ dữ liệu hiện tại và tự động khởi động lại RPClient.</string>
     <string name="backup_security_title">Thông báo bảo mật và quyền riêng tư</string>
     <string name="backup_status_title">Trạng thái hiện tại</string>
     <string name="message_edit_separate_think">Tách suy luận</string>
@@ -1323,7 +1280,6 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="backup_restart_required">RPClient cần khởi động lại để mở lại dữ liệu. Hãy xem chi tiết bên dưới rồi khởi động lại.</string>
     <string name="backup_restart_now">Khởi động lại RPClient</string>
     <string name="provider_system_prompt">Prompt hệ thống của mô hình</string>
-    <string name="provider_system_prompt_description">Luôn được thêm vào đầu mọi yêu cầu dùng mô hình này, kể cả tóm tắt và kiểm tra kết nối. Chỉ dẫn này được tính vào ngân sách đầu vào cho cuộc trò chuyện, câu chuyện và bản tóm tắt. Để trống để tắt.</string>
     <string name="provider_system_prompt_placeholder">Chỉ dẫn tùy chọn cho mô hình này</string>
     <string name="json_export_label">Xuất</string>
     <string name="json_export_working">Đang xuất tệp…</string>
@@ -1337,7 +1293,6 @@ Mở Cài đặt mô hình để kiểm tra khóa API, URL cơ sở, tên mô h�
     <string name="json_source_invalid">Không thể định dạng nhật ký này. Đang hiển thị văn bản đã lưu.</string>
     <string name="chat_include_character_examples">Bao gồm hội thoại mẫu của nhân vật</string>
     <string name="image_crop_background_title">Cắt ảnh nền</string>
-    <string name="image_crop_background_helper">Chụm hai ngón để thu phóng và kéo để điều chỉnh vùng ảnh nền</string>
     <string name="image_crop_ratio_screen">Màn hình</string>
     <string name="image_crop_ratio_original">Gốc</string>
     <string name="appearance_background_working">Đang xử lý cài đặt ảnh nền…</string>
@@ -1471,7 +1426,6 @@ Thất bại: %2$d</string>
     <string name="image_quality_high">Cao</string>
     <string name="image_quality_original">Chi tiết gốc</string>
     <string name="image_quality_ultra">Rất cao</string>
-    <string name="image_quality_description">Cách xử lý và lượng token phụ thuộc vào mô hình và kích thước ảnh. Tự động giữ nguyên cài đặt hiện tại của mô hình.</string>
     <string name="image_error_detail">Mô hình này không hỗ trợ chất lượng ảnh đã chọn. Hãy thay đổi cài đặt chất lượng ảnh.</string>
     <string name="image_error_provider_format">Mô hình này không hỗ trợ định dạng ảnh này. Hãy dùng nén Tự động hoặc Tùy chỉnh rồi đính kèm lại ảnh.</string>
     <string name="picker_choose">Chọn</string>
@@ -1745,13 +1699,9 @@ Thất bại: %2$d</string>
     <string name="agent_tool_capability">Gọi công cụ gốc</string>
     <string name="agent_repeated_reads">Việc đọc lặp lại không cung cấp thông tin mới. Công cụ đã được tắt để tạo câu trả lời cuối cùng.</string>
     <string name="agent_unsupported_models">Lệnh gọi công cụ bị tắt hoặc không được hỗ trợ cho: %1$s. Chọn mô hình khác hoặc tắt Agent.</string>
-    <string name="agent_enable_desc">Cho phép nhân vật gọi công cụ tra cứu sách thế giới, ký ức, trạng thái cảnh và hơn thế nữa.</string>
-    <string name="agent_memory_read_only_desc">Agent chỉ có thể tìm kiếm và đọc ký ức, không thể ghi hay chỉnh sửa.</string>
-    <string name="agent_auto_promote_desc">Tự động nâng ký ức không phải sự kiện lên ký ức chung của nhân vật mà không cần hỏi.</string>
     <string name="agent_tools_enabled_count">Đã bật %1$d / %2$d</string>
     <string name="agent_limits_title">Giới hạn thực thi</string>
     <string name="agent_limits_summary">%1$d lượt · %2$d lần gọi · %3$d%%</string>
-    <string name="agent_limit_watermark_desc">Tự động nén ngữ cảnh khi token đầu vào đạt tỷ lệ này của ngân sách khả dụng.</string>
     <string name="agent_reset_defaults">Khôi phục mặc định</string>
     <string name="agent_scene_title">Trạng thái cảnh</string>
     <string name="agent_scene_revision">Bản %1$d</string>
@@ -1799,7 +1749,6 @@ Thất bại: %2$d</string>
     <string name="tool_settings_schema">Lược đồ tham số</string>
     <string name="tool_settings_subtitle">Quản lý công cụ cục bộ, kết nối HTTP và cài đặt chung của Agent.</string>
     <string name="tool_settings_test_failed">Yêu cầu thất bại. Kiểm tra kết nối rồi thử lại.</string>
-    <string name="tool_settings_test_hint">Thao tác này gửi yêu cầu thật đến đích đã cấu hình bằng các đối số này và thông tin xác thực đã liên kết.</string>
     <string name="tool_settings_test_passed">Yêu cầu và ánh xạ phản hồi thành công.</string>
     <string name="tool_settings_title">Công cụ Agent</string>
     <string name="tool_settings_too_large">Phản hồi hoặc một kết quả vượt giới hạn kích thước.</string>
@@ -1816,7 +1765,6 @@ Thất bại: %2$d</string>
     <string name="tool_settings_add_entry">Thêm mục</string>
     <string name="tool_settings_advanced_mapping">Ánh xạ phản hồi nâng cao</string>
     <string name="tool_settings_allow_private">Cho phép địa chỉ mạng nội bộ</string>
-    <string name="tool_settings_allow_private_desc">Cho phép dải IP nội bộ (như localhost hoặc LAN). Công cụ đọc URL không bao giờ kế thừa quyền này.</string>
     <string name="tool_settings_auth_api_key">Khóa API (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Token Bearer</string>
     <string name="tool_settings_auth_bind_after_save">Khóa bí mật được mã hóa riêng trên thiết bị này. Hãy lưu kết nối trước rồi gắn thông tin xác thực từ danh sách.</string>
@@ -1880,7 +1828,6 @@ Thất bại: %2$d</string>
     <string name="tool_settings_field_name">Trường đầu ra</string>
     <string name="tool_settings_field_pointer">Con trỏ nguồn (vd: /title)</string>
     <string name="tool_settings_fields_title">Trường trích xuất</string>
-    <string name="tool_settings_function_name_hint">Chữ thường, chữ số, dấu gạch dưới hoặc gạch ngang</string>
     <string name="tool_settings_function_name_label">Tên hàm (cho mô hình gọi)</string>
     <string name="tool_settings_http_method">Phương thức HTTP</string>
     <string name="tool_settings_lan_allow">Cho phép công cụ truy cập mạng cục bộ</string>
@@ -1941,7 +1888,6 @@ Thất bại: %2$d</string>
     <string name="agent_policy_save_failed">Không thể lưu chính sách.</string>
     <string name="agent_policy_tab_permissions">Quyền &amp; công cụ</string>
     <string name="agent_policy_skip_external_confirmation">Bỏ qua xác nhận ghi và các lần đọc tiếp theo</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Khi tắt, tác nhân yêu cầu xác nhận trước khi ghi từ xa và khi đọc sau khi nhận dữ liệu bên ngoài trong cùng tác vụ. Các lần đọc ban đầu không cần xác nhận.</string>
     <string name="agent_policy_view">Xem</string>
     <string name="agent_active_time_limit">Đã hết thời gian hoạt động của tác tử</string>
     <string name="agent_proposal_evidence">Đã bỏ · thiếu bằng chứng</string>
@@ -1955,7 +1901,6 @@ Thất bại: %2$d</string>
     <string name="agent_balanced_desc">Mọi công cụ với giới hạn tiêu chuẩn.</string>
     <string name="agent_policy_global">Áp dụng cho mọi cuộc trò chuyện dùng tác nhân</string>
     <string name="agent_publish_answer">Đăng vào nhóm</string>
-    <string name="agent_publish_desc">Mọi thành viên sẽ thấy câu trả lời dưới dạng tin nhắn của người chơi.</string>
     <string name="agent_present_characters">Nhân vật có mặt</string>
     <string name="agent_relationships">Mối quan hệ</string>
     <string name="agent_inventory_owner">Chủ sở hữu: %1$s</string>
@@ -1970,10 +1915,7 @@ Thất bại: %2$d</string>
     <string name="agent_attributes">Thuộc tính</string>
     <string name="agent_custom">Trường tùy chỉnh</string>
     <string name="agent_raw_json">Xem JSON gốc</string>
-    <string name="agent_limits_core_help">Trong mỗi lượt, nhân vật có thể dùng nhiều công cụ. Mỗi lần gọi được tính riêng. Yêu cầu mô hình bao gồm cả lời đáp cuối. Token giới hạn lượng văn bản đọc và viết. Thời gian hoạt động loại trừ lúc chờ người chơi. Thời hạn công cụ áp dụng cho từng lần gọi.</string>
-    <string name="agent_limits_group_help">Các nhân vật dùng chung hạn mức yêu cầu, token và thời gian. Số đợt tự động giới hạn số nhóm nhân vật có thể đáp lời liên tiếp.</string>
     <string name="mcp_servers">Máy chủ MCP</string>
-    <string name="mcp_setup_hint">Thêm điểm cuối Streamable HTTP hoặc SSE cũ, làm mới danh mục rồi bật máy chủ. Các công cụ trong danh mục sẽ có sẵn theo mặc định trong chính sách tác nhân.</string>
     <string name="mcp_catalog">%1$s · %2$d công cụ · %3$d không tương thích</string>
     <string name="mcp_review_required">Chọn công cụ này để phê duyệt định nghĩa hiện tại.</string>
     <string name="mcp_refresh_failed">Không thể đọc danh mục công cụ MCP. Hãy kiểm tra điểm cuối, giao thức và quyền truy cập mạng.</string>
@@ -1985,8 +1927,6 @@ Thất bại: %2$d</string>
     <string name="mcp_transport_label">Phương thức truyền</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (Cũ)</string>
-    <string name="mcp_transport_streamable_hint">Khuyên dùng. Tự động thương lượng Streamable HTTP mới 2026-07-28 và 2025.</string>
-    <string name="mcp_transport_sse_hint">Tương thích với máy chủ MCP HTTP+SSE cũ 2024-11-05.</string>
     <string name="mcp_server_url_label">Địa chỉ máy chủ</string>
     <string name="mcp_api_key_label">Khóa API</string>
     <string name="mcp_api_key_placeholder">Nhập khóa, gửi dạng Bearer Token</string>
@@ -1998,7 +1938,6 @@ Thất bại: %2$d</string>
     <string name="mcp_custom_headers_cleared_hint">Các tiêu đề tùy chỉnh đã lưu sẽ bị xóa khi bạn lưu.</string>
     <string name="mcp_custom_headers_replace">Thay thế tiêu đề</string>
     <string name="mcp_network_security_section">Mạng &amp; Bảo mật</string>
-    <string name="mcp_allow_local_desc">Cho phép kết nối máy chủ MCP qua HTTP, localhost hoặc mạng LAN riêng.</string>
     <string name="mcp_protocol_version">Phiên bản giao thức</string>
     <string name="mcp_status_enabled">Đang bật</string>
     <string name="mcp_status_ready">Đã kết nối</string>
@@ -2043,7 +1982,6 @@ Thất bại: %2$d</string>
     <string name="mcp_delete_server_title">Xóa máy chủ MCP</string>
     <string name="mcp_delete_server_message">Xóa máy chủ MCP \"%1$s\" cùng thông tin xác thực cục bộ? Chính sách tác nhân liên quan sẽ không thể gọi công cụ này nữa.</string>
     <string name="mcp_enable_requires_refresh">Hãy làm mới danh mục máy chủ trước khi bật.</string>
-    <string name="mcp_save_retest_hint">Thay đổi URL, phương thức truyền, xác thực hoặc quyền mạng cục bộ sẽ đặt lại danh mục và cần làm mới trước khi bật lại.</string>
     <string name="mcp_review_required_readonly">Hãy phê duyệt định nghĩa hiện tại của công cụ này trong phần Máy chủ MCP.</string>
     <string name="mcp_status_pending_review">Cần phê duyệt</string>
     <string name="mcp_pending_review_count">%1$d chờ phê duyệt</string>
@@ -2104,7 +2042,6 @@ Thất bại: %2$d</string>
     <string name="settings_agent_section">Agent &amp; Công cụ</string>
     <string name="settings_experience_section">Trò chuyện &amp; Viết lách</string>
     <string name="settings_edit_user_identity">Chỉnh sửa hồ sơ</string>
-    <string name="settings_edit_user_identity_desc">Tên hiển thị và mô tả nhân vật người dùng</string>
     <string name="settings_switch_model">Đổi</string>
     <string name="settings_select_model_title">Đổi mô hình đang dùng</string>
     <string name="settings_chat_models_title">Mô hình trò chuyện</string>

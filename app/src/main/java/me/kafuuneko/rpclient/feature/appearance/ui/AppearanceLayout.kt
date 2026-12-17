@@ -372,15 +372,6 @@ private fun BackgroundAdjustments(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (state.settings.page == BackgroundPage.General) {
-            item {
-                Text(
-                    text = stringResource(R.string.appearance_general_background_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
@@ -401,7 +392,6 @@ private fun BackgroundAdjustments(
             item {
                 BackgroundOption(
                     title = R.string.appearance_use_character_background,
-                    subtitle = R.string.appearance_character_background_hint,
                     checked = state.settings.useCharacterBackground,
                     enabled = !state.loadState.blocksEditing,
                     onCheckedChange = { enabled ->
@@ -418,7 +408,6 @@ private fun BackgroundAdjustments(
             item {
                 BackgroundOption(
                     title = R.string.appearance_follow_general,
-                    subtitle = R.string.appearance_follow_general_hint,
                     checked = state.settings.followGeneral,
                     enabled = !state.loadState.blocksEditing,
                     onCheckedChange = { enabled -> emit(AppearanceUiIntent.SetFollowGeneral(enabled)) },
@@ -465,13 +454,6 @@ private fun BackgroundAdjustments(
                     field = BackgroundAdjustment.Vertical,
                     state = state,
                     emit = emit,
-                )
-            }
-            item {
-                Text(
-                    text = stringResource(R.string.appearance_background_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             // 栏位背景独立于图片；0% 不透明、100% 完全透明，不降低文字和按钮透明度。
@@ -569,13 +551,6 @@ private fun BackgroundAdjustments(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            item {
-                Text(
-                    text = stringResource(R.string.appearance_transparency_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
         state.error?.let { error ->
             item {
@@ -610,7 +585,6 @@ private fun BackgroundAdjustments(
 @Composable
 private fun BackgroundOption(
     @StringRes title: Int,
-    @StringRes subtitle: Int,
     checked: Boolean,
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
@@ -619,14 +593,11 @@ private fun BackgroundOption(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(text = stringResource(title), style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = stringResource(subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = stringResource(title),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+        )
         Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }

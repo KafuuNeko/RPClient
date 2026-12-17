@@ -100,6 +100,7 @@ import me.kafuuneko.rpclient.ui.widgets.RpChipInputField
 import me.kafuuneko.rpclient.ui.widgets.RpJsonCodeEditorField
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpMacroActionBar
+import me.kafuuneko.rpclient.ui.widgets.RpMarqueeText
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.RpSegmentedTabs
@@ -330,12 +331,12 @@ private fun HeroHeaderPanel(
                     }
                 }
 
-                Text(
+                // 左右对称留白，避让右上角操作按钮列的同时保持居中视觉重心。
+                RpMarqueeText(
                     text = form.name.ifBlank { stringResource(R.string.character) },
+                    modifier = Modifier.padding(horizontal = 48.dp),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
 
                 FlowRow(
@@ -346,7 +347,7 @@ private fun HeroHeaderPanel(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 48.dp),
                 ) {
                     if (form.characterVersion.isNotBlank()) {
                         AppSurface(
@@ -1003,6 +1004,7 @@ private fun FormTextField(
                 .then(if (maxLines > 1) Modifier.heightIn(max = 220.dp) else Modifier),
             state = textFieldState,
             label = { Text(label) },
+            singleLine = maxLines == 1,
             minLines = minLines,
             maxLines = maxLines.coerceAtLeast(minLines),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
@@ -1128,8 +1130,8 @@ private fun CharacterProviderSelector(
             value = selectedName,
             onValueChange = {},
             readOnly = true,
+            singleLine = true,
             label = { Text(stringResource(R.string.character_model_config)) },
-            supportingText = { Text(stringResource(R.string.character_model_config_helper)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
@@ -1198,6 +1200,7 @@ private fun LorebookSelector(
                 value = selectedName,
                 onValueChange = {},
                 readOnly = true,
+                singleLine = true,
                 label = { Text(stringResource(R.string.associated_world_book)) },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                 modifier = Modifier

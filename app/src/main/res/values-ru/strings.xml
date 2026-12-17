@@ -1,7 +1,6 @@
 <resources>
     <string name="back">Назад</string>
     <string name="image_crop_title">Кадрировать аватар</string>
-    <string name="image_crop_helper">Масштабируйте и перетаскивайте для настройки</string>
     <string name="image_crop_load_failed">Не удалось открыть это изображение.</string>
     <string name="image_crop_save_failed">Не удалось сохранить изображение.</string>
     <string name="image_crop_rotate">Поворот</string>
@@ -93,7 +92,6 @@
     <string name="parameter_preset_topp_rich">0.95 Разнообразно</string>
     <string name="parameter_preset_topp_full">1.0 Полностью</string>
     <string name="streaming_response">Потоковый ответ</string>
-    <string name="new_session_desc">Выберите персонажа, заметки и записи книги мира</string>
     <string name="no_recent_chats">Нет недавних чатов</string>
     <string name="no_recent_chats_desc">Создайте сессию, чтобы начать новый диалог.</string>
     <string name="no_recent_content">Нет недавних материалов</string>
@@ -107,7 +105,6 @@
     <string name="summary_update_every_messages">Обновлять каждые сообщений</string>
     <string name="summary_by_context">Суммировать по заполнению контекста</string>
     <string name="summary_context_percent">Порог входного бюджета</string>
-    <string name="summary_context_percent_helper">Сравнивает оценку ввода до усечения с бюджетом, оставшимся после резервирования токенов для ответа.</string>
     <string name="summary_target_words">Целевое количество слов</string>
     <string name="summary_max_messages_per_request">Макс. сообщений на запрос</string>
     <string name="summary_max_messages_helper">0 позволяет бюджету контекста решать</string>
@@ -409,7 +406,6 @@
     <string name="world_book_editor_subtitle">Редактирование метаданных лорбука и каждой записи триггера, сохранённой в локальной библиотеке</string>
     <string name="world_book_token_budget">Бюджет отдельной книги</string>
     <string name="world_book_budget_follow_global">Следовать глобальному</string>
-    <string name="world_book_budget_follow_global_helper">Использует глобальный бюджет информации мира без дополнительного ограничения для этой книги</string>
     <string name="world_book_budget_fixed_tokens">Фиксированные токены</string>
     <string name="world_book_budget_tokens_helper">Введите фиксированный лимит токенов больше нуля</string>
     <string name="no_world_book_entries">Нет записей</string>
@@ -488,7 +484,6 @@
     <string name="quick_presets">Быстрые шаблоны</string>
     <string name="preset_custom">Пользовательский</string>
     <string name="advanced_settings">Расширенные настройки</string>
-    <string name="advanced_settings_desc">Пользовательские заголовки, патч тела запроса и маршрутизация</string>
     <string name="custom_headers_preview">Предпросмотр пользовательских заголовков</string>
     <string name="request_body_patch_preview">Предпросмотр патча тела запроса</string>
     <string name="basic_info">Основная информация</string>
@@ -499,7 +494,6 @@
     <string name="query_models">Запросить модели</string>
     <string name="cancel_model_query">Отменить запрос моделей</string>
     <string name="querying_models">Запрос доступных моделей…</string>
-    <string name="model_manual_input_hint">Введите ID модели вручную или запросите список у сервиса модели</string>
     <string name="available_models_found">Доступно моделей: %1$d · Выбрать</string>
     <string name="no_available_models_returned">Модели для генерации текста не возвращены; ID всё равно можно ввести вручную</string>
     <string name="choose_model">Выбрать модель</string>
@@ -520,13 +514,11 @@
     <string name="model_context_kind_input">Лимит ввода</string>
     <string name="model_max_output_tokens">Макс. вывод %1$,d</string>
     <string name="enabled">Включено</string>
-    <string name="enabled_desc">Появится в настройках главной страницы после включения</string>
     <string name="protocol">Протокол</string>
     <string name="provider_type">Тип поставщика</string>
     <string name="provider_send_temperature">Отправлять temperature</string>
     <string name="provider_send_top_p">Отправлять top_p</string>
     <string name="provider_use_server_reported_usage">Использовать серверные данные о токенах</string>
-    <string name="provider_use_server_reported_usage_description">Если параметр включён, приоритет имеют данные о токенах от OpenAI, Gemini или Anthropic, а недостающие значения оцениваются. Если параметр выключен, всё использование оценивается локально. Совместимые с OpenAI потоки при включённом параметре явно запрашивают данные об использовании.</string>
     <string name="prompt_post_processing_provider_title">Постобработка промпта конфигурации модели</string>
     <string name="custom_headers_json">JSON пользовательских заголовков запроса</string>
     <string name="request_body_patch_title">JSON-патч тела запроса</string>
@@ -536,7 +528,6 @@
     <string name="reset_to_default">Восстановить значения по умолчанию</string>
     <string name="save">Сохранить</string>
     <string name="model_test">Тест модели</string>
-    <string name="send_short_message">Отправить короткое сообщение для проверки соединения</string>
     <string name="testing">Тестирование…</string>
     <string name="test">Тест</string>
 
@@ -564,11 +555,9 @@
     <string name="generation_params_invalid">Неверный формат параметров генерации</string>
     <string name="token_estimate_reserve">Резерв оценки токенов (%)</string>
     <string name="local_token_estimator">Локальный оценщик токенов</string>
-    <string name="local_token_estimator_description">Используется для бюджета промпта и резервной локальной оценки расхода. Автоматический режим распознаёт известные модели; для неизвестного псевдонима можно закрепить BPE.</string>
     <string name="local_token_estimator_automatic">Автоматически</string>
     <string name="local_token_estimator_cl100k">CL100K</string>
     <string name="local_token_estimator_o200k">O200K</string>
-    <string name="token_estimate_reserve_description">Резервирует контекст для прокси-токенизаторов. Большие значения снижают риск переполнения, но сохраняют меньше истории; точные токенизаторы игнорируют это значение.</string>
     <string name="token_estimate_reserve_invalid">Резерв оценки токенов должен быть целым числом от 0 до 50</string>
     <string name="max_tokens_must_be_less_than_context">Максимальное число токенов должно быть меньше размера контекста</string>
     <string name="model_query_unsupported">Этот сервис не поддерживает запрос моделей. Введите ID модели вручную</string>
@@ -672,7 +661,6 @@
     <string name="group_chat_search_characters">Поиск персонажей</string>
     <string name="group_chat_turn_strategy">Стратегия ответов</string>
     <string name="group_chat_allow_consecutive">Разрешить последовательные ответы</string>
-    <string name="group_chat_allow_consecutive_desc">Один персонаж может ответить два раза подряд.</string>
     <string name="group_chat_no_matching_characters">Подходящие персонажи не найдены</string>
     <string name="group_chat_ready_to_begin">Можно начинать</string>
     <string name="group_chat_select_at_least_two">Выберите минимум двух</string>
@@ -682,10 +670,6 @@
     <string name="group_chat_strategy_natural">Естественно</string>
     <string name="group_chat_strategy_list">Список</string>
     <string name="group_chat_strategy_pooled">Очередь</string>
-    <string name="group_chat_strategy_manual_desc">На каждом ходу выбирайте конкретного отвечающего персонажа.</string>
-    <string name="group_chat_strategy_natural_desc">Упоминания и разговорчивость определяют участников ответа.</string>
-    <string name="group_chat_strategy_list_desc">Все активные участники отвечают в указанном порядке.</string>
-    <string name="group_chat_strategy_pooled_desc">Отвечает один участник; приоритет у тех, кто ещё не говорил.</string>
     <plurals name="group_chat_member_count">
         <item quantity="one">%1$d участник</item>
         <item quantity="few">%1$d участника</item>
@@ -715,13 +699,9 @@
     <string name="group_chat_prompt_overrides_desc">Оставьте поле пустым для глобального набора промптов.</string>
     <string name="group_chat_greeting_mode">Начальное сообщение</string>
     <string name="group_chat_greeting_random">Случайное для каждого персонажа</string>
-    <string name="group_chat_greeting_random_desc">Каждый выбранный персонаж использует случайное основное или альтернативное приветствие.</string>
     <string name="group_chat_greeting_manual">Выбрать персонажа и приветствие</string>
-    <string name="group_chat_greeting_manual_desc">Начинает чат выбранным приветствием указанного персонажа.</string>
     <string name="group_chat_greeting_custom">Свое начальное сообщение</string>
-    <string name="group_chat_greeting_custom_desc">Напишите начальное сообщение и выберите персонажа, который его отправит.</string>
     <string name="group_chat_greeting_none">Без начального сообщения</string>
-    <string name="group_chat_greeting_none_desc">Создает пустой чат, начиная с первого сообщения пользователя или генерации.</string>
     <string name="group_chat_greeting_choose_character">Начальный персонаж</string>
     <string name="group_chat_greeting_choose_message">Приветствие</string>
     <string name="group_chat_greeting_select_members_first">Сначала выберите участников группы.</string>
@@ -732,7 +712,6 @@
     <string name="close">Закрыть</string>
     <string name="prompt_unknown_model">Неизвестная модель</string>
     <string name="prompt_inspector_title">Инспектор промпта</string>
-    <string name="prompt_inspector_subtitle">Итоговые сообщения после макросов, постобработки и обрезки бюджета</string>
     <string name="prompt_inspector_token_summary">%1$d / %2$d входных токенов · %3$d зарезервировано для ответа</string>
     <string name="prompt_inspector_model">Модель: %1$s</string>
     <string name="prompt_inspector_tokenizer">Tokenizer: %1$s · %2$s</string>
@@ -779,7 +758,6 @@
     <string name="regex_scope_global">Глобально</string>
     <string name="regex_scope_character">Персонаж</string>
     <string name="regex_authorization">Разрешить выполнение скриптов</string>
-    <string name="regex_authorization_desc">Встроенные скрипты сохраняются, но не выполняются до явной авторизации.</string>
     <string name="regex_no_scripts">В этой области нет скриптов.</string>
     <string name="regex_unnamed">Безымянный скрипт</string>
     <string name="regex_test_title">Тест скриптов</string>
@@ -994,7 +972,6 @@
     <string name="story_summary_updated">Сводка сюжета обновлена</string>
     <string name="prompt_source_story_summary">Сводка сюжета</string>
     <string name="request_extensions">Расширения запроса</string>
-    <string name="request_body_patch_description">Добавляет в сформированное тело запроса дополнительные поля, включая нативные настройки рассуждений поставщика. RPClient защищает поля структуры и генерации, которыми управляет приложение.</string>
     <string name="request_body_patch_json">JSON-патч тела запроса</string>
     <string name="edit_request_body_patch">Изменить расширенный JSON</string>
     <string name="request_body_patch_editor_title">Изменить патч тела запроса</string>
@@ -1028,11 +1005,6 @@
     <string name="logic_and_all">И (все)</string>
     <string name="logic_not_any">НЕ (хотя бы одно)</string>
     <string name="logic_not_all">НЕ (все)</string>
-    <string name="logic_and_any_helper">Первичное ключевое слово должно совпасть вместе хотя бы с одним вторичным.</string>
-    <string name="logic_and_all_helper">Первичное ключевое слово должно совпасть вместе со всеми вторичными.</string>
-    <string name="logic_not_any_helper">Первичное ключевое слово совпадает, но запись исключается при совпадении любого вторичного слова.</string>
-    <string name="logic_not_all_helper">Первичное ключевое слово совпадает, но запись исключается при совпадении всех вторичных слов.</string>
-    <string name="entry_probability_helper">Вероятность активации при выполнении условий.</string>
     <string name="entry_matching_scope">Область поиска совпадений</string>
     <string name="entry_matching_scope_desc">Выберите разделы промпта, которые могут активировать эту запись</string>
     <string name="entry_timing_recursion">Время и рекурсия</string>
@@ -1040,9 +1012,7 @@
     <string name="entry_group_name">Названия групп</string>
     <string name="entry_group_weight">Вес в группе</string>
     <string name="entry_use_group_scoring">Использовать оценку группы</string>
-    <string name="entry_use_group_scoring_desc">Отдаёт предпочтение кандидатам группы с большим числом совпавших ключевых слов.</string>
     <string name="entry_group_override">Приоритет в группе</string>
-    <string name="entry_group_override_desc">Отдаёт предпочтение этой записи перед другими кандидатами той же группы.</string>
     <string name="entry_match_creator_notes">Искать в заметках создателя</string>
     <string name="tab_character_profile">Профиль</string>
     <string name="tab_character_dialogue">Диалог</string>
@@ -1059,15 +1029,11 @@
     <string name="entry_matching_scope_select_all">Выбрать все</string>
     <string name="entry_matching_scope_reset">Сбросить</string>
     <string name="entry_char_token_count">%1$d симв. · ~%2$d токенов</string>
-    <string name="entry_inclusion_group_desc">Записи с одинаковым именем группы взаимоисключающи; активируется только один кандидат с наибольшим весом или баллом.</string>
-    <string name="entry_timing_desc">Управление длительностью удержания (Sticky), временем восстановления и задержкой активации в раундах диалога.</string>
     <string name="entry_group_badge">Группа: %1$s</string>
     <string name="primary_keywords_constant_desc">Сейчас всегда активна; поиск ключевых слов пропускается</string>
-    <string name="primary_keywords_conditional_desc">Активируется при совпадении любого основного ключевого слова в диалоге или контексте</string>
     <string name="entry_scan_depth_desc">Глубина сканирования истории сообщений (0 или пусто — глобальное значение)</string>
     <string name="entry_order_desc">Приоритет порядка (меньшие значения вставляются раньше в промпт)</string>
     <string name="entry_depth_desc">Глубина вставки с конца (на уровне N-го сообщения снизу)</string>
-    <string name="entry_group_weight_desc">Вес взвешенного случайного выбора внутри группы</string>
     <string name="entry_sticky_desc">Раундов удержания активности после совпадения (пусто — без удержания)</string>
     <string name="entry_cooldown_desc">Раундов перезарядки перед повторной активацией (пусто — без перезарядки)</string>
     <string name="entry_delay_desc">Раундов ожидания перед первой возможной активацией (пусто — без задержки)</string>
@@ -1087,7 +1053,6 @@
     <string name="generation_error_summary_provider_unavailable_named">Выбранная конфигурация модели «%1$s» для суммаризации отключена.</string>
     <string name="follow_global_model">Использовать глобальную модель</string>
     <string name="character_model_config">Конфигурация модели персонажа</string>
-    <string name="character_model_config_helper">Используется для ответов этого персонажа. Отключённая конфигурация остаётся привязанной до изменения.</string>
     <string name="summary_model_config">Конфигурация модели суммаризации</string>
     <string name="unnamed_model_config">Конфигурация модели без имени</string>
     <string name="disabled_model_config_format">%1$s (отключена)</string>
@@ -1136,7 +1101,6 @@
     <string name="image_capability_auto">Авто</string>
     <string name="image_capability_supported">Поддерживается</string>
     <string name="image_capability_unsupported">Не поддерживается</string>
-    <string name="image_capability_hint">Неизвестные модели можно попробовать. Изображения никогда не пропускаются незаметно.</string>
     <string name="attach_images">Добавить изображения</string>
     <string name="message_image">Изображение сообщения</string>
     <string name="image_missing">Изображение отсутствует</string>
@@ -1218,7 +1182,6 @@
     <string name="appearance_scrim">Вуаль фона</string>
     <string name="appearance_horizontal">Положение по горизонтали</string>
     <string name="appearance_vertical">Положение по вертикали</string>
-    <string name="appearance_background_hint">Более плотная вуаль и непрозрачные карточки улучшают читаемость. Изменения применяются после сохранения.</string>
     <string name="appearance_preview">Предпросмотр</string>
     <string name="appearance_preview_story">Вечерний свет озарил страницы, и началась новая история.</string>
     <string name="appearance_preview_message">Message1</string>
@@ -1229,7 +1192,6 @@
     <string name="appearance_top_bar_transparency">Прозрачность панели меню</string>
     <string name="appearance_bottom_bar_transparency">Прозрачность нижней панели</string>
     <string name="appearance_content_transparency">Прозрачность области содержимого</string>
-    <string name="appearance_transparency_hint" formatted="false">0% — непрозрачно, 100% — прозрачно. Текст и кнопки остаются видимыми. У каждого типа страницы свои настройки.</string>
     <string name="appearance_top_bar_blur">Размытие фона меню</string>
     <string name="appearance_bottom_bar_blur">Размытие фона нижней панели</string>
     <string name="appearance_content_blur">Размытие области содержимого</string>
@@ -1238,12 +1200,9 @@
     <string name="appearance_save_changes_title">Сохранить изменения?</string>
     <string name="appearance_save_changes_message">Сохранить изменения этого фона перед выходом?</string>
     <string name="appearance_general_background">Общие страницы</string>
-    <string name="appearance_general_background_hint">Применяется ко всем страницам, кроме разделов «О приложении» и цветовых тем. Чаты, группы и истории наследуют эти настройки только при включённой опции «Использовать общие настройки», сохраняя своё изображение или используя общее, если своё не задано.</string>
-    <string name="appearance_follow_general_hint">При включении используются общие настройки и общее изображение, если у страницы нет своего. При выключении используются только собственные настройки и изображение этой страницы.</string>
     <string name="appearance_preview_content">Область содержимого</string>
     <string name="appearance_follow_general">Использовать общие настройки</string>
     <string name="appearance_use_character_background">Использовать фоны персонажей</string>
-    <string name="appearance_character_background_hint">Используется изображение персонажа, если оно есть; иначе — изображение чата. Общее изображение используется только при включённой опции «Использовать общие настройки».</string>
     <string name="character_choose_background">Выбрать фон персонажа</string>
     <string name="character_remove_background">Удалить фон персонажа</string>
 
@@ -1314,9 +1273,7 @@
     <string name="backup_experimental_title">Экспериментальная функция</string>
     <string name="backup_experimental_desc">Резервное копирование и восстановление — экспериментальная функция. Надежность и совместимость между различными устройствами и версиями еще не проверены в полной мере. Пожалуйста, надежно сохраняйте важные данные. Восстановление полностью заменит все текущие данные, действуйте с осторожностью.</string>
     <string name="backup_export_title">Экспорт полной резервной копии</string>
-    <string name="backup_export_desc">Экспортируйте все данные приложения, включая персонажей, истории, чаты, книги мира, настройки провайдеров, ключи API, параметры и вложения в ZIP-архив.</string>
     <string name="backup_restore_section_title">Восстановление из резервной копии</string>
-    <string name="backup_restore_section_desc">Восстановление всех данных приложения из ранее экспортированной резервной копии ZIP. Восстановление заменит все текущие данные и перезапустит RPClient.</string>
     <string name="backup_security_title">Безопасность и конфиденциальность</string>
     <string name="backup_status_title">Текущий статус</string>
     <string name="message_edit_separate_think">Отделять рассуждения</string>
@@ -1327,7 +1284,6 @@
     <string name="backup_restart_required">RPClient необходимо перезапустить, чтобы заново открыть данные. Просмотрите подробности ниже и перезапустите.</string>
     <string name="backup_restart_now">Перезапустить RPClient</string>
     <string name="provider_system_prompt">Системный промпт модели</string>
-    <string name="provider_system_prompt_description">Всегда добавляется в начало каждого запроса к этой модели, включая сводки и проверки подключения. Инструкции учитываются в бюджете входных токенов для чатов, историй и сводок. Оставьте пустым, чтобы отключить.</string>
     <string name="provider_system_prompt_placeholder">Необязательные инструкции для этой модели</string>
     <string name="json_export_label">Экспорт</string>
     <string name="json_export_working">Экспорт файла…</string>
@@ -1341,7 +1297,6 @@
     <string name="json_source_invalid">Этот журнал невозможно отформатировать. Показан сохранённый текст.</string>
     <string name="chat_include_character_examples">Включать примеры диалогов персонажей</string>
     <string name="image_crop_background_title">Обрезать фон</string>
-    <string name="image_crop_background_helper">Масштабируйте двумя пальцами и перетаскивайте, чтобы выбрать область фона</string>
     <string name="image_crop_ratio_screen">Экран</string>
     <string name="image_crop_ratio_original">Оригинал</string>
     <string name="appearance_background_working">Обработка настроек фона…</string>
@@ -1489,7 +1444,6 @@
     <string name="image_quality_high">Высокое</string>
     <string name="image_quality_original">Исходная детализация</string>
     <string name="image_quality_ultra">Очень высокое</string>
-    <string name="image_quality_description">Обработка и расход токенов зависят от модели и размера изображения. Авто сохраняет текущие настройки модели.</string>
     <string name="image_error_detail">Эта модель не поддерживает выбранное качество изображения. Измените настройки качества изображения.</string>
     <string name="image_error_provider_format">Эта модель не поддерживает этот формат изображения. Выберите автоматическое или пользовательское сжатие и прикрепите изображение снова.</string>
     <string name="picker_choose">Выбрать</string>
@@ -1766,13 +1720,9 @@
     <string name="agent_tool_capability">Нативные вызовы инструментов</string>
     <string name="agent_repeated_reads">Повторное чтение не дало новой информации. Инструменты отключены для итогового ответа.</string>
     <string name="agent_unsupported_models">Вызов инструментов отключён или не поддерживается для: %1$s. Выберите другую модель или отключите Agent.</string>
-    <string name="agent_enable_desc">Разрешает персонажу вызывать инструменты для лора, памяти, состояния сцены и др.</string>
-    <string name="agent_memory_read_only_desc">Agent может искать и читать память, но не может записывать или изменять её.</string>
-    <string name="agent_auto_promote_desc">Автоматически переносит несобытийные факты в память персонажа без подтверждения.</string>
     <string name="agent_tools_enabled_count">Включено %1$d / %2$d</string>
     <string name="agent_limits_title">Лимиты выполнения</string>
     <string name="agent_limits_summary">%1$d раунд. · %2$d выз. · %3$d%%</string>
-    <string name="agent_limit_watermark_desc">Запускает сжатие контекста при достижении этой доли доступного бюджета токенов.</string>
     <string name="agent_reset_defaults">Сбросить</string>
     <string name="agent_scene_title">Состояние сцены</string>
     <string name="agent_scene_revision">Версия %1$d</string>
@@ -1820,7 +1770,6 @@
     <string name="tool_settings_schema">Схема параметров</string>
     <string name="tool_settings_subtitle">Управляйте локальными инструментами, HTTP-подключениями и общими настройками Agent.</string>
     <string name="tool_settings_test_failed">Ошибка запроса. Проверьте подключение и повторите попытку.</string>
-    <string name="tool_settings_test_hint">На настроенный адрес будет отправлен реальный запрос с этими аргументами и привязанными учётными данными.</string>
     <string name="tool_settings_test_passed">Запрос и сопоставление ответа выполнены успешно.</string>
     <string name="tool_settings_title">Инструменты Agent</string>
     <string name="tool_settings_too_large">Ответ или отдельный результат превышает ограничение размера.</string>
@@ -1837,7 +1786,6 @@
     <string name="tool_settings_add_entry">Добавить</string>
     <string name="tool_settings_advanced_mapping">Расширенный маппинг ответа</string>
     <string name="tool_settings_allow_private">Разрешить локальные адреса</string>
-    <string name="tool_settings_allow_private_desc">Разрешает частные IP-адреса (localhost или LAN). Инструменты чтения URL никогда не наследуют это правило.</string>
     <string name="tool_settings_auth_api_key">API-ключ (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Bearer-токен</string>
     <string name="tool_settings_auth_bind_after_save">Секреты шифруются отдельно на этом устройстве. Сначала сохраните подключение, затем привяжите ключ в списке.</string>
@@ -1901,7 +1849,6 @@
     <string name="tool_settings_field_name">Выходное поле</string>
     <string name="tool_settings_field_pointer">Указатель источника (напр. /title)</string>
     <string name="tool_settings_fields_title">Извлекаемые поля</string>
-    <string name="tool_settings_function_name_hint">Строчные буквы, цифры, подчёркивания или дефисы</string>
     <string name="tool_settings_function_name_label">Имя функции (для модели)</string>
     <string name="tool_settings_http_method">HTTP-метод</string>
     <string name="tool_settings_lan_allow">Разрешить инструментам доступ к локальной сети</string>
@@ -1962,7 +1909,6 @@
     <string name="agent_policy_save_failed">Не удалось сохранить политику.</string>
     <string name="agent_policy_tab_permissions">Права и инструменты</string>
     <string name="agent_policy_skip_external_confirmation">Не подтверждать запись и последующее чтение</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Если выключено, агент запрашивает подтверждение перед удалённой записью и перед чтением после получения внешних данных в той же задаче. До этого чтение не требует подтверждения.</string>
     <string name="agent_policy_view">Просмотр</string>
     <string name="agent_active_time_limit">Достигнут предел активного времени агента</string>
     <string name="agent_proposal_evidence">Отклонено · нет подтверждения</string>
@@ -1976,7 +1922,6 @@
     <string name="agent_balanced_desc">Все инструменты со стандартными лимитами.</string>
     <string name="agent_policy_global">Действует во всех чатах с агентом</string>
     <string name="agent_publish_answer">Опубликовать в группе</string>
-    <string name="agent_publish_desc">Все участники увидят ваш ответ как сообщение игрока.</string>
     <string name="agent_present_characters">Персонажи в сцене</string>
     <string name="agent_relationships">Отношения</string>
     <string name="agent_inventory_owner">Владелец: %1$s</string>
@@ -1991,10 +1936,7 @@
     <string name="agent_attributes">Характеристики</string>
     <string name="agent_custom">Свои поля</string>
     <string name="agent_raw_json">Показать исходный JSON</string>
-    <string name="agent_limits_core_help">За раунд персонаж может использовать несколько инструментов. Вызовы считаются по отдельности. Запросы к модели включают итоговую реплику. Токены ограничивают объём чтения и ответа. Время ожидания игрока исключено из активного времени. Тайм-аут действует на один вызов.</string>
-    <string name="agent_limits_group_help">Все участники делят лимиты запросов, токенов и времени. Лимит автоматических серий задаёт число групп, которые могут ответить подряд.</string>
     <string name="mcp_servers">Серверы MCP</string>
-    <string name="mcp_setup_hint">Добавьте адрес Streamable HTTP или устаревшего SSE, обновите каталог и включите сервер. Инструменты из этого каталога будут доступны в политиках агента по умолчанию.</string>
     <string name="mcp_catalog">%1$s · инструментов: %2$d · несовместимых: %3$d</string>
     <string name="mcp_review_required">Выберите этот инструмент, чтобы одобрить его текущее определение.</string>
     <string name="mcp_refresh_failed">Не удалось прочитать каталог MCP. Проверьте адрес, протокол и доступ к сети.</string>
@@ -2006,8 +1948,6 @@
     <string name="mcp_transport_label">Транспорт</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (устаревший)</string>
-    <string name="mcp_transport_streamable_hint">Рекомендуется. Автоматически согласует современный 2026-07-28 и 2025 Streamable HTTP.</string>
-    <string name="mcp_transport_sse_hint">Совместим с устаревшими серверами MCP HTTP+SSE 2024-11-05.</string>
     <string name="mcp_server_url_label">Адрес сервера</string>
     <string name="mcp_api_key_label">Ключ API</string>
     <string name="mcp_api_key_placeholder">Введите ключ (отправляется как Bearer Token)</string>
@@ -2019,7 +1959,6 @@
     <string name="mcp_custom_headers_cleared_hint">Сохранённые пользовательские заголовки будут удалены при сохранении.</string>
     <string name="mcp_custom_headers_replace">Заменить заголовки</string>
     <string name="mcp_network_security_section">Сеть и безопасность</string>
-    <string name="mcp_allow_local_desc">Разрешить подключение к серверам MCP по HTTP, localhost и в локальной сети.</string>
     <string name="mcp_protocol_version">Версия протокола</string>
     <string name="mcp_status_enabled">Включён</string>
     <string name="mcp_status_ready">Подключён</string>
@@ -2064,7 +2003,6 @@
     <string name="mcp_delete_server_title">Удалить сервер MCP</string>
     <string name="mcp_delete_server_message">Удалить сервер MCP «%1$s» и его локальные учётные данные? Авторизованные политики агента больше не смогут вызывать его инструменты.</string>
     <string name="mcp_enable_requires_refresh">Обновите каталог сервера перед его включением.</string>
-    <string name="mcp_save_retest_hint">Изменение URL, транспорта, учётных данных или доступа к LAN сбрасывает каталог и требует повторного обновления.</string>
     <string name="mcp_review_required_readonly">Одобрите текущее определение этого инструмента в разделе «Серверы MCP».</string>
     <string name="mcp_status_pending_review">Требуется одобрение</string>
     <string name="mcp_pending_review_count">%1$d на проверке</string>
@@ -2125,7 +2063,6 @@
     <string name="settings_agent_section">Агент и инструменты</string>
     <string name="settings_experience_section">Чат и творчество</string>
     <string name="settings_edit_user_identity">Редактировать профиль</string>
-    <string name="settings_edit_user_identity_desc">Отображаемое имя и описание персоны</string>
     <string name="settings_switch_model">Сменить</string>
     <string name="settings_select_model_title">Выбор активной модели</string>
     <string name="settings_chat_models_title">Модели для чата</string>

@@ -120,10 +120,6 @@ private fun CoreLimitsPanel(
                 if (interactive) AgentPolicyUiIntent.ResetDefaultLimits.emit()
             },
         )
-        Text(
-            stringResource(R.string.agent_limits_core_help),
-            style = MaterialTheme.typography.bodySmall
-        )
         // 轮次、调用次数与模型请求次数限额。
         AgentLimitStepper(
             R.string.agent_limit_rounds,
@@ -179,7 +175,7 @@ private fun CoreLimitsPanel(
 }
 
 /**
- * 压缩水位与核心限额共用操作权限，仍保留独立帮助文案。
+ * 压缩水位与核心限额共用操作权限。
  *
  * @param watermark 触发历史压缩的上下文占用百分比。
  * @param interactive 是否允许调整压缩阈值。
@@ -199,7 +195,6 @@ private fun AgentCompressionLimit(
     RpPercentageSlider(
         title = stringResource(R.string.agent_limit_watermark),
         value = watermark.toIntOrNull() ?: AgentPolicyLimits.Watermark.default,
-        helper = stringResource(R.string.agent_limit_watermark_desc),
         valueRange = AgentPolicyLimits.Watermark.range,
         enabled = interactive,
         onValueChange = { value ->
@@ -217,10 +212,6 @@ private fun GroupLimitsPanel(
 ) {
     RpPanel {
         RpSectionHeader(title = stringResource(R.string.group_chat))
-        Text(
-            stringResource(R.string.agent_limits_group_help),
-            style = MaterialTheme.typography.bodySmall
-        )
         // 群聊成员共享同一批次的请求、Token、自动轮次与活跃时间预算。
         AgentLimitStepper(
             R.string.agent_limit_group_requests,

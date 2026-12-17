@@ -234,11 +234,6 @@ internal fun GroupChatSettingsPage(
                 SettingsSection(
                     title = stringResource(R.string.group_chat_turn_strategy),
                 ) {
-                    Text(
-                        text = stringResource(R.string.group_chat_turn_strategy),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),

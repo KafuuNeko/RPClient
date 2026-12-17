@@ -140,14 +140,6 @@ internal fun McpServerListScreen(
                     )
                 }
             } else {
-                item(key = "mcp-hint") {
-                    Text(
-                        text = stringResource(R.string.mcp_setup_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                    )
-                }
                 items(
                     items = servers,
                     key = { server -> server.id },

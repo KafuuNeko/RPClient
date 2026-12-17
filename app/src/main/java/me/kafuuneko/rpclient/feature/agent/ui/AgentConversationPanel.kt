@@ -93,7 +93,6 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
     SettingsSection(title = stringResource(R.string.agent_title)) {
         AgentSettingsSwitchRow(
             title = stringResource(R.string.agent_enable),
-            subtitle = stringResource(R.string.agent_enable_desc),
             checked = state.enabled,
             onCheckedChange = { enabled -> emit(AgentUiAction.ToggleEnabled(enabled)) },
         )
@@ -800,9 +799,9 @@ private fun AgentAnswerControls(
     if (question.allowPublishToGroup) {
         AgentSettingsSwitchRow(
             title = stringResource(R.string.agent_publish_answer),
-            subtitle = stringResource(R.string.agent_publish_desc),
             checked = publish,
-            onCheckedChange = { emit(AgentUiAction.ChangePublish(it)) })
+            onCheckedChange = { emit(AgentUiAction.ChangePublish(it)) },
+        )
     }
     AgentAnswerOptions(question.options, answerDraft, emit)
     PageOutlinedTextField(
@@ -894,21 +893,15 @@ private fun AgentAnswerOptions(
 @Composable
 private fun AgentSettingsSwitchRow(
     title: String,
-    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
 ) {
-    // 禁用时同步降低标题和副文案对比度，保留当前开关值。
+    // 禁用时同步降低标题对比度，保留当前开关值。
     val titleColor = if (enabled) {
         MaterialTheme.colorScheme.onSurface
     } else {
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.40f)
-    }
-    val subtitleColor = if (enabled) {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
     }
     Row(
         modifier = Modifier
@@ -918,22 +911,13 @@ private fun AgentSettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
+        Text(
+            text = title,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = titleColor,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = subtitleColor,
-            )
-        }
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = titleColor,
+        )
         PageSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,

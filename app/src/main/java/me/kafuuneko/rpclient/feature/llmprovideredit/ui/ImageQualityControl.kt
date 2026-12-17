@@ -31,11 +31,6 @@ internal fun ImageQualityControl(
             label = { qualityLabel(it) },
             onSelect = { LLMProviderEditUiIntent.SelectImageQuality(it).emit() },
         )
-        Text(
-            text = stringResource(R.string.image_quality_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

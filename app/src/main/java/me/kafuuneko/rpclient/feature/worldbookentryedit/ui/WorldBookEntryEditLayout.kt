@@ -516,12 +516,6 @@ private fun BasicInfoPanel(
                 )
             }
         }
-        if (form.vectorized) {
-            Text(
-                text = stringResource(R.string.vector_optional),
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
         RpSettingsGroup {
             RpSettingsSwitchTile(
                 title = stringResource(R.string.regex_enabled),
@@ -654,11 +648,7 @@ private fun PrimaryKeywordsPanel(
     // 向量化条目保留可选的关键词触发路径。
     RpChipInputField(
         title = stringResource(R.string.primary_keywords),
-        subtitle = if (form.vectorized) {
-            stringResource(R.string.vector_optional)
-        } else {
-            stringResource(R.string.primary_keywords_conditional_desc)
-        },
+        subtitle = if (form.vectorized) stringResource(R.string.vector_optional) else null,
         chips = form.keywords,
         icon = Icons.Rounded.Tag,
         enabled = true,
@@ -680,8 +670,6 @@ private fun SecondaryKeywordsAndLogicPanel(
     val enabled = loadState == WorldBookEntryEditLoadState.None
 
     Panel {
-        RpSectionHeader(title = stringResource(R.string.secondary_keywords))
-
         RpChipInputField(
             title = stringResource(R.string.secondary_keywords),
             chips = form.secondaryKeywords,
@@ -725,7 +713,6 @@ private fun ProbabilityPanel(
         RpPercentageSlider(
             title = stringResource(R.string.entry_probability),
             value = form.probability.toIntOrNull() ?: 100,
-            helper = stringResource(R.string.entry_probability_helper),
             enabled = loadState == WorldBookEntryEditLoadState.None,
             onValueChange = { value ->
                 WorldBookEntryEditUiIntent.ChangeProbability(value.toString()).emit()
@@ -744,7 +731,6 @@ private fun ScanDepthAndScopePanel(
     val enabled = loadState == WorldBookEntryEditLoadState.None
 
     Panel {
-        RpSectionHeader(title = stringResource(R.string.entry_scan_depth))
         RpNumberStepper(
             title = stringResource(R.string.entry_scan_depth),
             subtitle = stringResource(R.string.entry_scan_depth_desc),
@@ -949,11 +935,6 @@ private fun InclusionGroupPanel(
 
     Panel {
         RpSectionHeader(title = stringResource(R.string.entry_inclusion_group))
-        Text(
-            text = stringResource(R.string.entry_inclusion_group_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-        )
 
         FormTextField(
             label = stringResource(R.string.entry_group_name),
@@ -969,7 +950,6 @@ private fun InclusionGroupPanel(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 RpNumberStepper(
                     title = stringResource(R.string.entry_group_weight),
-                    subtitle = stringResource(R.string.entry_group_weight_desc),
                     value = form.groupWeight,
                     min = 0,
                     max = 9999,
@@ -983,7 +963,6 @@ private fun InclusionGroupPanel(
                 RpSettingsGroup {
                     RpSettingsSwitchTile(
                         title = stringResource(R.string.entry_use_group_scoring),
-                        subtitle = stringResource(R.string.entry_use_group_scoring_desc),
                         checked = form.useGroupScoring,
                         enabled = enabled,
                         onCheckedChange = { enabled ->
@@ -995,7 +974,6 @@ private fun InclusionGroupPanel(
                     RpSettingsDivider(startIndent = false)
                     RpSettingsSwitchTile(
                         title = stringResource(R.string.entry_group_override),
-                        subtitle = stringResource(R.string.entry_group_override_desc),
                         checked = form.groupOverride,
                         enabled = enabled,
                         onCheckedChange = { enabled ->
@@ -1021,11 +999,6 @@ private fun TimingPanel(
 
     Panel {
         RpSectionHeader(title = stringResource(R.string.entry_timing_recursion))
-        Text(
-            text = stringResource(R.string.entry_timing_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-        )
 
         RpNumberStepper(
             title = stringResource(R.string.entry_sticky),
@@ -1248,18 +1221,6 @@ private fun SelectiveLogicSelector(
                 )
             }
         }
-
-        val logicHelperText = when (currentLogic) {
-            LorebookEntry.LOGIC_AND_ALL -> stringResource(R.string.logic_and_all_helper)
-            LorebookEntry.LOGIC_NOT_ANY -> stringResource(R.string.logic_not_any_helper)
-            LorebookEntry.LOGIC_NOT_ALL -> stringResource(R.string.logic_not_all_helper)
-            else -> stringResource(R.string.logic_and_any_helper)
-        }
-        Text(
-            text = logicHelperText,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-        )
     }
 }
 
@@ -1297,6 +1258,7 @@ private fun PositionSelector(
             value = currentLabel,
             onValueChange = {},
             readOnly = true,
+            singleLine = true,
             label = { Text(stringResource(R.string.entry_position)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             enabled = enabled,

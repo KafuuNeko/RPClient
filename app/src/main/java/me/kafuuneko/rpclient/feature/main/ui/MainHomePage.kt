@@ -96,7 +96,6 @@ import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 private fun HeroEntryCard(
     modifier: Modifier = Modifier,
     title: String,
-    subtitle: String,
     onClick: () -> Unit,
 ) {
     // 点击由卡片接管，使焦点反馈与模糊底板共用完整圆角边界。
@@ -134,24 +133,13 @@ private fun HeroEntryCard(
                 }
             }
             Spacer(modifier = Modifier.width(14.dp))
-            Column(
+            Text(
+                text = title,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
             AppSurface(
                 modifier = Modifier.size(32.dp),
                 shape = CircleShape,
@@ -375,7 +363,6 @@ private fun LazyListScope.homeEntryItems(
     item {
         HeroEntryCard(
             title = stringResource(R.string.new_session),
-            subtitle = stringResource(R.string.new_session_desc),
             onClick = { MainUiIntent.OpenCreateChat.emit() },
         )
     }

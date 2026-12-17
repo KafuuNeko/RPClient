@@ -269,7 +269,7 @@ private fun ExportSection(
 ) {
     // 使用统一面板包裹导出内容与操作控件
     RpPanel {
-        // 头部信息行展示模块图标、标题与简要说明
+        // 头部信息行展示模块图标与标题
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -279,22 +279,13 @@ private fun ExportSection(
                 contentColor = AccentSkyColor,
                 containerColor = AccentSkyColor.copy(alpha = 0.14f),
             )
-            Column(
+            Text(
+                text = stringResource(R.string.backup_export_title),
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.backup_export_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.backup_export_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                )
-            }
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
         // 遵循项目规范的 PageButton，严格适配透明度与模糊效果
         PageButton(
@@ -328,7 +319,7 @@ private fun RestoreSection(
 ) {
     // 使用统一面板包裹恢复内容与操作控件
     RpPanel {
-        // 头部信息行展示警告色图标与恢复说明
+        // 头部信息行展示警告色图标与标题
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -338,22 +329,13 @@ private fun RestoreSection(
                 contentColor = MaterialTheme.colorScheme.error,
                 containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
             )
-            Column(
+            Text(
+                text = stringResource(R.string.backup_restore_section_title),
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.backup_restore_section_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.backup_restore_section_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                )
-            }
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
         // 遵循项目规范的 PageOutlinedButton，采用危险色调并适配透明度与模糊效果
         PageOutlinedButton(

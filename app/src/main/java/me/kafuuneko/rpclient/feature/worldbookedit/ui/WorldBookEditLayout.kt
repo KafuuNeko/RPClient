@@ -313,6 +313,7 @@ private fun BasicPanel(
             value = form.name,
             onValueChange = { text -> WorldBookEditUiIntent.ChangeName(text).emit() },
             label = { Text(stringResource(R.string.name)) },
+            singleLine = true,
             enabled = loadState == WorldBookEditLoadState.None && !selectionMode,
             shape = RoundedCornerShape(12.dp),
         )
@@ -628,14 +629,8 @@ private fun WorldBookBudgetEditor(
                 )
             }
         }
-        when (form.tokenBudgetMode) {
-            WorldBookBudgetMode.FollowGlobal -> Text(
-                text = stringResource(R.string.world_book_budget_follow_global_helper),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            WorldBookBudgetMode.FixedTokens -> OutlinedTextField(
+        if (form.tokenBudgetMode == WorldBookBudgetMode.FixedTokens) {
+            OutlinedTextField(
                 modifier = Modifier
                     .fillMaxWidth()
                     .generalContentBackground(shape = RoundedCornerShape(12.dp), hasLabel = true),
@@ -644,7 +639,11 @@ private fun WorldBookBudgetEditor(
                     WorldBookEditUiIntent.ChangeTokenBudgetTokens(text).emit()
                 },
                 label = { Text(stringResource(R.string.world_book_budget_fixed_tokens)) },
-                supportingText = { Text(stringResource(R.string.world_book_budget_tokens_helper)) },
+                supportingText = if (form.resolvedTokenBudget == null) {
+                    { Text(stringResource(R.string.world_book_budget_tokens_helper)) }
+                } else {
+                    null
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 enabled = enabled,

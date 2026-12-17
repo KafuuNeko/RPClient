@@ -1,7 +1,6 @@
 <resources>
     <string name="back">返回</string>
     <string name="image_crop_title">裁剪頭像</string>
-    <string name="image_crop_helper">雙指縮放或拖曳調整頭像區域</string>
     <string name="image_crop_load_failed">無法開啟所選圖片</string>
     <string name="image_crop_save_failed">儲存裁剪圖片失敗</string>
     <string name="image_crop_rotate">旋轉</string>
@@ -93,7 +92,6 @@
     <string name="parameter_preset_topp_rich">0.95 豐富</string>
     <string name="parameter_preset_topp_full">1.0 完整</string>
     <string name="streaming_response">串流回應</string>
-    <string name="new_session_desc">選擇角色、備註和世界書條目</string>
     <string name="no_recent_chats">暫無最近聊天</string>
     <string name="no_recent_chats_desc">建立會話以開始新的對話。</string>
     <string name="no_recent_content">暫無最近內容</string>
@@ -107,7 +105,6 @@
     <string name="summary_update_every_messages">每隔多少則訊息更新</string>
     <string name="summary_by_context">依上下文占比觸發摘要</string>
     <string name="summary_context_percent">輸入預算占比門檻</string>
-    <string name="summary_context_percent_helper">以裁剪前的輸入估算量除以扣除回覆預留後的預算。</string>
     <string name="summary_target_words">目標字數</string>
     <string name="summary_max_messages_per_request">每次請求最大訊息數</string>
     <string name="summary_max_messages_helper">0 表示由上下文預算決定</string>
@@ -409,7 +406,6 @@
     <string name="world_book_editor_subtitle">編輯世界書中繼資料和儲存在本機庫中的所有觸發條目</string>
     <string name="world_book_token_budget">單本預算</string>
     <string name="world_book_budget_follow_global">跟隨全域</string>
-    <string name="world_book_budget_follow_global_helper">使用全域世界資訊預算，不對本書增加額外限制</string>
     <string name="world_book_budget_fixed_tokens">固定 Token</string>
     <string name="world_book_budget_tokens_helper">請輸入大於 0 的固定 Token 上限</string>
     <string name="no_world_book_entries">暫無條目</string>
@@ -488,7 +484,6 @@
     <string name="quick_presets">快速預設</string>
     <string name="preset_custom">自訂</string>
     <string name="advanced_settings">進階與擴充設定</string>
-    <string name="advanced_settings_desc">自訂請求標頭、請求主體 Patch 與路由設定</string>
     <string name="custom_headers_preview">自訂請求標頭預覽</string>
     <string name="request_body_patch_preview">請求主體 Patch 預覽</string>
     <string name="basic_info">基本資訊</string>
@@ -499,7 +494,6 @@
     <string name="query_models">查詢模型</string>
     <string name="cancel_model_query">取消模型查詢</string>
     <string name="querying_models">正在查詢可用模型…</string>
-    <string name="model_manual_input_hint">手動輸入模型 ID，或向模型服務查詢</string>
     <string name="available_models_found">已查詢到 %1$d 個模型 · 點選選擇</string>
     <string name="no_available_models_returned">未傳回可用於文字生成的模型，仍可手動輸入 ID</string>
     <string name="choose_model">選擇模型</string>
@@ -520,13 +514,11 @@
     <string name="model_context_kind_input">輸入上限</string>
     <string name="model_max_output_tokens">最大輸出 %1$,d</string>
     <string name="enabled">已啟用</string>
-    <string name="enabled_desc">啟用後會顯示在首頁設定中</string>
     <string name="protocol">協定</string>
     <string name="provider_type">供應商類型</string>
     <string name="provider_send_temperature">傳送 temperature</string>
     <string name="provider_send_top_p">傳送 top_p</string>
     <string name="provider_use_server_reported_usage">使用服務端回報用量</string>
-    <string name="provider_use_server_reported_usage_description">開啟後優先使用 OpenAI、Gemini 或 Anthropic 服務端回報的 Token 用量，僅估算缺少部分；關閉後全部使用本機估算。OpenAI 相容串流請求會在開啟時明確要求用量。</string>
     <string name="prompt_post_processing_provider_title">模型設定 Prompt 後處理</string>
     <string name="custom_headers_json">自訂請求標頭 JSON</string>
     <string name="credential_not_set">尚未設定</string>
@@ -549,7 +541,6 @@
     <string name="reset_to_default">重設為預設值</string>
     <string name="save">儲存</string>
     <string name="model_test">模型測試</string>
-    <string name="send_short_message">傳送一則短訊息以驗證連線</string>
     <string name="testing">測試中…</string>
     <string name="test">測試</string>
 
@@ -577,11 +568,9 @@
     <string name="generation_params_invalid">生成參數格式無效</string>
     <string name="token_estimate_reserve">Token 估算預留（%）</string>
     <string name="local_token_estimator">本機 Token 預估器</string>
-    <string name="local_token_estimator_description">用於 Prompt 預算與本機用量回退。自動模式會辨識已知模型；模型別名無法辨識時可固定選擇 BPE。</string>
     <string name="local_token_estimator_automatic">自動</string>
     <string name="local_token_estimator_cl100k">CL100K</string>
     <string name="local_token_estimator_o200k">O200K</string>
-    <string name="token_estimate_reserve_description">為代理 Tokenizer 預留上下文空間。數值越高越不容易超限，但可傳送的歷史內容越少；精確 Tokenizer 不使用此值。</string>
     <string name="token_estimate_reserve_invalid">Token 估算預留必須是 0 到 50 的整數</string>
     <string name="max_tokens_must_be_less_than_context">最大 Token 必須小於上下文 Token</string>
     <string name="model_query_unsupported">此服務不支援查詢模型，請手動填寫模型 ID</string>
@@ -687,7 +676,6 @@
     <string name="group_chat_search_characters">搜尋角色</string>
     <string name="group_chat_turn_strategy">發言策略</string>
     <string name="group_chat_allow_consecutive">允許連續回覆</string>
-    <string name="group_chat_allow_consecutive_desc">同一個角色可以連續回覆兩次。</string>
     <string name="group_chat_no_matching_characters">沒有符合的角色</string>
     <string name="group_chat_ready_to_begin">可以開始了</string>
     <string name="group_chat_select_at_least_two">請至少選擇兩個</string>
@@ -697,10 +685,6 @@
     <string name="group_chat_strategy_natural">自然</string>
     <string name="group_chat_strategy_list">列表</string>
     <string name="group_chat_strategy_pooled">輪選</string>
-    <string name="group_chat_strategy_manual_desc">每輪由你明確選擇發言角色。</string>
-    <string name="group_chat_strategy_natural_desc">根據角色名提及和角色活躍度決定誰參與回覆。</string>
-    <string name="group_chat_strategy_list_desc">所有活躍成員按顯示順序依次回覆。</string>
-    <string name="group_chat_strategy_pooled_desc">每輪選擇一名角色，並優先選擇本輪尚未發言的成員。</string>
     <plurals name="group_chat_member_count">
         <item quantity="other">%1$d 名成員</item>
     </plurals>
@@ -727,13 +711,9 @@
     <string name="group_chat_prompt_overrides_desc">留空時沿用全域提示詞預設。</string>
     <string name="group_chat_greeting_mode">開場白</string>
     <string name="group_chat_greeting_random">每個角色隨機選擇</string>
-    <string name="group_chat_greeting_random_desc">每名已選角色從主要和備用開場白中隨機傳送一條。</string>
     <string name="group_chat_greeting_manual">手動選擇角色與開場白</string>
-    <string name="group_chat_greeting_manual_desc">由一名指定角色傳送所選的角色卡開場白。</string>
     <string name="group_chat_greeting_custom">自訂開場白</string>
-    <string name="group_chat_greeting_custom_desc">編寫一條開場訊息，並指定傳送它的角色。</string>
     <string name="group_chat_greeting_none">不使用開場白</string>
-    <string name="group_chat_greeting_none_desc">建立空白群聊，從使用者訊息或首次生成開始。</string>
     <string name="group_chat_greeting_choose_character">開場角色</string>
     <string name="group_chat_greeting_choose_message">選擇開場白</string>
     <string name="group_chat_greeting_select_members_first">請先選擇群聊成員，再指定開場角色。</string>
@@ -744,7 +724,6 @@
     <string name="close">關閉</string>
     <string name="prompt_unknown_model">未知模型</string>
     <string name="prompt_inspector_title">Prompt 檢查器</string>
-    <string name="prompt_inspector_subtitle">經過巨集、後處理與預算裁剪後的最終訊息</string>
     <string name="prompt_inspector_token_summary">%1$d / %2$d 輸入 Token · 為回應保留 %3$d</string>
     <string name="prompt_inspector_model">模型：%1$s</string>
     <string name="prompt_inspector_tokenizer">Tokenizer：%1$s · %2$s</string>
@@ -791,7 +770,6 @@
     <string name="regex_scope_global">全域</string>
     <string name="regex_scope_character">角色</string>
     <string name="regex_authorization">允許腳本執行</string>
-    <string name="regex_authorization_desc">內嵌腳本會保留，但只有明確授權後才會執行。</string>
     <string name="regex_no_scripts">此範圍內沒有腳本。</string>
     <string name="regex_unnamed">未命名腳本</string>
     <string name="regex_test_title">測試腳本</string>
@@ -1013,7 +991,6 @@
     <string name="story_summary_updated">劇情摘要已更新</string>
     <string name="prompt_source_story_summary">劇情摘要</string>
     <string name="request_extensions">請求擴充</string>
-    <string name="request_body_patch_description">將額外欄位（包括供應商原生思考設定）合併至產生的請求主體。RPClient 會保護由應用程式管理的結構與產生參數。</string>
     <string name="request_body_patch_json">請求主體 Patch JSON</string>
     <string name="edit_request_body_patch">編輯進階 JSON</string>
     <string name="request_body_patch_editor_title">編輯請求主體 Patch</string>
@@ -1047,11 +1024,6 @@
     <string name="logic_and_all">AND（全部）</string>
     <string name="logic_not_any">NOT（任一）</string>
     <string name="logic_not_all">NOT（全部）</string>
-    <string name="logic_and_any_helper">主要關鍵字符合，且至少一個次要關鍵字符合。</string>
-    <string name="logic_and_all_helper">主要關鍵字符合，且所有次要關鍵字都必須符合。</string>
-    <string name="logic_not_any_helper">主要關鍵字符合，但只要任一次要關鍵字符合便排除此條目。</string>
-    <string name="logic_not_all_helper">主要關鍵字符合，但所有次要關鍵字均符合時排除此條目。</string>
-    <string name="entry_probability_helper">符合觸發條件後，依此機率啟用條目。</string>
     <string name="entry_matching_scope">比對範圍</string>
     <string name="entry_matching_scope_desc">選擇哪些提示詞區段可觸發此條目</string>
     <string name="entry_timing_recursion">時機與遞迴</string>
@@ -1059,9 +1031,7 @@
     <string name="entry_group_name">包含群組名稱</string>
     <string name="entry_group_weight">群組權重</string>
     <string name="entry_use_group_scoring">啟用群組內評分</string>
-    <string name="entry_use_group_scoring_desc">優先保留關鍵詞命中數更多的同組候選。</string>
     <string name="entry_group_override">群組內強制優先</string>
-    <string name="entry_group_override_desc">與同組條目競爭時優先選擇目前條目。</string>
     <string name="entry_match_creator_notes">比對建立者備註</string>
     <string name="tab_character_profile">設定</string>
     <string name="tab_character_dialogue">對話</string>
@@ -1078,15 +1048,11 @@
     <string name="entry_matching_scope_select_all">全選</string>
     <string name="entry_matching_scope_reset">重設</string>
     <string name="entry_char_token_count">%1$d 字元 · 約 %2$d Token</string>
-    <string name="entry_inclusion_group_desc">同名群組內的條目互斥生效，僅啟用得分最高或權重抽中的條目。</string>
-    <string name="entry_timing_desc">控制命中後的保持輪數（Sticky）、冷卻輪數與初始啟用延遲。</string>
     <string name="entry_group_badge">群組：%1$s</string>
     <string name="primary_keywords_constant_desc">目前為常駐條目，關鍵字掃描已略過</string>
-    <string name="primary_keywords_conditional_desc">對話或上下文中命中任意主要關鍵字時啟用</string>
     <string name="entry_scan_depth_desc">掃描歷史訊息輪數（0 或留空繼承全域）</string>
     <string name="entry_order_desc">排序優先級（數值越小越先注入上下文）</string>
     <string name="entry_depth_desc">末尾插入深度（倒數第 N 則訊息處）</string>
-    <string name="entry_group_weight_desc">群組內加權隨機權重</string>
     <string name="entry_sticky_desc">命中後保持啟用的生成輪數（留空不黏滯）</string>
     <string name="entry_cooldown_desc">失效後禁止再次啟用的生成輪数（留空無冷卻）</string>
     <string name="entry_delay_desc">允許首次啟用前需要等待的訊息輪數（留空無延遲）</string>
@@ -1106,7 +1072,6 @@
     <string name="generation_error_summary_provider_unavailable_named">所選摘要模型設定「%1$s」已停用。</string>
     <string name="follow_global_model">跟隨全域模型</string>
     <string name="character_model_config">角色模型設定</string>
-    <string name="character_model_config_helper">用於此角色的回覆；停用後仍保留綁定，直到手動變更。</string>
     <string name="summary_model_config">摘要模型設定</string>
     <string name="unnamed_model_config">未命名模型設定</string>
     <string name="disabled_model_config_format">%1$s（已停用）</string>
@@ -1126,7 +1091,6 @@
     <string name="image_capability_auto">自動</string>
     <string name="image_capability_supported">支援</string>
     <string name="image_capability_unsupported">不支援</string>
-    <string name="image_capability_hint">未知模型仍可嘗試。系統不會默默略過任何圖片。</string>
     <string name="attach_images">新增圖片</string>
     <string name="message_image">訊息圖片</string>
     <string name="image_missing">圖片已遺失</string>
@@ -1208,7 +1172,6 @@
     <string name="appearance_scrim">背景遮罩</string>
     <string name="appearance_horizontal">水平位置</string>
     <string name="appearance_vertical">垂直位置</string>
-    <string name="appearance_background_hint">提高遮罩和內容不透明度可讓文字更清晰。修改僅在儲存後生效。</string>
     <string name="appearance_preview">預覽</string>
     <string name="appearance_preview_story">暮色灑落書頁，新的故事緩緩展開。</string>
     <string name="appearance_preview_message">Message1</string>
@@ -1219,7 +1182,6 @@
     <string name="appearance_top_bar_transparency">選單列透明度</string>
     <string name="appearance_bottom_bar_transparency">底部操作列透明度</string>
     <string name="appearance_content_transparency">內容區透明度</string>
-    <string name="appearance_transparency_hint" formatted="false">0% 為不透明，100% 為完全透明。文字和按鈕保持清晰，每類頁面獨立儲存設定。</string>
     <string name="appearance_top_bar_blur">選單背景模糊度</string>
     <string name="appearance_bottom_bar_blur">底部操作列背景模糊度</string>
     <string name="appearance_content_blur">內容區模糊度</string>
@@ -1228,12 +1190,9 @@
     <string name="appearance_save_changes_title">儲存變更？</string>
     <string name="appearance_save_changes_message">離開前是否儲存此背景的變更？</string>
     <string name="appearance_general_background">通用頁面</string>
-    <string name="appearance_general_background_hint">套用至關於頁及配色主題頁以外的頁面。對話、群聊與故事頁僅在開啟「跟隨通用設定」時繼承這些設定，優先使用各自的圖片，未設定時使用通用圖片。</string>
-    <string name="appearance_follow_general_hint">開啟後使用通用參數，無獨立圖片時使用通用圖片；關閉後完全使用目前頁面自己的參數與圖片。</string>
     <string name="appearance_preview_content">內容區域</string>
     <string name="appearance_follow_general">跟隨通用設定</string>
     <string name="appearance_use_character_background">使用角色卡背景</string>
-    <string name="appearance_character_background_hint">優先使用角色卡背景，其次使用對話背景；僅在開啟「跟隨通用設定」時回退至通用背景。</string>
     <string name="character_choose_background">選擇角色背景</string>
     <string name="character_remove_background">移除角色背景</string>
 
@@ -1304,9 +1263,7 @@
     <string name="backup_experimental_title">實驗性功能提示</string>
     <string name="backup_experimental_desc">備份與還原目前為實驗性功能，跨裝置與跨版本備份還原的完整可靠性尚未得到充分驗證。請妥善保存重要資料；還原操作將覆蓋現有全部資料，請謹慎操作。</string>
     <string name="backup_export_title">匯出完整備份</string>
-    <string name="backup_export_desc">將角色卡、故事、對話、世界書、模型設定、API 金鑰、偏好設定與附件等所有應用程式資料打包匯出為 ZIP 封存檔。</string>
     <string name="backup_restore_section_title">從備份檔案還原</string>
-    <string name="backup_restore_section_desc">從先前匯出的 ZIP 備份檔案中還原資料。還原將完全覆蓋現有資料並自動重啟 RPClient。</string>
     <string name="backup_security_title">安全與隱私說明</string>
     <string name="backup_status_title">目前狀態</string>
     <string name="message_edit_separate_think">分離思考鏈</string>
@@ -1317,7 +1274,6 @@
     <string name="backup_restart_required">RPClient 需要重新啟動才能重新開啟資料。請查看下方詳情，然後重新啟動。</string>
     <string name="backup_restart_now">重新啟動 RPClient</string>
     <string name="provider_system_prompt">模型 System Prompt</string>
-    <string name="provider_system_prompt_description">使用此模型的每次請求都會置頂新增，包括摘要與連線測試。單聊、群聊、故事和摘要的輸入預算會計入這段指令。留空則不新增。</string>
     <string name="provider_system_prompt_placeholder">輸入此模型專用的系統指令（選填）</string>
     <string name="json_export_label">匯出</string>
     <string name="json_export_working">正在匯出檔案…</string>
@@ -1331,7 +1287,6 @@
     <string name="json_source_invalid">此日誌無法格式化，目前顯示已儲存的原文。</string>
     <string name="chat_include_character_examples">注入角色卡範例對話</string>
     <string name="image_crop_background_title">裁剪背景</string>
-    <string name="image_crop_background_helper">雙指縮放並拖曳以調整背景區域</string>
     <string name="image_crop_ratio_screen">螢幕比例</string>
     <string name="image_crop_ratio_original">原圖比例</string>
     <string name="appearance_background_working">正在處理背景設定…</string>
@@ -1464,7 +1419,6 @@
     <string name="image_quality_high">高</string>
     <string name="image_quality_original">原圖細節</string>
     <string name="image_quality_ultra">超高</string>
-    <string name="image_quality_description">圖片處理和 Token 用量取決於模型與圖片尺寸。自動檔位沿用模型目前設定。</string>
     <string name="image_error_detail">此模型不支援所選圖片畫質，請調整圖片畫質設定。</string>
     <string name="image_error_provider_format">此模型不支援此圖片格式，請使用自動或自訂壓縮重新加入圖片。</string>
     <string name="picker_choose">選擇</string>
@@ -1738,13 +1692,9 @@
     <string name="agent_tool_capability">原生工具呼叫</string>
     <string name="agent_repeated_reads">重複讀取未獲得新資訊，已關閉工具並產生最終回覆。</string>
     <string name="agent_unsupported_models">以下模型已停用或不支援工具呼叫：%1$s。請更換模型或關閉 Agent。</string>
-    <string name="agent_enable_desc">允許角色在回覆前呼叫工具檢索世界書、記憶、劇情狀態等。</string>
-    <string name="agent_memory_read_only_desc">Agent 僅可檢索與讀取記憶，不能寫入或修改。</string>
-    <string name="agent_auto_promote_desc">允許直接將非劇情類記憶提升至角色通用記憶，不再逐條確認。</string>
     <string name="agent_tools_enabled_count">已啟用 %1$d / %2$d 項</string>
     <string name="agent_limits_title">執行限額</string>
     <string name="agent_limits_summary">%1$d 輪 · %2$d 次呼叫 · %3$d%%</string>
-    <string name="agent_limit_watermark_desc">當輸入 Token 達到可用預算的該比例時，自動嘗試壓縮較早歷史。</string>
     <string name="agent_reset_defaults">恢復預設</string>
     <string name="agent_scene_title">劇情狀態</string>
     <string name="agent_scene_revision">修訂 %1$d</string>
@@ -1792,7 +1742,6 @@
     <string name="tool_settings_schema">參數 Schema</string>
     <string name="tool_settings_subtitle">管理本機工具、HTTP 連線與全域 Agent 設定。</string>
     <string name="tool_settings_test_failed">請求失敗，請檢查連線後重試。</string>
-    <string name="tool_settings_test_hint">將使用這些參數與綁定的憑證，向設定的目標傳送真實請求。</string>
     <string name="tool_settings_test_passed">請求與回應對應成功。</string>
     <string name="tool_settings_title">Agent 工具</string>
     <string name="tool_settings_too_large">回應或單筆結果超過大小限制。</string>
@@ -1809,7 +1758,6 @@
     <string name="tool_settings_add_entry">新增一項</string>
     <string name="tool_settings_advanced_mapping">進階回應對應</string>
     <string name="tool_settings_allow_private">允許存取區域網路與本機位址</string>
-    <string name="tool_settings_allow_private_desc">僅對此連線放行私網或本機位址（如區域網路服務），網頁讀取工具不會繼承此權限。</string>
     <string name="tool_settings_auth_api_key">API Key（X-API-Key）</string>
     <string name="tool_settings_auth_bearer">Bearer 權杖</string>
     <string name="tool_settings_auth_bind_after_save">金鑰會透過本機加密獨立儲存。請先儲存此連線，再於清單卡片中綁定憑證。</string>
@@ -1873,7 +1821,6 @@
     <string name="tool_settings_field_name">輸出欄位名稱</string>
     <string name="tool_settings_field_pointer">來源指標（如 /title）</string>
     <string name="tool_settings_fields_title">擷取欄位</string>
-    <string name="tool_settings_function_name_hint">建議使用小寫字母、數字與底線</string>
     <string name="tool_settings_function_name_label">函式名稱（供模型呼叫）</string>
     <string name="tool_settings_http_method">請求方法</string>
     <string name="tool_settings_lan_allow">允許工具存取區域網路</string>
@@ -1934,7 +1881,6 @@
     <string name="agent_policy_save_failed">無法儲存策略。</string>
     <string name="agent_policy_tab_permissions">權限與工具</string>
     <string name="agent_policy_skip_external_confirmation">寫入與後續讀取免確認</string>
-    <string name="agent_policy_skip_external_confirmation_desc">關閉後，遠端寫入需要確認。同一工作收到外部資料後，再次讀取也需要確認。在此之前的讀取無需確認。</string>
     <string name="agent_policy_view">檢視</string>
     <string name="agent_active_time_limit">Agent 主動執行時間已達上限</string>
     <string name="agent_proposal_evidence">已捨棄 · 正文缺少證據</string>
@@ -1948,7 +1894,6 @@
     <string name="agent_balanced_desc">啟用所有工具，採用標準限額。</string>
     <string name="agent_policy_global">對所有 Agent 對話生效</string>
     <string name="agent_publish_answer">公開為群組訊息</string>
-    <string name="agent_publish_desc">所有成員都能看到這則玩家回答。</string>
     <string name="agent_present_characters">在場角色</string>
     <string name="agent_relationships">人物關係</string>
     <string name="agent_inventory_owner">持有者：%1$s</string>
@@ -1963,10 +1908,7 @@
     <string name="agent_attributes">屬性</string>
     <string name="agent_custom">自訂欄位</string>
     <string name="agent_raw_json">查看原始 JSON</string>
-    <string name="agent_limits_core_help">角色每輪可同時使用多個工具。呼叫次數按工具逐一計算，模型請求次數包含最終回覆。Token 限制模型讀寫的文字量。執行時間扣除等待玩家的時間，工具逾時只限制單次呼叫。</string>
-    <string name="agent_limits_group_help">同一批發言角色共用請求次數、Token 和時間。自動批次數限制角色可以連續接話多少批。</string>
     <string name="mcp_servers">MCP 服務</string>
-    <string name="mcp_setup_hint">新增 Streamable HTTP 或舊版 SSE 服務位址，重新整理目錄並啟用伺服器後，Agent 策略預設允許使用目前目錄中的工具。</string>
     <string name="mcp_catalog">%1$s · %2$d 個工具 · %3$d 個不相容</string>
     <string name="mcp_review_required">勾選此工具即可核准目前的定義。</string>
     <string name="mcp_refresh_failed">無法讀取 MCP 工具目錄，請檢查位址、協定與網路權限。</string>
@@ -1978,8 +1920,6 @@
     <string name="mcp_transport_label">傳輸方式</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE（舊版）</string>
-    <string name="mcp_transport_streamable_hint">推薦。優先探測 2026-07-28 新版協定並自動相容 2025 握手版 Streamable HTTP。</string>
-    <string name="mcp_transport_sse_hint">相容舊版 2024-11-05 HTTP+SSE 協定的 MCP 伺服器。</string>
     <string name="mcp_server_url_label">伺服器位址</string>
     <string name="mcp_api_key_label">API 金鑰</string>
     <string name="mcp_api_key_placeholder">輸入金鑰，以 Bearer Token 傳送</string>
@@ -1991,7 +1931,6 @@
     <string name="mcp_custom_headers_cleared_hint">儲存後將清除已儲存的自訂標頭。</string>
     <string name="mcp_custom_headers_replace">取代標頭</string>
     <string name="mcp_network_security_section">網路與安全</string>
-    <string name="mcp_allow_local_desc">允許透過 HTTP、本機或區域網路位址連線本地 MCP 伺服器。</string>
     <string name="mcp_protocol_version">協定版本</string>
     <string name="mcp_status_enabled">已啟用</string>
     <string name="mcp_status_ready">已連線</string>
@@ -2036,7 +1975,6 @@
     <string name="mcp_delete_server_title">刪除 MCP 伺服器</string>
     <string name="mcp_delete_server_message">確定刪除 MCP 伺服器「%1$s」及其本機憑證？已授權的 Agent 策略將無法繼續呼叫其工具。</string>
     <string name="mcp_enable_requires_refresh">請先重新整理伺服器目錄後再啟用。</string>
-    <string name="mcp_save_retest_hint">變更位址、傳輸方式、憑證或區域網路權限後，需重新整理目錄才能再次啟用。</string>
     <string name="mcp_review_required_readonly">請前往 MCP 服務頁面核准此工具的目前定義。</string>
     <string name="mcp_status_pending_review">待核准</string>
     <string name="mcp_pending_review_count">%1$d 個待核准</string>
@@ -2097,7 +2035,6 @@
     <string name="settings_agent_section">Agent 與工具</string>
     <string name="settings_experience_section">對話與寫作體驗</string>
     <string name="settings_edit_user_identity">編輯身分資料</string>
-    <string name="settings_edit_user_identity_desc">設定顯示名稱與人設描述</string>
     <string name="settings_switch_model">切換</string>
     <string name="settings_select_model_title">切換目前模型</string>
     <string name="settings_chat_models_title">對話模型管理</string>

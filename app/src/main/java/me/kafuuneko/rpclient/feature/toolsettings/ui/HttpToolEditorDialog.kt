@@ -201,7 +201,6 @@ private fun HttpToolIdentityFields(
         value = dialog.name,
         onValueChange = { ToolSettingsUiIntent.ChangeToolName(it).emit() },
         label = { Text(stringResource(R.string.tool_settings_function_name_label)) },
-        supportingText = { Text(stringResource(R.string.tool_settings_function_name_hint)) },
         singleLine = true,
         enabled = !busy,
         shape = RoundedCornerShape(12.dp),

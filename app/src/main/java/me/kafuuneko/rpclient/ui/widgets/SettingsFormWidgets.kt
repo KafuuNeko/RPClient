@@ -144,6 +144,7 @@ fun <T> SettingsDropdown(
             value = stringResource(optionTitleRes(selected)),
             onValueChange = {},
             readOnly = true,
+            singleLine = true,
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier

@@ -207,14 +207,10 @@ private fun EditorBasicPanel(
     busy: Boolean,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
-    // 同一服务器可提供不同的协议端点，示例和连接说明需与当前选项一致。
+    // 同一服务器可提供不同的协议端点，地址示例需与当前选项一致。
     val urlPlaceholder = when (state.transport) {
         McpTransportType.StreamableHttp -> "https://example.com/mcp"
         McpTransportType.LegacySse -> "https://example.com/sse"
-    }
-    val transportHintRes = when (state.transport) {
-        McpTransportType.StreamableHttp -> R.string.mcp_transport_streamable_hint
-        McpTransportType.LegacySse -> R.string.mcp_transport_sse_hint
     }
 
     RpPanel {
@@ -266,11 +262,6 @@ private fun EditorBasicPanel(
                     )
                 }
             }
-            Text(
-                text = stringResource(transportHintRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
-            )
         }
 
         // 切换协议时保留用户填写的地址，示例只作占位提示。
@@ -706,7 +697,7 @@ private fun CustomHeadersSection(
 }
 
 /**
- * 网络与安全面板：显式控制局域网/HTTP 放行与修订重置提示。
+ * 网络与安全面板：显式控制局域网/HTTP 放行。
  *
  * @param state 当前服务器的编辑草稿。
  * @param busy 是否正在处理后台操作。
@@ -736,21 +727,12 @@ private fun EditorNetworkSafetyPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
+                Text(
+                    text = stringResource(R.string.tool_settings_allow_private),
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.tool_settings_allow_private),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = stringResource(R.string.mcp_allow_local_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 PageSwitch(
                     checked = state.allowLocal,
                     enabled = !busy,
@@ -759,13 +741,6 @@ private fun EditorNetworkSafetyPanel(
                     },
                 )
             }
-        }
-        if (state.isEditing) {
-            Text(
-                text = stringResource(R.string.mcp_save_retest_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
-            )
         }
     }
 }

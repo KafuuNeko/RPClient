@@ -1,7 +1,6 @@
 <resources>
     <string name="back">Atrás</string>
     <string name="image_crop_title">Recortar avatar</string>
-    <string name="image_crop_helper">Pellizque para hacer zoom y arrastre para ajustar el área del avatar</string>
     <string name="image_crop_load_failed">No se pudo abrir esta imagen.</string>
     <string name="image_crop_save_failed">No se pudo guardar la imagen ajustada.</string>
     <string name="image_crop_rotate">Girar</string>
@@ -93,7 +92,6 @@
     <string name="parameter_preset_topp_rich">0.95 Rico</string>
     <string name="parameter_preset_topp_full">1.0 Completo</string>
     <string name="streaming_response">Respuesta en streaming</string>
-    <string name="new_session_desc">Elija un personaje, notas y entradas del libro del mundo</string>
     <string name="no_recent_chats">No hay chats recientes</string>
     <string name="no_recent_chats_desc">Cree una sesión para iniciar una nueva conversación.</string>
     <string name="no_recent_content">No hay contenido reciente</string>
@@ -107,7 +105,6 @@
     <string name="summary_update_every_messages">Actualizar cada n mensajes</string>
     <string name="summary_by_context">Resumir según el uso del contexto</string>
     <string name="summary_context_percent">Umbral del presupuesto de entrada</string>
-    <string name="summary_context_percent_helper">Compara la entrada estimada antes del recorte con el presupuesto restante tras reservar tokens para la respuesta.</string>
     <string name="summary_target_words">Palabras objetivo</string>
     <string name="summary_max_messages_per_request">Máx. mensajes por solicitud</string>
     <string name="summary_max_messages_helper">0 deja que el límite de contexto decida</string>
@@ -409,7 +406,6 @@
     <string name="world_book_editor_subtitle">Edite metadatos del libro del mundo y cada entrada guardada en la biblioteca local</string>
     <string name="world_book_token_budget">Presupuesto del libro</string>
     <string name="world_book_budget_follow_global">Seguir global</string>
-    <string name="world_book_budget_follow_global_helper">Usa el presupuesto global de World Info sin añadir otro límite para este libro</string>
     <string name="world_book_budget_fixed_tokens">Tokens fijos</string>
     <string name="world_book_budget_tokens_helper">Introduzca un límite fijo positivo de tokens para este libro</string>
     <string name="no_world_book_entries">Sin entradas</string>
@@ -495,11 +491,6 @@
     <string name="logic_and_all">AND (Todas)</string>
     <string name="logic_not_any">NOT (Cualquiera)</string>
     <string name="logic_not_all">NOT (Todas)</string>
-    <string name="logic_and_any_helper">Coincide la palabra clave principal y al menos una secundaria.</string>
-    <string name="logic_and_all_helper">Coincide la palabra clave principal y deben coincidir todas las secundarias.</string>
-    <string name="logic_not_any_helper">Coincide la palabra clave principal, pero se excluye si coincide alguna secundaria.</string>
-    <string name="logic_not_all_helper">Coincide la palabra clave principal, pero se excluye si coinciden todas las secundarias.</string>
-    <string name="entry_probability_helper">Probabilidad de activación cuando se cumplen las condiciones.</string>
     <string name="entry_matching_scope">Ámbito de coincidencia</string>
     <string name="entry_matching_scope_desc">Elija qué secciones del prompt activan esta entrada</string>
     <string name="entry_timing_recursion">Tiempo y recursión</string>
@@ -507,9 +498,7 @@
     <string name="entry_group_name">Nombres de grupo</string>
     <string name="entry_group_weight">Peso de grupo</string>
     <string name="entry_use_group_scoring">Usar puntuación de grupo</string>
-    <string name="entry_use_group_scoring_desc">Prioriza candidatos con más coincidencias de palabras clave en el mismo grupo.</string>
     <string name="entry_group_override">Anulación de grupo</string>
-    <string name="entry_group_override_desc">Prioriza esta entrada sobre otros candidatos del mismo grupo.</string>
     <string name="entry_match_creator_notes">Coincidir con notas del creador</string>
     <string name="tab_character_profile">Perfil</string>
     <string name="tab_character_dialogue">Diálogo</string>
@@ -526,15 +515,11 @@
     <string name="entry_matching_scope_select_all">Seleccionar todo</string>
     <string name="entry_matching_scope_reset">Restablecer</string>
     <string name="entry_char_token_count">%1$d caracteres · ~%2$d tokens</string>
-    <string name="entry_inclusion_group_desc">Las entradas con el mismo nombre de grupo son mutuamente excluyentes; solo se elige un candidato.</string>
-    <string name="entry_timing_desc">Controla la duración de permanencia (Sticky), tiempos de reutilización y retrasos de activación en turnos.</string>
     <string name="entry_group_badge">Grupo: %1$s</string>
     <string name="primary_keywords_constant_desc">Actualmente siempre activo; se omite el escaneo de palabras clave</string>
-    <string name="primary_keywords_conditional_desc">Se activa cuando cualquier palabra clave principal coincide con el diálogo o contexto</string>
     <string name="entry_scan_depth_desc">Turnos del historial a escanear (0 o vacío hereda global)</string>
     <string name="entry_order_desc">Prioridad de orden (valores menores se insertan antes en el prompt)</string>
     <string name="entry_depth_desc">Profundidad de inserción desde el final (en el mensaje N desde abajo)</string>
-    <string name="entry_group_weight_desc">Peso de selección aleatoria ponderada dentro del grupo</string>
     <string name="entry_sticky_desc">Turnos que permanece activo tras coincidir (vacío para ninguno)</string>
     <string name="entry_cooldown_desc">Turnos de enfriamiento antes de reactivarse (vacío para ninguno)</string>
     <string name="entry_delay_desc">Turnos de espera antes de la primera activación (vacío para ninguno)</string>
@@ -568,7 +553,6 @@
     <string name="quick_presets">Ajustes preestablecidos</string>
     <string name="preset_custom">Personalizado</string>
     <string name="advanced_settings">Avanzado y extensiones</string>
-    <string name="advanced_settings_desc">Encabezados personalizados, patch del cuerpo de solicitud y enrutamiento</string>
     <string name="custom_headers_preview">Vista previa de encabezados personalizados</string>
     <string name="request_body_patch_preview">Vista previa del patch del cuerpo de solicitud</string>
     <string name="basic_info">Información básica</string>
@@ -579,7 +563,6 @@
     <string name="query_models">Consultar modelos</string>
     <string name="cancel_model_query">Cancelar consulta</string>
     <string name="querying_models">Consultando modelos disponibles…</string>
-    <string name="model_manual_input_hint">Ingrese un ID de modelo manualmente o consulte el servicio</string>
     <string name="available_models_found">%1$d modelos disponibles · Elegir</string>
     <string name="no_available_models_returned">No se devolvieron modelos; aún puede introducir un ID manualmente</string>
     <string name="choose_model">Elegir modelo</string>
@@ -600,13 +583,11 @@
     <string name="model_context_kind_input">Límite de entrada</string>
     <string name="model_max_output_tokens">Salida máx. %1$,d</string>
     <string name="enabled">Habilitado</string>
-    <string name="enabled_desc">Aparecerá en los ajustes principales tras habilitarse</string>
     <string name="protocol">Protocolo</string>
     <string name="provider_type">Tipo de proveedor</string>
     <string name="provider_send_temperature">Enviar temperatura</string>
     <string name="provider_send_top_p">Enviar top_p</string>
     <string name="provider_use_server_reported_usage">Usar los datos de uso del servidor</string>
-    <string name="provider_use_server_reported_usage_description">Al activarlo, se priorizan los tokens informados por OpenAI, Gemini o Anthropic y solo se estiman los valores que faltan. Al desactivarlo, todo el uso se estima localmente. Los streams compatibles con OpenAI solicitan los datos de uso de forma explícita mientras está activado.</string>
     <string name="prompt_post_processing_provider_title">Postprocesamiento de prompt de la configuración</string>
     <string name="custom_headers_json">JSON de encabezados de solicitud personalizados</string>
     <string name="credential_not_set">No configurado</string>
@@ -628,7 +609,6 @@
     <string name="request_body_patch_status_default">Estructura de solicitud predeterminada ({})</string>
     <string name="reset">Restablecer</string>
     <string name="reset_to_default">Restablecer</string>
-    <string name="request_body_patch_description">Combina campos adicionales en el cuerpo de solicitud generado. RPClient protege los campos gestionados por la aplicación.</string>
     <string name="request_body_patch_json">JSON de patch del cuerpo de solicitud</string>
     <string name="edit_request_body_patch">Editar</string>
     <string name="request_body_patch_editor_title">Editar patch del cuerpo de solicitud</string>
@@ -639,7 +619,6 @@
     <string name="openrouter_session_affinity_note">En modo Auto, RPClient envía un ID de sesión anónimo estable por conversación para enrutamiento adhesivo.</string>
     <string name="save">Guardar</string>
     <string name="model_test">Prueba de modelo</string>
-    <string name="send_short_message">Enviar un mensaje corto para verificar la conexión</string>
     <string name="testing">Probando…</string>
     <string name="test">Probar</string>
 
@@ -667,11 +646,9 @@
     <string name="generation_params_invalid">El formato de los parámetros de generación no es válido</string>
     <string name="token_estimate_reserve">Reserva de estimación de tokens (%)</string>
     <string name="local_token_estimator">Estimador local de tokens</string>
-    <string name="local_token_estimator_description">Se usa para el presupuesto del prompt y la estimación local de respaldo. El modo automático reconoce modelos conocidos; elige un BPE fijo si no reconoce un alias.</string>
     <string name="local_token_estimator_automatic">Automático</string>
     <string name="local_token_estimator_cl100k">CL100K</string>
     <string name="local_token_estimator_o200k">O200K</string>
-    <string name="token_estimate_reserve_description">Reserva espacio de contexto para tokenizadores proxy.</string>
     <string name="token_estimate_reserve_invalid">La reserva de estimación de tokens debe ser un entero de 0 a 50</string>
     <string name="max_tokens_must_be_less_than_context">Los tokens máximos deben ser menores que los tokens de contexto</string>
     <string name="model_query_unsupported">Este servicio no admite consultas de modelos; introduzca el ID del modelo manualmente</string>
@@ -775,7 +752,6 @@
     <string name="group_chat_search_characters">Buscar personajes</string>
     <string name="group_chat_turn_strategy">Estrategia de turnos</string>
     <string name="group_chat_allow_consecutive">Permitir respuestas consecutivas</string>
-    <string name="group_chat_allow_consecutive_desc">El mismo personaje puede responder dos veces seguidas.</string>
     <string name="group_chat_no_matching_characters">No hay personajes coincidentes</string>
     <string name="group_chat_ready_to_begin">Listo para comenzar</string>
     <string name="group_chat_select_at_least_two">Seleccione al menos dos</string>
@@ -785,10 +761,6 @@
     <string name="group_chat_strategy_natural">Natural</string>
     <string name="group_chat_strategy_list">Lista</string>
     <string name="group_chat_strategy_pooled">Agrupado (Pooled)</string>
-    <string name="group_chat_strategy_manual_desc">Elija exactamente quién responde en cada turno.</string>
-    <string name="group_chat_strategy_natural_desc">Las menciones y la locuacidad de los personajes deciden quién interviene.</string>
-    <string name="group_chat_strategy_list_desc">Cada miembro activo responde en el orden mostrado.</string>
-    <string name="group_chat_strategy_pooled_desc">Un miembro responde, priorizando a quienes aún no han hablado en esta ronda.</string>
     <plurals name="group_chat_member_count">
         <item quantity="one">%1$d miembro</item>
         <item quantity="other">%1$d miembros</item>
@@ -816,13 +788,9 @@
     <string name="group_chat_prompt_overrides_desc">Deje un campo vacío para heredar el preajuste global.</string>
     <string name="group_chat_greeting_mode">Mensaje de apertura</string>
     <string name="group_chat_greeting_random">Aleatorio para cada personaje</string>
-    <string name="group_chat_greeting_random_desc">Cada personaje seleccionado aporta un saludo principal o alternativo aleatorio.</string>
     <string name="group_chat_greeting_manual">Elegir personaje y saludo</string>
-    <string name="group_chat_greeting_manual_desc">Comenzar con el saludo elegido de un personaje seleccionado.</string>
     <string name="group_chat_greeting_custom">Mensaje de apertura personalizado</string>
-    <string name="group_chat_greeting_custom_desc">Escriba un mensaje de apertura y elija qué personaje lo envía.</string>
     <string name="group_chat_greeting_none">Sin mensaje de apertura</string>
-    <string name="group_chat_greeting_none_desc">Crea una sala vacía y comienza desde el primer mensaje o generación.</string>
     <string name="group_chat_greeting_choose_character">Personaje de apertura</string>
     <string name="group_chat_greeting_choose_message">Saludo</string>
     <string name="group_chat_greeting_select_members_first">Seleccione los miembros del grupo antes de elegir el personaje de apertura.</string>
@@ -833,7 +801,6 @@
     <string name="close">Cerrar</string>
     <string name="prompt_unknown_model">Modelo desconocido</string>
     <string name="prompt_inspector_title">Inspector de prompt</string>
-    <string name="prompt_inspector_subtitle">Los mensajes finales tras macros, postprocesamiento y recortes de presupuesto</string>
     <string name="prompt_inspector_token_summary">%1$d / %2$d tokens de entrada · %3$d reservados para la respuesta</string>
     <string name="prompt_inspector_model">Modelo: %1$s</string>
     <string name="prompt_inspector_tokenizer">Tokenizador: %1$s · %2$s</string>
@@ -880,7 +847,6 @@
     <string name="regex_scope_global">Global</string>
     <string name="regex_scope_character">Personaje</string>
     <string name="regex_authorization">Permitir ejecución de scripts</string>
-    <string name="regex_authorization_desc">Los scripts incrustados se almacenan pero no se ejecutan hasta autorizarlos explícitamente.</string>
     <string name="regex_no_scripts">No hay scripts en este ámbito.</string>
     <string name="regex_unnamed">Script sin nombre</string>
     <string name="regex_test_title">Probar scripts</string>
@@ -1110,7 +1076,6 @@
     <string name="generation_error_summary_provider_unavailable_named">La configuración de modelo de resumen «%1$s» seleccionada está desactivada.</string>
     <string name="follow_global_model">Seguir modelo global</string>
     <string name="character_model_config">Configuración de modelo del personaje</string>
-    <string name="character_model_config_helper">Utilizada para las respuestas de este personaje. Las configuraciones desactivadas siguen vinculadas hasta que se cambien.</string>
     <string name="summary_model_config">Configuración de modelo de resumen</string>
     <string name="unnamed_model_config">Configuración de modelo sin nombre</string>
     <string name="disabled_model_config_format">%1$s (desactivado)</string>
@@ -1133,7 +1098,6 @@
     <string name="image_capability_auto">Automático</string>
     <string name="image_capability_supported">Compatible</string>
     <string name="image_capability_unsupported">No compatible</string>
-    <string name="image_capability_hint">Se puede probar con modelos desconocidos. Las imágenes nunca se omiten silenciosamente.</string>
     <string name="attach_images">Añadir imágenes</string>
     <string name="message_image">Imagen del mensaje</string>
     <string name="image_missing">Imagen ausente</string>
@@ -1215,7 +1179,6 @@
     <string name="appearance_scrim">Velo del fondo</string>
     <string name="appearance_horizontal">Posición horizontal</string>
     <string name="appearance_vertical">Posición vertical</string>
-    <string name="appearance_background_hint">Un velo más intenso y tarjetas más opacas facilitan la lectura. Los cambios se aplican al guardar.</string>
     <string name="appearance_preview">Vista previa</string>
     <string name="appearance_preview_story">La luz del atardecer bañó las páginas y comenzó una nueva historia.</string>
     <string name="appearance_preview_message">Message1</string>
@@ -1226,7 +1189,6 @@
     <string name="appearance_top_bar_transparency">Transparencia de la barra de menú</string>
     <string name="appearance_bottom_bar_transparency">Transparencia de la barra inferior</string>
     <string name="appearance_content_transparency">Transparencia del área de contenido</string>
-    <string name="appearance_transparency_hint" formatted="false">0% es opaco; 100% es transparente. El texto y los botones siguen visibles. Cada tipo de página tiene ajustes independientes.</string>
     <string name="appearance_top_bar_blur">Desenfoque del fondo del menú</string>
     <string name="appearance_bottom_bar_blur">Desenfoque del fondo de la barra inferior</string>
     <string name="appearance_content_blur">Desenfoque del área de contenido</string>
@@ -1235,12 +1197,9 @@
     <string name="appearance_save_changes_title">¿Guardar cambios?</string>
     <string name="appearance_save_changes_message">¿Guardar los cambios de este fondo antes de salir?</string>
     <string name="appearance_general_background">Páginas generales</string>
-    <string name="appearance_general_background_hint">Se aplica a todas las páginas excepto Acerca de y temas de color. Los chats, grupos e historias solo heredan estos ajustes al activar Seguir ajustes generales, conservando su propia imagen o usando la general si no tienen una.</string>
-    <string name="appearance_follow_general_hint">Al activarlo, usa los ajustes generales y la imagen general si la página no tiene una propia. Al desactivarlo, usa únicamente los ajustes y la imagen de esta página.</string>
     <string name="appearance_preview_content">Área de contenido</string>
     <string name="appearance_follow_general">Seguir ajustes generales</string>
     <string name="appearance_use_character_background">Usar fondos de personajes</string>
-    <string name="appearance_character_background_hint">Usa la imagen del personaje si existe; de lo contrario, la del chat. Solo usa la imagen general si Seguir ajustes generales está activado.</string>
     <string name="character_choose_background">Elegir fondo del personaje</string>
     <string name="character_remove_background">Quitar fondo del personaje</string>
 
@@ -1311,9 +1270,7 @@
     <string name="backup_experimental_title">Función experimental</string>
     <string name="backup_experimental_desc">La copia de seguridad y restauración es una función experimental. La fiabilidad y compatibilidad entre diferentes dispositivos y versiones aún no se ha verificado por completo. Guarda tus datos importantes de forma segura. La restauración sobrescribirá todos los datos actuales; procede con precaución.</string>
     <string name="backup_export_title">Exportar copia de seguridad completa</string>
-    <string name="backup_export_desc">Exporta todos los datos de la app, incluidos personajes, historias, chats, libros del mundo, proveedores, claves API, ajustes y archivos adjuntos en un archivo ZIP.</string>
     <string name="backup_restore_section_title">Restaurar desde copia de seguridad</string>
-    <string name="backup_restore_section_desc">Restaura todos los datos de la aplicación a partir de un archivo ZIP exportado previamente. La restauración reemplazará todos los datos actuales y reiniciará RPClient.</string>
     <string name="backup_security_title">Aviso de seguridad y privacidad</string>
     <string name="backup_status_title">Estado actual</string>
     <string name="message_edit_separate_think">Separar razonamiento</string>
@@ -1324,7 +1281,6 @@
     <string name="backup_restart_required">RPClient debe reiniciarse para volver a abrir sus datos. Revisa los detalles de abajo y reinicia.</string>
     <string name="backup_restart_now">Reiniciar RPClient</string>
     <string name="provider_system_prompt">Prompt de sistema del modelo</string>
-    <string name="provider_system_prompt_description">Siempre aparece al principio de cada solicitud con este modelo, incluidos resúmenes y pruebas de conexión. Estas instrucciones cuentan para el presupuesto de entrada de chats, historias y resúmenes. Déjalo vacío para desactivarlo.</string>
     <string name="provider_system_prompt_placeholder">Instrucciones opcionales para este modelo</string>
     <string name="json_export_label">Exportar</string>
     <string name="json_export_working">Exportando archivo…</string>
@@ -1338,7 +1294,6 @@
     <string name="json_source_invalid">Este registro no se puede formatear. Se muestra el texto guardado.</string>
     <string name="chat_include_character_examples">Incluir ejemplos de diálogo de los personajes</string>
     <string name="image_crop_background_title">Recortar fondo</string>
-    <string name="image_crop_background_helper">Pellizca para ampliar y arrastra para ajustar el área del fondo</string>
     <string name="image_crop_ratio_screen">Pantalla</string>
     <string name="image_crop_ratio_original">Original</string>
     <string name="appearance_background_working">Procesando ajustes del fondo…</string>
@@ -1481,7 +1436,6 @@
     <string name="image_quality_high">Alta</string>
     <string name="image_quality_original">Detalle original</string>
     <string name="image_quality_ultra">Ultraalta</string>
-    <string name="image_quality_description">El procesamiento y el uso de tokens dependen del modelo y del tamaño de la imagen. Automático conserva la configuración actual del modelo.</string>
     <string name="image_error_detail">Este modelo no admite la calidad de imagen seleccionada. Cambia los ajustes de calidad de imagen.</string>
     <string name="image_error_provider_format">Este modelo no admite este formato de imagen. Usa la compresión Automática o Personalizada y vuelve a adjuntar la imagen.</string>
     <string name="picker_choose">Elegir</string>
@@ -1757,13 +1711,9 @@
     <string name="agent_tool_capability">Llamadas nativas a herramientas</string>
     <string name="agent_repeated_reads">Las lecturas repetidas no aportaron información nueva. Se desactivaron las herramientas para la respuesta final.</string>
     <string name="agent_unsupported_models">Las llamadas a herramientas están desactivadas o no se admiten en: %1$s. Elige otro modelo o desactiva Agent.</string>
-    <string name="agent_enable_desc">Permite al personaje usar herramientas de mundo, memoria, estado de escena y más.</string>
-    <string name="agent_memory_read_only_desc">Agent puede buscar y leer memorias, pero no escribir ni modificarlas.</string>
-    <string name="agent_auto_promote_desc">Promueve memorias que no sean eventos a la memoria del personaje sin preguntar.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d activas</string>
     <string name="agent_limits_title">Límites de ejecución</string>
     <string name="agent_limits_summary">%1$d rondas · %2$d llamadas · %3$d%%</string>
-    <string name="agent_limit_watermark_desc">Inicia la compactación de contexto al alcanzar este porcentaje del presupuesto.</string>
     <string name="agent_reset_defaults">Restablecer valores</string>
     <string name="agent_scene_title">Estado de escena</string>
     <string name="agent_scene_revision">Rev. %1$d</string>
@@ -1811,7 +1761,6 @@
     <string name="tool_settings_schema">Esquema de parámetros</string>
     <string name="tool_settings_subtitle">Gestiona las herramientas locales, las conexiones HTTP y los ajustes globales de Agent.</string>
     <string name="tool_settings_test_failed">La solicitud falló. Revisa la conexión e inténtalo de nuevo.</string>
-    <string name="tool_settings_test_hint">Se enviará una solicitud real al destino configurado con estos argumentos y la credencial vinculada.</string>
     <string name="tool_settings_test_passed">Solicitud y mapeo de respuesta correctos.</string>
     <string name="tool_settings_title">Herramientas del Agent</string>
     <string name="tool_settings_too_large">La respuesta o un resultado supera el límite de tamaño.</string>
@@ -1828,7 +1777,6 @@
     <string name="tool_settings_add_entry">Añadir elemento</string>
     <string name="tool_settings_advanced_mapping">Mapeo avanzado de respuesta</string>
     <string name="tool_settings_allow_private">Permitir direcciones de red local</string>
-    <string name="tool_settings_allow_private_desc">Permite rangos IP privados (p. ej. localhost o LAN). Los lectores de URL nunca heredan esto.</string>
     <string name="tool_settings_auth_api_key">Clave API (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Token Bearer</string>
     <string name="tool_settings_auth_bind_after_save">Los secretos se cifran por separado en este dispositivo. Guarda primero la conexión y luego vincula su credencial desde la lista.</string>
@@ -1892,7 +1840,6 @@
     <string name="tool_settings_field_name">Campo de salida</string>
     <string name="tool_settings_field_pointer">Puntero origen (ej. /title)</string>
     <string name="tool_settings_fields_title">Campos extraídos</string>
-    <string name="tool_settings_function_name_hint">Minúsculas, dígitos, guiones bajos o guiones</string>
     <string name="tool_settings_function_name_label">Nombre de función (para el modelo)</string>
     <string name="tool_settings_http_method">Método HTTP</string>
     <string name="tool_settings_lan_allow">Permitir que las herramientas accedan a la red local</string>
@@ -1953,7 +1900,6 @@
     <string name="agent_policy_save_failed">No se pudo guardar la política.</string>
     <string name="agent_policy_tab_permissions">Permisos y herramientas</string>
     <string name="agent_policy_skip_external_confirmation">Omitir confirmación de escrituras y lecturas posteriores</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Si se desactiva, el agente pide confirmación para escribir en remoto y para leer tras recibir datos externos en la misma tarea. Las lecturas iniciales no requieren confirmación.</string>
     <string name="agent_policy_view">Ver</string>
     <string name="agent_active_time_limit">Se agotó el tiempo activo del agente</string>
     <string name="agent_proposal_evidence">Descartada · falta evidencia</string>
@@ -1967,7 +1913,6 @@
     <string name="agent_balanced_desc">Todas las herramientas con límites estándar.</string>
     <string name="agent_policy_global">Se aplica a todos los chats con agente</string>
     <string name="agent_publish_answer">Publicar en el grupo</string>
-    <string name="agent_publish_desc">Todos los miembros verán tu respuesta como un mensaje de jugador.</string>
     <string name="agent_present_characters">Personajes presentes</string>
     <string name="agent_relationships">Relaciones</string>
     <string name="agent_inventory_owner">Propietario: %1$s</string>
@@ -1982,10 +1927,7 @@
     <string name="agent_attributes">Atributos</string>
     <string name="agent_custom">Campos personalizados</string>
     <string name="agent_raw_json">Ver JSON original</string>
-    <string name="agent_limits_core_help">En cada ronda el personaje puede usar varias herramientas. Cada llamada cuenta por separado. Las consultas al modelo incluyen la respuesta final. Los tokens limitan el texto leído y generado. El tiempo activo excluye la espera del jugador. Cada herramienta tiene su propio plazo.</string>
-    <string name="agent_limits_group_help">Los personajes comparten consultas, tokens y tiempo. El límite de tandas automáticas controla cuántos grupos pueden hablar seguidos.</string>
     <string name="mcp_servers">Servidores MCP</string>
-    <string name="mcp_setup_hint">Añade un punto de conexión Streamable HTTP o SSE heredado, actualiza el catálogo y activa el servidor. Las herramientas de ese catálogo estarán disponibles de forma predeterminada en las políticas del agente.</string>
     <string name="mcp_catalog">%1$s · %2$d herramientas · %3$d incompatibles</string>
     <string name="mcp_review_required">Selecciona esta herramienta para autorizar su definición actual.</string>
     <string name="mcp_refresh_failed">No se pudo leer el catálogo MCP. Comprueba el endpoint, el protocolo y el acceso a la red.</string>
@@ -1997,8 +1939,6 @@
     <string name="mcp_transport_label">Transporte</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (Heredado)</string>
-    <string name="mcp_transport_streamable_hint">Recomendado. Negocia automáticamente Streamable HTTP moderno 2026-07-28 y 2025.</string>
-    <string name="mcp_transport_sse_hint">Compatible con servidores MCP heredados HTTP+SSE 2024-11-05.</string>
     <string name="mcp_server_url_label">URL del servidor</string>
     <string name="mcp_api_key_label">Clave de API</string>
     <string name="mcp_api_key_placeholder">Introduce la clave, enviada como Bearer Token</string>
@@ -2010,7 +1950,6 @@
     <string name="mcp_custom_headers_cleared_hint">Las cabeceras personalizadas guardadas se eliminarán al guardar.</string>
     <string name="mcp_custom_headers_replace">Reemplazar cabeceras</string>
     <string name="mcp_network_security_section">Red y seguridad</string>
-    <string name="mcp_allow_local_desc">Permitir conexión a servidores MCP en HTTP, localhost o red local privada.</string>
     <string name="mcp_protocol_version">Versión del protocolo</string>
     <string name="mcp_status_enabled">Activado</string>
     <string name="mcp_status_ready">Conectado</string>
@@ -2055,7 +1994,6 @@
     <string name="mcp_delete_server_title">Eliminar servidor MCP</string>
     <string name="mcp_delete_server_message">¿Eliminar el servidor MCP \"%1$s\" y sus credenciales locales? Las políticas autorizadas dejarán de poder llamar a sus herramientas.</string>
     <string name="mcp_enable_requires_refresh">Actualiza el catálogo del servidor antes de activarlo.</string>
-    <string name="mcp_save_retest_hint">Cambiar URL, transporte, credenciales o acceso local reinicia el catálogo y requiere actualizar antes de volver a activar.</string>
     <string name="mcp_review_required_readonly">Autoriza la definición actual de esta herramienta en Servidores MCP.</string>
     <string name="mcp_status_pending_review">Revisión necesaria</string>
     <string name="mcp_pending_review_count">%1$d pendientes de revisión</string>
@@ -2116,7 +2054,6 @@
     <string name="settings_agent_section">Agente y Herramientas</string>
     <string name="settings_experience_section">Chat y Escritura</string>
     <string name="settings_edit_user_identity">Editar datos del perfil</string>
-    <string name="settings_edit_user_identity_desc">Nombre visible y descripción de la persona</string>
     <string name="settings_switch_model">Cambiar</string>
     <string name="settings_select_model_title">Cambiar modelo activo</string>
     <string name="settings_chat_models_title">Modelos de chat</string>

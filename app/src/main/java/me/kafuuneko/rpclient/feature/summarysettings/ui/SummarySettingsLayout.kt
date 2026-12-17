@@ -173,6 +173,7 @@ private fun SummaryProviderSelector(
             value = selectedName,
             onValueChange = {},
             readOnly = true,
+            singleLine = true,
             label = { Text(stringResource(R.string.summary_model_config)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
@@ -246,7 +247,6 @@ private fun ConversationSummarySettings(
             RpPercentageSlider(
                 title = stringResource(R.string.summary_context_percent),
                 value = state.triggerContextPercent,
-                helper = stringResource(R.string.summary_context_percent_helper),
                 valueRange = SUMMARY_CONTEXT_PERCENT_RANGE,
                 onValueChange = { value ->
                     SummarySettingsUiIntent.ChangeTriggerContextPercent(value).emit()

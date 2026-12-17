@@ -213,9 +213,7 @@ private fun UserIdentityCompactPanel(
     emit: MainUiIntent.() -> Unit,
 ) {
     val avatarImage = (state.avatarState as? MainUserAvatarState.Configured)?.image
-    val subtitle = state.descriptionPreview.ifBlank {
-        stringResource(R.string.settings_edit_user_identity_desc)
-    }
+    val subtitle = state.descriptionPreview.ifBlank { null }
 
     // 概览页只保留高频快切，人设增删、改名、描述编辑与头像裁剪统一收口至独立页。
     RpSettingsGroup {

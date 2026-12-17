@@ -1,7 +1,6 @@
 <resources>
     <string name="back">Kembali</string>
     <string name="image_crop_title">Pangkas Avatar</string>
-    <string name="image_crop_helper">Cubit untuk memperbesar dan geser untuk menyesuaikan area avatar</string>
     <string name="image_crop_load_failed">Gambar ini tidak dapat dibuka.</string>
     <string name="image_crop_save_failed">Tidak dapat menyimpan gambar yang telah disesuaikan.</string>
     <string name="image_crop_rotate">Putar</string>
@@ -93,7 +92,6 @@
     <string name="parameter_preset_topp_rich">0.95 Kaya</string>
     <string name="parameter_preset_topp_full">1.0 Penuh</string>
     <string name="streaming_response">Respons Streaming</string>
-    <string name="new_session_desc">Pilih karakter, catatan, dan entri buku dunia</string>
     <string name="no_recent_chats">Tidak ada obrolan terbaru</string>
     <string name="no_recent_chats_desc">Buat sesi untuk memulai percakapan baru.</string>
     <string name="no_recent_content">Tidak ada konten terbaru</string>
@@ -107,7 +105,6 @@
     <string name="summary_update_every_messages">Perbarui setiap berapa pesan</string>
     <string name="summary_by_context">Ringkas berdasarkan penggunaan konteks</string>
     <string name="summary_context_percent">Ambang anggaran masukan</string>
-    <string name="summary_context_percent_helper">Membandingkan perkiraan masukan sebelum pemangkasan dengan sisa anggaran setelah token balasan dicadangkan.</string>
     <string name="summary_target_words">Target kata</string>
     <string name="summary_max_messages_per_request">Pesan maksimum per permintaan</string>
     <string name="summary_max_messages_helper">0 menyerahkan keputusan pada anggaran konteks</string>
@@ -410,7 +407,6 @@ Gagal: %2$d</string>
     <string name="world_book_editor_subtitle">Edit metadata buku dunia dan setiap entri pemicu yang disimpan di pustaka lokal</string>
     <string name="world_book_token_budget">Anggaran buku</string>
     <string name="world_book_budget_follow_global">Ikuti global</string>
-    <string name="world_book_budget_follow_global_helper">Menggunakan anggaran Buku Dunia global tanpa menambahkan batas lain untuk buku ini</string>
     <string name="world_book_budget_fixed_tokens">Token tetap</string>
     <string name="world_book_budget_tokens_helper">Masukkan batas Token tetap positif untuk buku ini</string>
     <string name="no_world_book_entries">Tidak ada entri</string>
@@ -496,11 +492,6 @@ Gagal: %2$d</string>
     <string name="logic_and_all">DAN (Semua)</string>
     <string name="logic_not_any">BUKAN (Salah Satu)</string>
     <string name="logic_not_all">BUKAN (Semua)</string>
-    <string name="logic_and_any_helper">Kata kunci utama cocok, dan setidaknya satu kata kunci sekunder cocok.</string>
-    <string name="logic_and_all_helper">Kata kunci utama cocok, dan semua kata kunci sekunder harus cocok.</string>
-    <string name="logic_not_any_helper">Kata kunci utama cocok, tetapi dikecualikan jika ada kata kunci sekunder yang cocok.</string>
-    <string name="logic_not_all_helper">Kata kunci utama cocok, tetapi dikecualikan jika semua kata kunci sekunder cocok.</string>
-    <string name="entry_probability_helper">Peluang aktivasi saat syarat pemicu terpenuhi.</string>
     <string name="entry_matching_scope">Cakupan Pencocokan</string>
     <string name="entry_matching_scope_desc">Pilih bagian prompt mana yang memicu entri ini</string>
     <string name="entry_timing_recursion">Waktu &amp; Rekursi</string>
@@ -508,9 +499,7 @@ Gagal: %2$d</string>
     <string name="entry_group_name">Nama grup</string>
     <string name="entry_group_weight">Bobot grup</string>
     <string name="entry_use_group_scoring">Gunakan penilaian grup</string>
-    <string name="entry_use_group_scoring_desc">Utamakan kandidat dengan kecocokan kata kunci lebih banyak dalam grup yang sama.</string>
     <string name="entry_group_override">Prioritas grup</string>
-    <string name="entry_group_override_desc">Utamakan entri ini dibandingkan kandidat lain dalam grup yang sama.</string>
     <string name="entry_match_creator_notes">Cocokkan catatan pembuat</string>
     <string name="tab_character_profile">Profil</string>
     <string name="tab_character_dialogue">Dialog</string>
@@ -527,15 +516,11 @@ Gagal: %2$d</string>
     <string name="entry_matching_scope_select_all">Pilih Semua</string>
     <string name="entry_matching_scope_reset">Atur Ulang</string>
     <string name="entry_char_token_count">%1$d karakter · ~%2$d token</string>
-    <string name="entry_inclusion_group_desc">Entri dengan nama grup yang sama saling eksklusif; hanya satu kandidat yang dipilih.</string>
-    <string name="entry_timing_desc">Kontrol durasi kelengketan, masa jeda, dan penundaan aktivasi dalam putaran percakapan.</string>
     <string name="entry_group_badge">Grup: %1$s</string>
     <string name="primary_keywords_constant_desc">Saat ini selalu aktif; pemindaian kata kunci dilewati</string>
-    <string name="primary_keywords_conditional_desc">Aktif saat kata kunci utama apa pun cocok dengan dialog atau konteks</string>
     <string name="entry_scan_depth_desc">Putaran pemindaian riwayat pesan (0 atau kosong mewarisi global)</string>
     <string name="entry_order_desc">Prioritas pengurutan (nilai lebih kecil disisipkan lebih awal dalam prompt)</string>
     <string name="entry_depth_desc">Kedalaman penyisipan dari akhir (pada pesan ke-N dari bawah)</string>
-    <string name="entry_group_weight_desc">Bobot pemilihan acak tertimbang dalam grup</string>
     <string name="entry_sticky_desc">Putaran untuk tetap aktif setelah cocok (biarkan kosong jika tidak ada)</string>
     <string name="entry_cooldown_desc">Putaran jeda sebelum aktivasi berikutnya (biarkan kosong jika tidak ada)</string>
     <string name="entry_delay_desc">Putaran penundaan sebelum mengizinkan aktivasi pertama (biarkan kosong jika tidak ada)</string>
@@ -569,7 +554,6 @@ Gagal: %2$d</string>
     <string name="quick_presets">Preset Cepat</string>
     <string name="preset_custom">Kustom</string>
     <string name="advanced_settings">Lanjutan &amp; Ekstensi</string>
-    <string name="advanced_settings_desc">Header kustom, patch badan permintaan, dan perutean</string>
     <string name="custom_headers_preview">Pratinjau Header Kustom</string>
     <string name="request_body_patch_preview">Pratinjau Patch Badan Permintaan</string>
     <string name="basic_info">Informasi Dasar</string>
@@ -580,7 +564,6 @@ Gagal: %2$d</string>
     <string name="query_models">Cari model</string>
     <string name="cancel_model_query">Batal cari model</string>
     <string name="querying_models">Mencari model yang tersedia…</string>
-    <string name="model_manual_input_hint">Masukkan ID model secara manual atau cari dari layanan model</string>
     <string name="available_models_found">%1$d model tersedia · Pilih</string>
     <string name="no_available_models_returned">Tidak ada model pembuatan teks yang dikembalikan; Anda tetap dapat memasukkan ID secara manual</string>
     <string name="choose_model">Pilih Model</string>
@@ -601,13 +584,11 @@ Gagal: %2$d</string>
     <string name="model_context_kind_input">Batas masukan</string>
     <string name="model_max_output_tokens">Output maks %1$,d</string>
     <string name="enabled">Diaktifkan</string>
-    <string name="enabled_desc">Akan muncul di pengaturan halaman utama setelah diaktifkan</string>
     <string name="protocol">Protokol</string>
     <string name="provider_type">Tipe Penyedia</string>
     <string name="provider_send_temperature">Kirim temperature</string>
     <string name="provider_send_top_p">Kirim top_p</string>
     <string name="provider_use_server_reported_usage">Gunakan penggunaan token yang dilaporkan server</string>
-    <string name="provider_use_server_reported_usage_description">Saat diaktifkan, penggunaan token yang dilaporkan oleh OpenAI, Gemini, atau Anthropic lebih diutamakan dan hanya nilai yang hilang yang diestimasi. Saat dinonaktifkan, semua penggunaan diestimasi secara lokal. Streaming yang kompatibel dengan OpenAI secara eksplisit meminta penggunaan saat diaktifkan.</string>
     <string name="prompt_post_processing_provider_title">Pascapemrosesan prompt konfigurasi model</string>
     <string name="custom_headers_json">JSON Header Permintaan Kustom</string>
     <string name="credential_not_set">Belum dikonfigurasi</string>
@@ -629,7 +610,6 @@ Gagal: %2$d</string>
     <string name="request_body_patch_status_default">Struktur permintaan default ({})</string>
     <string name="reset">Atur Ulang</string>
     <string name="reset_to_default">Atur Ulang</string>
-    <string name="request_body_patch_description">Gabungkan bidang tambahan, termasuk pengaturan penalaran bawaan penyedia, ke dalam badan permintaan yang dibuat. RPClient melindungi bidang struktural dan pembuatan yang dikelolanya.</string>
     <string name="request_body_patch_json">JSON patch badan permintaan</string>
     <string name="edit_request_body_patch">Edit</string>
     <string name="request_body_patch_editor_title">Edit patch badan permintaan</string>
@@ -640,7 +620,6 @@ Gagal: %2$d</string>
     <string name="openrouter_session_affinity_note">Dalam mode Otomatis, RPClient mengirim ID sesi anonim yang stabil per percakapan untuk perutean lengket. Urutan penyedia hulu pilihan diprioritaskan saat diaktifkan.</string>
     <string name="save">Simpan</string>
     <string name="model_test">Uji Model</string>
-    <string name="send_short_message">Kirim pesan singkat untuk memverifikasi koneksi</string>
     <string name="testing">Menguji…</string>
     <string name="test">Uji</string>
 
@@ -668,11 +647,9 @@ Gagal: %2$d</string>
     <string name="generation_params_invalid">Format parameter pembuatan tidak valid</string>
     <string name="token_estimate_reserve">Cadangan estimasi token (%)</string>
     <string name="local_token_estimator">Estimator token lokal</string>
-    <string name="local_token_estimator_description">Digunakan untuk anggaran prompt dan cadangan penggunaan lokal. Otomatis mengenali model yang dikenal; pilih BPE tetap saat alias tidak dikenali.</string>
     <string name="local_token_estimator_automatic">Otomatis</string>
     <string name="local_token_estimator_cl100k">CL100K</string>
     <string name="local_token_estimator_o200k">O200K</string>
-    <string name="token_estimate_reserve_description">Menyediakan ruang konteks cadangan untuk tokenizer proksi. Nilai yang lebih tinggi mengurangi risiko luapan tetapi menyimpan lebih sedikit riwayat; tokenizer tepat mengabaikan nilai ini.</string>
     <string name="token_estimate_reserve_invalid">Cadangan estimasi token harus berupa bilangan bulat dari 0 hingga 50</string>
     <string name="max_tokens_must_be_less_than_context">Token maksimum harus lebih kecil dari token konteks</string>
     <string name="model_query_unsupported">Layanan ini tidak mendukung pencarian model; masukkan ID model secara manual</string>
@@ -776,7 +753,6 @@ Gagal: %2$d</string>
     <string name="group_chat_search_characters">Cari karakter</string>
     <string name="group_chat_turn_strategy">Strategi giliran</string>
     <string name="group_chat_allow_consecutive">Izinkan balasan berturut-turut</string>
-    <string name="group_chat_allow_consecutive_desc">Karakter yang sama dapat membalas dua kali berturut-turut.</string>
     <string name="group_chat_no_matching_characters">Tidak ada karakter yang cocok</string>
     <string name="group_chat_ready_to_begin">Siap untuk memulai</string>
     <string name="group_chat_select_at_least_two">Pilih setidaknya dua</string>
@@ -786,10 +762,6 @@ Gagal: %2$d</string>
     <string name="group_chat_strategy_natural">Alami</string>
     <string name="group_chat_strategy_list">Daftar</string>
     <string name="group_chat_strategy_pooled">Kumpulan Bergilir</string>
-    <string name="group_chat_strategy_manual_desc">Pilih secara pasti siapa yang menjawab di setiap giliran.</string>
-    <string name="group_chat_strategy_natural_desc">Sebutan nama dan keaktifan karakter menentukan siapa yang bergabung.</string>
-    <string name="group_chat_strategy_list_desc">Setiap anggota aktif membalas sesuai urutan yang ditampilkan.</string>
-    <string name="group_chat_strategy_pooled_desc">Satu anggota membalas, memprioritaskan karakter yang belum berbicara pada putaran ini.</string>
     <plurals name="group_chat_member_count">
         <item quantity="other">%1$d anggota</item>
     </plurals>
@@ -816,13 +788,9 @@ Gagal: %2$d</string>
     <string name="group_chat_prompt_overrides_desc">Biarkan bidang kosong untuk mewarisi preset prompt global.</string>
     <string name="group_chat_greeting_mode">Pesan pembuka</string>
     <string name="group_chat_greeting_random">Acak untuk setiap karakter</string>
-    <string name="group_chat_greeting_random_desc">Setiap karakter terpilih memberikan satu salam utama atau alternatif acak.</string>
     <string name="group_chat_greeting_manual">Pilih karakter dan salam</string>
-    <string name="group_chat_greeting_manual_desc">Mulai dengan salam pilihan dari satu karakter terpilih.</string>
     <string name="group_chat_greeting_custom">Pesan pembuka kustom</string>
-    <string name="group_chat_greeting_custom_desc">Tulis satu pesan pembuka dan pilih karakter mana yang mengirimkannya.</string>
     <string name="group_chat_greeting_none">Tanpa pesan pembuka</string>
-    <string name="group_chat_greeting_none_desc">Buat ruangan kosong dan mulai dari pesan pengguna atau pembuatan pertama.</string>
     <string name="group_chat_greeting_choose_character">Karakter pembuka</string>
     <string name="group_chat_greeting_choose_message">Salam</string>
     <string name="group_chat_greeting_select_members_first">Pilih anggota grup sebelum memilih karakter pembuka.</string>
@@ -833,7 +801,6 @@ Gagal: %2$d</string>
     <string name="close">Tutup</string>
     <string name="prompt_unknown_model">Model tidak dikenal</string>
     <string name="prompt_inspector_title">Pemeriksa Prompt</string>
-    <string name="prompt_inspector_subtitle">Pesan akhir setelah makro, pascapemrosesan, dan pemangkasan anggaran</string>
     <string name="prompt_inspector_token_summary">%1$d / %2$d token input · %3$d dicadangkan untuk respons</string>
     <string name="prompt_inspector_model">Model: %1$s</string>
     <string name="prompt_inspector_tokenizer">Tokenizer: %1$s · %2$s</string>
@@ -880,7 +847,6 @@ Gagal: %2$d</string>
     <string name="regex_scope_global">Global</string>
     <string name="regex_scope_character">Karakter</string>
     <string name="regex_authorization">Izinkan eksekusi skrip</string>
-    <string name="regex_authorization_desc">Skrip yang disematkan tetap disimpan tetapi tidak berjalan hingga diotorisasi secara eksplisit.</string>
     <string name="regex_no_scripts">Tidak ada skrip dalam cakupan ini.</string>
     <string name="regex_unnamed">Skrip tanpa nama</string>
     <string name="regex_test_title">Uji skrip</string>
@@ -1110,7 +1076,6 @@ Buka Pengaturan Model untuk memeriksa kunci API, URL dasar, nama model, dan izin
     <string name="generation_error_summary_provider_unavailable_named">Konfigurasi model ringkasan yang dipilih “%1$s” dinonaktifkan.</string>
     <string name="follow_global_model">Ikuti model global</string>
     <string name="character_model_config">Konfigurasi model karakter</string>
-    <string name="character_model_config_helper">Digunakan untuk balasan karakter ini. Konfigurasi yang dinonaktifkan tetap tertaut hingga diubah.</string>
     <string name="summary_model_config">Konfigurasi model ringkasan</string>
     <string name="unnamed_model_config">Konfigurasi model tanpa nama</string>
     <string name="disabled_model_config_format">%1$s (dinonaktifkan)</string>
@@ -1132,7 +1097,6 @@ Buka Pengaturan Model untuk memeriksa kunci API, URL dasar, nama model, dan izin
     <string name="image_capability_auto">Otomatis</string>
     <string name="image_capability_supported">Didukung</string>
     <string name="image_capability_unsupported">Tidak didukung</string>
-    <string name="image_capability_hint">Model yang tidak dikenal dapat dicoba. Gambar tidak pernah dihilangkan secara diam-diam.</string>
     <string name="attach_images">Tambah gambar</string>
     <string name="message_image">Gambar pesan</string>
     <string name="image_missing">Gambar hilang</string>
@@ -1214,7 +1178,6 @@ Buka Pengaturan Model untuk memeriksa kunci API, URL dasar, nama model, dan izin
     <string name="appearance_scrim">Lapisan latar</string>
     <string name="appearance_horizontal">Posisi horizontal</string>
     <string name="appearance_vertical">Posisi vertikal</string>
-    <string name="appearance_background_hint">Lapisan lebih kuat dan kartu lebih pekat membuat teks lebih mudah dibaca. Perubahan berlaku setelah disimpan.</string>
     <string name="appearance_preview">Pratinjau</string>
     <string name="appearance_preview_story">Cahaya senja menyinari halaman, dan cerita baru pun dimulai.</string>
     <string name="appearance_preview_message">Message1</string>
@@ -1225,7 +1188,6 @@ Buka Pengaturan Model untuk memeriksa kunci API, URL dasar, nama model, dan izin
     <string name="appearance_top_bar_transparency">Transparansi bilah menu</string>
     <string name="appearance_bottom_bar_transparency">Transparansi bilah bawah</string>
     <string name="appearance_content_transparency">Transparansi area konten</string>
-    <string name="appearance_transparency_hint" formatted="false">0% buram; 100% transparan. Teks dan tombol tetap terlihat. Setiap jenis halaman memiliki pengaturan tersendiri.</string>
     <string name="appearance_top_bar_blur">Blur latar menu</string>
     <string name="appearance_bottom_bar_blur">Blur latar bilah bawah</string>
     <string name="appearance_content_blur">Keburaman area konten</string>
@@ -1234,12 +1196,9 @@ Buka Pengaturan Model untuk memeriksa kunci API, URL dasar, nama model, dan izin
     <string name="appearance_save_changes_title">Simpan perubahan?</string>
     <string name="appearance_save_changes_message">Simpan perubahan latar belakang ini sebelum keluar?</string>
     <string name="appearance_general_background">Halaman umum</string>
-    <string name="appearance_general_background_hint">Berlaku untuk semua halaman kecuali Tentang dan tema warna. Obrolan, grup, dan cerita hanya mewarisi pengaturan ini saat Ikuti pengaturan umum aktif, dengan memakai gambar sendiri atau gambar umum jika belum diatur.</string>
-    <string name="appearance_follow_general_hint">Saat aktif, gunakan pengaturan umum dan gambar umum jika halaman tidak memiliki gambar sendiri. Saat nonaktif, gunakan hanya pengaturan dan gambar halaman ini.</string>
     <string name="appearance_preview_content">Area konten</string>
     <string name="appearance_follow_general">Ikuti pengaturan umum</string>
     <string name="appearance_use_character_background">Gunakan latar karakter</string>
-    <string name="appearance_character_background_hint">Gunakan gambar karakter jika tersedia; jika tidak, gunakan gambar obrolan. Gambar umum hanya digunakan saat Ikuti pengaturan umum aktif.</string>
     <string name="character_choose_background">Pilih latar karakter</string>
     <string name="character_remove_background">Hapus latar karakter</string>
 
@@ -1310,9 +1269,7 @@ Buka Pengaturan Model untuk memeriksa kunci API, URL dasar, nama model, dan izin
     <string name="backup_experimental_title">Fitur Eksperimental</string>
     <string name="backup_experimental_desc">Pencadangan dan pemulihan adalah fitur eksperimental. Keandalan dan kompatibilitas lintas perangkat serta versi belum diverifikasi sepenuhnya. Harap simpan data penting Anda dengan aman. Pemulihan akan menimpa seluruh data saat ini, harap lakukan dengan hati-hati.</string>
     <string name="backup_export_title">Ekspor Cadangan Lengkap</string>
-    <string name="backup_export_desc">Ekspor semua data aplikasi termasuk karakter, cerita, obrolan, buku dunia, konfigurasi model, kunci API, preferensi, dan lampiran ke dalam arsip ZIP.</string>
     <string name="backup_restore_section_title">Pulihkan dari Cadangan</string>
-    <string name="backup_restore_section_desc">Pulihkan semua data aplikasi dari cadangan ZIP yang diekspor sebelumnya. Pemulihan akan menggantikan semua data saat ini dan memulai ulang RPClient.</string>
     <string name="backup_security_title">Pemberitahuan Keamanan dan Privasi</string>
     <string name="backup_status_title">Status Saat Ini</string>
     <string name="message_edit_separate_think">Pisahkan penalaran</string>
@@ -1323,7 +1280,6 @@ Buka Pengaturan Model untuk memeriksa kunci API, URL dasar, nama model, dan izin
     <string name="backup_restart_required">RPClient harus dimulai ulang untuk membuka kembali datanya. Periksa detail di bawah, lalu mulai ulang.</string>
     <string name="backup_restart_now">Mulai ulang RPClient</string>
     <string name="provider_system_prompt">Prompt Sistem Model</string>
-    <string name="provider_system_prompt_description">Selalu ditempatkan paling awal dalam setiap permintaan dengan model ini, termasuk ringkasan dan uji koneksi. Instruksi ini dihitung dalam anggaran masukan untuk obrolan, cerita, dan ringkasan. Kosongkan untuk menonaktifkan.</string>
     <string name="provider_system_prompt_placeholder">Instruksi opsional untuk model ini</string>
     <string name="json_export_label">Ekspor</string>
     <string name="json_export_working">Mengekspor file…</string>
@@ -1337,7 +1293,6 @@ Buka Pengaturan Model untuk memeriksa kunci API, URL dasar, nama model, dan izin
     <string name="json_source_invalid">Log ini tidak dapat diformat. Menampilkan teks yang tersimpan.</string>
     <string name="chat_include_character_examples">Sertakan contoh dialog karakter</string>
     <string name="image_crop_background_title">Pangkas latar</string>
-    <string name="image_crop_background_helper">Cubit untuk memperbesar dan seret untuk menyesuaikan area latar</string>
     <string name="image_crop_ratio_screen">Layar</string>
     <string name="image_crop_ratio_original">Asli</string>
     <string name="appearance_background_working">Memproses pengaturan latar…</string>
@@ -1471,7 +1426,6 @@ Gagal: %2$d</string>
     <string name="image_quality_high">Tinggi</string>
     <string name="image_quality_original">Detail asli</string>
     <string name="image_quality_ultra">Sangat tinggi</string>
-    <string name="image_quality_description">Pemrosesan gambar dan penggunaan token bergantung pada model dan ukuran gambar. Otomatis mempertahankan pengaturan model saat ini.</string>
     <string name="image_error_detail">Model ini tidak mendukung kualitas gambar yang dipilih. Ubah pengaturan kualitas gambar.</string>
     <string name="image_error_provider_format">Model ini tidak mendukung format gambar ini. Gunakan kompresi gambar Otomatis atau Kustom, lalu lampirkan ulang gambar.</string>
     <string name="picker_choose">Pilih</string>
@@ -1745,13 +1699,9 @@ Gagal: %2$d</string>
     <string name="agent_tool_capability">Panggilan alat asli</string>
     <string name="agent_repeated_reads">Pembacaan berulang tidak menghasilkan informasi baru. Alat dinonaktifkan untuk balasan akhir.</string>
     <string name="agent_unsupported_models">Pemanggilan alat dinonaktifkan atau tidak didukung untuk: %1$s. Pilih model lain atau nonaktifkan Agent.</string>
-    <string name="agent_enable_desc">Izinkan karakter memanggil alat untuk buku dunia, memori, status adegan, dan lainnya.</string>
-    <string name="agent_memory_read_only_desc">Agent dapat mencari dan membaca memori, tetapi tidak dapat menulis atau mengubahnya.</string>
-    <string name="agent_auto_promote_desc">Naikkan memori non-peristiwa ke memori karakter tanpa konfirmasi setiap kali.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d aktif</string>
     <string name="agent_limits_title">Batas eksekusi</string>
     <string name="agent_limits_summary">%1$d putaran · %2$d panggilan · %3$d%%</string>
-    <string name="agent_limit_watermark_desc">Picu pemadatan konteks saat token masukan mencapai porsi anggaran ini.</string>
     <string name="agent_reset_defaults">Reset default</string>
     <string name="agent_scene_title">Status adegan</string>
     <string name="agent_scene_revision">Rev. %1$d</string>
@@ -1799,7 +1749,6 @@ Gagal: %2$d</string>
     <string name="tool_settings_schema">Skema parameter</string>
     <string name="tool_settings_subtitle">Kelola alat lokal, koneksi HTTP, dan pengaturan Agent global.</string>
     <string name="tool_settings_test_failed">Permintaan gagal. Periksa koneksi dan coba lagi.</string>
-    <string name="tool_settings_test_hint">Permintaan nyata akan dikirim ke tujuan yang dikonfigurasi menggunakan argumen ini dan kredensial yang ditautkan.</string>
     <string name="tool_settings_test_passed">Permintaan dan pemetaan respons berhasil.</string>
     <string name="tool_settings_title">Alat Agent</string>
     <string name="tool_settings_too_large">Respons atau satu hasil melebihi batas ukuran.</string>
@@ -1816,7 +1765,6 @@ Gagal: %2$d</string>
     <string name="tool_settings_add_entry">Tambah item</string>
     <string name="tool_settings_advanced_mapping">Pemetaan respons lanjutan</string>
     <string name="tool_settings_allow_private">Izinkan alamat jaringan lokal</string>
-    <string name="tool_settings_allow_private_desc">Izinkan rentang IP privat (mis. localhost atau LAN). Pembaca URL tidak pernah mewarisi ini.</string>
     <string name="tool_settings_auth_api_key">Kunci API (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Token Bearer</string>
     <string name="tool_settings_auth_bind_after_save">Rahasia dienkripsi terpisah di perangkat ini. Simpan koneksi terlebih dahulu, lalu ikat kredensial dari daftar.</string>
@@ -1880,7 +1828,6 @@ Gagal: %2$d</string>
     <string name="tool_settings_field_name">Bidang keluaran</string>
     <string name="tool_settings_field_pointer">Pointer sumber (mis. /title)</string>
     <string name="tool_settings_fields_title">Bidang yang diambil</string>
-    <string name="tool_settings_function_name_hint">Huruf kecil, angka, garis bawah, atau tanda hubung</string>
     <string name="tool_settings_function_name_label">Nama fungsi (untuk model)</string>
     <string name="tool_settings_http_method">Metode HTTP</string>
     <string name="tool_settings_lan_allow">Izinkan alat mengakses jaringan lokal</string>
@@ -1941,7 +1888,6 @@ Gagal: %2$d</string>
     <string name="agent_policy_save_failed">Kebijakan tidak dapat disimpan.</string>
     <string name="agent_policy_tab_permissions">Izin &amp; alat</string>
     <string name="agent_policy_skip_external_confirmation">Lewati konfirmasi penulisan dan pembacaan lanjutan</string>
-    <string name="agent_policy_skip_external_confirmation_desc">Jika nonaktif, agen meminta konfirmasi untuk penulisan jarak jauh dan pembacaan setelah menerima data eksternal dalam tugas yang sama. Pembacaan awal tidak perlu dikonfirmasi.</string>
     <string name="agent_policy_view">Lihat</string>
     <string name="agent_active_time_limit">Batas waktu aktif agen tercapai</string>
     <string name="agent_proposal_evidence">Diabaikan · bukti tidak ada</string>
@@ -1955,7 +1901,6 @@ Gagal: %2$d</string>
     <string name="agent_balanced_desc">Semua alat dengan batas standar.</string>
     <string name="agent_policy_global">Berlaku untuk semua obrolan agen</string>
     <string name="agent_publish_answer">Kirim ke grup</string>
-    <string name="agent_publish_desc">Semua anggota akan melihat jawaban Anda sebagai pesan pemain.</string>
     <string name="agent_present_characters">Karakter dalam adegan</string>
     <string name="agent_relationships">Hubungan</string>
     <string name="agent_inventory_owner">Pemilik: %1$s</string>
@@ -1970,10 +1915,7 @@ Gagal: %2$d</string>
     <string name="agent_attributes">Atribut</string>
     <string name="agent_custom">Bidang khusus</string>
     <string name="agent_raw_json">Lihat JSON mentah</string>
-    <string name="agent_limits_core_help">Dalam satu putaran karakter bisa memakai beberapa alat. Setiap panggilan dihitung sendiri. Permintaan model mencakup jawaban akhir. Token membatasi teks yang dibaca dan ditulis. Waktu aktif tidak mencakup waktu menunggu pemain. Batas waktu alat berlaku per panggilan.</string>
-    <string name="agent_limits_group_help">Semua pembicara berbagi jatah permintaan, token, dan waktu. Batas kelompok otomatis menentukan jumlah kelompok yang boleh menanggapi berturut-turut.</string>
     <string name="mcp_servers">Server MCP</string>
-    <string name="mcp_setup_hint">Tambahkan endpoint Streamable HTTP atau SSE lama, segarkan katalog, lalu aktifkan server agar alat dalam katalog tersedia secara default di kebijakan Agen.</string>
     <string name="mcp_catalog">%1$s · %2$d alat · %3$d tidak kompatibel</string>
     <string name="mcp_review_required">Pilih alat ini untuk menyetujui definisinya saat ini.</string>
     <string name="mcp_refresh_failed">Katalog alat MCP tidak dapat dibaca. Periksa endpoint, protokol, dan akses jaringan.</string>
@@ -1985,8 +1927,6 @@ Gagal: %2$d</string>
     <string name="mcp_transport_label">Transportasi</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (Lama)</string>
-    <string name="mcp_transport_streamable_hint">Disarankan. Menegosiasikan Streamable HTTP modern 2026-07-28 dan 2025 secara otomatis.</string>
-    <string name="mcp_transport_sse_hint">Kompatibel dengan server MCP HTTP+SSE lama 2024-11-05.</string>
     <string name="mcp_server_url_label">URL Server</string>
     <string name="mcp_api_key_label">Kunci API</string>
     <string name="mcp_api_key_placeholder">Masukkan kunci, dikirim sebagai Bearer Token</string>
@@ -1998,7 +1938,6 @@ Gagal: %2$d</string>
     <string name="mcp_custom_headers_cleared_hint">Header kustom tersimpan akan dihapus saat Anda menyimpan.</string>
     <string name="mcp_custom_headers_replace">Ganti header</string>
     <string name="mcp_network_security_section">Jaringan &amp; Keamanan</string>
-    <string name="mcp_allow_local_desc">Izinkan koneksi ke server MCP HTTP, localhost, atau LAN pribadi.</string>
     <string name="mcp_protocol_version">Versi protokol</string>
     <string name="mcp_status_enabled">Aktif</string>
     <string name="mcp_status_ready">Terhubung</string>
@@ -2043,7 +1982,6 @@ Gagal: %2$d</string>
     <string name="mcp_delete_server_title">Hapus server MCP</string>
     <string name="mcp_delete_server_message">Hapus server MCP \"%1$s\" beserta kredensial lokalnya? Kebijakan Agen terkait tidak lagi dapat memanggil alatnya.</string>
     <string name="mcp_enable_requires_refresh">Segarkan katalog server sebelum mengaktifkannya.</string>
-    <string name="mcp_save_retest_hint">Mengubah URL, transportasi, kredensial, atau akses lokal mereset katalog dan memerlukan penyegaran ulang sebelum diaktifkan kembali.</string>
     <string name="mcp_review_required_readonly">Setujui definisi alat ini saat ini di pengaturan Server MCP.</string>
     <string name="mcp_status_pending_review">Perlu ditinjau</string>
     <string name="mcp_pending_review_count">%1$d perlu ditinjau</string>
@@ -2104,7 +2042,6 @@ Gagal: %2$d</string>
     <string name="settings_agent_section">Agen &amp; Alat</string>
     <string name="settings_experience_section">Obrolan &amp; Penulisan</string>
     <string name="settings_edit_user_identity">Edit detail profil</string>
-    <string name="settings_edit_user_identity_desc">Nama tampilan dan deskripsi persona</string>
     <string name="settings_switch_model">Ganti</string>
     <string name="settings_select_model_title">Ganti model aktif</string>
     <string name="settings_chat_models_title">Model obrolan</string>

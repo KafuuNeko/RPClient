@@ -2,7 +2,6 @@
     <string name="app_name" translatable="false">RPClient</string>
     <string name="back">Back</string>
     <string name="image_crop_title">Crop Avatar</string>
-    <string name="image_crop_helper">Pinch to zoom and drag to adjust avatar area</string>
     <string name="image_crop_load_failed">This image could not be opened.</string>
     <string name="image_crop_save_failed">Could not save the adjusted image.</string>
     <string name="image_crop_rotate">Rotate</string>
@@ -106,7 +105,6 @@
     <string name="parameter_preset_topp_rich">0.95 Rich</string>
     <string name="parameter_preset_topp_full">1.0 Full</string>
     <string name="streaming_response">Streaming Response</string>
-    <string name="new_session_desc">Choose a character, notes and world book entries</string>
     <string name="no_recent_chats">No recent chats</string>
     <string name="no_recent_chats_desc">Create a session to start a new conversation.</string>
     <string name="no_recent_content">No recent content</string>
@@ -120,7 +118,6 @@
     <string name="summary_update_every_messages">Update every messages</string>
     <string name="summary_by_context">Summarize by context usage</string>
     <string name="summary_context_percent">Input budget threshold</string>
-    <string name="summary_context_percent_helper">Measures estimated input before trimming against the budget left after reserving reply tokens.</string>
     <string name="summary_target_words">Target words</string>
     <string name="summary_max_messages_per_request">Max messages per request</string>
     <string name="summary_max_messages_helper">0 lets the context budget decide</string>
@@ -426,7 +423,6 @@
     <string name="world_book_editor_subtitle">Edit lorebook metadata and every trigger entry saved in the local library</string>
     <string name="world_book_token_budget">Book budget</string>
     <string name="world_book_budget_follow_global">Follow global</string>
-    <string name="world_book_budget_follow_global_helper">Uses the global World Info budget without adding another limit for this book</string>
     <string name="world_book_budget_fixed_tokens">Fixed tokens</string>
     <string name="world_book_budget_tokens_helper">Enter a positive fixed Token limit for this book</string>
     <string name="no_world_book_entries">No entries</string>
@@ -512,11 +508,6 @@
     <string name="logic_and_all">AND (All)</string>
     <string name="logic_not_any">NOT (Any)</string>
     <string name="logic_not_all">NOT (All)</string>
-    <string name="logic_and_any_helper">Primary keyword matches, and at least one secondary keyword matches.</string>
-    <string name="logic_and_all_helper">Primary keyword matches, and all secondary keywords must match.</string>
-    <string name="logic_not_any_helper">Primary keyword matches, but excluded if any secondary keyword matches.</string>
-    <string name="logic_not_all_helper">Primary keyword matches, but excluded if all secondary keywords match.</string>
-    <string name="entry_probability_helper">Chance of activation when the trigger conditions are met.</string>
     <string name="entry_matching_scope">Matching Scope</string>
     <string name="entry_matching_scope_desc">Choose which prompt sections trigger this entry</string>
     <string name="entry_timing_recursion">Timing &amp; Recursion</string>
@@ -524,9 +515,7 @@
     <string name="entry_group_name">Group names</string>
     <string name="entry_group_weight">Group weight</string>
     <string name="entry_use_group_scoring">Use group scoring</string>
-    <string name="entry_use_group_scoring_desc">Prefer candidates with more keyword matches in the same group.</string>
     <string name="entry_group_override">Group override</string>
-    <string name="entry_group_override_desc">Prefer this entry over other candidates in the same group.</string>
     <string name="entry_match_creator_notes">Match creator notes</string>
     <string name="tab_character_profile">Profile</string>
     <string name="tab_character_dialogue">Dialogue</string>
@@ -543,15 +532,11 @@
     <string name="entry_matching_scope_select_all">Select All</string>
     <string name="entry_matching_scope_reset">Reset</string>
     <string name="entry_char_token_count">%1$d chars · ~%2$d tokens</string>
-    <string name="entry_inclusion_group_desc">Entries with the same group name are mutually exclusive; only one candidate is chosen.</string>
-    <string name="entry_timing_desc">Control sticky duration, cooldowns, and activation delays in conversational turns.</string>
     <string name="entry_group_badge">Group: %1$s</string>
     <string name="primary_keywords_constant_desc">Currently always active; keyword scanning is skipped</string>
-    <string name="primary_keywords_conditional_desc">Activates when any primary keyword matches dialogue or context</string>
     <string name="entry_scan_depth_desc">Scan turns of message history (0 or empty inherits global)</string>
     <string name="entry_order_desc">Sorting priority (smaller values insert earlier in prompt)</string>
     <string name="entry_depth_desc">Insertion depth from the end (at the N-th message from bottom)</string>
-    <string name="entry_group_weight_desc">Weighted random selection weight within group</string>
     <string name="entry_sticky_desc">Turns to stay active after matching (leave empty for none)</string>
     <string name="entry_cooldown_desc">Cooldown turns before next activation (leave empty for none)</string>
     <string name="entry_delay_desc">Turns to delay before allowing first activation (leave empty for none)</string>
@@ -585,7 +570,6 @@
     <string name="quick_presets">Quick Presets</string>
     <string name="preset_custom">Custom</string>
     <string name="advanced_settings">Advanced &amp; Extensions</string>
-    <string name="advanced_settings_desc">Custom headers, request body patch, and routing</string>
     <string name="custom_headers_preview">Custom Headers Preview</string>
     <string name="request_body_patch_preview">Request Body Patch Preview</string>
     <string name="basic_info">Basic Info</string>
@@ -596,7 +580,6 @@
     <string name="query_models">Query models</string>
     <string name="cancel_model_query">Cancel model query</string>
     <string name="querying_models">Querying available models…</string>
-    <string name="model_manual_input_hint">Enter a model ID manually or query the model service</string>
     <string name="available_models_found">%1$d models available · Choose</string>
     <string name="no_available_models_returned">No text generation models were returned; you can still enter an ID manually</string>
     <string name="choose_model">Choose Model</string>
@@ -617,13 +600,11 @@
     <string name="model_context_kind_input">Input limit</string>
     <string name="model_max_output_tokens">Max output %1$,d</string>
     <string name="enabled">Enabled</string>
-    <string name="enabled_desc">Will appear in main page settings after enabling</string>
     <string name="protocol">Protocol</string>
     <string name="provider_type">Provider Type</string>
     <string name="provider_send_temperature">Send temperature</string>
     <string name="provider_send_top_p">Send top_p</string>
     <string name="provider_use_server_reported_usage">Use server-reported token usage</string>
-    <string name="provider_use_server_reported_usage_description">When enabled, token usage reported by OpenAI, Gemini, or Anthropic is preferred and only missing values are estimated. When disabled, all usage is estimated locally. OpenAI-compatible streams explicitly request usage while enabled.</string>
     <string name="prompt_post_processing_provider_title">Model configuration prompt post-processing</string>
     <string name="custom_headers_json">Custom Request Headers JSON</string>
     <string name="credential_not_set">Not configured</string>
@@ -645,7 +626,6 @@
     <string name="request_body_patch_status_default">Default request structure ({})</string>
     <string name="reset">Reset</string>
     <string name="reset_to_default">Reset</string>
-    <string name="request_body_patch_description">Merge extra fields, including provider-native reasoning settings, into the generated request body. RPClient protects structural and generation fields it manages.</string>
     <string name="request_body_patch_json">Request body patch JSON</string>
     <string name="edit_request_body_patch">Edit</string>
     <string name="request_body_patch_editor_title">Edit request body patch</string>
@@ -656,7 +636,6 @@
     <string name="openrouter_session_affinity_note">In Auto mode, RPClient sends a stable anonymous session ID per conversation for sticky routing. A preferred upstream provider order takes priority when enabled.</string>
     <string name="save">Save</string>
     <string name="model_test">Model Test</string>
-    <string name="send_short_message">Send a short message to verify connection</string>
     <string name="testing">Testing…</string>
     <string name="test">Test</string>
 
@@ -684,11 +663,9 @@
     <string name="generation_params_invalid">Generation parameters format is invalid</string>
     <string name="token_estimate_reserve">Token estimate reserve (%)</string>
     <string name="local_token_estimator">Local token estimator</string>
-    <string name="local_token_estimator_description">Used for prompt budgeting and local usage fallback. Automatic recognizes known models; choose a fixed BPE when an alias is not recognized.</string>
     <string name="local_token_estimator_automatic">Automatic</string>
     <string name="local_token_estimator_cl100k">CL100K</string>
     <string name="local_token_estimator_o200k">O200K</string>
-    <string name="token_estimate_reserve_description">Reserves context space for proxy tokenizers. Higher values reduce overflow risk but retain less history; exact tokenizers ignore this value.</string>
     <string name="token_estimate_reserve_invalid">Token estimate reserve must be an integer from 0 to 50</string>
     <string name="max_tokens_must_be_less_than_context">Maximum tokens must be less than context tokens</string>
     <string name="model_query_unsupported">This service does not support model queries; enter the model ID manually</string>
@@ -794,7 +771,6 @@
     <string name="group_chat_search_characters">Search characters</string>
     <string name="group_chat_turn_strategy">Turn strategy</string>
     <string name="group_chat_allow_consecutive">Allow consecutive replies</string>
-    <string name="group_chat_allow_consecutive_desc">The same character may answer twice in a row.</string>
     <string name="group_chat_no_matching_characters">No matching characters</string>
     <string name="group_chat_ready_to_begin">Ready to begin</string>
     <string name="group_chat_select_at_least_two">Select at least two</string>
@@ -804,10 +780,6 @@
     <string name="group_chat_strategy_natural">Natural</string>
     <string name="group_chat_strategy_list">List</string>
     <string name="group_chat_strategy_pooled">Pooled</string>
-    <string name="group_chat_strategy_manual_desc">Choose exactly who answers each turn.</string>
-    <string name="group_chat_strategy_natural_desc">Mentions and character talkativeness decide who joins in.</string>
-    <string name="group_chat_strategy_list_desc">Every active member replies in the displayed order.</string>
-    <string name="group_chat_strategy_pooled_desc">One member replies, prioritizing characters who have not spoken this round.</string>
     <plurals name="group_chat_member_count">
         <item quantity="one">%1$d member</item>
         <item quantity="other">%1$d members</item>
@@ -835,13 +807,9 @@
     <string name="group_chat_prompt_overrides_desc">Leave a field empty to inherit the global prompt preset.</string>
     <string name="group_chat_greeting_mode">Opening message</string>
     <string name="group_chat_greeting_random">Random for every character</string>
-    <string name="group_chat_greeting_random_desc">Each selected character contributes one random primary or alternate greeting.</string>
     <string name="group_chat_greeting_manual">Choose character and greeting</string>
-    <string name="group_chat_greeting_manual_desc">Start with one selected character’s chosen greeting.</string>
     <string name="group_chat_greeting_custom">Custom opening message</string>
-    <string name="group_chat_greeting_custom_desc">Write one opening message and choose which character sends it.</string>
     <string name="group_chat_greeting_none">No opening message</string>
-    <string name="group_chat_greeting_none_desc">Create an empty room and begin from the first user message or generation.</string>
     <string name="group_chat_greeting_choose_character">Opening character</string>
     <string name="group_chat_greeting_choose_message">Greeting</string>
     <string name="group_chat_greeting_select_members_first">Select group members before choosing an opening character.</string>
@@ -852,7 +820,6 @@
     <string name="close">Close</string>
     <string name="prompt_unknown_model">Unknown model</string>
     <string name="prompt_inspector_title">Prompt Inspector</string>
-    <string name="prompt_inspector_subtitle">The final messages after macros, post-processing, and budget trimming</string>
     <string name="prompt_inspector_token_summary">%1$d / %2$d input tokens · %3$d reserved for the response</string>
     <string name="prompt_inspector_model">Model: %1$s</string>
     <string name="prompt_inspector_tokenizer">Tokenizer: %1$s · %2$s</string>
@@ -899,7 +866,6 @@
     <string name="regex_scope_global">Global</string>
     <string name="regex_scope_character">Character</string>
     <string name="regex_authorization">Allow script execution</string>
-    <string name="regex_authorization_desc">Embedded scripts remain stored but do not run until explicitly authorized.</string>
     <string name="regex_no_scripts">No scripts in this scope.</string>
     <string name="regex_unnamed">Unnamed script</string>
     <string name="regex_test_title">Test scripts</string>
@@ -1128,7 +1094,6 @@
     <string name="generation_error_summary_provider_unavailable_named">The selected summary model configuration “%1$s” is disabled.</string>
     <string name="follow_global_model">Follow global model</string>
     <string name="character_model_config">Character model configuration</string>
-    <string name="character_model_config_helper">Used for this character’s replies. Disabled configurations remain bound until changed.</string>
     <string name="summary_model_config">Summary model configuration</string>
     <string name="unnamed_model_config">Unnamed model configuration</string>
     <string name="disabled_model_config_format">%1$s (disabled)</string>
@@ -1149,7 +1114,6 @@
     <string name="image_capability_auto">Auto</string>
     <string name="image_capability_supported">Supported</string>
     <string name="image_capability_unsupported">Unsupported</string>
-    <string name="image_capability_hint">Unknown models may be tried. Images are never silently omitted.</string>
     <string name="attach_images">Add images</string>
     <string name="message_image">Message image</string>
     <string name="image_missing">Image missing</string>
@@ -1234,7 +1198,6 @@
     <string name="appearance_scrim">Background veil</string>
     <string name="appearance_horizontal">Horizontal position</string>
     <string name="appearance_vertical">Vertical position</string>
-    <string name="appearance_background_hint">A stronger veil and more opaque cards make text easier to read. Changes apply only after saving.</string>
     <string name="appearance_preview">Preview</string>
     <string name="appearance_preview_story">Evening light spilled across the pages, and a new story began.</string>
     <string name="appearance_preview_message">Message1</string>
@@ -1245,7 +1208,6 @@
     <string name="appearance_top_bar_transparency">Menu bar transparency</string>
     <string name="appearance_bottom_bar_transparency">Bottom bar transparency</string>
     <string name="appearance_content_transparency">Content area transparency</string>
-    <string name="appearance_transparency_hint" formatted="false">0% is opaque; 100% is transparent. Text and buttons stay visible. Each page type has its own settings.</string>
     <string name="appearance_top_bar_blur">Menu background blur</string>
     <string name="appearance_bottom_bar_blur">Bottom bar background blur</string>
     <string name="appearance_content_blur">Content area blur</string>
@@ -1254,12 +1216,9 @@
     <string name="appearance_save_changes_title">Save changes?</string>
     <string name="appearance_save_changes_message">Save changes to this background before leaving?</string>
     <string name="appearance_general_background">General pages</string>
-    <string name="appearance_general_background_hint">Applies to all pages except About and color themes. Chat, group chat and story pages inherit these settings only when Follow general settings is enabled, keeping their own image or using the general image if none is set.</string>
-    <string name="appearance_follow_general_hint">When enabled, use general settings and fall back to the general image if no page image is set. When disabled, use only this page’s own settings and image.</string>
     <string name="appearance_preview_content">Content area</string>
     <string name="appearance_follow_general">Follow general settings</string>
     <string name="appearance_use_character_background">Use character backgrounds</string>
-    <string name="appearance_character_background_hint">Use the character image when available; otherwise use the chat image. Fall back to the general image only when Follow general settings is enabled.</string>
     <string name="character_choose_background">Choose character background</string>
     <string name="character_remove_background">Remove character background</string>
 
@@ -1320,9 +1279,7 @@
     <string name="backup_experimental_title">Experimental Feature</string>
     <string name="backup_experimental_desc">Backup and restore is an experimental feature. Cross-device and cross-version reliability and data integrity have not been fully verified. Please safeguard your important data. Restoring will completely overwrite existing data, so proceed with caution.</string>
     <string name="backup_export_title">Export Complete Backup</string>
-    <string name="backup_export_desc">Package and export all app data including characters, stories, chats, World Books, provider configs, API keys, preferences, and attachments into a ZIP archive.</string>
     <string name="backup_restore_section_title">Restore from Backup</string>
-    <string name="backup_restore_section_desc">Restore all application data from a previously exported ZIP backup. Restoring will replace all current data and automatically restart RPClient.</string>
     <string name="backup_security_title">Security and Privacy Notice</string>
     <string name="backup_status_title">Current Status</string>
     <string name="message_edit_separate_think">Separate thinking</string>
@@ -1339,7 +1296,6 @@
     <string name="json_tab_source">Source</string>
     <string name="json_value_truncated">This value contains %1$d characters. The preview is shortened; export to read all saved content.</string>
     <string name="image_crop_background_title">Crop Background</string>
-    <string name="image_crop_background_helper">Pinch to zoom and drag to adjust the background area</string>
     <string name="image_crop_ratio_screen">Screen</string>
     <string name="image_crop_ratio_original">Original</string>
     <string name="appearance_background_working">Processing background settings…</string>
@@ -1348,7 +1304,6 @@
     <string name="character_background_enable_confirm">Enable</string>
     <string name="character_background_enable_later">Not now</string>
     <string name="provider_system_prompt">Model System Prompt</string>
-    <string name="provider_system_prompt_description">Always placed first in every request using this model, including summaries and connection tests. It counts toward the input budget for chats, stories, and summaries. Leave blank to disable.</string>
     <string name="provider_system_prompt_placeholder">Optional instructions for this model</string>
     <string name="json_export_failed">Could not export the file. Please try again.</string>
     <string name="json_export_raw_notice">This log cannot be formatted. The saved text will be exported instead.</string>
@@ -1481,7 +1436,6 @@
     <string name="image_quality_high">High</string>
     <string name="image_quality_original">Original detail</string>
     <string name="image_quality_ultra">Ultra high</string>
-    <string name="image_quality_description">Image processing and token usage depend on the model and image size. Auto keeps the existing model settings.</string>
     <string name="image_error_detail">This model does not support the selected image quality. Change the image quality settings.</string>
     <string name="image_error_provider_format">This model does not support this image format. Use Auto or Custom image compression and attach the image again.</string>
     <string name="picker_choose">Choose</string>
@@ -1756,13 +1710,9 @@
     <string name="agent_tool_capability">Native tool calling</string>
     <string name="agent_repeated_reads">Repeated reads produced no new information. Tools were disabled for the final reply.</string>
     <string name="agent_unsupported_models">Tool calling is disabled or unsupported for: %1$s. Choose another model or disable Agent.</string>
-    <string name="agent_enable_desc">Allow the character to call tools for lore, memory, scene state and more.</string>
-    <string name="agent_memory_read_only_desc">Agent can search and read memories, but cannot write or modify them.</string>
-    <string name="agent_auto_promote_desc">Promote non-event memories to character memory without asking each time.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d enabled</string>
     <string name="agent_limits_title">Execution limits</string>
     <string name="agent_limits_summary">%1$d rounds · %2$d calls · %3$d%%</string>
-    <string name="agent_limit_watermark_desc">Trigger context compaction when input tokens reach this share of available budget.</string>
     <string name="agent_reset_defaults">Reset defaults</string>
     <string name="agent_scene_title">Scene state</string>
     <string name="agent_scene_revision">Rev %1$d</string>
@@ -1810,7 +1760,6 @@
     <string name="tool_settings_schema">Parameter schema</string>
     <string name="tool_settings_subtitle">Manage local tools, HTTP connections, and shared Agent settings.</string>
     <string name="tool_settings_test_failed">The request failed. Check the connection and try again.</string>
-    <string name="tool_settings_test_hint">This sends a real request to the configured destination using these arguments and the bound credential.</string>
     <string name="tool_settings_test_passed">Request and response mapping succeeded.</string>
     <string name="tool_settings_title">Agent tools</string>
     <string name="tool_settings_too_large">The response or a single result exceeds the size limit.</string>
@@ -1827,7 +1776,6 @@
     <string name="tool_settings_add_entry">Add item</string>
     <string name="tool_settings_advanced_mapping">Advanced response mapping</string>
     <string name="tool_settings_allow_private">Allow local network addresses</string>
-    <string name="tool_settings_allow_private_desc">Permit private IP ranges (e.g. localhost or LAN). URL readers never inherit this.</string>
     <string name="tool_settings_auth_api_key">API Key (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Bearer Token</string>
     <string name="tool_settings_auth_bind_after_save">Secrets are encrypted separately on this device. Save this connection first, then bind its credential from the list.</string>
@@ -1891,7 +1839,6 @@
     <string name="tool_settings_field_name">Output field</string>
     <string name="tool_settings_field_pointer">Source pointer (e.g. /title)</string>
     <string name="tool_settings_fields_title">Projected fields</string>
-    <string name="tool_settings_function_name_hint">Lowercase letters, digits, underscores, or hyphens</string>
     <string name="tool_settings_function_name_label">Function name (for the model)</string>
     <string name="tool_settings_http_method">HTTP method</string>
     <string name="tool_settings_lan_allow">Allow tools to access the local network</string>
@@ -1952,7 +1899,6 @@
     <string name="agent_policy_save_failed">Could not save the policy.</string>
     <string name="agent_policy_tab_permissions">Permissions &amp; tools</string>
     <string name="agent_policy_skip_external_confirmation">Skip confirmations for writes and follow-up reads</string>
-    <string name="agent_policy_skip_external_confirmation_desc">When off, Agent asks before remote writes and before reads after receiving external data in the same run. Initial reads do not require confirmation.</string>
     <string name="agent_policy_view">View</string>
     <string name="agent_active_time_limit">Agent active time limit reached</string>
     <string name="agent_proposal_evidence">Skipped · evidence missing</string>
@@ -1966,7 +1912,6 @@
     <string name="agent_balanced_desc">All tools with standard limits.</string>
     <string name="agent_policy_global">Active in all Agent conversations</string>
     <string name="agent_publish_answer">Publish to group</string>
-    <string name="agent_publish_desc">All members will see your answer as a player message.</string>
     <string name="agent_present_characters">Present characters</string>
     <string name="agent_relationships">Relationships</string>
     <string name="agent_inventory_owner">Owner: %1$s</string>
@@ -1981,10 +1926,7 @@
     <string name="agent_attributes">Attributes</string>
     <string name="agent_custom">Custom fields</string>
     <string name="agent_raw_json">View raw JSON</string>
-    <string name="agent_limits_core_help">A round lets the character use tools together. Calls count individual tools. Model requests include the final reply. Tokens limit how much the model can read and write. Active time excludes waits for you. Tool timeout limits one call.</string>
-    <string name="agent_limits_group_help">All speakers share the request, token and time limits. Auto batches limit how many groups of speakers can respond in succession.</string>
     <string name="mcp_servers">MCP servers</string>
-    <string name="mcp_setup_hint">Add a Streamable HTTP or legacy SSE endpoint, refresh the catalog, then enable the server to make those tools available to Agent policies by default.</string>
     <string name="mcp_catalog">%1$s · %2$d tools · %3$d incompatible</string>
     <string name="mcp_review_required">Select this tool to approve its current definition.</string>
     <string name="mcp_refresh_failed">Could not read the MCP tool catalog. Check the endpoint, protocol and network access.</string>
@@ -1996,8 +1938,6 @@
     <string name="mcp_transport_label">Transport</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (Legacy)</string>
-    <string name="mcp_transport_streamable_hint">Recommended. Auto-negotiates modern 2026-07-28 and 2025 Streamable HTTP.</string>
-    <string name="mcp_transport_sse_hint">Compatible with legacy 2024-11-05 HTTP+SSE MCP servers.</string>
     <string name="mcp_server_url_label">Server URL</string>
     <string name="mcp_api_key_label">API Key</string>
     <string name="mcp_api_key_placeholder">Enter key, sent as Bearer Token</string>
@@ -2009,7 +1949,6 @@
     <string name="mcp_custom_headers_cleared_hint">Saved custom headers will be cleared when you save.</string>
     <string name="mcp_custom_headers_replace">Replace headers</string>
     <string name="mcp_network_security_section">Network &amp; Security</string>
-    <string name="mcp_allow_local_desc">Allow connecting to HTTP, localhost, or private LAN MCP servers.</string>
     <string name="mcp_protocol_version">Protocol version</string>
     <string name="mcp_status_enabled">Enabled</string>
     <string name="mcp_status_ready">Connected</string>
@@ -2054,7 +1993,6 @@
     <string name="mcp_delete_server_title">Delete MCP server</string>
     <string name="mcp_delete_server_message">Delete MCP server \"%1$s\" and its local credentials? Authorized Agent policies will no longer be able to call its tools.</string>
     <string name="mcp_enable_requires_refresh">Refresh the server catalog before enabling it.</string>
-    <string name="mcp_save_retest_hint">Changing the URL, transport, credentials, or local network setting resets the catalog and requires refreshing before re-enabling.</string>
     <string name="mcp_review_required_readonly">Approve this tool\'s current definition in MCP servers.</string>
     <string name="mcp_status_pending_review">Review required</string>
     <string name="mcp_pending_review_count">%1$d pending review</string>
@@ -2115,7 +2053,6 @@
     <string name="settings_agent_section">Agent &amp; Tools</string>
     <string name="settings_experience_section">Chat &amp; Writing</string>
     <string name="settings_edit_user_identity">Edit profile details</string>
-    <string name="settings_edit_user_identity_desc">Display name and persona description</string>
     <string name="settings_switch_model">Switch</string>
     <string name="settings_select_model_title">Switch active model</string>
     <string name="settings_chat_models_title">Chat models</string>

@@ -181,7 +181,6 @@ private fun LazyListScope.groupPromptItems(
     item {
         RpCreationSwitchCard(
             title = stringResource(R.string.group_chat_allow_consecutive),
-            subtitle = stringResource(R.string.group_chat_allow_consecutive_desc),
             icon = Icons.Rounded.AutoAwesome,
             checked = state.allowSelfResponses,
             onCheckedChange = { enabled ->
@@ -540,12 +539,6 @@ private fun StrategySection(
                 )
             }
         }
-        // 只展示当前策略的解释，长说明不会挤压可选项。
-        Text(
-            text = stringResource(selected.descriptionRes()),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -601,20 +594,11 @@ private fun GreetingModeOption(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RadioButton(selected = selected, onClick = onClick)
-            Column(
+            Text(
+                text = stringResource(mode.titleRes()),
                 modifier = Modifier.padding(start = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(mode.titleRes()),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    text = stringResource(mode.descriptionRes()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+                style = MaterialTheme.typography.titleSmall,
+            )
         }
     }
 }
@@ -897,22 +881,6 @@ private fun GroupChatActivationStrategy.titleRes(): Int {
     }
 }
 
-private fun GroupChatActivationStrategy.descriptionRes(): Int {
-    return when (this) {
-        GroupChatActivationStrategy.Manual ->
-            R.string.group_chat_strategy_manual_desc
-
-        GroupChatActivationStrategy.Natural ->
-            R.string.group_chat_strategy_natural_desc
-
-        GroupChatActivationStrategy.List ->
-            R.string.group_chat_strategy_list_desc
-
-        GroupChatActivationStrategy.Pooled ->
-            R.string.group_chat_strategy_pooled_desc
-    }
-}
-
 private fun GroupChatGreetingMode.titleRes(): Int {
     return when (this) {
         GroupChatGreetingMode.RandomPerCharacter ->
@@ -926,22 +894,6 @@ private fun GroupChatGreetingMode.titleRes(): Int {
 
         GroupChatGreetingMode.None ->
             R.string.group_chat_greeting_none
-    }
-}
-
-private fun GroupChatGreetingMode.descriptionRes(): Int {
-    return when (this) {
-        GroupChatGreetingMode.RandomPerCharacter ->
-            R.string.group_chat_greeting_random_desc
-
-        GroupChatGreetingMode.Manual ->
-            R.string.group_chat_greeting_manual_desc
-
-        GroupChatGreetingMode.Custom ->
-            R.string.group_chat_greeting_custom_desc
-
-        GroupChatGreetingMode.None ->
-            R.string.group_chat_greeting_none_desc
     }
 }
 
