@@ -7,6 +7,7 @@ import java.util.PriorityQueue
 import kotlin.math.abs
 import me.kafuuneko.rpclient.libs.llm.embedding.MAX_DIMENSION
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
+import me.kafuuneko.rpclient.utils.stripThinkBlocks
 
 /** 使用确定的 UTF-8 正文键，避免条目改写或恢复后误用相同 ID 的向量。 */
 internal fun vectorHash(text: String): String {
@@ -20,9 +21,18 @@ internal fun vectorHash(text: String): String {
     }
 }
 
-/** 消息按时间正序输入，查询按从新到旧拼接。优先保留完整的近期消息，单条超限时跳过开头的 UTF-8 续字节。 */
-internal fun vectorQuery(messages: List<String>, count: Int): String {
-    val recent = messages.asReversed().asSequence().map { it.trim() }
+/**
+ * 消息按时间正序输入，查询按从新到旧拼接。
+ * - 当上下文不包含 think 块时先剥离推理段，避免纯思考消息占用近期窗口名额。
+ * - 优先保留完整的近期消息，单条超限时跳过开头的 UTF-8 续字节。
+ */
+internal fun vectorQuery(
+    messages: List<String>,
+    count: Int,
+    includeThinkInContext: Boolean = false,
+): String {
+    val recent = messages.asReversed().asSequence()
+        .map { if (includeThinkInContext) it.trim() else it.stripThinkBlocks() }
         .filter { it.isNotEmpty() }.take(count).toList()
     val parts = mutableListOf<String>()
     var remaining = 4096

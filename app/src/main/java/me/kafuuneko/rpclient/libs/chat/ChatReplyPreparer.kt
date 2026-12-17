@@ -136,6 +136,7 @@ class ChatReplyPreparer(
             turn = vectorTurn.takeIf { summaryInstruction == null && userWritingDraft == null },
             entries = lorebookEntries,
             type = generationMode.toWorldBookGenerationType(),
+            includeThinkInContext = promptTemplates.includeThinkInContext,
         ) {
             generationHistory.messages.mapNotNull {
                 when (it.source) {

@@ -18,6 +18,25 @@ class VectorMathTest {
         assertEquals("🌊", long.takeLast(2))
     }
 
+    /** 严格跟随上下文包含 think 块设定过滤或保留推理内容。 */
+    @Test
+    fun queryRespectsIncludeThinkInContextPreference() {
+        val messages = listOf(
+            "更早消息",
+            "<think>only reasoning</think>",
+            "<think>\ninternal plan\n</think>\n\n角色正文",
+            "最新提问",
+        )
+        assertEquals(
+            "最新提问\n角色正文\n更早消息",
+            vectorQuery(messages, count = 3, includeThinkInContext = false),
+        )
+        assertEquals(
+            "最新提问\n<think>\ninternal plan\n</think>\n\n角色正文",
+            vectorQuery(messages, count = 2, includeThinkInContext = true),
+        )
+    }
+
     /** 以字节计数，不能把中文字符数当作 UTF-8 长度。 */
     @Test
     fun batchStopsAtEitherLimit() {

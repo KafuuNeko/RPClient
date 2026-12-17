@@ -1,13 +1,21 @@
 package me.kafuuneko.rpclient.libs.llm.embedding
 
 import com.google.gson.JsonParser
-import com.sun.net.httpserver.HttpServer
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
+import okio.buffer
+import okio.source
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -16,15 +24,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
-import java.util.concurrent.ConcurrentLinkedQueue
-import kotlin.time.Duration.Companion.milliseconds
 
 /** 使用回环 HTTP 夹具覆盖协议、错误脱敏和真实协程取消。 */
 class EmbeddingClientTest {
-    private val mServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    private val mServer = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
+    private val mClients = CopyOnWriteArrayList<Socket>()
+    private var mWorker: Thread? = null
     private val mClient = EmbeddingClient(OkHttpClient())
-    private val mUrl = "http://127.0.0.1:${mServer.address.port}/v1/embeddings"
+    private val mUrl = "http://127.0.0.1:${mServer.localPort}/v1/embeddings"
     private val mRequests = ConcurrentLinkedQueue<String>()
 
     @Volatile
@@ -42,25 +49,79 @@ class EmbeddingClientTest {
     /** 只记录测试请求，不访问外部服务。 */
     @Before
     fun start() {
-        mServer.createContext("/v1/embeddings") { exchange ->
-            try {
-                mAuth = exchange.requestHeaders["Authorization"].orEmpty()
-                mRequests += exchange.requestBody.bufferedReader().readText()
-                if (mDelay > 0) Thread.sleep(mDelay)
-                if (mStatus == 307) exchange.responseHeaders.set("Location", mUrl)
-                val bytes = mBody.toByteArray()
-                exchange.sendResponseHeaders(mStatus, bytes.size.toLong())
-                exchange.responseBody.write(bytes)
-            } finally {
-                exchange.close()
+        mWorker = thread(isDaemon = true, name = "embedding-client-fixture") {
+            while (!mServer.isClosed) {
+                try {
+                    val client = mServer.accept()
+                    mClients.add(client)
+                    try {
+                        handleRequest(client)
+                    } finally {
+                        mClients.remove(client)
+                        runCatching { client.close() }
+                    }
+                } catch (_: Exception) {
+                    if (mServer.isClosed) break
+                }
             }
         }
-        mServer.start()
     }
 
-    /** 每项独立释放端口。 */
+    /** 每项独立释放端口与活动连接。 */
     @After
-    fun stop() = mServer.stop(0)
+    fun stop() {
+        runCatching { mServer.close() }
+        mClients.forEach { runCatching { it.close() } }
+        mWorker?.interrupt()
+        mWorker?.join(1000)
+    }
+
+    /** 解析本地回环 HTTP 请求并按当前用例配置返回响应。 */
+    private fun handleRequest(client: Socket) {
+        client.soTimeout = 10_000
+        val input = client.getInputStream().source().buffer()
+        // 解析请求行与请求头，提取目标路径、认证头与正文长度。
+        val requestLine = input.readUtf8LineStrict()
+        val path = requestLine.substringAfter(' ').substringBefore(' ')
+        var contentLength = 0L
+        val authHeaders = mutableListOf<String>()
+        while (true) {
+            val line = input.readUtf8LineStrict()
+            if (line.isEmpty()) break
+            val name = line.substringBefore(':').trim()
+            val value = line.substringAfter(':').trim()
+            if (name.equals("Authorization", ignoreCase = true)) authHeaders += value
+            if (name.equals("Content-Length", ignoreCase = true)) {
+                contentLength = value.toLongOrNull() ?: 0L
+            }
+        }
+        val body = if (contentLength > 0) input.readUtf8(contentLength) else ""
+        if (path != "/v1/embeddings") {
+            writeResponse(client, status = 404, bytes = ByteArray(0), location = null)
+            return
+        }
+        // 先记录请求再模拟延迟，保证取消用例在等待前即可观测到请求。
+        mAuth = authHeaders
+        mRequests += body
+        if (mDelay > 0) Thread.sleep(mDelay)
+        val location = if (mStatus == 307) mUrl else null
+        writeResponse(client, status = mStatus, bytes = mBody.toByteArray(), location = location)
+    }
+
+    private fun writeResponse(client: Socket, status: Int, bytes: ByteArray, location: String?) {
+        val header = buildString {
+            append("HTTP/1.1 ").append(status).append(" Fixture\r\n")
+            append("Content-Type: application/json\r\n")
+            location?.let { append("Location: ").append(it).append("\r\n") }
+            append("Connection: close\r\n")
+            append("Content-Length: ").append(bytes.size).append("\r\n\r\n")
+        }
+        client.getOutputStream().apply {
+            write(header.toByteArray())
+            write(bytes)
+            flush()
+        }
+    }
 
     private suspend fun request(count: Int = 1, dimensions: Int? = null, query: Boolean = false) =
         mClient.embed(

@@ -49,6 +49,7 @@ class VectorRecallService internal constructor(private val mRepository: VectorRe
         entries: List<LorebookEntry>,
         type: WorldBookGenerationType,
         books: Map<Long, Lorebook> = emptyMap(),
+        includeThinkInContext: Boolean = false,
         messages: () -> List<String>,
     ): VectorRecall {
         if (turn == null || type == WorldBookGenerationType.Impersonate ||
@@ -69,7 +70,7 @@ class VectorRecallService internal constructor(private val mRepository: VectorRe
                     .onEach { entry -> books[entry.lorebookId]?.let { bookByEntry[entry.id] = it } }
                     .groupBy({ vectorHash(it.content.trim()) }, { it.id })
                 if (candidates.isEmpty()) return@withContext VectorRecall()
-                val text = vectorQuery(messages(), prefs.recent)
+                val text = vectorQuery(messages(), prefs.recent, includeThinkInContext)
                 if (text.isEmpty()) return@withContext VectorRecall()
                 val keys = mRepository.available(snapshot, candidates.keys)
                 if (keys.isEmpty()) return@withContext VectorRecall(pending = true)

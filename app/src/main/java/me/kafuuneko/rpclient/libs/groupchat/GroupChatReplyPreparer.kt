@@ -132,6 +132,7 @@ class GroupChatReplyPreparer(
             turn = vectorTurn.takeIf { userWritingDraft == null },
             entries = lorebookContext.entries,
             type = generationMode.worldBookType(),
+            includeThinkInContext = templates.includeThinkInContext,
         ) {
             data.messages.mapNotNull {
                 when (it.source) {
