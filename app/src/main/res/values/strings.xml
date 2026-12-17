@@ -2137,4 +2137,16 @@
     <string name="vector_limit_desc">Maximum semantic candidates passed into world book activation (1–20).</string>
     <string name="vector_threshold_min_label">0.0 Loose</string>
     <string name="vector_threshold_max_label">1.0 Strict</string>
+    <string name="vector_preset_siliconflow">SiliconFlow</string>
+    <string name="vector_preset_dashscope">DashScope</string>
+    <string name="vector_preset_zhipu">Zhipu AI</string>
+    <string name="vector_preset_models_hint">Common models</string>
+    <string name="vector_index_section">Vector index</string>
+    <string name="vector_status_ready">Vector %1$d</string>
+    <string name="vector_status_pending">%1$d pending</string>
+    <string name="vector_status_indexing">Indexing…</string>
+    <string name="vector_status_error">Index issue</string>
+    <string name="vector_count_ready">Ready %1$d</string>
+    <string name="vector_count_pending">Pending %1$d</string>
+    <string name="vector_count_failed">Failed %1$d</string>
 </resources>

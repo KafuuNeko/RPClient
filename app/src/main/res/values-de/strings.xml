@@ -2130,4 +2130,16 @@
     <string name="vector_limit_desc">Maximale Anzahl semantischer Kandidaten pro Weltbuch-Aktivierung (1–20).</string>
     <string name="vector_threshold_min_label">0.0 Locker</string>
     <string name="vector_threshold_max_label">1.0 Streng</string>
+    <string name="vector_preset_siliconflow">SiliconFlow</string>
+    <string name="vector_preset_dashscope">DashScope</string>
+    <string name="vector_preset_zhipu">Zhipu AI</string>
+    <string name="vector_preset_models_hint">Häufige Modelle</string>
+    <string name="vector_index_section">Vektorindex</string>
+    <string name="vector_status_ready">Vektor %1$d</string>
+    <string name="vector_status_pending">%1$d ausstehend</string>
+    <string name="vector_status_indexing">Indiziere…</string>
+    <string name="vector_status_error">Indexfehler</string>
+    <string name="vector_count_ready">Bereit %1$d</string>
+    <string name="vector_count_pending">Ausstehend %1$d</string>
+    <string name="vector_count_failed">Fehlgeschlagen %1$d</string>
 </resources>

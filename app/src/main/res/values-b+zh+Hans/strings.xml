@@ -2121,4 +2121,16 @@
     <string name="vector_limit_desc">每次语义召回最多提交给世界书激活的候选条目数（1–20）。</string>
     <string name="vector_threshold_min_label">0.0 宽松</string>
     <string name="vector_threshold_max_label">1.0 严格</string>
+    <string name="vector_preset_siliconflow">硅基流动</string>
+    <string name="vector_preset_dashscope">阿里云百炼</string>
+    <string name="vector_preset_zhipu">智谱 AI</string>
+    <string name="vector_preset_models_hint">常用模型</string>
+    <string name="vector_index_section">向量索引</string>
+    <string name="vector_status_ready">向量 %1$d</string>
+    <string name="vector_status_pending">待索引 %1$d</string>
+    <string name="vector_status_indexing">索引中…</string>
+    <string name="vector_status_error">索引异常</string>
+    <string name="vector_count_ready">就绪 %1$d</string>
+    <string name="vector_count_pending">待更新 %1$d</string>
+    <string name="vector_count_failed">失败 %1$d</string>
 </resources>

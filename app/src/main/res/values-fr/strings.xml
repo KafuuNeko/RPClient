@@ -2137,4 +2137,16 @@
     <string name="vector_limit_desc">Nombre maximal de candidats sémantiques transmis à l\'activation du livre de monde (1–20).</string>
     <string name="vector_threshold_min_label">0.0 Souple</string>
     <string name="vector_threshold_max_label">1.0 Strict</string>
+    <string name="vector_preset_siliconflow">SiliconFlow</string>
+    <string name="vector_preset_dashscope">DashScope</string>
+    <string name="vector_preset_zhipu">Zhipu AI</string>
+    <string name="vector_preset_models_hint">Modèles courants</string>
+    <string name="vector_index_section">Index vectoriel</string>
+    <string name="vector_status_ready">Vecteur %1$d</string>
+    <string name="vector_status_pending">%1$d en attente</string>
+    <string name="vector_status_indexing">Indexation…</string>
+    <string name="vector_status_error">Erreur d\'index</string>
+    <string name="vector_count_ready">Prêts %1$d</string>
+    <string name="vector_count_pending">En attente %1$d</string>
+    <string name="vector_count_failed">Échecs %1$d</string>
 </resources>

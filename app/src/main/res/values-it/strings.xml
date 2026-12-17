@@ -2116,4 +2116,16 @@ Non riusciti: %2$d</string>
     <string name="vector_limit_desc">Numero massimo di candidati semantici inviati all\'attivazione del libro del mondo (1–20).</string>
     <string name="vector_threshold_min_label">0.0 Ampio</string>
     <string name="vector_threshold_max_label">1.0 Rigido</string>
+    <string name="vector_preset_siliconflow">SiliconFlow</string>
+    <string name="vector_preset_dashscope">DashScope</string>
+    <string name="vector_preset_zhipu">Zhipu AI</string>
+    <string name="vector_preset_models_hint">Modelli comuni</string>
+    <string name="vector_index_section">Indice vettoriale</string>
+    <string name="vector_status_ready">Vettore %1$d</string>
+    <string name="vector_status_pending">%1$d in attesa</string>
+    <string name="vector_status_indexing">Indicizzazione…</string>
+    <string name="vector_status_error">Errore indice</string>
+    <string name="vector_count_ready">Pronti %1$d</string>
+    <string name="vector_count_pending">In attesa %1$d</string>
+    <string name="vector_count_failed">Errori %1$d</string>
 </resources>

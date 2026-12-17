@@ -2119,4 +2119,16 @@
     <string name="vector_limit_desc">월드북 활성화에 전달할 최대 의미 후보 수(1–20).</string>
     <string name="vector_threshold_min_label">0.0 느슨함</string>
     <string name="vector_threshold_max_label">1.0 엄격함</string>
+    <string name="vector_preset_siliconflow">SiliconFlow</string>
+    <string name="vector_preset_dashscope">DashScope</string>
+    <string name="vector_preset_zhipu">Zhipu AI</string>
+    <string name="vector_preset_models_hint">자주 쓰는 모델</string>
+    <string name="vector_index_section">벡터 인덱스</string>
+    <string name="vector_status_ready">벡터 %1$d</string>
+    <string name="vector_status_pending">대기 %1$d</string>
+    <string name="vector_status_indexing">인덱싱 중…</string>
+    <string name="vector_status_error">인덱스 오류</string>
+    <string name="vector_count_ready">준비 %1$d</string>
+    <string name="vector_count_pending">대기 %1$d</string>
+    <string name="vector_count_failed">실패 %1$d</string>
 </resources>

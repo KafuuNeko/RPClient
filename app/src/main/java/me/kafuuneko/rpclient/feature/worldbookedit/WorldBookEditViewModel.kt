@@ -1,8 +1,11 @@
 package me.kafuuneko.rpclient.feature.worldbookedit
 
 import android.os.Bundle
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.worldbookedit.model.WorldBookEditForm
@@ -18,9 +21,13 @@ import me.kafuuneko.rpclient.feature.worldbookentryedit.WorldBookEntryEditActivi
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
+import me.kafuuneko.rpclient.libs.llm.embedding.VectorException
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
 import me.kafuuneko.rpclient.libs.vector.VectorIndexManager
+import me.kafuuneko.rpclient.libs.vector.VectorIndexRequest
+import me.kafuuneko.rpclient.libs.vector.VectorIndexStatus
 import me.kafuuneko.rpclient.model.WorldBookStrategy
+import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -39,18 +46,28 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
 ), KoinComponent {
     private val mIndex by inject<VectorIndexManager>()
     private val mLorebookRepository by inject<LorebookRepository>()
+    private var mIndexStatuses: Map<Long, VectorIndexStatus> = emptyMap()
+    private var mPendingIndex: VectorIndexRequest? = null
 
-    /** 初始化编辑页，依据是否传入世界书 ID 加载已有数据或开启新建表单。 */
+    /** 初始化编辑页，依据是否传入世界书 ID 加载已有数据或开启新建表单，并订阅向量索引状态。 */
     @UiIntentObserver(WorldBookEditUiIntent.Init::class)
     private suspend fun onInit(intent: WorldBookEditUiIntent.Init) {
         if (!isStateOf<WorldBookEditUiState.None>()) return
-        // 初始进入加载中状态
+        // 初始进入加载中状态，并持续观察当前世界书对应的向量索引任务进度。
         WorldBookEditUiState.Normal(
             mode = if (intent.lorebookId == null) WorldBookEditMode.Create else WorldBookEditMode.Edit,
             form = WorldBookEditForm(),
             loadState = WorldBookEditLoadState.Loading,
         ).setup()
-        // 在 IO 线程拉取指定世界书及其所有条目
+        viewModelScope.launch {
+            mIndex.statuses().catch {
+                AppViewEvent.PopupToastMessageByResId(R.string.vector_storage).tryEmit()
+            }.collect { statuses ->
+                mIndexStatuses = statuses
+                syncVectorIndexStatus()
+            }
+        }
+        // 在 IO 线程拉取指定世界书及其所有条目。
         val form = intent.lorebookId?.let { lorebookId ->
             withContext(Dispatchers.IO) {
                 val lorebook =
@@ -59,10 +76,11 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
                 WorldBookEditForm.from(lorebook, entries)
             }
         } ?: WorldBookEditForm()
-        // 构建正常编辑态并记录初始对比基准
+        // 构建正常编辑态并记录初始对比基准，同时关联本书的实时索引快照。
         WorldBookEditUiState.Normal(
             mode = if (form.isNew) WorldBookEditMode.Create else WorldBookEditMode.Edit,
             form = form,
+            vectorIndex = currentVectorIndex(form.id),
         ).setup()
     }
 
@@ -110,6 +128,65 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
     @UiIntentObserver(WorldBookEditUiIntent.ChangeVectorLimit::class)
     private fun onChangeVectorLimit(intent: WorldBookEditUiIntent.ChangeVectorLimit) =
         updateForm { copy(vectorLimit = intent.value) }
+
+    /**
+     * 为当前世界书准备增量更新或全量重建索引请求，弹窗确认实际上传目的地后再提交任务。
+     *
+     * @param intent 指示增量更新或全量重建的索引操作意图。
+     */
+    @UiIntentObserver(WorldBookEditUiIntent.UpdateVectorIndex::class)
+    private suspend fun onUpdateVectorIndex(intent: WorldBookEditUiIntent.UpdateVectorIndex) {
+        val state = getOrNull<WorldBookEditUiState.Normal>() ?: return
+        val canRun = state.loadState == WorldBookEditLoadState.None &&
+            state.dialogState == WorldBookEditDialogState.None &&
+            state.entryListState.selectedEntryIds.isEmpty() &&
+            !state.form.isNew &&
+            state.vectorIndex?.canStart == true
+        if (!canRun) return
+        val bookId = state.form.id
+        try {
+            // 在确认弹窗前固定当前书籍的条目内容指纹与实际上传地址。
+            val request = mIndex.prepare(setOf(bookId), intent.rebuild)
+            val latest = getOrNull<WorldBookEditUiState.Normal>() ?: return
+            val stillReady = latest.loadState == WorldBookEditLoadState.None &&
+                latest.dialogState == WorldBookEditDialogState.None &&
+                latest.form.id == bookId
+            if (!stillReady || request.entries.isEmpty()) return
+            mPendingIndex = request
+            latest.copy(
+                dialogState = WorldBookEditDialogState.IndexConfirm(
+                    destination = request.destination,
+                    rebuild = intent.rebuild,
+                ),
+            ).setup()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // 连接变化或存储异常都不能隐式触发上传，统一映射为脱敏提示。
+            val label = (error as? VectorException)?.failure?.vectorFailureLabel()
+                ?: R.string.vector_storage
+            AppViewEvent.PopupToastMessageByResId(label).tryEmit()
+        }
+    }
+
+    /** 用户确认上传目的地后，将已冻结指纹的索引请求提交给应用级任务队列。 */
+    @UiIntentObserver(WorldBookEditUiIntent.ConfirmVectorIndex::class)
+    private fun onConfirmVectorIndex() {
+        val state = getOrNull<WorldBookEditUiState.Normal>() ?: return
+        if (state.dialogState !is WorldBookEditDialogState.IndexConfirm) return
+        val request = mPendingIndex ?: return
+        mPendingIndex = null
+        state.copy(dialogState = WorldBookEditDialogState.None).setup()
+        mIndex.start(request)
+    }
+
+    /** 取消当前世界书尚未提交的索引批次，已落库向量保持可用。 */
+    @UiIntentObserver(WorldBookEditUiIntent.CancelVectorIndex::class)
+    private fun onCancelVectorIndex() {
+        val state = getOrNull<WorldBookEditUiState.Normal>() ?: return
+        if (state.form.isNew) return
+        mIndex.cancel(state.form.id)
+    }
 
     /** 选择 Token 预算模式（全局/固定/无限制）。 */
     @UiIntentObserver(WorldBookEditUiIntent.SelectTokenBudgetMode::class)
@@ -354,10 +431,11 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
         WorldBookEditUiState.finished(uiStateFlow.value).setup()
     }
 
-    /** 关闭当前显示的任何弹窗。 */
+    /** 关闭当前显示的任何弹窗，并丢弃未确认的索引上传请求。 */
     @UiIntentObserver(WorldBookEditUiIntent.DismissDialog::class)
     private fun onDismissDialog() {
         val uiState = getOrNull<WorldBookEditUiState.Normal>() ?: return
+        mPendingIndex = null
         uiState.copy(dialogState = WorldBookEditDialogState.None).setup()
     }
 
@@ -388,11 +466,12 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
             mLorebookRepository.saveLorebook(uiState.form.toLorebook())
         }
         val latestForm = uiState.form.copy(id = lorebookId)
-        // 切换为编辑模式并更新对比基准
+        // 切换为编辑模式并更新对比基准，同时关联新分配主键对应的索引状态。
         uiState.copy(
             mode = WorldBookEditMode.Edit,
             form = latestForm,
             initialForm = latestForm.toComparableForm(),
+            vectorIndex = currentVectorIndex(latestForm.id),
         ).setup()
         return lorebookId
     }
@@ -409,7 +488,21 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
             form = form,
             initialForm = form,
             entryListState = uiState.entryListState.rebuild(form.entries),
+            vectorIndex = currentVectorIndex(form.id),
         )?.setup()
+    }
+
+    /** 将最新的应用级向量索引快照同步到当前世界书编辑态。 */
+    private fun syncVectorIndexStatus() {
+        val state = getOrNull<WorldBookEditUiState.Normal>() ?: return
+        val next = currentVectorIndex(state.form.id)
+        if (state.vectorIndex != next) {
+            state.copy(vectorIndex = next).setup()
+        }
+    }
+
+    private fun currentVectorIndex(lorebookId: Long): VectorIndexStatus? {
+        return if (lorebookId > 0L) mIndexStatuses[lorebookId] else null
     }
 
 }

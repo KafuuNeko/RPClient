@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.vectorsettings.presentation
 
+import me.kafuuneko.rpclient.feature.vectorsettings.model.VectorProviderPreset
+
 /** 认证草稿只在编辑器和一次性提交动作中短暂存在。 */
 sealed class VectorSettingsUiIntent {
     data class Init(val manage: Boolean) : VectorSettingsUiIntent()
@@ -8,6 +10,13 @@ sealed class VectorSettingsUiIntent {
 
     data class OpenEditor(val id: String? = null, val duplicate: Boolean = false) :
         VectorSettingsUiIntent()
+
+    data class ApplyPreset(
+        val preset: VectorProviderPreset,
+        val defaultName: String,
+    ) : VectorSettingsUiIntent()
+
+    data class SelectSuggestedModel(val model: String) : VectorSettingsUiIntent()
 
     data class SelectDefault(val id: String) : VectorSettingsUiIntent()
 

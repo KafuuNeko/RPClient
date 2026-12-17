@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.worldbookedit.presentation
 import me.kafuuneko.rpclient.feature.worldbookedit.model.WorldBookEditForm
 import me.kafuuneko.rpclient.feature.worldbookedit.model.WorldBookEntryListItem
 import me.kafuuneko.rpclient.feature.worldbookedit.model.withEntryDisabled
+import me.kafuuneko.rpclient.libs.vector.VectorIndexStatus
 import me.kafuuneko.rpclient.model.WorldBookStrategy
 
 /** 世界书编辑页状态；initialForm 用于统一判断未保存修改。 */
@@ -18,6 +19,8 @@ sealed class WorldBookEditUiState {
         val initialForm: WorldBookEditForm = form,
         /** 世界书编辑页中的条目列表和筛选状态。 */
         val entryListState: WorldBookEntryListState = WorldBookEntryListState.from(form.entries),
+        /** 当前世界书在默认向量化模型下的实时索引状态。 */
+        val vectorIndex: VectorIndexStatus? = null,
         /** 当前页面数据库或资源操作的加载状态。 */
         val loadState: WorldBookEditLoadState = WorldBookEditLoadState.None,
         /** 当前页面互斥展示的对话框状态。 */
@@ -135,6 +138,9 @@ sealed class WorldBookEditDialogState {
     ) : WorldBookEditDialogState()
 
     data class DeleteEntriesConfirm(val entryIds: Set<Long>) : WorldBookEditDialogState()
+
+    data class IndexConfirm(val destination: String, val rebuild: Boolean) :
+        WorldBookEditDialogState()
 
     data object UnsavedChangesConfirm : WorldBookEditDialogState()
 }

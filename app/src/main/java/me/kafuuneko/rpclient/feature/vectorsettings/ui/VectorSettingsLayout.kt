@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,15 +33,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.material.icons.rounded.ScatterPlot
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CardDefaults
@@ -71,9 +79,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.vectorsettings.model.VectorProviderPreset
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.CredentialState
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorDialog
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorField
+import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorForm
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorPage
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorProfileItem
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorRecallParameter
@@ -98,6 +108,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.PageButton
+import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
@@ -112,6 +123,7 @@ import me.kafuuneko.rpclient.ui.widgets.RpSettingsValueTile
 import me.kafuuneko.rpclient.ui.widgets.RpTagPill
 import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
+import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 
 /** 向量化 API 管理与统一世界书设置主入口，遵循项目卡片与壁纸透明画布规范。 */
@@ -143,7 +155,11 @@ private fun SettingsContent(
     val titleRes = when (state.page) {
         VectorPage.Recall -> R.string.settings_world_book_title
         VectorPage.Profiles -> R.string.vector_manager
-        VectorPage.Editor -> R.string.vector_endpoint
+        VectorPage.Editor -> if (state.isCreating) {
+            R.string.vector_add_endpoint
+        } else {
+            R.string.vector_endpoint
+        }
     }
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     AppPageScaffold(
@@ -611,12 +627,22 @@ private fun WorldBookBudgetCard(
     }
 }
 
-/** 向量化端点表单，消除重复标题并补齐壁纸透明模式下的输入框底板。 */
+/** 向量化端点表单，新建时提供平台预设与常用模型快捷选项，编辑已有配置直接展示字段。 */
 private fun LazyListScope.endpointItems(
     state: Normal,
     emit: Intent.() -> Unit,
 ) {
     val form = state.form
+    // 预设模板仅在新建向量化端点时展示，避免修改或复制已有配置时造成干扰。
+    if (state.isCreating) {
+        item(key = "endpoint_presets") {
+            VectorPresetsSection(
+                selectedPreset = state.activePreset,
+                enabled = !state.busy,
+                emit = emit,
+            )
+        }
+    }
     item(key = "endpoint_basic_header") {
         RpSectionHeader(title = stringResource(R.string.basic_info))
     }
@@ -643,13 +669,24 @@ private fun LazyListScope.endpointItems(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            EndpointField(
-                value = form.model,
-                label = R.string.model_name,
-                field = VectorField.Model,
-                busy = state.busy,
-                emit = emit,
-            )
+            // 新建模式命中含多个推荐模型的平台预设时，紧贴模型输入框提供一键切换标签。
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EndpointField(
+                    value = form.model,
+                    label = R.string.model_name,
+                    field = VectorField.Model,
+                    busy = state.busy,
+                    emit = emit,
+                )
+                if (state.isCreating && state.activePreset.suggestedModels.size > 1) {
+                    SuggestedModelChipsRow(
+                        models = state.activePreset.suggestedModels,
+                        selectedModel = form.model.trim(),
+                        enabled = !state.busy,
+                        onSelect = { model -> Intent.SelectSuggestedModel(model).emit() },
+                    )
+                }
+            }
             EndpointField(
                 value = form.dimensions,
                 label = R.string.vector_dimensions,
@@ -707,6 +744,122 @@ private fun LazyListScope.endpointItems(
             }
         }
     }
+}
+
+/** 新建向量化端点时的平台预设选择栏，视觉风格与对话模型配置页预设栏保持一致。 */
+@Composable
+private fun VectorPresetsSection(
+    selectedPreset: VectorProviderPreset,
+    enabled: Boolean,
+    emit: Intent.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        RpSectionHeader(title = stringResource(R.string.quick_presets))
+        // 横向滚动展示全部内置平台，兼容小屏设备且不挤占表单主视图。
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp),
+        ) {
+            items(
+                items = VectorProviderPreset.entries,
+                key = { preset -> preset.name },
+            ) { preset ->
+                val label = preset.labelRes?.let { resId -> stringResource(resId) }
+                    ?: preset.fallbackLabel
+                PageFilterChip(
+                    selected = preset == selectedPreset,
+                    enabled = enabled,
+                    onClick = {
+                        Intent.ApplyPreset(
+                            preset = preset,
+                            defaultName = if (preset == VectorProviderPreset.Custom) "" else label,
+                        ).emit()
+                    },
+                    label = {
+                        Text(
+                            text = label,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = preset.presetIcon(),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = pageFilterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+                            alpha = 0.7f,
+                        ),
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** 展示当前平台预设的常用向量模型快捷选项，支持一键切换模型标识。 */
+@Composable
+private fun SuggestedModelChipsRow(
+    models: List<String>,
+    selectedModel: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(R.string.vector_preset_models_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // 长模型名采用横向滚动展示，避免窄屏折行遮挡表单。
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp),
+        ) {
+            items(
+                items = models,
+                key = { model -> model },
+            ) { model ->
+                PageFilterChip(
+                    selected = model == selectedModel,
+                    enabled = enabled,
+                    onClick = { onSelect(model) },
+                    label = {
+                        Text(
+                            text = model,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = pageFilterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+                            alpha = 0.7f,
+                        ),
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** 将平台预设映射为对应的 Material 图标。 */
+private fun VectorProviderPreset.presetIcon(): ImageVector = when (this) {
+    VectorProviderPreset.OpenAI -> Icons.Rounded.SmartToy
+    VectorProviderPreset.SiliconFlow -> Icons.Rounded.Memory
+    VectorProviderPreset.OpenRouter -> Icons.Rounded.Hub
+    VectorProviderPreset.DashScope -> Icons.Rounded.Cloud
+    VectorProviderPreset.Zhipu -> Icons.Rounded.AutoAwesome
+    VectorProviderPreset.Mistral -> Icons.Rounded.Bolt
+    VectorProviderPreset.Ollama -> Icons.Rounded.Computer
+    VectorProviderPreset.Custom -> Icons.Rounded.Dns
 }
 
 @Composable
@@ -1077,6 +1230,27 @@ private fun VectorSettingsProfilesPreview() {
     AppTheme(dynamicColor = false) {
         VectorSettingsLayout(
             uiState = Normal(page = VectorPage.Profiles, profiles = listOf(item)),
+            emit = {},
+        )
+    }
+}
+
+@Preview(widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun VectorSettingsEditorPreview() {
+    AppTheme(dynamicColor = false) {
+        VectorSettingsLayout(
+            uiState = Normal(
+                page = VectorPage.Editor,
+                isCreating = true,
+                activePreset = VectorProviderPreset.SiliconFlow,
+                form = VectorForm(
+                    name = "SiliconFlow",
+                    url = VectorProviderPreset.SiliconFlow.baseUrl,
+                    model = VectorProviderPreset.SiliconFlow.defaultModel,
+                ),
+                address = "https://api.siliconflow.cn/v1/embeddings",
+            ),
             emit = {},
         )
     }

@@ -2147,4 +2147,16 @@
     <string name="vector_limit_desc">Максимум семантических кандидатов для активации книги мира (1–20).</string>
     <string name="vector_threshold_min_label">0.0 Широко</string>
     <string name="vector_threshold_max_label">1.0 Строго</string>
+    <string name="vector_preset_siliconflow">SiliconFlow</string>
+    <string name="vector_preset_dashscope">DashScope</string>
+    <string name="vector_preset_zhipu">Zhipu AI</string>
+    <string name="vector_preset_models_hint">Популярные модели</string>
+    <string name="vector_index_section">Векторный индекс</string>
+    <string name="vector_status_ready">Вектор %1$d</string>
+    <string name="vector_status_pending">Ожидает %1$d</string>
+    <string name="vector_status_indexing">Индексация…</string>
+    <string name="vector_status_error">Ошибка индекса</string>
+    <string name="vector_count_ready">Готово %1$d</string>
+    <string name="vector_count_pending">Ожидает %1$d</string>
+    <string name="vector_count_failed">Ошибки %1$d</string>
 </resources>

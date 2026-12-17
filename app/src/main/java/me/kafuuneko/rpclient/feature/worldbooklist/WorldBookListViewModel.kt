@@ -97,15 +97,16 @@ class WorldBookListViewModel : CoreViewModelWithEvent<WorldBookListUiIntent, Wor
         AppViewEvent.StartActivity(VectorSettingsActivity::class.java).tryEmit()
     }
 
-    /** 在用户确认前固定书籍范围、内容指纹和实际上传地址。 */
-    @UiIntentObserver(WorldBookListUiIntent.UpdateIndex::class)
-    private suspend fun onUpdateIndex(intent: WorldBookListUiIntent.UpdateIndex) {
+    /** 多选模式下为所选含向量化条目的世界书准备批量重建请求，确认前固定指纹与上传地址。 */
+    @UiIntentObserver(WorldBookListUiIntent.RebuildSelectedIndexes::class)
+    private suspend fun onRebuildSelectedIndexes() {
         val state = idleState() ?: return
-        val selected = intent.book?.let { setOf(it) } ?: state.selectedLorebookIds
-        val books = selected.filterTo(mutableSetOf()) { state.vectorIndexes[it]?.canStart == true }
+        val books = state.selectedLorebookIds.filterTo(mutableSetOf()) { id ->
+            state.vectorIndexes[id]?.canStart == true
+        }
         if (books.isEmpty()) return
         try {
-            val request = mIndex.prepare(books, intent.rebuild)
+            val request = mIndex.prepare(books, rebuild = true)
             val latest = idleState() ?: return
             if (request.entries.isEmpty()) return
             mPendingIndex = request
@@ -113,8 +114,7 @@ class WorldBookListViewModel : CoreViewModelWithEvent<WorldBookListUiIntent, Wor
                 dialogState = WorldBookListDialogState.IndexConfirm(
                     destination = request.destination,
                     count = request.entries.size,
-                    rebuild = intent.rebuild,
-                )
+                ),
             ).setup()
         } catch (error: CancellationException) {
             throw error
@@ -126,7 +126,7 @@ class WorldBookListViewModel : CoreViewModelWithEvent<WorldBookListUiIntent, Wor
         }
     }
 
-    /** 脱离多选模式后可逐本查看进度或取消。 */
+    /** 脱离多选模式后提交批量重建任务，各书实时状态同步到列表胶囊与编辑页。 */
     @UiIntentObserver(WorldBookListUiIntent.ConfirmIndex::class)
     private fun onConfirmIndex() {
         val state = getOrNull<WorldBookListUiState.Normal>() ?: return
@@ -136,13 +136,6 @@ class WorldBookListViewModel : CoreViewModelWithEvent<WorldBookListUiIntent, Wor
         state.copy(dialogState = WorldBookListDialogState.None, selectedLorebookIds = emptySet())
             .setup()
         mIndex.start(request)
-    }
-
-    /** 取消本书尚未提交的批次。 */
-    @UiIntentObserver(WorldBookListUiIntent.CancelIndex::class)
-    private fun onCancelIndex(intent: WorldBookListUiIntent.CancelIndex) {
-        if (getOrNull<WorldBookListUiState.Normal>() == null) return
-        mIndex.cancel(intent.book)
     }
 
     /** 打开新建世界书页面。 */

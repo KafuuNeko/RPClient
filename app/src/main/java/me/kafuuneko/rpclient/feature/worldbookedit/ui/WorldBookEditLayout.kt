@@ -21,22 +21,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ScatterPlot
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,12 +52,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -64,20 +74,27 @@ import me.kafuuneko.rpclient.feature.worldbookedit.presentation.WorldBookEditMod
 import me.kafuuneko.rpclient.feature.worldbookedit.presentation.WorldBookEditUiIntent
 import me.kafuuneko.rpclient.feature.worldbookedit.presentation.WorldBookEditUiState
 import me.kafuuneko.rpclient.feature.worldbookedit.presentation.WorldBookEntryFilter
+import me.kafuuneko.rpclient.libs.vector.VectorIndexStatus
 import me.kafuuneko.rpclient.model.WorldBookStrategy
+import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
+import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
+import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
+import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionActions
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionIndicator
-import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.RpTagRow
 import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
+import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
+import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
@@ -164,6 +181,14 @@ private fun WorldBookEditNormal(
                         activeCount = state.entryListState.activeCount,
                         loadState = state.loadState,
                         selectionMode = selectionMode,
+                        emit = emit,
+                    )
+                }
+                item {
+                    VectorRecallPanel(
+                        form = state.form,
+                        vectorIndex = state.vectorIndex,
+                        enabled = enabled && !selectionMode,
                         emit = emit,
                     )
                 }
@@ -299,11 +324,6 @@ private fun BasicPanel(
             enabled = loadState == WorldBookEditLoadState.None && !selectionMode,
             shape = RoundedCornerShape(12.dp),
         )
-        VectorBookEditor(
-            form = form,
-            enabled = loadState == WorldBookEditLoadState.None && !selectionMode,
-            emit = emit,
-        )
         WorldBookBudgetEditor(
             form = form,
             enabled = loadState == WorldBookEditLoadState.None && !selectionMode,
@@ -312,52 +332,281 @@ private fun BasicPanel(
     }
 }
 
-/** 关闭只影响语义检索，关键词和常驻条目沿用原有触发规则。 */
+/** 单本世界书的语义召回策略与向量索引管理卡片，与基础元数据解耦以保持层次清晰。 */
 @Composable
-private fun VectorBookEditor(
+private fun VectorRecallPanel(
     form: WorldBookEditForm,
+    vectorIndex: VectorIndexStatus?,
     enabled: Boolean,
     emit: WorldBookEditUiIntent.() -> Unit,
 ) {
-    Text(text = stringResource(R.string.vector_recall), style = MaterialTheme.typography.titleSmall)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val modes = listOf(
-            null to R.string.world_book_budget_follow_global,
-            true to R.string.regex_enabled, false to R.string.prompt_example_behavior_disabled
-        )
-        modes.forEach { (mode, label) ->
-            FilterChip(
-                selected = form.vectorEnabled == mode,
-                onClick = { WorldBookEditUiIntent.SelectVectorMode(mode).emit() },
+    Panel {
+        // 卡片首行展示语义召回图标、标题与当前生效的默认向量化模型摘要。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RpIconBubble(
+                icon = Icons.Rounded.ScatterPlot,
+                size = 36.dp,
+                contentColor = AccentEmeraldColor,
+                containerColor = AccentEmeraldColor.copy(alpha = 0.14f),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.vector_recall),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (vectorIndex?.profileName != null && vectorIndex.model != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.vector_current,
+                            vectorIndex.profileName,
+                            vectorIndex.model,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // 单本语义召回覆盖策略：关闭只影响语义检索，关键词和常驻条目继续沿用原规则。
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val modes = listOf(
+                    null to R.string.world_book_budget_follow_global,
+                    true to R.string.regex_enabled,
+                    false to R.string.prompt_example_behavior_disabled,
+                )
+                modes.forEach { (mode, label) ->
+                    FilterChip(
+                        selected = form.vectorEnabled == mode,
+                        onClick = { WorldBookEditUiIntent.SelectVectorMode(mode).emit() },
+                        enabled = enabled,
+                        label = { Text(stringResource(label)) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = pageFilterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+                                alpha = 0.7f,
+                            ),
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                }
+            }
+            if (form.vectorEnabled == true) {
+                Text(
+                    text = stringResource(R.string.vector_book_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = form.vectorThreshold,
+                    onValueChange = { text ->
+                        WorldBookEditUiIntent.ChangeVectorThreshold(text).emit()
+                    },
+                    label = { Text(stringResource(R.string.vector_threshold)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .generalContentBackground(
+                            shape = RoundedCornerShape(12.dp),
+                            hasLabel = true,
+                        ),
+                    singleLine = true,
+                    enabled = enabled,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                OutlinedTextField(
+                    value = form.vectorLimit,
+                    onValueChange = { text ->
+                        WorldBookEditUiIntent.ChangeVectorLimit(text).emit()
+                    },
+                    label = { Text(stringResource(R.string.vector_limit)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .generalContentBackground(
+                            shape = RoundedCornerShape(12.dp),
+                            hasLabel = true,
+                        ),
+                    singleLine = true,
+                    enabled = enabled,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            }
+        }
+
+        // 仅当已保存的世界书包含向量化条目时展示索引状态与更新/重建/取消入口。
+        if (!form.isNew && vectorIndex != null) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+            )
+            VectorIndexSection(
+                index = vectorIndex,
                 enabled = enabled,
-                label = { Text(stringResource(label)) },
+                emit = emit,
             )
         }
     }
-    // 跟随和关闭模式不展示无效的输入框。
-    if (form.vectorEnabled != true) return
-    Text(
-        text = stringResource(R.string.vector_book_hint),
-        style = MaterialTheme.typography.bodySmall
-    )
-    OutlinedTextField(
-        value = form.vectorThreshold,
-        onValueChange = { WorldBookEditUiIntent.ChangeVectorThreshold(it).emit() },
-        label = { Text(stringResource(R.string.vector_threshold)) },
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        enabled = enabled,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-    )
-    OutlinedTextField(
-        value = form.vectorLimit,
-        onValueChange = { WorldBookEditUiIntent.ChangeVectorLimit(it).emit() },
-        label = { Text(stringResource(R.string.vector_limit)) },
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        enabled = enabled,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-    )
+}
+
+/** 渲染单本世界书的实时向量索引统计、错误提示、构建进度与操作按钮。 */
+@Composable
+private fun VectorIndexSection(
+    index: VectorIndexStatus,
+    enabled: Boolean,
+    emit: WorldBookEditUiIntent.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.vector_index_section),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        // 就绪数常驻展示，待更新与失败数按需以独立语义色胶囊呈现。
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            VectorIndexCountPill(
+                text = stringResource(R.string.vector_count_ready, index.ready),
+                color = AccentEmeraldColor,
+            )
+            if (index.pending > 0) {
+                VectorIndexCountPill(
+                    text = stringResource(R.string.vector_count_pending, index.pending),
+                    color = AccentAmberColor,
+                )
+            }
+            if (index.failed > 0) {
+                VectorIndexCountPill(
+                    text = stringResource(R.string.vector_count_failed, index.failed),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        // 失败原因只展示脱敏后的结构化分类，不暴露服务端原文。
+        index.failure?.let { failure ->
+            AppSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                border = BorderStroke(
+                    width = 0.6.dp,
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                ),
+            ) {
+                Text(
+                    text = stringResource(failure.vectorFailureLabel()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+        if (index.running) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp)),
+            )
+        }
+        // 依据任务运行与待更新状态提供对应的单本索引动作按钮。
+        when {
+            index.running -> PageOutlinedButton(
+                onClick = { WorldBookEditUiIntent.CancelVectorIndex.emit() },
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.cancel))
+            }
+
+            index.pending + index.failed > 0 -> Button(
+                onClick = { WorldBookEditUiIntent.UpdateVectorIndex(rebuild = false).emit() },
+                enabled = enabled && index.canStart,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Sync,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(
+                        if (index.failed > 0) R.string.retry else R.string.vector_update,
+                    ),
+                )
+            }
+
+            index.canStart -> PageOutlinedButton(
+                onClick = { WorldBookEditUiIntent.UpdateVectorIndex(rebuild = true).emit() },
+                enabled = enabled,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.vector_rebuild))
+            }
+        }
+    }
+}
+
+/** 带语义色点的索引状态胶囊，与向量化设置页状态标签保持一致。 */
+@Composable
+private fun VectorIndexCountPill(
+    text: String,
+    color: Color,
+) {
+    AppSurface(
+        shape = RoundedCornerShape(8.dp),
+        color = color.copy(alpha = 0.12f),
+        border = BorderStroke(width = 0.5.dp, color = color.copy(alpha = 0.28f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(color = color, shape = CircleShape),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
 }
 
 @Composable
@@ -731,6 +980,19 @@ private fun DialogSwitch(
             onConfirm = { WorldBookEditUiIntent.ConfirmDeleteWorldBook.emit() },
         )
 
+        is WorldBookEditDialogState.IndexConfirm -> AppConfirmDialog(
+            title = stringResource(
+                if (dialogState.rebuild) R.string.vector_rebuild else R.string.vector_update,
+            ),
+            message = stringResource(
+                R.string.vector_upload,
+                1,
+                dialogState.destination,
+            ),
+            onDismissRequest = { WorldBookEditUiIntent.DismissDialog.emit() },
+            onConfirm = { WorldBookEditUiIntent.ConfirmVectorIndex.emit() },
+        )
+
         WorldBookEditDialogState.UnsavedChangesConfirm -> AppDangerDialog(
             onDismissRequest = { WorldBookEditUiIntent.DismissDialog.emit() },
             title = stringResource(R.string.unsaved_changes_title),
@@ -764,6 +1026,17 @@ private fun WorldBookEditLayoutPreview() {
                             depth = 0,
                         ),
                     ),
+                ),
+                vectorIndex = VectorIndexStatus(
+                    ready = 8,
+                    pending = 2,
+                    failed = 0,
+                    running = false,
+                    canStart = true,
+                    completed = false,
+                    failure = null,
+                    profileName = "OpenRouter",
+                    model = "qwen/qwen3-embedding-8b",
                 ),
             ),
             emit = {},

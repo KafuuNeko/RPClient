@@ -6,7 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -31,13 +35,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -58,21 +61,22 @@ import me.kafuuneko.rpclient.libs.vector.VectorIndexStatus
 import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppWarningDialog
+import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
+import me.kafuuneko.rpclient.ui.widgets.AppSurface
+import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionActions
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionIndicator
-import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsTile
-import me.kafuuneko.rpclient.ui.widgets.RpTagRow
+import me.kafuuneko.rpclient.ui.widgets.RpTagPill
 import me.kafuuneko.rpclient.ui.widgets.SettingsActionRow
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
-import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 
 /** 世界书列表与文件导入导出操作的 Compose 入口。 */
 @Composable
@@ -156,12 +160,12 @@ private fun WorldBookListNormal(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (selectionMode) item {
+            if (selectionMode && state.hasSelectedVectorBooks) item {
                 SettingsActionRow(
                     icon = Icons.AutoMirrored.Rounded.ManageSearch,
                     title = stringResource(R.string.vector_rebuild),
                     enabled = enabled && state.canRebuildSelection,
-                    onClick = { WorldBookListUiIntent.UpdateIndex(rebuild = true).emit() },
+                    onClick = { WorldBookListUiIntent.RebuildSelectedIndexes.emit() },
                 )
             }
             if (!selectionMode) item {
@@ -201,10 +205,6 @@ private fun WorldBookListNormal(
                 WorldBookCard(
                     lorebook = lorebook,
                     index = state.vectorIndexes[lorebook.id],
-                    onUpdate = { rebuild ->
-                        WorldBookListUiIntent.UpdateIndex(lorebook.id, rebuild).emit()
-                    },
-                    onCancel = { WorldBookListUiIntent.CancelIndex(lorebook.id).emit() },
                     selectionMode = selectionMode,
                     selected = lorebook.id in state.selectedLorebookIds,
                     enabled = enabled,
@@ -229,11 +229,11 @@ private fun DialogSwitch(
         // 结果和删除确认复用应用级弹窗，预算确认沿用现有导入策略。
         WorldBookListDialogState.None -> Unit
         is WorldBookListDialogState.IndexConfirm -> AppConfirmDialog(
-            title = stringResource(if (dialogState.rebuild) R.string.vector_rebuild else R.string.vector_update),
+            title = stringResource(R.string.vector_rebuild),
             message = stringResource(
                 R.string.vector_upload,
                 dialogState.count,
-                dialogState.destination
+                dialogState.destination,
             ),
             onDismissRequest = { WorldBookListUiIntent.DismissDialog.emit() },
             onConfirm = { WorldBookListUiIntent.ConfirmIndex.emit() },
@@ -343,13 +343,11 @@ private fun EmptyPanel() {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun WorldBookCard(
     lorebook: WorldBookListItem,
     index: VectorIndexStatus?,
-    onUpdate: (Boolean) -> Unit,
-    onCancel: () -> Unit,
     selectionMode: Boolean,
     selected: Boolean,
     enabled: Boolean,
@@ -433,16 +431,71 @@ private fun WorldBookCard(
                         }
                     }
                 }
-                RpTagRow(tags = listOf(stringResource(R.string.entry_count, lorebook.entryCount)))
-                if (index != null && !selectionMode) {
-                    IndexProgress(
-                        index = index,
-                        enabled = enabled,
-                        onUpdate = onUpdate,
-                        onCancel = onCancel
-                    )
+                // 列表页仅以同行紧凑胶囊展示向量索引只读摘要，具体索引操作集中在编辑页内。
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    RpTagPill(text = stringResource(R.string.entry_count, lorebook.entryCount))
+                    if (index != null && !selectionMode) {
+                        WorldBookVectorBadge(index = index)
+                    }
                 }
             }
+        }
+    }
+}
+
+/** 列表项同行展示的轻量向量索引状态胶囊，保持与条目计数胶囊一致的高度与圆角。 */
+@Composable
+private fun WorldBookVectorBadge(index: VectorIndexStatus) {
+    val accent: Color
+    val label: String
+    when {
+        index.running -> {
+            accent = MaterialTheme.colorScheme.primary
+            label = stringResource(R.string.vector_status_indexing)
+        }
+
+        index.failure != null || index.failed > 0 -> {
+            accent = MaterialTheme.colorScheme.error
+            label = stringResource(R.string.vector_status_error)
+        }
+
+        index.pending > 0 -> {
+            accent = AccentAmberColor
+            label = stringResource(R.string.vector_status_pending, index.pending)
+        }
+
+        else -> {
+            accent = AccentEmeraldColor
+            label = stringResource(R.string.vector_status_ready, index.ready)
+        }
+    }
+    AppSurface(
+        shape = RoundedCornerShape(9.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(width = 0.5.dp, color = accent.copy(alpha = 0.28f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(color = accent, shape = CircleShape),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = accent,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -454,51 +507,36 @@ private fun WorldBookListLayoutPreview() {
         WorldBookListLayout(
             uiState = WorldBookListUiState.Normal(
                 lorebooks = listOf(
-                    WorldBookListItem(id = 1L, name = "World Setting", entryCount = 8),
-                    WorldBookListItem(id = 2L, name = "Case Notes", entryCount = 3),
+                    WorldBookListItem(id = 1L, name = "World Setting", entryCount = 20),
+                    WorldBookListItem(id = 2L, name = "Case Notes", entryCount = 8),
+                    WorldBookListItem(id = 3L, name = "General Rules", entryCount = 4),
+                ),
+                vectorIndexes = mapOf(
+                    1L to VectorIndexStatus(
+                        ready = 10,
+                        pending = 0,
+                        failed = 0,
+                        running = false,
+                        canStart = true,
+                        completed = true,
+                        failure = null,
+                        profileName = "OpenRouter",
+                        model = "qwen/qwen3-embedding-8b",
+                    ),
+                    2L to VectorIndexStatus(
+                        ready = 2,
+                        pending = 3,
+                        failed = 0,
+                        running = false,
+                        canStart = true,
+                        completed = false,
+                        failure = null,
+                        profileName = "OpenRouter",
+                        model = "qwen/qwen3-embedding-8b",
+                    ),
                 ),
             ),
             emit = {},
         )
-    }
-}
-
-/** 只观察本机提交进度，取消后再次点击即从缺失正文继续。 */
-@Composable
-private fun IndexProgress(
-    index: VectorIndexStatus,
-    enabled: Boolean,
-    onUpdate: (Boolean) -> Unit,
-    onCancel: () -> Unit
-) {
-    if (index.profileName != null && index.model != null) {
-        Text(
-            text = stringResource(R.string.vector_current, index.profileName, index.model),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-    }
-    Text(
-        text = stringResource(R.string.vector_counts, index.ready, index.pending, index.failed),
-        style = MaterialTheme.typography.bodySmall,
-    )
-    // 失败仅展示类别，服务返回体不能出现在卡片内。
-    index.failure?.let {
-        Text(
-            text = stringResource(it.vectorFailureLabel()),
-            style = MaterialTheme.typography.bodySmall
-        )
-    }
-    if (index.running) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
-    } else if (index.pending + index.failed > 0) {
-        TextButton(onClick = { onUpdate(false) }, enabled = enabled && index.canStart) {
-            Text(stringResource(if (index.failed > 0) R.string.retry else R.string.vector_update))
-        }
-    } else if (index.canStart) {
-        TextButton(onClick = { onUpdate(true) }, enabled = enabled) {
-            Text(stringResource(R.string.vector_rebuild))
-        }
     }
 }

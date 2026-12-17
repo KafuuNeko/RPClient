@@ -2126,4 +2126,16 @@ Thất bại: %2$d</string>
     <string name="vector_limit_desc">Số mục ứng viên ngữ nghĩa tối đa gửi vào sổ thế giới (1–20).</string>
     <string name="vector_threshold_min_label">0.0 Rộng</string>
     <string name="vector_threshold_max_label">1.0 Chặt</string>
+    <string name="vector_preset_siliconflow">SiliconFlow</string>
+    <string name="vector_preset_dashscope">DashScope</string>
+    <string name="vector_preset_zhipu">Zhipu AI</string>
+    <string name="vector_preset_models_hint">Mô hình phổ biến</string>
+    <string name="vector_index_section">Chỉ mục vector</string>
+    <string name="vector_status_ready">Vector %1$d</string>
+    <string name="vector_status_pending">Chờ %1$d</string>
+    <string name="vector_status_indexing">Đang lập chỉ mục…</string>
+    <string name="vector_status_error">Lỗi chỉ mục</string>
+    <string name="vector_count_ready">Sẵn sàng %1$d</string>
+    <string name="vector_count_pending">Chờ cập nhật %1$d</string>
+    <string name="vector_count_failed">Thất bại %1$d</string>
 </resources>

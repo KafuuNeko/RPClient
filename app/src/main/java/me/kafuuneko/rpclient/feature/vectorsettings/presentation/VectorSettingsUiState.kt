@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.vectorsettings.presentation
 
+import me.kafuuneko.rpclient.feature.vectorsettings.model.VectorProviderPreset
 import me.kafuuneko.rpclient.libs.llm.embedding.VectorFailure
 
 /** 世界书全局 Token 预算配置快照。 */
@@ -32,6 +33,8 @@ sealed class VectorSettingsUiState {
         val recent: Int = 2,
         val threshold: Double = 0.6,
         val limit: Int = 5,
+        val isCreating: Boolean = false,
+        val activePreset: VectorProviderPreset = VectorProviderPreset.Custom,
         val form: VectorForm = VectorForm(),
         val autoIndex: Boolean = false,
         val address: String? = null,

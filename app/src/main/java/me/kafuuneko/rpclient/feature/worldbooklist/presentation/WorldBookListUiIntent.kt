@@ -12,12 +12,9 @@ sealed class WorldBookListUiIntent {
 
     data object VectorSettings : WorldBookListUiIntent()
 
-    data class UpdateIndex(val book: Long? = null, val rebuild: Boolean = false) :
-        WorldBookListUiIntent()
+    data object RebuildSelectedIndexes : WorldBookListUiIntent()
 
     data object ConfirmIndex : WorldBookListUiIntent()
-
-    data class CancelIndex(val book: Long) : WorldBookListUiIntent()
 
     data object CreateWorldBook : WorldBookListUiIntent()
 

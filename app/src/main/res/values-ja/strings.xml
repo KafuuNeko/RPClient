@@ -2120,4 +2120,16 @@
     <string name="vector_limit_desc">ワールドブック発動に渡す意味候補の上限数（1–20）。</string>
     <string name="vector_threshold_min_label">0.0 広め</string>
     <string name="vector_threshold_max_label">1.0 厳格</string>
+    <string name="vector_preset_siliconflow">SiliconFlow</string>
+    <string name="vector_preset_dashscope">DashScope</string>
+    <string name="vector_preset_zhipu">Zhipu AI</string>
+    <string name="vector_preset_models_hint">よく使うモデル</string>
+    <string name="vector_index_section">ベクトルインデックス</string>
+    <string name="vector_status_ready">ベクトル %1$d</string>
+    <string name="vector_status_pending">未更新 %1$d</string>
+    <string name="vector_status_indexing">インデックス作成中…</string>
+    <string name="vector_status_error">インデックス異常</string>
+    <string name="vector_count_ready">準備完了 %1$d</string>
+    <string name="vector_count_pending">更新待ち %1$d</string>
+    <string name="vector_count_failed">失敗 %1$d</string>
 </resources>

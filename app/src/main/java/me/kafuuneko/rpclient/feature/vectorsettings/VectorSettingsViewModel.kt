@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.vectorsettings.model.VectorProviderPreset
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.CredentialState
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorDialog
 import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorField
@@ -52,6 +53,7 @@ class VectorSettingsViewModel :
     private lateinit var mCatalog: VectorCatalog
     private var mSource: VectorProfile? = null
     private var mDuplicate = false
+    private var mAppliedPresetName: String? = null
     private var mRoot = VectorPage.Recall
 
     /** 两个入口共享数据加载与草稿生命周期，首次打开不发送网络请求。 */
@@ -79,6 +81,7 @@ class VectorSettingsViewModel :
     private fun leave(state: Normal) {
         mHeaders = null
         mSource = null
+        mAppliedPresetName = null
         when (state.page) {
             mRoot -> VectorSettingsUiState.Finished(state.copy(dialog = null)).setup()
             VectorPage.Editor -> screen(VectorPage.Profiles).setup()
@@ -101,6 +104,7 @@ class VectorSettingsViewModel :
         mSource = source
         mDuplicate = intent.duplicate
         mHeaders = null
+        mAppliedPresetName = null
         // 复制时要求填写独立名称，不在普通状态中存储认证值。
         val form = VectorForm(
             name = if (mDuplicate) "" else source?.name.orEmpty(),
@@ -110,11 +114,81 @@ class VectorSettingsViewModel :
         )
         state.copy(
             page = VectorPage.Editor,
+            isCreating = source == null,
+            activePreset = VectorProviderPreset.matchByAddress(source?.url),
             form = form,
             credentials = savedCredentials(),
             address = source?.url,
             dimension = source?.actualDimension,
             dirty = false,
+            failure = null,
+        ).setup()
+    }
+
+    /**
+     * 新建向量化端点时套用平台预设模板，自动填入标准地址与推荐模型。
+     *
+     * 规则与安全约束：
+     * - 仅在新建模式且无进行中任务时触发，避免误改已有端点配置。
+     * - 名称为空或仍为上次预设自动填充值时同步更新，保留用户手工输入的自定义名称。
+     * - 切换预设导致目标地址变化时立即清空临时认证草稿，防止将原平台凭据误发至其他服务商。
+     *
+     * @param intent 用户选择的平台预设及当前语言下的默认展示名。
+     */
+    @UiIntentObserver(VectorSettingsUiIntent.ApplyPreset::class)
+    private fun onApplyPreset(intent: VectorSettingsUiIntent.ApplyPreset) {
+        val state = idle()?.takeIf { it.page == VectorPage.Editor && it.isCreating } ?: return
+        val preset = intent.preset
+        val isCustom = preset == VectorProviderPreset.Custom
+        val targetName = if (isCustom) {
+            ""
+        } else {
+            intent.defaultName.trim().ifBlank { preset.fallbackLabel }
+        }
+        // 仅在名称为空或仍为上次预设填充值时替换，保留用户手工输入的自定义名称。
+        val currentName = state.form.name
+        val shouldReplaceName = currentName.isBlank() ||
+            (mAppliedPresetName != null && currentName == mAppliedPresetName)
+        val nextName = if (shouldReplaceName) targetName else currentName
+        val nextForm = VectorForm(
+            name = nextName,
+            url = preset.baseUrl,
+            model = preset.defaultModel,
+            dimensions = "",
+        )
+        val nextAddress = embeddingUrl(nextForm.url)
+        // 目标地址变更时清空临时凭据，避免将旧平台密钥发送给新平台。
+        if (state.address != nextAddress) mHeaders = null
+        val nextCredentials = if (mHeaders == null) CredentialState.Empty else state.credentials
+        mAppliedPresetName = if (shouldReplaceName && targetName.isNotEmpty()) targetName else null
+        val hasDraft = nextForm.name.isNotBlank() ||
+            nextForm.url.isNotBlank() ||
+            nextForm.model.isNotBlank() ||
+            nextForm.dimensions.isNotBlank() ||
+            mHeaders != null
+        state.copy(
+            activePreset = preset,
+            form = nextForm,
+            address = nextAddress,
+            credentials = nextCredentials,
+            dirty = hasDraft,
+            failure = null,
+        ).setup()
+    }
+
+    /**
+     * 点选当前平台预设的推荐模型快捷标签，填入对应模型标识。
+     *
+     * @param intent 用户点选的推荐模型标识。
+     */
+    @UiIntentObserver(VectorSettingsUiIntent.SelectSuggestedModel::class)
+    private fun onSelectSuggestedModel(intent: VectorSettingsUiIntent.SelectSuggestedModel) {
+        val state = idle()?.takeIf { it.page == VectorPage.Editor && it.isCreating } ?: return
+        val model = intent.model.trim()
+        if (model.isEmpty() || state.form.model == model) return
+        state.copy(
+            form = state.form.copy(model = model),
+            dirty = true,
             failure = null,
         ).setup()
     }
@@ -180,6 +254,7 @@ class VectorSettingsViewModel :
         }
         state.copy(
             form = form,
+            activePreset = VectorProviderPreset.matchByAddress(address),
             dirty = true,
             address = address,
             failure = null,
@@ -471,6 +546,7 @@ class VectorSettingsViewModel :
                 mCatalog = catalog
                 mHeaders = null
                 mSource = null
+                mAppliedPresetName = null
                 screen(page).setup()
                 if (notify) {
                     AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_saved).tryEmit()

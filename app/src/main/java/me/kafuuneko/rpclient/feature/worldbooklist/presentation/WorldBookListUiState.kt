@@ -18,6 +18,9 @@ sealed class WorldBookListUiState {
         /** 当前页面互斥展示的对话框状态。 */
         val dialogState: WorldBookListDialogState = WorldBookListDialogState.None
     ) : WorldBookListUiState() {
+        val hasSelectedVectorBooks: Boolean
+            get() = selectedLorebookIds.any { it in vectorIndexes }
+
         val canRebuildSelection: Boolean
             get() = selectedLorebookIds.any { vectorIndexes[it]?.canStart == true }
     }
@@ -36,7 +39,7 @@ sealed class WorldBookListUiState {
 sealed class WorldBookListDialogState {
     data object None : WorldBookListDialogState()
 
-    data class IndexConfirm(val destination: String, val count: Int, val rebuild: Boolean) :
+    data class IndexConfirm(val destination: String, val count: Int) :
         WorldBookListDialogState()
 
     data class LowTokenBudgetConfirm(

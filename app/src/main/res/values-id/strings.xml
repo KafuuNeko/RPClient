@@ -2126,4 +2126,16 @@ Gagal: %2$d</string>
     <string name="vector_limit_desc">Batas maksimum kandidat semantik untuk aktivasi buku dunia (1–20).</string>
     <string name="vector_threshold_min_label">0.0 Longgar</string>
     <string name="vector_threshold_max_label">1.0 Ketat</string>
+    <string name="vector_preset_siliconflow">SiliconFlow</string>
+    <string name="vector_preset_dashscope">DashScope</string>
+    <string name="vector_preset_zhipu">Zhipu AI</string>
+    <string name="vector_preset_models_hint">Model umum</string>
+    <string name="vector_index_section">Indeks vektor</string>
+    <string name="vector_status_ready">Vektor %1$d</string>
+    <string name="vector_status_pending">%1$d menunggu</string>
+    <string name="vector_status_indexing">Mengindeks…</string>
+    <string name="vector_status_error">Masalah indeks</string>
+    <string name="vector_count_ready">Siap %1$d</string>
+    <string name="vector_count_pending">Menunggu %1$d</string>
+    <string name="vector_count_failed">Gagal %1$d</string>
 </resources>

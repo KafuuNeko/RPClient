@@ -2141,4 +2141,16 @@ Falhas: %2$d</string>
     <string name="vector_limit_desc">Máximo de candidatos semânticos enviados para ativação do livro de mundo (1–20).</string>
     <string name="vector_threshold_min_label">0.0 Amplo</string>
     <string name="vector_threshold_max_label">1.0 Estrito</string>
+    <string name="vector_preset_siliconflow">SiliconFlow</string>
+    <string name="vector_preset_dashscope">DashScope</string>
+    <string name="vector_preset_zhipu">Zhipu AI</string>
+    <string name="vector_preset_models_hint">Modelos comuns</string>
+    <string name="vector_index_section">Índice vetorial</string>
+    <string name="vector_status_ready">Vetor %1$d</string>
+    <string name="vector_status_pending">%1$d pendente(s)</string>
+    <string name="vector_status_indexing">Indexando…</string>
+    <string name="vector_status_error">Erro no índice</string>
+    <string name="vector_count_ready">Prontos %1$d</string>
+    <string name="vector_count_pending">Pendentes %1$d</string>
+    <string name="vector_count_failed">Falhas %1$d</string>
 </resources>

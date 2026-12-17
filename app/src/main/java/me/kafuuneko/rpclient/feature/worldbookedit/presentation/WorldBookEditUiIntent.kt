@@ -9,6 +9,9 @@ sealed class WorldBookEditUiIntent {
     data class SelectVectorMode(val enabled: Boolean?) : WorldBookEditUiIntent()
     data class ChangeVectorThreshold(val value: String) : WorldBookEditUiIntent()
     data class ChangeVectorLimit(val value: String) : WorldBookEditUiIntent()
+    data class UpdateVectorIndex(val rebuild: Boolean = false) : WorldBookEditUiIntent()
+    data object ConfirmVectorIndex : WorldBookEditUiIntent()
+    data object CancelVectorIndex : WorldBookEditUiIntent()
 
     data object Resume : WorldBookEditUiIntent()
 
