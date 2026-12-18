@@ -93,6 +93,20 @@ internal data class MarkdownListItem(
     val indentLevel: Int = 0
 )
 
+/** 源文本中出现的 Markdown 图片语法区间及解析结果（自动排除围栏代码块与行内代码）。 */
+internal data class MarkdownImageSpan(
+    /** 图片语法在源文本中的起始下标（含 `!`）。 */
+    val start: Int,
+    /** 图片语法在源文本中的结束下标（不含）。 */
+    val endExclusive: Int,
+    /** 解码转义后的图片替代文本。 */
+    val alt: String,
+    /** 提取出的图片目标地址。 */
+    val destination: String,
+    /** 可选的标题文案。 */
+    val title: String? = null,
+)
+
 /**
  * 轻量 Markdown 解析器。
  *
@@ -128,6 +142,117 @@ internal object MarkdownParser {
     /** 顺序切分消息支持的块级 Markdown。 */
     fun parseBlocks(source: String): List<MarkdownBlock> =
         parseLocatedBlocks(source).map { it.block }
+
+    /**
+     * 扫描原文中的全部有效 Markdown 图片语法区间，用于在不改写普通排版的前提下原位替换或拆分图片。
+     *
+     * - 与 [parseBlocks] 共用相同的围栏代码块、行内代码、反斜杠转义及图片语法解析规则；
+     * - 围栏代码块、行内代码和转义的 `\![` 均跳过，空行断开跨段未闭合反引号，避免误吞后续段落图片。
+     *
+     * @param source 待扫描的原始 Markdown 文本。
+     * @return 按出现顺序排列的图片语法区间列表。
+     */
+    fun findImageSpans(source: String): List<MarkdownImageSpan> {
+        if ("![" !in source) return emptyList()
+        val lines = scanLines(source, offset = 0, checkCancelled = {})
+        val result = mutableListOf<MarkdownImageSpan>()
+        var chunkStart = -1
+        var chunkEnd = -1
+
+        fun flushChunk() {
+            if (chunkStart in 0 until chunkEnd) {
+                scanImageSpansInChunk(
+                    chunk = source.substring(chunkStart, chunkEnd),
+                    chunkOffset = chunkStart,
+                    target = result,
+                )
+            }
+            chunkStart = -1
+            chunkEnd = -1
+        }
+
+        // 先按围栏代码块与空行划出安全扫描段，再在各段内识别行内代码与图片语法。
+        var index = 0
+        while (index < lines.size) {
+            val line = lines[index]
+            val trimmed = line.text.trimStart()
+            when {
+                trimmed.startsWith("```") -> {
+                    flushChunk()
+                    val fenceLength = trimmed.takeWhile { it == '`' }.length.coerceAtLeast(3)
+                    index += 1
+                    while (index < lines.size && !isClosingCodeFence(
+                            lines[index].text,
+                            fenceLength
+                        )
+                    ) {
+                        index += 1
+                    }
+                    if (index < lines.size) index += 1
+                }
+
+                line.text.isBlank() -> {
+                    flushChunk()
+                    index += 1
+                }
+
+                else -> {
+                    if (chunkStart < 0) chunkStart = line.start
+                    chunkEnd = line.end
+                    index += 1
+                }
+            }
+        }
+        flushChunk()
+        return result
+    }
+
+    /** 在单个非围栏文本块内从左到右扫描图片语法，跳过反斜杠转义与成对行内代码。 */
+    private fun scanImageSpansInChunk(
+        chunk: String,
+        chunkOffset: Int,
+        target: MutableList<MarkdownImageSpan>,
+    ) {
+        var index = 0
+        while (index < chunk.length) {
+            // 跳过被反斜杠转义的语法字符（如 `\![alt](url)`）。
+            if (chunk[index] == '\\' && index + 1 < chunk.length
+                && chunk[index + 1] in mEscapableMarkdownCharacters
+            ) {
+                index += 2
+                continue
+            }
+            // 跳过成对闭合的行内代码；未闭合反引号组按普通文本越过整段反引号。
+            if (chunk[index] == '`') {
+                var end = index + 1
+                while (chunk.getOrNull(end) == '`') end += 1
+                val parsedCode = parseDelimited(
+                    source = chunk,
+                    startIndex = index,
+                    delimiter = "`".repeat(end - index),
+                    style = InlineStyle.Code,
+                )
+                index = parsedCode?.nextIndex ?: end
+                continue
+            }
+            // 命中图片语法时记录精确原文区间，未闭合或非图片格式按普通字符推进。
+            if (chunk.startsWith("![", index)) {
+                val parsedImage = parseImage(chunk, index)
+                if (parsedImage != null) {
+                    target += MarkdownImageSpan(
+                        start = chunkOffset + index,
+                        endExclusive = chunkOffset + parsedImage.nextIndex,
+                        alt = parsedImage.imageAlt.orEmpty(),
+                        destination = parsedImage.imageDestination.orEmpty(),
+                        title = parsedImage.imageTitle,
+                    )
+                    index = parsedImage.nextIndex
+                    continue
+                }
+            }
+            index += 1
+        }
+    }
 
     /**
      * 在原文上识别行边界，并记录包括 Markdown 标记的半开区间。

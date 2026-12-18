@@ -13,7 +13,9 @@ data class LLMImageReference(
     val mimeType: String,
     val width: Int,
     val height: Int,
-    val byteCount: Long
+    val byteCount: Long,
+    /** 文件内容 SHA-256 哈希；用于将消息正文内的本地图片引用原位展开为多模态图片块。 */
+    val hash: String? = null,
 )
 
 /** 只合并相邻文本块，保留消息间图文顺序。 */

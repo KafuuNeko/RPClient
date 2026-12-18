@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.textPage
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
+import me.kafuuneko.rpclient.libs.prompt.PromptLocalImageResolver
 
 /** read_messages 的领域读取实现，结果与重试由统一执行器管理。 */
 class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLocalDataRepository) :
@@ -32,11 +33,17 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
             excludedMessageId = context.token.replacingMessageId
         )
         val names = mData.macros(context)
-        val images = mData.imageCounts(context.token.conversation, messages.map { it.id })
+        val imageHashes = mData.imageHashes(context.token.conversation, messages.map { it.id })
         val text = messages.joinToString("\n\n") { message ->
             val author = message.speaker ?: names[if (message.user) "user" else "char"].orEmpty()
-            val attachments = images[message.id]?.let { "[image x$it]" }.orEmpty()
-            listOf("[" + message.id + " " + author + "]", message.content, attachments).filter(
+            val hashes = imageHashes[message.id].orEmpty()
+            val cleanContent = PromptLocalImageResolver.replaceLocalImagesWithPlaceholders(
+                content = message.content,
+                imageHashes = hashes,
+            )
+            val attachments =
+                hashes.takeIf { it.isNotEmpty() }?.let { "[image x${it.size}]" }.orEmpty()
+            listOf("[" + message.id + " " + author + "]", cleanContent, attachments).filter(
                 String::isNotBlank
             ).joinToString("\n")
         }

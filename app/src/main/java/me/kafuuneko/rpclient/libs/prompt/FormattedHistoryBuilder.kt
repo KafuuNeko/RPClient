@@ -7,17 +7,22 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 /** 为历史文本宏与 Raw 摘要提供带发言者的素材。 */
 class FormattedHistoryBuilder {
     /**
-     * 将消息列表展开成 Summary/Macro 可读的纯文本历史。
+     * 将消息列表展开成 Summary/Macro 可读的纯文本历史，自动将本地图片引用替换为简洁位置占位符。
      */
     fun build(
         messages: List<ChatMessage>,
         userName: String,
         characterName: String,
         imageCounts: Map<Long, Int> = emptyMap(),
+        messageImageHashes: Map<Long, List<String?>> = emptyMap(),
     ): String {
         return messages.joinToString("\n") { message ->
             val speaker = speakerName(message.source, userName, characterName)
-            "$speaker: ${message.content}" + imageCounts[message.id]?.takeIf { value -> value > 0 }
+            val content = PromptLocalImageResolver.replaceLocalImagesWithPlaceholders(
+                content = message.content,
+                imageHashes = messageImageHashes[message.id].orEmpty(),
+            )
+            "$speaker: $content" + imageCounts[message.id]?.takeIf { value -> value > 0 }
                 ?.let { value -> " [Images: $value]" }.orEmpty()
         }
     }

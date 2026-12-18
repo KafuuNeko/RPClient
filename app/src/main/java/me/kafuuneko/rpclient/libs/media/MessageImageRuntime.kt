@@ -174,7 +174,7 @@ class MessageImageRuntime(
         val index = attachment.file ?: throw ImageRequestException(ImageRequestFailure.Missing)
         return try {
             mFiles.withFileLease(index.uuid) { original ->
-                describe(index.uuid, original)
+                describe(uuid = index.uuid, file = original, hash = index.hash)
             }
         } catch (error: IOException) {
             currentCoroutineContext().ensureActive()
@@ -433,7 +433,7 @@ class MessageImageRuntime(
     }
 
     /** 读取已入库图片的实际元数据，历史请求不再依赖发送设置。 */
-    private fun describe(uuid: String, file: File): LLMImageReference {
+    private fun describe(uuid: String, file: File, hash: String? = null): LLMImageReference {
         val bounds = bounds(file)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw ImageRequestException(ImageRequestFailure.InvalidImage)
@@ -442,12 +442,15 @@ class MessageImageRuntime(
         val rotation =
             runCatching { ExifInterface(file).rotationDegrees }.getOrDefault(defaultValue = 0)
         val swap = rotation == 90 || rotation == 270
+        val normalizedHash =
+            hash?.trim()?.lowercase()?.takeIf { MarkdownImageUri.isValidSha256(it) }
         return LLMImageReference(
             uuid = uuid,
             mimeType = bounds.outMimeType,
             width = if (swap) bounds.outHeight else bounds.outWidth,
             height = if (swap) bounds.outWidth else bounds.outHeight,
             byteCount = file.length(),
+            hash = normalizedHash,
         )
     }
 

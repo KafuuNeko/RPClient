@@ -5,7 +5,9 @@ import me.kafuuneko.rpclient.libs.macro.MacroExpansionException
 import me.kafuuneko.rpclient.libs.macro.MacroScope
 import me.kafuuneko.rpclient.libs.macro.MacroValue
 import me.kafuuneko.rpclient.libs.prompt.FormattedHistoryBuilder
+import me.kafuuneko.rpclient.libs.prompt.PromptLocalImageResolver
 import me.kafuuneko.rpclient.libs.prompt.model.PromptBuildContext
+import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -30,9 +32,12 @@ class PromptMacroResolver(
         template: String,
         context: PromptBuildContext,
         history: String = mHistoryBuilder.build(
-            context.messages,
-            context.userName,
-            context.character.name
+            messages = context.messages,
+            userName = context.userName,
+            characterName = context.character.name,
+            messageImageHashes = context.messageImages.mapValues { (_, references) ->
+                references.map { reference -> reference.hash }
+            },
         ),
         original: String = template,
         outlets: Map<String, String>? = null,
@@ -59,6 +64,21 @@ class PromptMacroResolver(
         additionalBindings: Map<String, MacroValue> = emptyMap(),
     ): MacroScope {
         val firstMessages = context.character.getChatFirstMessageList()
+        val lastMessage = context.messages.lastOrNull()
+        val lastUserMessage = context.messages.lastOrNull {
+            it.source.name.equals(other = "User", ignoreCase = true)
+        }
+        val lastCharMessage = context.messages.lastOrNull {
+            it.source.name.equals(other = "Char", ignoreCase = true)
+        }
+
+        fun formatMacroMessage(message: ChatMessage?): String {
+            if (message == null) return ""
+            return PromptLocalImageResolver.replaceLocalImagesWithPlaceholders(
+                content = message.content,
+                imageHashes = context.messageImages[message.id].orEmpty().map { it.hash },
+            )
+        }
         // 装配基础环境与上下文变量字典
         val now = LocalDateTime.now()
         val values = mapOf(
@@ -82,20 +102,10 @@ class PromptMacroResolver(
             "charinstruction" to context.character.postHistoryInstructions,
             "history" to history,
             "summary" to context.summary,
-            "lastmessage" to context.messages.lastOrNull()?.content.orEmpty(),
-            "lastmessageid" to context.messages.lastOrNull()?.id?.toString().orEmpty(),
-            "lastusermessage" to context.messages.lastOrNull {
-                it.source.name.equals(
-                    other = "User",
-                    ignoreCase = true
-                )
-            }?.content.orEmpty(),
-            "lastcharmessage" to context.messages.lastOrNull {
-                it.source.name.equals(
-                    other = "Char",
-                    ignoreCase = true
-                )
-            }?.content.orEmpty(),
+            "lastmessage" to formatMacroMessage(lastMessage),
+            "lastmessageid" to lastMessage?.id?.toString().orEmpty(),
+            "lastusermessage" to formatMacroMessage(lastUserMessage),
+            "lastcharmessage" to formatMacroMessage(lastCharMessage),
             "firstincludedmessageid" to context.messages.firstOrNull()?.id?.toString().orEmpty(),
             "time" to now.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm")),
             "date" to now.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE),

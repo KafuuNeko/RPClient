@@ -12,6 +12,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.messageWithBlocks
 import me.kafuuneko.rpclient.libs.llm.modelSystemMessage
 import me.kafuuneko.rpclient.libs.llm.withModelSystemMessage
+import me.kafuuneko.rpclient.libs.prompt.PromptLocalImageResolver
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspectionItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspectionSegment
@@ -286,10 +287,14 @@ class PromptRequestFinalizer(
             }
             // 移除消息并记录遗漏明细
             val removed = kept.removeAt(removable.index)
+            val removedText = PromptLocalImageResolver.resolve(
+                content = removed.content,
+                images = removed.images,
+            ).text
             removed.sources.forEach { source ->
                 omitted += PromptOmittedItem(
                     source = source,
-                    tokenCount = (environment.tokenizer.countText(removed.content).toLong() +
+                    tokenCount = (environment.tokenizer.countText(removedText).toLong() +
                         environment.tokenizer.countImages(removed.images) +
                         environment.tokenizer.countUnavailableImages(removed.unavailableImages.size)).toTokenInt(),
                     reason = reason,
@@ -309,15 +314,19 @@ class PromptRequestFinalizer(
         omitted: MutableList<PromptOmittedItem>,
         environment: PromptFinalizationEnvironment,
     ): PromptFinalizationResult {
-        // 普通消息各计一次，模型级指令始终保留在固定开销中。
+        // 普通消息各计一次，模型级指令始终保留在固定开销中；无附件消息中的失效本地图片引用仍替换为占位符。
         val countedDrafts = drafts.mapIndexed { index, draft ->
-            val message = LLMMessage(draft.role, draft.content)
+            val resolvedContent = PromptLocalImageResolver.replaceLocalImagesWithPlaceholders(
+                content = draft.content,
+                imageHashes = emptyList(),
+            )
+            val message = LLMMessage(draft.role, resolvedContent)
             CountedPromptDraft(
                 index = index,
                 draft = draft,
                 message = message,
                 messageTokenCount = environment.tokenizer.countMessage(message),
-                contentTokenCount = environment.tokenizer.countText(draft.content),
+                contentTokenCount = environment.tokenizer.countText(resolvedContent),
             )
         }
         // 只有消息列表非空才计入模板开销，单独保留模型级指令时也需要这笔开销。
@@ -367,7 +376,7 @@ class PromptRequestFinalizer(
         val processed = retained.map { countedPromptDraft ->
             TrackedPromptMessage(
                 role = countedPromptDraft.draft.role,
-                content = countedPromptDraft.draft.content,
+                content = countedPromptDraft.message.content,
                 sources = countedPromptDraft.draft.sources,
             )
         }
@@ -486,7 +495,7 @@ class PromptRequestFinalizer(
         }
     }
 
-    /** 内部扩展：将草稿列表执行带来源追踪的消息后处理。 */
+    /** 内部扩展：将草稿列表执行带来源追踪的消息后处理，并按正文引用原位展开本条消息图片块。 */
     private fun List<PromptMessageDraft>.postProcess(
         mode: PromptPostProcessingMode,
         strictPromptPlaceholder: String,
@@ -494,14 +503,16 @@ class PromptRequestFinalizer(
     ): List<TrackedPromptMessage> {
         return postProcessTrackedMessages(
             messages = map { draft ->
+                val resolved = PromptLocalImageResolver.resolve(
+                    content = draft.content,
+                    images = draft.images,
+                )
                 TrackedPromptMessage(
                     role = draft.role,
-                    content = draft.content,
+                    content = resolved.text,
                     sources = draft.sources,
                     unavailableImages = draft.unavailableImages,
-                    blocks = draft.images.map { image -> LLMContentBlock.Image(image) } + LLMContentBlock.Text(
-                        text = draft.content,
-                    ),
+                    blocks = resolved.blocks,
                 )
             },
             mode = mode,

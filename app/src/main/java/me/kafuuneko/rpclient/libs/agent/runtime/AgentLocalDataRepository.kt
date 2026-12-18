@@ -178,6 +178,34 @@ class AgentLocalDataRepository(
     }
 
     /**
+     * 按附件顺序读取指定消息的图片内容 SHA-256 哈希列表，供读历史工具将本地图片引用转换为位置占位符。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     * @param ids 需要查询附件哈希的消息主键集合。
+     * @return 按消息主键索引、与附件顺序一致的内容哈希列表（文件索引缺失时对应位为 null）。
+     */
+    suspend fun imageHashes(
+        conversation: ConversationRef,
+        ids: List<Long>,
+    ): Map<Long, List<String?>> {
+        if (ids.isEmpty()) return emptyMap()
+        val type =
+            if (conversation is ConversationRef.Single) MessageType.Single else MessageType.Group
+        val attachments = ids.distinct().chunked(250).flatMap { batch ->
+            mDatabase.getMessageImageDao().getByMessages(type, batch)
+        }
+        if (attachments.isEmpty()) return emptyMap()
+        // 分批读取文件索引以规避 SQLite 绑定参数数量上限，保持按 position 排序。
+        val uuids = attachments.map { it.imageUuid }.distinct()
+        val filesByUuid = uuids.chunked(250)
+            .flatMap { batch -> mDatabase.getFileDao().getByUuids(batch) }
+            .associateBy { it.uuid }
+        return attachments
+            .groupBy { it.messageId }
+            .mapValues { (_, items) -> items.map { item -> filesByUuid[item.imageUuid]?.hash } }
+    }
+
+    /**
      * 搜索范围固定在当前会话，游标含索引版本，不接受模型指定其他会话。
      *
      * @param context 本次调用的授权上下文。

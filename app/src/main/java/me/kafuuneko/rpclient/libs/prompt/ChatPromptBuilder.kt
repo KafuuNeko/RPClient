@@ -246,6 +246,9 @@ private class ChatPromptBuildSession(
             imageCounts = (context.messageImages.keys + context.unavailableImages.keys).associateWith { id ->
                 context.messageImages[id].orEmpty().size + context.unavailableImages[id].orEmpty().size
             },
+            messageImageHashes = context.messageImages.mapValues { (_, references) ->
+                references.map { reference -> reference.hash }
+            },
         )
         mMacroScope = mMacroResolver.scope(context, historyText, outlets)
         // 组装合并了 At Depth 注入项的聊天历史草稿列表

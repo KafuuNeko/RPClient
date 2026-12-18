@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.messageWithBlocks
 import me.kafuuneko.rpclient.libs.macro.MacroScope
 import me.kafuuneko.rpclient.libs.macro.MacroValue
+import me.kafuuneko.rpclient.libs.prompt.PromptLocalImageResolver
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
@@ -83,18 +84,55 @@ private fun wrapRawSummaryHistory(
         val prefix = promptMacroExpander.expand(messagePrefix, scope).text
         val suffix = promptMacroExpander.expand(messageSuffix, scope).text
 
-        if (message.images.isEmpty()) {
-            text.append(prefix).append(message.content)
-        } else {
-            // 图片前保留原有换行分隔，模板本身换行时避免重复叠加。
+        val resolved = PromptLocalImageResolver.resolve(
+            content = message.content,
+            images = message.images,
+        )
+        val hasImages = resolved.blocks.any { block -> block is LLMContentBlock.Image }
+        if (!hasImages) {
+            text.append(prefix).append(resolved.text)
+        } else if (!resolved.hasInlineImages) {
+            // 全部附件均未在正文内引用时保持原有「署名换行 -> 附件图片 -> 正文」排版。
             text.append(prefix.trimEnd(' ', '\t'))
             if (text.isNotBlank()) {
                 if (text.last() != '\n') text.append('\n')
                 add(LLMContentBlock.Text(text.toString()))
             }
             text.clear()
-            message.images.forEach { image -> add(LLMContentBlock.Image(image)) }
-            if (message.content.isNotBlank()) text.append(message.content)
+            resolved.blocks.forEach { block ->
+                when (block) {
+                    is LLMContentBlock.Image -> add(block)
+                    is LLMContentBlock.Text -> if (block.text.isNotBlank()) text.append(block.text)
+                }
+            }
+        } else {
+            // 存在正文原位图片引用时按交错块展开，保留发言者前缀与首图前断行规则。
+            var firstBlock = true
+            resolved.blocks.forEach { block ->
+                when (block) {
+                    is LLMContentBlock.Image -> {
+                        if (firstBlock) {
+                            text.append(prefix.trimEnd(' ', '\t'))
+                        }
+                        if (text.isNotBlank()) {
+                            if (firstBlock && text.last() != '\n') text.append('\n')
+                            add(LLMContentBlock.Text(text.toString()))
+                        }
+                        text.clear()
+                        add(block)
+                    }
+
+                    is LLMContentBlock.Text -> {
+                        if (firstBlock) {
+                            text.append(prefix)
+                        }
+                        if (block.text.isNotBlank()) {
+                            text.append(block.text)
+                        }
+                    }
+                }
+                firstBlock = false
+            }
         }
         // 即使没有正文，单条消息的后缀也必须位于它的最后一张图片之后。
         text.append(suffix)
