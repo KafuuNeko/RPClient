@@ -32,6 +32,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.httplog.HttpLogInterceptor
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.McpConnection
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
@@ -91,6 +92,7 @@ class McpRepository(
     db: AppDatabase,
     private val mConfigurations: ToolConfigRepository,
     private val mRuns: AgentRunRepository,
+    private val mHttpLogs: HttpLogInterceptor,
 ) {
     private val mDao = db.getMcpConnectionDao()
     private val mCredentials = ToolCredentialRepository.forMcp(context)
@@ -429,7 +431,7 @@ class McpRepository(
         val endpoint = McpEndpoint.decode(
             requireNotNull(binding(row)) { "Missing MCP credential binding" }
         )
-        val client = existingClient ?: McpClient(endpoint).also { created ->
+        val client = existingClient ?: McpClient(endpoint, mHttpLogs).also { created ->
             try {
                 created.connect()
             } catch (error: Exception) {
@@ -597,7 +599,7 @@ class McpRepository(
                             val secret = binding(row)
                                 ?: throw McpException(McpErrorCode.ConnectionMissing)
                             val endpoint = McpEndpoint.decode(secret)
-                            val client = McpClient(endpoint)
+                            val client = McpClient(endpoint, mHttpLogs)
                             var keepClient = false
                             try {
                                 client.connect()

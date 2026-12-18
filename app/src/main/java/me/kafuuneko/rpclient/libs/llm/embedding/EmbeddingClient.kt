@@ -72,7 +72,7 @@ internal fun embeddingHeaders(key: String, custom: String): Headers {
 
 /**
  * 非流式向量协议客户端。
- * - 与聊天共用连接池和取消逻辑，关闭重定向、失败重试及请求日志。
+ * - 与聊天共用连接池和取消逻辑，关闭重定向和失败重试，沿用共享客户端的 HTTP 调试日志。
  * - 严格校验整批响应，按输入顺序交付单位向量。
  */
 class EmbeddingClient(shared: OkHttpClient) {

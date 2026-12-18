@@ -97,6 +97,10 @@
             android:theme="@style/Theme.RPClient"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".feature.httplog.HttpLogActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RPClient" />
+        <activity
             android:name=".feature.requestlog.RequestLogActivity"
             android:exported="false"
             android:theme="@style/Theme.RPClient"

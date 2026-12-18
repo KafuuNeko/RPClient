@@ -7,7 +7,6 @@ import java.io.File
 import androidx.sqlite.db.SupportSQLiteDatabase
 import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
 import me.kafuuneko.rpclient.libs.room.AppDatabase
-import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
 import me.kafuuneko.rpclient.libs.room.migration.PersonaSchemaMigration
 import me.kafuuneko.rpclient.libs.search.SearchDatabaseCallback
 
@@ -81,18 +80,6 @@ internal object BackupDatabaseValidator {
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
-        }
-    }
-
-    /** 校验请求日志库，拒绝当前应用无法打开的数据库版本。 */
-    fun validateLogs(context: Context, file: File) {
-        validateIntegrity(file)
-        val candidate =
-            Room.databaseBuilder(context, RequestLogDatabase::class.java, file.path).build()
-        try {
-            candidate.openHelper.writableDatabase
-        } finally {
-            candidate.close()
         }
     }
 

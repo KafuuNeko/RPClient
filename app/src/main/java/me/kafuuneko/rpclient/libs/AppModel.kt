@@ -169,7 +169,7 @@ object AppModel : KotprefModel() {
 
     var maxPromptHistoryMessages by intPref(default = DEFAULT_MAX_PROMPT_HISTORY_MESSAGES)
 
-    // 是否启用调试模式；开启后记录原始 LLM 请求和响应 JSON。
+    // 是否启用调试模式；开启后分别记录模型日志和原始 HTTP 交换。
     var debugModeEnabled by booleanPref(default = false)
 
     // 调试模式下是否自动淘汰旧请求日志；开启时最多保留最近 150 条，关闭时不执行淘汰。

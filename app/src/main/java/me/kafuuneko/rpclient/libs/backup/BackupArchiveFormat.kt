@@ -10,7 +10,6 @@ internal object BackupArchiveFormat {
     const val VERSION_3 = 3
     const val LEGACY_VERSION = 1
     const val PRIMARY_DB = "primary.sqlite"
-    const val LOGS_DB = "request_logs.sqlite"
     const val BUFFER_SIZE = 32 * 1024
     const val MAX_ENTRIES = 50_000
     const val MAX_BYTES = 2L * 1024 * 1024 * 1024

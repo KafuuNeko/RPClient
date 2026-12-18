@@ -129,6 +129,8 @@ sealed class MainUiIntent {
 
     data object OpenRequestLogs : MainUiIntent()
 
+    data object OpenHttpLogs : MainUiIntent()
+
     data object OpenTokenUsage : MainUiIntent()
 
     data object OpenAppearance : MainUiIntent()

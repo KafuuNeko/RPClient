@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.httplog.HttpLogInterceptor
 import me.kafuuneko.rpclient.utils.jsonObject
 import okhttp3.Headers
 
@@ -36,8 +37,11 @@ internal class McpRpcError(val code: Int, val data: JsonObject?) :
  * - 旧版 SSE 模式按 2024-11-05 规范建立 GET 事件流并向同源 endpoint 发送 POST 请求。
  * - 提取服务元信息、指令、能力以及工具/提示词/资源目录；工具调用绝不因失败重发。
  */
-internal class McpClient(private val mEndpoint: McpEndpoint) : Closeable {
-    private val mTransport = McpTransport(mEndpoint)
+internal class McpClient(
+    private val mEndpoint: McpEndpoint,
+    logs: HttpLogInterceptor? = null,
+) : Closeable {
+    private val mTransport = McpTransport(mEndpoint, mLogs = logs)
     private val mIdentity = jsonObject("name" to "RPClient", "version" to "1.0")
     private var mSession: String? = null
     private var mSseSession: McpTransport.LegacySseSession? = null

@@ -16,6 +16,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.httplog.HttpLogInterceptor
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
@@ -42,8 +43,10 @@ class ToolHttpEngine(
     private val mDns: Dns = Dns.SYSTEM,
     private val mSocketFactory: SocketFactory = DEFAULT_SOCKET_FACTORY,
     private val mProxySelector: ProxySelector? = ProxySelector.getDefault(),
+    logs: HttpLogInterceptor? = null,
 ) {
     private val mBaseClient = OkHttpClient.Builder()
+        .apply { logs?.install(this) }
         .socketFactory(mSocketFactory)
         // OkHttp 解析并选择目标地址；系统代理由该跳的 SocketFactory 连接到同一地址。
         .proxy(Proxy.NO_PROXY)

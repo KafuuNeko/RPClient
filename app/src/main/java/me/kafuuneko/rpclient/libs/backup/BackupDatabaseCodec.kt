@@ -5,19 +5,15 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
 import android.util.Base64
 import androidx.sqlite.db.SupportSQLiteDatabase
-import java.io.ByteArrayOutputStream
 import java.io.File
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.BLOB_KEY
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.TABLE_ROWS_KEY
-import me.kafuuneko.rpclient.libs.json.JsonResourceLimitException
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** 编解码业务结构与无损数据行，排除可重建的搜索数据并校验暂存库完整性。 */
 internal object BackupDatabaseCodec {
     private const val MAX_PRUNE_ROUNDS = 8
-    private const val LOG_PAYLOAD_CHUNK_BYTES = 65_536
-    private const val MAX_LOG_PAYLOAD_BYTES = 16_777_216
 
     /** 保留 Room 所需的空表与约束定义，FTS 影子表和运行期搜索维护触发器不参与导出。 */
     fun schemaJson(db: SupportSQLiteDatabase): JSONObject {
@@ -101,7 +97,7 @@ internal object BackupDatabaseCodec {
         queryRows(db, table, whereColumn, value) { put(it) }
     }
 
-    /** 逐行读取原始行；请求日志正文单独分块查询，避免单行超过 CursorWindow 容量。 */
+    /** 逐行读取业务表，避免整表载入内存。 */
     fun forEachRow(db: SupportSQLiteDatabase, table: String, action: (JSONObject) -> Unit) {
         queryRows(db, table, null, null, action)
     }
@@ -115,21 +111,10 @@ internal object BackupDatabaseCodec {
         action: (JSONObject) -> Unit
     ) {
         val suffix = if (whereColumn == null) "" else " WHERE " + quote(whereColumn) + " = ?"
-        val isRequestLog = table == "llm_request_logs"
-        val projection = if (isRequestLog) logProjection(db) else "*"
-        val sql = "SELECT " + projection + " FROM " + quote(table) + suffix
+        val sql = "SELECT * FROM " + quote(table) + suffix
         val arguments: Array<Any?> = if (whereColumn == null) emptyArray() else arrayOf(value)
-        // 普通列保持 SQLite 类型；两个大正文列不能进入外层游标窗口。
         db.query(sql, arguments).use { cursor ->
-            while (cursor.moveToNext()) {
-                val row = rowJson(cursor)
-                if (isRequestLog) {
-                    val id = row.getLong("id")
-                    row.put("requestJson", readLogPayload(db, id, "requestJson"))
-                    row.put("responseJson", readLogPayload(db, id, "responseJson"))
-                }
-                action(row)
-            }
+            while (cursor.moveToNext()) action(rowJson(cursor))
         }
     }
 
@@ -137,43 +122,6 @@ internal object BackupDatabaseCodec {
     fun rowJson(cursor: Cursor): JSONObject = JSONObject().apply {
         for (index in 0 until cursor.columnCount) {
             put(cursor.getColumnName(index), cursorValue(cursor, index))
-        }
-    }
-
-    /** 动态保留日志表的扩展列，只用空占位替代两个可能超出窗口的正文列。 */
-    private fun logProjection(db: SupportSQLiteDatabase): String {
-        return db.query("PRAGMA table_info(llm_request_logs)").use { cursor ->
-            val columns = mutableListOf<String>()
-            while (cursor.moveToNext()) {
-                val name = cursor.getString(cursor.getColumnIndexOrThrow("name"))
-                columns += if (name == "requestJson" || name == "responseJson") {
-                    "NULL AS " + quote(name)
-                } else quote(name)
-            }
-            columns.joinToString(", ")
-        }
-    }
-
-    /** 按 UTF-8 字节偏移拼接正文，保留跨块多字节字符及 NUL；超过资源上限时拒绝导出。 */
-    private fun readLogPayload(db: SupportSQLiteDatabase, id: Long, column: String): Any {
-        val result = ByteArrayOutputStream()
-        var start = 1
-        // 列名仅来自固定调用点；字节全部拼接后才解码，避免拆开代理对或截断 NUL 后的正文。
-        while (true) {
-            val chunk = db.query(
-                "SELECT SUBSTR(CAST(" + quote(column) + " AS BLOB), ?, ?) FROM llm_request_logs WHERE id = ?",
-                arrayOf<Any>(start, LOG_PAYLOAD_CHUNK_BYTES, id)
-            ).use { cursor ->
-                check(cursor.moveToFirst()) { "Request log disappeared from backup snapshot." }
-                if (cursor.isNull(0)) return JSONObject.NULL
-                cursor.getBlob(0)
-            }
-            if (result.size().toLong() + chunk.size > MAX_LOG_PAYLOAD_BYTES) {
-                throw JsonResourceLimitException()
-            }
-            result.write(chunk)
-            if (chunk.size < LOG_PAYLOAD_CHUNK_BYTES) return result.toString(Charsets.UTF_8.name())
-            start += LOG_PAYLOAD_CHUNK_BYTES
         }
     }
 
@@ -185,11 +133,7 @@ internal object BackupDatabaseCodec {
     }
 
     /** 收集功能文档携带的无损行；不把私有附件中的 JSON 当作业务记录。 */
-    fun collectTableRows(
-        root: File,
-        includePath: String? = null,
-        excludePath: String? = null
-    ): Map<String, List<JSONObject>> {
+    fun collectTableRows(root: File): Map<String, List<JSONObject>> {
         val result = linkedMapOf<String, MutableList<JSONObject>>()
         fun collect(document: JSONObject) {
             val tableRows = document.optJSONObject(TABLE_ROWS_KEY) ?: return
@@ -207,8 +151,6 @@ internal object BackupDatabaseCodec {
             .filter { it.isFile && (it.extension == "json" || it.extension == "jsonl") }
             .forEach { file ->
                 val path = file.relativeTo(root).invariantSeparatorsPath
-                if (includePath != null && path != includePath) return@forEach
-                if (excludePath != null && path == excludePath) return@forEach
                 if (path.startsWith("app-data/private-files/")) return@forEach
                 if (file.extension == "json") {
                     collect(JSONObject(file.readText(Charsets.UTF_8)))

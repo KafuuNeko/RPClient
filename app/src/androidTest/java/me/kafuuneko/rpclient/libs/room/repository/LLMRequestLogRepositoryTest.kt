@@ -14,7 +14,6 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
-import me.kafuuneko.rpclient.libs.backup.BackupDatabaseCodec
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -156,9 +155,9 @@ class LLMRequestLogRepositoryTest {
         assertEquals("[{\"content\":\"partial\"}]", repository.getResponseJson(saved.id))
     }
 
-    /** 大于数据库窗口的正文必须通过分块读取，并保持 UTF-8 及备份字段完整。 */
+    /** 大于数据库窗口的正文必须通过分块读取，摘要与 UTF-8 正文均可独立读取。 */
     @Test
-    fun largeLog_roundTripsAcrossCursorChunksAndBackup() = runBlocking {
+    fun largeLog_roundTripsAcrossCursorChunksAndPreviews() = runBlocking {
         val content = "中😀\n".repeat(350_000)
         val request = "{\"content\":\"" + content.replace("\n", "\\n") + "\"}"
         val provider = LLMProviderConfig(
@@ -172,14 +171,10 @@ class LLMRequestLogRepositoryTest {
         val id = repository.saveLog(provider, "model", false, request, request)
         assertEquals(request, repository.getRequestJson(id))
         assertEquals(request, repository.getResponseJson(id))
-        val rows = BackupDatabaseCodec.readRows(
-            database.openHelper.readableDatabase,
-            "llm_request_logs",
-            "id",
-            id
-        )
-        assertEquals(request, rows.getJSONObject(0).getString("requestJson"))
-        assertEquals(request, rows.getJSONObject(0).getString("responseJson"))
+        val preview = repository.getLogOverviews(previewLength = 16, limit = 1, offset = 0).single()
+        val prefix = request.substring(0, request.offsetByCodePoints(0, 16))
+        assertEquals(prefix, preview.requestPreview)
+        assertEquals(prefix, preview.responsePreview)
     }
 
     /** 非法历史原文中的 NUL 不能让 SQLite 文本 SUBSTR 静默丢失后半段。 */
@@ -218,10 +213,13 @@ class LLMRequestLogRepositoryTest {
                 responseJson = """{"reply":$index}""",
             )
         }
-        val overviews = repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
+        val overviews =
+            repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
         assertEquals(LLMRequestLogRepository.MAX_RETAINED_LOGS, overviews.size)
         // 最早的 5 条应被淘汰，最新写入的 150 条保持倒序存在。
-        assertEquals(insertedIds.takeLast(LLMRequestLogRepository.MAX_RETAINED_LOGS).reversed(), overviews.map { it.id })
+        assertEquals(
+            insertedIds.takeLast(LLMRequestLogRepository.MAX_RETAINED_LOGS).reversed(),
+            overviews.map { it.id })
         assertEquals(null, repository.getRequestJson(insertedIds.first()))
     }
 
@@ -241,7 +239,8 @@ class LLMRequestLogRepositoryTest {
             )
         }
         assertEquals(0, repository.pruneOldLogsIfEnabled())
-        val overviews = repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
+        val overviews =
+            repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
         assertEquals(total, overviews.size)
     }
 
@@ -262,10 +261,13 @@ class LLMRequestLogRepositoryTest {
         }
         AppModel.debugLogAutoPruneEnabled = true
         val deletedCount = repository.pruneOldLogsIfEnabled()
-        val overviews = repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
+        val overviews =
+            repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
         assertEquals(5, deletedCount)
         assertEquals(LLMRequestLogRepository.MAX_RETAINED_LOGS, overviews.size)
-        assertEquals(insertedIds.takeLast(LLMRequestLogRepository.MAX_RETAINED_LOGS).reversed(), overviews.map { it.id })
+        assertEquals(
+            insertedIds.takeLast(LLMRequestLogRepository.MAX_RETAINED_LOGS).reversed(),
+            overviews.map { it.id })
     }
 
     private fun testProvider(): LLMProviderConfig {

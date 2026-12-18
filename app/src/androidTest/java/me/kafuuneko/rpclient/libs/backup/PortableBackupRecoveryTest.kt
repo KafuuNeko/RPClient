@@ -25,7 +25,6 @@ import me.kafuuneko.rpclient.libs.chat.ChatArchiveImage
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveMessage
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveMessageRole
 import me.kafuuneko.rpclient.libs.room.AppDatabase
-import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
@@ -72,7 +71,6 @@ class PortableBackupRecoveryTest {
     private lateinit var mRoot: File
     private lateinit var mContext: Context
     private lateinit var mPrimary: AppDatabase
-    private lateinit var mLogs: RequestLogDatabase
     private val mIndexes = mutableListOf<ContentSearchRepository>()
 
     /** 用包装 Context 隔离文件与数据库，不接触应用的实际业务目录。 */
@@ -101,7 +99,6 @@ class PortableBackupRecoveryTest {
     fun tearDown() = runBlocking {
         mIndexes.forEach { index -> index.stop() }
         mPrimary.close()
-        mLogs.close()
         mRoot.deleteRecursively()
         Unit
     }
@@ -515,7 +512,6 @@ class PortableBackupRecoveryTest {
         awaitReady(previousIndex)
         previousIndex.stop()
         mPrimary.close()
-        mLogs.close()
         val unpacked = File(mRoot, "legacy-snapshot").apply { mkdirs() }
         val snapshot = File(unpacked, "database/primary.sqlite").apply { parentFile!!.mkdirs() }
         mContext.getDatabasePath("primary.sqlite").copyTo(snapshot)
@@ -698,7 +694,7 @@ class PortableBackupRecoveryTest {
 
     /** 每次恢复后绑定新的数据库实例。 */
     private fun repository() = PortableBackupRepository(
-        mContext, mPrimary, mLogs, BackupArchiveRepository(mContext, mPrimary)
+        mContext, mPrimary, BackupArchiveRepository(mContext, mPrimary)
     )
 
     /** 测试库也使用正式打开回调，覆盖搜索状态的跨连接恢复。 */
@@ -709,12 +705,6 @@ class PortableBackupRecoveryTest {
             mContext.getDatabasePath("primary.sqlite").path
         ).withTestPersonas()
             .addCallback(SearchDatabaseCallback).build()
-        mLogs = Room.databaseBuilder(
-            mContext,
-            RequestLogDatabase::class.java,
-            mContext.getDatabasePath("request_logs.sqlite").path
-        )
-            .build()
     }
 
     /** 检索管理器由清理账本持有，避免测试退出后继续访问已关闭数据库。 */

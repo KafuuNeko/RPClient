@@ -71,6 +71,7 @@ import me.kafuuneko.rpclient.feature.mcpsettings.McpSettingsActivity
 import me.kafuuneko.rpclient.feature.memorycenter.MemoryCenterActivity
 import me.kafuuneko.rpclient.feature.prompttemplatelist.PromptTemplateListActivity
 import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.feature.httplog.HttpLogActivity
 import me.kafuuneko.rpclient.feature.requestlog.RequestLogActivity
 import me.kafuuneko.rpclient.feature.storycreate.StoryCreateActivity
 import me.kafuuneko.rpclient.feature.storyeditor.StoryEditorActivity
@@ -105,6 +106,7 @@ import me.kafuuneko.rpclient.libs.room.repository.ContentSearchRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.libs.room.repository.HttpRequestLogRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRequestLogRepository
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
@@ -135,6 +137,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     private val mDeletion by inject<AgentDataLifecycle>()
     private val mPersonas by inject<UserPersonaRepository>()
     private val mLLMRepository by inject<LLMRepository>()
+    private val mHttpLogs by inject<HttpRequestLogRepository>()
     private val mLLMRequestLogRepository by inject<LLMRequestLogRepository>()
     private val mLorebookRepository by inject<LorebookRepository>()
     private val mPromptPresetRepository by inject<PromptPresetRepository>()
@@ -1172,6 +1175,13 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         AppViewEvent.StartActivity(RequestLogActivity::class.java).tryEmit()
     }
 
+    /** 调试模式下打开原始 HTTP 记录。 */
+    @UiIntentObserver(MainUiIntent.OpenHttpLogs::class)
+    private fun onOpenHttpLogs() {
+        if (!isStateOf<MainUiState.Normal>() || !AppModel.debugModeEnabled) return
+        AppViewEvent.StartActivity(HttpLogActivity::class.java).tryEmit()
+    }
+
     /** 打开独立的完整备份与恢复页面。 */
     @UiIntentObserver(MainUiIntent.OpenBackupRestore::class)
     private fun onOpenBackupRestore() {
@@ -1276,6 +1286,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         mDebugLogPruneJob?.cancel()
         if (intent.enabled) {
             mDebugLogPruneJob = viewModelScope.launch(Dispatchers.IO) {
+                runCatching { mHttpLogs.pruneOldLogsIfEnabled() }
                 runCatching { mLLMRequestLogRepository.pruneOldLogsIfEnabled() }
                     .onFailure { error ->
                         if (error is CancellationException) throw error

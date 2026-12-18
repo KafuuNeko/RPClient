@@ -39,6 +39,8 @@ import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
+import me.kafuuneko.rpclient.libs.room.entity.HttpLogChunk
+import me.kafuuneko.rpclient.libs.room.entity.HttpRequestLog
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
@@ -113,7 +115,12 @@ class PortableBackupRepositoryTest {
                 }
         }
         File(root, "shared_prefs").mkdirs()
-        openDatabases()
+        openPrimaryDatabase()
+        logs = Room.databaseBuilder(
+            context = base,
+            klass = RequestLogDatabase::class.java,
+            name = context.getDatabasePath("request_logs.sqlite").path,
+        ).build()
     }
 
     /** 关闭测试库后只清理测试创建的目录。 */
@@ -155,9 +162,6 @@ class PortableBackupRepositoryTest {
         SearchDatabaseCallback.onOpen(db)
         db.execSQL("CREATE TABLE backup_probe(id INTEGER PRIMARY KEY, payload BLOB, note TEXT)")
         db.execSQL("INSERT INTO backup_probe VALUES(9, X'010203', NULL)")
-        val logDb = logs.openHelper.writableDatabase
-        logDb.execSQL("CREATE TABLE backup_log_probe(value TEXT)")
-        logDb.execSQL("INSERT INTO backup_log_probe VALUES('test log')")
         // 背景文件通过实际仓库提交，验证新增关系表和附件索引不会丢失。
         val files = FileRepository(context, primary)
         val prepared = files.prepareStream(
@@ -176,7 +180,6 @@ class PortableBackupRepositoryTest {
         PortableBackupRepository(
             mContext = context,
             mDatabase = primary,
-            mRequestLogDatabase = logs,
             mLegacyRepository = BackupArchiveRepository(
                 mContext = context,
                 mDatabase = primary,
@@ -210,13 +213,12 @@ class PortableBackupRepositoryTest {
         PortableBackupRepository(
             mContext = context,
             mDatabase = primary,
-            mRequestLogDatabase = logs,
             mLegacyRepository = BackupArchiveRepository(
                 mContext = context,
                 mDatabase = primary,
             ),
         ).restoreArchive(Uri.fromFile(archive))
-        openDatabases()
+        openPrimaryDatabase()
         // 正文与 SP 选择分别随完整备份恢复，空串不能变回默认值。
         val restoredPreset = PromptPresetRepository(primary).getDetail(presetId).snapshot
         assertTrue(
@@ -252,10 +254,6 @@ class PortableBackupRepositoryTest {
             assertEquals("010203", cursor.getString(0))
             assertTrue(cursor.isNull(1))
         }
-        logs.openHelper.readableDatabase.query("SELECT value FROM backup_log_probe").use { cursor ->
-            assertTrue(cursor.moveToFirst())
-            assertEquals("test log", cursor.getString(0))
-        }
         assertEquals(
             "background",
             File(context.getDir("repository", 0), prepared.file.hash).readText()
@@ -274,7 +272,6 @@ class PortableBackupRepositoryTest {
             PortableBackupRepository(
                 mContext = context,
                 mDatabase = primary,
-                mRequestLogDatabase = logs,
                 mLegacyRepository = BackupArchiveRepository(
                     mContext = context,
                     mDatabase = primary,
@@ -357,7 +354,6 @@ class PortableBackupRepositoryTest {
         val repository = PortableBackupRepository(
             context,
             primary,
-            logs,
             BackupArchiveRepository(context, primary)
         )
         val uri = Uri.fromFile(File(root, "gemini.zip"))
@@ -366,7 +362,7 @@ class PortableBackupRepositoryTest {
         primary.getLLMProviderDao().deleteProviderById(nativeId)
         primary.getLLMProviderDao().deleteProviderById(legacyId)
         repository.restoreArchive(uri)
-        openDatabases()
+        openPrimaryDatabase()
         assertEquals(
             legacy.copy(id = legacyId),
             primary.getLLMProviderDao().getProviderById(legacyId)
@@ -474,7 +470,7 @@ class PortableBackupRepositoryTest {
             }
             credentials.delete(reference)
             backup.restoreArchive(Uri.fromFile(archive))
-            openDatabases()
+            openPrimaryDatabase()
             assertEquals(connection, primary.getToolConfigDao().connection(connection.id))
             assertEquals(tool.id, primary.getToolConfigDao().tools().single().id)
             assertNull(credentials.read(reference))
@@ -571,7 +567,6 @@ class PortableBackupRepositoryTest {
         val backup = PortableBackupRepository(
             context,
             primary,
-            logs,
             BackupArchiveRepository(context, primary)
         )
         backup.exportArchive(Uri.fromFile(archive))
@@ -613,7 +608,7 @@ class PortableBackupRepositoryTest {
         memories.delete(updated.target, updated.ref, 2)
         val report = BackupReport()
         backup.restoreArchive(Uri.fromFile(badArchive), report)
-        openDatabases()
+        openPrimaryDatabase()
         assertTrue(report.text().contains("[WARN] Invalidated 1 memory sources"))
         assertEquals(
             "The lighthouse is red.",
@@ -692,7 +687,6 @@ class PortableBackupRepositoryTest {
         val backup = PortableBackupRepository(
             context,
             primary,
-            logs,
             BackupArchiveRepository(context, primary)
         )
         val archive = File(root, "scene.zip")
@@ -707,7 +701,7 @@ class PortableBackupRepositoryTest {
         transcript.writeText(lines.joinToString("\n", postfix = "\n"))
         zipDirectory(unpacked, archive)
         backup.restoreArchive(Uri.fromFile(archive))
-        openDatabases()
+        openPrimaryDatabase()
         assertTrue(requireNotNull(primary.getChatSessionDao().getSessionById(id)).agentEnabled)
         assertEquals(
             listOf(first, last),
@@ -803,13 +797,12 @@ class PortableBackupRepositoryTest {
         val backup = PortableBackupRepository(
             context,
             primary,
-            logs,
             BackupArchiveRepository(context, primary)
         )
         backup.exportArchive(Uri.fromFile(archive))
         memories.delete(promoted.target, promoted.ref, 1)
         backup.restoreArchive(Uri.fromFile(archive))
-        openDatabases()
+        openPrimaryDatabase()
         val restored = MemoryRepository(primary).history(promoted.target, promoted.ref).single()
         assertEquals("Promoted fact", restored.fields.content.body)
         assertEquals("PromotedSnapshot", restored.sources.single().sourceKind)
@@ -848,7 +841,6 @@ class PortableBackupRepositoryTest {
         val repository = PortableBackupRepository(
             context,
             primary,
-            logs,
             BackupArchiveRepository(context, primary)
         )
         repository.exportArchive(Uri.fromFile(archive))
@@ -862,7 +854,7 @@ class PortableBackupRepositoryTest {
 
         // 经过真实数据库替换与重新打开后验证原始字段，避免仅验证序列化表面结构。
         repository.restoreArchive(Uri.fromFile(archive))
-        openDatabases()
+        openPrimaryDatabase()
         primary.openHelper.readableDatabase.query(
             "SELECT firstMessages, alternateGreetings FROM character ORDER BY id"
         ).use { cursor ->
@@ -875,71 +867,113 @@ class PortableBackupRepositoryTest {
         }
     }
 
-    /** 大于游标窗口的双正文保留跨块 Unicode、NUL 和扩展列，且能完整恢复。 */
+    /** 超大模型正文和原始 HTTP 凭据不进入归档，也不影响业务备份的成功。 */
     @Test
-    fun largeRequestLogsRoundTripWithoutCursorWindowOverflow() = runBlocking {
-        val request = "a".repeat(65_535) + "🙂猫\u0000" + "猫🙂".repeat(450_000)
-        val response = "b".repeat(65_535) + "猫🙂\u0000" + "🙂猫".repeat(450_000)
+    fun requestLogsAreExcludedFromPortableBackup() = runBlocking {
         val database = logs.openHelper.writableDatabase
         database.execSQL(
-            "INSERT INTO llm_request_logs(id, createTime, providerName, providerType, protocol, model, " +
-                "isStreaming, requestJson, responseJson) " +
-                "VALUES(7, 1, 'test', 'Custom', 'OpenAICompatible', 'model', 0, ?, ?)",
-            arrayOf(request, response)
+            "INSERT INTO llm_request_logs VALUES(7, 1, 'test', 'Custom', 'OpenAICompatible', " +
+                "'model', 0, CAST(zeroblob(16777217) AS TEXT), 'private-model-response')"
         )
-        // 兼容旧调用的批量读取入口也必须使用与逐行导出相同的分块策略。
-        val row =
-            BackupDatabaseCodec.readRows(database, "llm_request_logs", "id", 7).getJSONObject(0)
-        assertEquals(request, row.getString("requestJson"))
-        assertEquals(response, row.getString("responseJson"))
-        val archive = File(root, "large-logs.zip")
-        val repository = PortableBackupRepository(
-            context,
-            primary,
-            logs,
-            BackupArchiveRepository(context, primary)
-        )
-        repository.exportArchive(Uri.fromFile(archive))
-        repository.restoreArchive(Uri.fromFile(archive))
-        openDatabases()
+        seedHttpLog()
+        val archive = File(root, "without-logs.zip")
+        PortableBackupRepository(context, primary, BackupArchiveRepository(context, primary))
+            .exportArchive(Uri.fromFile(archive))
 
-        // 仍通过安全入口读取，测试断言自身也不能把大正文装入普通 CursorWindow。
-        val restored =
-            BackupDatabaseCodec.readRows(logs.openHelper.readableDatabase, "llm_request_logs")
-        assertEquals(1, restored.length())
-        assertEquals(request, restored.getJSONObject(0).getString("requestJson"))
-        assertEquals(response, restored.getJSONObject(0).getString("responseJson"))
-        // 将来增加的小字段也应留在投影中，不因修复大正文而被固定列清单遗漏。
-        val restoredDatabase = logs.openHelper.writableDatabase
-        restoredDatabase.execSQL("ALTER TABLE llm_request_logs ADD COLUMN backup_extra TEXT")
-        restoredDatabase.execSQL("UPDATE llm_request_logs SET backup_extra = 'extra' WHERE id = 7")
-        BackupDatabaseCodec.forEachRow(restoredDatabase, "llm_request_logs") {
-            assertEquals("extra", it.getString("backup_extra"))
-            assertEquals(request, it.getString("requestJson"))
+        // 直接检查压缩包，避免恢复端过滤旧日志掩盖导出泄漏。
+        ZipFile(archive).use { zip ->
+            zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+                assertFalse(entry.name.contains("request-log") || entry.name.contains("request_logs"))
+                val text = zip.getInputStream(entry).bufferedReader().use { it.readText() }
+                assertFalse(text.contains("private-model-response") || text.contains("private-http"))
+            }
         }
     }
 
-    /** 单条正文超过读取预算时明确拒绝，目标旧备份不能被部分归档覆盖。 */
+    /** 旧版清单中的日志项无需解压或校验，业务文件仍须通过原有摘要检查。 */
     @Test
-    fun oversizedLogPayloadDoesNotOverwriteDestination() = runBlocking {
-        val database = logs.openHelper.writableDatabase
-        database.execSQL(
-            "INSERT INTO llm_request_logs(id, createTime, providerName, providerType, protocol, model, " +
-                "isStreaming, requestJson, responseJson) " +
-                "VALUES(7, 1, 'test', 'Custom', 'OpenAICompatible', 'model', 0, CAST(zeroblob(16777217) AS TEXT), '')"
+    fun legacyChecksumManifestSkipsOnlyRequestLogs() {
+        val stage = File(root, "legacy-manifest").apply { mkdirs() }
+        val schema = File(stage, "schema.json").apply { writeText("{}") }
+        val manifest = JSONObject().put(
+            schema.name, JSONObject().put("size", schema.length())
+                .put("sha256", BackupArchiveFiles.sha256(schema))
         )
-        val archive = File(root, "existing.zip").apply { writeText("existing backup") }
-        val repository = PortableBackupRepository(
-            context,
-            primary,
-            logs,
-            BackupArchiveRepository(context, primary)
+        val oldLogs = listOf(
+            "database/request-logs/schema.json",
+            "database/request-logs/tables/llm_request_logs.jsonl",
+            "app-data/request-log-schema.json",
+            "app-data/request-logs.jsonl",
         )
+        // 兼容两种旧目录布局，日志条目的清单信息不再用于恢复。
+        oldLogs.forEach { path ->
+            File(stage, path).apply { parentFile!!.mkdirs() }.writeText("obsolete")
+            manifest.put(path, JSONObject())
+        }
+        val archive = File(root, "legacy-manifest.zip")
+        zipDirectory(stage, archive)
+        val unpacked = File(root, "legacy-extracted").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        assertTrue(oldLogs.none { File(unpacked, it).exists() })
+        BackupArchiveFiles.validateChecksums(unpacked, manifest)
+        File(unpacked, schema.name).writeText("[]")
+        assertTrue(runCatching {
+            BackupArchiveFiles.validateChecksums(
+                unpacked,
+                manifest
+            )
+        }.isFailure)
+    }
 
-        // 导出先完整生成临时 ZIP，预算失败不能触碰系统选择器返回的目标文件。
-        assertTrue(runCatching { repository.exportArchive(Uri.fromFile(archive)) }.isFailure)
-        assertEquals("existing backup", archive.readText())
-        assertTrue(context.cacheDir.listFiles().orEmpty().isEmpty())
+    /** 旧归档即使携带不可解析的日志，也必须恢复业务数据并保留当前两类日志。 */
+    @Test
+    fun legacyRequestLogsAreIgnoredAndLocalLogsStayOpen() = runBlocking {
+        val archive = File(root, "legacy-logs.zip")
+        val repository =
+            PortableBackupRepository(context, primary, BackupArchiveRepository(context, primary))
+        File(context.filesDir, "probe").writeText("from archive")
+        repository.exportArchive(Uri.fromFile(archive))
+        val unpacked = File(root, "unpacked").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        File(unpacked, "app-data/request-log-schema.json").writeText("invalid schema")
+        File(unpacked, "request-logs").mkdirs()
+        File(unpacked, "request-logs/llm_request_logs.jsonl").writeText("invalid log")
+        zipDirectory(unpacked, archive)
+
+        // 归档创建后才产生的本地日志必须保留，防止误用空库替换。
+        File(context.filesDir, "probe").writeText("local")
+        val id = seedHttpLog()
+        logs.openHelper.writableDatabase.execSQL(
+            "INSERT INTO llm_request_logs VALUES(7, 1, 'test', 'Custom', 'OpenAICompatible', " +
+                "'model', 0, 'local request', 'local response')"
+        )
+        repository.restoreArchive(Uri.fromFile(archive))
+        assertEquals("from archive", File(context.filesDir, "probe").readText())
+        assertTrue(logs.isOpen)
+        val http = logs.getHttpRequestLogDao()
+        assertEquals("private-http-header", http.find(id)?.requestHeaders)
+        assertEquals("private-http-body", http.chunk(id, false, 0)?.decodeToString())
+        val model = logs.getLLMRequestLogDao()
+        assertEquals("local response", model.getResponseJsonChunk(7, 1, 32)?.decodeToString())
+    }
+
+    private fun seedHttpLog(): Long {
+        val dao = logs.getHttpRequestLogDao()
+        val id = dao.insert(
+            HttpRequestLog(
+                startedAt = 1, method = "POST", url = "https://example.invalid",
+                requestHeaders = "private-http-header",
+            )
+        )
+        dao.append(
+            HttpLogChunk(
+                id,
+                response = false,
+                position = 0,
+                bytes = "private-http-body".toByteArray()
+            )
+        )
+        return id
     }
 
     /** 手动编辑角色卡、删除另一个角色文件后，恢复结果必须以文件内容为准。 */
@@ -965,7 +999,6 @@ class PortableBackupRepositoryTest {
         val repository = PortableBackupRepository(
             context,
             primary,
-            logs,
             BackupArchiveRepository(context, primary)
         )
         repository.exportArchive(Uri.fromFile(archive))
@@ -983,7 +1016,7 @@ class PortableBackupRepositoryTest {
 
         val report = BackupReport()
         repository.restoreArchive(Uri.fromFile(archive), report)
-        openDatabases()
+        openPrimaryDatabase()
         primary.openHelper.readableDatabase.query("SELECT id, name, firstMessages FROM character ORDER BY id")
             .use {
                 assertTrue(it.moveToFirst())
@@ -1058,7 +1091,6 @@ class PortableBackupRepositoryTest {
         val backup = PortableBackupRepository(
             context,
             primary,
-            logs,
             BackupArchiveRepository(context, primary)
         )
         val uri = Uri.fromFile(File(root, "personas.zip"))
@@ -1066,7 +1098,7 @@ class PortableBackupRepositoryTest {
         personas.select(initial)
         personas.describe(second, "changed")
         backup.restoreArchive(uri)
-        openDatabases()
+        openPrimaryDatabase()
         val dao = primary.getUserPersonaDao()
         val restoredPersonas = UserPersonaRepository(primary, FileRepository(context, primary))
         assertEquals(second, dao.active().id)
@@ -1114,12 +1146,12 @@ class PortableBackupRepositoryTest {
 
         // 两处引用在完整归档中保留各自的 UUID，共享的图片字节仅存一份。
         val backup = PortableBackupRepository(
-            context, primary, logs, BackupArchiveRepository(context, primary)
+            context, primary, BackupArchiveRepository(context, primary)
         )
         val uri = Uri.fromFile(File(root, "persona-avatars.zip"))
         backup.exportArchive(uri)
         backup.restoreArchive(uri)
-        openDatabases()
+        openPrimaryDatabase()
         val restored = FileRepository(context, primary)
         assertEquals(personaAvatar, primary.getUserPersonaDao().get(personaId).avatarFileUuid)
         assertEquals(
@@ -1162,8 +1194,7 @@ class PortableBackupRepositoryTest {
             ) { primary.close() }
         }
         assertTrue(result.exceptionOrNull() is BackupRestoreException)
-        logs.close()
-        openDatabases()
+        openPrimaryDatabase()
         primary.openHelper.readableDatabase.query("SELECT value FROM backup_probe").use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals("committed before close", cursor.getString(0))
@@ -1179,7 +1210,6 @@ class PortableBackupRepositoryTest {
         val repository = PortableBackupRepository(
             mContext = context,
             mDatabase = primary,
-            mRequestLogDatabase = logs,
             mLegacyRepository = BackupArchiveRepository(
                 mContext = context,
                 mDatabase = primary,
@@ -1200,7 +1230,7 @@ class PortableBackupRepositoryTest {
         }
     }
 
-    private fun openDatabases() {
+    private fun openPrimaryDatabase() {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         primary = Room.databaseBuilder(
             base,
@@ -1209,11 +1239,6 @@ class PortableBackupRepositoryTest {
         ).withTestPersonas()
             .addCallback(SearchDatabaseCallback)
             .build()
-        logs = Room.databaseBuilder(
-            context = base,
-            klass = RequestLogDatabase::class.java,
-            name = context.getDatabasePath("request_logs.sqlite").path,
-        ).build()
     }
 
     /** 把解包目录重新压成 ZIP，模拟用户用外部工具编辑后的归档。 */

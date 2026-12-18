@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image as ImageIcon
+import androidx.compose.material.icons.rounded.Http
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Numbers
@@ -743,6 +744,7 @@ private fun DebugAndAboutGroup(
             iconColor = AccentRedColor,
             iconContainerColor = AccentRedColor.copy(alpha = 0.14f),
             title = stringResource(R.string.debug_mode),
+            subtitle = stringResource(R.string.http_log_warning),
             checked = debugState.enabled,
             onCheckedChange = { enabled -> MainUiIntent.ToggleDebugModeEnabled(enabled).emit() },
         )
@@ -765,6 +767,15 @@ private fun DebugAndAboutGroup(
                 iconContainerColor = AccentVioletColor.copy(alpha = 0.14f),
                 title = stringResource(R.string.request_logs),
                 onClick = { MainUiIntent.OpenRequestLogs.emit() },
+                trailing = { SettingsChevron() },
+            )
+            RpSettingsDivider()
+            RpSettingsTile(
+                icon = Icons.Rounded.Http,
+                iconColor = AccentBlueColor,
+                iconContainerColor = AccentBlueColor.copy(alpha = 0.14f),
+                title = stringResource(R.string.http_logs),
+                onClick = { MainUiIntent.OpenHttpLogs.emit() },
                 trailing = { SettingsChevron() },
             )
         }

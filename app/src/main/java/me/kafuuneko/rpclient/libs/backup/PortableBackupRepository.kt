@@ -20,7 +20,6 @@ import me.kafuuneko.rpclient.libs.backup.BackupArchiveFiles.writeText
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.BUFFER_SIZE
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.FORMAT
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.LEGACY_VERSION
-import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.LOGS_DB
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.PRIMARY_DB
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.VERSION
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.VERSION_3
@@ -30,7 +29,6 @@ import me.kafuuneko.rpclient.libs.backup.BackupDatabaseCodec.reconstructDatabase
 import me.kafuuneko.rpclient.libs.backup.BackupDatabaseCodec.schemaJson
 import me.kafuuneko.rpclient.libs.backup.BackupDatabaseCodec.tableNames
 import me.kafuuneko.rpclient.libs.room.AppDatabase
-import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
 import me.kafuuneko.rpclient.libs.vector.VectorIndexManager
 import org.json.JSONObject
 
@@ -41,7 +39,6 @@ import org.json.JSONObject
 class PortableBackupRepository(
     private val mContext: Context,
     private val mDatabase: AppDatabase,
-    private val mRequestLogDatabase: RequestLogDatabase,
     private val mLegacyRepository: BackupArchiveRepository,
     private val mGson: Gson = Gson(),
     private val mAgentLifecycle: AgentDataLifecycle? = null,
@@ -79,27 +76,6 @@ class PortableBackupRepository(
                     primaryDb.endTransaction()
                 }
 
-                // 日志库使用独立快照，诊断正文的读取策略沿用当前导出路径。
-                val logsDb = mRequestLogDatabase.openHelper.writableDatabase
-                logsDb.beginTransaction()
-                try {
-                    writeText(
-                        File(stage, "app-data/request-log-schema.json"),
-                        schemaJson(logsDb).toString(2)
-                    )
-                    tableNames(logsDb).forEach { table ->
-                        val count = BackupV3.dumpTable(
-                            logsDb,
-                            table,
-                            File(stage, "request-logs/$table.jsonl")
-                        )
-                        if (count > 0) report.info("request log table $table: $count rows")
-                    }
-                    logsDb.setTransactionSuccessful()
-                } finally {
-                    logsDb.endTransaction()
-                }
-
                 // 偏好保持原始 XML（保留类型），私有文件保持原样；它们没有菜单级导入格式。
                 copyDirectory(File(mContext.dataDir, "shared_prefs"), File(stage, "shared-prefs"))
                 copyDirectory(mContext.filesDir, File(stage, "private-files"))
@@ -134,7 +110,7 @@ class PortableBackupRepository(
                 "Edit files in place: characters/ (Character Card V2), worldbooks/ (SillyTavern lorebook), " +
                     "regex/, stories/ (.rpstory.json), chats/ (SillyTavern JSONL). Each file can also be " +
                     "imported by the matching menu. The rpclient_backup key keeps local database ids. " +
-                    "Not encrypted; may contain API keys and raw request/response logs."
+                    "Unencrypted backup. May contain API keys. Request logs stay on the device."
             )
         writeText(File(stage, "manifest.json"), manifest.toString(2))
     }
@@ -182,7 +158,7 @@ class PortableBackupRepository(
                 val manifestFile = File(stage, "manifest.json")
                 require(manifestFile.isFile) { "This ZIP is missing manifest.json." }
                 val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
-                // 格式识别后交给对应解码器，旧格式沿用既有恢复范围。
+                // 格式识别后交给对应解码器，各版本均只恢复业务数据。
                 if (manifest.optString("format") == "rpclient-backup") {
                     report.info("Format: rpclient-backup (legacy)")
                     mLegacyRepository.restoreArchive(source)
@@ -209,19 +185,13 @@ class PortableBackupRepository(
                     ).isFile
                 ) {
                     val legacyPrimary = File(stage, "database/primary")
-                    val legacyLogs = File(stage, "database/request-logs")
                     val stagedPrimary = File(stage, PRIMARY_DB)
-                    val stagedLogs = File(stage, LOGS_DB)
                     reconstructDatabase(
                         JSONObject(File(legacyPrimary, "schema.json").readText(Charsets.UTF_8)),
                         readLegacyRows(legacyPrimary), stagedPrimary
                     )
-                    reconstructDatabase(
-                        JSONObject(File(legacyLogs, "schema.json").readText(Charsets.UTF_8)),
-                        readLegacyRows(legacyLogs), stagedLogs
-                    )
                     replaceLiveData(
-                        rollback, stagedPrimary, stagedLogs,
+                        rollback, stagedPrimary,
                         File(stage, "settings/shared_prefs"),
                         File(stage, "attachments/repository"),
                         File(stage, "app-files"), report
@@ -231,26 +201,15 @@ class PortableBackupRepository(
 
                 require(version == VERSION) { "Legacy archive layout is incomplete." }
                 val primarySchemaFile = File(stage, "app-data/database-schema.json")
-                val logsSchemaFile = File(stage, "app-data/request-log-schema.json")
                 require(primarySchemaFile.isFile) { "The primary database schema is missing." }
-                require(logsSchemaFile.isFile) { "The request-log database schema is missing." }
-                val primaryRows =
-                    collectTableRows(stage, excludePath = "app-data/request-logs.jsonl")
-                val requestRows =
-                    collectTableRows(stage, includePath = "app-data/request-logs.jsonl")
                 val stagedPrimary = File(stage, PRIMARY_DB)
-                val stagedLogs = File(stage, LOGS_DB)
                 reconstructDatabase(
                     JSONObject(primarySchemaFile.readText(Charsets.UTF_8)),
-                    primaryRows,
+                    collectTableRows(stage),
                     stagedPrimary
                 )
-                reconstructDatabase(
-                    JSONObject(logsSchemaFile.readText(Charsets.UTF_8)), requestRows, stagedLogs
-                )
-
                 replaceLiveData(
-                    rollback, stagedPrimary, stagedLogs,
+                    rollback, stagedPrimary,
                     File(stage, "app-data/shared-prefs"),
                     File(stage, "attachments/other-files"),
                     File(stage, "app-data/private-files"), report
@@ -263,9 +222,7 @@ class PortableBackupRepository(
     /** v3 恢复：文件内容是唯一事实来源，读取后重建数据库并移除缺少父记录的行。 */
     private suspend fun restoreV3(stage: File, rollback: File, report: BackupReport) {
         val primarySchemaFile = File(stage, "app-data/database-schema.json")
-        val logsSchemaFile = File(stage, "app-data/request-log-schema.json")
         require(primarySchemaFile.isFile) { "app-data/database-schema.json is missing." }
-        require(logsSchemaFile.isFile) { "app-data/request-log-schema.json is missing." }
         val primarySchema = JSONObject(primarySchemaFile.readText(Charsets.UTF_8))
         val hasPersonas = primarySchema.getJSONArray("objects").objects().any {
             it.optString("type") == "table" && it.optString("name") == "user_personas"
@@ -281,25 +238,19 @@ class PortableBackupRepository(
                 it.remove("vectorLimit")
             }
         }
-        val requestRows = reader.readLogs()
         val stagedPrimary = File(stage, PRIMARY_DB)
-        val stagedLogs = File(stage, LOGS_DB)
-        report.info("Rebuilding databases")
+        report.info("Rebuilding primary database")
         reconstructDatabase(
             primarySchema, primaryRows, stagedPrimary
-        ) { report.warn(it) }
-        reconstructDatabase(
-            JSONObject(logsSchemaFile.readText(Charsets.UTF_8)), requestRows, stagedLogs
         ) { report.warn(it) }
         // 用户可能删光某个目录；空目录在 ZIP 中不一定保留。
         val prefs = File(stage, "shared-prefs").apply { mkdirs() }
         val attachments = File(stage, "attachments").apply { mkdirs() }
         val privateFiles = File(stage, "private-files").apply { mkdirs() }
-        report.info("Validating databases and replacing current data")
+        report.info("Validating primary database and replacing current data")
         replaceLiveData(
             rollback,
             stagedPrimary,
-            stagedLogs,
             prefs,
             attachments,
             privateFiles,
@@ -338,11 +289,10 @@ class PortableBackupRepository(
         report.info("attachments: $copied")
     }
 
-    /** 校验两个暂存库，再通过统一替换器保存快照并覆盖全部数据。 */
+    /** 校验并替换业务数据。请求日志始终保留在本机，恢复过程不打开或替换日志库。 */
     private suspend fun replaceLiveData(
         rollback: File,
         stagedPrimary: File,
-        stagedLogs: File,
         stagedPrefs: File,
         stagedRepository: File,
         stagedFiles: File,
@@ -358,7 +308,6 @@ class PortableBackupRepository(
             stagedPrefs,
             report
         )
-        BackupDatabaseValidator.validateLogs(mContext, stagedLogs)
         mVectorIndex?.beforeRestore()
         mAgentLifecycle?.beforeRestore()
         BackupDataReplacer.replace(
@@ -368,7 +317,6 @@ class PortableBackupRepository(
                     mContext.getDatabasePath(PRIMARY_DB),
                     isDatabase = true
                 ),
-                BackupReplacement(stagedLogs, mContext.getDatabasePath(LOGS_DB), isDatabase = true),
                 BackupReplacement(stagedPrefs, File(mContext.dataDir, "shared_prefs")),
                 BackupReplacement(
                     stagedRepository,
@@ -378,7 +326,6 @@ class PortableBackupRepository(
             )
         ) {
             mDatabase.close()
-            mRequestLogDatabase.close()
         }
         mAgentLifecycle?.afterRestore()
     }

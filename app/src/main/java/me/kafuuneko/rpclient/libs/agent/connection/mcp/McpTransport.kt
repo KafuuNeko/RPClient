@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.httplog.HttpLogInterceptor
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dns
@@ -62,6 +63,7 @@ internal data class McpResponse(val message: JsonObject?, val session: String?)
 internal class McpTransport(
     private val mEndpoint: McpEndpoint,
     private val mProxySelector: ProxySelector? = ProxySelector.getDefault(),
+    private val mLogs: HttpLogInterceptor? = null,
 ) {
     private val mSafeDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> =
@@ -158,6 +160,7 @@ internal class McpTransport(
         } else {
             builder.proxy(proxy)
         }
+        mLogs?.install(builder)
         return builder.build()
     }
 

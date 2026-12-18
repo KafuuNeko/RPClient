@@ -16,14 +16,15 @@ import java.util.zip.ZipFile
 
 /** 归档路径与校验、流式 ZIP 读取及文件替换的公共操作。 */
 internal object BackupArchiveFiles {
-    /** 校验 manifest 中每个文件的大小和摘要，并拒绝索引外的额外文件。 */
+    /** 校验参与恢复的文件大小和摘要，并拒绝索引外的额外文件。 */
     fun validateChecksums(root: File, files: JSONObject) {
         val listed = mutableSetOf<String>()
         val keys = files.keys()
         while (keys.hasNext()) {
             val path = keys.next()
-            listed.add(path)
             require(isSafePath(path)) { "Unsafe manifest path: " + path }
+            if (isLegacyRequestLog(path)) continue
+            listed.add(path)
             val file = File(root, path).canonicalFile
             require(file.path.startsWith(root.canonicalPath + File.separator) && file.isFile) {
                 "The archive is missing " + path
@@ -78,6 +79,7 @@ internal object BackupArchiveFiles {
             val target = File(stage, entry.name).canonicalFile
             require(target.path.startsWith(rootPath)) { "Unsafe archive path: " + entry.name }
             require(seenPaths.add(target.path)) { "The archive contains a duplicate path: " + entry.name }
+            if (isLegacyRequestLog(entry.name)) continue
             if (entry.isDirectory) {
                 require(entry.size == 0L && entry.crc == 0L) { "Invalid archive directory." }
                 target.mkdirs()
@@ -108,6 +110,11 @@ internal object BackupArchiveFiles {
 
     // 压缩输入另留空间给不可压缩数据、各条目文件头和中央目录。
     private const val MAX_ARCHIVE_BYTES = MAX_BYTES + 64L * 1024 * 1024
+
+    /** 旧版请求日志不解压到暂存目录，也不再要求清单中的日志文件存在。 */
+    private fun isLegacyRequestLog(path: String): Boolean =
+        path.startsWith("database/request-logs/") || path.startsWith("request-logs/") ||
+            path == "app-data/request-log-schema.json" || path == "app-data/request-logs.jsonl"
 
     private fun isSafePath(name: String): Boolean {
         val hasUnsafePathSyntax = name.isBlank()

@@ -785,7 +785,7 @@ internal class BackupV3Reader(
      * @return 按表名分组的业务行，数据库结构校验由调用方执行。
      */
     fun readPrimary(): Map<String, List<JSONObject>> {
-        readRowFiles("tables", mTables)
+        readRowFiles()
         if (mHasPersonas) {
             // 新版完整备份必须自带默认指针，包括没有会话的空库。
             require(mDefaultPersona.getLong("id") > 0)
@@ -802,17 +802,6 @@ internal class BackupV3Reader(
         mLinks.forEach { it.child.put(it.field, it.parent.getLong("id")) }
         mTables.forEach { (table, list) -> mReport.info("rows to restore: $table = ${list.size}") }
         return mTables
-    }
-
-    /**
-     * 读取独立请求日志库的原始行。
-     * @return 按日志表名分组的数据行，不合并到主库。
-     */
-    fun readLogs(): Map<String, List<JSONObject>> {
-        val logs = linkedMapOf<String, MutableList<JSONObject>>()
-        readRowFiles("request-logs", logs)
-        logs.forEach { (table, list) -> mReport.info("rows to restore: $table = ${list.size}") }
-        return logs
     }
 
     /** 只返回归档内相对路径，避免技术摘要暴露本地缓存目录。 */
@@ -862,8 +851,8 @@ internal class BackupV3Reader(
     }
 
     /** 逐行读取通用表文档，解析失败时保留相对路径与行号供内部定位。 */
-    private fun readRowFiles(dir: String, target: MutableMap<String, MutableList<JSONObject>>) {
-        files(dir, ".jsonl").forEach { file ->
+    private fun readRowFiles() {
+        files("tables", ".jsonl").forEach { file ->
             val table = file.nameWithoutExtension
             if (BackupDatabaseCodec.isLocalOnlyDataTable(table)) return@forEach
             var lineNumber = 0
@@ -871,7 +860,7 @@ internal class BackupV3Reader(
                 lineNumber += 1
                 if (line.isNotBlank()) {
                     val row = at(file, lineNumber) { JSONObject(line) }
-                    target.getOrPut(table) { mutableListOf() }.add(row)
+                    add(table, row)
                 }
             }
         }

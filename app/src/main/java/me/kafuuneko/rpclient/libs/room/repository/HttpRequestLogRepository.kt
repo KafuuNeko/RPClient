@@ -1,0 +1,74 @@
+package me.kafuuneko.rpclient.libs.room.repository
+
+import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
+import me.kafuuneko.rpclient.libs.room.entity.HttpLogChunk
+import me.kafuuneko.rpclient.libs.room.entity.HttpRequestLog
+import me.kafuuneko.rpclient.libs.room.model.HttpLogOverview
+
+/**
+ * 独立的 HTTP 调试日志仓库。
+ * - 只在调试模式下接收原始字节，不经过模型日志的清洗及截断。
+ * - 插入和淘汰共用事务，正文通过外键跟随日志生命周期。
+ */
+class HttpRequestLogRepository(private val mDatabase: RequestLogDatabase) {
+    private val mDao = mDatabase.getHttpRequestLogDao()
+
+    /** 开始记录一次交换，关闭调试时不创建记录。 */
+    internal fun start(log: HttpRequestLog): Long? {
+        if (!AppModel.debugModeEnabled) return null
+        return mDatabase.runInTransaction<Long> {
+            val id = mDao.insert(log)
+            pruneOldLogsIfEnabled()
+            id
+        }
+    }
+
+    /** 同步响应头或终态，不能复活已清除的记录。 */
+    internal fun update(log: HttpRequestLog) {
+        if (AppModel.debugModeEnabled) mDao.update(log)
+    }
+
+    /** 按响应消费进度追加原始字节。 */
+    internal fun append(chunk: HttpLogChunk) {
+        if (AppModel.debugModeEnabled) mDao.append(chunk)
+    }
+
+    /** 开启自动淘汰时独立保留最近的 HTTP 请求。 */
+    fun pruneOldLogsIfEnabled() {
+        if (AppModel.debugLogAutoPruneEnabled) mDao.prune(MAX_LOGS)
+    }
+
+    /** 检查是否存在任意 HTTP 调试日志，用于区分筛选空态与整体空态。 */
+    fun hasAny(): Boolean = mDao.hasAny()
+
+    /** 读取分页摘要。 */
+    fun page(before: Long, limit: Int): List<HttpLogOverview> = mDao.page(before, limit)
+
+    /** 读取成功（2xx 且无异常）请求的分页摘要。 */
+    fun pageSuccess(before: Long, limit: Int): List<HttpLogOverview> =
+        mDao.pageSuccess(before, limit)
+
+    /** 读取失败（异常或 4xx/5xx）请求的分页摘要。 */
+    fun pageFailed(before: Long, limit: Int): List<HttpLogOverview> = mDao.pageFailed(before, limit)
+
+    /** 加载所选请求或响应的头部和一页正文。 */
+    fun detail(id: Long, response: Boolean, page: Long): HttpLogDetail =
+        inspect(id, response, page).detail
+
+    /** 加载所选交换的完整元信息、头部与单页正文，供调试详情页结构化展示。 */
+    fun inspect(id: Long, response: Boolean, page: Long): HttpLogInspection {
+        val log = requireNotNull(mDao.find(id)) { "HTTP log $id is unavailable." }
+        val detail = readHttpLogDetail(log, response, page) { position ->
+            mDao.chunk(id, response, position)
+        }
+        return HttpLogInspection(log = log, detail = detail)
+    }
+
+    /** 仅清除 HTTP 日志及正文，保留模型日志。 */
+    fun clear() = mDao.deleteAll()
+
+    private companion object {
+        const val MAX_LOGS = 150
+    }
+}

@@ -70,6 +70,7 @@ import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryGenerator
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyScheduler
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSpeakerSelector
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryPromptBuilder
+import me.kafuuneko.rpclient.libs.httplog.HttpLogInterceptor
 import me.kafuuneko.rpclient.libs.json.JsonExportRepository
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMClientFactory
@@ -110,6 +111,7 @@ import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.ContentSearchRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.HttpRequestLogRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRequestLogRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMTokenUsageRepository
@@ -196,8 +198,11 @@ class RPClientApp : Application() {
  * - 每个容器创建独立定义，隔离验证或多容器不能复用其他数据库的单例缓存。
  */
 internal fun createAppModules() = module {
+    singleOf(::HttpLogInterceptor)
     single {
+        val logs = get<HttpLogInterceptor>()
         OkHttpClient.Builder()
+            .apply { logs.install(this) }
             .connectTimeout(timeout = 30, unit = TimeUnit.SECONDS)
             .readTimeout(timeout = 120, unit = TimeUnit.SECONDS)
             .writeTimeout(timeout = 60, unit = TimeUnit.SECONDS)
@@ -267,7 +272,7 @@ internal fun createAppModules() = module {
     single { ToolCredentialRepository(get()) }
     singleOf(::McpRepository)
     singleOf(::ToolConfigTransferRepository)
-    single { ToolHttpEngine() }
+    single { ToolHttpEngine(logs = get()) }
     singleOf(::HttpAgentTools)
     single {
         val configurations = get<ToolConfigRepository>()
@@ -409,6 +414,7 @@ internal fun createAppModules() = module {
     singleOf(::ChatRepository)
     singleOf(::UserWritingRuntime)
     singleOf(::LLMRepository)
+    singleOf(::HttpRequestLogRepository)
     singleOf(::LLMRequestLogRepository)
     singleOf(::LLMTokenUsageRepository)
     singleOf(::FileRepository)
