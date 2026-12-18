@@ -2005,7 +2005,6 @@
     <string name="vector_dimensions">維度（選填，1–4096）</string>
     <string name="vector_verified">測試通過 · %1$d 維</string>
     <string name="vector_credentials">將取代所有憑證。自訂標頭每行一項（名稱: 值）。兩欄都留空可清除憑證。</string>
-    <string name="vector_flow">使用相容於 OpenAI 的介面。儲存時僅用固定文字測試，更改位址會清除原憑證。</string>
     <string name="vector_recall">世界書召回</string>
     <string name="vector_enable">啟用世界書語意召回</string>
     <string name="vector_recent">近期訊息數（1–10）</string>

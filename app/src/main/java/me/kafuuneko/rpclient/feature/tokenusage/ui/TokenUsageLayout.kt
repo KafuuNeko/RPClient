@@ -101,6 +101,8 @@ import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.RpStackedRatioBar
 import me.kafuuneko.rpclient.ui.widgets.RpTrendChartCard
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
+import me.kafuuneko.rpclient.ui.widgets.pageInteractiveTrackColor
+import me.kafuuneko.rpclient.ui.widgets.pageProgressIndicatorColor
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
 
 /**
@@ -589,13 +591,13 @@ private fun UsageGroupRankCard(index: Int, item: TokenUsageGroupItem) {
         ) {
             UsageGroupHeader(index, item)
 
-            // 极小占比保留最小可见宽度，右侧百分比仍显示实际值。
+            // 极小占比保留最小可见宽度，轨道与进度填充同步跟随页面透明度并保留最低可见度。
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(pageInteractiveTrackColor()),
             ) {
                 Box(
                     modifier = Modifier
@@ -606,7 +608,7 @@ private fun UsageGroupRankCard(index: Int, item: TokenUsageGroupItem) {
                             )
                         )
                         .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.primary),
+                        .background(pageProgressIndicatorColor(MaterialTheme.colorScheme.primary)),
                 )
             }
 

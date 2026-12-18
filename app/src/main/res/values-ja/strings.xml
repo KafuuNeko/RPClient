@@ -2006,7 +2006,6 @@
     <string name="vector_dimensions">次元数（任意、1～4096）</string>
     <string name="vector_verified">確認済み・%1$d 次元</string>
     <string name="vector_credentials">認証情報をすべて置き換えます。ヘッダーは 1 行に 1 つ（名前: 値）入力します。両方を空にすると削除します。</string>
-    <string name="vector_flow">OpenAI 互換 API を使用します。保存時に固定文でテストします。アドレスを変更すると以前の認証情報は消去されます。</string>
     <string name="vector_recall">ワールドブック検索</string>
     <string name="vector_enable">意味検索を有効にする</string>
     <string name="vector_recent">直近のメッセージ数（1～10）</string>

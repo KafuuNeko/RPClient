@@ -21,6 +21,8 @@ sealed class WorldBookEditUiState {
         val entryListState: WorldBookEntryListState = WorldBookEntryListState.from(form.entries),
         /** 当前世界书在默认向量化模型下的实时索引状态。 */
         val vectorIndex: VectorIndexStatus? = null,
+        /** 全局世界书语义召回总开关当前是否开启。 */
+        val globalVectorRecallEnabled: Boolean = false,
         /** 当前页面数据库或资源操作的加载状态。 */
         val loadState: WorldBookEditLoadState = WorldBookEditLoadState.None,
         /** 当前页面互斥展示的对话框状态。 */

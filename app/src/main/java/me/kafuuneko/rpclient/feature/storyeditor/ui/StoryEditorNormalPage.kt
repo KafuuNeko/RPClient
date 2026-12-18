@@ -65,6 +65,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
@@ -120,7 +121,10 @@ import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
 import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
+import me.kafuuneko.rpclient.ui.widgets.pageInteractivePillBorder
+import me.kafuuneko.rpclient.ui.widgets.pageInteractivePillColor
 import me.kafuuneko.rpclient.ui.widgets.pageSurfaceBlur
+import me.kafuuneko.rpclient.ui.widgets.pageTranslucentSecondaryTextColor
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
 
 /**
@@ -521,6 +525,7 @@ private fun SaveStatusMini(
 ) {
     // 紧凑状态指示沿用保存状态映射，不参与文档保存流程。
     val clickable = saveState == StorySaveState.Failed
+    val topBarOpacity = LocalPageTopBarOpacity.current
     val saveStatusColor = when (saveState) {
         StorySaveState.Failed,
         StorySaveState.Conflict -> MaterialTheme.colorScheme.errorContainer
@@ -530,18 +535,30 @@ private fun SaveStatusMini(
 
         StorySaveState.Saved -> MaterialTheme.colorScheme.surfaceVariant
     }
-    AppSurface(
-        modifier = Modifier.clickable(
-            enabled = clickable,
-            onClick = {
-                StoryEditorUiIntent.RetrySave.emit()
-            },
-        ),
+    Surface(
         shape = CircleShape,
-        color = saveStatusColor,
+        color = pageInteractivePillColor(
+            color = saveStatusColor,
+            opacity = topBarOpacity,
+        ),
+        border = if (topBarOpacity < 1f) {
+            pageInteractivePillBorder(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f),
+                opacity = topBarOpacity,
+            )
+        } else {
+            null
+        },
     ) {
         Box(
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier
+                .size(24.dp)
+                .clickable(
+                    enabled = clickable,
+                    onClick = {
+                        StoryEditorUiIntent.RetrySave.emit()
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             val saveStatusIcon = when (saveState) {
@@ -558,7 +575,7 @@ private fun SaveStatusMini(
                 StorySaveState.Dirty,
                 StorySaveState.Saving -> MaterialTheme.colorScheme.onSecondaryContainer
 
-                StorySaveState.Saved -> MaterialTheme.colorScheme.onSurfaceVariant
+                StorySaveState.Saved -> pageTranslucentSecondaryTextColor(topBarOpacity)
             }
             Icon(
                 imageVector = saveStatusIcon,
@@ -612,11 +629,23 @@ private fun StoryEditorRightDock(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
+            val bottomBarOpacity = LocalPageBottomBarOpacity.current
             // 顶部：字数微型指示
             if (!compactMode) {
-                AppSurface(
+                Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f * LocalPageBottomBarOpacity.current),
+                    color = pageInteractivePillColor(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                        opacity = bottomBarOpacity,
+                    ),
+                    border = if (bottomBarOpacity < 1f) {
+                        pageInteractivePillBorder(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+                            opacity = bottomBarOpacity,
+                        )
+                    } else {
+                        null
+                    },
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -648,33 +677,47 @@ private fun StoryEditorRightDock(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 // 灵感引导展开按钮
-                AppSurface(
-                    modifier = Modifier.clickable(
-                        enabled = contentState.editable && generationState is StoryGenerationState.Idle,
-                        onClick = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleGuidance()
-                        },
-                    ),
+                val guidanceActive =
+                    isGuidanceExpanded || continuationInputState.guidanceDraft.isNotBlank()
+                Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isGuidanceExpanded || continuationInputState.guidanceDraft.isNotBlank()) {
-                        MaterialTheme.colorScheme.primaryContainer
+                    color = pageInteractivePillColor(
+                        color = if (guidanceActive) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
+                        },
+                        opacity = bottomBarOpacity,
+                    ),
+                    border = if (bottomBarOpacity < 1f) {
+                        pageInteractivePillBorder(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+                            opacity = bottomBarOpacity,
+                        )
                     } else {
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
+                        null
                     },
                 ) {
                     Box(
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clickable(
+                                enabled = contentState.editable && generationState is StoryGenerationState.Idle,
+                                onClick = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleGuidance()
+                                },
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = stringResource(R.string.story_continuation_guidance),
                             modifier = Modifier.size(16.dp),
-                            tint = if (isGuidanceExpanded || continuationInputState.guidanceDraft.isNotBlank()) {
+                            tint = if (guidanceActive) {
                                 MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                pageTranslucentSecondaryTextColor(bottomBarOpacity)
                             },
                         )
                     }
@@ -750,10 +793,13 @@ private fun LandscapeGenerationAction(
         }
 
         StoryGenerationState.Preparing,
-        StoryGenerationState.Applying -> AppSurface(
+        StoryGenerationState.Applying -> Surface(
             modifier = Modifier.size(42.dp),
             shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
+            color = pageInteractivePillColor(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                opacity = LocalPageBottomBarOpacity.current,
+            ),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
@@ -808,20 +854,33 @@ private fun StoryEditorLandscapeCenterPane(
             horizontalArrangement = Arrangement.Start,
         ) {
             // 当前章节名称微胶囊
-            AppSurface(
-                modifier = Modifier.clickable(
-                    enabled = documentMatchesChapter
-                        && state.contentState.editable
-                        && state.generationState is StoryGenerationState.Idle,
-                    onClick = {
-                        StoryEditorUiIntent.OpenStoryOutline.emit()
-                    },
-                ),
+            val contentOpacity = LocalPageContentOpacity.current
+            Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f * LocalPageContentOpacity.current),
+                color = pageInteractivePillColor(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                    opacity = contentOpacity,
+                ),
+                border = if (contentOpacity < 1f) {
+                    pageInteractivePillBorder(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+                        opacity = contentOpacity,
+                    )
+                } else {
+                    null
+                },
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier
+                        .clickable(
+                            enabled = documentMatchesChapter
+                                && state.contentState.editable
+                                && state.generationState is StoryGenerationState.Idle,
+                            onClick = {
+                                StoryEditorUiIntent.OpenStoryOutline.emit()
+                            },
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -1089,9 +1148,21 @@ private fun CurrentChapterBar(
                 }
             }
             // 进入大纲的轻量胶囊按钮提示
-            AppSurface(
+            val contentOpacity = LocalPageContentOpacity.current
+            Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f * LocalPageContentOpacity.current),
+                color = pageInteractivePillColor(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                    opacity = contentOpacity,
+                ),
+                border = if (contentOpacity < 1f) {
+                    pageInteractivePillBorder(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                        opacity = contentOpacity,
+                    )
+                } else {
+                    null
+                },
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1126,8 +1197,9 @@ private fun SaveStatus(
     saveState: StorySaveState,
     emit: StoryEditorUiIntent.() -> Unit,
 ) {
-    // 保存状态只负责展示，失败后的操作继续通过原有意图处理。
+    // 保存状态跟随顶栏透明度并保留最低底色与细轮廓，避免出现实色黑块或 0% 透明下退化为裸字。
     val clickable = saveState == StorySaveState.Failed
+    val topBarOpacity = LocalPageTopBarOpacity.current
     val saveStatusColor = when (saveState) {
         StorySaveState.Failed,
         StorySaveState.Conflict -> MaterialTheme.colorScheme.errorContainer
@@ -1137,18 +1209,40 @@ private fun SaveStatus(
 
         StorySaveState.Saved -> MaterialTheme.colorScheme.surfaceVariant
     }
-    AppSurface(
-        modifier = Modifier.clickable(
-            enabled = clickable,
-            onClick = {
-                StoryEditorUiIntent.RetrySave.emit()
-            },
-        ),
+    val saveStatusContentColor = when (saveState) {
+        StorySaveState.Failed,
+        StorySaveState.Conflict -> MaterialTheme.colorScheme.onErrorContainer
+
+        StorySaveState.Dirty,
+        StorySaveState.Saving -> MaterialTheme.colorScheme.onSecondaryContainer
+
+        StorySaveState.Saved -> pageTranslucentSecondaryTextColor(topBarOpacity)
+    }
+    Surface(
         shape = RoundedCornerShape(percent = 50),
-        color = saveStatusColor,
+        color = pageInteractivePillColor(
+            color = saveStatusColor,
+            opacity = topBarOpacity,
+        ),
+        contentColor = saveStatusContentColor,
+        border = if (topBarOpacity < 1f) {
+            pageInteractivePillBorder(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f),
+                opacity = topBarOpacity,
+            )
+        } else {
+            null
+        },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            modifier = Modifier
+                .clickable(
+                    enabled = clickable,
+                    onClick = {
+                        StoryEditorUiIntent.RetrySave.emit()
+                    },
+                )
+                .padding(horizontal = 9.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1945,9 +2039,21 @@ private fun StoryGenerationStatusIcon() {
 /** 用弱强调胶囊展示当前生成任务已经持续的秒数。 */
 @Composable
 private fun StoryGenerationElapsedBadge(elapsedSeconds: Long) {
-    AppSurface(
+    val bottomBarOpacity = LocalPageBottomBarOpacity.current
+    Surface(
         shape = RoundedCornerShape(percent = 50),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.70f * LocalPageBottomBarOpacity.current),
+        color = pageInteractivePillColor(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.70f),
+            opacity = bottomBarOpacity,
+        ),
+        border = if (bottomBarOpacity < 1f) {
+            pageInteractivePillBorder(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+                opacity = bottomBarOpacity,
+            )
+        } else {
+            null
+        },
     ) {
         Text(
             text = stringResource(R.string.story_generation_elapsed_seconds, elapsedSeconds),

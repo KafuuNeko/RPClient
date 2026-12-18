@@ -2027,7 +2027,6 @@ Falhas: %2$d</string>
     <string name="vector_dimensions">Dimensões (opcional, 1–4096)</string>
     <string name="vector_verified">Verificado · %1$d dimensões</string>
     <string name="vector_credentials">Substitua todas as credenciais. Um cabeçalho por linha (Nome: valor). Deixe ambos os campos vazios para limpar.</string>
-    <string name="vector_flow">Use uma API compatível com a OpenAI. Ao salvar, um texto fixo é enviado para teste. Alterar o endereço remove as credenciais salvas.</string>
     <string name="vector_recall">Busca no livro do mundo</string>
     <string name="vector_enable">Ativar busca semântica</string>
     <string name="vector_recent">Mensagens recentes (1–10)</string>

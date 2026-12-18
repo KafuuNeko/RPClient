@@ -5,7 +5,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -170,8 +169,14 @@ private fun ChipInputHeader(
         }
         Surface(
             shape = RoundedCornerShape(8.dp),
-            color = accentColor.copy(alpha = 0.10f),
-            border = BorderStroke(width = 0.5.dp, color = accentColor.copy(alpha = 0.20f)),
+            color = pageInteractivePillColor(
+                color = accentColor.copy(alpha = 0.14f),
+                minAlpha = 0.08f,
+            ),
+            border = pageInteractivePillBorder(
+                color = accentColor.copy(alpha = 0.24f),
+                minAlpha = 0.12f,
+            ),
         ) {
             Text(
                 text = stringResource(R.string.chip_count, count),
@@ -224,6 +229,7 @@ private fun EditableInputChip(
     onEdit: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val opacity = generalOpacity(LocalGeneralSurfaceKind.current)
     InputChip(
         selected = false,
         onClick = { if (enabled) onEdit() },
@@ -248,13 +254,19 @@ private fun EditableInputChip(
         } else null,
         shape = RoundedCornerShape(10.dp),
         colors = InputChipDefaults.inputChipColors(
-            containerColor = accentColor.copy(alpha = 0.08f),
+            containerColor = pageInteractivePillColor(
+                color = accentColor.copy(alpha = 0.12f),
+                opacity = opacity,
+                minAlpha = 0.08f,
+            ),
             labelColor = MaterialTheme.colorScheme.onSurface,
         ),
         border = InputChipDefaults.inputChipBorder(
             enabled = enabled,
             selected = false,
-            borderColor = accentColor.copy(alpha = 0.22f),
+            borderColor = accentColor.copy(
+                alpha = (0.22f * opacity).coerceAtLeast(MIN_INTERACTIVE_PILL_BORDER_ALPHA),
+            ),
             borderWidth = 0.5.dp,
         ),
     )
@@ -262,6 +274,8 @@ private fun EditableInputChip(
 
 @Composable
 private fun AddInputChip(label: String, onClick: () -> Unit) {
+    val opacity = generalOpacity(LocalGeneralSurfaceKind.current)
+    val contentColor = pageTranslucentSecondaryTextColor(opacity)
     AssistChip(
         onClick = onClick,
         label = {
@@ -280,12 +294,18 @@ private fun AddInputChip(label: String, onClick: () -> Unit) {
         },
         shape = RoundedCornerShape(10.dp),
         colors = AssistChipDefaults.assistChipColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            containerColor = pageInteractivePillColor(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                opacity = opacity,
+            ),
+            labelColor = contentColor,
+            leadingIconContentColor = contentColor,
         ),
         border = AssistChipDefaults.assistChipBorder(
             enabled = true,
-            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(
+                alpha = (0.35f * opacity).coerceAtLeast(MIN_INTERACTIVE_PILL_BORDER_ALPHA),
+            ),
             borderWidth = 0.5.dp,
         ),
     )

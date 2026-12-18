@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -42,6 +41,7 @@ import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.LocalNetworkAccessBanner
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 
@@ -217,7 +217,7 @@ private fun ToolSettingsTopBar(
             },
         )
         if (state.busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            PageLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
     }
 }

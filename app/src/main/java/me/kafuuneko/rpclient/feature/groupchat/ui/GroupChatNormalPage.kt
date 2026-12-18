@@ -40,6 +40,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -96,6 +97,9 @@ import me.kafuuneko.rpclient.ui.widgets.ProviderStatusBanner
 import me.kafuuneko.rpclient.ui.widgets.SummaryBudgetNotice
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.RpAvatar
+import me.kafuuneko.rpclient.ui.widgets.RpMarqueeText
+import me.kafuuneko.rpclient.ui.widgets.pageInteractivePillBorder
+import me.kafuuneko.rpclient.ui.widgets.pageInteractivePillColor
 import me.kafuuneko.rpclient.ui.widgets.pageSurfaceBlur
 
 private const val AGENT_LIVE_GROUP_MESSAGE_ID = -100L
@@ -400,23 +404,38 @@ private fun CustomGroupChatTopBar(
             Spacer(modifier = Modifier.width(6.dp))
 
             // 群聊标题与副状态（发言策略与当前状态合一）。
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 4.dp),
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
+                    RpMarqueeText(
                         text = title,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(weight = 1f, fill = false),
                     )
                     if (agentEnabled) {
-                        AppSurface(
+                        val topBarOpacity = LocalPageTopBarOpacity.current
+                        // 顶栏徽章跟随顶栏透明度并保留最低底色与细轮廓，避免 0% 透明时退化为悬浮裸字。
+                        Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            color = pageInteractivePillColor(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                opacity = topBarOpacity,
+                            ),
+                            border = if (topBarOpacity < 1f) {
+                                pageInteractivePillBorder(
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                    opacity = topBarOpacity,
+                                )
+                            } else {
+                                null
+                            },
                         ) {
                             Text(
                                 text = stringResource(R.string.agent_title),
@@ -434,12 +453,10 @@ private fun CustomGroupChatTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
+                    RpMarqueeText(
                         text = "$strategyText • $statusText",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(weight = 1f, fill = false),
                     )
                     if (generating) {

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScatterPlot
 import androidx.compose.material.icons.rounded.Search
@@ -43,7 +44,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,6 +83,7 @@ import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionActions
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionIndicator
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton
@@ -188,6 +189,7 @@ private fun WorldBookEditNormal(
                     VectorRecallPanel(
                         form = state.form,
                         vectorIndex = state.vectorIndex,
+                        globalVectorRecallEnabled = state.globalVectorRecallEnabled,
                         enabled = enabled && !selectionMode,
                         emit = emit,
                     )
@@ -330,6 +332,7 @@ private fun BasicPanel(
 private fun VectorRecallPanel(
     form: WorldBookEditForm,
     vectorIndex: VectorIndexStatus?,
+    globalVectorRecallEnabled: Boolean,
     enabled: Boolean,
     emit: WorldBookEditUiIntent.() -> Unit,
 ) {
@@ -400,11 +403,38 @@ private fun VectorRecallPanel(
                 }
             }
             if (form.vectorEnabled == true) {
-                Text(
-                    text = stringResource(R.string.vector_book_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // 仅在全局语义召回关闭而本书强制开启时提示，采用琥珀色横幅突出未生效风险。
+                if (!globalVectorRecallEnabled) {
+                    AppSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = AccentAmberColor.copy(alpha = 0.12f),
+                        border = BorderStroke(
+                            width = 0.6.dp,
+                            color = AccentAmberColor.copy(alpha = 0.35f),
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = AccentAmberColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.vector_book_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = form.vectorThreshold,
                     onValueChange = { text ->
@@ -513,7 +543,7 @@ private fun VectorIndexSection(
             }
         }
         if (index.running) {
-            LinearProgressIndicator(
+            PageLinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(4.dp)),

@@ -2012,7 +2012,6 @@ Gagal: %2$d</string>
     <string name="vector_dimensions">Dimensi (opsional, 1–4096)</string>
     <string name="vector_verified">Terverifikasi · %1$d dimensi</string>
     <string name="vector_credentials">Ganti semua kredensial. Satu header per baris (Nama: nilai). Kosongkan kedua kolom untuk menghapus.</string>
-    <string name="vector_flow">Gunakan API yang kompatibel dengan OpenAI. Teks uji tetap dikirim saat menyimpan. Mengubah alamat akan menghapus kredensial lama.</string>
     <string name="vector_recall">Pencarian buku dunia</string>
     <string name="vector_enable">Aktifkan pencarian semantik</string>
     <string name="vector_recent">Pesan terbaru (1–10)</string>

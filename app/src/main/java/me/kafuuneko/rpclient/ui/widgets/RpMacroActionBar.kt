@@ -1,6 +1,6 @@
 package me.kafuuneko.rpclient.ui.widgets
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,18 +58,21 @@ fun RpMacroActionBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             macros.forEach { macro ->
+                // 宏快捷按钮保留最低底色与边框可见度，确保 0% 透明模式下仍有清晰可点击轮廓。
                 Surface(
-                    onClick = { onInsertMacro(macro) },
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border = BorderStroke(
-                        width = 0.5.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                    color = pageInteractivePillColor(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    ),
+                    border = pageInteractivePillBorder(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                     ),
                 ) {
                     Text(
                         text = macro,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .clickable(role = Role.Button, onClick = { onInsertMacro(macro) })
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,11 +54,12 @@ import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorDocument
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryMarkdownContent
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorUiIntent
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryGenerationState
-import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.LocalPageContentOpacity
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
+import me.kafuuneko.rpclient.ui.widgets.pageInteractivePillBorder
+import me.kafuuneko.rpclient.ui.widgets.pageInteractivePillColor
 
 /** 跨窗口布局保留原文选区及两个模式的原文定位锚点。 */
 internal class StoryMarkdownEditorController(val enabled: Boolean, initialPreview: Boolean = true) {
@@ -372,12 +374,24 @@ internal fun StoryPreviewScrollButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    // 长文预览的跳转操作由外层滚动容器执行，按钮不持有正文。
-    AppSurface(
+    // 悬浮快捷按钮跟随正文区透明度并保留最低底色与微轮廓，透明态去除实色投影避免出现硬边暗圈。
+    val opacity = LocalPageContentOpacity.current
+    Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shadowElevation = 3.dp,
+        color = pageInteractivePillColor(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            opacity = opacity,
+        ),
+        border = if (opacity < 1f) {
+            pageInteractivePillBorder(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                opacity = opacity,
+            )
+        } else {
+            null
+        },
+        shadowElevation = if (opacity < 1f) 0.dp else 3.dp,
     ) {
         IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
             Icon(

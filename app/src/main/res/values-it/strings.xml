@@ -2002,7 +2002,6 @@ Non riusciti: %2$d</string>
     <string name="vector_dimensions">Dimensioni (facoltativo, 1–4096)</string>
     <string name="vector_verified">Verificato · %1$d dimensioni</string>
     <string name="vector_credentials">Sostituisci tutte le credenziali. Una intestazione per riga (Nome: valore). Lascia vuoti entrambi i campi per cancellarle.</string>
-    <string name="vector_flow">Usa un’API compatibile con OpenAI. Al salvataggio viene inviato un testo di prova fisso. Cambiando indirizzo si cancellano le credenziali salvate.</string>
     <string name="vector_recall">Ricerca nel libro del mondo</string>
     <string name="vector_enable">Attiva ricerca semantica</string>
     <string name="vector_recent">Messaggi recenti (1–10)</string>

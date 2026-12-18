@@ -2012,7 +2012,6 @@ Thất bại: %2$d</string>
     <string name="vector_dimensions">Số chiều (tùy chọn, 1–4096)</string>
     <string name="vector_verified">Đã kiểm tra · %1$d chiều</string>
     <string name="vector_credentials">Thay tất cả thông tin xác thực. Mỗi dòng một tiêu đề (Tên: giá trị). Để trống cả hai ô để xóa.</string>
-    <string name="vector_flow">Dùng API tương thích với OpenAI. Khi lưu, ứng dụng sẽ gửi đoạn văn cố định để kiểm tra. Đổi địa chỉ sẽ xóa thông tin xác thực cũ.</string>
     <string name="vector_recall">Tìm trong sách thế giới</string>
     <string name="vector_enable">Bật tìm kiếm ngữ nghĩa</string>
     <string name="vector_recent">Tin nhắn gần đây (1–10)</string>

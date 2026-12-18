@@ -2033,7 +2033,6 @@
     <string name="vector_dimensions">Размерность (необязательно, 1–4096)</string>
     <string name="vector_verified">Проверено · размерность %1$d</string>
     <string name="vector_credentials">Замените все данные доступа. По одному заголовку в строке (Имя: значение). Для удаления оставьте оба поля пустыми.</string>
-    <string name="vector_flow">Используйте API, совместимый с OpenAI. При сохранении отправляется фиксированный тестовый текст. Смена адреса удаляет прежние данные авторизации.</string>
     <string name="vector_recall">Поиск по книге мира</string>
     <string name="vector_enable">Включить смысловой поиск</string>
     <string name="vector_recent">Последние сообщения (1–10)</string>

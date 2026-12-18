@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.memoryedit.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -1146,6 +1148,7 @@ private fun InheritedEntryCard(
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 CharacterMemoryShortcutPill(
                     text = owner.name,
@@ -1188,10 +1191,8 @@ private fun CharacterMemoryShortcutPill(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    // 带角色图标与右箭头的轻强调胶囊，明确提示点击可进入对应角色的通用记忆编辑器。
+    // 带角色图标与右箭头的轻强调胶囊，使用内层 clickable 避免可点击 Surface 注入 48dp 最小高度导致与同行标签错位。
     AppSurface(
-        onClick = onClick,
-        enabled = enabled,
         shape = RoundedCornerShape(9.dp),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
         border = BorderStroke(
@@ -1200,7 +1201,9 @@ private fun CharacterMemoryShortcutPill(
         ),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {

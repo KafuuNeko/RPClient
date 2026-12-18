@@ -26,6 +26,7 @@ import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
 import me.kafuuneko.rpclient.libs.vector.VectorIndexManager
 import me.kafuuneko.rpclient.libs.vector.VectorIndexRequest
 import me.kafuuneko.rpclient.libs.vector.VectorIndexStatus
+import me.kafuuneko.rpclient.libs.vector.VectorRepository
 import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 import org.koin.core.component.KoinComponent
@@ -45,15 +46,17 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
     WorldBookEditUiState.None
 ), KoinComponent {
     private val mIndex by inject<VectorIndexManager>()
+    private val mVectors by inject<VectorRepository>()
     private val mLorebookRepository by inject<LorebookRepository>()
     private var mIndexStatuses: Map<Long, VectorIndexStatus> = emptyMap()
+    private var mGlobalVectorRecallEnabled: Boolean = false
     private var mPendingIndex: VectorIndexRequest? = null
 
-    /** 初始化编辑页，依据是否传入世界书 ID 加载已有数据或开启新建表单，并订阅向量索引状态。 */
+    /** 初始化编辑页，依据是否传入世界书 ID 加载已有数据或开启新建表单，并订阅向量索引与全局召回开关状态。 */
     @UiIntentObserver(WorldBookEditUiIntent.Init::class)
     private suspend fun onInit(intent: WorldBookEditUiIntent.Init) {
         if (!isStateOf<WorldBookEditUiState.None>()) return
-        // 初始进入加载中状态，并持续观察当前世界书对应的向量索引任务进度。
+        // 初始进入加载中状态，并持续观察向量索引进度与全局语义召回总开关。
         WorldBookEditUiState.Normal(
             mode = if (intent.lorebookId == null) WorldBookEditMode.Create else WorldBookEditMode.Edit,
             form = WorldBookEditForm(),
@@ -67,20 +70,33 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
                 syncVectorIndexStatus()
             }
         }
-        // 在 IO 线程拉取指定世界书及其所有条目。
-        val form = intent.lorebookId?.let { lorebookId ->
-            withContext(Dispatchers.IO) {
+        viewModelScope.launch {
+            mVectors.changes.catch {
+                // 全局设置流异常时维持当前缓存，避免干扰世界书编辑流程。
+            }.collect { settings ->
+                mGlobalVectorRecallEnabled = settings?.preferences?.enabled == true
+                syncGlobalVectorRecallState()
+            }
+        }
+        // 在 IO 线程拉取指定世界书及其条目，并同步读取当前全局语义召回开关避免首帧闪烁。
+        val (form, globalRecallEnabled) = withContext(Dispatchers.IO) {
+            val loadedForm = intent.lorebookId?.let { lorebookId ->
                 val lorebook =
-                    mLorebookRepository.getLorebookById(lorebookId) ?: return@withContext null
+                    mLorebookRepository.getLorebookById(lorebookId) ?: return@let null
                 val entries = mLorebookRepository.getEntriesByLorebookId(lorebookId)
                 WorldBookEditForm.from(lorebook, entries)
-            }
-        } ?: WorldBookEditForm()
-        // 构建正常编辑态并记录初始对比基准，同时关联本书的实时索引快照。
+            } ?: WorldBookEditForm()
+            val recallEnabled =
+                runCatching { mVectors.settings().preferences.enabled }.getOrDefault(false)
+            loadedForm to recallEnabled
+        }
+        mGlobalVectorRecallEnabled = globalRecallEnabled
+        // 构建正常编辑态并记录初始对比基准，同时关联本书的实时索引快照与全局召回状态。
         WorldBookEditUiState.Normal(
             mode = if (form.isNew) WorldBookEditMode.Create else WorldBookEditMode.Edit,
             form = form,
             vectorIndex = currentVectorIndex(form.id),
+            globalVectorRecallEnabled = mGlobalVectorRecallEnabled,
         ).setup()
     }
 
@@ -498,6 +514,14 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
         val next = currentVectorIndex(state.form.id)
         if (state.vectorIndex != next) {
             state.copy(vectorIndex = next).setup()
+        }
+    }
+
+    /** 将最新的全局语义召回总开关同步到当前世界书编辑态。 */
+    private fun syncGlobalVectorRecallState() {
+        val state = getOrNull<WorldBookEditUiState.Normal>() ?: return
+        if (state.globalVectorRecallEnabled != mGlobalVectorRecallEnabled) {
+            state.copy(globalVectorRecallEnabled = mGlobalVectorRecallEnabled).setup()
         }
     }
 

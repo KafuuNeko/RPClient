@@ -31,7 +31,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +53,7 @@ import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.LocalNetworkAccessBanner
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
 import me.kafuuneko.rpclient.ui.widgets.PageButton
 import me.kafuuneko.rpclient.ui.widgets.PageSwitch
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
@@ -102,7 +102,7 @@ internal fun McpServerListScreen(
                     },
                 )
                 if (busy) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    PageLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
         },

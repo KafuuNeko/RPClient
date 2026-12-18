@@ -53,12 +53,17 @@ fun <T> RpSegmentedTabs(
     tabLabel: @Composable (T) -> String,
     modifier: Modifier = Modifier,
 ) {
+    val opacity = generalOpacity(PageSurfaceKind.TopBar)
+    // 低不透明度时适度提高外槽基础占比，避免与 0.45 二次叠乘导致玻璃底板过早消失；完全透明时仍归零。
+    val containerBaseAlpha = 0.82f + (0.45f - 0.82f) * opacity.coerceIn(0f, 1f)
+    // 高透明壁纸下将未选中标签色平滑抬升至主前景色，避免次级灰字与浅色壁纸融合难以辨认。
+    val unselectedLabelColor = pageTranslucentSecondaryTextColor(opacity)
     // 与角色编辑页统一使用顶部区域参数，避免内容区与顶部区设置不同而出现样式差异。
     AppSurface(
         kind = PageSurfaceKind.TopBar,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = containerBaseAlpha),
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -116,7 +121,7 @@ fun <T> RpSegmentedTabs(
                                     color = if (isSelected) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                        unselectedLabelColor
                                     },
                                     maxLines = 1,
                                     softWrap = false,

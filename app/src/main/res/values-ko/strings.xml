@@ -2005,7 +2005,6 @@
     <string name="vector_dimensions">차원 수(선택, 1~4096)</string>
     <string name="vector_verified">확인됨 · %1$d차원</string>
     <string name="vector_credentials">모든 인증 정보를 교체합니다. 헤더는 한 줄에 하나씩 입력하세요(이름: 값). 두 필드를 비우면 삭제됩니다.</string>
-    <string name="vector_flow">OpenAI 호환 API를 사용합니다. 저장 시 고정된 문구로 테스트합니다. 주소를 바꾸면 기존 인증 정보가 지워집니다.</string>
     <string name="vector_recall">월드북 검색</string>
     <string name="vector_enable">의미 기반 검색 사용</string>
     <string name="vector_recent">최근 메시지 수(1~10)</string>

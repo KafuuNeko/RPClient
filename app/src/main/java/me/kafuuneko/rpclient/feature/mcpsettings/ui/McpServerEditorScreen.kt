@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +58,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpSecretEditMode
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpTransportType
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
@@ -140,7 +140,7 @@ internal fun McpServerEditorScreen(
             },
         )
         if (busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            PageLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
         RpLazyColumn(

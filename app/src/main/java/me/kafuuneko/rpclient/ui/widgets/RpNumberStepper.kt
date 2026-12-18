@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -116,20 +117,22 @@ fun RpNumberStepper(
                     )
                 }
 
-                AppSurface(
-                    modifier = Modifier
-                        .widthIn(min = 52.dp)
-                        .clickable(enabled = enabled, onClick = { showDialog = true }),
+                // 数值胶囊保留最低底色与边框可见度，确保 0% 透明模式下仍清晰表达可点击编辑区域。
+                Surface(
+                    modifier = Modifier.widthIn(min = 52.dp),
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(
-                        width = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
+                    color = pageInteractivePillColor(
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    ),
+                    border = pageInteractivePillBorder(
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
                     ),
                 ) {
                     Text(
                         text = value.ifBlank { "0" },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .clickable(enabled = enabled, onClick = { showDialog = true })
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,

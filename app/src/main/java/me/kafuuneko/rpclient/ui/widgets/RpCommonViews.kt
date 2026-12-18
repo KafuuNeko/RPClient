@@ -575,16 +575,21 @@ fun RpSettingsValueTile(
         modifier = modifier,
         onClick = onClick,
         trailing = {
+            val opacity = generalOpacity(LocalGeneralSurfaceKind.current)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                // 数值胶囊跟随区域透明度并保留最低底色与边框，防止高透明模式下退化为无边界文本。
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                    border = BorderStroke(
-                        width = 0.5.dp,
+                    color = pageInteractivePillColor(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        opacity = opacity,
+                    ),
+                    border = pageInteractivePillBorder(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                        opacity = opacity,
                     ),
                 ) {
                     Text(
@@ -598,7 +603,9 @@ fun RpSettingsValueTile(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
+                    tint = pageTranslucentSecondaryTextColor(opacity).copy(
+                        alpha = if (opacity < 1f) 0.72f else 0.50f,
+                    ),
                     modifier = Modifier.size(18.dp),
                 )
             }

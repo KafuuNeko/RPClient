@@ -2016,7 +2016,6 @@
     <string name="vector_dimensions">Dimensionen (optional, 1–4096)</string>
     <string name="vector_verified">Geprüft · %1$d Dimensionen</string>
     <string name="vector_credentials">Alle Zugangsdaten ersetzen. Ein Header je Zeile (Name: Wert). Zum Löschen beide Felder leer lassen.</string>
-    <string name="vector_flow">OpenAI-kompatible API verwenden. Beim Speichern wird ein fester Testtext gesendet. Eine neue Adresse löscht die gespeicherten Zugangsdaten.</string>
     <string name="vector_recall">Weltbuchsuche</string>
     <string name="vector_enable">Semantische Suche aktivieren</string>
     <string name="vector_recent">Letzte Nachrichten (1–10)</string>

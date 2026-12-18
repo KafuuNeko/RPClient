@@ -103,7 +103,7 @@ internal fun generalOpacity(kind: PageSurfaceKind): Float =
  * - 加深量随区域透明度平滑增加，最终仍统一乘以用户的不透明度，完全透明时不留底板。
  */
 @Composable
-private fun nestedSurfaceColor(color: Color, opacity: Float): Color {
+internal fun nestedSurfaceColor(color: Color, opacity: Float): Color {
     val shouldKeepOriginalColor = !LocalGeneralPageSurfaces.current
         || !LocalPageSurfaceCovered.current
         || LocalAppDarkTheme.current

@@ -2007,7 +2007,6 @@
     <string name="vector_dimensions">维度（选填，1–4096）</string>
     <string name="vector_verified">测试通过 · %1$d 维</string>
     <string name="vector_credentials">将替换全部凭据。自定义请求头每行一项（名称: 值）。两项都留空可清除凭据。</string>
-    <string name="vector_flow">使用兼容 OpenAI 的接口。保存时仅用固定文本测试，更改地址会清除原凭据。</string>
     <string name="vector_recall">世界书召回</string>
     <string name="vector_enable">启用世界书语义召回</string>
     <string name="vector_recent">最近消息数（1–10）</string>

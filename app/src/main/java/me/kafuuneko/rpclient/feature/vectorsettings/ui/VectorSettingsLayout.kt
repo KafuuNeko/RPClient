@@ -57,7 +57,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -111,6 +110,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
 import me.kafuuneko.rpclient.ui.widgets.PageButton
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
@@ -210,7 +210,7 @@ private fun SettingsContent(
                     },
                 )
                 if (state.busy) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    PageLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
         },
@@ -721,17 +721,11 @@ private fun LazyListScope.endpointItems(
                 onClick = { Intent.EditCredentials.emit() },
                 trailing = { VectorChevron() },
             )
-            RpSettingsDivider(startIndent = false)
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.vector_flow),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                )
-                if (!state.dirty && state.dimension != null) {
+            if (!state.dirty && state.dimension != null) {
+                RpSettingsDivider(startIndent = false)
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
                     VectorStatusPill(
                         text = stringResource(R.string.vector_verified, state.dimension),
                         color = AccentEmeraldColor,

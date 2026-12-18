@@ -2024,7 +2024,6 @@
     <string name="vector_dimensions">Dimensiones (opcional, 1–4096)</string>
     <string name="vector_verified">Verificado · %1$d dimensiones</string>
     <string name="vector_credentials">Reemplaza todas las credenciales. Una cabecera por línea (Nombre: valor). Deja ambos campos vacíos para borrarlas.</string>
-    <string name="vector_flow">Usa una API compatible con OpenAI. Al guardar se prueba con un texto fijo. Cambiar la dirección borra las credenciales anteriores.</string>
     <string name="vector_recall">Búsqueda en el libro del mundo</string>
     <string name="vector_enable">Activar búsqueda semántica</string>
     <string name="vector_recent">Mensajes recientes (1–10)</string>

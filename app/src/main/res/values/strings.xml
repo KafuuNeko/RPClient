@@ -2023,7 +2023,6 @@
     <string name="vector_dimensions">Dimensions (optional, 1–4096)</string>
     <string name="vector_verified">Verified · %1$d dimensions</string>
     <string name="vector_credentials">Replace all credentials. Enter one header per line (Name: value). Leave both fields empty to clear.</string>
-    <string name="vector_flow">Use an OpenAI-compatible API. Saving tests a fixed text. Changing the address removes saved credentials.</string>
     <string name="vector_recall">World book recall</string>
     <string name="vector_enable">Enable semantic recall</string>
     <string name="vector_recent">Recent messages (1–10)</string>

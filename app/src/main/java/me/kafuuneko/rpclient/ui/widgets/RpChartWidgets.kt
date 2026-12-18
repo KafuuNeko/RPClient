@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -137,13 +139,13 @@ fun RpStackedRatioBar(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // 分段进度条主体
+        // 分段进度条主体：轨道与各分段同步跟随页面透明度并保留最低可见度。
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(barHeight)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(pageInteractiveTrackColor()),
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 segments.forEach { segment ->
@@ -159,7 +161,7 @@ fun RpStackedRatioBar(
                             modifier = Modifier
                                 .weight(animatedRatio.coerceAtLeast(0.005f))
                                 .fillMaxHeight()
-                                .background(segment.color),
+                                .background(pageProgressIndicatorColor(segment.color)),
                         )
                     }
                 }
@@ -352,10 +354,17 @@ fun RpChartModeToggle(
     lineLabel: String,
     modifier: Modifier = Modifier,
 ) {
+    val opacity = generalOpacity(LocalGeneralSurfaceKind.current)
+    // 外槽底色跟随页面透明度并保留最低可见度，避免高透明卡片内出现实色暗块或完全隐身。
+    val trackColor = pageInteractivePillColor(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f),
+        opacity = opacity,
+        minAlpha = MIN_CHART_TOGGLE_TRACK_ALPHA,
+    )
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f))
+            .background(trackColor)
             .padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -363,12 +372,14 @@ fun RpChartModeToggle(
             selected = currentMode == RpChartMode.Bar,
             icon = Icons.Rounded.BarChart,
             text = barLabel,
+            opacity = opacity,
             onClick = { onModeSelected(RpChartMode.Bar) },
         )
         RpChartToggleChip(
             selected = currentMode == RpChartMode.Line,
             icon = Icons.AutoMirrored.Rounded.ShowChart,
             text = lineLabel,
+            opacity = opacity,
             onClick = { onModeSelected(RpChartMode.Line) },
         )
     }
@@ -379,37 +390,61 @@ private fun RpChartToggleChip(
     selected: Boolean,
     icon: ImageVector,
     text: String,
+    opacity: Float,
     onClick: () -> Unit,
 ) {
-    AppSurface(
-        shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-        border = if (selected) BorderStroke(
-            width = 0.5.dp,
+    // 选中项胶囊保留高于外槽的最低不透明度，并在高透明模式下抬升未选中文字对比度。
+    val selectedFill = if (selected) {
+        pageInteractivePillColor(
+            color = MaterialTheme.colorScheme.surface,
+            opacity = opacity,
+            minAlpha = MIN_CHART_TOGGLE_CHIP_OPACITY,
+        )
+    } else {
+        Color.Transparent
+    }
+    val unselectedColor = pageTranslucentSecondaryTextColor(opacity)
+    val selectedBorder = if (selected) {
+        pageInteractivePillBorder(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
-        ) else null,
-        modifier = Modifier.clickable(onClick = onClick),
+            opacity = opacity,
+        )
+    } else {
+        null
+    }
+    Surface(
+        shape = CircleShape,
+        color = selectedFill,
+        border = selectedBorder,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier
+                .clickable(role = Role.Tab, onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (selected) MaterialTheme.colorScheme.primary else unselectedColor,
                 modifier = Modifier.size(14.dp),
             )
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else unselectedColor,
             )
         }
     }
 }
+
+/** 微型图表切换外槽的最低有效透明度。 */
+private const val MIN_CHART_TOGGLE_TRACK_ALPHA = 0.16f
+
+/** 微型图表切换选中胶囊的最低有效透明度，略高于外槽下限以保持选中态辨识度。 */
+private const val MIN_CHART_TOGGLE_CHIP_OPACITY = 0.26f
 
 /**
  * 通用可横向平滑滚动的柱状图组件。

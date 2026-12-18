@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,6 +115,7 @@ internal fun CharacterMemoryCard(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     val countLabel = stringResource(R.string.memory_count, item.count)
                     if (item.count > 0) {
@@ -160,8 +162,8 @@ private fun LinkedSessionsPill(
     } else {
         stringResource(R.string.memory_character_sessions_count, sessionCount)
     }
+    // 改用非可点击 AppSurface 配合内层 clickable，避免 Material 3 可点击 Surface 强制 48dp 最小触控高度导致在 FlowRow 中错位。
     AppSurface(
-        onClick = onClick,
         shape = RoundedCornerShape(9.dp),
         color = if (hasSessionMemories) {
             AccentSkyColor.copy(alpha = 0.12f)
@@ -178,7 +180,9 @@ private fun LinkedSessionsPill(
         ),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -277,6 +281,7 @@ internal fun ConversationMemoryCard(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     val countLabel = stringResource(R.string.memory_count, item.memoryCount)
                     if (item.memoryCount > 0) {

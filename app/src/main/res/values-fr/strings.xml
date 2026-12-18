@@ -2023,7 +2023,6 @@
     <string name="vector_dimensions">Dimensions (facultatif, 1–4096)</string>
     <string name="vector_verified">Vérifié · %1$d dimensions</string>
     <string name="vector_credentials">Remplacez tous les identifiants. Un en-tête par ligne (Nom: valeur). Laissez les deux champs vides pour les effacer.</string>
-    <string name="vector_flow">Utilisez une API compatible OpenAI. Un texte fixe est envoyé pour le test à l’enregistrement. Modifier l’adresse efface les identifiants précédents.</string>
     <string name="vector_recall">Recherche dans le livre du monde</string>
     <string name="vector_enable">Activer la recherche sémantique</string>
     <string name="vector_recent">Messages récents (1–10)</string>

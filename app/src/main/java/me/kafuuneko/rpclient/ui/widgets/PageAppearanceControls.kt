@@ -5,8 +5,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.SelectableChipElevation
 import androidx.compose.material3.SliderColors
@@ -24,6 +26,8 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -180,7 +184,7 @@ fun pageOutlinedTextFieldColors(colors: TextFieldColors = OutlinedTextFieldDefau
     // 会话及故事编辑页自行绘制底板，未启用通用容器装饰时仍需读取页面区域参数。
     val opacity = (LocalDialogControlOpacity.current
         ?: LocalPageBackground.current?.settings?.surfaceOpacity(LocalGeneralSurfaceKind.current)
-        ?: 1f).coerceAtLeast(0.1f)
+        ?: 1f).coerceAtLeast(MIN_INTERACTIVE_SURFACE_OPACITY)
     return colors.copy(
         focusedContainerColor = colors.focusedContainerColor.copy(alpha = colors.focusedContainerColor.alpha * opacity),
         unfocusedContainerColor = colors.unfocusedContainerColor.copy(alpha = colors.unfocusedContainerColor.alpha * opacity),
@@ -193,10 +197,150 @@ fun pageOutlinedTextFieldColors(colors: TextFieldColors = OutlinedTextFieldDefau
     )
 }
 
+/**
+ * 不定进度线性进度条：前景与轨道均跟随所属区域透明度并保留最低可见度，避免高透明页面出现生硬实色条或完全消失。
+ */
+@Composable
+fun PageLinearProgressIndicator(
+    modifier: Modifier = Modifier,
+    color: Color = ProgressIndicatorDefaults.linearColor,
+    trackColor: Color = ProgressIndicatorDefaults.linearTrackColor,
+    strokeCap: StrokeCap = ProgressIndicatorDefaults.LinearStrokeCap,
+) {
+    LinearProgressIndicator(
+        modifier = modifier,
+        color = pageProgressIndicatorColor(color),
+        trackColor = pageInteractiveTrackColor(trackColor),
+        strokeCap = strokeCap,
+    )
+}
+
+/**
+ * 确定进度线性进度条：沿用与不定进度条一致的区域透明度与最低可见度下限。
+ */
+@Composable
+fun PageLinearProgressIndicator(
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    color: Color = ProgressIndicatorDefaults.linearColor,
+    trackColor: Color = ProgressIndicatorDefaults.linearTrackColor,
+    strokeCap: StrokeCap = ProgressIndicatorDefaults.LinearStrokeCap,
+) {
+    LinearProgressIndicator(
+        progress = progress,
+        modifier = modifier,
+        color = pageProgressIndicatorColor(color),
+        trackColor = pageInteractiveTrackColor(trackColor),
+        strokeCap = strokeCap,
+    )
+}
+
+/**
+ * 进度轨道与占比底槽底色跟随所属区域透明度，并保留最低可见度以避免完全透明时失去边界。
+ * - 亮色半透明卡片内自动复用 [nestedSurfaceColor] 拉开轨道与父底板色差。
+ * - [minAlpha] 可为自带基础 alpha 的轨道提供最终透明度下限，同时不超过原色自身的 alpha。
+ */
+@Composable
+fun pageInteractiveTrackColor(
+    color: Color = MaterialTheme.colorScheme.surfaceVariant,
+    minOpacity: Float = MIN_PROGRESS_TRACK_OPACITY,
+    minAlpha: Float = 0f,
+): Color {
+    val opacity = generalOpacity(LocalGeneralSurfaceKind.current).coerceAtLeast(minOpacity)
+    val resolvedAlpha = (color.alpha * opacity).coerceAtLeast(minAlpha.coerceAtMost(color.alpha))
+    return nestedSurfaceColor(color, opacity).copy(alpha = resolvedAlpha)
+}
+
+/**
+ * 交互徽章与数值胶囊的半透明底色：随所在区域透明度平滑过渡，并保留最低有效底色，避免 0% 透明时退化为无边界裸文本。
+ *
+ * @param color 控件在完全不透明时的原始底色（可包含基础 alpha）。
+ * @param opacity 当前所属区域不透明度，默认自动读取页面或弹窗上下文；会话顶栏等独立透明度场景可显式传入。
+ * @param minAlpha 最低有效底色 alpha，不会超过原色自身的 alpha。
+ */
+@Composable
+fun pageInteractivePillColor(
+    color: Color,
+    opacity: Float = generalOpacity(LocalGeneralSurfaceKind.current),
+    minAlpha: Float = MIN_INTERACTIVE_PILL_ALPHA,
+): Color {
+    val clampedOpacity = opacity.coerceIn(0f, 1f)
+    val effectiveMin = minAlpha.coerceAtMost(color.alpha)
+    val resolvedAlpha = (color.alpha * clampedOpacity).coerceAtLeast(effectiveMin)
+    return nestedSurfaceColor(color, clampedOpacity).copy(alpha = resolvedAlpha)
+}
+
+/**
+ * 交互徽章与数值胶囊的细描边：随所属区域透明度衰减，并在完全透明模式下保留柔和轮廓边界。
+ *
+ * @param color 描边在不透明时的原始颜色。
+ * @param width 描边宽度，默认 `0.5.dp`。
+ * @param opacity 当前所属区域不透明度，默认自动读取页面或弹窗上下文。
+ * @param minAlpha 描边最低有效 alpha，不会超过原色自身的 alpha。
+ */
+@Composable
+fun pageInteractivePillBorder(
+    color: Color,
+    width: Dp = 0.5.dp,
+    opacity: Float = generalOpacity(LocalGeneralSurfaceKind.current),
+    minAlpha: Float = MIN_INTERACTIVE_PILL_BORDER_ALPHA,
+): BorderStroke {
+    val clampedOpacity = opacity.coerceIn(0f, 1f)
+    val effectiveMin = minAlpha.coerceAtMost(color.alpha)
+    val resolvedAlpha = (color.alpha * clampedOpacity).coerceAtLeast(effectiveMin)
+    return BorderStroke(width = width, color = color.copy(alpha = resolvedAlpha))
+}
+
+/**
+ * 进度条与占比条前景随区域透明度柔和过渡，但保留更高的可见度下限，确保加载和占比信号在壁纸上仍清晰可辨。
+ */
+@Composable
+fun pageProgressIndicatorColor(
+    color: Color = MaterialTheme.colorScheme.primary,
+    minOpacity: Float = MIN_PROGRESS_INDICATOR_OPACITY,
+): Color {
+    val opacity = generalOpacity(LocalGeneralSurfaceKind.current).coerceAtLeast(minOpacity)
+    return color.copy(alpha = color.alpha * opacity)
+}
+
+/**
+ * 半透明表面上的次级交互文字色：不透明时保持 [onSurfaceVariant] 层级，高透明时平滑抬升至 [onSurface] 以防融入壁纸。
+ */
+@Composable
+internal fun pageTranslucentSecondaryTextColor(opacity: Float): Color {
+    val clamped = opacity.coerceIn(0f, 1f)
+    if (clamped >= 1f) return MaterialTheme.colorScheme.onSurfaceVariant
+    val variantRatio = ((clamped - SECONDARY_TEXT_FULL_CONTRAST_THRESHOLD) /
+        (1f - SECONDARY_TEXT_FULL_CONTRAST_THRESHOLD)).coerceIn(0f, 1f)
+    return lerp(
+        start = MaterialTheme.colorScheme.onSurface,
+        stop = MaterialTheme.colorScheme.onSurfaceVariant,
+        fraction = variantRatio,
+    )
+}
+
 /** 交互轨道和输入边框最多衰减 90%，避免内容区完全透明时失去操作边界。 */
 @Composable
 private fun interactiveSurfaceOpacity(): Float =
-    generalOpacity(LocalGeneralSurfaceKind.current).coerceAtLeast(0.1f)
+    generalOpacity(LocalGeneralSurfaceKind.current).coerceAtLeast(MIN_INTERACTIVE_SURFACE_OPACITY)
+
+/** 交互轨道、开关与边框的最低相对不透明度。 */
+internal const val MIN_INTERACTIVE_SURFACE_OPACITY = 0.1f
+
+/** 进度条与占比条背景轨道的最低相对不透明度，确保 0% 透明时轨道轮廓依然清晰。 */
+internal const val MIN_PROGRESS_TRACK_OPACITY = 0.16f
+
+/** 交互徽章与数值胶囊的最低有效底色透明度，防止完全透明时退化为裸文本。 */
+internal const val MIN_INTERACTIVE_PILL_ALPHA = 0.20f
+
+/** 交互徽章与数值胶囊描边的最低有效透明度，在高透明壁纸上保持清晰轮廓。 */
+internal const val MIN_INTERACTIVE_PILL_BORDER_ALPHA = 0.14f
+
+/** 进度条与占比条前景的最低相对不透明度。 */
+internal const val MIN_PROGRESS_INDICATOR_OPACITY = 0.45f
+
+/** 背景不透明度低于该阈值时，分段标签等次级交互文字切换为完整主前景色以保证对比度。 */
+private const val SECONDARY_TEXT_FULL_CONTRAST_THRESHOLD = 0.35f
 
 /** 嵌套控件复用父底板的模糊，独立控件才需要局部取样。 */
 @Composable
