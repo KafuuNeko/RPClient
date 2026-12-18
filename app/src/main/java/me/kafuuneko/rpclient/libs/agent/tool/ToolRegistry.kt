@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
+import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import com.google.gson.JsonObject
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -11,11 +12,12 @@ class RegisteredAgentTool internal constructor(
     val snapshotJson: String,
     val digest: String,
     internal val handler: AgentTool,
+    internal val search: WebSearchPlan? = null,
 )
 
 /**
  * 通过依赖注入集合建立稳定工具目录。
- * - 启动时拒绝 ID、模型函数名冲突及非法 Schema。
+ * - 拒绝重复 ID 和非法 Schema，外部工具重名时用稳定别名保留双方。
  * - 对定义中的可变集合深拷贝，防止注册后修改参数契约。
  */
 class ToolRegistry(
@@ -48,9 +50,25 @@ class ToolRegistry(
     }
 
     private fun register(tools: List<AgentTool>): List<RegisteredAgentTool> {
-        // 先验证完整目录再发布快照，非法配置不能留下半套已注册工具。
+        // 同名外部契约同时使用稳定别名，不让注册顺序决定哪种来源可见。
+        val counts = tools.groupingBy { it.definition.name }.eachCount()
+        val used = counts.keys.toMutableSet()
+        val aliases = tools.map { it.definition }
+            .filter { it.external && counts.getValue(it.name) > 1 }
+            .sortedBy { it.toolId }
+            .associate { definition ->
+                val stem =
+                    definition.name.take(48) + "_" + AgentJson.digest(definition.toolId).take(10)
+                val name = generateSequence(0) { it + 1 }
+                    .map { if (it == 0) stem else "${stem}_$it" }.first(used::add)
+                definition.toolId to name
+            }
+        // 别名只影响模型契约，处理器、授权及回放都保留原始稳定身份。
         val registered = tools.map { tool ->
-            val definition = tool.definition.copy(parameters = freeze(tool.definition.parameters))
+            val definition = tool.definition.copy(
+                name = aliases[tool.definition.toolId] ?: tool.definition.name,
+                parameters = freeze(tool.definition.parameters)
+            )
             val json = snapshot(definition)
             RegisteredAgentTool(definition, json, AgentJson.digest(json), tool)
         }

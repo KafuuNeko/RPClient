@@ -98,6 +98,9 @@ object AppModel : KotprefModel() {
     // 默认模型配置模板是否已完成首次初始化，防止用户删除全部配置后被自动重建。
     var llmDefaultProvidersInitialized by booleanPref(default = false)
 
+    /** 读取器与搜索来源分别初始化，避免新增读取器时恢复用户删掉的来源。 */
+    internal var defaultReaderInitialized by booleanPref(default = false, commitByDefault = true)
+
     /** 默认搜索工具只在首次初始化时写入，保留用户后续的删除操作。 */
     internal var defaultSearchToolsInitialized by booleanPref(
         default = false,

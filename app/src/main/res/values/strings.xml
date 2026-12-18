@@ -1884,6 +1884,9 @@
     <string name="tool_settings_request_body">Static JSON request body</string>
     <string name="tool_settings_required_badge">Required</string>
     <string name="tool_settings_reset_done">Restored built-in defaults</string>
+    <string name="tool_settings_search_mode">Web search source</string>
+    <string name="tool_settings_html_adapter">HTML parser</string>
+    <string name="tool_settings_search_hint">Bind query and map the url field. Manual requires an explicit source. Auto may send the query to this service even when another source was tried first.</string>
     <string name="tool_settings_response_path">Items path (JSON Pointer, optional)</string>
     <string name="tool_settings_saved">Saved</string>
     <string name="tool_settings_schema_empty">This tool has no configurable parameters.</string>

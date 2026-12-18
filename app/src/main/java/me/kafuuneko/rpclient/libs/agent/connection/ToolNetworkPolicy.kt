@@ -51,6 +51,36 @@ object ToolNetworkPolicy {
 
     private val mIpv4Literal = Regex("[0-9.]+")
 
+    /** 仅对当前 HTTPS 目标域名兼容代理映射，排除字面地址和本地名称。 */
+    internal fun httpsFakeIpHost(url: HttpUrl?): String? {
+        if (url == null || !url.isHttps) return null
+        val host = url.host.trimEnd('.')
+        if (':' in host || '.' !in host || host.matches(mIpv4Literal)) return null
+        if (host.substringAfterLast('.') in setOf(
+                "localhost",
+                "local",
+                "internal",
+                "lan"
+            )
+        ) return null
+        return url.host
+    }
+
+    /** 判断 IPv4 地址是否位于代理 TUN 常用的 Fake-IP 网段（198.18.0.0/15）。 */
+    internal fun isBenchmarkIpv4(address: InetAddress): Boolean {
+        val bytes = address.address
+        return bytes.size == 4 && bytes[0] == 198.toByte() && bytes[1].toInt() in 18..19
+    }
+
+    /** 双栈代理也可能映射到 2001:2::/48，两个网段本身仍属于非公网地址。 */
+    internal fun isProxyFakeIp(address: InetAddress): Boolean {
+        val bytes = address.address
+        if (bytes.size == 4) return isBenchmarkIpv4(address)
+        return bytes.size == 16 && mBenchmarkIpv6Prefix.indices.all { bytes[it] == mBenchmarkIpv6Prefix[it] }
+    }
+
+    private val mBenchmarkIpv6Prefix = byteArrayOf(0x20, 0x01, 0, 2, 0, 0)
+
     /**
      * 判断解析后的真实地址是否可以在默认公网工具中使用。
      *
@@ -93,7 +123,10 @@ object ToolNetworkPolicy {
 class ToolSafeDns(
     private val mAllowPrivate: Boolean,
     private val mDelegate: Dns = Dns.SYSTEM,
+    httpsTarget: HttpUrl? = null,
 ) : Dns {
+    private val mFakeIpHost = ToolNetworkPolicy.httpsFakeIpHost(httpsTarget)
+
     /**
      * 返回已经过策略检查的解析结果，不使用独立预检结果。
      *
@@ -102,7 +135,11 @@ class ToolSafeDns(
      */
     override fun lookup(hostname: String): List<InetAddress> {
         val addresses = mDelegate.lookup(hostname)
-        if (addresses.isEmpty() || (!mAllowPrivate && addresses.any { !ToolNetworkPolicy.isPublic(it) })) {
+        val allowFakeIp = hostname == mFakeIpHost
+        val allowed = mAllowPrivate || addresses.all {
+            ToolNetworkPolicy.isPublic(it) || (allowFakeIp && ToolNetworkPolicy.isProxyFakeIp(it))
+        }
+        if (addresses.isEmpty() || !allowed) {
             throw ToolHttpException(ToolErrorCode.HTTP_ADDRESS_BLOCKED)
         }
         return addresses

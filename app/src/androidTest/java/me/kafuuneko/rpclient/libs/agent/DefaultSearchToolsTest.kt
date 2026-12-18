@@ -4,6 +4,12 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import me.kafuuneko.rpclient.libs.agent.connection.HtmlAdapter
+import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
+import me.kafuuneko.rpclient.libs.agent.connection.WebToolSession
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
+import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.connection.AndroidHtmlTextExtractor
 import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
@@ -15,8 +21,6 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigurationStatus
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
-import me.kafuuneko.rpclient.libs.agent.connection.ToolJsonPointer
-import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
@@ -30,14 +34,46 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** 验证默认配置可以通过普通 HTTP 工具入口完成请求及 RSS 映射。 */
+/** 验证默认配置可以通过普通 HTTP 工具入口完成请求及 DuckDuckGo 结果映射。 */
 @RunWith(AndroidJUnit4::class)
 class DefaultSearchToolsTest {
+    /** 新增读取模板只执行一次，不会恢复已删除的搜索来源或用户停用的读取器。 */
+    @Test
+    fun readerInitializesIndependentlyAndPreservesDeletion(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val previousSearch = AppModel.defaultSearchToolsInitialized
+        val previousReader = AppModel.defaultReaderInitialized
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val configs = ToolConfigRepository(db, BuiltinToolRegistrations.catalog)
+            AppModel.defaultSearchToolsInitialized = true
+            AppModel.defaultReaderInitialized = false
+            configs.initializeDefaultSearchTools()
+            val reader = configs.tools().single()
+            assertEquals("read_url", reader.name)
+            assertTrue(reader.enabled)
+            assertNull(reader.connectionId)
+            // 模拟事务完成、初始化标志尚未保存的重试。
+            configs.save(reader.copy(enabled = false))
+            AppModel.defaultReaderInitialized = false
+            configs.initializeDefaultSearchTools()
+            assertFalse(configs.tools().single().enabled)
+            configs.deleteTool(reader.id)
+            configs.initializeDefaultSearchTools()
+            assertTrue(configs.tools().isEmpty())
+        } finally {
+            AppModel.defaultReaderInitialized = previousReader
+            AppModel.defaultSearchToolsInitialized = previousSearch
+            db.close()
+        }
+    }
+
     /** 已有工具、重试、编辑与删除都应保留用户配置，预置项可以直接执行。 */
     @Test
     fun presetRunsThroughTheHttpToolAndRespectsUserChanges(): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val previousInitialization = AppModel.defaultSearchToolsInitialized
+        val previousReader = AppModel.defaultReaderInitialized
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             val configs = ToolConfigRepository(db, BuiltinToolRegistrations.catalog)
@@ -51,31 +87,54 @@ class DefaultSearchToolsTest {
             configs.initializeDefaultSearchTools()
             assertEquals(existing.name, configs.tool(existing.id)?.name)
             assertEquals(
-                setOf(
-                    existing.name,
-                    "bing_search",
-                    "duckduckgo_search",
-                    "google_news_search",
-                    "google_search"
-                ),
+                setOf(existing.name, "duckduckgo_search"),
                 configs.tools().map { it.name }.toSet(),
             )
-            val tool = configs.tools().single { it.name == "bing_search" }
+            val tool = configs.tools().single { it.name == "duckduckgo_search" }
             val connections = configs.connections()
-            assertEquals(4, connections.size)
-            assertTrue(connections.all { HttpToolConfigCodec.connection(it.configJson).allowPrivateAddresses })
-            val connection = connections.single { it.id == tool.connectionId }
+            val connection = connections.single()
+            assertEquals(tool.connectionId, connection.id)
+            // 验证默认声明会合并，托管同名入口不冲突，且模型不能选择被策略排除的来源。
+            val credentials = ToolCredentialRepository(context)
+            val registry = ToolRegistry(
+                HttpAgentTools(
+                    configs,
+                    HttpToolInvoker(
+                        credentials,
+                        fixtureToolHttpEngine(),
+                        AndroidHtmlTextExtractor()
+                    ),
+                    ToolConfigurationStatus(configs, credentials)
+                ).create(configs.tools(), connections)
+            )
+            val all = registry.available { true }
+            val projected = WebSearchPlan.project(all)
+            assertEquals(
+                setOf("read_url", "web_search"),
+                projected.map { it.definition.name }.toSet()
+            )
+            val plan = requireNotNull(projected.firstNotNullOfOrNull { it.search })
+            assertEquals(tool.name, plan.sources.single().key)
+            assertTrue(plan.sources.single().automatic)
+            val restricted = WebSearchPlan.project(registry.available { it.name != tool.name })
+            assertTrue(restricted.none { it.search != null })
+            withContext(WebToolSession(setOf("web_search"))) {
+                val alias =
+                    requireNotNull(WebSearchPlan.project(all).firstNotNullOfOrNull { it.search })
+                assertEquals("web_search_1", alias.name)
+                assertEquals(listOf(tool.name), alias.sources.map { it.key })
+            }
             val transport = HttpToolConfigCodec.connection(connection.configJson)
-            assertEquals("https://www.bing.com/search", transport.url)
+            assertEquals("https://html.duckduckgo.com/html/", transport.url)
+            assertFalse(transport.allowPrivateAddresses)
 
-            // 保留预置的参数绑定和响应映射，使用本地 RSS 样本验证完整测试入口。
+            // 保留预置的参数绑定和响应映射，使用本地 HTML 样本验证完整测试入口。
             ToolFixtureServer {
                 ToolFixtureServer.Reply(
-                    mFeed,
-                    "text/xml; charset=utf-8"
+                    mSearchPage,
+                    "text/html; charset=utf-8"
                 )
             }.use { server ->
-                val credentials = ToolCredentialRepository(context)
                 val invoker = HttpToolInvoker(
                     credentials,
                     fixtureToolHttpEngine(),
@@ -83,14 +142,50 @@ class DefaultSearchToolsTest {
                 )
                 val http =
                     HttpAgentTools(configs, invoker, ToolConfigurationStatus(configs, credentials))
+                val timeout = transport.copy(timeoutMillis = 5000)
+                configs.save(connection.copy(configJson = HttpToolConfigCodec.encode(timeout)))
+                fun mode(raw: String) = HttpToolConfigCodec.mapping(raw).searchMode
+                assertEquals(
+                    SearchMode.Automatic,
+                    mode(requireNotNull(configs.tool(tool.id)).mappingJson)
+                )
                 val fixtureConfig = HttpToolConfigCodec.encode(transport.copy(url = server.url))
                 configs.save(connection.copy(configJson = fixtureConfig))
+                val rebound = requireNotNull(configs.tool(tool.id))
+                assertEquals(SearchMode.Manual, mode(rebound.mappingJson))
+                assertEquals(
+                    HtmlAdapter.DuckDuckGo,
+                    HttpToolConfigCodec.mapping(rebound.mappingJson).htmlAdapter
+                )
+                // 名称只负责展示和选择。普通工具不会因为使用旧前缀而加入搜索。
+                suspend fun project() = WebSearchPlan.project(
+                    ToolRegistry(
+                        http.create(
+                            configs.tools(),
+                            configs.connections()
+                        )
+                    ).available { true }
+                )
+                configs.save(rebound.copy(name = "custom_lookup"))
+                val source = project().firstNotNullOf { it.search }.sources.single()
+                assertEquals("custom_lookup", source.key)
+                assertFalse(source.automatic)
+                val standalone = HttpToolConfigCodec.mapping(rebound.mappingJson)
+                    .copy(searchMode = SearchMode.None)
+                configs.save(
+                    rebound.copy(
+                        name = "web_search_fake",
+                        mappingJson = HttpToolConfigCodec.encode(standalone)
+                    )
+                )
+                assertTrue(project().none { it.search != null })
+                configs.save(rebound)
                 val query = "a&b +中文"
                 val result = http.test(tool.id, jsonObject("query" to query)) as ToolResult.Success
                 val request = server.requests.single()
                 val requestUrl =
                     (server.url.trimEnd('/') + request.target.split(' ')[1]).toHttpUrl()
-                assertEquals("rss", requestUrl.queryParameter("format"))
+                assertEquals(setOf("q"), requestUrl.queryParameterNames)
                 assertEquals(query, requestUrl.queryParameter("q"))
                 assertFalse("authorization" in request.headers)
                 assertTrue(result.data["untrusted"].asBoolean)
@@ -107,70 +202,7 @@ class DefaultSearchToolsTest {
             assertNull(configs.connection(connection.id))
         } finally {
             AppModel.defaultSearchToolsInitialized = previousInitialization
-            db.close()
-        }
-    }
-
-    /** Google 搜索只使用工具连接的凭据，并从 Gemini 的搜索引用中返回链接。 */
-    @Test
-    fun googleSearchUsesItsOwnCredentialAndGroundedLinks(): Unit = runBlocking {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val previousInitialization = AppModel.defaultSearchToolsInitialized
-        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
-        val credentials = ToolCredentialRepository(context)
-        try {
-            val configs = ToolConfigRepository(db, BuiltinToolRegistrations.catalog)
-            AppModel.defaultSearchToolsInitialized = false
-            configs.initializeDefaultSearchTools()
-            val tool = configs.tools().single { it.name == "google_search" }
-            val connection = configs.connections().single { it.id == tool.connectionId }
-            val invoker =
-                HttpToolInvoker(credentials, fixtureToolHttpEngine(), AndroidHtmlTextExtractor())
-            val http =
-                HttpAgentTools(configs, invoker, ToolConfigurationStatus(configs, credentials))
-            val arguments = jsonObject("query" to "Android 协程")
-            val disabled = http.test(tool.id, arguments) as ToolResult.FatalError
-            assertEquals(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED, disabled.code)
-
-            configs.save(tool.copy(enabled = true))
-            val unavailable = http.test(tool.id, arguments) as ToolResult.RecoverableError
-            assertEquals(ToolErrorCode.HTTP_NEEDS_CONFIGURATION, unavailable.code)
-
-            // 用带引用的本地响应验证请求和字段映射，无需依赖远端账号。
-            val secret = "fixture-google-tool-key"
-            val reference = credentials.save(secret)
-            try {
-                ToolFixtureServer { ToolFixtureServer.Reply(mGoogleResponse) }.use { server ->
-                    val transport = HttpToolConfigCodec.connection(connection.configJson)
-                    val fixture = transport.copy(url = server.url, credentialRef = reference)
-                    configs.save(connection.copy(configJson = HttpToolConfigCodec.encode(fixture)))
-                    val result = http.test(tool.id, arguments) as ToolResult.Success
-                    val request = server.requests.single()
-                    assertTrue(request.target.startsWith("POST "))
-                    assertEquals(secret, request.headers["x-goog-api-key"])
-                    val body = AgentJson.parse(request.body)
-                    assertEquals(
-                        "Android 协程",
-                        ToolJsonPointer.read(body, "/contents/0/parts/0/text")?.asString
-                    )
-                    assertTrue(
-                        ToolJsonPointer.read(
-                            body,
-                            "/tools/0/googleSearch"
-                        )?.isJsonObject == true
-                    )
-                    val item = result.data.getAsJsonArray("items").single().asJsonObject
-                    assertEquals("Android Developers", item["title"].asString)
-                    assertEquals(
-                        "https://developer.android.com/kotlin/coroutines",
-                        item["url"].asString
-                    )
-                }
-            } finally {
-                credentials.delete(reference)
-            }
-        } finally {
-            AppModel.defaultSearchToolsInitialized = previousInitialization
+            AppModel.defaultReaderInitialized = previousReader
             db.close()
         }
     }
@@ -190,14 +222,18 @@ class DefaultSearchToolsTest {
         )
     }
 
-    private val mGoogleResponse = """
-        {"candidates":[{"groundingMetadata":{"groundingChunks":[
-          {"web":{"title":"Android Developers","uri":"https://developer.android.com/kotlin/coroutines"}}
-        ]}}]}
+    private val mSearchPage = """
+        <form class="header__form" action="/html/"></form>
+        <div id="links" class="results">
+          <div class="result web-result">
+            <a class="result__a" href="https://example.com/reference">Android &amp; Kotlin</a>
+            <span class="result__snippet">A reference snippet.</span>
+          </div>
+        </div>
     """.trimIndent()
 
     private val mFeed = """
-        <rss version="2.0"><channel><title>Bing</title><item>
+        <rss version="2.0"><channel><title>Sample</title><item>
           <title>Android &amp; Kotlin</title>
           <link>https://example.com/reference</link>
           <description><![CDATA[A reference snippet.]]></description>

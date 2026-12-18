@@ -119,12 +119,75 @@ class HttpToolBoundaryTest {
             "fe80::1",
             "::ffff:127.0.0.1",
             "64:ff9b::a00:1",
+            "2001:2::d5",
             "2001:db8::1",
             "2002:a00:1::1"
         )
         blocked.forEach { assertFalse(it, ToolNetworkPolicy.isPublic(InetAddress.getByName(it))) }
         listOf("8.8.8.8", "1.1.1.1", "192.30.255.112", "2606:4700:4700::1111").forEach {
             assertTrue(it, ToolNetworkPolicy.isPublic(InetAddress.getByName(it)))
+        }
+    }
+
+    @Test
+    fun fakeIpIsScopedToTheCurrentHttpsReaderDomain() {
+        // 同时覆盖手机的 IPv4 映射和双栈代理的整组结果。
+        val addresses =
+            listOf("198.18.0.48", "198.19.255.255", "2001:2::d5").map(InetAddress::getByName)
+        val delegate = object : Dns {
+            override fun lookup(hostname: String) = addresses
+        }
+        val page = ToolNetworkPolicy.url("https://en.wikipedia.org/wiki/Is_the_Order_a_Rabbit%3F")
+        val guarded = ToolSafeDns(false, delegate, page)
+        assertEquals(addresses, guarded.lookup(page.host))
+        assertThrows(ToolHttpException::class.java) { guarded.lookup("other.example") }
+        assertThrows(ToolHttpException::class.java) {
+            ToolSafeDns(
+                false,
+                delegate
+            ).lookup(page.host)
+        }
+
+        // 其他协议、字面地址与本地名称不能复用域名的代理许可。
+        listOf(
+            "http://en.wikipedia.org/",
+            "https://198.18.0.48/",
+            "https://[2001:2::d5]/",
+            "https://localhost/",
+            "https://printer.local./",
+        ).forEach {
+            val target = ToolNetworkPolicy.url(it)
+            assertThrows(ToolHttpException::class.java) {
+                ToolSafeDns(false, delegate, target).lookup(target.host)
+            }
+        }
+    }
+
+    @Test
+    fun readerRejectsFakeIpMixedWithPrivateOrOtherReservedAddresses() {
+        val page = ToolNetworkPolicy.url("https://example.com/")
+        listOf(
+            "127.0.0.1",
+            "192.168.0.1",
+            "169.254.169.254",
+            "::1",
+            "fc00::1",
+            "2001:2:1::1",
+            "198.51.100.1"
+        ).forEach { blocked ->
+            val delegate = object : Dns {
+                override fun lookup(hostname: String) =
+                    listOf(
+                        "198.18.0.48",
+                        "2001:2::d5",
+                        "8.8.8.8",
+                        blocked
+                    ).map(InetAddress::getByName)
+            }
+            val error = assertThrows(ToolHttpException::class.java) {
+                ToolSafeDns(false, delegate, page).lookup(page.host)
+            }
+            assertEquals(ToolErrorCode.HTTP_ADDRESS_BLOCKED, error.code)
         }
     }
 

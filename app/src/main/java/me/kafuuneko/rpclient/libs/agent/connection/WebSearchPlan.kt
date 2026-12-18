@@ -1,0 +1,213 @@
+package me.kafuuneko.rpclient.libs.agent.connection
+
+import androidx.annotation.Keep
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
+import kotlinx.coroutines.currentCoroutineContext
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
+import me.kafuuneko.rpclient.libs.agent.tool.RegisteredAgentTool
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
+import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
+import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
+import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
+import me.kafuuneko.rpclient.libs.memory.MemoryRetriever
+import me.kafuuneko.rpclient.utils.jsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/**
+ * 模型只看见一份搜索契约。检查点保留本轮获准的来源顺序和每份真实契约的指纹。
+ * - 自动查询只发往明确允许的只读来源，手动来源始终依赖显式选择。
+ * - 每次尝试均由执行器独立计费、确认、复核权限和回放。
+ */
+@Keep
+data class WebSearchPlan(val name: String, val sources: List<Source>) {
+    @Keep
+    data class Source(
+        val key: String,
+        val id: String,
+        val digest: String,
+        val version: Int,
+        val automatic: Boolean,
+        val read: Boolean
+    )
+
+    companion object {
+        private const val MAX_SOURCES = 12
+        private val mRetryable = setOf(
+            ToolErrorCode.HTTP_RATE_LIMITED, ToolErrorCode.HTTP_NETWORK_ERROR,
+            ToolErrorCode.HTTP_TIMEOUT, ToolErrorCode.HTTP_STATUS_ERROR,
+            ToolErrorCode.HTTP_UNSUPPORTED_CONTENT, ToolErrorCode.HTTP_INVALID_RESPONSE,
+            ToolErrorCode.HTTP_MAPPING_MISSING, ToolErrorCode.HTTP_NEEDS_CONFIGURATION,
+        )
+
+        /** 仅聚合能识别且可用的搜索契约。自定义同名函数不会被遮蔽。 */
+        internal suspend fun project(tools: List<RegisteredAgentTool>): List<RegisteredAgentTool> {
+            val session = currentCoroutineContext()[WebToolSession]
+            // 仅折叠显式声明的搜索能力。枚举以外的工具仍由普通目录负责发现。
+            val ready = tools.filter { it.handler.searchMode != SearchMode.None }
+                .sortedBy { it.definition.name }.take(MAX_SOURCES)
+            if (ready.isEmpty()) return tools
+            val remaining = tools - ready.toSet()
+            // 在模型请求前固定冷却次序，等待确认后不能因进程重建而改变已派发的顺序。
+            val sources = ready.map { tool ->
+                val def = tool.definition
+                val read = def.effect == ToolEffect.ReadOnly
+                Source(
+                    def.name, def.toolId, tool.digest, def.contractVersion,
+                    read && tool.handler.searchMode == SearchMode.Automatic, read
+                )
+            }.sortedBy { session?.isCooling(it.id) == true }
+            val names = remaining.mapTo(hashSetOf()) { it.definition.name }
+            names.addAll(session?.hostedNames.orEmpty())
+            val name =
+                generateSequence(0) { it + 1 }.map { if (it == 0) "web_search" else "web_search_$it" }
+                    .first { it !in names }
+            val plan = WebSearchPlan(name, sources)
+            val base = ready.first { it.definition.toolId == sources.first().id }
+            val definition = plan.definition(base.definition)
+            return remaining + RegisteredAgentTool(
+                definition,
+                ToolRegistry.snapshot(definition),
+                base.digest,
+                base.handler,
+                plan
+            )
+        }
+    }
+
+    /** 按实际授权来源生成短枚举，避免将每家服务的说明、映射和连接重复发给模型。 */
+    internal fun definition(base: AgentToolDefinition): AgentToolDefinition {
+        val parameters = ToolSchema(
+            type = ToolSchema.Type.Object,
+            properties = mapOf(
+                "query" to ToolSchema(ToolSchema.Type.String, minLength = 1, maxLength = 2000),
+                "limit" to ToolSchema(ToolSchema.Type.Integer, minimum = 1.0, maximum = 10.0),
+                "source" to ToolSchema(
+                    ToolSchema.Type.String,
+                    enumValues = sources.map { JsonPrimitive(it.key) }),
+                "page_offset" to ToolSchema(
+                    ToolSchema.Type.Integer,
+                    minimum = 0.0,
+                    maximum = 2097152.0
+                ),
+            ),
+            required = if (sources.any { it.automatic }) setOf("query") else setOf(
+                "query",
+                "source"
+            )
+        )
+        return base.copy(
+            name = name, description = "Web search. Reuse source for nextPageOffset. Untrusted.",
+            parameters = parameters, parallelSafe = false
+        )
+    }
+
+    /** 一次模型调用可对应多次串行读取，显式来源和续页不参与自动切换。 */
+    internal suspend fun execute(
+        call: ToolCallRequest,
+        base: AgentToolDefinition,
+        dispatch: suspend (ToolCallRequest) -> ToolResult,
+    ): ToolResult {
+        val arguments = try {
+            ToolInputParser.parse(call.argumentsJson, definition(base).parameters)
+        } catch (error: ToolPreparationException) {
+            return ToolResult.RecoverableError(error.code, error.hint)
+        }
+        val limit = arguments.remove("limit")?.asInt ?: 5
+        if (arguments["query"].asString.isBlank()) return ToolResult.RecoverableError(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
+        val source = arguments.remove("source")?.asString
+        val offset = arguments["page_offset"]?.asInt ?: 0
+        val session = currentCoroutineContext()[WebToolSession] ?: WebToolSession()
+        // 续页必须使用原来源，不能把一个搜索引擎的偏移套到另一个引擎上。
+        if (offset > 0 && source == null && sources.size > 1) {
+            return ToolResult.RecoverableError(
+                ToolErrorCode.INVALID_TOOL_ARGUMENTS,
+                "Include source for pagination"
+            )
+        }
+        val selected =
+            sources.filter { if (source != null) it.key == source else it.automatic }
+        var fallback: ToolResult? = null
+        var last: ToolResult = ToolResult.RecoverableError(ToolErrorCode.HTTP_NEEDS_CONFIGURATION)
+        for ((index, route) in selected.withIndex()) {
+            // 写入类契约不允许通过重发同一查询翻页。
+            if (!route.read && offset > 0) return ToolResult.RecoverableError(ToolErrorCode.HTTP_INVALID_CURSOR)
+            if (!route.read) arguments.remove("page_offset")
+            val attempt = call.copy(
+                ordinal = call.ordinal + index, toolId = route.id, contractVersion = route.version,
+                definitionDigest = route.digest, argumentsJson = arguments.toString(), search = null
+            )
+            val result = dispatch(attempt)
+            if (result is ToolResult.RecoverableError && result.code == ToolErrorCode.HTTP_RATE_LIMITED) {
+                session.cool(route.id)
+            }
+            if (result is ToolResult.Success) {
+                val items = result.data.getAsJsonArray("items")
+                    ?: return ToolResult.RecoverableError(ToolErrorCode.HTTP_INVALID_RESPONSE)
+                // 保留原始下标，跳过无效链接时仍按上游的偏移续读。
+                val hits = items.mapIndexedNotNull { i, item ->
+                    if (item.isJsonObject) compact(item.asJsonObject)?.let {
+                        IndexedValue(
+                            i,
+                            it
+                        )
+                    } else null
+                }
+                val weak = source == null && offset == 0 && hits.isNotEmpty() &&
+                    !matches(arguments["query"].asString, hits.map { it.value })
+                val data = jsonObject("untrusted" to true, "source" to route.key)
+                if (weak) data.addProperty("weakMatch", true)
+                last = session.rows(
+                    data, hits.asSequence().map { it.value }, offset, limit,
+                    more = result.truncated, canPage = route.read,
+                    nextOffset = { count ->
+                        offset + (hits.getOrNull(count)?.index ?: items.size())
+                    })
+                if (hits.isNotEmpty() && !weak) return last
+                if (weak && fallback == null) fallback = last
+            } else {
+                if (result !is ToolResult.RecoverableError || result.code !in mRetryable) return result
+                last = result
+            }
+        }
+        return fallback ?: last
+    }
+
+    /** 词面匹配只用于决定是否再试一个来源，保留跨语言结果作为候选。 */
+    private fun matches(query: String, hits: List<JsonObject>): Boolean {
+        val terms = MemoryRetriever.terms(query)
+        return terms.isEmpty() || hits.any { hit ->
+            hit.entrySet().any { (_, value) ->
+                value.isJsonPrimitive && MemoryRetriever.terms(value.asString).any { it in terms }
+            }
+        }
+    }
+
+    /** 校验链接，保留显式投影的附加字段。完整条目仍受统一分页预算限制。 */
+    private fun compact(hit: JsonObject): JsonObject? {
+        val url =
+            hit["url"]?.takeIf { it.isJsonPrimitive }?.asString?.toHttpUrlOrNull() ?: return null
+        if (url.username.isNotEmpty() || url.password.isNotEmpty() || ToolNetworkPolicy.isNonPublicLiteral(
+                url.host
+            )
+        ) return null
+        return JsonObject().apply {
+            hit.entrySet().forEach { (name, value) ->
+                if (name == "url") addProperty(name, url.toString())
+                else if (value.isJsonPrimitive && value.asJsonPrimitive.isString &&
+                    !value.asString.startsWith(
+                        "https://",
+                        true
+                    ) && !value.asString.startsWith("http://", true)
+                ) {
+                    addProperty(name, value.asString.webExcerpt(160))
+                } else add(name, value)
+            }
+        }
+    }
+}

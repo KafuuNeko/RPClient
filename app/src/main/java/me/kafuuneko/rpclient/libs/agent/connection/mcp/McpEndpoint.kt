@@ -67,7 +67,8 @@ internal class McpEndpoint(
     fun checkAddress(address: InetAddress) {
         val allowedLocal = allowLocal && isLocalAddress(address)
         val allowedPublic = url.isHttps && ToolNetworkPolicy.isPublic(address)
-        val allowedVpnFakeIp = url.isHttps && !isLiteralHost && isBenchmarkFakeIp(address)
+        val allowedVpnFakeIp =
+            url.isHttps && !isLiteralHost && ToolNetworkPolicy.isBenchmarkIpv4(address)
         if (!allowedLocal && !allowedPublic && !allowedVpnFakeIp) {
             throw McpException(McpErrorCode.AddressBlocked)
         }
@@ -314,15 +315,6 @@ internal class McpEndpoint(
             address.isLoopbackAddress ||
                 address.isSiteLocalAddress ||
                 (address.address.size == 16 && (address.address[0].toInt() and 0xfe) == 0xfc)
-
-        /** 判断 IPv4 地址是否位于代理 TUN 常用的 RFC 2544 Fake-IP 网段（198.18.0.0/15）。 */
-        private fun isBenchmarkFakeIp(address: InetAddress): Boolean {
-            val bytes = address.address
-            if (bytes.size != 4) return false
-            val first = bytes[0].toInt() and 0xff
-            val second = bytes[1].toInt() and 0xff
-            return first == 198 && second in 18..19
-        }
 
         private fun isIpLiteral(host: String): Boolean =
             ':' in host || host.matches(IPV4_LITERAL_REGEX)

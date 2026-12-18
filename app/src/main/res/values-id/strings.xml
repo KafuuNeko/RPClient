@@ -1873,6 +1873,9 @@ Gagal: %2$d</string>
     <string name="tool_settings_request_body">Body JSON statis</string>
     <string name="tool_settings_required_badge">Wajib</string>
     <string name="tool_settings_reset_done">Pengaturan bawaan dipulihkan</string>
+    <string name="tool_settings_search_mode">Sumber pencarian web</string>
+    <string name="tool_settings_html_adapter">Pengurai HTML</string>
+    <string name="tool_settings_search_hint">Ikat query dan petakan kolom url. Mode manual memerlukan sumber yang ditentukan. Mode otomatis dapat mengirim kueri ke layanan ini meski sumber lain sudah dicoba.</string>
     <string name="tool_settings_response_path">Jalur item (JSON Pointer, opsional)</string>
     <string name="tool_settings_saved">Disimpan</string>
     <string name="tool_settings_schema_empty">Alat ini tidak memiliki parameter yang dapat dikonfigurasi.</string>

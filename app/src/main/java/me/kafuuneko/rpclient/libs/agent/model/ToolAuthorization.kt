@@ -5,6 +5,7 @@ interface ToolAuthorization {
     val configurationDigest: String get() = ""
     val mcpCatalogApproved: Boolean get() = false
     val toolId: String
+    val isMcp: Boolean get() = toolId.startsWith("mcp.")
     val writesMemory: Boolean
     val external: Boolean
     val isLocalRead: Boolean
@@ -17,7 +18,7 @@ data class ToolExecutionContext(
     val invocationId: String,
     val characterId: Long,
     val personaId: Long,
-    val mcpCandidates: Map<String, String> = emptyMap(),
+    val externalCandidates: Map<String, String> = emptyMap(),
 )
 
 /** 确认与普通提问分别处理，不能把 ask_user 的回答当作外部写入授权。 */

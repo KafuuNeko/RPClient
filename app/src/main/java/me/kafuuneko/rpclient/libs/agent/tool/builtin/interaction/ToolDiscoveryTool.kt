@@ -23,6 +23,6 @@ class ToolDiscoveryTool(
         mDiscovery.search(
             arguments["query"].asString,
             arguments["offset"]?.asInt ?: 0,
-            context.mcpCandidates
+            context.externalCandidates
         )
 }

@@ -20,6 +20,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
@@ -291,6 +292,54 @@ class ToolArchitectureTest {
                 )
             )
         }
+    }
+
+    /** 注册顺序不影响重名工具的别名，未冻结的远端工具不能参与发现。 */
+    @Test
+    fun externalNameCollisionsKeepBothIdentitiesAndFrozenGrants(): Unit = runBlocking {
+        val handlers = listOf("http.one", "mcp.two").map {
+            readTool(definition().copy(toolId = it, name = "lookup", external = true))
+        }
+        val first = ToolRegistry(handlers).available { true }
+        val second = ToolRegistry(handlers.reversed()).available { true }
+        assertEquals(2, first.map { it.definition.name }.distinct().size)
+        assertEquals(
+            first.associate { it.definition.toolId to it.digest },
+            second.associate { it.definition.toolId to it.digest })
+        val frozen = first.associate { it.definition.toolId to it.digest }
+        val onlyHttp = ToolDiscovery.catalog(first, frozen + ("mcp.two" to "changed"))
+        assertEquals("http.one", onlyHttp.single().definition.toolId)
+        val onlyMcp = ToolDiscovery.catalog(first, frozen - "http.one")
+        assertEquals("mcp.two", onlyMcp.single().definition.toolId)
+        val all = ToolDiscovery.catalog(first, frozen)
+        assertEquals(2, all.size)
+    }
+
+    /** 不提供发现器时两个来源共用四个位置，大契约不会挤掉后续能放下的候选。 */
+    @Test
+    fun externalToolsShareDirectBudgetRegardlessOfTransport(): Unit = runBlocking {
+        suspend fun selected(protocols: List<String>): List<String> {
+            val handlers = protocols.mapIndexed { i, prefix ->
+                readTool(
+                    definition().copy(
+                        toolId = "$prefix.$i",
+                        name = "lookup_$i",
+                        external = true
+                    )
+                )
+            }
+            val rows = ToolRegistry(handlers.reversed()).available { true }
+            val catalog =
+                ToolDiscovery.catalog(rows, rows.associate { it.definition.toolId to it.digest })
+            return ToolDiscovery.select(catalog, emptyList()) { candidate ->
+                candidate.none { it.definition.name == "lookup_0" }
+            }.map { it.definition.name }
+        }
+
+        val expected = (1..4).map { "lookup_$it" }
+        assertEquals(expected, selected(List(6) { "http" }))
+        assertEquals(expected, selected(List(6) { "mcp" }))
+        assertEquals(expected, selected(List(6) { if (it % 2 == 0) "mcp" else "http" }))
     }
 
     @Test

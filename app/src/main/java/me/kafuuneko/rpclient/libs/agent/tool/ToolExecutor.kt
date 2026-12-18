@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
+import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -31,7 +32,8 @@ data class ToolCallRequest(
     val argumentsJson: String,
     val remoteCallId: String? = null,
     val independent: Boolean = false,
-    val mcpCandidates: Map<String, String> = emptyMap(),
+    val externalCandidates: Map<String, String> = emptyMap(),
+    val search: WebSearchPlan? = null,
 )
 
 /**
@@ -94,6 +96,9 @@ class ToolExecutor(
                 ToolResult.FatalError(ToolErrorCode.TOOL_CONTRACT_CHANGED)
             }
         }
+        call.search?.let { plan ->
+            return plan.execute(call, tool.definition) { attempt -> execute(token, attempt) }
+        }
         if (!tool.handler.isEnabled()) return ToolResult.FatalError(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)
         if (tool.definition.contractVersion != call.contractVersion) return ToolResult.FatalError(
             ToolErrorCode.TOOL_CONTRACT_CHANGED
@@ -133,7 +138,7 @@ class ToolExecutor(
                     tool = tool,
                     invocation = claim.invocation,
                     arguments = arguments,
-                    context = claim.context.copy(mcpCandidates = call.mcpCandidates),
+                    context = claim.context.copy(externalCandidates = call.externalCandidates),
                     skipExternalConfirmation = claim.policy.skipExternalConfirmation,
                 ) {
                     dispatched = true

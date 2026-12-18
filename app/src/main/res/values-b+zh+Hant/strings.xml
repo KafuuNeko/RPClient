@@ -1866,6 +1866,9 @@
     <string name="tool_settings_request_body">靜態 JSON 請求主體</string>
     <string name="tool_settings_required_badge">必填</string>
     <string name="tool_settings_reset_done">已還原內建預設設定</string>
+    <string name="tool_settings_search_mode">網頁搜尋來源</string>
+    <string name="tool_settings_html_adapter">HTML 解析器</string>
+    <string name="tool_settings_search_hint">需綁定 query 並對應 url 欄位。手動模式須指定來源。自動模式下，即使已嘗試其他來源，也可能向此服務傳送查詢。</string>
     <string name="tool_settings_response_path">結果清單路徑（JSON Pointer，選填）</string>
     <string name="tool_settings_saved">已儲存</string>
     <string name="tool_settings_schema_empty">此工具沒有可設定參數。</string>

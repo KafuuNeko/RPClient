@@ -1867,6 +1867,9 @@
     <string name="tool_settings_request_body">固定 JSON リクエストボディ</string>
     <string name="tool_settings_required_badge">必須</string>
     <string name="tool_settings_reset_done">既定の設定に戻しました</string>
+    <string name="tool_settings_search_mode">ウェブ検索のソース</string>
+    <string name="tool_settings_html_adapter">HTML パーサー</string>
+    <string name="tool_settings_search_hint">query をバインドし、url フィールドを割り当てます。手動ではソースの指定が必要です。自動では他のソースを試した後でもこのサービスに検索語を送信することがあります。</string>
     <string name="tool_settings_response_path">項目リストパス (JSON Pointer・任意)</string>
     <string name="tool_settings_saved">保存しました</string>
     <string name="tool_settings_schema_empty">このツールには設定可能なパラメータがありません。</string>

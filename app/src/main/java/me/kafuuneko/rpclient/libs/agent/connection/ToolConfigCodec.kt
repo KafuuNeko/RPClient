@@ -10,6 +10,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.parseToolConfig
 import me.kafuuneko.rpclient.libs.agent.model.requireConfig
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
@@ -204,7 +205,8 @@ object ToolConfigCodec {
             val connection = row.connectionId
             if (kind == HttpToolKind.ReadUrl) {
                 requireConfig(
-                    connection == null &&
+                    connection == null && mapping.searchMode == SearchMode.None &&
+                        mapping.htmlAdapter == HtmlAdapter.None &&
                         schema.properties["url"]?.type == ToolSchema.Type.String &&
                         "url" in schema.required,
                     ToolErrorCode.INVALID_SCHEMA,
@@ -298,12 +300,31 @@ object ToolConfigCodec {
         }, ToolErrorCode.INVALID_MAPPING, "Binding conflicts with authentication")
     }
 
+    /** 修改连接方法时也要核验自动派发资格，POST 搜索只允许显式选择。 */
+    internal fun validateSearchMethod(mapping: HttpToolMapping, method: String) {
+        requireConfig(
+            mapping.searchMode == SearchMode.None || method == ToolHttpMethod.Get ||
+                (method == ToolHttpMethod.Post && mapping.searchMode == SearchMode.Manual),
+            ToolErrorCode.INVALID_MAPPING, "Search requires a compatible method"
+        )
+    }
+
     /** 对本次保存已解码的契约执行参数引用与请求方法检查。 */
     internal fun validateBindings(
         schema: ToolSchema,
         mapping: HttpToolMapping,
         connectionMethod: String?
     ) {
+        // 搜索模板只接受统一入口能表达的查询。其他接口保留独立工具契约。
+        if (mapping.searchMode != SearchMode.None) {
+            requireConfig(
+                schema.required == setOf("query") && schema.properties["query"]?.type == ToolSchema.Type.String &&
+                    mapping.bindings.any { it.argument == "/query" } &&
+                    mapping.nextCursorPath == null && "url" in mapping.fields,
+                ToolErrorCode.INVALID_MAPPING, "Search requires a query binding and URL projection"
+            )
+            if (connectionMethod != null) validateSearchMethod(mapping, connectionMethod)
+        }
         // 确保每个绑定引用的根参数均存在于 Schema properties 中。
         requireConfig(
             mapping.bindings.all { binding ->
@@ -354,7 +375,7 @@ object ToolConfigCodec {
         val pagedSchema = if (effect == ToolEffect.ExternalWrite) schema else schema.copy(
             properties = schema.properties + ("page_offset" to ToolSchema(
                 type = ToolSchema.Type.Integer, minimum = 0.0, maximum = 2_097_152.0,
-                description = "Local page offset from nextPageOffset. Omit for the first page.",
+                description = "Use nextPageOffset to continue.",
             ))
         )
         return AgentToolDefinition(

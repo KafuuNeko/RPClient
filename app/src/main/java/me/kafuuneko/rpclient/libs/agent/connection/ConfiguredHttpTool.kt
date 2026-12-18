@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.agent.connection
 
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractExternalTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.ExternalRequestPlan
@@ -22,6 +23,11 @@ class ConfiguredHttpTool(
     EffectiveToolConfig(ToolConfigCodec.definition(mTool, mConnection)),
     mAvailability
 ) {
+    override val discoveryTerms: List<String> get() = listOfNotNull(mConnection?.name)
+
+    override val searchMode = if (mConnection == null) SearchMode.None
+    else HttpToolConfigCodec.mapping(mTool.mappingJson).searchMode
+
     /**
      * 固定确认时使用的目标和参数，网络请求留到派发阶段。
      *

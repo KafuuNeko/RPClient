@@ -1,11 +1,13 @@
 package me.kafuuneko.rpclient.feature.toolsettings.presentation
 
 import androidx.annotation.StringRes
+import me.kafuuneko.rpclient.libs.agent.connection.HtmlAdapter
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
 import me.kafuuneko.rpclient.libs.agent.connection.ToolBindingTarget
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
 import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
@@ -164,7 +166,7 @@ sealed interface ToolSettingsDialogState {
         val hasCredential: Boolean = false,
         val timeoutSeconds: String = "30",
         val maxResponseBytes: Int = HttpToolConnection.MAX_RESPONSE_BYTES,
-        val allowPrivateAddresses: Boolean = true,
+        val allowPrivateAddresses: Boolean = false,
         val queryParams: List<KeyValueDraft> = emptyList(),
         val savedHeaderNames: List<String> = emptyList(),
         val enabled: Boolean = true,
@@ -179,8 +181,11 @@ sealed interface ToolSettingsDialogState {
         val name: String = "",
         val description: String = "",
         val connectionId: String? = null,
+        val originalConnectionId: String? = connectionId,
         val parametersJson: String = """{"type":"object","properties":{}}""",
         val parameterSummary: List<String> = emptyList(),
+        val searchMode: SearchMode = SearchMode.None,
+        val htmlAdapter: HtmlAdapter = HtmlAdapter.None,
         val responsePath: String = "",
         val errorPath: String = "",
         val nextCursorPath: String = "",

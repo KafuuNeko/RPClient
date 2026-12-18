@@ -313,12 +313,7 @@ internal fun createAppModules() = module {
                     snapshot.overrides.associate { it.toolId to it.configJson },
                     services
                 )
-                // 旧配置可能已使用 tool_search 函数名，保留其契约和策略绑定。
-                val discoveryNameTaken =
-                    externalTools.any { it.definition.name == ToolDiscovery.ID }
-                builtinTools.filterNot { discoveryNameTaken && it.definition.toolId == ToolDiscovery.ID } +
-                    externalTools + mcp.tools()
-                    .filterNot { remote -> externalTools.any { it.definition.name == remote.definition.name } }
+                builtinTools + externalTools + mcp.tools()
             },
             mConfigurationVersion = { configurations.version },
         )

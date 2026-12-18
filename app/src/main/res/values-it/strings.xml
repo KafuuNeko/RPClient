@@ -1863,6 +1863,9 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_request_body">Body JSON statico</string>
     <string name="tool_settings_required_badge">Obbligatorio</string>
     <string name="tool_settings_reset_done">Valori predefiniti ripristinati</string>
+    <string name="tool_settings_search_mode">Fonte di ricerca sul web</string>
+    <string name="tool_settings_html_adapter">Parser HTML</string>
+    <string name="tool_settings_search_hint">Collega query e mappa il campo url. In modalità manuale, indica la fonte. La modalità automatica può inviare la richiesta a questo servizio anche dopo aver provato altre fonti.</string>
     <string name="tool_settings_response_path">Percorso elementi (JSON Pointer, opzionale)</string>
     <string name="tool_settings_saved">Salvato</string>
     <string name="tool_settings_schema_empty">Questo strumento non ha parametri configurabili.</string>

@@ -1888,6 +1888,9 @@ Falhas: %2$d</string>
     <string name="tool_settings_request_body">Corpo JSON estático</string>
     <string name="tool_settings_required_badge">Obrigatório</string>
     <string name="tool_settings_reset_done">Padrões integrados restaurados</string>
+    <string name="tool_settings_search_mode">Fonte de pesquisa na web</string>
+    <string name="tool_settings_html_adapter">Analisador de HTML</string>
+    <string name="tool_settings_search_hint">Vincule query e mapeie o campo url. No modo manual, indique a fonte. O modo automático pode enviar a consulta a este serviço mesmo após tentar outra fonte.</string>
     <string name="tool_settings_response_path">Caminho dos itens (JSON Pointer, opcional)</string>
     <string name="tool_settings_saved">Salvo</string>
     <string name="tool_settings_schema_empty">Esta ferramenta não possui parâmetros configuráveis.</string>

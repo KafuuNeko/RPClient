@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent
 
+import me.kafuuneko.rpclient.libs.agent.connection.HtmlAdapter
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolMapping
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
@@ -28,6 +29,7 @@ class DuckDuckGoSearchResponseTest {
         val result = HttpToolResultCodec.map(
             ToolHttpPayload(body, "text/html"),
             HttpToolMapping(
+                htmlAdapter = HtmlAdapter.DuckDuckGo,
                 responsePath = "/items",
                 fields = mapOf("title" to "/title", "url" to "/link", "summary" to "/description"),
             ),
@@ -47,9 +49,15 @@ class DuckDuckGoSearchResponseTest {
             """<form id="challenge-form" action="//duckduckgo.com/anomaly.js?sv=html"></form>"""
         val result = HttpToolResultCodec.map(
             ToolHttpPayload(body, "text/html", status = 202),
-            HttpToolMapping(responsePath = "/items"),
+            HttpToolMapping(responsePath = "/items", htmlAdapter = HtmlAdapter.DuckDuckGo),
             offset = 0,
         ) as ToolResult.RecoverableError
         assertEquals(ToolErrorCode.HTTP_RATE_LIMITED, result.code)
+        val plain =
+            HttpToolResultCodec.map(ToolHttpPayload(body, "text/html"), HttpToolMapping(), 0)
+        assertEquals(
+            ToolErrorCode.HTTP_UNSUPPORTED_CONTENT,
+            (plain as ToolResult.RecoverableError).code
+        )
     }
 }

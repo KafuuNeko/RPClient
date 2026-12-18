@@ -30,6 +30,8 @@ import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpServerSaveInput
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpTransportType
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
+import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 import me.kafuuneko.rpclient.libs.room.repository.historyFingerprint
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
@@ -1131,7 +1133,8 @@ class AgentRuntimeIntegrationTest {
                 configJson = HttpToolConfigCodec.encode(HttpToolConnection(external.url)),
             )
             configs.save(connection)
-            val tool = configs.template(false).copy(connectionId = connection.id)
+            val tool = configs.template(false).withSearchMode(SearchMode.None)
+                .copy(connectionId = connection.id)
             configs.save(tool)
             mRuns.updateTestPolicy {
                 it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"))
@@ -2057,6 +2060,84 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** DuckDuckGo 通过统一入口搜索，网页属性读取可复用同一页面并验证二进制响应。 */
+    @Test
+    fun defaultSearchAndReaderShareOneBoundedWebWorkflow(): Unit = runBlocking {
+        val configurations = get<ToolConfigRepository>()
+        val previousSearch = AppModel.defaultSearchToolsInitialized
+        val previousReader = AppModel.defaultReaderInitialized
+        try {
+            AppModel.defaultSearchToolsInitialized = false
+            AppModel.defaultReaderInitialized = false
+            configurations.initializeDefaultSearchTools()
+        } finally {
+            AppModel.defaultSearchToolsInitialized = previousSearch
+            AppModel.defaultReaderInitialized = previousReader
+        }
+        mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools(ToolDiscovery.ID)) }
+        // 所有流量只进入本地合成服务器，搜索和网页请求使用相互隔离的连接。
+        ToolFixtureServer { request ->
+            when {
+                request.target.contains("/page") -> ToolFixtureServer.Reply(
+                    """<body><p>example paragraph</p><img src="/art" alt="night"></body>""",
+                    "text/html"
+                )
+
+                request.target.contains("/art") -> ToolFixtureServer.Reply("binary", "image/webp")
+                else -> ToolFixtureServer.Reply(
+                    """
+                    <form class="header__form" action="/html/"></form>
+                    <div id="links" class="results"><div class="result web-result">
+                      <a class="result__a" href="https://example.org/page">Sample</a>
+                    </div></div>
+                    """.trimIndent(),
+                    "text/html"
+                )
+            }
+        }.use { external ->
+            val search = configurations.connections().single { it.name == "DuckDuckGo" }
+            val edited = HttpToolConfigCodec.connection(search.configJson).copy(url = external.url)
+            configurations.save(search.copy(configJson = HttpToolConfigCodec.encode(edited)))
+            val page = external.url + "page"
+            AgentHttpServer { index, _ ->
+                val reply = when (index) {
+                    1 -> call(
+                        "web_search",
+                        jsonObject("query" to "test", "source" to "duckduckgo_search", "limit" to 1)
+                    )
+
+                    2 -> call("read_url", jsonObject("url" to page, "find" to "example"))
+                    3 -> call(
+                        "read_url",
+                        ToolConfigCodec.parse("""{"url":"$page","select":"img","fields":["src","alt"]}""")
+                    )
+
+                    4 -> call(
+                        "read_url",
+                        ToolConfigCodec.parse("""{"url":"${external.url}art","fields":[]}""")
+                    )
+
+                    else -> text("done")
+                }
+                AgentHttpServer.Reply(reply)
+            }.use { model ->
+                mManager.run(input(provider(model)))
+                // 默认搜索和读取工具直接可见，不需要额外的工具发现请求。
+                val offered = model.requests.first().getAsJsonArray("tools")
+                assertEquals(setOf("read_url", "web_search"), offered.map {
+                    it.asJsonObject.getAsJsonObject("function")["name"].asString
+                }.toSet())
+                assertTrue(offered.toString().contains("duckduckgo"))
+                assertTrue(offered.toString().contains("duckduckgo_search"))
+                assertTrue(model.requests[1].toString().contains("Sample"))
+                assertTrue(model.requests[2].toString().contains("example paragraph"))
+                assertTrue(model.requests[3].toString().contains(external.url + "art"))
+                assertTrue(model.requests[4].toString().contains("image/webp"))
+                assertEquals(3, external.requests.size)
+            }
+        }
+    }
+
     /** 三类 HTTP 工具经五协议真实客户端和运行器完成读取、映射、分页与正文提交。 */
     @Test
     fun configuredHttpAndWebTemplatesCompleteAllFiveProtocols(): Unit = runBlocking {
@@ -2090,9 +2171,11 @@ class AgentRuntimeIntegrationTest {
                     )
                 )
                 configurations.save(connection)
-                val search = configurations.template(false).copy(connectionId = connection.id)
+                val search = configurations.template(false).withSearchMode(SearchMode.Automatic)
+                    .copy(connectionId = connection.id)
                 val reader = configurations.template(true)
-                val custom = search.copy(id = UUID.randomUUID().toString(), name = "custom_http")
+                val custom = search.withSearchMode(SearchMode.None)
+                    .copy(id = UUID.randomUUID().toString(), name = "custom_http")
                 listOf(search, reader, custom).forEach { configurations.save(it) }
                 mRuns.updateTestPolicy {
                     it.copy(toolOverridesJson = mRuns.onlyTestTools())
@@ -2156,7 +2239,8 @@ class AgentRuntimeIntegrationTest {
                 HttpToolConfigCodec.encode(HttpToolConnection(external.url))
             )
             configurations.save(connection)
-            val tool = configurations.template(false).copy(connectionId = connection.id)
+            val tool = configurations.template(false).withSearchMode(SearchMode.Automatic)
+                .copy(connectionId = connection.id)
             configurations.save(tool)
             mRuns.updateTestPolicy {
                 it.copy(
@@ -2498,7 +2582,10 @@ class AgentRuntimeIntegrationTest {
             )
         )
         configurations.save(connection)
-        configurations.save(configurations.template(false).copy(connectionId = connection.id))
+        configurations.save(
+            configurations.template(false).withSearchMode(SearchMode.Automatic)
+                .copy(connectionId = connection.id)
+        )
         val exported = configurations.export()
         configurations.import(exported)
         assertEquals(2, configurations.connections().size)
@@ -2509,7 +2596,12 @@ class AgentRuntimeIntegrationTest {
         assertFalse(imported.enabled)
         assertNull(importedConfig.credentialRef)
         assertFalse(importedConfig.allowPrivateAddresses)
-        assertFalse(configurations.tools().single { it.connectionId == imported.id }.enabled)
+        val importedTool = configurations.tools().single { it.connectionId == imported.id }
+        assertFalse(importedTool.enabled)
+        assertEquals(
+            SearchMode.Manual,
+            HttpToolConfigCodec.mapping(importedTool.mappingJson).searchMode
+        )
         // 非法 Schema 出现在连接之后，仍须回滚整个导入事务。
         val bad = AgentJson.parse(exported, ToolConfigCodec.MAX_PACKAGE_BYTES, 48).asJsonObject
         bad.getAsJsonArray("tools")[0].asJsonObject.add(
@@ -2883,6 +2975,12 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 同样的参数与映射也可以保留为独立 HTTP 工具，不能凭名称自动合并。 */
+    private fun ToolDefinition.withSearchMode(mode: SearchMode): ToolDefinition {
+        val mapping = HttpToolConfigCodec.mapping(mappingJson).copy(searchMode = mode)
+        return copy(mappingJson = HttpToolConfigCodec.encode(mapping))
+    }
+
     /** 大目录首轮只声明发现工具，下一轮仅加入查到的授权 Schema。 */
     @Test
     fun toolSearchDefersLargeExternalCatalogAndActivatesOnlyTheMatchingTool(): Unit = runBlocking {
@@ -2894,7 +2992,7 @@ class AgentRuntimeIntegrationTest {
             )
             configs.save(connection)
             val tools = List(6) { index ->
-                configs.template(readUrl = false).copy(
+                configs.template(readUrl = false).withSearchMode(SearchMode.None).copy(
                     name = if (index == 0) "atlas_lookup" else "reference_$index",
                     description = if (index < 2) "Look up a fictional atlas" else "Read an index",
                     connectionId = connection.id,

@@ -43,14 +43,14 @@ class ToolSettingsLayoutTest {
         val connection = ToolConnectionListItem(
             id = "lan", name = "Local", url = "http://127.0.0.1/", allowPrivateAddresses = true,
         )
-        // 预置公网搜索也允许私网，停用或未放行的内网连接均不应触发列表提示。
+        // 显式放行的公网域名，停用或未放行的内网连接均不应触发列表提示。
         val lan = connection.copy(url = "http://192.168.1.8/")
         val state = mutableStateOf(
             ToolSettingsUiState.Normal(
                 content = ToolSettingsContentState(
                     connections = listOf(
                         connection,
-                        connection.copy(id = "bing", url = "https://www.bing.com/search"),
+                        connection.copy(id = "public", url = "https://search.example.org/"),
                         lan.copy(id = "disabled", enabled = false),
                         lan.copy(id = "blocked", allowPrivateAddresses = false),
                     ),
@@ -115,6 +115,7 @@ class ToolSettingsLayoutTest {
         // 同一域名可通过私网 DNS 解析，编辑表单允许用户主动申请系统权限。
         val editor = ToolSettingsDialogState.ConnectionEditor(
             id = connection.id, mode = ToolSettingsEditorMode.Edit, url = connection.url,
+            allowPrivateAddresses = connection.allowPrivateAddresses,
         )
         rule.runOnIdle { state.value = state.value.copy(dialog = editor) }
         rule.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()

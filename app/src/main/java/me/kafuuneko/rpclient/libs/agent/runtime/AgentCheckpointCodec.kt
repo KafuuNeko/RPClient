@@ -77,10 +77,11 @@ class AgentCheckpointCodec(
                 checkpoint.pending,
                 checkpoint.pendingStepId,
                 checkpoint.pendingInstruction,
-                plan.mcpCandidates.orEmpty(),
+                plan.externalCandidates.orEmpty(),
                 input.vectorRecall,
                 input.worldBookMatches,
                 input.worldBookNames,
+                plan.search?.takeIf { search -> contracts.any { it.name == search.name } },
             )
         ).asJsonObject
     }
@@ -152,8 +153,9 @@ class AgentCheckpointCodec(
         ).withEffectiveModel()
         val plan = input.turnPlan(saved.prefixCount).copy(
             toolDigests = saved.contracts.associate { it.id to it.digest },
-            mcpCandidates = saved.mcpCandidates.orEmpty(),
+            externalCandidates = saved.externalCandidates.orEmpty(),
             toolNames = saved.contracts.associate { it.name to it.id },
+            search = saved.search,
         )
         return AgentRuntimeCheckpoint(
             plan,

@@ -1885,6 +1885,9 @@
     <string name="tool_settings_request_body">Cuerpo JSON estático</string>
     <string name="tool_settings_required_badge">Obligatorio</string>
     <string name="tool_settings_reset_done">Valores predeterminados restaurados</string>
+    <string name="tool_settings_search_mode">Fuente de búsqueda web</string>
+    <string name="tool_settings_html_adapter">Analizador HTML</string>
+    <string name="tool_settings_search_hint">Vincula query y asigna el campo url. En modo manual debes indicar la fuente. El modo automático puede enviar la consulta a este servicio aunque ya se haya probado otra fuente.</string>
     <string name="tool_settings_response_path">Ruta de elementos (JSON Pointer, opcional)</string>
     <string name="tool_settings_saved">Guardado</string>
     <string name="tool_settings_schema_empty">Esta herramienta no tiene parámetros configurables.</string>

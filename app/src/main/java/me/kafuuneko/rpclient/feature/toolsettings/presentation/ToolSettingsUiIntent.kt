@@ -1,6 +1,8 @@
 package me.kafuuneko.rpclient.feature.toolsettings.presentation
 
 import android.net.Uri
+import me.kafuuneko.rpclient.libs.agent.connection.HtmlAdapter
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 
 /** 工具管理用户行为，按连接、工具、内置覆写、测试及导入导出清晰拆分。 */
 sealed interface ToolSettingsUiIntent {
@@ -58,6 +60,8 @@ sealed interface ToolSettingsUiIntent {
     data class ChangeToolName(val value: String) : ToolSettingsUiIntent
     data class ChangeToolDescription(val value: String) : ToolSettingsUiIntent
     data class SelectToolConnection(val id: String?) : ToolSettingsUiIntent
+    data class SelectSearchMode(val mode: SearchMode) : ToolSettingsUiIntent
+    data class SelectHtmlAdapter(val adapter: HtmlAdapter) : ToolSettingsUiIntent
     data class ChangeToolResponsePath(val value: String) : ToolSettingsUiIntent
     data class ChangeToolErrorPath(val value: String) : ToolSettingsUiIntent
     data class ChangeToolNextCursorPath(val value: String) : ToolSettingsUiIntent

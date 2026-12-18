@@ -1884,6 +1884,9 @@
     <string name="tool_settings_request_body">Corps JSON statique</string>
     <string name="tool_settings_required_badge">Obligatoire</string>
     <string name="tool_settings_reset_done">Valeurs par défaut restaurées</string>
+    <string name="tool_settings_search_mode">Source de recherche web</string>
+    <string name="tool_settings_html_adapter">Analyseur HTML</string>
+    <string name="tool_settings_search_hint">Liez query et associez le champ url. En mode manuel, précisez la source. Le mode automatique peut envoyer la requête à ce service même après avoir essayé une autre source.</string>
     <string name="tool_settings_response_path">Chemin de la liste (JSON Pointer, facultatif)</string>
     <string name="tool_settings_saved">Enregistré</string>
     <string name="tool_settings_schema_empty">Cet outil ne possède aucun paramètre configurable.</string>

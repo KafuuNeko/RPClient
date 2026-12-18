@@ -6,6 +6,7 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.requireConfig
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import okhttp3.Headers
 
 /**
@@ -31,6 +32,12 @@ data class HttpToolConnection(
 /** 绑定仅能写入查询参数或 JSON 请求体，不接受模型指定的主机、路径或认证头。 */
 data class HttpToolBinding(val argument: String, val target: String, val path: String)
 
+/** HTML 结构必须由配置显式选择，普通 HTTP 映射不猜测服务商。 */
+enum class HtmlAdapter(val decode: (String) -> JsonObject?) {
+    None({ null }),
+    DuckDuckGo(DuckDuckGoHtmlResponseCodec::decode)
+}
+
 /** 响应映射使用 JSON Pointer，数组保持顺序且支持列表字段投影。 */
 data class HttpToolMapping(
     val body: JsonObject = JsonObject(),
@@ -39,6 +46,8 @@ data class HttpToolMapping(
     val errorPath: String? = null,
     val nextCursorPath: String? = null,
     val fields: Map<String, String> = emptyMap(),
+    val searchMode: SearchMode = SearchMode.None,
+    val htmlAdapter: HtmlAdapter = HtmlAdapter.None,
 )
 
 /**
@@ -222,11 +231,20 @@ object HttpToolConfigCodec {
         val value = objectValue(raw)
         known(
             value,
-            setOf("body", "bindings", "responsePath", "errorPath", "nextCursorPath", "fields")
+            setOf(
+                "body",
+                "bindings",
+                "responsePath",
+                "errorPath",
+                "nextCursorPath",
+                "fields",
+                "searchMode",
+                "htmlAdapter"
+            )
         )
         ToolConfigValues.validate(
             value,
-            strings = setOf("responsePath"),
+            strings = setOf("responsePath", "searchMode", "htmlAdapter"),
             nullableStrings = setOf("errorPath", "nextCursorPath"),
             objects = setOf("body", "fields"),
             arrays = setOf("bindings")
@@ -261,6 +279,9 @@ object HttpToolConfigCodec {
             errorPath = value["errorPath"]?.takeUnless { it.isJsonNull }?.asString,
             nextCursorPath = value["nextCursorPath"]?.takeUnless { it.isJsonNull }?.asString,
             fields = strings(value, "fields"),
+            searchMode = value["searchMode"]?.asString?.let(SearchMode::valueOf) ?: SearchMode.None,
+            htmlAdapter = value["htmlAdapter"]?.asString?.let(HtmlAdapter::valueOf)
+                ?: HtmlAdapter.None,
         )
         validateMappingRules(result)
         result
@@ -336,6 +357,11 @@ object HttpToolConfigCodec {
         value.errorPath?.let { addProperty("errorPath", it) }
         value.nextCursorPath?.let { addProperty("nextCursorPath", it) }
         add("fields", stringObject(value.fields))
+        if (value.searchMode != SearchMode.None) addProperty("searchMode", value.searchMode.name)
+        if (value.htmlAdapter != HtmlAdapter.None) addProperty(
+            "htmlAdapter",
+            value.htmlAdapter.name
+        )
     }.toString()
 
     private fun objectValue(raw: String): JsonObject = try {

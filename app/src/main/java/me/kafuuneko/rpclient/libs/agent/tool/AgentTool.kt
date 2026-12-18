@@ -8,6 +8,9 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 /** 工具副作用决定执行、确认与重试策略，随机读取不能当作确定性只读重算。 */
 enum class ToolEffect { ReadOnly, NonDeterministicRead, LocalWrite, ExternalWrite }
 
+/** 搜索由工具显式声明，自动模式允许在未指定来源时发送查询。 */
+enum class SearchMode { None, Manual, Automatic }
+
 /** 面向模型的稳定工具契约，与 Provider 协议无关。 */
 data class AgentToolDefinition(
     override val toolId: String,
@@ -92,12 +95,21 @@ sealed interface ToolAction {
 }
 
 /**
- * 内置与 HTTP 工具的真实多实现边界。
+ * 内置、HTTP 和 MCP 工具共享的执行接口。
  * - prepare 仅校验和准备执行计划，不产生副作用或掷骰结果。
  * - 后续新增工具只注册定义和处理器，不在聊天页及协议客户端增加名称分支。
  */
 interface AgentTool {
     val definition: AgentToolDefinition
+
+    /** 参与统一搜索的处理器须接受 query，并返回按配置映射的 items。 */
+    val searchMode: SearchMode get() = SearchMode.None
+
+    /** 供本地工具发现使用的额外关键词，不直接发给模型。 */
+    val discoveryTerms: List<String> get() = emptyList()
+
+    /** 目录只展示已就绪工具，回放仍使用独立的撤权检查。 */
+    suspend fun isReady(): Boolean = isEnabled()
 
     /**
      * 全局配置撤权在回放之前同样生效，本地固定工具默认仍由会话策略授权。

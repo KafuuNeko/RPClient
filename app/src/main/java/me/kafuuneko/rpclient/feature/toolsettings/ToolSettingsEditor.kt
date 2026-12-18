@@ -25,6 +25,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideData
@@ -221,6 +222,8 @@ class ToolSettingsEditor(
                 HttpToolMapping(
                     body = bodyObject,
                     bindings = bindings,
+                    searchMode = draft.searchMode,
+                    htmlAdapter = draft.htmlAdapter,
                     responsePath = responsePath,
                     errorPath = errorPath,
                     nextCursorPath = nextCursorPath,
@@ -427,6 +430,9 @@ class ToolSettingsEditor(
             connectionId = value.connectionId,
             parametersJson = prettyParams,
             parameterSummary = summarizeSchema(prettyParams),
+            searchMode = if (mode == ToolSettingsEditorMode.Copy && mapping.searchMode == SearchMode.Automatic)
+                SearchMode.Manual else mapping.searchMode,
+            htmlAdapter = mapping.htmlAdapter,
             responsePath = mapping.responsePath,
             errorPath = mapping.errorPath.orEmpty(),
             nextCursorPath = mapping.nextCursorPath.orEmpty(),

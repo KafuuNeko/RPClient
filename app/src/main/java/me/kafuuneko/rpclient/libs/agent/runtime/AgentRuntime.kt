@@ -4,7 +4,9 @@ import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import com.google.gson.JsonObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import me.kafuuneko.rpclient.libs.agent.connection.WebToolSession
 import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
@@ -100,6 +102,18 @@ class AgentRuntime(
      * @throws AgentWaitingForUser 等待玩家操作，外层须暂停调度。
      */
     suspend fun execute(
+        token: AgentExecutionToken,
+        initial: AgentRuntimeCheckpoint
+    ): AgentTurnPlan {
+        val tokenizer = mTokenizers.resolve(initial.plan.input.provider)
+        val hosted = ToolWireRequest.hostedToolNames(initial.plan.input.provider.toConfig())
+        return withContext(WebToolSession(hosted, tokenizer::countText)) {
+            executeLoop(token, initial)
+        }
+    }
+
+    /** 只在当前运行的协程内共享公网读取快照。 */
+    private suspend fun executeLoop(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint
     ): AgentTurnPlan {
@@ -378,22 +392,28 @@ class AgentRuntime(
         mRuns.transition(token, AgentRunState.ExecutingTools)
         // 按本轮冻结指纹查找每个工具定义，运行中改配置不能悄悄改变并发判定或契约。
         val plan = checkpoint.plan
-        val calls = pending.calls.mapIndexed { index, call ->
+        var nextOrdinal = 0
+        val calls = pending.calls.map { call ->
             val toolId = plan.toolNames[call.name]
             val registered = toolId?.let {
                 mRegistry.find(it, plan.toolDigests.getValue(it))
                     ?: throw AgentRuntimeException(ToolErrorCode.TOOL_CONTRACT_CHANGED)
             }
             val definition = registered?.definition
+            // 给每个候选来源预留独立序号，确认后回放不能与同批其他调用共用身份。
+            val search = plan.search?.takeIf { it.name == call.name }
+            val ordinal = nextOrdinal
+            nextOrdinal += search?.sources?.size ?: 1
             ToolCallRequest(
                 checkpoint.pendingStepId,
-                index,
+                ordinal,
                 definition?.toolId ?: "unknown/${call.name}",
                 definition?.contractVersion ?: 1,
                 registered?.digest.orEmpty(),
                 call.arguments,
                 call.remoteId,
-                mcpCandidates = plan.mcpCandidates.orEmpty(),
+                externalCandidates = plan.externalCandidates.orEmpty(),
+                search = search,
                 independent = registered?.definition?.let { it.effect == ToolEffect.ReadOnly && it.parallelSafe } == true)
         }
         // 在剩余主动预算内执行工具批次并记录主动耗时。

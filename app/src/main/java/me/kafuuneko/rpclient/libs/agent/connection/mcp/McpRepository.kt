@@ -895,6 +895,8 @@ internal class McpAgentTool(
     override val definition: AgentToolDefinition,
     private val mRepository: McpRepository,
 ) : AgentTool {
+    override val discoveryTerms: List<String> get() = listOf(row.name)
+
     override suspend fun isEnabled(): Boolean = mRepository.enabled(row, contract)
 
     override suspend fun prepare(

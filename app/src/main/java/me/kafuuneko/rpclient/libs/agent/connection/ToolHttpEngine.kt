@@ -31,7 +31,14 @@ import okhttp3.Response
 /**
  * 一次有界响应；不会把认证头、Cookie 或底层 Response 暴露给调用者。
  */
-data class ToolHttpPayload(val text: String, val contentType: String, val status: Int = 200)
+data class ToolHttpPayload(
+    val text: String,
+    val contentType: String,
+    val status: Int = 200,
+    val finalUrl: String? = null,
+    val contentLength: Long? = null,
+    val metadataOnly: Boolean = false,
+)
 
 /**
  * 工具专用 HTTP 传输，独立于允许内网模型的 Provider 客户端。
@@ -63,6 +70,8 @@ class ToolHttpEngine(
      * @param body 已完成结构化绑定的请求体。
      * @param secret 仅用于本机加密或请求认证的凭据正文。
      * @param readUrl 是否启用无认证的公网文本读取限制。
+     * @param metadataOnly 仅读取公网资源响应头，避免下载正文。
+     * @param webSearch 公开搜索请求和网页读取共用逐跳 HTTPS 代理策略。
      * @return 已限流、解压和脱敏的响应文本及内容类型。
      */
     suspend fun execute(
@@ -71,6 +80,8 @@ class ToolHttpEngine(
         body: String?,
         secret: String? = null,
         readUrl: Boolean = false,
+        metadataOnly: Boolean = false,
+        webSearch: Boolean = false,
     ): ToolHttpPayload {
         // 网页读取模式禁止携带任何凭据或自定义请求头。
         if (readUrl && (config.authMode != ToolAuthMode.None || config.credentialRef != null || config.headers.isNotEmpty() || secret != null)) {
@@ -97,6 +108,7 @@ class ToolHttpEngine(
         // 构造请求头与请求体；Header 类认证统一经此注入。
         val builder = Request.Builder().url(url).header("Accept-Encoding", "gzip, deflate")
             .header("User-Agent", "RPClient/1.0")
+        if (readUrl && metadataOnly) builder.tag(MetadataRequest::class.java, MetadataRequest)
         config.headers.forEach { (name, value) -> builder.header(name, value) }
         if (config.authMode in setOf(
                 ToolAuthMode.Bearer,
@@ -123,13 +135,12 @@ class ToolHttpEngine(
         // 逐跳连接使用同一套 DNS 约束，系统代理也只能连接这里批准的地址。
         val client = mBaseClient.newBuilder()
             .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
-            .dns(ToolSafeDns(config.allowPrivateAddresses && !readUrl, mDns))
             .callTimeout(config.timeoutMillis, TimeUnit.MILLISECONDS)
             .connectTimeout(config.timeoutMillis, TimeUnit.MILLISECONDS)
             .readTimeout(config.timeoutMillis, TimeUnit.MILLISECONDS)
             .build()
         try {
-            return redirects(client, request, config, secret, readUrl)
+            return redirects(client, request, config, secret, readUrl, webSearch)
         } finally {
             client.connectionPool.evictAll()
         }
@@ -141,20 +152,28 @@ class ToolHttpEngine(
         config: HttpToolConnection,
         secret: String?,
         readUrl: Boolean,
+        webSearch: Boolean,
     ): ToolHttpPayload {
         var request = initial
+        val allowPrivate = config.allowPrivateAddresses && !readUrl
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.timeoutMillis)
         // 总时限包含重定向链，不能用每跳重置计时绕开单工具限额。
         for (hop in 0..5) {
-            ToolNetworkPolicy.checkLiteralHost(
-                request.url.host,
-                config.allowPrivateAddresses && !readUrl
-            )
+            ToolNetworkPolicy.checkLiteralHost(request.url.host, allowPrivate)
             val remaining = deadline - System.nanoTime()
             if (remaining <= 0) throw ToolHttpException(ToolErrorCode.HTTP_TIMEOUT)
             val proxy = selectProxy(request.url)
-            val route = if (proxy.type() == Proxy.Type.DIRECT) client else
-                client.newBuilder().socketFactory(ToolProxySocketFactory(proxy)).build()
+            // 每跳重新绑定读取目标，避免重定向沿用上一跳的域名或协议许可。
+            val route = client.newBuilder()
+                .dns(ToolSafeDns(allowPrivate, mDns, request.url.takeIf { readUrl || webSearch }))
+                .apply {
+                    if (proxy.type() != Proxy.Type.DIRECT) socketFactory(
+                        ToolProxySocketFactory(
+                            proxy
+                        )
+                    )
+                }
+                .build()
             val result = await(route, request, config.maxResponseBytes, remaining, readUrl)
             if (result is HopResult.Payload) {
                 val payload = result.value
@@ -184,6 +203,7 @@ class ToolHttpEngine(
             if (request.url.isHttps && !next.isHttps) throw ToolHttpException(ToolErrorCode.HTTP_UNSAFE_REDIRECT)
             request = if (sameOrigin) request.newBuilder().url(next).build() else {
                 Request.Builder().url(next).method(request.method, null)
+                    .tag(MetadataRequest::class.java, request.tag(MetadataRequest::class.java))
                     .header("Accept-Encoding", "gzip, deflate").header("User-Agent", "RPClient/1.0")
                     .build()
             }
@@ -237,6 +257,9 @@ class ToolHttpEngine(
         })
     }
 
+    /** 每次跳转均保留仅检查元数据的请求意图。 */
+    private object MetadataRequest
+
     private fun consume(response: Response, maxBytes: Int, readUrl: Boolean): HopResult {
         if (response.code in setOf(301, 302, 303, 307, 308)) {
             return HopResult.Redirect(
@@ -245,13 +268,7 @@ class ToolHttpEngine(
                 response.code
             )
         }
-        if (readUrl && !response.isSuccessful) throw ToolHttpException(
-            when (response.code) {
-                401, 403 -> ToolErrorCode.HTTP_AUTH_REQUIRED
-                429 -> ToolErrorCode.HTTP_RATE_LIMITED
-                else -> ToolErrorCode.HTTP_STATUS_ERROR
-            }
-        )
+
         // HEAD 和无正文成功状态仍可提供明确结果，避免把已成功的写入误报为未知。
         if (response.isSuccessful && !readUrl && (response.request.method == ToolHttpMethod.Head || response.code in setOf(
                 204,
@@ -267,13 +284,23 @@ class ToolHttpEngine(
         }
         val contentType =
             response.body?.contentType()?.let { "${it.type}/${it.subtype}" }.orEmpty().lowercase()
-        if (readUrl && contentType !in setOf(
-                "text/plain",
-                "text/markdown",
-                "text/html",
-                "application/xhtml+xml"
+        // 同一次 GET 即可检查跳转后的真实响应，不为二进制资源或错误页下载正文。
+        val finalUrl = if (readUrl) response.request.url.toString() else null
+        val textual = contentType in setOf(
+            "text/plain",
+            "text/markdown",
+            "text/html",
+            "application/xhtml+xml",
+            "application/json"
+        )
+        if (readUrl && (!response.isSuccessful || !textual || response.request.tag(MetadataRequest::class.java) != null)) {
+            return HopResult.Payload(
+                ToolHttpPayload(
+                    "", contentType, response.code, finalUrl,
+                    response.body?.contentLength()?.takeIf { it >= 0 }, metadataOnly = true
+                )
             )
-        ) throw ToolHttpException(ToolErrorCode.HTTP_UNSUPPORTED_CONTENT)
+        }
         val input = response.body?.byteStream()
             ?: throw ToolHttpException(ToolErrorCode.HTTP_INVALID_RESPONSE)
         // 显式处理 gzip/deflate，并在解压流上限流，不能信任 Content-Length。
@@ -299,7 +326,7 @@ class ToolHttpEngine(
             ToolHttpPayload(
                 String(bytes, charset),
                 contentType,
-                response.code
+                response.code, finalUrl
             )
         )
     }

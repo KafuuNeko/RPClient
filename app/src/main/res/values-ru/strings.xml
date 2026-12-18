@@ -1894,6 +1894,9 @@
     <string name="tool_settings_request_body">Статическое JSON-тело запроса</string>
     <string name="tool_settings_required_badge">Обязательно</string>
     <string name="tool_settings_reset_done">Восстановлены значения по умолчанию</string>
+    <string name="tool_settings_search_mode">Источник веб-поиска</string>
+    <string name="tool_settings_html_adapter">Парсер HTML</string>
+    <string name="tool_settings_search_hint">Привяжите query и сопоставьте поле url. В ручном режиме укажите источник. В автоматическом режиме запрос может быть отправлен этому сервису даже после обращения к другому источнику.</string>
     <string name="tool_settings_response_path">Путь к списку (JSON Pointer, необязательно)</string>
     <string name="tool_settings_saved">Сохранено</string>
     <string name="tool_settings_schema_empty">У этого инструмента нет настраиваемых параметров.</string>

@@ -1873,6 +1873,9 @@ Thất bại: %2$d</string>
     <string name="tool_settings_request_body">Nội dung JSON tĩnh</string>
     <string name="tool_settings_required_badge">Bắt buộc</string>
     <string name="tool_settings_reset_done">Đã khôi phục mặc định</string>
+    <string name="tool_settings_search_mode">Nguồn tìm kiếm trên web</string>
+    <string name="tool_settings_html_adapter">Trình phân tích HTML</string>
+    <string name="tool_settings_search_hint">Liên kết query và ánh xạ trường url. Chế độ thủ công yêu cầu chỉ định nguồn. Chế độ tự động có thể gửi truy vấn đến dịch vụ này ngay cả khi đã thử nguồn khác.</string>
     <string name="tool_settings_response_path">Đường dẫn danh sách (JSON Pointer, tùy chọn)</string>
     <string name="tool_settings_saved">Đã lưu</string>
     <string name="tool_settings_schema_empty">Công cụ này không có tham số cấu hình.</string>

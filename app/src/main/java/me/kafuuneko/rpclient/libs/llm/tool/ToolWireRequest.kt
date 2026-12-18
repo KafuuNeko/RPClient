@@ -39,6 +39,19 @@ internal object ToolWireRequest {
         return tools != null && (!tools.isJsonArray || !tools.asJsonArray.isEmpty)
     }
 
+    /** 返回托管工具占用的名称，为客户端生成的统一搜索入口避让。 */
+    fun hostedToolNames(provider: LLMProviderConfig): Set<String> {
+        if (provider.requestBodyPatchJson.isBlank()) return emptySet()
+        val tools = parseProtocolObject(provider.requestBodyPatchJson).get("tools")
+        if (tools == null || !tools.isJsonArray) return emptySet()
+        return tools.asJsonArray.mapNotNullTo(hashSetOf()) { value ->
+            if (value.isJsonObject) hostedName(value.asJsonObject) else null
+        }
+    }
+
+    private fun hostedName(tool: JsonObject): String =
+        tool.cleanString("name").ifEmpty { tool.cleanString("type") }
+
     /** 按协议选择无状态工具编解码器。 */
     fun codec(protocol: LLMProviderProtocol): ToolProtocolCodec = when (protocol) {
         LLMProviderProtocol.OpenAICompatible -> OpenAICompatibleToolCodec()
@@ -143,8 +156,7 @@ internal object ToolWireRequest {
             if (!value.isJsonObject || value.asJsonObject.cleanString("type") !in allowed) {
                 throw LLMToolProtocolException("unsupported_hosted_tool")
             }
-            val name = value.asJsonObject.cleanString("name")
-                .ifEmpty { value.asJsonObject.cleanString("type") }
+            val name = hostedName(value.asJsonObject)
             if (!names.add(name)) throw LLMToolProtocolException("duplicate_tool_name")
             payload.getAsJsonArray("tools").add(value.deepCopy())
         }

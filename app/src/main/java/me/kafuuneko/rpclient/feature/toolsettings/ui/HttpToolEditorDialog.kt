@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -32,7 +33,10 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolConnectionLis
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
+import me.kafuuneko.rpclient.libs.agent.connection.HtmlAdapter
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
+import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.ui.dialog.AppCodeEditorDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
@@ -90,7 +94,12 @@ internal fun ToolEditorDialog(
                 },
             )
 
-            HttpToolMappingFields(dialog = dialog, busy = busy, emit = emit)
+            HttpToolMappingFields(
+                dialog,
+                connections.firstOrNull { it.id == dialog.connectionId }?.method,
+                busy,
+                emit
+            )
 
             dialog.errorRes?.let { resId ->
                 ErrorMessageText(resId = resId)
@@ -138,7 +147,7 @@ private fun AdvancedHttpMappingFields(
     // 已存在错误路径、游标路径或非空静态请求体时默认展开，避免隐藏生效配置。
     var showAdvancedMapping by remember(dialog.id) {
         mutableStateOf(
-            dialog.errorPath.isNotBlank() ||
+            dialog.htmlAdapter != HtmlAdapter.None || dialog.errorPath.isNotBlank() ||
                 dialog.nextCursorPath.isNotBlank() ||
                 dialog.bodyJson.trim() != "{}",
         )
@@ -151,6 +160,17 @@ private fun AdvancedHttpMappingFields(
     )
     AnimatedVisibility(visible = showAdvancedMapping) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            DialogFieldLabel(text = stringResource(R.string.tool_settings_html_adapter))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                HtmlAdapter.entries.forEach { adapter ->
+                    OptionChip(
+                        label = if (adapter == HtmlAdapter.None) stringResource(R.string.none) else adapter.name,
+                        selected = dialog.htmlAdapter == adapter,
+                        enabled = !busy,
+                        onClick = { ToolSettingsUiIntent.SelectHtmlAdapter(adapter).emit() }
+                    )
+                }
+            }
             PageOutlinedTextField(
                 value = dialog.errorPath,
                 onValueChange = { ToolSettingsUiIntent.ChangeToolErrorPath(it).emit() },
@@ -239,6 +259,7 @@ private fun HttpToolIdentityFields(
 @Composable
 private fun HttpToolMappingFields(
     dialog: ToolSettingsDialogState.ToolEditor,
+    method: String?,
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit
 ) {
@@ -249,6 +270,7 @@ private fun HttpToolMappingFields(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
         )
+        SearchOptions(dialog, method, busy, emit)
         BindingsSection(
             bindings = dialog.bindings,
             enabled = !busy,
@@ -278,5 +300,45 @@ private fun HttpToolMappingFields(
         )
         AdvancedHttpMappingFields(dialog = dialog, busy = busy, emit = emit)
 
+    }
+}
+
+/** 普通工具保留独立名称，只有显式允许的 GET 搜索可以自动派发。 */
+@Composable
+private fun SearchOptions(
+    dialog: ToolSettingsDialogState.ToolEditor,
+    method: String?,
+    busy: Boolean,
+    emit: ToolSettingsUiIntent.() -> Unit,
+) {
+    DialogFieldLabel(text = stringResource(R.string.tool_settings_search_mode))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SearchMode.entries.forEach { mode ->
+            val label = when (mode) {
+                SearchMode.None -> R.string.none
+                SearchMode.Manual -> R.string.manual
+                SearchMode.Automatic -> R.string.auto
+            }
+            // 保留退出搜索的选项，防止换绑到写入连接后无法修正配置。
+            val rebound =
+                dialog.mode == ToolSettingsEditorMode.Edit && dialog.connectionId != dialog.originalConnectionId
+            val supported = when (mode) {
+                SearchMode.None -> true
+                SearchMode.Manual -> method == null || method == ToolHttpMethod.Get || method == ToolHttpMethod.Post
+                SearchMode.Automatic -> method == ToolHttpMethod.Get && !rebound
+            }
+            OptionChip(
+                label = stringResource(label),
+                selected = dialog.searchMode == mode,
+                enabled = !busy && supported,
+                onClick = { ToolSettingsUiIntent.SelectSearchMode(mode).emit() }
+            )
+        }
+    }
+    if (dialog.searchMode != SearchMode.None) {
+        Text(
+            stringResource(R.string.tool_settings_search_hint),
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }

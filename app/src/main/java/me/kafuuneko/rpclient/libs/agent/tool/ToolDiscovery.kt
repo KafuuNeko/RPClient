@@ -1,6 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpAgentTool
+import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.rankToolResults
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
@@ -20,25 +20,19 @@ class ToolDiscovery(
     internal suspend fun search(
         query: String,
         offset: Int,
-        candidates: Map<String, String> = emptyMap()
+        candidates: Map<String, String>
     ): ToolResult.Success {
         // 目录更新或权限收紧后，查询只能看到当前仍获授权的外部工具。
         val registry = mRegistry()
         registry.refresh()
         val permissions = mRuns.toolPermissions(mRuns.policy())
-        val matches = registry.available(permissions::allows)
-            .filter { tool ->
-                val definition = tool.definition
-                !definition.toolId.startsWith("mcp.") || candidates[definition.toolId] == tool.digest
-            }
-            .filter { it.definition.external && it.handler.isEnabled() }
-            .rankToolResults(query) {
-                listOf(
-                    it.definition.name,
-                    it.definition.description,
-                    (it.handler as? McpAgentTool)?.row?.name.orEmpty()
-                )
-            }
+        val external = catalog(registry.available(permissions::allows), candidates)
+            .filter { it.definition.external }
+        // 优先匹配工具本身。仅在无匹配时查连接名，避免同一服务下的无关工具挤占预算。
+        val matches = external.rankToolResults(query) {
+            listOf(it.definition.name, it.definition.description) +
+                it.search?.sources.orEmpty().map { source -> source.key }
+        }.ifEmpty { external.rankToolResults(query) { it.handler.discoveryTerms } }
         val start = offset.coerceAtMost(matches.size)
         val results = matches.drop(start).take(MAX_ACTIVE_EXTERNAL)
         val next = (start + results.size).takeIf { it < matches.size }
@@ -90,22 +84,36 @@ class ToolDiscovery(
             return exchange.copy(results = results)
         }
 
-        /** 小目录可直出，延迟目录只加入最近发现且仍获授权的契约。 */
+        /** 直接声明和目录检索共享就绪条件与首次核准的外部契约快照。 */
+        internal suspend fun catalog(
+            authorized: List<RegisteredAgentTool>,
+            frozenExternal: Map<String, String>
+        ): List<RegisteredAgentTool> {
+            val ready = authorized.filter { tool ->
+                !tool.definition.external ||
+                    (frozenExternal[tool.definition.toolId] == tool.digest && tool.handler.isReady())
+            }
+            // 本地工具保留注册顺序，外部工具在相关性相同时按公开名称排序。
+            val (external, local) = WebSearchPlan.project(ready)
+                .partition { it.definition.external }
+            return local + external.sortedBy { it.definition.name }
+        }
+
+        /** 优先按最近发现顺序激活。无发现器时所有外部契约共享同一数量和实际协议预算。 */
         internal fun select(
             tools: List<RegisteredAgentTool>,
             history: List<LLMToolExchange>,
+            fits: (List<RegisteredAgentTool>) -> Boolean,
         ): List<RegisteredAgentTool> {
             val discovery = tools.firstOrNull { it.definition.toolId == ID }
             val direct = tools.filterNot { it == discovery || it.definition.external }
             val external = tools.filter { it.definition.external }
-            val shouldDefer = discovery != null && (external.size > MAX_ACTIVE_EXTERNAL ||
-                external.sumOf { it.snapshotJson.length } > MAX_DIRECT_EXTERNAL_CHARS)
-            if (!shouldDefer) {
-                if (discovery != null) return direct + external
-                // 缺少发现器时限制 MCP 的直接声明数量，保留既有 HTTP 目录行为。
-                val (mcp, http) = external.partition { it.definition.toolId.startsWith("mcp.") }
-                return direct + http + mcp.take(MAX_ACTIVE_EXTERNAL)
-            }
+            if (external.isEmpty()) return direct
+            if (discovery == null) return fitExternal(direct, external, fits)
+            if (external.size <= MAX_ACTIVE_EXTERNAL &&
+                external.sumOf { it.snapshotJson.length } <= MAX_DIRECT_EXTERNAL_CHARS &&
+                fits(direct + external)
+            ) return direct + external
 
             // 只认已经通过预算裁剪、实际回传给模型的候选，并限制每轮暴露的外部契约数量。
             val byName = external.associateBy { it.definition.name }
@@ -117,8 +125,22 @@ class ToolDiscovery(
                             .orEmpty()
                     }
                     .mapNotNull { byName[it.asJsonObject["name"].asString] }
-            }.distinct().take(MAX_ACTIVE_EXTERNAL).toList()
-            return direct + requireNotNull(discovery) + activated
+            }.distinct().toList()
+            return fitExternal(direct + discovery, activated, fits)
+        }
+
+        /** 单个声明超限时继续尝试后续候选，不预先丢弃能放入剩余预算的工具。 */
+        private fun fitExternal(
+            direct: List<RegisteredAgentTool>,
+            candidates: List<RegisteredAgentTool>,
+            fits: (List<RegisteredAgentTool>) -> Boolean,
+        ): List<RegisteredAgentTool> {
+            val accepted = direct.toMutableList()
+            for (candidate in candidates) {
+                if (accepted.size - direct.size >= MAX_ACTIVE_EXTERNAL) break
+                if (fits(accepted + candidate)) accepted.add(candidate)
+            }
+            return accepted
         }
     }
 }

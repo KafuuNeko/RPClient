@@ -1866,6 +1866,9 @@
     <string name="tool_settings_request_body">고정 JSON 요청 본문</string>
     <string name="tool_settings_required_badge">필수</string>
     <string name="tool_settings_reset_done">기본값으로 복원했습니다</string>
+    <string name="tool_settings_search_mode">웹 검색 소스</string>
+    <string name="tool_settings_html_adapter">HTML 파서</string>
+    <string name="tool_settings_search_hint">query를 바인딩하고 url 필드를 매핑하세요. 수동 모드에서는 소스를 지정해야 합니다. 자동 모드에서는 다른 소스를 시도한 후에도 이 서비스에 검색어를 보낼 수 있습니다.</string>
     <string name="tool_settings_response_path">항목 목록 경로 (JSON Pointer, 선택)</string>
     <string name="tool_settings_saved">저장됨</string>
     <string name="tool_settings_schema_empty">이 도구에는 설정할 매개변수가 없습니다.</string>

@@ -1877,6 +1877,9 @@
     <string name="tool_settings_request_body">Statischer JSON-Request-Body</string>
     <string name="tool_settings_required_badge">Erforderlich</string>
     <string name="tool_settings_reset_done">Standardwerte wiederhergestellt</string>
+    <string name="tool_settings_search_mode">Websuchquelle</string>
+    <string name="tool_settings_html_adapter">HTML-Parser</string>
+    <string name="tool_settings_search_hint">Binde query und ordne das Feld url zu. Manuell muss die Quelle angegeben werden. Im Automatikmodus kann die Anfrage auch nach einem Versuch bei einer anderen Quelle an diesen Dienst gehen.</string>
     <string name="tool_settings_response_path">Listenpfad (JSON Pointer, optional)</string>
     <string name="tool_settings_saved">Gespeichert</string>
     <string name="tool_settings_schema_empty">Dieses Tool hat keine konfigurierbaren Parameter.</string>

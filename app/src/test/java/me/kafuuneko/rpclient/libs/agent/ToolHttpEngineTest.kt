@@ -145,6 +145,64 @@ class ToolHttpEngineTest {
     }
 
     @Test
+    fun httpsReaderAndSearchShareRestrictedFakeIpAccess(): Unit = runBlocking {
+        val fakeIp = InetAddress.getByName("198.18.0.48")
+        val dns = object : Dns {
+            override fun lookup(hostname: String) = listOf(fakeIp)
+        }
+        // 在建连边界记录路由并主动中断，无需连接外网或跳过 TLS 验证。
+        val attempts = CopyOnWriteArrayList<InetSocketAddress>()
+        val http = ToolHttpEngine(dns, FixtureSocketFactory { address ->
+            attempts.add(address)
+            throw IOException("Stop before TLS")
+        })
+        val page = HttpToolConnection("https://en.wikipedia.org/wiki/Is_the_Order_a_Rabbit%3F")
+        expect(ToolErrorCode.HTTP_ADDRESS_BLOCKED) {
+            http.execute(page, emptyMap(), null)
+        }
+        expect(ToolErrorCode.HTTP_ADDRESS_BLOCKED) {
+            http.execute(
+                HttpToolConnection("http://en.wikipedia.org/"),
+                emptyMap(),
+                null,
+                readUrl = true
+            )
+        }
+        assertTrue(attempts.isEmpty())
+        expect(ToolErrorCode.HTTP_NETWORK_ERROR) {
+            http.execute(page, emptyMap(), null, readUrl = true)
+        }
+        expect(ToolErrorCode.HTTP_NETWORK_ERROR) {
+            http.execute(page, emptyMap(), null, webSearch = true)
+        }
+        expect(ToolErrorCode.HTTP_ADDRESS_BLOCKED) {
+            http.execute(
+                HttpToolConnection("https://198.18.0.48/"),
+                emptyMap(),
+                null,
+                webSearch = true
+            )
+        }
+        assertEquals(List(2) { InetSocketAddress(fakeIp, 443) }, attempts.toList())
+    }
+
+    @Test
+    fun readerRechecksFakeIpLiteralsAfterRedirect(): Unit = runBlocking {
+        // 域名的 HTTPS 代理许可不能授权 Location 中直接指定的映射地址。
+        for (host in listOf("198.18.0.48", "[2001:2::d5]")) {
+            Fixture { Reply("", status = 302, location = "https://$host/image") }.use { server ->
+                expect(ToolErrorCode.HTTP_ADDRESS_BLOCKED) {
+                    engine().execute(
+                        HttpToolConnection(server.publicUrl, allowPrivateAddresses = true),
+                        emptyMap(), null, readUrl = true
+                    )
+                }
+                assertEquals(1, server.requests.size)
+            }
+        }
+    }
+
+    @Test
     fun unsafeSchemesAndCrossOriginWriteRedirectsNeverDispatch(): Unit = runBlocking {
         // 写入确认绑定固定目标，跨源跳转不能继承原确认。
         Fixture { Reply("", status = 302, location = "file:///etc/hosts") }.use { server ->
@@ -263,6 +321,33 @@ class ToolHttpEngineTest {
             val firstLine = server.requests.single().first
             assertTrue(firstLine.contains("key=fixture%20key%2F%2B"))
             assertTrue(firstLine.contains("q=hello"))
+        }
+    }
+
+    /** 元数据模式跟随跳转但不读取大正文，普通图片请求也不会把二进制传给模型。 */
+    @Test
+    fun readerReportsFinalUrlTypeAndStatusWithoutReadingBodies(): Unit = runBlocking {
+        Fixture { count ->
+            when (count) {
+                1 -> Reply("", status = 302, location = "/media")
+                2 -> Reply("long HTML", "text/html")
+                3 -> Reply("binary", "image/webp")
+                else -> Reply("private", "text/plain", status = 403)
+            }
+        }.use { server ->
+            val config = HttpToolConnection(server.publicUrl, maxResponseBytes = 1)
+            // 不论响应大小，仅读取元数据时都不触发解压或正文限额。
+            val result =
+                engine().execute(config, emptyMap(), null, readUrl = true, metadataOnly = true)
+            assertEquals(server.publicUrl + "media", result.finalUrl)
+            assertTrue(result.metadataOnly)
+            assertEquals(9L, result.contentLength)
+            val media = engine().execute(config, emptyMap(), null, readUrl = true)
+            assertEquals("image/webp", media.contentType)
+            assertEquals("", media.text)
+            val denied = engine().execute(config, emptyMap(), null, readUrl = true)
+            assertEquals(403, denied.status)
+            assertEquals("", denied.text)
         }
     }
 
@@ -438,10 +523,13 @@ class ToolHttpEngineTest {
     }
 
     /** 只在测试中把已通过 DNS 检查的公网路由接到本地合成服务。 */
-    private class FixtureSocketFactory : SocketFactory() {
+    private class FixtureSocketFactory(
+        private val mBeforeConnect: (InetSocketAddress) -> Unit = {},
+    ) : SocketFactory() {
         override fun createSocket(): Socket = object : Socket() {
             override fun connect(endpoint: SocketAddress, timeout: Int) {
                 endpoint as InetSocketAddress
+                mBeforeConnect(endpoint)
                 super.connect(InetSocketAddress("127.0.0.1", endpoint.port), timeout)
             }
         }

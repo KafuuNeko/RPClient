@@ -2,8 +2,10 @@ package me.kafuuneko.rpclient.libs.agent.connection
 
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.ExternalRequestPlan
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
@@ -46,7 +48,26 @@ class HttpToolInvoker(
         } catch (error: ToolHttpException) {
             throw ToolPreparationException(error.code)
         }
-        return ExternalRequestPlan(host, arguments) { execute(tool, connection, arguments) }
+        val reader = if (tool.kind == HttpToolKind.ReadUrl) WebPageReader.parse(arguments) else null
+        return ExternalRequestPlan(host, arguments) { execute(tool, connection, arguments, reader) }
+    }
+
+    /** 仅在当前工具和运行均相同的情况下复用无认证响应，元数据探测始终重新请求。 */
+    private suspend fun readPage(
+        tool: ToolDefinition,
+        url: String,
+        reader: WebPageReader
+    ): ToolResult {
+        val session = currentCoroutineContext()[WebToolSession] ?: WebToolSession()
+        suspend fun fetch() = mHttp.execute(
+            config = HttpToolConnection(url), query = emptyMap(), body = null,
+            readUrl = true, metadataOnly = reader.metadataOnly,
+        )
+
+        val payload = if (reader.metadataOnly) fetch() else session.read(
+            ToolConfigCodec.definition(tool, null).configurationDigest, url, ::fetch
+        )
+        return reader.render(payload, session, mHtml)
     }
 
     /** 按已校验的配置执行一次请求，只有只读方法允许重发原请求获取本地分页。 */
@@ -54,23 +75,13 @@ class HttpToolInvoker(
         tool: ToolDefinition,
         connection: ToolConnection?,
         arguments: JsonObject,
+        reader: WebPageReader?,
     ): ToolResult {
         try {
             val offset = arguments["page_offset"]?.asInt ?: 0
             // read_url 永远创建无认证公网连接，不能继承局域网白名单或 Provider 密钥。
-            if (tool.kind == HttpToolKind.ReadUrl) {
-                val payload = mHttp.execute(
-                    config = HttpToolConnection(arguments["url"].asString),
-                    query = emptyMap(),
-                    body = null,
-                    readUrl = true,
-                )
-                val text = if (payload.contentType in setOf("text/plain", "text/markdown")) {
-                    payload.text
-                } else {
-                    mHtml.extract(payload.text)
-                }
-                return HttpToolResultCodec.text(text, offset)
+            if (reader != null) {
+                return readPage(tool, arguments["url"].asString, reader)
             }
             // 读取绑定的连接配置与本机加密凭据，按结构化映射拼装 Query 与 JSON 请求体。
             val config = connection?.let { HttpToolConfigCodec.connection(it.configJson) }
@@ -97,7 +108,13 @@ class HttpToolInvoker(
                 config.method == ToolHttpMethod.Delete && hasExplicitBody -> body.toString()
                 else -> null
             }
-            val payload = mHttp.execute(config, query, bodyPayload, secret)
+            val payload = mHttp.execute(
+                config,
+                query,
+                bodyPayload,
+                secret,
+                webSearch = mapping.searchMode != SearchMode.None
+            )
             val result = HttpToolResultCodec.map(
                 payload, mapping, offset, method = config.method,
             )

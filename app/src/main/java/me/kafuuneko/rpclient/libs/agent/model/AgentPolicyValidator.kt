@@ -139,7 +139,7 @@ internal class AgentToolPermissions(
 
     /** @return 当前定义已有服务器启用时的核准，或有匹配的策略级核准。 */
     fun isReviewed(tool: ToolAuthorization): Boolean =
-        !tool.toolId.startsWith("mcp.") || tool.mcpCatalogApproved ||
+        !tool.isMcp || tool.mcpCatalogApproved ||
             mMcpGrants[tool.toolId] == tool.configurationDigest
 
     /** @return 既有策略权限，也有当前契约的核准。 */

@@ -29,6 +29,10 @@ abstract class AbstractAgentTool(
     final override suspend fun isEnabled(): Boolean =
         mAvailability.state() != ToolAvailabilityState.Revoked
 
+    /** 缺少凭据等可恢复状态不会占用可调用工具的目录位置。 */
+    final override suspend fun isReady(): Boolean =
+        mAvailability.state() == ToolAvailabilityState.Ready
+
     /**
      * 为当前调用创建独立计划，避免并发时复用可变参数。
      *

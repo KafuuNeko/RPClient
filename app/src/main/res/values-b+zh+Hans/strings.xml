@@ -1868,6 +1868,9 @@
     <string name="tool_settings_request_body">静态 JSON 请求体</string>
     <string name="tool_settings_required_badge">必填</string>
     <string name="tool_settings_reset_done">已恢复内置默认配置</string>
+    <string name="tool_settings_search_mode">网页搜索来源</string>
+    <string name="tool_settings_html_adapter">HTML 解析器</string>
+    <string name="tool_settings_search_hint">需绑定 query 并映射 url 字段。手动模式需明确指定来源。自动模式下，即使已尝试其他来源，也可能向此服务发送查询。</string>
     <string name="tool_settings_response_path">结果列表路径（JSON Pointer，可选）</string>
     <string name="tool_settings_saved">已保存</string>
     <string name="tool_settings_schema_empty">此工具没有可配置参数。</string>

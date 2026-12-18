@@ -35,6 +35,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolNetworkPolicy
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
@@ -616,7 +617,25 @@ class ToolSettingsViewModel :
      */
     @UiIntentObserver(ToolSettingsUiIntent.SelectToolConnection::class)
     private fun onSelectToolConnection(intent: ToolSettingsUiIntent.SelectToolConnection) {
-        updateToolDraft { it.copy(connectionId = intent.id, errorRes = null) }
+        updateToolDraft {
+            val changed = it.connectionId != intent.id && it.searchMode == SearchMode.Automatic
+            it.copy(
+                connectionId = intent.id, errorRes = null,
+                searchMode = if (changed) SearchMode.Manual else it.searchMode
+            )
+        }
+    }
+
+    /** 设置是否向统一搜索入口开放当前工具。 */
+    @UiIntentObserver(ToolSettingsUiIntent.SelectSearchMode::class)
+    private fun onSelectSearchMode(intent: ToolSettingsUiIntent.SelectSearchMode) {
+        updateToolDraft { it.copy(searchMode = intent.mode, errorRes = null) }
+    }
+
+    /** 选择明确的 HTML 响应适配器。 */
+    @UiIntentObserver(ToolSettingsUiIntent.SelectHtmlAdapter::class)
+    private fun onSelectHtmlAdapter(intent: ToolSettingsUiIntent.SelectHtmlAdapter) {
+        updateToolDraft { it.copy(htmlAdapter = intent.adapter, errorRes = null) }
     }
 
     /**

@@ -165,10 +165,7 @@ class AgentPromptComposer(
         // 按冻结指纹拼接本轮暴露给模型的工具契约快照。
         val definitions =
             request.tools.joinToString("\n") {
-                mRegistry.find(
-                    it.toolId,
-                    plan.toolDigests[it.toolId]
-                )?.snapshotJson.orEmpty()
+                ToolRegistry.snapshot(it)
             }
         if (definitions.isNotEmpty()) items.add(
             PromptInspectionItem(
@@ -304,7 +301,7 @@ class AgentPromptComposer(
             val ref =
                 "table=" + entry.ref.table.name + " memoryId=" + entry.ref.id + " kind=" + entry.fields.content.kind + visibility
             val preview =
-                if (fact.length <= 400) fact else fact.take(400) + "… (truncated, use read_memory $ref)"
+                if (fact.length <= 400) fact else fact.take(400) + "… (truncated)"
             val item = MemoryPromptRenderer.renderItem(
                 "[$ref revision=" + entry.fields.currentRevision + "] " + preview,
                 templates,
@@ -449,43 +446,36 @@ class AgentPromptComposer(
         history: List<LLMToolExchange>,
     ): AgentTurnPlan {
         val permissions = mRuns.toolPermissions(policy)
-        val ready = plan.mcpCandidates?.keys ?: mMcp.prepare(permissions::allows)
+        val readyMcp =
+            if (plan.externalCandidates == null) mMcp.prepare(permissions::allows) else emptySet()
         mRegistry.refresh()
-        val authorized = mRegistry.available(permissions::allows).filter { tool ->
-            val def = tool.definition
-            (!policy.memoryReadOnly || !def.writesMemory) && (!def.toolId.startsWith("mcp.") ||
-                (def.toolId in ready &&
-                    (plan.mcpCandidates == null || plan.mcpCandidates[def.toolId] == tool.digest)))
+        val authorized = mRegistry.available(permissions::allows).filterNot {
+            policy.memoryReadOnly && it.definition.writesMemory
         }
-        // 在首次请求时冻结全部 MCP 候选，包括尚未通过发现器激活的工具。
-        val frozen = if (plan.mcpCandidates != null) plan else plan.copy(
-            mcpCandidates =
-                authorized.filter { it.definition.toolId.startsWith("mcp.") }
-                    .associate { it.definition.toolId to it.digest })
-        val tools = ToolDiscovery.select(authorized, history)
-        if (tools.none {
-                it.definition.toolId == ToolDiscovery.ID || it.definition.toolId.startsWith(
-                    "mcp."
-                )
-            } || tools.none { it.definition.external }) {
-            return frozen.withTools(tools)
-        }
-        // 按命中次序核算实际协议开销。跳过大契约后，保留后续候选使用剩余预算的机会。
-        var accepted = tools.filterNot { it.definition.external }
+        // 首次请求冻结全部外部工具指纹，发现和恢复时不接纳同名替换的契约。
+        val frozen = if (plan.externalCandidates != null) plan else plan.copy(
+            externalCandidates = authorized.filter {
+                val def = it.definition
+                def.external && (!def.isMcp || def.toolId in readyMcp)
+            }
+                .associate { it.definition.toolId to it.digest }
+        )
+        val catalog = ToolDiscovery.catalog(authorized, frozen.externalCandidates.orEmpty())
         val budget = plan.input.provider.contextTokens - plan.input.provider.maxTokens
-        for (tool in tools.filter { it.definition.external }) {
-            val candidate = frozen.withTools(accepted + tool)
+        // 统一按当前模型的真实协议包装和已有交换计量，保留下一次交换空间。
+        val selected = ToolDiscovery.select(catalog, history) { tools ->
+            val candidate = frozen.withTools(tools)
             val projection = request(candidate).copy(exchanges = history)
-            if (inputTokens(candidate, projection) + MIN_EXCHANGE_TOKENS < budget) accepted =
-                accepted + tool
+            inputTokens(candidate, projection) + MIN_EXCHANGE_TOKENS < budget
         }
-        return frozen.withTools(accepted)
+        return frozen.withTools(selected)
     }
 
     /** 请求的名称与指纹取自同一组已选契约，供执行与恢复校验。 */
     private fun AgentTurnPlan.withTools(tools: List<RegisteredAgentTool>): AgentTurnPlan = copy(
         toolDigests = tools.associate { it.definition.toolId to it.digest },
         toolNames = tools.associate { it.definition.name to it.definition.toolId },
+        search = tools.firstNotNullOfOrNull { it.search },
     )
 
     /**
@@ -496,8 +486,9 @@ class AgentPromptComposer(
      */
     fun request(plan: AgentTurnPlan): LLMToolGenerationRequest {
         val tools = plan.toolDigests.map { (id, digest) ->
-            mRegistry.find(id, digest)?.definition
+            val base = mRegistry.find(id, digest)?.definition
                 ?: throw AgentRuntimeException(ToolErrorCode.TOOL_CONTRACT_CHANGED)
+            plan.search?.takeIf { it.sources.first().id == id }?.definition(base) ?: base
         }
         // 仅在发送投影合并前缀，检查点中的分段索引继续用于压缩与恢复。
         val base = plan.input.request

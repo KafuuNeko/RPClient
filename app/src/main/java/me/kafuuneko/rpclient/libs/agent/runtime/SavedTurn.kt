@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import androidx.annotation.Keep
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
@@ -33,10 +34,11 @@ internal data class SavedTurn(
     val pending: LLMToolTurn?,
     val pendingStep: Long,
     val pendingInstruction: String,
-    val mcpCandidates: Map<String, String>?,
+    val externalCandidates: Map<String, String>?,
     val vectorRecall: VectorRecall? = null,
     val worldBookMatches: Map<Long, WorldBookMatch>? = null,
     val worldBookNames: Map<Long, String>? = null,
+    val search: WebSearchPlan? = null,
 )
 
 @Keep

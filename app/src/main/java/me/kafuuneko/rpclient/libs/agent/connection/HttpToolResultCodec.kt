@@ -58,7 +58,7 @@ object HttpToolResultCodec {
             }
 
             payload.contentType == "text/html" -> try {
-                DuckDuckGoHtmlResponseCodec.decode(payload.text)
+                mapping.htmlAdapter.decode(payload.text)
                     ?: return failure(statusError ?: ToolErrorCode.HTTP_UNSUPPORTED_CONTENT)
             } catch (error: ToolHttpException) {
                 return failure(statusError ?: error.code)
