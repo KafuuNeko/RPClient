@@ -21,6 +21,8 @@ data class GroupChatMessageItem(
     val time: String,
     /** 消息正文附带的图片文件引用，与角色头像分开保存。 */
     val imageUuids: List<String> = emptyList(),
+    /** 附件 UUID 到内容 SHA-256 哈希的映射，用于首帧即时去重与编辑态引用插入。 */
+    val imageHashes: Map<String, String> = emptyMap(),
     /** 当前消息或请求是否处于流式生成状态。 */
     val isStreaming: Boolean = false,
     /** 按发言角色 ID 解析的当前头像，不依赖历史名称快照匹配。 */

@@ -20,6 +20,7 @@ class MarkdownParserTest {
                     is MarkdownInline.Emphasis -> appendParts(part.content)
                     is MarkdownInline.Strikethrough -> appendParts(part.content)
                     is MarkdownInline.Link -> appendParts(part.content)
+                    is MarkdownInline.Image -> Unit
                 }
             }
         }
@@ -254,6 +255,83 @@ class MarkdownParserTest {
         )
         val (_, visible) = MarkdownParser.parseInlineWithHighlight(source, ranges)
         assertEquals(listOf(4..7, 9..9), visible)
+    }
+
+    @Test
+    fun parsesStandaloneAndInlineMarkdownImagesWithParenthesesAndTitles() {
+        val hash = "a".repeat(64)
+        val source =
+            "前文\n![立绘](rpclient://image/$hash \"角色立绘\")\n后文\n\n行内 ![猫](https://example.com/File:Cat_(1).png) 结束"
+        val blocks = MarkdownParser.parseBlocks(source)
+
+        assertEquals(
+            listOf(
+                MarkdownBlock.Paragraph("前文"),
+                MarkdownBlock.Image(
+                    alt = "立绘",
+                    destination = "rpclient://image/$hash",
+                    title = "角色立绘",
+                ),
+                MarkdownBlock.Paragraph("后文"),
+                MarkdownBlock.Paragraph("行内 ![猫](https://example.com/File:Cat_(1).png) 结束"),
+            ),
+            blocks,
+        )
+        assertEquals(
+            listOf(
+                MarkdownInline.Text("行内 "),
+                MarkdownInline.Image(
+                    alt = "猫",
+                    destination = "https://example.com/File:Cat_(1).png",
+                    title = null,
+                ),
+                MarkdownInline.Text(" 结束"),
+            ),
+            MarkdownParser.parseInline("行内 ![猫](https://example.com/File:Cat_(1).png) 结束"),
+        )
+    }
+
+    @Test
+    fun unclosedMalformedAndEscapedImageSyntaxRemainsLiteralText() {
+        assertEquals(
+            listOf(MarkdownInline.Text("![cat](https://example.com/par")),
+            MarkdownParser.parseInline("![cat](https://example.com/par"),
+        )
+        assertEquals(
+            listOf(MarkdownInline.Text("![cat](not a valid url)")),
+            MarkdownParser.parseInline("![cat](not a valid url)"),
+        )
+        assertEquals(
+            listOf(
+                MarkdownInline.Text("!"),
+                MarkdownInline.Link(listOf(MarkdownInline.Text("not image"))),
+            ),
+            MarkdownParser.parseInline("\\![not image](https://example.com/a.png)"),
+        )
+        assertEquals(
+            "!not image",
+            visibleInline(MarkdownParser.parseInline("\\![not image](https://example.com/a.png)")),
+        )
+    }
+
+    @Test
+    fun linkedImageBadgeKeepsImageInsideLinkNode() {
+        val parts =
+            MarkdownParser.parseInline("[![badge](https://example.com/b.png)](https://example.com)")
+        assertEquals(
+            listOf(
+                MarkdownInline.Link(
+                    content = listOf(
+                        MarkdownInline.Image(
+                            alt = "badge",
+                            destination = "https://example.com/b.png",
+                            title = null,
+                        ),
+                    ),
+                ),
+            ),
+            parts,
+        )
     }
 
 }

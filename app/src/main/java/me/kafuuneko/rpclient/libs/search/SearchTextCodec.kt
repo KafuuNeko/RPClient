@@ -15,7 +15,7 @@ import java.util.Locale
  */
 object SearchTextCodec {
     /** 编码、可见正文投影或分块规则变化时递增，工作器据此失效旧索引。 */
-    const val FORMAT_VERSION = 1L
+    const val FORMAT_VERSION = 2L
     const val MAX_QUERY_POINTS = 128
     const val BLOCK_POINTS = 4096
     private val mWhitespace = Regex("[\\s\\p{Z}]+")
@@ -41,6 +41,7 @@ object SearchTextCodec {
                     )
                 }
 
+                is MarkdownBlock.Image -> block.alt
                 MarkdownBlock.Divider -> "\n"
             }
         }
@@ -176,6 +177,7 @@ object SearchTextCodec {
                 is MarkdownInline.Emphasis -> flatten(markdownInline.content)
                 is MarkdownInline.Strikethrough -> flatten(markdownInline.content)
                 is MarkdownInline.Link -> flatten(markdownInline.content)
+                is MarkdownInline.Image -> markdownInline.alt
             }
         }
 }

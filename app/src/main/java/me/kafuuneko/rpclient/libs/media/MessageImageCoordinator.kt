@@ -1,6 +1,8 @@
 package me.kafuuneko.rpclient.libs.media
 
 import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,12 +29,19 @@ class MessageImageCoordinator(
     /** 系统选择器的单次内存归属；新 ViewModel 不接纳旧页面的在途结果。 */
     private data class PendingPick(val editing: Boolean, val editingVersion: Long)
 
+    /** 保存对话框打开前冻结的待导出图片目标，避免预览切换改变本次保存内容。 */
+    private sealed interface PendingSaveTarget {
+        data class Attachment(val uuid: String) : PendingSaveTarget
+
+        data class RemoteMarkdown(val target: MarkdownImageTarget.RemoteUrl) : PendingSaveTarget
+    }
+
     private val mOwner = UUID.randomUUID().toString()
     private val mPrepared = mutableMapOf<String, PreparedFile>()
     private val mDisplayReferences = mutableMapOf<String, Int>()
     private val mLoading = mutableSetOf<String>()
     private var mPendingPick: PendingPick? = null
-    private var mSaveUuid: String? = null
+    private var mSaveTarget: PendingSaveTarget? = null
     private var mEditingActive = false
 
     // 每次退出或切换编辑都使旧选择器结果失效，不能只判断是否仍处于编辑态。
@@ -105,6 +114,18 @@ class MessageImageCoordinator(
     suspend fun <T> submit(
         editing: Boolean = false,
         commit: suspend (List<MessageImageInput>) -> T
+    ): T = submitWithRewrites(editing = editing) { finalInputs, _ -> commit(finalInputs) }
+
+    /**
+     * 冻结附件并提交最终图片，同时将压缩引起的草稿哈希变更映射交给提交回调改写正文引用。
+     *
+     * @param editing 是否提交历史消息编辑。
+     * @param commit 接收最终附件和草稿哈希改写表并原子提交消息的操作。
+     * @return 已提交消息的业务结果。
+     */
+    suspend fun <T> submitWithRewrites(
+        editing: Boolean = false,
+        commit: suspend (List<MessageImageInput>, Map<String, String>) -> T,
     ): T {
         check(!state.loadState.isBusy) { "Images are still being processed" }
         val inputs = if (editing) editingInputs() else draftInputs()
@@ -112,8 +133,8 @@ class MessageImageCoordinator(
         mPendingPick = null
         publish(state.copy(loadState = MessageImageLoadState.Submitting, errorResId = null))
         try {
-            return mRuntime.submit(inputs) { finalInputs ->
-                val result = commit(finalInputs)
+            return mRuntime.submitWithHashMap(inputs) { finalInputs, hashRewrites ->
+                val result = commit(finalInputs, hashRewrites)
                 // 回调处于不可取消的提交收尾中；清除原草稿缩略图，历史改用最终文件 UUID。
                 ids.forEach { text -> mPrepared.remove(text) }
                 if (editing) {
@@ -125,6 +146,8 @@ class MessageImageCoordinator(
                         draft = if (editing) state.draft else emptyList(),
                         editing = if (editing) emptyList() else state.editing,
                         thumbnails = state.thumbnails - ids.toSet(),
+                        dimensions = state.dimensions - ids.toSet(),
+                        hashes = state.hashes - ids.toSet(),
                         preview = state.preview?.takeUnless { preview -> preview.ids.any { text -> text in ids } },
                     ),
                 )
@@ -139,12 +162,21 @@ class MessageImageCoordinator(
      * 进入历史图文编辑；原附件不能因为取消编辑而被删除。
      *
      * @param ids 当前消息已有的附件 ID，顺序与消息一致。
+     * @param initialHashes 已知的附件内容 SHA-256 映射，用于进入编辑态即可直接长按插入引用。
      */
-    suspend fun startEditing(ids: List<String>) {
+    suspend fun startEditing(
+        ids: List<String>,
+        initialHashes: Map<String, String> = emptyMap(),
+    ) {
         if (state.loadState.isSubmitting) return
         cancelEditing()
         mEditingActive = true
-        publish(state.copy(editing = ids))
+        publish(
+            value = state.copy(
+                editing = ids,
+                hashes = state.hashes + initialHashes,
+            ),
+        )
     }
 
     /** 取消编辑只释放本次编辑新增的暂存。 */
@@ -160,24 +192,58 @@ class MessageImageCoordinator(
     }
 
     /**
-     * 保存选择器启动前冻结图片 ID，并检查实际格式。
+     * 保存选择器启动前冻结图片目标，并检查实际格式。
      *
      * @return 创建文档所需的元数据；没有可保存图片或准备失败时为 null。
      */
     suspend fun beginSave(): ImageExportMetadata? {
-        mSaveUuid = null
+        mSaveTarget = null
         val preview = state.preview ?: return null
+        val remoteTarget = preview.remoteTarget
+        if (remoteTarget != null) {
+            return try {
+                // 元数据就绪后才登记在线图片保存目标，防止预览切换窜改导出对象。
+                val metadata = mRuntime.exportRemoteMarkdownMetadata(remoteTarget)
+                mSaveTarget = PendingSaveTarget.RemoteMarkdown(remoteTarget)
+                metadata
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                publish(state.copy(errorResId = R.string.image_prepare_failed))
+                null
+            }
+        }
         val uuid = preview.ids.getOrNull(preview.index) ?: return null
         return try {
             // 元数据就绪后才登记保存目标，预览切换不会改变此次选择的图片。
             val metadata = mRuntime.exportMetadata(uuid, mPrepared[uuid])
-            mSaveUuid = uuid
+            mSaveTarget = PendingSaveTarget.Attachment(uuid)
             metadata
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             publish(state.copy(errorResId = R.string.image_prepare_failed))
             null
         }
+    }
+
+    /**
+     * 生成当前大图查看器中图片对应的标准 Markdown 引用语法，供复制到剪贴板。
+     *
+     * - 查看在线图片时直接格式化当前 URL；
+     * - 查看已提交的历史消息附件时查询对应内容的 SHA-256 哈希生成 `rpclient://image/<sha256>`；
+     * - 未提交草稿图片因压缩前哈希可能变化，不返回引用。
+     *
+     * @return 可直接粘贴到正文中的 Markdown 图片语法；不可用时返回 null。
+     */
+    suspend fun copyMarkdownReference(): String? {
+        val preview = state.preview ?: return null
+        val remoteTarget = preview.remoteTarget
+        if (remoteTarget != null) {
+            return MarkdownImageUri.formatMarkdown(target = remoteTarget, alt = preview.remoteAlt)
+        }
+        val uuid = preview.ids.getOrNull(preview.index) ?: return null
+        if (mPrepared.containsKey(uuid)) return null
+        val hash = mRuntime.resolveCommittedHash(uuid) ?: return null
+        return MarkdownImageUri.formatMarkdown(target = MarkdownImageTarget.LocalHash(hash))
     }
 
     /**
@@ -211,10 +277,25 @@ class MessageImageCoordinator(
                 is MessageImageAction.Remove -> remove(action)
                 is MessageImageAction.Move -> move(action)
                 is MessageImageAction.Preview -> preview(action)
+                is MessageImageAction.PreviewMarkdown -> previewMarkdown(action)
                 MessageImageAction.ClosePreview -> publish(state.copy(preview = null))
-                is MessageImageAction.SaveResult -> mSaveUuid?.let { text ->
-                    mRuntime.save(text, action.uri, mPrepared[text])
-                    mSaveUuid = null
+                is MessageImageAction.SaveResult -> {
+                    val target = mSaveTarget
+                    mSaveTarget = null
+                    when (target) {
+                        is PendingSaveTarget.Attachment -> mRuntime.save(
+                            uuid = target.uuid,
+                            destination = action.uri,
+                            prepared = mPrepared[target.uuid],
+                        )
+
+                        is PendingSaveTarget.RemoteMarkdown -> mRuntime.saveRemoteMarkdownImage(
+                            target = target.target,
+                            destination = action.uri,
+                        )
+
+                        null -> Unit
+                    }
                 }
 
                 else -> Unit
@@ -276,10 +357,13 @@ class MessageImageCoordinator(
                 }
                 val uuid = prepared.file.uuid
                 mPrepared[uuid] = prepared
+                val updatedHashes = state.hashes + (uuid to prepared.file.hash)
                 publish(
-                    if (editing) state.copy(editing = state.editing + uuid) else state.copy(
-                        draft = state.draft + uuid
-                    )
+                    if (editing) {
+                        state.copy(editing = state.editing + uuid, hashes = updatedHashes)
+                    } else {
+                        state.copy(draft = state.draft + uuid, hashes = updatedHashes)
+                    },
                 )
                 load(uuid)
             }
@@ -294,14 +378,31 @@ class MessageImageCoordinator(
 
     /**
      * 同一 UUID 的解码去重；null 是已完成的缺图结果，不能自动循环重试。
+     * 同步缓存原始宽高元数据以驱动单图与多图的自适应布局。
      *
      * @param uuid 需要显示缩略图的图片 ID。
      */
     private suspend fun load(uuid: String) {
         if (state.thumbnails.containsKey(uuid) || !mLoading.add(uuid)) return
         try {
-            val bitmap = mRuntime.load(uuid, mPrepared[uuid])?.asImageBitmap()
-            publish(state.copy(thumbnails = state.thumbnails + (uuid to bitmap)))
+            val loaded = mRuntime.loadDisplay(uuid = uuid, prepared = mPrepared[uuid])
+            val updatedDimensions = if (loaded != null) {
+                state.dimensions + (uuid to loaded.originalSize)
+            } else {
+                state.dimensions
+            }
+            val updatedHashes = if (loaded?.hash != null) {
+                state.hashes + (uuid to loaded.hash)
+            } else {
+                state.hashes
+            }
+            publish(
+                value = state.copy(
+                    thumbnails = state.thumbnails + (uuid to loaded?.bitmap?.asImageBitmap()),
+                    dimensions = updatedDimensions,
+                    hashes = updatedHashes,
+                ),
+            )
         } finally {
             mLoading.remove(uuid)
         }
@@ -328,7 +429,12 @@ class MessageImageCoordinator(
      */
     private suspend fun preview(action: MessageImageAction.Preview) {
         val uuid = action.ids.getOrNull(action.index) ?: return
-        val preview = ImagePreviewState(action.ids, action.index)
+        val canCopyRef = !mPrepared.containsKey(uuid)
+        val preview = ImagePreviewState(
+            ids = action.ids,
+            index = action.index,
+            canCopyMarkdownRef = canCopyRef,
+        )
         publish(state.copy(preview = preview))
         try {
             // 解码期间允许其他图片操作，返回时只更新本次仍可见的预览。
@@ -338,9 +444,9 @@ class MessageImageCoordinator(
                     state.copy(
                         preview = preview.copy(
                             bitmap = bitmap?.asImageBitmap(),
-                            loading = false
-                        )
-                    )
+                            loading = false,
+                        ),
+                    ),
                 )
             }
         } finally {
@@ -349,6 +455,23 @@ class MessageImageCoordinator(
                 publish(state.copy(preview = preview.copy(loading = false)))
             }
         }
+    }
+
+    /** 打开在线 Markdown 图片的全屏查看器，加载与缩放由 Coil 承载。 */
+    private fun previewMarkdown(action: MessageImageAction.PreviewMarkdown) {
+        publish(
+            value = state.copy(
+                preview = ImagePreviewState(
+                    ids = emptyList(),
+                    index = 0,
+                    bitmap = null,
+                    loading = false,
+                    remoteTarget = action.target,
+                    remoteAlt = action.alt,
+                    canCopyMarkdownRef = true,
+                ),
+            ),
+        )
     }
 
     /**
@@ -365,22 +488,54 @@ class MessageImageCoordinator(
     }
 
     /**
-     * 草稿、编辑和组合中的图片受到保护；64 是历史缓存回收目标。
-     * 保护项超过目标时允许短时超出，解除保护后立即回收，避免可见图退回加载状态。
+     * 草稿、编辑和组合中的图片受到保护；同时约束历史缩略图数量上限（64）与总内存上限（36 MiB）。
+     * 保护项超过目标时允许短时超出，解除保护后立即回收，避免可见图退回加载状态或在高分辨率下引发 OOM。
      */
     private fun publish(value: MessageImageState) {
         val protected = value.draft.toSet() + value.editing + mDisplayReferences.keys
         val removable = value.thumbnails.keys.filter { it !in protected }
-        val excess = (value.thumbnails.size - HISTORY_CACHE_TARGET).coerceAtLeast(0)
+        val toEvict = linkedSetOf<String>()
+        // 先按历史张数目标淘汰最旧的未受保护缓存项。
+        val countExcess = (value.thumbnails.size - HISTORY_CACHE_TARGET).coerceAtLeast(0)
+        toEvict.addAll(removable.take(countExcess))
+        // 再按字节预算继续淘汰最旧的未受保护位图，防止高清缩略图在长会话中累积过大堆内存。
+        var totalBytes = value.thumbnails.entries.sumOf { (key, bitmap) ->
+            if (key in toEvict) 0L else bitmap.estimatedBytes()
+        }
+        if (totalBytes > HISTORY_CACHE_MAX_BYTES) {
+            for (candidate in removable) {
+                if (candidate in toEvict) continue
+                totalBytes -= value.thumbnails[candidate].estimatedBytes()
+                toEvict.add(candidate)
+                if (totalBytes <= HISTORY_CACHE_MAX_BYTES) break
+            }
+        }
+        // 原始尺寸与哈希元数据体积极小，保留更长历史以便回滚列表时零跳动占位与即时去重。
+        val removableDimensions = value.dimensions.keys.filter { it !in protected }
+        val dimensionExcess = (value.dimensions.size - HISTORY_DIMENSION_TARGET).coerceAtLeast(0)
+        val evictedDimensions = removableDimensions.take(dimensionExcess).toSet()
+        val removableHashes = value.hashes.keys.filter { it !in protected }
+        val hashExcess = (value.hashes.size - HISTORY_DIMENSION_TARGET).coerceAtLeast(0)
+        val evictedHashes = removableHashes.take(hashExcess).toSet()
         state = value.copy(
-            thumbnails = value.thumbnails - removable.take(excess).toSet(),
+            thumbnails = value.thumbnails - toEvict,
+            dimensions = value.dimensions - evictedDimensions,
+            hashes = value.hashes - evictedHashes,
             canAddDraft = value.draft.size < MessageImagePolicy.MAX_IMAGES_PER_MESSAGE,
             canAddEditing = value.editing.size < MessageImagePolicy.MAX_IMAGES_PER_MESSAGE,
         )
         mChanged(state)
     }
 
+    private fun ImageBitmap?.estimatedBytes(): Long {
+        if (this == null) return 0L
+        return runCatching { asAndroidBitmap().allocationByteCount.toLong() }
+            .getOrDefault(defaultValue = width.toLong() * height.toLong() * 4L)
+    }
+
     private companion object {
         const val HISTORY_CACHE_TARGET = 64
+        const val HISTORY_CACHE_MAX_BYTES = 36L * 1024 * 1024
+        const val HISTORY_DIMENSION_TARGET = 256
     }
 }

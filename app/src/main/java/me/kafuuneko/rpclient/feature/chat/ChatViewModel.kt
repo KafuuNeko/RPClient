@@ -95,6 +95,7 @@ import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.UnsupportedToolCalling
+import me.kafuuneko.rpclient.libs.media.MarkdownImageUri
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageCoordinator
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
@@ -742,7 +743,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             && action !is MessageImageAction.RegisterDisplay
             && action !is MessageImageAction.ReleaseDisplay
             && action !is MessageImageAction.Preview
+            && action !is MessageImageAction.PreviewMarkdown
             && action != MessageImageAction.ClosePreview
+            && action != MessageImageAction.CopyMarkdownRef
             && action != MessageImageAction.Save
             && action !is MessageImageAction.SaveResult
         if (shouldBlockImageActionDuringGeneration) return
@@ -759,6 +762,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 mImageCoordinator.choose(action.editing)
                 ChatViewEvent.PickImages.tryEmit()
             }
+
+            MessageImageAction.CopyMarkdownRef -> mImageCoordinator.copyMarkdownReference()
+                ?.let { reference ->
+                    ChatViewEvent.CopyText(reference).tryEmit()
+                }
 
             MessageImageAction.Save -> mImageCoordinator.beginSave()?.let { metadata ->
                 ChatViewEvent.SaveImage(metadata).tryEmit()
@@ -1234,14 +1242,15 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 val input = withContext(Dispatchers.IO) {
                     applyUserRegex(sessionId, rawInput, personaOverride = persona)
                 }
-                // 将用户消息写入数据库
-                val (target, agent) = mImageCoordinator.submit { finalInputs ->
+                // 将用户消息写入数据库，压缩引起的新增图片哈希变化同步改写到正文引用中
+                val (target, agent) = mImageCoordinator.submitWithRewrites { finalInputs, hashRewrites ->
+                    val finalContent = MarkdownImageUri.rewriteLocalHashes(input, hashRewrites)
                     // 提交期间独占会话，阻止另一页面同时恢复即将被替换的旧提问。
                     val messageWithImages =
                         mGenerationActivities.withActivity(ConversationRef.Single(sessionId)) {
                             mChatRepository.createUserMessageWithImages(
                                 sessionId = sessionId,
-                                content = input,
+                                content = finalContent,
                                 images = finalInputs.filterIsInstance<MessageImageInput.Prepared>(),
                             )
                         }
@@ -2637,7 +2646,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 ?.takeIf { message -> message.sessionId == sessionId }
                 ?.content
         } ?: return
-        mImageCoordinator.startEditing(message.imageUuids)
+        mImageCoordinator.startEditing(
+            ids = message.imageUuids,
+            initialHashes = message.imageHashes,
+        )
         mMessageEditPolicy = MessageEditPolicy(AppModel.separateThinkWhenEditing)
         // 将 UI 切换至消息编辑状态并填入原始草稿
         uiState.copy(
@@ -2678,24 +2690,28 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             val messageId = uiState.conversationState.editingMessageId?.toLongOrNull() ?: return
             val message = mChatRepository.getMessageById(messageId)
                 ?.takeIf { it.sessionId == sessionId } ?: return
-            mImageCoordinator.submit(editing = true) { finalInputs ->
+            mImageCoordinator.submitWithRewrites(editing = true) { finalInputs, hashRewrites ->
+                val rewrittenDraft = MarkdownImageUri.rewriteLocalHashes(
+                    content = uiState.conversationState.editingMessageDraft,
+                    hashReplacements = hashRewrites,
+                )
                 // 只处理新增附件；文字与附件在同一事务保存，已有文件不会重复压缩。
                 val content = withContext(Dispatchers.IO) {
                     when (message.source) {
                         ChatMessage.Source.User -> applyUserRegex(
                             sessionId = sessionId,
-                            input = uiState.conversationState.editingMessageDraft,
+                            input = rewrittenDraft,
                             isEdit = true,
                         )
 
                         ChatMessage.Source.Char -> applyAiRegex(
                             sessionId = sessionId,
-                            input = uiState.conversationState.editingMessageDraft,
+                            input = rewrittenDraft,
                             isEdit = true,
                         )
 
                         ChatMessage.Source.System,
-                        ChatMessage.Source.Summary -> uiState.conversationState.editingMessageDraft
+                        ChatMessage.Source.Summary -> rewrittenDraft
                     }
                         .let { edited ->
                             mMessageEditPolicy.applyEditedContent(
@@ -3736,12 +3752,22 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val imageMap = messageImages.associate { snapshot ->
             snapshot.key.messageId.toString() to snapshot.images.map { messageImageWithFile -> messageImageWithFile.image.imageUuid }
         }
+        val imageHashMap = messageImages.associate { snapshot ->
+            snapshot.key.messageId.toString() to snapshot.images.mapNotNull { attachment ->
+                attachment.file?.hash?.let { hash -> attachment.image.imageUuid to hash }
+            }.toMap()
+        }
         return displayMessages.toChatMessageItems(
             characterName = context.character.name,
             userName = context.persona.name,
             systemSpeaker = mContext.getString(R.string.system_speaker),
             streamingMessageId = mActiveStreamingGeneration?.messageId,
-        ).map { it.copy(imageUuids = imageMap[it.id].orEmpty()) }
+        ).map { item ->
+            item.copy(
+                imageUuids = imageMap[item.id].orEmpty(),
+                imageHashes = imageHashMap[item.id].orEmpty(),
+            )
+        }
     }
 
     /**

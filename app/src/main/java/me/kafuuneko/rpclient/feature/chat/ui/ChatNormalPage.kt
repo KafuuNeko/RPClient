@@ -538,6 +538,9 @@ private fun ChatMessageBubble(
     val item = remember(message, character) {
         message.toConversationMessageItem(character = character)
     }
+    val numericId = message.id.toLongOrNull()
+    val hasAgentContent = liveAgentTask != null
+        || (numericId != null && agentState.tasks.any { task -> task.messageId == numericId })
     // 单聊消息复用公共气泡布局，并通过操作栏槽位保留分叉与首条限制规则。
     ConversationMessageBubble(
         message = item,
@@ -550,15 +553,16 @@ private fun ChatMessageBubble(
                     embeddedInBubble = true,
                 )
             } else {
-                message.id.toLongOrNull()?.let { numericId ->
+                numericId?.let { id ->
                     AgentMessageTasks(
-                        messageId = numericId,
+                        messageId = id,
                         state = agentState,
                         emit = { action -> ChatUiIntent.AgentAction(action).emit() },
                     )
                 }
             }
         },
+        hasAgentContent = hasAgentContent,
         showEmptyStreamingPlaceholder = liveAgentTask == null,
         imageState = imageState,
         expandedThinkBlockIds = expandedThinkBlockIds,
@@ -612,6 +616,7 @@ private fun ChatMessageUiModel.toConversationMessageItem(
         parts = parts,
         time = time,
         imageUuids = imageUuids,
+        imageHashes = imageHashes,
         isStreaming = isStreaming,
         avatar = avatar,
     )

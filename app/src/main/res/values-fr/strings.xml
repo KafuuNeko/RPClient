@@ -155,12 +155,12 @@
     <string name="http_log_preview_truncated">Affichage des premiers %1$s</string>
     <string name="http_log_preview_limit_reached">Aperçu limité à %1$s. Exportez pour consulter le corps complet.</string>
     <string name="http_log_open_json">Inspecter le JSON</string>
-    <string name="request_logs">Journaux de requêtes</string>
+    <string name="request_logs">Journaux des requêtes du modèle</string>
     <string name="request_logs_subtitle">JSON brut des requêtes et réponses du LLM, les plus récentes en premier</string>
     <string name="no_request_logs">Aucun journal de requête</string>
     <string name="no_request_logs_desc">Activez le mode débogage et envoyez une requête au LLM pour créer des enregistrements.</string>
     <string name="clear_logs">Effacer les journaux</string>
-    <string name="clear_logs_confirm">Êtes-vous sûr de vouloir effacer tous les journaux de requêtes ? Cette action est irréversible.</string>
+    <string name="clear_logs_confirm">Effacer uniquement les journaux des requêtes du modèle ? Cette action est irréversible.</string>
     <string name="token_usage">Utilisation des tokens</string>
     <string name="token_usage_subtitle">Utilisation estimée des tokens pour les requêtes LLM réussies, regroupée par modèle et hôte API</string>
     <string name="token_usage_notice_title">L’utilisation est une estimation</string>
@@ -2133,4 +2133,9 @@
     <string name="prompt_inspector_vector_hits">%1$d correspondances sémantiques</string>
     <string name="prompt_inspector_vector_no_hits">Aucune correspondance</string>
     <string name="prompt_inspector_vector_other_entries">Autres entrées activées (%1$d)</string>
+    <string name="image_long_badge">Longue</string>
+    <string name="image_copy_markdown_ref">Copier la référence Markdown</string>
+    <string name="image_load_failed">Échec du chargement de l\'image</string>
+    <string name="image_unsupported_source">Source d\'image non prise en charge</string>
+    <string name="image_insert_markdown_ref">Insérer la référence de l\'image</string>
 </resources>

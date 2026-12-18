@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,8 +59,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil3.compose.LocalPlatformContext
+import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.SubcomposeAsyncImageContent
+import coil3.request.ImageRequest
+import coil3.size.Scale
+import coil3.size.Size
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.media.ImagePreviewState
+import me.kafuuneko.rpclient.libs.media.MarkdownImageTarget
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageState
 
@@ -116,7 +124,7 @@ fun MessageImageViewerDialog(
                 )
             }
 
-            // 渲染顶部关闭按钮、页码指示胶囊与快捷保存动作
+            // 渲染顶部关闭按钮、页码指示胶囊与快捷操作（复制 Markdown 引用、保存）
             AnimatedVisibility(
                 visible = controlsVisible,
                 enter = fadeIn() + slideInVertically { value -> -value },
@@ -126,6 +134,11 @@ fun MessageImageViewerDialog(
                 ImageViewerTopBar(
                     preview = preview,
                     onClose = { emit(MessageImageAction.ClosePreview) },
+                    onCopyMarkdownRef = if (preview.canCopyMarkdownRef) {
+                        { emit(MessageImageAction.CopyMarkdownRef) }
+                    } else {
+                        null
+                    },
                     onSave = { emit(MessageImageAction.Save) },
                 )
             }
@@ -166,17 +179,77 @@ fun MessageImageViewerDialog(
 }
 
 /**
- * 图片查看器顶部导航栏，集成退出、计数指示与快捷保存动作。
+ * 供故事 Markdown 预览等无附件协调器页面复用的轻量全屏图片查看器。
+ *
+ * @param target 当前待全屏缩放浏览的 Markdown 图片目标。
+ * @param alt 图片替代描述文本。
+ * @param onDismiss 关闭查看器回调。
+ */
+@Composable
+fun MarkdownImageViewerDialog(
+    target: MarkdownImageTarget.RemoteUrl,
+    alt: String = "",
+    onDismiss: () -> Unit,
+) {
+    val preview = remember(target, alt) {
+        ImagePreviewState(
+            ids = emptyList(),
+            index = 0,
+            bitmap = null,
+            loading = false,
+            remoteTarget = target,
+            remoteAlt = alt,
+            canCopyMarkdownRef = false,
+        )
+    }
+    var controlsVisible by remember { mutableStateOf(true) }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.95f)),
+        ) {
+            ImageViewerCanvas(
+                preview = preview,
+                onToggleControls = { controlsVisible = !controlsVisible },
+            )
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn() + slideInVertically { value -> -value },
+                exit = fadeOut() + slideOutVertically { value -> -value },
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                ImageViewerTopBar(
+                    preview = preview,
+                    onClose = onDismiss,
+                    onCopyMarkdownRef = null,
+                    onSave = null,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 图片查看器顶部导航栏，集成退出、计数指示与复制引用/保存快捷动作。
  *
  * @param preview 当前查看器的图片及加载状态。
  * @param onClose 点击关闭预览的回调。
- * @param onSave 点击保存图片的回调。
+ * @param onCopyMarkdownRef 点击复制 Markdown 图片引用语法的回调，为 null 时隐藏按钮。
+ * @param onSave 点击保存图片的回调，为 null 时隐藏保存按钮。
  */
 @Composable
 private fun ImageViewerTopBar(
     preview: ImagePreviewState,
     onClose: () -> Unit,
-    onSave: () -> Unit,
+    onCopyMarkdownRef: (() -> Unit)?,
+    onSave: (() -> Unit)?,
 ) {
     // 适配状态栏安全边距并水平铺满
     Row(
@@ -202,35 +275,59 @@ private fun ImageViewerTopBar(
             )
         }
 
-        // 布局中央当前图片序号指示胶囊
-        Surface(
-            shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.45f),
-            border = BorderStroke(width = 1.dp, color = Color.White.copy(alpha = 0.12f)),
-        ) {
-            val imageNumber = preview.index + 1
-            Text(
-                text = "$imageNumber / ${preview.ids.size}",
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-            )
+        // 多图或附件列表时展示当前序号指示胶囊
+        if (preview.ids.isNotEmpty()) {
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.45f),
+                border = BorderStroke(width = 1.dp, color = Color.White.copy(alpha = 0.12f)),
+            ) {
+                val imageNumber = preview.index + 1
+                Text(
+                    text = "$imageNumber / ${preview.ids.size}",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
         }
 
-        // 布局右侧圆形半透明保存快捷按钮
-        IconButton(
-            onClick = onSave,
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.45f)),
+        // 布局右侧操作区（复制 Markdown 引用、保存原图）
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.FileDownload,
-                contentDescription = stringResource(R.string.image_save),
-                tint = Color.White,
-            )
+            if (onCopyMarkdownRef != null) {
+                IconButton(
+                    onClick = onCopyMarkdownRef,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Code,
+                        contentDescription = stringResource(R.string.image_copy_markdown_ref),
+                        tint = Color.White,
+                    )
+                }
+            }
+            if (onSave != null) {
+                IconButton(
+                    onClick = onSave,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FileDownload,
+                        contentDescription = stringResource(R.string.image_save),
+                        tint = Color.White,
+                    )
+                }
+            }
         }
     }
 }
@@ -246,15 +343,16 @@ private fun ImageViewerCanvas(
     preview: ImagePreviewState,
     onToggleControls: () -> Unit,
 ) {
-    // 切换图片序列、索引时重设缩放与位移，异步加载位图完成时不重置手势
-    var scale by remember(preview.ids, preview.index) { mutableFloatStateOf(1f) }
-    var offset by remember(preview.ids, preview.index) { mutableStateOf(Offset.Zero) }
+    // 切换图片序列、索引或在线目标时重设缩放与位移，异步加载位图完成时不重置手势
+    val viewerKey = preview.remoteTarget ?: (preview.ids to preview.index)
+    var scale by remember(viewerKey) { mutableFloatStateOf(1f) }
+    var offset by remember(viewerKey) { mutableStateOf(Offset.Zero) }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             // 绑定轻触与双击手势
-            .pointerInput(preview.ids, preview.index) {
+            .pointerInput(viewerKey) {
                 detectTapGestures(
                     onDoubleTap = {
                         if (scale > 1.05f) {
@@ -271,7 +369,7 @@ private fun ImageViewerCanvas(
                 )
             }
             // 绑定双指缩放与拖拽平移手势
-            .pointerInput(preview.ids, preview.index) {
+            .pointerInput(viewerKey) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     val newScale = (scale * zoom).coerceIn(minimumValue = 1f, maximumValue = 8f)
                     scale = newScale
@@ -284,6 +382,41 @@ private fun ImageViewerCanvas(
             },
         contentAlignment = Alignment.Center,
     ) {
+        val zoomModifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            }
+        // 在线 Markdown 图片交由 Coil 加载全尺寸高清版本，附件图片（含正文中引用的本条消息本地图片）沿用协调器解码的大图位图
+        val remoteTarget = preview.remoteTarget
+        if (remoteTarget != null) {
+            val platformContext = LocalPlatformContext.current
+            val request = remember(platformContext, remoteTarget) {
+                ImageRequest.Builder(platformContext)
+                    .data(remoteTarget)
+                    .size(Size(width = 3072, height = 3072))
+                    .scale(Scale.FIT)
+                    .build()
+            }
+            SubcomposeAsyncImage(
+                model = request,
+                contentDescription = preview.remoteAlt.ifBlank { stringResource(R.string.message_image) },
+                modifier = Modifier.fillMaxSize(),
+                loading = { ImageViewerLoadingState() },
+                error = { ImageViewerErrorState() },
+                success = {
+                    SubcomposeAsyncImageContent(
+                        modifier = zoomModifier,
+                        contentScale = ContentScale.Fit,
+                    )
+                },
+            )
+            return@Box
+        }
+
         // 根据当前位图状态呈现大图、加载进度或缺失占位
         val bitmap = preview.bitmap
         when {
@@ -291,55 +424,56 @@ private fun ImageViewerCanvas(
                 Image(
                     bitmap = bitmap,
                     contentDescription = stringResource(R.string.message_image),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
-                        },
+                    modifier = zoomModifier,
                     contentScale = ContentScale.Fit,
                 )
             }
 
-            preview.loading -> {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(36.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 3.dp,
-                    )
-                    Text(
-                        text = stringResource(R.string.image_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.8f),
-                    )
-                }
-            }
+            preview.loading -> ImageViewerLoadingState()
 
-            else -> {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(36.dp),
-                        tint = MaterialTheme.colorScheme.error,
-                    )
-                    Text(
-                        text = stringResource(R.string.image_missing),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.8f),
-                    )
-                }
-            }
+            else -> ImageViewerErrorState()
         }
+    }
+}
+
+/** 全屏查看器加载中占位。 */
+@Composable
+private fun ImageViewerLoadingState() {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(36.dp),
+            color = MaterialTheme.colorScheme.primary,
+            strokeWidth = 3.dp,
+        )
+        Text(
+            text = stringResource(R.string.image_loading),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.8f),
+        )
+    }
+}
+
+/** 全屏查看器缺图或加载失败占位。 */
+@Composable
+private fun ImageViewerErrorState() {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Info,
+            contentDescription = null,
+            modifier = Modifier.size(36.dp),
+            tint = MaterialTheme.colorScheme.error,
+        )
+        Text(
+            text = stringResource(R.string.image_missing),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.8f),
+        )
     }
 }
 

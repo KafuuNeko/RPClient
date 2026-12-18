@@ -705,6 +705,8 @@ private fun GroupChatMessageBubble(
     liveAgentTask: AgentTaskItem? = null,
 ) {
     val item = remember(message) { message.toConversationMessageItem() }
+    val hasAgentContent = liveAgentTask != null
+        || (message.id > 0L && agentState.tasks.any { task -> task.messageId == message.id })
     // 群聊消息完全复用单聊标准的气泡与外置悬浮操作栏，只注入群聊支持的业务操作。
     ConversationMessageBubble(
         message = item,
@@ -724,6 +726,7 @@ private fun GroupChatMessageBubble(
                 )
             }
         },
+        hasAgentContent = hasAgentContent,
         showEmptyStreamingPlaceholder = liveAgentTask == null,
         imageState = imageState,
         expandedThinkBlockIds = expandedThinkBlockIds,
@@ -781,6 +784,7 @@ private fun GroupChatMessageItem.toConversationMessageItem(): ConversationMessag
         parts = parts,
         time = time,
         imageUuids = imageUuids,
+        imageHashes = imageHashes,
         isStreaming = isStreaming,
         avatar = avatar,
     )

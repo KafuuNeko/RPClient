@@ -12,6 +12,12 @@ internal sealed class MarkdownBlock {
 
     data class ListBlock(val items: List<MarkdownListItem>) : MarkdownBlock()
 
+    data class Image(
+        val alt: String,
+        val destination: String,
+        val title: String? = null,
+    ) : MarkdownBlock()
+
     data object Divider : MarkdownBlock()
 }
 
@@ -71,6 +77,12 @@ internal sealed class MarkdownInline {
     data class Strikethrough(val content: List<MarkdownInline>) : MarkdownInline()
 
     data class Link(val content: List<MarkdownInline>) : MarkdownInline()
+
+    data class Image(
+        val alt: String,
+        val destination: String,
+        val title: String? = null,
+    ) : MarkdownInline()
 }
 
 /** 行内列表项的标记与正文。 */
@@ -146,11 +158,13 @@ internal object MarkdownParser {
                 line.isDivider() -> ParsedBlock(MarkdownBlock.Divider, index + 1)
                 trimmed.startsWith(">") -> parseQuoteBlock(lines, index, checkCancelled)
                 line.isListLine() -> parseListBlock(lines, index, checkCancelled)
-                else -> parseHeading(lines[index], index) ?: parseParagraph(
-                    lines,
-                    index,
-                    checkCancelled
-                )
+                else -> parseStandaloneImage(lines[index], index)
+                    ?: parseHeading(lines[index], index)
+                    ?: parseParagraph(
+                        lines,
+                        index,
+                        checkCancelled,
+                    )
             }
             blocks += LocatedMarkdownBlock(
                 block = parsed.block,
@@ -331,6 +345,7 @@ internal object MarkdownParser {
 
                 source[index] == '*' -> parseDelimited(source, index, "*", InlineStyle.Emphasis)
                 source[index] == '_' -> parseDelimited(source, index, "_", InlineStyle.Emphasis)
+                source.startsWith("![", index) -> parseImage(source, index)
                 source[index] == '[' -> parseLink(source, index)
                 else -> null
             }
@@ -353,6 +368,13 @@ internal object MarkdownParser {
         parsed: ParsedInline,
         onVisibleText: ((Int, Int) -> Unit)?,
     ): MarkdownInline {
+        if (parsed.style == InlineStyle.Image) {
+            return MarkdownInline.Image(
+                alt = parsed.imageAlt.orEmpty(),
+                destination = parsed.imageDestination.orEmpty(),
+                title = parsed.imageTitle,
+            )
+        }
         // 行内代码按字面显示，选区映射只记录标记内部的原文。
         val text = source.substring(parsed.start, parsed.end)
         if (parsed.style == InlineStyle.Code) {
@@ -375,6 +397,7 @@ internal object MarkdownParser {
             InlineStyle.Strikethrough -> MarkdownInline.Strikethrough(children)
             InlineStyle.Link -> MarkdownInline.Link(children)
             InlineStyle.Code -> error("Code spans have no nested inline syntax")
+            InlineStyle.Image -> error("Image spans have no nested inline syntax")
         }
     }
 
@@ -529,12 +552,59 @@ internal object MarkdownParser {
         return true
     }
 
+    /** 识别独占整行的完整图片语法，提升为独立块级图片以获得完整自适应布局。 */
+    private fun parseStandaloneImage(line: SourceLine, index: Int): ParsedBlock? {
+        val trimmed = line.text.trim()
+        if (!trimmed.startsWith("![")) return null
+        val parsed = parseImage(trimmed, startIndex = 0) ?: return null
+        if (parsed.nextIndex != trimmed.length) return null
+        return ParsedBlock(
+            block = MarkdownBlock.Image(
+                alt = parsed.imageAlt.orEmpty(),
+                destination = parsed.imageDestination.orEmpty(),
+                title = parsed.imageTitle,
+            ),
+            nextIndex = index + 1,
+        )
+    }
+
+    /** 解析标准 Markdown 图片语法 `![alt](destination "optional title")`，流式未闭合时返回 null。 */
+    private fun parseImage(source: String, startIndex: Int): ParsedInline? {
+        if (!source.startsWith("![", startIndex)) return null
+        val (labelEnd, urlEnd) = findBracketAndParenBounds(
+            source,
+            openBracketIndex = startIndex + 1
+        )
+            ?: return null
+        val rawDestinationAndTitle = source.substring(labelEnd + 2, urlEnd)
+        val (destination, title) = parseDestinationAndTitle(rawDestinationAndTitle) ?: return null
+        val rawAlt = source.substring(startIndex + 2, labelEnd)
+        return ParsedInline(
+            start = startIndex + 2,
+            end = labelEnd,
+            nextIndex = urlEnd + 1,
+            style = InlineStyle.Image,
+            imageAlt = unescapeMarkdownText(rawAlt),
+            imageDestination = destination,
+            imageTitle = title,
+        )
+    }
+
     /** 平衡标签与 URL 内的括号，允许地址包含合法的括号片段。 */
     private fun parseLink(source: String, startIndex: Int): ParsedInline? {
+        val (labelEnd, urlEnd) = findBracketAndParenBounds(source, openBracketIndex = startIndex)
+            ?: return null
+        val rawDestinationAndTitle = source.substring(labelEnd + 2, urlEnd)
+        if (parseDestinationAndTitle(rawDestinationAndTitle) == null) return null
+        return ParsedInline(startIndex + 1, labelEnd, urlEnd + 1, InlineStyle.Link)
+    }
+
+    /** 扫描 `[label](destination)` 的成对括号边界，转义括号不计入嵌套深度。 */
+    private fun findBracketAndParenBounds(source: String, openBracketIndex: Int): Pair<Int, Int>? {
         // 标签与 URL 分别计数，转义的括号不参与嵌套深度。
         var labelDepth = 0
         var labelEnd = -1
-        var cursor = startIndex + 1
+        var cursor = openBracketIndex + 1
         while (cursor < source.length) {
             when {
                 source[cursor] == '\\' -> cursor += 2
@@ -584,7 +654,65 @@ internal object MarkdownParser {
             }
         }
         if (urlEnd < 0) return null
-        return ParsedInline(startIndex + 1, labelEnd, urlEnd + 1, InlineStyle.Link)
+        return labelEnd to urlEnd
+    }
+
+    /** 解析图片括号内的目标地址与可选标题，支持 `<url>` 尖括号与引号标题。 */
+    private fun parseDestinationAndTitle(raw: String): Pair<String, String?>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        // 尖括号形式允许地址内包含空格，闭合尖括号之后仅允许空白或带引号的标题。
+        val (destination, remainder) = if (trimmed.startsWith('<')) {
+            val closeAngle = trimmed.indexOf('>', startIndex = 1)
+            if (closeAngle <= 1) return null
+            val target = trimmed.substring(1, closeAngle).trim()
+            if (target.isEmpty() || '<' in target) return null
+            target to trimmed.substring(closeAngle + 1).trim()
+        } else {
+            val splitIndex = trimmed.indexOfFirst { char -> char.isWhitespace() }
+            if (splitIndex < 0) {
+                unescapeMarkdownText(trimmed) to ""
+            } else {
+                unescapeMarkdownText(trimmed.substring(0, splitIndex)) to trimmed.substring(
+                    splitIndex
+                ).trim()
+            }
+        }
+        if (destination.isEmpty()) return null
+        if (remainder.isEmpty()) return destination to null
+        // 存在后缀时仅接受成对单引号或双引号包裹的标题，防止普通括号短语误识别为图片。
+        val quote = remainder.first()
+        if ((quote == '"' || quote == '\'') && remainder.length >= 2 && remainder.last() == quote) {
+            val title = unescapeMarkdownText(remainder.substring(1, remainder.length - 1))
+            return destination to title
+        }
+        return null
+    }
+
+    /** 展开文本中被反斜杠转义的可转义 Markdown 字符。 */
+    private fun unescapeMarkdownText(text: String): String {
+        if ('\\' !in text) return text
+        return buildString(text.length) {
+            var index = 0
+            while (index < text.length) {
+                if (text[index] == '\\' && index + 1 < text.length
+                    && text[index + 1] in mEscapableMarkdownCharacters
+                ) {
+                    append(text[index + 1])
+                    index += 2
+                } else {
+                    append(text[index])
+                    index += 1
+                }
+            }
+        }
+    }
+
+    private fun String.isStandaloneImageLine(): Boolean {
+        val trimmed = trim()
+        if (!trimmed.startsWith("![")) return false
+        val parsed = parseImage(trimmed, startIndex = 0) ?: return false
+        return parsed.nextIndex == trimmed.length
     }
 
     private fun String.startsMarkdownBlock(): Boolean {
@@ -593,6 +721,7 @@ internal object MarkdownParser {
         return trimmedStart.startsWith("```")
             || trimmedStart.startsWith(">")
             || isDivider()
+            || isStandaloneImageLine()
             || mHeadingRegex.matches(trimmed)
             || isListLine()
     }
@@ -662,12 +791,15 @@ internal object MarkdownParser {
         val hasOpenFence: Boolean = false,
     )
 
-    private enum class InlineStyle { StrongEmphasis, Strong, Emphasis, Strikethrough, Code, Link }
+    private enum class InlineStyle { StrongEmphasis, Strong, Emphasis, Strikethrough, Code, Link, Image }
 
     private data class ParsedInline(
         val start: Int,
         val end: Int,
         val nextIndex: Int,
         val style: InlineStyle,
+        val imageAlt: String? = null,
+        val imageDestination: String? = null,
+        val imageTitle: String? = null,
     )
 }

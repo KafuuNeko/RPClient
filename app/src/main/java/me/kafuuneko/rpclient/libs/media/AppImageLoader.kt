@@ -1,0 +1,228 @@
+package me.kafuuneko.rpclient.libs.media
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.util.LruCache
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.disk.DiskCache
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
+import coil3.key.Keyer
+import coil3.map.Mapper
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.Options
+import coil3.request.crossfade
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import me.kafuuneko.rpclient.libs.llm.ImageRequestException
+import me.kafuuneko.rpclient.libs.room.model.MessageImagePolicy
+import me.kafuuneko.rpclient.libs.room.repository.FileRepository
+import okhttp3.OkHttpClient
+import okio.Buffer
+import okio.Path.Companion.toOkioPath
+
+/**
+ * 专用于在线图片加载与导出的 OkHttp 客户端包装，避免污染 LLM 调试日志或携带业务凭据。
+ *
+ * @property client 已配置独立超时与重定向策略的 OkHttpClient 实例。
+ */
+class MarkdownImageHttpClient(val client: OkHttpClient)
+
+/**
+ * 已在单条消息附件范围内匹配成功的本地图片加载请求。
+ *
+ * - 只能由消息渲染层先用当前消息的 `sha256 -> uuid` 映射校验后构造，确保无法跨消息或跨会话读取私有文件。
+ *
+ * @property uuid 属于当前消息的附件文件索引 UUID。
+ * @property sha256 对应的 64 位小写内容摘要，用于稳定的内存缓存键。
+ */
+data class ScopedLocalImageRequest(
+    val uuid: String,
+    val sha256: String,
+)
+
+/**
+ * 轻量化内存尺寸缓存，用于记录已加载 Markdown 图片的自然尺寸，防止列表复用时产生高度跳动。
+ */
+internal object MarkdownImageSizeCache {
+    private val mCache = LruCache<String, MessageImageSize>(MAX_ENTRIES)
+
+    /** 读取指定目标键对应的已知自然尺寸。 */
+    fun get(key: String): MessageImageSize? = mCache.get(key)
+
+    /** 写入或更新已加载图片的自然像素尺寸。 */
+    fun put(key: String, size: MessageImageSize) {
+        if (size.width <= 0 || size.height <= 0) return
+        mCache.put(key, size)
+    }
+
+    private const val MAX_ENTRIES = 256
+}
+
+/**
+ * 创建与 LLM 业务请求隔离的图片专用 OkHttpClient。
+ *
+ * - 不安装 LLM 原始 HTTP 调试日志拦截器，避免图片二进制流刷屏日志库；
+ * - 设置合理的连接与读取超时并允许常规重定向。
+ */
+internal fun createMarkdownImageHttpClient(): MarkdownImageHttpClient {
+    val client = OkHttpClient.Builder()
+        .connectTimeout(timeout = 15, unit = TimeUnit.SECONDS)
+        .readTimeout(timeout = 20, unit = TimeUnit.SECONDS)
+        .writeTimeout(timeout = 15, unit = TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+    return MarkdownImageHttpClient(client)
+}
+
+/**
+ * 构建应用级 Coil 3 [ImageLoader]，统一承接在线 Markdown 图片与单条消息内的本地附件图片加载。
+ *
+ * 核心能力：
+ * - 网络通道使用独立 [MarkdownImageHttpClient] 自动加载 HTTP/HTTPS 在线图片；
+ * - 自定义 [ScopedLocalImageFetcher] 复用 [FileRepository.withFileLease] 按当前消息附件 UUID 读取本地图片；
+ * - 集成 GIF / 动画 WebP 解码器，并在缓存目录下维护独立磁盘与内存 LRU 缓存。
+ *
+ * @param context Coil 平台上下文。
+ * @param httpClient 图片专用网络客户端包装。
+ * @param fileRepositoryProvider 延迟获取文件仓库的回调，兼容非主进程无 Koin 环境。
+ * @return 配置完成的应用级 [ImageLoader]。
+ */
+internal fun createAppImageLoader(
+    context: PlatformContext,
+    httpClient: MarkdownImageHttpClient,
+    fileRepositoryProvider: () -> FileRepository?,
+): ImageLoader {
+    val androidContext = context as Context
+    return ImageLoader.Builder(context)
+        .components {
+            // 在线图片交由专用 OkHttp 客户端拉取。
+            add(OkHttpNetworkFetcherFactory(callFactory = { httpClient.client }))
+            // 支持将受控的远程目标模型直接映射为 URL 字符串交给网络 Fetcher。
+            add(RemoteUrlImageMapper())
+            // 支持按已校验归属当前消息的附件 UUID 从文件仓库读取本地图片。
+            add(ScopedLocalImageKeyer())
+            add(ScopedLocalImageFetcher.Factory(fileRepositoryProvider))
+            // 启用 GIF 及动画 WebP 解码，API 28+ 优先使用系统硬件加速解码器。
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                add(AnimatedImageDecoder.Factory())
+            } else {
+                add(GifDecoder.Factory())
+            }
+        }
+        .memoryCache {
+            MemoryCache.Builder()
+                .maxSizePercent(context = context, percent = 0.20)
+                .build()
+        }
+        .diskCache {
+            DiskCache.Builder()
+                .directory(File(androidContext.cacheDir, "markdown_image_cache").toOkioPath())
+                .maxSizeBytes(64L * 1024 * 1024)
+                .build()
+        }
+        .crossfade(true)
+        .build()
+}
+
+/** 将 [MarkdownImageTarget.RemoteUrl] 映射为标准 URL 字符串供 Coil 网络层处理与缓存。 */
+private class RemoteUrlImageMapper : Mapper<MarkdownImageTarget.RemoteUrl, String> {
+    override fun map(data: MarkdownImageTarget.RemoteUrl, options: Options): String = data.url
+}
+
+/** 为单条消息内的本地图片请求生成稳定的内存缓存键。 */
+private class ScopedLocalImageKeyer : Keyer<ScopedLocalImageRequest> {
+    override fun key(data: ScopedLocalImageRequest, options: Options): String =
+        "rpclient_message_image:${data.uuid}:${data.sha256}"
+}
+
+/**
+ * 复用 [FileRepository.withFileLease] 按附件 UUID 安全读取单条消息内本地图片的自定义 Coil Fetcher。
+ *
+ * - 校验文件头为真实图像后将有界字节复制到缓冲并立即释放租约，绝不暴露私有路径；
+ * - 附件缺失或非图片文件时抛出 [IOException] 交由 UI 呈现缺失占位。
+ */
+private class ScopedLocalImageFetcher(
+    private val mRequest: ScopedLocalImageRequest,
+    private val mOptions: Options,
+    private val mFileRepositoryProvider: () -> FileRepository?,
+) : Fetcher {
+    override suspend fun fetch(): FetchResult {
+        val repository = mFileRepositoryProvider()
+            ?: throw IOException("Local file repository is unavailable")
+        val payload = try {
+            repository.withFileLease(mRequest.uuid) { file ->
+                readValidatedImageBytes(file)
+            }
+        } catch (_: ImageRequestException) {
+            null
+        } ?: throw IOException("Message image not found or invalid")
+        return SourceFetchResult(
+            source = ImageSource(source = payload.buffer, fileSystem = mOptions.fileSystem),
+            mimeType = payload.mimeType,
+            dataSource = DataSource.DISK,
+        )
+    }
+
+    /** 校验物理文件大小与真实图像头后按块复制至 Okio Buffer。 */
+    private suspend fun readValidatedImageBytes(file: File): ValidatedLocalImage? {
+        val length = file.length()
+        if (length <= 0L || length > MessageImagePolicy.MAX_ORIGINAL_BYTES) return null
+        val bounds = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+            BitmapFactory.decodeFile(file.absolutePath, this)
+        }
+        val mimeType = bounds.outMimeType
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || mimeType.isNullOrBlank()) {
+            return null
+        }
+        if (bounds.outWidth.toLong() * bounds.outHeight > MessageImagePolicy.MAX_ORIGINAL_PIXELS) {
+            return null
+        }
+        val buffer = Buffer()
+        file.inputStream().use { input ->
+            val chunk = ByteArray(8192)
+            var copied = 0L
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val read = input.read(chunk)
+                if (read < 0) break
+                copied += read
+                if (copied > MessageImagePolicy.MAX_ORIGINAL_BYTES) return null
+                buffer.write(chunk, 0, read)
+            }
+        }
+        return ValidatedLocalImage(buffer = buffer, mimeType = mimeType)
+    }
+
+    private data class ValidatedLocalImage(
+        val buffer: Buffer,
+        val mimeType: String,
+    )
+
+    class Factory(
+        private val mFileRepositoryProvider: () -> FileRepository?,
+    ) : Fetcher.Factory<ScopedLocalImageRequest> {
+        override fun create(
+            data: ScopedLocalImageRequest,
+            options: Options,
+            imageLoader: ImageLoader,
+        ): Fetcher = ScopedLocalImageFetcher(
+            mRequest = data,
+            mOptions = options,
+            mFileRepositoryProvider = mFileRepositoryProvider,
+        )
+    }
+}

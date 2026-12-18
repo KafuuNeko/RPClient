@@ -175,6 +175,7 @@ internal object MarkdownHighlightMapper {
                         )
                     }
 
+                    is MarkdownBlock.Image -> Unit
                     MarkdownBlock.Divider -> Unit
                 }
             }
@@ -244,6 +245,7 @@ internal object MarkdownHighlightMapper {
                     is MarkdownInline.Emphasis -> appendParts(part.content)
                     is MarkdownInline.Strikethrough -> appendParts(part.content)
                     is MarkdownInline.Link -> appendParts(part.content)
+                    is MarkdownInline.Image -> Unit
                 }
             }
         }

@@ -155,12 +155,12 @@
     <string name="http_log_preview_truncated">已展示前 %1$s</string>
     <string name="http_log_preview_limit_reached">应用内预览已达 %1$s 上限，请导出查看完整正文。</string>
     <string name="http_log_open_json">查看 JSON</string>
-    <string name="request_logs">请求日志</string>
+    <string name="request_logs">模型请求日志</string>
     <string name="request_logs_subtitle">原始 LLM 请求和响应 JSON，最新在前</string>
     <string name="no_request_logs">暂无请求日志</string>
     <string name="no_request_logs_desc">启用调试模式并发送一次 LLM 请求后会创建记录。</string>
     <string name="clear_logs">清空日志</string>
-    <string name="clear_logs_confirm">确定要清空所有请求日志吗？此操作无法撤销。</string>
+    <string name="clear_logs_confirm">确定要清空模型请求日志吗？此操作无法撤销，HTTP 日志不受影响。</string>
     <string name="token_usage">消耗统计</string>
     <string name="token_usage_subtitle">成功 LLM 请求的 Token 预估，按模型与 API Host 汇总</string>
     <string name="token_usage_notice_title">统计结果为预估值</string>
@@ -2117,4 +2117,9 @@
     <string name="prompt_inspector_vector_hits">语义命中 %1$d</string>
     <string name="prompt_inspector_vector_no_hits">未命中</string>
     <string name="prompt_inspector_vector_other_entries">其他激活条目（%1$d）</string>
+    <string name="image_long_badge">长图</string>
+    <string name="image_copy_markdown_ref">复制 Markdown 引用</string>
+    <string name="image_load_failed">图片加载失败</string>
+    <string name="image_unsupported_source">不支持的图片地址</string>
+    <string name="image_insert_markdown_ref">插入图片引用</string>
 </resources>

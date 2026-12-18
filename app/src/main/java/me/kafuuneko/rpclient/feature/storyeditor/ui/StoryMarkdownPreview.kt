@@ -28,8 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -45,6 +47,8 @@ import me.kafuuneko.rpclient.feature.storyeditor.model.StoryDraftSnapshot
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditedTextRange
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorDocument
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryMarkdownContent
+import me.kafuuneko.rpclient.libs.media.MarkdownImageTarget
+import me.kafuuneko.rpclient.ui.dialog.MarkdownImageViewerDialog
 import me.kafuuneko.rpclient.ui.widgets.MarkdownBlockContent
 import me.kafuuneko.rpclient.ui.widgets.draggableLazyListScrollIndicator
 
@@ -94,6 +98,7 @@ internal fun StoryMarkdownPreview(
     val range = (document.searchRange ?: document.latestEditedRange).takeIf {
         parsed?.draft?.version == document.draftVersion
     }
+    var previewImage by remember { mutableStateOf<Pair<MarkdownImageTarget.RemoteUrl, String>?>(null) }
     Box(Modifier.fillMaxSize()) {
         StoryMarkdownList(
             parsed = parsed,
@@ -101,11 +106,19 @@ internal fun StoryMarkdownPreview(
             scroll = scroll,
             onCopyChapterDraft = onCopyChapterDraft,
             onCopyCodeBlock = onCopyCodeBlock,
+            onRemoteImageClick = { target, alt -> previewImage = target to alt },
         )
         if (parsed == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
         StoryMarkdownScrollControls(
             controller = controller,
             modifier = Modifier.fillMaxHeight().align(Alignment.TopEnd),
+        )
+    }
+    previewImage?.let { (target, alt) ->
+        MarkdownImageViewerDialog(
+            target = target,
+            alt = alt,
+            onDismiss = { previewImage = null },
         )
     }
 }
@@ -182,6 +195,7 @@ private fun StoryMarkdownList(
     scroll: LazyListState,
     onCopyChapterDraft: () -> Unit,
     onCopyCodeBlock: (String) -> Unit,
+    onRemoteImageClick: (MarkdownImageTarget.RemoteUrl, String) -> Unit,
 ) {
     val items = parsed?.items.orEmpty()
     val indices = remember(parsed, range) {
@@ -234,6 +248,7 @@ private fun StoryMarkdownList(
                         fullCodeText = item.fullCodeText,
                         showCodeHeader = item.showCodeHeader,
                         onCopyCodeBlock = onCopyCodeBlock,
+                        onRemoteImageClick = onRemoteImageClick,
                     )
                 }
             }

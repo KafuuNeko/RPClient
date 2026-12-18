@@ -21,12 +21,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,28 +34,55 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.media.MarkdownImageTarget
+import me.kafuuneko.rpclient.libs.media.MarkdownImageUri
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageState
 
 /**
+ * 在文本框当前光标或选区位置插入 Markdown 图片引用，按前后字符自动补齐换行分隔并将光标置于引用末尾。
+ *
+ * @param reference 标准 Markdown 图片语法，如 `![](rpclient://image/<sha256>)`。
+ */
+internal fun TextFieldState.insertMarkdownImageReference(reference: String) {
+    if (reference.isBlank()) return
+    edit {
+        val start = selection.min.coerceIn(minimumValue = 0, maximumValue = length)
+        val end = selection.max.coerceIn(minimumValue = start, maximumValue = length)
+        val bufferText = asCharSequence()
+        val needsLeadingBreak = start > 0 && bufferText[start - 1] != '\n'
+        val needsTrailingBreak = end < length && bufferText[end] != '\n'
+        val prefix = if (needsLeadingBreak) "\n" else ""
+        val suffix = if (needsTrailingBreak) "\n" else ""
+        val inserted = "$prefix$reference$suffix"
+        replace(start = start, end = end, text = inserted)
+        selection = TextRange(start + prefix.length + reference.length)
+    }
+}
+
+/**
  * 输入栏待发送图片抽屉托盘组件。
- * 在有附件、处理任务或错误提示时渲染；草稿通过长按菜单调整顺序。
+ *
+ * - 在有附件、处理任务或错误提示时渲染；
+ * - 长按任意草稿图片可直接在输入框当前光标处插入 Markdown 图片引用；
+ * - 多图时左上角提供快捷前移按钮，右上角提供删除按钮。
  *
  * @param state 当前页面的图片状态。
  * @param enabled 页面是否允许修改附件。
  * @param modifier 修饰符。
+ * @param onInsertImageRef 长按图片时向输入框当前光标插入引用语法的回调。
  * @param emit 图片操作的意图回调。
  */
 @Composable
@@ -63,6 +90,7 @@ fun DraftAttachmentTray(
     state: MessageImageState,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    onInsertImageRef: ((String) -> Unit)? = null,
     emit: (MessageImageAction) -> Unit,
 ) {
     val shouldHideImageDraft = state.draft.isEmpty()
@@ -71,11 +99,8 @@ fun DraftAttachmentTray(
         && state.errorResId == null
     if (shouldHideImageDraft) return
     val currentEmit by rememberUpdatedState(emit)
-    var moveMenuUuid by remember(state.draft, enabled, state.loadState.isBusy) {
-        mutableStateOf<String?>(
-            value = null
-        )
-    }
+    val currentOnInsertImageRef by rememberUpdatedState(onInsertImageRef)
+    val hapticFeedback = LocalHapticFeedback.current
 
     Column(
         modifier = modifier
@@ -95,6 +120,11 @@ fun DraftAttachmentTray(
                     onDispose { currentEmit(MessageImageAction.ReleaseDisplay(uuid)) }
                 }
 
+                val hash = state.hashes[uuid]
+                val canInsertRef = enabled
+                    && !state.loadState.isBusy
+                    && hash != null
+                    && currentOnInsertImageRef != null
                 Box(
                     modifier = Modifier
                         .size(68.dp)
@@ -112,10 +142,18 @@ fun DraftAttachmentTray(
                             onClick = {
                                 currentEmit(MessageImageAction.Preview(state.draft, index))
                             },
-                            onLongClickLabel = stringResource(R.string.image_move_earlier),
-                            onLongClick = if (enabled && index > 0) {
-                                { moveMenuUuid = uuid }
-                            } else null,
+                            onLongClickLabel = stringResource(R.string.image_insert_markdown_ref),
+                            onLongClick = if (canInsertRef) {
+                                {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val reference = MarkdownImageUri.formatMarkdown(
+                                        target = MarkdownImageTarget.LocalHash(requireNotNull(hash)),
+                                    )
+                                    currentOnInsertImageRef?.invoke(reference)
+                                }
+                            } else {
+                                null
+                            },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -149,6 +187,34 @@ fun DraftAttachmentTray(
                             )
                         }
                     } else if (enabled) {
+                        if (index > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(3.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.58f))
+                                    .clickable(
+                                        onClick = {
+                                            currentEmit(
+                                                MessageImageAction.Move(
+                                                    uuid = uuid,
+                                                    editing = false,
+                                                ),
+                                            )
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.image_move_earlier),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -175,20 +241,6 @@ fun DraftAttachmentTray(
                                 modifier = Modifier.size(12.dp),
                             )
                         }
-                    }
-                    // 菜单绑定图片 UUID，重排后仍操作同一附件，沿用历史编辑的前移交互。
-                    DropdownMenu(
-                        expanded = moveMenuUuid == uuid && enabled && !state.loadState.isBusy && index > 0,
-                        onDismissRequest = { moveMenuUuid = null },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.image_move_earlier)) },
-                            enabled = enabled && !state.loadState.isBusy && index > 0,
-                            onClick = {
-                                moveMenuUuid = null
-                                currentEmit(MessageImageAction.Move(uuid = uuid, editing = false))
-                            },
-                        )
                     }
                 }
             }

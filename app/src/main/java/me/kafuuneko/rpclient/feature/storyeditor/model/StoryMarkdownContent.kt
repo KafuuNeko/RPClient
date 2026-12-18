@@ -246,11 +246,21 @@ private fun compileStoryInline(
         mapping += part.spans.map { it.copy(textStart = visible.length + it.textStart) }
         visible.append(part.text)
     }
-    // 样式沿用完整节点的嵌套关系，跨分片的加粗和链接仍可正确恢复。
+    // 样式沿用完整节点的嵌套关系，跨分片的加粗、链接和行内图片仍可正确恢复。
     val leaves = mutableListOf<StoryInlineLeaf>()
     var offset = 0
-    collectInlineLeaves(parsed, emptyList()) { text, isCode, wrappers ->
+    collectInlineLeaves(parsed, emptyList()) { text, isCode, image, wrappers ->
         checkCancelled()
+        if (image != null) {
+            leaves += StoryInlineLeaf(
+                start = offset,
+                text = "",
+                code = false,
+                wrappers = wrappers,
+                image = image,
+            )
+            return@collectInlineLeaves
+        }
         if (text.isEmpty()) return@collectInlineLeaves
         leaves += StoryInlineLeaf(offset, text, isCode, wrappers)
         offset += text.length
@@ -265,12 +275,15 @@ private data class StoryInlineLeaf(
     val text: String,
     val code: Boolean,
     val wrappers: List<InlineWrapper>,
+    val image: MarkdownInline.Image? = null,
 ) {
     val end: Int get() = start + text.length
 
     fun slice(from: Int, to: Int): MarkdownInline {
-        val value = text.substring(maxOf(from, start) - start, minOf(to, end) - start)
-        val leaf = if (code) MarkdownInline.Code(value) else MarkdownInline.Text(value)
+        val leaf: MarkdownInline = image ?: run {
+            val value = text.substring(maxOf(from, start) - start, minOf(to, end) - start)
+            if (code) MarkdownInline.Code(value) else MarkdownInline.Text(value)
+        }
         return wrappers.asReversed().fold<InlineWrapper, MarkdownInline>(leaf) { inner, wrapper ->
             val children = listOf(inner)
             when (wrapper) {
@@ -287,12 +300,19 @@ private class StoryInlineProjection(
     val source: MarkdownSourceText,
     private val mLeaves: List<StoryInlineLeaf>,
 ) {
-    /** 从已解析的行内节点中截取展示范围，保留跨项样式。 */
+    /** 从已解析的行内节点中截取展示范围，保留跨项样式与行内图片。 */
     fun slice(start: Int, end: Int): List<MarkdownInline> {
-        val first = mLeaves.binarySearchBy(start + 1) { it.end }.let { if (it < 0) -it - 1 else it }
+        val totalLength = source.text.length
         return buildList {
-            for (index in first until mLeaves.size) {
-                val leaf = mLeaves[index]
+            for (leaf in mLeaves) {
+                if (leaf.image != null) {
+                    val includeAtEnd = end == totalLength && leaf.start == totalLength
+                    if (leaf.start in start until end || includeAtEnd) {
+                        add(leaf.slice(start, end))
+                    }
+                    continue
+                }
+                if (leaf.end <= start) continue
                 if (leaf.start >= end) break
                 add(leaf.slice(start, end))
             }
@@ -304,35 +324,36 @@ private class StoryInlineProjection(
 private fun collectInlineLeaves(
     parts: List<MarkdownInline>,
     wrappers: List<InlineWrapper>,
-    addLeaf: (String, Boolean, List<InlineWrapper>) -> Unit,
+    addLeaf: (String, Boolean, MarkdownInline.Image?, List<InlineWrapper>) -> Unit,
 ) {
     // 叶子记录当前样式栈，分片时据此重建行内节点。
     parts.forEach { part ->
         when (part) {
-            is MarkdownInline.Text -> addLeaf(part.content, false, wrappers)
-            is MarkdownInline.Code -> addLeaf(part.content, true, wrappers)
+            is MarkdownInline.Text -> addLeaf(part.content, false, null, wrappers)
+            is MarkdownInline.Code -> addLeaf(part.content, true, null, wrappers)
+            is MarkdownInline.Image -> addLeaf("", false, part, wrappers)
             is MarkdownInline.Strong -> collectInlineLeaves(
                 part.content,
                 wrappers + InlineWrapper.Strong,
-                addLeaf
+                addLeaf,
             )
 
             is MarkdownInline.Emphasis -> collectInlineLeaves(
                 part.content,
                 wrappers + InlineWrapper.Emphasis,
-                addLeaf
+                addLeaf,
             )
 
             is MarkdownInline.Strikethrough -> collectInlineLeaves(
                 part.content,
                 wrappers + InlineWrapper.Strike,
-                addLeaf
+                addLeaf,
             )
 
             is MarkdownInline.Link -> collectInlineLeaves(
                 part.content,
                 wrappers + InlineWrapper.Link,
-                addLeaf
+                addLeaf,
             )
         }
     }
@@ -354,7 +375,7 @@ private fun previewSliceEnd(text: String, start: Int): Int {
     return end
 }
 
-private val INLINE_MARKERS = charArrayOf('\\', '*', '_', '`', '~', '[')
+private val INLINE_MARKERS = charArrayOf('\\', '*', '_', '`', '~', '[', '!')
 
 private const val MAX_ITEM_CHARACTERS = 2_048
 private const val MAX_ITEM_LINES = 32

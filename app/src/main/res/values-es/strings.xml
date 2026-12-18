@@ -155,12 +155,12 @@
     <string name="http_log_preview_truncated">Mostrando los primeros %1$s</string>
     <string name="http_log_preview_limit_reached">Vista previa limitada a %1$s. Exporte para ver el cuerpo completo.</string>
     <string name="http_log_open_json">Inspeccionar JSON</string>
-    <string name="request_logs">Registros de solicitudes</string>
+    <string name="request_logs">Registros de solicitudes del modelo</string>
     <string name="request_logs_subtitle">JSON sin procesar de solicitudes y respuestas, los más recientes primero</string>
     <string name="no_request_logs">No hay registros de solicitudes</string>
     <string name="no_request_logs_desc">Habilite el modo depuración y envíe una solicitud al LLM para crear registros.</string>
     <string name="clear_logs">Borrar registros</string>
-    <string name="clear_logs_confirm">¿Está seguro de que desea borrar todos los registros? Esta acción no se puede deshacer.</string>
+    <string name="clear_logs_confirm">¿Borrar solo los registros de solicitudes del modelo? Esta acción es irreversible.</string>
     <string name="token_usage">Uso de tokens</string>
     <string name="token_usage_subtitle">Uso estimado de tokens de solicitudes LLM completadas correctamente, agrupado por modelo y host de API</string>
     <string name="token_usage_notice_title">El uso es una estimación</string>
@@ -2134,4 +2134,9 @@
     <string name="prompt_inspector_vector_hits">%1$d coincidencias semánticas</string>
     <string name="prompt_inspector_vector_no_hits">Sin coincidencias</string>
     <string name="prompt_inspector_vector_other_entries">Otras entradas activadas (%1$d)</string>
+    <string name="image_long_badge">Larga</string>
+    <string name="image_copy_markdown_ref">Copiar referencia Markdown</string>
+    <string name="image_load_failed">Error al cargar la imagen</string>
+    <string name="image_unsupported_source">Fuente de imagen no compatible</string>
+    <string name="image_insert_markdown_ref">Insertar referencia de imagen</string>
 </resources>

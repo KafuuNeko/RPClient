@@ -155,12 +155,12 @@
     <string name="http_log_preview_truncated">Menampilkan %1$s pertama</string>
     <string name="http_log_preview_limit_reached">Pratinjau dibatasi hingga %1$s. Ekspor untuk melihat body lengkap.</string>
     <string name="http_log_open_json">Periksa JSON</string>
-    <string name="request_logs">Log Permintaan</string>
+    <string name="request_logs">Log permintaan model</string>
     <string name="request_logs_subtitle">JSON permintaan dan respons LLM mentah, terbaru di atas</string>
     <string name="no_request_logs">Tidak ada log permintaan</string>
     <string name="no_request_logs_desc">Aktifkan mode debug dan kirim permintaan LLM untuk membuat catatan.</string>
     <string name="clear_logs">Hapus Log</string>
-    <string name="clear_logs_confirm">Apakah Anda yakin ingin menghapus semua log permintaan? Tindakan ini tidak dapat dibatalkan.</string>
+    <string name="clear_logs_confirm">Hapus hanya log permintaan model? Tindakan ini tidak dapat dibatalkan.</string>
     <string name="token_usage">Penggunaan Token</string>
     <string name="token_usage_subtitle">Estimasi penggunaan untuk permintaan LLM yang berhasil, dikelompokkan berdasarkan model dan host API</string>
     <string name="token_usage_notice_title">Penggunaan adalah perkiraan</string>
@@ -2122,4 +2122,9 @@ Gagal: %2$d</string>
     <string name="prompt_inspector_vector_hits">%1$d kecocokan semantik</string>
     <string name="prompt_inspector_vector_no_hits">Tidak ada kecocokan</string>
     <string name="prompt_inspector_vector_other_entries">Entri aktif lainnya (%1$d)</string>
+    <string name="image_long_badge">Panjang</string>
+    <string name="image_copy_markdown_ref">Salin referensi Markdown</string>
+    <string name="image_load_failed">Gagal memuat gambar</string>
+    <string name="image_unsupported_source">Sumber gambar tidak didukung</string>
+    <string name="image_insert_markdown_ref">Sisipkan referensi gambar</string>
 </resources>

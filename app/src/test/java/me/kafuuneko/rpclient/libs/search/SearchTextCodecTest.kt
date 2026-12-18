@@ -95,13 +95,21 @@ class SearchTextCodecTest {
 
     @Test
     fun projectionSearchesVisibleMarkdownAndExcludesInternalThought() {
+        val hash = "a".repeat(64)
         val projected =
-            SearchTextCodec.normalize(text = SearchTextCodec.project("<think>private</think>\n# Hello **world**\n\n[雪乃](https://example.invalid)\n\n```kt\nx_1 = 10%\n```"))
+            SearchTextCodec.normalize(
+                text = SearchTextCodec.project(
+                    "<think>private</think>\n# Hello **world**\n\n[雪乃](https://example.invalid)\n\n![立绘说明](rpclient://image/$hash)\n\n```kt\nx_1 = 10%\n```",
+                ),
+            )
         assertTrue(projected.contains("hello world"))
         assertTrue(projected.contains("雪乃"))
+        assertTrue(projected.contains("立绘说明"))
         assertTrue(projected.contains("x_1 = 10%"))
         assertFalse(projected.contains("private"))
         assertFalse(projected.contains("https"))
+        assertFalse(projected.contains("rpclient"))
+        assertFalse(projected.contains(hash))
     }
 
     @Test

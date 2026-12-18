@@ -2,12 +2,17 @@ package me.kafuuneko.rpclient.ui.widgets
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,23 +27,33 @@ import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -47,6 +62,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -54,7 +70,20 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.LocalPlatformContext
+import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.SubcomposeAsyncImageContent
+import coil3.request.ImageRequest
+import coil3.size.Scale
+import coil3.size.Size
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.media.MarkdownImageSizeCache
+import me.kafuuneko.rpclient.libs.media.MarkdownImageTarget
+import me.kafuuneko.rpclient.libs.media.MarkdownImageUri
+import me.kafuuneko.rpclient.libs.media.MessageImageSize
+import me.kafuuneko.rpclient.libs.media.ScopedLocalImageRequest
+import me.kafuuneko.rpclient.ui.message.AdaptiveImageLayout
+import me.kafuuneko.rpclient.ui.message.LongImageBadge
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.utils.MarkdownBlock
 import me.kafuuneko.rpclient.utils.MarkdownHighlightMapper
@@ -62,10 +91,10 @@ import me.kafuuneko.rpclient.utils.MarkdownInline
 import me.kafuuneko.rpclient.utils.MarkdownParser
 
 /**
- * 渲染聊天消息支持的轻量 Markdown 子集。
+ * 渲染聊天消息支持的轻量 Markdown 子集，支持标准图片语法（在线 HTTP/HTTPS 与本地 `rpclient://image/<sha256>`）。
  *
- * 解析器刻意不执行 HTML，也不加载链接或远程资源；支持角色动作/心理描写（斜体弱化）、
- * 对白（高亮）与纯净粗体排版。单条正文使用独立选择容器，避免选择跨越消息边界。
+ * 解析器不执行 HTML；支持角色动作/心理描写（斜体弱化）、对白、代码块、引用、列表与自适应图片渲染。
+ * 单条正文使用独立选择容器，避免选择跨越消息边界。
  *
  * @param content 待解析和渲染的 Markdown 消息正文
  * @param isUser 是否使用用户消息气泡的配色
@@ -75,6 +104,10 @@ import me.kafuuneko.rpclient.utils.MarkdownParser
  * @param highlightedOccurrenceIndex 目标高亮片段在正文中的出现序号
  * @param onHighlightedPosition 高亮起始块布局完成后的纵向坐标回调
  * @param onCopyCodeBlock 点击代码块复制图标时的回调，为 null 时不展示复制按钮
+ * @param localImageUuidsByHash 当前单条消息附件的 `sha256 -> uuid` 映射；仅允许解析并加载当前消息自身的本地图片
+ * @param onLocalImageClick 点击已加载的当前消息本地图片时的全屏预览回调，参数为匹配的附件 UUID
+ * @param onRemoteImageClick 点击已加载的在线 Markdown 图片时的全屏预览回调
+ * @param onImageMeasured Markdown 图片加载完成并获知自然尺寸时的回调，用于气泡宽度自适应
  */
 @Composable
 fun MarkdownMessageText(
@@ -86,6 +119,10 @@ fun MarkdownMessageText(
     highlightedOccurrenceIndex: Int = 0,
     onHighlightedPosition: ((Float?) -> Unit)? = null,
     onCopyCodeBlock: ((String) -> Unit)? = null,
+    localImageUuidsByHash: Map<String, String> = emptyMap(),
+    onLocalImageClick: ((String) -> Unit)? = null,
+    onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)? = null,
+    onImageMeasured: ((String, MessageImageSize) -> Unit)? = null,
 ) {
     val blocks = remember(content) { MarkdownParser.parseBlocks(content) }
     val selectionColor = if (isUser) {
@@ -153,6 +190,10 @@ fun MarkdownMessageText(
                                     .groupBy { requireNotNull(it.listItemIndex) }
                                     .mapValues { (_, ranges) -> ranges.map { it.start until it.endExclusive } },
                                 onCopyCodeBlock = onCopyCodeBlock,
+                                localImageUuidsByHash = localImageUuidsByHash,
+                                onLocalImageClick = onLocalImageClick,
+                                onRemoteImageClick = onRemoteImageClick,
+                                onImageMeasured = onImageMeasured,
                             )
                         }
                     }
@@ -173,6 +214,10 @@ fun MarkdownMessageText(
  * @param fullCodeText 分片代码块使用的完整复制文本。
  * @param showCodeHeader 当前分片是否展示代码块标题和操作。
  * @param onCopyCodeBlock 复制代码块的回调。
+ * @param localImageUuidsByHash 当前消息附件的 `sha256 -> uuid` 映射；为空时本地图片引用一律视为缺失。
+ * @param onLocalImageClick 点击本条消息本地图片后的全屏预览回调，参数为附件 UUID。
+ * @param onRemoteImageClick 点击在线 Markdown 图片后的全屏预览回调。
+ * @param onImageMeasured Markdown 图片加载完成后回传目标地址与自然尺寸。
  */
 @Composable
 internal fun MarkdownBlockContent(
@@ -185,6 +230,10 @@ internal fun MarkdownBlockContent(
     fullCodeText: String? = null,
     showCodeHeader: Boolean = true,
     onCopyCodeBlock: ((String) -> Unit)? = null,
+    localImageUuidsByHash: Map<String, String> = emptyMap(),
+    onLocalImageClick: ((String) -> Unit)? = null,
+    onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)? = null,
+    onImageMeasured: ((String, MessageImageSize) -> Unit)? = null,
 ) {
     // 消息气泡与故事页面沿用各自前景色，引用和代码背景随容器透明度变化。
     val textColor =
@@ -211,6 +260,10 @@ internal fun MarkdownBlockContent(
             highlightedSourceRanges = highlightedSourceRanges,
             inlineContent = inlineContent,
             style = MaterialTheme.typography.bodyMedium,
+            localImageUuidsByHash = localImageUuidsByHash,
+            onLocalImageClick = onLocalImageClick,
+            onRemoteImageClick = onRemoteImageClick,
+            onImageMeasured = onImageMeasured,
         )
 
         is MarkdownBlock.Heading -> MarkdownInlineText(
@@ -223,6 +276,10 @@ internal fun MarkdownBlockContent(
             highlightedSourceRanges = highlightedSourceRanges,
             inlineContent = inlineContent,
             style = block.headingStyle(),
+            localImageUuidsByHash = localImageUuidsByHash,
+            onLocalImageClick = onLocalImageClick,
+            onRemoteImageClick = onRemoteImageClick,
+            onImageMeasured = onImageMeasured,
         )
 
         is MarkdownBlock.Code -> MarkdownCodeBlock(
@@ -246,6 +303,10 @@ internal fun MarkdownBlockContent(
             highlightedSourceRanges = highlightedSourceRanges,
             inlineContent = inlineContent,
             backgroundColor = blockColor,
+            localImageUuidsByHash = localImageUuidsByHash,
+            onLocalImageClick = onLocalImageClick,
+            onRemoteImageClick = onRemoteImageClick,
+            onImageMeasured = onImageMeasured,
         )
 
         is MarkdownBlock.ListBlock -> MarkdownListBlock(
@@ -260,6 +321,21 @@ internal fun MarkdownBlockContent(
             firstItemContent = inlineContent,
             firstItemSourceRanges = highlightedSourceRanges,
             markerColor = subtleColor,
+            localImageUuidsByHash = localImageUuidsByHash,
+            onLocalImageClick = onLocalImageClick,
+            onRemoteImageClick = onRemoteImageClick,
+            onImageMeasured = onImageMeasured,
+        )
+
+        is MarkdownBlock.Image -> MarkdownImageCard(
+            alt = block.alt,
+            destination = block.destination,
+            contentColor = textColor,
+            containerColor = blockColor,
+            localImageUuidsByHash = localImageUuidsByHash,
+            onLocalImageClick = onLocalImageClick,
+            onRemoteImageClick = onRemoteImageClick,
+            onImageMeasured = onImageMeasured,
         )
 
         MarkdownBlock.Divider -> Box(
@@ -292,48 +368,462 @@ private fun MarkdownInlineText(
     inlineContent: List<MarkdownInline>? = null,
     style: TextStyle,
     modifier: Modifier = Modifier,
+    localImageUuidsByHash: Map<String, String> = emptyMap(),
+    onLocalImageClick: ((String) -> Unit)? = null,
+    onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)? = null,
+    onImageMeasured: ((String, MessageImageSize) -> Unit)? = null,
 ) {
     val highlightBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     val highlightForeground = MaterialTheme.colorScheme.primary
-    val text = remember(
-        content,
-        color,
-        narrationColor,
-        linkColor,
-        strongColor,
-        highlightedRanges,
-        highlightedSourceRanges,
-        inlineContent,
-        highlightBackground,
-        highlightForeground,
-    ) {
-        val (parts, locatedRanges) = if (inlineContent == null) {
+    val parsed = remember(content, highlightedSourceRanges, inlineContent) {
+        if (inlineContent == null) {
             MarkdownParser.parseInlineWithHighlight(content, highlightedSourceRanges)
         } else {
             inlineContent to emptyList()
         }
-        val rendered = buildAnnotatedString {
-            appendMarkdownInline(
-                parts = parts,
-                textColor = color,
-                narrationColor = narrationColor,
-                linkColor = linkColor,
-                strongColor = strongColor,
+    }
+    val parts = parsed.first
+    val locatedRanges = parsed.second
+    val segments = remember(parts) { splitInlineSegments(parts) }
+
+    // 绝大多数纯文本段落不含行内图片，走单 Text 快路径以保持最佳性能与精确高亮。
+    if (segments.size == 1 && segments.first() is InlineRenderSegment.Text) {
+        val text = remember(
+            parts,
+            color,
+            narrationColor,
+            linkColor,
+            strongColor,
+            highlightedRanges,
+            locatedRanges,
+            highlightBackground,
+            highlightForeground,
+        ) {
+            val rendered = buildAnnotatedString {
+                appendMarkdownInline(
+                    parts = parts,
+                    textColor = color,
+                    narrationColor = narrationColor,
+                    linkColor = linkColor,
+                    strongColor = strongColor,
+                )
+            }
+            // 高亮作用于渲染后的可见范围，不能直接套用 Markdown 原文下标。
+            rendered.withHighlightRanges(
+                highlightedRanges + locatedRanges,
+                highlightForeground,
+                highlightBackground,
             )
         }
-        // 高亮作用于渲染后的可见范围，不能直接套用 Markdown 原文下标。
-        rendered.withHighlightRanges(
-            highlightedRanges + locatedRanges,
-            highlightForeground,
-            highlightBackground
+        Text(
+            modifier = modifier,
+            text = text,
+            style = style,
+            color = color,
         )
+        return
     }
-    Text(
-        modifier = modifier,
-        text = text,
-        style = style,
-        color = color,
-    )
+
+    // 含行内图片时拆分为有序文本段与独立自适应图片卡片，避免窄气泡内小图看不清及选词冲突。
+    val allHighlights = remember(highlightedRanges, locatedRanges) {
+        highlightedRanges + locatedRanges
+    }
+    var visibleOffset = 0
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        segments.forEach { segment ->
+            when (segment) {
+                is InlineRenderSegment.Text -> {
+                    val segmentStart = visibleOffset
+                    val rendered = remember(
+                        segment.parts,
+                        color,
+                        narrationColor,
+                        linkColor,
+                        strongColor,
+                    ) {
+                        buildAnnotatedString {
+                            appendMarkdownInline(
+                                parts = segment.parts,
+                                textColor = color,
+                                narrationColor = narrationColor,
+                                linkColor = linkColor,
+                                strongColor = strongColor,
+                            )
+                        }
+                    }
+                    visibleOffset += rendered.length
+                    if (rendered.text.isNotBlank()) {
+                        val localHighlights =
+                            remember(allHighlights, segmentStart, rendered.length) {
+                                allHighlights.mapNotNull { range ->
+                                    val from = maxOf(range.first, segmentStart) - segmentStart
+                                    val to = minOf(
+                                        range.last + 1,
+                                        segmentStart + rendered.length
+                                    ) - segmentStart
+                                    if (from < to) from until to else null
+                                }
+                            }
+                        Text(
+                            text = rendered.withHighlightRanges(
+                                ranges = localHighlights,
+                                foreground = highlightForeground,
+                                background = highlightBackground,
+                            ),
+                            style = style,
+                            color = color,
+                        )
+                    }
+                }
+
+                is InlineRenderSegment.Image -> {
+                    MarkdownImageCard(
+                        alt = segment.image.alt,
+                        destination = segment.image.destination,
+                        contentColor = color,
+                        containerColor = color.copy(alpha = 0.08f),
+                        localImageUuidsByHash = localImageUuidsByHash,
+                        onLocalImageClick = onLocalImageClick,
+                        onRemoteImageClick = onRemoteImageClick,
+                        onImageMeasured = onImageMeasured,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 渲染单张 Markdown 图片（支持在线 HTTP/HTTPS 与当前消息内的本地 `rpclient://image/<sha256>`）。
+ *
+ * - 包裹在 [DisableSelection] 中，防止划词复制正文时误选占位文案或按钮；
+ * - 本地图片先校验哈希是否属于当前消息附件，不匹配时直接展示缺失占位，不访问文件仓库；
+ * - 复用 [AdaptiveImageLayout] 的单图比例约束、超长图顶部对齐与「长图」角标，保持与消息附件一致的视觉语言；
+ * - 使用 Coil 3 [SubcomposeAsyncImage] 异步加载，按目标显示像素采样兼顾清晰度与 GPU 纹理安全上限。
+ */
+@Composable
+private fun MarkdownImageCard(
+    alt: String,
+    destination: String,
+    contentColor: Color,
+    containerColor: Color,
+    localImageUuidsByHash: Map<String, String>,
+    onLocalImageClick: ((String) -> Unit)?,
+    onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)?,
+    onImageMeasured: ((String, MessageImageSize) -> Unit)?,
+) {
+    val target = remember(destination) { MarkdownImageUri.parse(destination) }
+    val shape = RoundedCornerShape(10.dp)
+    val borderColor = contentColor.copy(alpha = 0.14f)
+    DisableSelection {
+        if (target == null) {
+            MarkdownImageErrorCard(
+                message = alt.ifBlank { stringResource(R.string.image_unsupported_source) },
+                contentColor = contentColor,
+                containerColor = containerColor,
+                borderColor = borderColor,
+                onRetry = null,
+            )
+            return@DisableSelection
+        }
+        // 本地图片只允许引用当前消息的附件；未在当前消息内匹配到对应哈希时直接展示缺失占位，不访问文件仓库。
+        val resolvedLocalUuid = when (target) {
+            is MarkdownImageTarget.LocalHash -> localImageUuidsByHash[target.sha256]
+            is MarkdownImageTarget.RemoteUrl -> null
+        }
+        if (target is MarkdownImageTarget.LocalHash && resolvedLocalUuid == null) {
+            MarkdownImageErrorCard(
+                message = alt.ifBlank { stringResource(R.string.image_missing) },
+                contentColor = contentColor,
+                containerColor = containerColor,
+                borderColor = borderColor,
+                onRetry = null,
+            )
+            return@DisableSelection
+        }
+        val requestData: Any = remember(target, resolvedLocalUuid) {
+            when (target) {
+                is MarkdownImageTarget.LocalHash -> ScopedLocalImageRequest(
+                    uuid = requireNotNull(resolvedLocalUuid),
+                    sha256 = target.sha256,
+                )
+
+                is MarkdownImageTarget.RemoteUrl -> target
+            }
+        }
+        val cacheKey = remember(target) {
+            when (target) {
+                is MarkdownImageTarget.LocalHash -> "hash:${target.sha256}"
+                is MarkdownImageTarget.RemoteUrl -> target.url
+            }
+        }
+        var measuredSize by remember(cacheKey) {
+            mutableStateOf(MarkdownImageSizeCache.get(cacheKey))
+        }
+        var retryToken by remember(cacheKey, resolvedLocalUuid) { mutableIntStateOf(0) }
+        val platformContext = LocalPlatformContext.current
+        val density = LocalDensity.current
+
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val layout = AdaptiveImageLayout.calculateSingle(
+                size = measuredSize,
+                maxWidth = maxWidth,
+            )
+            // 按气泡物理宽度与 2 倍高度上限请求采样，既保证 9:20 / 1:4 竖图清晰又严守纹理安全上限。
+            val requestWidthPx = with(density) { maxWidth.roundToPx() }.coerceIn(720, 1080)
+            val requestHeightPx = (requestWidthPx * 2).coerceIn(1440, 2160)
+            val request = remember(platformContext, requestData, requestWidthPx, requestHeightPx) {
+                ImageRequest.Builder(platformContext)
+                    .data(requestData)
+                    .size(Size(width = requestWidthPx, height = requestHeightPx))
+                    .scale(Scale.FIT)
+                    .build()
+            }
+
+            key(cacheKey, resolvedLocalUuid, retryToken) {
+                SubcomposeAsyncImage(
+                    model = request,
+                    contentDescription = alt.ifBlank { stringResource(R.string.message_image) },
+                    modifier = Modifier
+                        .size(width = layout.width, height = layout.height)
+                        .clip(shape)
+                        .background(containerColor)
+                        .border(width = 0.5.dp, color = borderColor, shape = shape),
+                    onSuccess = { state ->
+                        val imageWidth = state.result.image.width
+                        val imageHeight = state.result.image.height
+                        if (imageWidth > 0 && imageHeight > 0) {
+                            val resolved =
+                                MessageImageSize(width = imageWidth, height = imageHeight)
+                            MarkdownImageSizeCache.put(cacheKey, resolved)
+                            if (measuredSize != resolved) {
+                                measuredSize = resolved
+                            }
+                            onImageMeasured?.invoke(destination, resolved)
+                        }
+                    },
+                    loading = {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(12.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.dp,
+                                    color = contentColor.copy(alpha = 0.72f),
+                                )
+                                if (alt.isNotBlank()) {
+                                    Text(
+                                        text = alt,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = contentColor.copy(alpha = 0.72f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    error = {
+                        MarkdownImageErrorCard(
+                            message = alt.ifBlank { stringResource(R.string.image_load_failed) },
+                            contentColor = contentColor,
+                            containerColor = Color.Transparent,
+                            borderColor = Color.Transparent,
+                            onRetry = { retryToken += 1 },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    },
+                    success = {
+                        val imageScope = this
+                        val canClick = when (target) {
+                            is MarkdownImageTarget.LocalHash -> onLocalImageClick != null && resolvedLocalUuid != null
+                            is MarkdownImageTarget.RemoteUrl -> onRemoteImageClick != null
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    enabled = canClick,
+                                    onClick = {
+                                        when (target) {
+                                            is MarkdownImageTarget.LocalHash -> {
+                                                resolvedLocalUuid?.let { uuid ->
+                                                    onLocalImageClick?.invoke(uuid)
+                                                }
+                                            }
+
+                                            is MarkdownImageTarget.RemoteUrl -> {
+                                                onRemoteImageClick?.invoke(target, alt)
+                                            }
+                                        }
+                                    },
+                                ),
+                        ) {
+                            imageScope.SubcomposeAsyncImageContent(
+                                modifier = Modifier.fillMaxSize(),
+                                alignment = if (layout.isVerticallyCropped) {
+                                    Alignment.TopCenter
+                                } else {
+                                    Alignment.Center
+                                },
+                                contentScale = ContentScale.Crop,
+                            )
+                            if (layout.isLongPortrait) {
+                                LongImageBadge(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** 渲染 Markdown 图片加载失败或不支持协议时的紧凑占位卡片。 */
+@Composable
+private fun MarkdownImageErrorCard(
+    message: String,
+    contentColor: Color,
+    containerColor: Color,
+    borderColor: Color,
+    onRetry: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(containerColor)
+            .then(
+                if (borderColor.alpha > 0f) {
+                    Modifier.border(width = 0.5.dp, color = borderColor, shape = shape)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.BrokenImage,
+                contentDescription = null,
+                tint = contentColor.copy(alpha = 0.6f),
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.72f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            if (onRetry != null) {
+                TextButton(
+                    onClick = onRetry,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.retry),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private sealed interface InlineRenderSegment {
+    data class Text(val parts: List<MarkdownInline>) : InlineRenderSegment
+
+    data class Image(val image: MarkdownInline.Image) : InlineRenderSegment
+}
+
+/** 判断行内节点树中是否包含图片，供纯文本段落走快速通道。 */
+private fun containsInlineImage(parts: List<MarkdownInline>): Boolean = parts.any { part ->
+    when (part) {
+        is MarkdownInline.Image -> true
+        is MarkdownInline.Strong -> containsInlineImage(part.content)
+        is MarkdownInline.Emphasis -> containsInlineImage(part.content)
+        is MarkdownInline.Strikethrough -> containsInlineImage(part.content)
+        is MarkdownInline.Link -> containsInlineImage(part.content)
+        is MarkdownInline.Text, is MarkdownInline.Code -> false
+    }
+}
+
+/** 将混排的行内节点按出现顺序切分为文本段与独立图片段，保留外层文字样式。 */
+private fun splitInlineSegments(parts: List<MarkdownInline>): List<InlineRenderSegment> {
+    if (!containsInlineImage(parts)) return listOf(InlineRenderSegment.Text(parts))
+    val result = mutableListOf<InlineRenderSegment>()
+    val pendingText = mutableListOf<MarkdownInline>()
+
+    fun flushText() {
+        if (pendingText.isNotEmpty()) {
+            result += InlineRenderSegment.Text(pendingText.toList())
+            pendingText.clear()
+        }
+    }
+
+    fun emitWrapped(node: MarkdownInline, wrap: (List<MarkdownInline>) -> MarkdownInline) {
+        val children = when (node) {
+            is MarkdownInline.Strong -> node.content
+            is MarkdownInline.Emphasis -> node.content
+            is MarkdownInline.Strikethrough -> node.content
+            is MarkdownInline.Link -> node.content
+            else -> emptyList()
+        }
+        val nested = splitInlineSegments(children)
+        nested.forEach { segment ->
+            when (segment) {
+                is InlineRenderSegment.Text -> pendingText += wrap(segment.parts)
+                is InlineRenderSegment.Image -> {
+                    flushText()
+                    result += segment
+                }
+            }
+        }
+    }
+
+    parts.forEach { part ->
+        when (part) {
+            is MarkdownInline.Image -> {
+                flushText()
+                result += InlineRenderSegment.Image(part)
+            }
+
+            is MarkdownInline.Strong -> emitWrapped(part) { items -> MarkdownInline.Strong(items) }
+            is MarkdownInline.Emphasis -> emitWrapped(part) { items -> MarkdownInline.Emphasis(items) }
+            is MarkdownInline.Strikethrough -> emitWrapped(part) { items ->
+                MarkdownInline.Strikethrough(
+                    items
+                )
+            }
+
+            is MarkdownInline.Link -> emitWrapped(part) { items -> MarkdownInline.Link(items) }
+            is MarkdownInline.Text, is MarkdownInline.Code -> pendingText += part
+        }
+    }
+    flushText()
+    return result
 }
 
 /**
@@ -512,6 +1002,10 @@ private fun MarkdownQuoteBlock(
     highlightedSourceRanges: List<IntRange> = emptyList(),
     inlineContent: List<MarkdownInline>? = null,
     backgroundColor: Color,
+    localImageUuidsByHash: Map<String, String> = emptyMap(),
+    onLocalImageClick: ((String) -> Unit)? = null,
+    onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)? = null,
+    onImageMeasured: ((String, MessageImageSize) -> Unit)? = null,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -541,6 +1035,10 @@ private fun MarkdownQuoteBlock(
                 highlightedSourceRanges = highlightedSourceRanges,
                 inlineContent = inlineContent,
                 style = MaterialTheme.typography.bodyMedium,
+                localImageUuidsByHash = localImageUuidsByHash,
+                onLocalImageClick = onLocalImageClick,
+                onRemoteImageClick = onRemoteImageClick,
+                onImageMeasured = onImageMeasured,
             )
         }
     }
@@ -557,6 +1055,10 @@ private fun MarkdownListBlock(
     firstItemSourceRanges: List<IntRange> = emptyList(),
     firstItemContent: List<MarkdownInline>? = null,
     markerColor: Color,
+    localImageUuidsByHash: Map<String, String> = emptyMap(),
+    onLocalImageClick: ((String) -> Unit)? = null,
+    onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)? = null,
+    onImageMeasured: ((String, MessageImageSize) -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         block.items.forEachIndexed { itemIndex, item ->
@@ -582,6 +1084,10 @@ private fun MarkdownListBlock(
                     highlightedSourceRanges = firstItemSourceRanges.takeIf { itemIndex == 0 }
                         .orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
+                    localImageUuidsByHash = localImageUuidsByHash,
+                    onLocalImageClick = onLocalImageClick,
+                    onRemoteImageClick = onRemoteImageClick,
+                    onImageMeasured = onImageMeasured,
                 )
             }
         }
@@ -662,6 +1168,8 @@ private fun AnnotatedString.Builder.appendMarkdownInline(
                     strongColor
                 )
             }
+
+            is MarkdownInline.Image -> Unit
         }
     }
 }

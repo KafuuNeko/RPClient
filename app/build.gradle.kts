@@ -143,6 +143,11 @@ dependencies {
     // model-aware local tokenization
     implementation(libs.jtokkit)
 
+    // async image loading for Markdown and local hash references
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.coil.gif)
+
 }
 
 // MigrationTestHelper 使用本次 KSP 导出的 schema，避免增量构建将旧文件打入测试 APK。

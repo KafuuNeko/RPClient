@@ -168,12 +168,12 @@
     <string name="http_log_preview_truncated">Showing first %1$s</string>
     <string name="http_log_preview_limit_reached">Preview capped at %1$s. Export to inspect the full body.</string>
     <string name="http_log_open_json">Inspect JSON</string>
-    <string name="request_logs">Request Logs</string>
+    <string name="request_logs">Model Request Logs</string>
     <string name="request_logs_subtitle">Raw LLM request and response JSON, newest first</string>
     <string name="no_request_logs">No request logs</string>
     <string name="no_request_logs_desc">Enable debug mode and send an LLM request to create records.</string>
     <string name="clear_logs">Clear Logs</string>
-    <string name="clear_logs_confirm">Are you sure you want to clear all request logs? This cannot be undone.</string>
+    <string name="clear_logs_confirm">Clear only the model request logs? This cannot be undone.</string>
     <string name="token_usage">Token Usage</string>
     <string name="token_usage_subtitle">Estimated usage for successful LLM requests, grouped by model and API host</string>
     <string name="token_usage_notice_title">Usage is an estimate</string>
@@ -2133,4 +2133,9 @@
     <string name="prompt_inspector_vector_hits">%1$d semantic hits</string>
     <string name="prompt_inspector_vector_no_hits">No hits</string>
     <string name="prompt_inspector_vector_other_entries">Other activated entries (%1$d)</string>
+    <string name="image_long_badge">Long</string>
+    <string name="image_copy_markdown_ref">Copy Markdown reference</string>
+    <string name="image_load_failed">Failed to load image</string>
+    <string name="image_unsupported_source">Unsupported image source</string>
+    <string name="image_insert_markdown_ref">Insert image reference</string>
 </resources>

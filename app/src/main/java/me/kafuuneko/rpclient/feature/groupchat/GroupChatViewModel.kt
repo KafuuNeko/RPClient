@@ -102,6 +102,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.UnsupportedToolCalling
 import me.kafuuneko.rpclient.libs.macro.MacroExpansionException
 import me.kafuuneko.rpclient.libs.media.CharacterAvatarLoader
+import me.kafuuneko.rpclient.libs.media.MarkdownImageUri
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageCoordinator
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
@@ -653,7 +654,9 @@ class GroupChatViewModel :
             && action !is MessageImageAction.RegisterDisplay
             && action !is MessageImageAction.ReleaseDisplay
             && action !is MessageImageAction.Preview
+            && action !is MessageImageAction.PreviewMarkdown
             && action != MessageImageAction.ClosePreview
+            && action != MessageImageAction.CopyMarkdownRef
             && action != MessageImageAction.Save
             && action !is MessageImageAction.SaveResult
         if (shouldBlockImageActionDuringGeneration) return
@@ -670,6 +673,11 @@ class GroupChatViewModel :
                 mImageCoordinator.choose(action.editing)
                 GroupChatViewEvent.PickImages.tryEmit()
             }
+
+            MessageImageAction.CopyMarkdownRef -> mImageCoordinator.copyMarkdownReference()
+                ?.let { reference ->
+                    GroupChatViewEvent.CopyText(reference).tryEmit()
+                }
 
             MessageImageAction.Save -> mImageCoordinator.beginSave()?.let { metadata ->
                 GroupChatViewEvent.SaveImage(metadata).tryEmit()
@@ -1889,13 +1897,14 @@ class GroupChatViewModel :
                 initialPersona = initialData.persona, fromSend = true,
             )
             if (isUserInput && (input.isNotBlank() || images.isNotEmpty())) {
-                mImageCoordinator.submit { finalInputs ->
+                mImageCoordinator.submitWithRewrites { finalInputs, hashRewrites ->
+                    val finalContent = MarkdownImageUri.rewriteLocalHashes(input, hashRewrites)
                     // 提交期间独占会话，阻止另一页面同时恢复即将被替换的旧提问。
                     val message =
                         mGenerationActivities.withActivity(ConversationRef.Group(sessionId)) {
                             mGroupChatRepository.createUserMessageWithImages(
                                 sessionId = sessionId,
-                                content = input,
+                                content = finalContent,
                                 images = finalInputs.filterIsInstance<MessageImageInput.Prepared>(),
                                 speakerNameSnapshot = initialData.persona.name,
                             )
@@ -2780,7 +2789,10 @@ class GroupChatViewModel :
                 ?.takeIf { message -> message.sessionId == uiState.sessionId }
                 ?.content
         } ?: return
-        mImageCoordinator.startEditing(message.imageUuids)
+        mImageCoordinator.startEditing(
+            ids = message.imageUuids,
+            initialHashes = message.imageHashes,
+        )
         mMessageEditPolicy = MessageEditPolicy(AppModel.separateThinkWhenEditing)
         // 将 UI 切换为编辑模式并填入草稿
         uiState.copy(
@@ -2930,13 +2942,17 @@ class GroupChatViewModel :
             val data = mMessageDisplayContext ?: return
             val message = mGroupChatRepository.getMessageById(messageId)
                 ?.takeIf { it.sessionId == uiState.sessionId } ?: return
-            mImageCoordinator.submit(editing = true) { finalInputs ->
+            mImageCoordinator.submitWithRewrites(editing = true) { finalInputs, hashRewrites ->
+                val rewrittenDraft = MarkdownImageUri.rewriteLocalHashes(
+                    content = uiState.conversationState.editingMessageDraft.trim(),
+                    hashReplacements = hashRewrites,
+                )
                 // 新增附件在提交前处理，保留项直接沿用原来的仓库文件。
                 val content = withContext(Dispatchers.IO) {
                     applySourceRegex(
                         data,
-                        uiState.conversationState.editingMessageDraft.trim(),
-                        message
+                        rewrittenDraft,
+                        message,
                     )
                         .let { edited ->
                             mMessageEditPolicy.applyEditedContent(
@@ -4305,6 +4321,11 @@ class GroupChatViewModel :
         val imageMap = messageImages.associate { snapshot ->
             snapshot.key.messageId to snapshot.images.map { messageImageWithFile -> messageImageWithFile.image.imageUuid }
         }
+        val imageHashMap = messageImages.associate { snapshot ->
+            snapshot.key.messageId to snapshot.images.mapNotNull { attachment ->
+                attachment.file?.hash?.let { hash -> attachment.image.imageUuid to hash }
+            }.toMap()
+        }
         // 角色改名或离群后仍使用发言时署名，与请求中的历史保持一致。
         val macroContext = macroContext()
         return messages.mapIndexed { index, message ->
@@ -4337,6 +4358,7 @@ class GroupChatViewModel :
                 parts = displayContent.toMessageContentParts(message.id.toString()),
                 time = message.createTime.formatTimestamp("HH:mm"),
                 imageUuids = imageMap[message.id].orEmpty(),
+                imageHashes = imageHashMap[message.id].orEmpty(),
                 isStreaming = message.id == mStreamingMessageId,
                 avatarImage = if (message.source == GroupChatMessage.Source.Character) {
                     speakerAvatars[message.speakerCharacterId]

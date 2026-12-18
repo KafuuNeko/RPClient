@@ -18,7 +18,9 @@ data class ChatMessageUiModel(
     val time: String,
     /** 当前文本或 Prompt 项估算得到的 Token 数。 */
     val tokenCount: Int,
-    /** 当前消息或请求是否处于流式生成状态。 */
+    /** 当前消息附带的图片文件引用。 */
     val imageUuids: List<String> = emptyList(),
+    /** 附件 UUID 到内容 SHA-256 哈希的映射，用于首帧即时去重与编辑态引用插入。 */
+    val imageHashes: Map<String, String> = emptyMap(),
     val isStreaming: Boolean = false
 )

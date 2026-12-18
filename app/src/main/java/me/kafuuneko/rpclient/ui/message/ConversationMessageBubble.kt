@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -45,15 +46,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
+import me.kafuuneko.rpclient.libs.media.MarkdownImageSizeCache
+import me.kafuuneko.rpclient.libs.media.MarkdownImageTarget
+import me.kafuuneko.rpclient.libs.media.MarkdownImageUri
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
+import me.kafuuneko.rpclient.libs.media.MessageImageSize
 import me.kafuuneko.rpclient.libs.media.MessageImageState
 import me.kafuuneko.rpclient.model.MessageContentPart
 import me.kafuuneko.rpclient.ui.theme.AppTheme
@@ -66,11 +75,18 @@ import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.RpAvatar
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.pageUserBubbleContentColor
+import me.kafuuneko.rpclient.ui.widgets.rememberBoundTextFieldState
+import me.kafuuneko.rpclient.utils.MarkdownBlock
+import me.kafuuneko.rpclient.utils.MarkdownInline
+import me.kafuuneko.rpclient.utils.MarkdownParser
 
 private val MESSAGE_AVATAR_SIZE = 34.dp
 private val MESSAGE_AVATAR_CORNER_RADIUS = (34 * 0.28).dp
 private val USER_BUBBLE_MAX_WIDTH = 310.dp
 private val OTHER_BUBBLE_MAX_WIDTH = 295.dp
+private val BUBBLE_HORIZONTAL_PADDING = 15.dp
+private val MIN_COMPACT_IMAGE_CONTENT_WIDTH = 156.dp
+private const val COMPACT_SHORT_TEXT_MAX_LINES = 2
 
 /** 会话消息在展示层中的视觉角色，用于统一单聊与群聊的气泡样式。 */
 internal enum class ConversationMessageRole {
@@ -112,6 +128,8 @@ internal data class ConversationMessageItem(
     val time: String,
     /** 消息正文附带的图片文件引用。 */
     val imageUuids: List<String> = emptyList(),
+    /** 附件 UUID 到内容 SHA-256 哈希的映射，用于首帧即时去重与编辑态插入引用。 */
+    val imageHashes: Map<String, String> = emptyMap(),
     /** 当前消息是否处于流式生成中。 */
     val isStreaming: Boolean = false,
     /** 非用户消息左侧展示的头像信息；用户消息不展示头像。 */
@@ -138,6 +156,7 @@ internal data class ConversationMessageItem(
  * @param actions 气泡外下方悬浮操作栏中的业务操作按钮槽位
  * @param modifier 整行消息容器的修饰符
  * @param agentContent 正文前的 Agent 任务卡，展开状态由宿主保存
+ * @param hasAgentContent 当前消息是否包含 Agent 任务卡，存在时保持气泡完整宽度
  */
 @Composable
 internal fun ConversationMessageBubble(
@@ -155,6 +174,7 @@ internal fun ConversationMessageBubble(
     actions: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
     agentContent: @Composable () -> Unit = {},
+    hasAgentContent: Boolean = false,
     showEmptyStreamingPlaceholder: Boolean = true,
 ) {
     val isUser = message.role == ConversationMessageRole.User
@@ -191,6 +211,7 @@ internal fun ConversationMessageBubble(
                 onCancelEdit = onCancelEdit,
                 onImageAction = onImageAction,
                 agentContent = agentContent,
+                hasAgentContent = hasAgentContent,
                 showEmptyStreamingPlaceholder = showEmptyStreamingPlaceholder,
             )
 
@@ -260,16 +281,65 @@ private fun ConversationBubbleCard(
     onCancelEdit: () -> Unit,
     onImageAction: (MessageImageAction) -> Unit,
     agentContent: @Composable () -> Unit,
+    hasAgentContent: Boolean,
     showEmptyStreamingPlaceholder: Boolean,
 ) {
     val isUser = message.role == ConversationMessageRole.User
     // 供应商对助手图片的支持不一致，暂只向用户消息开放新增入口，保留所有消息既有附件的编辑能力。
     val canAddImages = editing && isUser
-    val imageIds = if (editing) imageState.editing else message.imageUuids
-    val hasImageHeader = imageIds.isNotEmpty() || message.imageUuids.isNotEmpty() || canAddImages
+    val allImageIds = if (editing) imageState.editing else message.imageUuids
+    // 仅从当前消息自己的附件建立 sha256 -> uuid 映射，正文不能跨消息引用其他图片。
+    val localImageUuidsByHash = remember(message.imageUuids, message.imageHashes) {
+        MarkdownImageUri.indexMessageLocalImages(
+            imageUuids = message.imageUuids,
+            imageHashes = message.imageHashes,
+        )
+    }
+    // 非编辑态若正文中已通过 Markdown 引用某张本地图片，则不在气泡顶部重复展示同一附件。
+    val referencedLocalHashes = remember(message.parts, editing) {
+        if (editing) emptySet() else MarkdownImageUri.extractReferencedLocalHashes(message.parts)
+    }
+    val topGalleryIds = remember(
+        editing,
+        allImageIds,
+        message.imageHashes,
+        referencedLocalHashes,
+    ) {
+        if (editing || referencedLocalHashes.isEmpty()) {
+            allImageIds
+        } else {
+            allImageIds.filterNot { uuid ->
+                val hash = message.imageHashes[uuid]?.lowercase()
+                hash != null && hash in referencedLocalHashes
+            }
+        }
+    }
+    val hasImageHeader = topGalleryIds.isNotEmpty() || canAddImages
+    val editingTextState = if (editing) {
+        rememberBoundTextFieldState(
+            value = editingDraft,
+            onValueChange = onEditingDraftChange,
+        )
+    } else {
+        null
+    }
     val bubbleShape = message.role.bubbleShape()
     val bubbleColor = message.role.bubbleColor()
-    val bubbleMaxWidth = if (isUser) USER_BUBBLE_MAX_WIDTH else OTHER_BUBBLE_MAX_WIDTH
+    val baseBubbleMaxWidth = if (isUser) USER_BUBBLE_MAX_WIDTH else OTHER_BUBBLE_MAX_WIDTH
+    var measuredMarkdownImageSizes by remember(message.id) {
+        mutableStateOf<Map<String, MessageImageSize>>(emptyMap())
+    }
+    // 纯图或短文单图消息贴合竖图宽度收窄气泡，长文、思考块、Agent 卡及编辑态维持标准宽度。
+    val bubbleMaxWidth = rememberCompactBubbleMaxWidth(
+        message = message,
+        imageIds = topGalleryIds,
+        localImageUuidsByHash = localImageUuidsByHash,
+        imageState = imageState,
+        measuredMarkdownImageSizes = measuredMarkdownImageSizes,
+        baseBubbleMaxWidth = baseBubbleMaxWidth,
+        editing = editing,
+        hasAgentContent = hasAgentContent,
+    )
     val bubbleShadowElevation = (if (isUser) 1.5.dp else 0.5.dp) * LocalPageBubbleOpacity.current
 
     // 气泡表面使用独立壁纸模糊参数，编辑中或流式输出中禁用点击切换操作栏。
@@ -286,7 +356,7 @@ private fun ConversationBubbleCard(
         shadowElevation = bubbleShadowElevation,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = BUBBLE_HORIZONTAL_PADDING, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             ConversationBubbleHeader(
@@ -300,9 +370,13 @@ private fun ConversationBubbleCard(
             )
 
             MessageImageGallery(
-                ids = imageIds,
+                ids = topGalleryIds,
                 state = imageState,
                 editing = editing,
+                imageHashes = message.imageHashes,
+                onInsertImageRef = editingTextState?.let { state ->
+                    { reference -> state.insertMarkdownImageReference(reference) }
+                },
                 emit = onImageAction,
             )
 
@@ -321,12 +395,11 @@ private fun ConversationBubbleCard(
             if (!editing) agentContent()
 
             // 按当前是否编辑切换内联编辑框与富文本正文渲染。
-            if (editing) {
+            if (editingTextState != null) {
                 ConversationMessageEditContent(
-                    draft = editingDraft,
+                    textFieldState = editingTextState,
                     imageState = imageState,
                     isUser = isUser,
-                    onDraftChange = onEditingDraftChange,
                     onSave = onSaveEdit,
                     onCancel = onCancelEdit,
                 )
@@ -336,12 +409,166 @@ private fun ConversationBubbleCard(
                     expandedThinkBlockIds = expandedThinkBlockIds,
                     isUser = isUser,
                     showEmptyStreamingPlaceholder = showEmptyStreamingPlaceholder,
+                    localImageUuidsByHash = localImageUuidsByHash,
                     onToggleThinkBlock = onToggleThinkBlock,
                     onCopyCodeBlock = onCopyCodeBlock,
+                    onLocalMarkdownImageClick = { uuid ->
+                        val previewIds = message.imageUuids
+                        val index = previewIds.indexOf(uuid).coerceAtLeast(0)
+                        onImageAction(MessageImageAction.Preview(ids = previewIds, index = index))
+                    },
+                    onRemoteMarkdownImageClick = { target, alt ->
+                        onImageAction(
+                            MessageImageAction.PreviewMarkdown(
+                                target = target,
+                                alt = alt,
+                            ),
+                        )
+                    },
+                    onMarkdownImageMeasured = { destination, size ->
+                        if (measuredMarkdownImageSizes[destination] != size) {
+                            measuredMarkdownImageSizes =
+                                measuredMarkdownImageSizes + (destination to size)
+                        }
+                    },
                 )
             }
         }
     }
+}
+
+/**
+ * 为纯图或短文单图消息计算贴合竖图宽度的气泡上限。
+ *
+ * - 支持单张消息附件与正文中单独一张 Markdown 图片两种形态；
+ * - 使用 [rememberTextMeasurer] 测量短文实际折行数，仅在无文或两行以内短文时收窄气泡，长文保持标准阅读宽度；
+ * - 保留 [MIN_COMPACT_IMAGE_CONTENT_WIDTH] 下限，确保顶部发言人名与时间戳布局整洁不拥挤。
+ */
+@Composable
+private fun rememberCompactBubbleMaxWidth(
+    message: ConversationMessageItem,
+    imageIds: List<String>,
+    localImageUuidsByHash: Map<String, String>,
+    imageState: MessageImageState,
+    measuredMarkdownImageSizes: Map<String, MessageImageSize>,
+    baseBubbleMaxWidth: Dp,
+    editing: Boolean,
+    hasAgentContent: Boolean,
+): Dp {
+    if (editing || hasAgentContent || message.isStreaming) return baseBubbleMaxWidth
+    if (message.parts.any { part -> part is MessageContentPart.Think }) return baseBubbleMaxWidth
+    val horizontalPaddingTotal = BUBBLE_HORIZONTAL_PADDING * 2
+    val maxContentWidth =
+        (baseBubbleMaxWidth - horizontalPaddingTotal).coerceAtLeast(MIN_COMPACT_IMAGE_CONTENT_WIDTH)
+    val textParts = message.parts
+        .filterIsInstance<MessageContentPart.Text>()
+        .map { part -> part.content.trim() }
+        .filter { text -> text.isNotEmpty() }
+    val combinedText = remember(textParts) { textParts.joinToString("\n\n") }
+    val parsedBlocks = remember(combinedText) {
+        if (combinedText.isEmpty()) emptyList() else MarkdownParser.parseBlocks(combinedText)
+    }
+
+    // 分别识别「单附件图」和「零附件 + 单张 Markdown 图片」两种可收窄场景。
+    val singleImageSize: MessageImageSize?
+    val shortTextCandidate: String?
+    when {
+        imageIds.size == 1 -> {
+            singleImageSize = resolveImageSize(uuid = imageIds.first(), state = imageState)
+            shortTextCandidate = extractSingleShortParagraph(parsedBlocks)
+                ?: return baseBubbleMaxWidth
+        }
+
+        imageIds.isEmpty() -> {
+            val mdImages = parsedBlocks.filterIsInstance<MarkdownBlock.Image>()
+            if (mdImages.size != 1) return baseBubbleMaxWidth
+            val target =
+                MarkdownImageUri.parse(mdImages.first().destination) ?: return baseBubbleMaxWidth
+            val resolvedLocalUuid = when (target) {
+                is MarkdownImageTarget.LocalHash -> {
+                    localImageUuidsByHash[target.sha256] ?: return baseBubbleMaxWidth
+                }
+
+                is MarkdownImageTarget.RemoteUrl -> null
+            }
+            val otherBlocks = parsedBlocks.filterNot { block -> block is MarkdownBlock.Image }
+            shortTextCandidate = extractSingleShortParagraph(otherBlocks)
+                ?: return baseBubbleMaxWidth
+            val cacheKey = when (target) {
+                is MarkdownImageTarget.LocalHash -> "hash:${target.sha256}"
+                is MarkdownImageTarget.RemoteUrl -> target.url
+            }
+            singleImageSize = measuredMarkdownImageSizes[mdImages.first().destination]
+                ?: MarkdownImageSizeCache.get(cacheKey)
+                    ?: resolvedLocalUuid?.let { uuid ->
+                    resolveImageSize(
+                        uuid = uuid,
+                        state = imageState
+                    )
+                }
+        }
+
+        else -> return baseBubbleMaxWidth
+    }
+
+    // 尚未获知图片真实尺寸时不提前收窄，避免加载前猜测错误造成气泡反复伸缩。
+    val resolvedSize = singleImageSize ?: return baseBubbleMaxWidth
+    val singleLayout = AdaptiveImageLayout.calculateSingle(
+        size = resolvedSize,
+        maxWidth = maxContentWidth,
+    )
+    val compactContentWidth = maxOf(singleLayout.width, MIN_COMPACT_IMAGE_CONTENT_WIDTH)
+    if (compactContentWidth >= maxContentWidth) return baseBubbleMaxWidth
+
+    // 存在短文本时按目标宽度实测行数，超出两行则恢复完整气泡宽以保障长文阅读体验。
+    if (shortTextCandidate.isNotEmpty()) {
+        val textMeasurer = rememberTextMeasurer()
+        val bodyStyle = MaterialTheme.typography.bodyMedium
+        val compactWidthPx = with(LocalDensity.current) { compactContentWidth.roundToPx() }
+            .coerceAtLeast(1)
+        val measured = remember(shortTextCandidate, bodyStyle, compactWidthPx) {
+            textMeasurer.measure(
+                text = shortTextCandidate,
+                style = bodyStyle,
+                constraints = Constraints(maxWidth = compactWidthPx),
+            )
+        }
+        if (measured.lineCount > COMPACT_SHORT_TEXT_MAX_LINES) {
+            return baseBubbleMaxWidth
+        }
+    }
+    return minOf(baseBubbleMaxWidth, compactContentWidth + horizontalPaddingTotal)
+}
+
+/**
+ * 提取可供短文气泡收窄判断的纯可见文本。
+ *
+ * - 空块列表返回空串（纯图消息）；
+ * - 仅允许单个不含换行与行内图片的普通段落；含代码块、引用、列表、标题或行内图片时返回 null 表示不收窄。
+ */
+private fun extractSingleShortParagraph(blocks: List<MarkdownBlock>): String? {
+    if (blocks.isEmpty()) return ""
+    if (blocks.size != 1) return null
+    val paragraph = blocks.single() as? MarkdownBlock.Paragraph ?: return null
+    if ('\n' in paragraph.content) return null
+    val inline = MarkdownParser.parseInline(paragraph.content)
+    val visible = StringBuilder()
+    fun collect(parts: List<MarkdownInline>): Boolean {
+        for (part in parts) {
+            when (part) {
+                is MarkdownInline.Text -> visible.append(part.content)
+                is MarkdownInline.Code -> visible.append(part.content)
+                is MarkdownInline.Strong -> if (!collect(part.content)) return false
+                is MarkdownInline.Emphasis -> if (!collect(part.content)) return false
+                is MarkdownInline.Strikethrough -> if (!collect(part.content)) return false
+                is MarkdownInline.Link -> if (!collect(part.content)) return false
+                is MarkdownInline.Image -> return false
+            }
+        }
+        return true
+    }
+    if (!collect(inline)) return null
+    return visible.toString().trim()
 }
 
 /** 渲染气泡顶部的发言人名称、时间戳与可选的图片添加按钮。 */
@@ -437,8 +664,12 @@ private fun ConversationMessageContent(
     expandedThinkBlockIds: Set<String>,
     isUser: Boolean,
     showEmptyStreamingPlaceholder: Boolean,
+    localImageUuidsByHash: Map<String, String>,
     onToggleThinkBlock: (String) -> Unit,
     onCopyCodeBlock: (String) -> Unit,
+    onLocalMarkdownImageClick: (String) -> Unit,
+    onRemoteMarkdownImageClick: (MarkdownImageTarget.RemoteUrl, String) -> Unit,
+    onMarkdownImageMeasured: (String, MessageImageSize) -> Unit,
 ) {
     // 扮演用户流式输出时可能出现主色用户气泡，需要为等待提示切换高对比前景色。
     val waitingTextColor = if (isUser) {
@@ -468,6 +699,10 @@ private fun ConversationMessageContent(
                             content = part.content,
                             isUser = isUser,
                             onCopyCodeBlock = onCopyCodeBlock,
+                            localImageUuidsByHash = localImageUuidsByHash,
+                            onLocalImageClick = onLocalMarkdownImageClick,
+                            onRemoteImageClick = onRemoteMarkdownImageClick,
+                            onImageMeasured = onMarkdownImageMeasured,
                         )
                     }
                 }
@@ -589,10 +824,9 @@ private fun ConversationThinkBlock(
 /** 渲染消息气泡内的内联编辑框及取消/保存操作行。 */
 @Composable
 private fun ConversationMessageEditContent(
-    draft: String,
+    textFieldState: TextFieldState,
     imageState: MessageImageState,
     isUser: Boolean,
-    onDraftChange: (String) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -606,8 +840,7 @@ private fun ConversationMessageEditContent(
             enabled = !imageState.loadState.isSubmitting,
             modifier = Modifier.fillMaxWidth(),
             textStyle = MaterialTheme.typography.bodyMedium,
-            value = draft,
-            onValueChange = onDraftChange,
+            state = textFieldState,
             minLines = 1,
             maxLines = 8,
             shape = RoundedCornerShape(12.dp),

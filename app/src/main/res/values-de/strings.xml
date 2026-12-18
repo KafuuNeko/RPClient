@@ -156,12 +156,12 @@
     <string name="http_log_preview_truncated">Erste %1$s werden angezeigt</string>
     <string name="http_log_preview_limit_reached">Vorschau auf %1$s begrenzt. Exportieren Sie die Datei für den vollständigen Body.</string>
     <string name="http_log_open_json">JSON prüfen</string>
-    <string name="request_logs">Anfrage-Protokolle</string>
+    <string name="request_logs">Modellanfrage-Protokolle</string>
     <string name="request_logs_subtitle">LLM-Rohdaten von Anfrage und Antwort JSON, neueste zuerst</string>
     <string name="no_request_logs">Keine Anfrage-Protokolle</string>
     <string name="no_request_logs_desc">Aktiviere den Debug-Modus und sende eine LLM-Anfrage, um Einträge zu erstellen.</string>
     <string name="clear_logs">Protokolle löschen</string>
-    <string name="clear_logs_confirm">Möchtest du wirklich alle Anfrage-Protokolle löschen? Dies kann nicht rückgängig gemacht werden.</string>
+    <string name="clear_logs_confirm">Nur die Modellanfrage-Protokolle löschen? Dies kann nicht rückgängig gemacht werden.</string>
     <string name="token_usage">Token-Verbrauch</string>
     <string name="token_usage_subtitle">Geschätzter Token-Verbrauch erfolgreicher LLM-Anfragen, gruppiert nach Modell und API-Host</string>
     <string name="token_usage_notice_title">Der Token-Verbrauch ist geschätzt</string>
@@ -2126,4 +2126,9 @@
     <string name="prompt_inspector_vector_hits">%1$d semantische Treffer</string>
     <string name="prompt_inspector_vector_no_hits">Keine Treffer</string>
     <string name="prompt_inspector_vector_other_entries">Weitere aktive Einträge (%1$d)</string>
+    <string name="image_long_badge">Lang</string>
+    <string name="image_copy_markdown_ref">Markdown-Verweis kopieren</string>
+    <string name="image_load_failed">Bild konnte nicht geladen werden</string>
+    <string name="image_unsupported_source">Nicht unterstützte Bildquelle</string>
+    <string name="image_insert_markdown_ref">Bildverweis einfügen</string>
 </resources>

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Stop
@@ -49,6 +50,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.LocalPageBottomBarOpacity
 import me.kafuuneko.rpclient.ui.widgets.PageSurface
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.rememberBoundTextFieldState
 import androidx.compose.material.icons.rounded.Image as ImageIcon
 
 /**
@@ -73,6 +75,11 @@ internal fun ConversationComposer(
     beforeActions: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit,
 ) {
+    // 将输入框状态提升至输入栏顶层，以便长按草稿图片时在当前光标位置精确插入引用。
+    val inputTextState = rememberBoundTextFieldState(
+        value = draft,
+        onValueChange = onDraftChange,
+    )
     // 区域透明度由公共底栏传递，内部描边和填充只应用一次。
     PageSurface(
         kind = PageSurfaceKind.BottomBar,
@@ -94,6 +101,11 @@ internal fun ConversationComposer(
             DraftAttachmentTray(
                 state = imageState,
                 enabled = !isGenerating && !imageState.loadState.isSubmitting,
+                onInsertImageRef = if (inputEnabled && !readOnly) {
+                    { reference -> inputTextState.insertMarkdownImageReference(reference) }
+                } else {
+                    null
+                },
                 emit = onImageAction,
             )
             beforeActions()
@@ -108,13 +120,12 @@ internal fun ConversationComposer(
             )
             // 输入框随行数增长，发送按钮始终与整个输入框垂直居中。
             ConversationInputRow(
-                draft = draft,
+                inputTextState = inputTextState,
                 placeholder = placeholder,
                 imageState = imageState,
                 isGenerating = isGenerating,
                 inputEnabled = inputEnabled,
                 readOnly = readOnly,
-                onDraftChange = onDraftChange,
                 onSend = onSend,
                 onStop = onStop,
                 onImageAction = onImageAction,
@@ -126,13 +137,12 @@ internal fun ConversationComposer(
 /** 共用文字排版、描边和触摸尺寸，保持单行与多行输入时的按钮对齐规则一致。 */
 @Composable
 private fun ConversationInputRow(
-    draft: String,
+    inputTextState: TextFieldState,
     placeholder: String,
     imageState: MessageImageState,
     isGenerating: Boolean,
     inputEnabled: Boolean,
     readOnly: Boolean,
-    onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onImageAction: (MessageImageAction) -> Unit,
@@ -152,8 +162,7 @@ private fun ConversationInputRow(
     ) {
         RpScrollableOutlinedTextField(
             modifier = Modifier.weight(1f),
-            value = draft,
-            onValueChange = onDraftChange,
+            state = inputTextState,
             enabled = inputEnabled && !imageState.loadState.isSubmitting,
             readOnly = readOnly,
             minLines = 1,

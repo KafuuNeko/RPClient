@@ -2,6 +2,9 @@ package me.kafuuneko.rpclient
 
 import android.app.ActivityManager
 import android.content.Context
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import android.app.Application
 import android.os.Build
@@ -83,7 +86,10 @@ import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogRepository
 import me.kafuuneko.rpclient.libs.llm.embedding.EmbeddingClient
 import me.kafuuneko.rpclient.libs.llm.image.ImageTokenEstimatorRegistry
 import me.kafuuneko.rpclient.libs.media.ImageCropCodec
+import me.kafuuneko.rpclient.libs.media.MarkdownImageHttpClient
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
+import me.kafuuneko.rpclient.libs.media.createAppImageLoader
+import me.kafuuneko.rpclient.libs.media.createMarkdownImageHttpClient
 import me.kafuuneko.rpclient.libs.memory.MemoryRetriever
 import me.kafuuneko.rpclient.libs.memory.MemoryTransferRepository
 import me.kafuuneko.rpclient.libs.prompt.ChatPromptBuilder
@@ -144,13 +150,31 @@ import me.kafuuneko.rpclient.libs.vector.WorldBookVectorDatabase
 import me.kafuuneko.rpclient.ui.theme.AppThemeManager
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.koin.core.module.dsl.singleOf
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
-/** 应用进程入口，初始化偏好存储与全局 Koin 依赖图。 */
-class RPClientApp : Application() {
+/** 应用进程入口，初始化偏好存储、全局 Koin 依赖图与应用级 Coil 图片加载器。 */
+class RPClientApp : Application(), SingletonImageLoader.Factory {
+    /**
+     * 向 Coil 提供全局单例图片加载器，统一支持在线图片异步加载与当前消息本地附件读取。
+     *
+     * @param context Coil 传入的平台上下文。
+     * @return 绑定当前应用文件仓库与独立网络客户端的 [ImageLoader]。
+     */
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val koin = GlobalContext.getOrNull()
+        val httpClient =
+            koin?.getOrNull<MarkdownImageHttpClient>() ?: createMarkdownImageHttpClient()
+        return createAppImageLoader(
+            context = context,
+            httpClient = httpClient,
+            fileRepositoryProvider = { GlobalContext.getOrNull()?.getOrNull<FileRepository>() },
+        )
+    }
+
     /** 按原有启动顺序初始化偏好、业务数据和文件回收服务。 */
     override fun onCreate() {
         super.onCreate()
@@ -421,7 +445,8 @@ internal fun createAppModules() = module {
     singleOf(::LLMTokenUsageRepository)
     singleOf(::FileRepository)
     singleOf(::MessageImageRepository)
-    single { MessageImageRuntime(get(), get()) }
+    single { createMarkdownImageHttpClient() }
+    single { MessageImageRuntime(get(), get(), get()) }
     singleOf(::CharacterCardRepository)
     singleOf(::GroupChatRepository)
     singleOf(::RegexScriptRepository)

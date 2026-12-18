@@ -156,12 +156,12 @@
     <string name="http_log_preview_truncated">先頭 %1$s を表示中</string>
     <string name="http_log_preview_limit_reached">アプリ内プレビューの上限（%1$s）に達しました。全文はエクスポートして確認してください。</string>
     <string name="http_log_open_json">JSON を確認</string>
-    <string name="request_logs">リクエストログ</string>
+    <string name="request_logs">モデルリクエストログ</string>
     <string name="request_logs_subtitle">LLMの生のリクエストとレスポンスのJSON（新しい順）</string>
     <string name="no_request_logs">リクエストログはありません</string>
     <string name="no_request_logs_desc">デバッグモードを有効にしてLLMリクエストを送信し、ログを記録してください。</string>
     <string name="clear_logs">ログをクリア</string>
-    <string name="clear_logs_confirm">すべてのリクエストログをクリアしてもよろしいですか？この操作は取り消せません。</string>
+    <string name="clear_logs_confirm">モデルリクエストログのみを消去しますか？この操作は取り消せません。</string>
     <string name="token_usage">トークン使用量</string>
     <string name="token_usage_subtitle">成功した LLM リクエストの推定トークン使用量を、モデルと API ホスト別に集計します</string>
     <string name="token_usage_notice_title">使用量は推定値です</string>
@@ -2116,4 +2116,9 @@
     <string name="prompt_inspector_vector_hits">意味一致 %1$d 件</string>
     <string name="prompt_inspector_vector_no_hits">一致なし</string>
     <string name="prompt_inspector_vector_other_entries">その他の有効エントリ（%1$d）</string>
+    <string name="image_long_badge">縦長</string>
+    <string name="image_copy_markdown_ref">Markdown 参照をコピー</string>
+    <string name="image_load_failed">画像を読み込めませんでした</string>
+    <string name="image_unsupported_source">非対応の画像ソースです</string>
+    <string name="image_insert_markdown_ref">画像参照を挿入</string>
 </resources>

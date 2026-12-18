@@ -155,12 +155,12 @@
     <string name="http_log_preview_truncated">Exibindo os primeiros %1$s</string>
     <string name="http_log_preview_limit_reached">Pré-visualização limitada a %1$s. Exporte para ver o corpo completo.</string>
     <string name="http_log_open_json">Inspecionar JSON</string>
-    <string name="request_logs">Logs de Solicitação</string>
+    <string name="request_logs">Registros de solicitações do modelo</string>
     <string name="request_logs_subtitle">JSON bruto de solicitações e respostas do LLM, mais recentes primeiro</string>
     <string name="no_request_logs">Nenhum log de solicitação</string>
     <string name="no_request_logs_desc">Ative o modo de depuração e envie uma solicitação ao LLM para criar registros.</string>
     <string name="clear_logs">Limpar Logs</string>
-    <string name="clear_logs_confirm">Tem certeza de que deseja limpar todos os logs de solicitação? Esta ação não pode ser desfeita.</string>
+    <string name="clear_logs_confirm">Limpar apenas os registros de solicitações do modelo? Esta ação é irreversível.</string>
     <string name="token_usage">Uso de Tokens</string>
     <string name="token_usage_subtitle">Uso estimado para solicitações LLM bem-sucedidas, agrupado por modelo e host de API</string>
     <string name="token_usage_notice_title">O uso é uma estimativa</string>
@@ -2137,4 +2137,9 @@ Falhas: %2$d</string>
     <string name="prompt_inspector_vector_hits">%1$d correspondências semânticas</string>
     <string name="prompt_inspector_vector_no_hits">Sem correspondências</string>
     <string name="prompt_inspector_vector_other_entries">Outras entradas ativadas (%1$d)</string>
+    <string name="image_long_badge">Longa</string>
+    <string name="image_copy_markdown_ref">Copiar referência Markdown</string>
+    <string name="image_load_failed">Falha ao carregar imagem</string>
+    <string name="image_unsupported_source">Origem de imagem não suportada</string>
+    <string name="image_insert_markdown_ref">Inserir referência da imagem</string>
 </resources>
