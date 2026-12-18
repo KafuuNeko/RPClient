@@ -2,7 +2,9 @@ package me.kafuuneko.rpclient.feature.httplog.model
 
 import com.google.gson.JsonParser
 import java.util.Locale
+import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogBodyBlock
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogHeaderItem
+import me.kafuuneko.rpclient.libs.json.splitJsonText
 import me.kafuuneko.rpclient.utils.JsonSyntaxToken
 import me.kafuuneko.rpclient.utils.toPrettyJson
 import me.kafuuneko.rpclient.utils.tokenizeJsonSyntax
@@ -108,25 +110,25 @@ internal fun extractShortMediaType(contentType: String?): String? {
 }
 
 /**
- * 分析当前页正文的格式特征，仅对单页完整 JSON 对象或数组生成格式化文本。
- * - 二进制 Base64 或空正文直接跳过解析。
- * - 多页 JSON 仍标记为 JSON 内容以启用轻量语法高亮，但不执行全量格式化。
+ * 分析预览正文的格式特征，决定页内 JSON 美化、语法高亮以及分层 JSON 查看器入口。
+ * - 完整且在页内格式化预算内的 JSON 对象或数组生成美化文本；已格式化一致时不提供无意义切换。
+ * - 预览截断但疑似 JSON 且总传输体积可控时仍开放 JSON 查看器，点击后再按需读取完整载荷。
  *
- * @param rawBody 当前页解码后的正文文本。
+ * @param rawBody 当前加载的解码正文文本。
  * @param contentType 精简或原始 Content-Type 头部值。
- * @param isBase64 是否为二进制 Base64 视图。
- * @param hasMore 后续是否还有未加载分页。
- * @param page 当前页码（从 0 开始）。
+ * @param isBinary 是否为二进制或无法解压的载荷。
+ * @param hasMore 正文在当前预览上限之后是否仍有未加载部分。
+ * @param rawBytes 数据库中已录制的原始字节总数。
  * @return 正文展示模式与能力标记。
  */
 internal fun analyzeHttpBody(
     rawBody: String,
     contentType: String?,
-    isBase64: Boolean,
+    isBinary: Boolean,
     hasMore: Boolean,
-    page: Long,
+    rawBytes: Long,
 ): HttpBodyAnalysis {
-    if (isBase64 || rawBody.isBlank()) {
+    if (isBinary || rawBody.isBlank()) {
         return HttpBodyAnalysis(
             formattedBody = null,
             isJsonContent = false,
@@ -144,14 +146,17 @@ internal fun analyzeHttpBody(
             canOpenJsonViewer = false,
         )
     }
-    // 仅在单页完整载荷时尝试解析 JSON，避免分页截断导致无意义的解析开销。
     val trimmed = rawBody.trim()
     val looksLikeJsonContainer = (trimmed.startsWith("{") && trimmed.endsWith("}"))
         || (trimmed.startsWith("[") && trimmed.endsWith("]"))
     val declaresJson = mediaType?.contains("json") == true
-    val isSinglePage = page == 0L && !hasMore
-    if (isSinglePage && (looksLikeJsonContainer || declaresJson)) {
-        val parsed = runCatching { JsonParser.parseString(trimmed) }.getOrNull()
+    // 完整加载且在页内解析预算内的 JSON 才执行美化，避免超大文档拖慢预览。
+    if (!hasMore && (looksLikeJsonContainer || declaresJson)) {
+        val parsed = if (trimmed.length <= MAX_INLINE_PRETTY_CHARS) {
+            runCatching { JsonParser.parseString(trimmed) }.getOrNull()
+        } else {
+            null
+        }
         if (parsed != null && (parsed.isJsonObject || parsed.isJsonArray)) {
             val pretty = parsed.toPrettyJson()
             return HttpBodyAnalysis(
@@ -161,7 +166,16 @@ internal fun analyzeHttpBody(
                 canOpenJsonViewer = true,
             )
         }
+        if (trimmed.length > MAX_INLINE_PRETTY_CHARS && declaresJson) {
+            return HttpBodyAnalysis(
+                formattedBody = null,
+                isJsonContent = true,
+                isEventStream = false,
+                canOpenJsonViewer = rawBytes <= MAX_JSON_VIEWER_RAW_BYTES,
+            )
+        }
     }
+    // 预览截断但属于 JSON 载荷时，仍保留语法高亮并允许在合理体积内打开完整 JSON 查看器。
     val looksLikePartialJson = declaresJson
         || trimmed.startsWith("{")
         || trimmed.startsWith("[")
@@ -169,8 +183,49 @@ internal fun analyzeHttpBody(
         formattedBody = null,
         isJsonContent = looksLikePartialJson,
         isEventStream = false,
-        canOpenJsonViewer = false,
+        canOpenJsonViewer = hasMore && looksLikePartialJson && rawBytes <= MAX_JSON_VIEWER_RAW_BYTES,
     )
+}
+
+/**
+ * 将正文拆分为可由 LazyColumn 虚拟化渲染的连续文本块，并将全局 JSON 词法区间投影到各块内。
+ * - 先整体分词再按块投影，确保跨块长字符串保持连续正确的语法着色。
+ * - 超出词法上限时安全降级为无着色文本块，不阻塞主线程或引发 OOM。
+ *
+ * @param text 待拆分的正文文本。
+ * @param isJsonContent 是否按 JSON 词法高亮。
+ * @return 有界连续正文块列表。
+ */
+internal fun buildHttpBodyBlocks(
+    text: String,
+    isJsonContent: Boolean,
+): List<HttpLogBodyBlock> {
+    if (text.isEmpty()) return emptyList()
+    val chunks = splitJsonText(source = text, blockSize = BODY_BLOCK_SIZE)
+    val tokens = if (isJsonContent) tokenizeHttpJsonSafely(text) else emptyList()
+    if (tokens.isEmpty()) {
+        return chunks.map { chunk -> HttpLogBodyBlock(text = chunk) }
+    }
+    // 顺序扫描投影全局 Token 到每个 2 KB 渲染块，避免重复分词或复制整份 Token 列表。
+    var offset = 0
+    var tokenIndex = 0
+    return chunks.map { chunk ->
+        val end = offset + chunk.length
+        while (tokenIndex < tokens.size && tokens[tokenIndex].end <= offset) {
+            tokenIndex++
+        }
+        val spans = mutableListOf<JsonSyntaxToken>()
+        var cursor = tokenIndex
+        while (cursor < tokens.size && tokens[cursor].start < end) {
+            val token = tokens[cursor++]
+            spans += token.copy(
+                start = maxOf(token.start, offset) - offset,
+                end = minOf(token.end, end) - offset,
+            )
+        }
+        offset = end
+        HttpLogBodyBlock(text = chunk, jsonTokens = spans)
+    }
 }
 
 /**
@@ -202,22 +257,24 @@ internal fun formatDurationSecondsValue(durationMillis: Long): String {
 }
 
 /**
- * 拼接供一键复制使用的完整原始 HTTP 文本，避免空正文产生多余空行。
+ * 将字节数或近似字符预算格式化为紧凑的人类可读体积（B / KB / MB）。
  *
- * @param rawHead 请求行/状态行及全部原始头部。
- * @param rawBody 当前页原始正文。
- * @param isBase64 正文是否为 Base64 编码视图。
- * @return 可直接写入剪贴板的文本。
+ * @param bytes 字节数。
+ * @return 标准化体积标签，如 `512 B`、`14.2 KB`、`2.35 MB`。
  */
-internal fun buildRawHttpCopyText(
-    rawHead: String,
-    rawBody: String,
-    isBase64: Boolean,
-): String {
-    val normalizedHead = rawHead.trimEnd('\r', '\n')
-    if (rawBody.isEmpty()) return normalizedHead
-    val prefix = if (isBase64) "[Base64]\n" else ""
-    return "$normalizedHead\n\n$prefix$rawBody"
+internal fun formatByteSize(bytes: Long): String {
+    val safe = bytes.coerceAtLeast(0L)
+    if (safe < 1024L) return "$safe B"
+    val kib = safe / 1024.0
+    if (kib < 1024.0) {
+        val pattern = if (kib >= 100.0) "%.0f" else "%.1f"
+        val number = String.format(Locale.US, pattern, kib).trimEnd('0').trimEnd('.')
+        return "$number KB"
+    }
+    val mib = kib / 1024.0
+    val pattern = if (mib >= 10.0) "%.1f" else "%.2f"
+    val number = String.format(Locale.US, pattern, mib).trimEnd('0').trimEnd('.')
+    return "$number MB"
 }
 
 /** 按主机类型与默认端口规则拼装权威主机名。 */
@@ -231,4 +288,7 @@ private fun formatHostAuthority(host: String, port: Int, scheme: String): String
     return if (host.contains(':')) "[$host]:$port" else "$host:$port"
 }
 
-private const val MAX_SYNTAX_TOKENS = 8_000
+private const val BODY_BLOCK_SIZE = 2_048
+private const val MAX_INLINE_PRETTY_CHARS = 262_144
+private const val MAX_JSON_VIEWER_RAW_BYTES = 1_048_576L
+private const val MAX_SYNTAX_TOKENS = 40_000

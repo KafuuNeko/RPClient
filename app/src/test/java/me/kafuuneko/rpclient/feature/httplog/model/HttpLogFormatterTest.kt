@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 验证 HTTP 日志展示辅助函数的 URL 拆分、重复头部保留及正文格式探测边界。 */
+/** 验证 HTTP 日志展示辅助函数的 URL 拆分、重复头部保留、正文分块投影与格式探测边界。 */
 class HttpLogFormatterTest {
     @Test
     fun parseHttpLogUrlSplitsSchemeHostPortAndQuery() {
@@ -44,61 +44,71 @@ class HttpLogFormatterTest {
     }
 
     @Test
-    fun analyzeHttpBodyDistinguishesSinglePageJsonPagedJsonSseAndBase64() {
+    fun analyzeHttpBodyDistinguishesCompleteJsonTruncatedJsonSseAndBinary() {
         val minifiedJson = """{"model":"gpt-4o","ok":true}"""
-        val singlePage = analyzeHttpBody(
+        val complete = analyzeHttpBody(
             rawBody = minifiedJson,
             contentType = "application/json; charset=utf-8",
-            isBase64 = false,
+            isBinary = false,
             hasMore = false,
-            page = 0L,
+            rawBytes = minifiedJson.length.toLong(),
         )
-        assertNotNull(singlePage.formattedBody)
-        assertTrue(singlePage.isJsonContent)
-        assertTrue(singlePage.canOpenJsonViewer)
-        assertFalse(singlePage.isEventStream)
+        assertNotNull(complete.formattedBody)
+        assertTrue(complete.isJsonContent)
+        assertTrue(complete.canOpenJsonViewer)
+        assertFalse(complete.isEventStream)
 
-        // 已经格式化且与原文一致的 JSON 不再重复提供无变化切换，但仍允许高亮和打开 JSON 查看器。
+        // 已经格式化且与原文一致的 JSON 不再提供无变化切换，但仍允许高亮和打开 JSON 查看器。
         val alreadyFormatted = analyzeHttpBody(
-            rawBody = singlePage.formattedBody.orEmpty(),
+            rawBody = complete.formattedBody.orEmpty(),
             contentType = "application/json",
-            isBase64 = false,
+            isBinary = false,
             hasMore = false,
-            page = 0L,
+            rawBytes = 128L,
         )
         assertNull(alreadyFormatted.formattedBody)
         assertTrue(alreadyFormatted.isJsonContent)
         assertTrue(alreadyFormatted.canOpenJsonViewer)
 
-        // 分页截断的 JSON 保留语法着色，不执行整段美化或跳转 JSON 查看器。
-        val pagedJson = analyzeHttpBody(
+        // 预览截断但传输体积处于安全预算内的 JSON 仍允许点击按需读取完整树视图。
+        val truncatedWithinBudget = analyzeHttpBody(
             rawBody = """{"choices":[{"delta":{"content":"hi""",
             contentType = "application/json",
-            isBase64 = false,
+            isBinary = false,
             hasMore = true,
-            page = 0L,
+            rawBytes = 256_000L,
         )
-        assertNull(pagedJson.formattedBody)
-        assertTrue(pagedJson.isJsonContent)
-        assertFalse(pagedJson.canOpenJsonViewer)
+        assertNull(truncatedWithinBudget.formattedBody)
+        assertTrue(truncatedWithinBudget.isJsonContent)
+        assertTrue(truncatedWithinBudget.canOpenJsonViewer)
+
+        // 超出 JSON 查看器预算的超大载荷关闭查看器入口，引导用户通过文件导出。
+        val truncatedTooLarge = analyzeHttpBody(
+            rawBody = """{"image":"AAAA""",
+            contentType = "application/json",
+            isBinary = false,
+            hasMore = true,
+            rawBytes = 2_097_152L,
+        )
+        assertFalse(truncatedTooLarge.canOpenJsonViewer)
 
         val sse = analyzeHttpBody(
             rawBody = "event: message\ndata: {}\n\n",
             contentType = "text/event-stream; charset=utf-8",
-            isBase64 = false,
+            isBinary = false,
             hasMore = false,
-            page = 0L,
+            rawBytes = 32L,
         )
         assertTrue(sse.isEventStream)
         assertFalse(sse.isJsonContent)
         assertFalse(sse.canOpenJsonViewer)
 
         val binary = analyzeHttpBody(
-            rawBody = "iVBORw0KGgo=",
+            rawBody = "",
             contentType = "image/png",
-            isBase64 = true,
+            isBinary = true,
             hasMore = false,
-            page = 0L,
+            rawBytes = 4096L,
         )
         assertNull(binary.formattedBody)
         assertFalse(binary.isJsonContent)
@@ -106,25 +116,29 @@ class HttpLogFormatterTest {
     }
 
     @Test
-    fun formatDurationSecondsAndRawCopyTextHandleEdgeCases() {
+    fun buildHttpBodyBlocksPreservesFullTextAndProjectsJsonTokensWithinBounds() {
+        val longValue = "x".repeat(3000)
+        val json = """{"first":"$longValue","count":42}"""
+        val blocks = buildHttpBodyBlocks(text = json, isJsonContent = true)
+        assertTrue(blocks.size >= 2)
+        assertEquals(json, blocks.joinToString(separator = "") { block -> block.text })
+        blocks.forEach { block ->
+            block.jsonTokens.forEach { token ->
+                assertTrue(token.start in 0 until block.text.length)
+                assertTrue(token.end in (token.start + 1)..block.text.length)
+            }
+        }
+    }
+
+    @Test
+    fun formatDurationAndByteSizeProduceCompactUnits() {
         assertEquals("1.42", formatDurationSecondsValue(1_420L))
         assertEquals("2", formatDurationSecondsValue(2_000L))
         assertEquals("12.5", formatDurationSecondsValue(12_540L))
-        assertEquals(
-            "GET https://example.invalid/\nHost: example.invalid",
-            buildRawHttpCopyText(
-                rawHead = "GET https://example.invalid/\nHost: example.invalid\r\n",
-                rawBody = "",
-                isBase64 = false,
-            ),
-        )
-        assertEquals(
-            "POST https://example.invalid/\n\n[Base64]\nAQID",
-            buildRawHttpCopyText(
-                rawHead = "POST https://example.invalid/\n",
-                rawBody = "AQID",
-                isBase64 = true,
-            ),
-        )
+        assertEquals("0 B", formatByteSize(0L))
+        assertEquals("512 B", formatByteSize(512L))
+        assertEquals("1.5 KB", formatByteSize(1_536L))
+        assertEquals("128 KB", formatByteSize(131_072L))
+        assertEquals("2.5 MB", formatByteSize(2_621_440L))
     }
 }

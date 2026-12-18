@@ -65,6 +65,43 @@ class HttpRequestLogRepository(private val mDatabase: RequestLogDatabase) {
         return HttpLogInspection(log = log, detail = detail)
     }
 
+    /** 按最大字符上限读取连续预览快照与传输字节数，不将超大载荷或二进制内容装入内存。 */
+    fun preview(id: Long, response: Boolean, maxChars: Int): HttpLogPreview {
+        val log = requireNotNull(mDao.find(id)) { "HTTP log $id is unavailable." }
+        val rawBytes = mDao.totalBytes(id = id, response = response)
+        return readHttpLogPreview(
+            log = log,
+            response = response,
+            maxChars = maxChars,
+            rawBytes = rawBytes,
+        ) { position ->
+            mDao.chunk(id, response, position)
+        }
+    }
+
+    /** 在字符预算内读取单侧完整解码文本，超出上限或二进制内容返回 null。 */
+    fun readFullTextIfWithin(id: Long, response: Boolean, maxChars: Int): String? {
+        val log = mDao.find(id) ?: return null
+        return readFullHttpTextIfWithin(
+            log = log,
+            response = response,
+            maxChars = maxChars,
+        ) { position ->
+            mDao.chunk(id, response, position)
+        }
+    }
+
+    /** 供导出仓库读取单条日志元数据。 */
+    internal fun findLog(id: Long): HttpRequestLog? = mDao.find(id)
+
+    /** 供导出仓库按序号顺序拉取单个原始分块。 */
+    internal fun readChunk(id: Long, response: Boolean, position: Int): ByteArray? =
+        mDao.chunk(id = id, response = response, position = position)
+
+    /** 供导出仓库查询单侧原始字节总数。 */
+    internal fun totalBytes(id: Long, response: Boolean): Long =
+        mDao.totalBytes(id = id, response = response)
+
     /** 仅清除 HTTP 日志及正文，保留模型日志。 */
     fun clear() = mDao.deleteAll()
 

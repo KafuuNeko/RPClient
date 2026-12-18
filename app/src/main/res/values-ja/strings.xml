@@ -135,8 +135,6 @@
     <string name="http_log_warning">API キーを含む HTTP データをそのまま記録します。バックアップ対象外です。</string>
     <string name="http_log_request">リクエスト</string>
     <string name="http_log_response">レスポンス</string>
-    <string name="http_log_previous">前へ</string>
-    <string name="http_log_next">次へ</string>
     <string name="http_log_clear_confirm">HTTP ログのみを消去しますか？この操作は取り消せません。</string>
     <string name="http_log_failed">HTTP ログにアクセスできません。もう一度お試しください。</string>
     <string name="http_log_empty_desc">デバッグモードで記録された HTTP リクエストがここに表示されます。</string>
@@ -148,12 +146,15 @@
     <string name="http_log_empty_body">ボディが空です</string>
     <string name="http_log_formatted">整形</string>
     <string name="http_log_raw">原文</string>
-    <string name="http_log_page_number">%1$d ページ</string>
     <string name="http_log_duration_seconds">%1$s 秒</string>
     <string name="http_log_copy_url">URL をコピー</string>
     <string name="http_log_copy_headers">ヘッダーをコピー</string>
-    <string name="http_log_copy_body">ボディをコピー</string>
-    <string name="http_log_copy_raw">生 HTTP をコピー</string>
+    <string name="http_log_export_body">ボディをエクスポート</string>
+    <string name="http_log_export_exchange">全通信をエクスポート</string>
+    <string name="http_log_binary_title">バイナリデータ</string>
+    <string name="http_log_binary_desc">バイナリまたは未デコードのデータは生ファイルとしてエクスポートして確認できます。</string>
+    <string name="http_log_preview_truncated">先頭 %1$s を表示中</string>
+    <string name="http_log_preview_limit_reached">アプリ内プレビューの上限（%1$s）に達しました。全文はエクスポートして確認してください。</string>
     <string name="http_log_open_json">JSON を確認</string>
     <string name="request_logs">リクエストログ</string>
     <string name="request_logs_subtitle">LLMの生のリクエストとレスポンスのJSON（新しい順）</string>

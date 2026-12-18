@@ -135,8 +135,6 @@
     <string name="http_log_warning">Speichert HTTP-Rohdaten samt API-Schlüsseln. Von Backups ausgeschlossen.</string>
     <string name="http_log_request">Anfrage</string>
     <string name="http_log_response">Antwort</string>
-    <string name="http_log_previous">Zurück</string>
-    <string name="http_log_next">Weiter</string>
     <string name="http_log_clear_confirm">Nur die HTTP-Protokolle löschen? Dies kann nicht rückgängig gemacht werden.</string>
     <string name="http_log_failed">Zugriff auf HTTP-Protokolle fehlgeschlagen. Bitte erneut versuchen.</string>
     <string name="http_log_empty_desc">Im Debug-Modus erfasste HTTP-Anfragen erscheinen hier.</string>
@@ -148,12 +146,15 @@
     <string name="http_log_empty_body">Leerer Body</string>
     <string name="http_log_formatted">Formatiert</string>
     <string name="http_log_raw">Roh</string>
-    <string name="http_log_page_number">Seite %1$d</string>
     <string name="http_log_duration_seconds">%1$s s</string>
     <string name="http_log_copy_url">URL kopieren</string>
     <string name="http_log_copy_headers">Header kopieren</string>
-    <string name="http_log_copy_body">Body kopieren</string>
-    <string name="http_log_copy_raw">Rohes HTTP kopieren</string>
+    <string name="http_log_export_body">Body exportieren</string>
+    <string name="http_log_export_exchange">Gesamten Austausch exportieren</string>
+    <string name="http_log_binary_title">Binäre Nutzdaten</string>
+    <string name="http_log_binary_desc">Exportieren Sie die Rohdatei, um binäre oder nicht dekodierte Inhalte zu prüfen.</string>
+    <string name="http_log_preview_truncated">Erste %1$s werden angezeigt</string>
+    <string name="http_log_preview_limit_reached">Vorschau auf %1$s begrenzt. Exportieren Sie die Datei für den vollständigen Body.</string>
     <string name="http_log_open_json">JSON prüfen</string>
     <string name="request_logs">Anfrage-Protokolle</string>
     <string name="request_logs_subtitle">LLM-Rohdaten von Anfrage und Antwort JSON, neueste zuerst</string>

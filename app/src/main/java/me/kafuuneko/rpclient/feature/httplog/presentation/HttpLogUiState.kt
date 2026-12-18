@@ -9,6 +9,17 @@ sealed class HttpLogDialogState {
     data object ClearConfirm : HttpLogDialogState()
 }
 
+/** 文件导出流程的互斥阶段，等待系统保存器时仍可浏览日志。 */
+sealed class HttpLogExportState {
+    data object None : HttpLogExportState()
+
+    data object Preparing : HttpLogExportState()
+
+    data object Selecting : HttpLogExportState()
+
+    data object Writing : HttpLogExportState()
+}
+
 /** HTTP 日志列表的状态筛选维度。 */
 enum class HttpLogFilter {
     All,
@@ -16,7 +27,7 @@ enum class HttpLogFilter {
     Success,
 }
 
-/** 仅保留分页列表与当前查看的单页调试数据。 */
+/** 仅保留分页列表与当前查看的有界调试快照。 */
 sealed class HttpLogUiState {
     data object None : HttpLogUiState()
 
@@ -26,6 +37,7 @@ sealed class HttpLogUiState {
         val hasAnyLogs: Boolean = false,
         val detail: HttpLogDetailState? = null,
         val dialogState: HttpLogDialogState = HttpLogDialogState.None,
+        val exportState: HttpLogExportState = HttpLogExportState.None,
         val busy: Boolean = false,
     ) : HttpLogUiState()
 
@@ -64,19 +76,22 @@ data class HttpLogHeaderItem(
     val value: String,
 )
 
-/** 详情页一键复制的目标区块。 */
+/** 详情页正文惰性渲染的单个有界文本块，词法区间已投影到块内偏移。 */
+data class HttpLogBodyBlock(
+    val text: String,
+    val jsonTokens: List<JsonSyntaxToken> = emptyList(),
+)
+
+/** 允许快速写入剪贴板的短元信息区块；大载荷正文与完整报文统一走流式导出。 */
 enum class HttpLogCopyTarget {
     Url,
     Headers,
-    Body,
-    Raw,
 }
 
-/** 仅在调试详情中持有的单页结构化快照，关闭详情即刻释放。 */
+/** 仅在调试详情中持有的有界结构化快照，关闭详情即刻释放。 */
 data class HttpLogDetailState(
     val id: Long,
     val side: HttpLogSide,
-    val page: Long,
     val method: String,
     val url: String,
     val host: String,
@@ -90,14 +105,17 @@ data class HttpLogDetailState(
     val headers: List<HttpLogHeaderItem>,
     val contentType: String?,
     val contentEncoding: String?,
-    val rawHead: String,
+    val rawBytes: Long,
+    val bodyCharLimit: Int,
     val rawBody: String,
     val formattedBody: String?,
     val bodyFormat: HttpLogBodyFormat,
-    val jsonTokens: List<JsonSyntaxToken>,
+    val bodyBlocks: List<HttpLogBodyBlock>,
+    val isJsonContent: Boolean,
     val isEventStream: Boolean,
-    val isBase64: Boolean,
-    val hasMore: Boolean,
+    val isBinary: Boolean,
+    val hasMoreBody: Boolean,
+    val canLoadMoreBody: Boolean,
     val canOpenJsonViewer: Boolean,
 ) {
     /** 当前正文卡片实际展示的文本内容。 */

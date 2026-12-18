@@ -21,18 +21,33 @@ import me.kafuuneko.rpclient.feature.httplog.ui.HttpLogLayout
 import me.kafuuneko.rpclient.feature.jsonviewer.JsonViewerActivity
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
+import me.kafuuneko.rpclient.libs.httplog.CreateHttpLogDocumentContract
 
 /** HTTP 调试日志宿主，原始数据不经过 Intent 或系统状态保存。 */
 class HttpLogActivity : CoreActivityWithEvent() {
     private val mViewModel by viewModels<HttpLogViewModel>()
+    private var mPendingExportToken: String? = null
+    private val mExportLauncher =
+        registerForActivityResult(CreateHttpLogDocumentContract()) { uri ->
+            val token = mPendingExportToken
+            mPendingExportToken = null
+            mViewModel.emit(HttpLogUiIntent.ExportResult(token = token, uri = uri))
+        }
 
-    /** 收集页面的一次性复制、跳转与错误提示事件。 */
+    /** 收集页面的一次性复制、导出、跳转与错误提示事件。 */
     override fun getViewEventFlow() = mViewModel.viewEventFlow
 
-    /** 初始化历史列表。 */
+    /** 初始化历史列表并恢复未完成的导出任务标识。 */
     override fun onCreate(savedInstanceState: Bundle?) {
+        mPendingExportToken = savedInstanceState?.getString(EXPORT_TOKEN)
         super.onCreate(savedInstanceState)
         mViewModel.emit(HttpLogUiIntent.Init)
+    }
+
+    /** 仅保存随机导出任务标识用于承接系统回调，不保存任何原始日志内容。 */
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(EXPORT_TOKEN, mPendingExportToken)
+        super.onSaveInstanceState(outState)
     }
 
     /** 仅由宿主结束页面。 */
@@ -48,9 +63,24 @@ class HttpLogActivity : CoreActivityWithEvent() {
         )
     }
 
-    /** 处理剪贴板复制与 JSON 分层查看器导航，不把原始数据写入系统状态。 */
+    /** 处理剪贴板复制、系统文件导出与 JSON 分层查看器导航，不把原始数据写入系统状态。 */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
+        // 系统保存器异常无法拉起时立即通知 ViewModel 清理冻结快照并恢复状态。
         when (viewEvent) {
+            is HttpLogViewEvent.OpenExporter -> {
+                if (!mViewModel.isExportPending(viewEvent.export.token)) return
+                mPendingExportToken = viewEvent.export.token
+                try {
+                    mExportLauncher.launch(viewEvent.export)
+                } catch (_: Exception) {
+                    mPendingExportToken = null
+                    mViewModel.emit(
+                        HttpLogUiIntent.ExportResult(token = viewEvent.export.token, uri = null),
+                    )
+                    Toast.makeText(this, R.string.json_export_failed, Toast.LENGTH_SHORT).show()
+                }
+            }
+
             is HttpLogViewEvent.CopyText -> copySensitiveText(viewEvent.text)
             is HttpLogViewEvent.OpenJson -> {
                 startActivity(JsonViewerActivity.newIntent(this, viewEvent.title, viewEvent.json))
@@ -71,5 +101,9 @@ class HttpLogActivity : CoreActivityWithEvent() {
         }
         clipboard.setPrimaryClip(clip)
         Toast.makeText(this, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
+    }
+
+    private companion object {
+        const val EXPORT_TOKEN = "http_log_export_token"
     }
 }

@@ -147,8 +147,6 @@
     <string name="http_log_warning">Records raw HTTP data including API keys. Excluded from backups.</string>
     <string name="http_log_request">Request</string>
     <string name="http_log_response">Response</string>
-    <string name="http_log_previous">Previous</string>
-    <string name="http_log_next">Next</string>
     <string name="http_log_clear_confirm">Clear only the HTTP logs? This cannot be undone.</string>
     <string name="http_log_failed">Could not access HTTP logs. Please try again.</string>
     <string name="http_log_empty_desc">HTTP requests captured in debug mode appear here.</string>
@@ -160,12 +158,15 @@
     <string name="http_log_empty_body">Empty body</string>
     <string name="http_log_formatted">Pretty</string>
     <string name="http_log_raw">Raw</string>
-    <string name="http_log_page_number">Page %1$d</string>
     <string name="http_log_duration_seconds">%1$s s</string>
     <string name="http_log_copy_url">Copy URL</string>
     <string name="http_log_copy_headers">Copy headers</string>
-    <string name="http_log_copy_body">Copy body</string>
-    <string name="http_log_copy_raw">Copy raw HTTP</string>
+    <string name="http_log_export_body">Export body</string>
+    <string name="http_log_export_exchange">Export full exchange</string>
+    <string name="http_log_binary_title">Binary payload</string>
+    <string name="http_log_binary_desc">Export the raw file to inspect binary or undecoded content.</string>
+    <string name="http_log_preview_truncated">Showing first %1$s</string>
+    <string name="http_log_preview_limit_reached">Preview capped at %1$s. Export to inspect the full body.</string>
     <string name="http_log_open_json">Inspect JSON</string>
     <string name="request_logs">Request Logs</string>
     <string name="request_logs_subtitle">Raw LLM request and response JSON, newest first</string>

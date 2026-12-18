@@ -744,7 +744,6 @@ private fun DebugAndAboutGroup(
             iconColor = AccentRedColor,
             iconContainerColor = AccentRedColor.copy(alpha = 0.14f),
             title = stringResource(R.string.debug_mode),
-            subtitle = stringResource(R.string.http_log_warning),
             checked = debugState.enabled,
             onCheckedChange = { enabled -> MainUiIntent.ToggleDebugModeEnabled(enabled).emit() },
         )

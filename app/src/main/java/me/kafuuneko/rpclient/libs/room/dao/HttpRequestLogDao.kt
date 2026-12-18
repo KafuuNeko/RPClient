@@ -66,6 +66,10 @@ interface HttpRequestLogDao {
     @Query("SELECT bytes FROM http_log_chunks WHERE logId = :id AND response = :response AND position = :position")
     fun chunk(id: Long, response: Boolean, position: Int): ByteArray?
 
+    /** 统计指定交换单侧已录制的原始传输字节总数，不读取具体内容。 */
+    @Query("SELECT COALESCE(SUM(LENGTH(bytes)), 0) FROM http_log_chunks WHERE logId = :id AND response = :response")
+    fun totalBytes(id: Long, response: Boolean): Long
+
     /** 仅保留最近的指定条数。 */
     @Query("DELETE FROM http_logs WHERE id NOT IN (SELECT id FROM http_logs ORDER BY id DESC LIMIT :limit)")
     fun prune(limit: Int)

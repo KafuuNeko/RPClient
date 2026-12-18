@@ -132,8 +132,6 @@
     <string name="http_log_warning">Registra dati HTTP grezzi, incluse le chiavi API. Esclusi dai backup.</string>
     <string name="http_log_request">Richiesta</string>
     <string name="http_log_response">Risposta</string>
-    <string name="http_log_previous">Precedente</string>
-    <string name="http_log_next">Successiva</string>
     <string name="http_log_clear_confirm">Cancellare solo i registri HTTP? Questa azione è irreversibile.</string>
     <string name="http_log_failed">Impossibile accedere ai registri HTTP. Riprova.</string>
     <string name="http_log_empty_desc">Le richieste HTTP acquisite in modalità debug appaiono qui.</string>
@@ -145,12 +143,15 @@
     <string name="http_log_empty_body">Corpo vuoto</string>
     <string name="http_log_formatted">Formattato</string>
     <string name="http_log_raw">Grezzo</string>
-    <string name="http_log_page_number">Pagina %1$d</string>
     <string name="http_log_duration_seconds">%1$s s</string>
     <string name="http_log_copy_url">Copia URL</string>
     <string name="http_log_copy_headers">Copia intestazioni</string>
-    <string name="http_log_copy_body">Copia corpo</string>
-    <string name="http_log_copy_raw">Copia HTTP grezzo</string>
+    <string name="http_log_export_body">Esporta corpo</string>
+    <string name="http_log_export_exchange">Esporta scambio completo</string>
+    <string name="http_log_binary_title">Contenuto binario</string>
+    <string name="http_log_binary_desc">Esporta il file grezzo per ispezionare contenuti binari o non decodificati.</string>
+    <string name="http_log_preview_truncated">Visualizzazione dei primi %1$s</string>
+    <string name="http_log_preview_limit_reached">Anteprima limitata a %1$s. Esporta per vedere il corpo completo.</string>
     <string name="http_log_open_json">Ispeziona JSON</string>
     <string name="request_logs">Log delle richieste</string>
     <string name="request_logs_subtitle">JSON grezzi di richiesta e risposta LLM, dai più recenti</string>

@@ -70,6 +70,7 @@ import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryGenerator
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyScheduler
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSpeakerSelector
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryPromptBuilder
+import me.kafuuneko.rpclient.libs.httplog.HttpLogExportRepository
 import me.kafuuneko.rpclient.libs.httplog.HttpLogInterceptor
 import me.kafuuneko.rpclient.libs.json.JsonExportRepository
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
@@ -415,6 +416,7 @@ internal fun createAppModules() = module {
     singleOf(::UserWritingRuntime)
     singleOf(::LLMRepository)
     singleOf(::HttpRequestLogRepository)
+    singleOf(::HttpLogExportRepository)
     singleOf(::LLMRequestLogRepository)
     singleOf(::LLMTokenUsageRepository)
     singleOf(::FileRepository)

@@ -13,20 +13,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -57,6 +61,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.httplog.model.formatByteSize
+import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogBodyBlock
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogBodyFormat
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogCopyTarget
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogDetailState
@@ -68,6 +74,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.LocalGeneralSurfaceKind
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton
+import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpSegmentedTabs
 import me.kafuuneko.rpclient.ui.widgets.generalOpacity
@@ -79,10 +86,11 @@ import me.kafuuneko.rpclient.utils.JsonSyntaxTokenType
 import me.kafuuneko.rpclient.utils.rememberDefaultJsonSyntaxColors
 
 /**
- * HTTP 交换详情检查器主体，按请求/响应分段展示总览、结构化头部、语法高亮正文与分页控件。
+ * HTTP 交换详情检查器主体，按请求/响应分段展示总览、结构化头部与连续虚拟化正文。
  *
- * @param detail 当前选中的单页结构化详情快照。
- * @param busy 是否有进行中的刷新或翻页操作。
+ * @param detail 当前选中的有界结构化详情快照。
+ * @param busy 是否有进行中的刷新、增量加载或切换格式操作。
+ * @param exporting 是否有进行中的文件导出任务。
  * @param bottomInset 底部系统导航栏安全留白。
  * @param emit 用户交互意图回调。
  */
@@ -90,6 +98,7 @@ import me.kafuuneko.rpclient.utils.rememberDefaultJsonSyntaxColors
 internal fun HttpLogDetailContent(
     detail: HttpLogDetailState,
     busy: Boolean,
+    exporting: Boolean,
     bottomInset: Dp,
     emit: HttpLogUiIntent.() -> Unit,
 ) {
@@ -113,8 +122,8 @@ internal fun HttpLogDetailContent(
                 )
             },
         )
-        // 切换交换、方向或页码后重建滚动态与选区，不将原始载荷写入可恢复状态。
-        key(detail.id, detail.side, detail.page) {
+        // 仅按交换 ID 与方向重置滚动状态，向下增量追加正文时保留当前阅读位置。
+        key(detail.id, detail.side) {
             RpLazyColumn(
                 modifier = Modifier
                     .weight(1f)
@@ -125,10 +134,12 @@ internal fun HttpLogDetailContent(
                     end = 18.dp,
                     bottom = bottomInset + 28.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "overview") {
                     HttpLogOverviewCard(detail = detail, emit = emit)
+                }
+                item(key = "spacer-overview") {
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
                 item(key = "headers") {
                     HttpLogHeadersCard(
@@ -138,28 +149,21 @@ internal fun HttpLogDetailContent(
                         emit = emit,
                     )
                 }
-                item(key = "body") {
-                    HttpLogBodyCard(
-                        detail = detail,
-                        busy = busy,
-                        emit = emit,
-                    )
+                item(key = "spacer-headers") {
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
-                if (detail.page > 0L || detail.hasMore) {
-                    item(key = "pagination") {
-                        HttpLogPaginationCard(
-                            detail = detail,
-                            busy = busy,
-                            emit = emit,
-                        )
-                    }
-                }
+                httpLogBodyItems(
+                    detail = detail,
+                    busy = busy,
+                    exporting = exporting,
+                    emit = emit,
+                )
             }
         }
     }
 }
 
-/** 展示单次交换的方法、状态、协议、完整地址、耗时媒体信息与网络错误提示。 */
+/** 展示单次交换的方法、状态、协议、完整地址、耗时体积信息与网络错误提示。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HttpLogOverviewCard(
@@ -246,7 +250,7 @@ private fun HttpLogOverviewCard(
                 }
             }
 
-            // 汇总时间戳、耗时、媒体类型及传输编码标签。
+            // 汇总时间戳、耗时、传输体积、媒体类型及压缩编码标签。
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -272,14 +276,14 @@ private fun HttpLogOverviewCard(
                     durationMillis = detail.durationMillis,
                     failed = detail.error != null,
                 )
+                if (detail.rawBytes > 0L) {
+                    HttpMetaPill(text = formatByteSize(detail.rawBytes))
+                }
                 detail.contentType?.let { mediaType ->
                     HttpMetaPill(text = mediaType)
                 }
                 detail.contentEncoding?.let { encoding ->
                     HttpMetaPill(text = encoding)
-                }
-                if (detail.isBase64) {
-                    HttpMetaPill(text = "Base64", accentColor = AccentAmberColor)
                 }
             }
 
@@ -470,57 +474,88 @@ private fun HttpLogHeadersCard(
     }
 }
 
-/** 展示当前页正文卡片，支持格式化/原文切换、JSON 词法着色、SSE 高亮与 JSON 查看器直达。 */
-@Composable
-private fun HttpLogBodyCard(
+/**
+ * 将正文卡片拆为头部、2 KB 虚拟化连续块与底部增量/导出尾栏写入外层 LazyColumn。
+ * - 视觉上无缝衔接成单张圆角卡片，滑动数百 KB 文本仍保持低内存与流畅帧率。
+ */
+private fun LazyListScope.httpLogBodyItems(
     detail: HttpLogDetailState,
     busy: Boolean,
+    exporting: Boolean,
     emit: HttpLogUiIntent.() -> Unit,
 ) {
-    val displayText = detail.displayBody
-    val jsonColors = rememberDefaultJsonSyntaxColors()
-    val ssePrefixColor = MaterialTheme.colorScheme.primary
-    val sseCommentColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val highlightedBody = remember(
-        displayText,
-        detail.jsonTokens,
-        detail.isEventStream,
-        jsonColors,
-        ssePrefixColor,
-        sseCommentColor,
-    ) {
-        buildHighlightedBodyText(
-            text = displayText,
-            jsonTokens = detail.jsonTokens,
-            isEventStream = detail.isEventStream,
-            jsonColors = jsonColors,
-            ssePrefixColor = ssePrefixColor,
-            sseCommentColor = sseCommentColor,
+    val hasTextBlocks = !detail.isBinary && detail.bodyBlocks.isNotEmpty()
+    val hasFooter = hasTextBlocks && detail.hasMoreBody
+    item(key = "body-header") {
+        HttpLogBodyHeaderSurface(
+            detail = detail,
+            hasContinuation = hasTextBlocks,
+            busy = busy,
+            exporting = exporting,
+            emit = emit,
         )
     }
+    if (!hasTextBlocks) return
+    val blocks = detail.bodyBlocks
+    // 相邻正文块无间隙衔接，仅首尾块携带圆角与上下留白，保持整体代码块观感。
+    items(
+        count = blocks.size,
+        key = { index -> "body-block-${detail.bodyFormat.name}-$index" },
+    ) { index ->
+        val isFirst = index == 0
+        val isLastBlock = index == blocks.lastIndex
+        val closesCard = isLastBlock && !hasFooter
+        HttpLogBodyBlockSurface(
+            block = blocks[index],
+            isFirst = isFirst,
+            isLastBlock = isLastBlock,
+            closesCard = closesCard,
+            isEventStream = detail.isEventStream,
+        )
+    }
+    if (hasFooter) {
+        item(key = "body-footer") {
+            HttpLogBodyFooterSurface(
+                detail = detail,
+                busy = busy,
+                exporting = exporting,
+                emit = emit,
+            )
+        }
+    }
+}
 
-    AppCard(
+/** 正文区顶栏及空体/二进制占位视图，按是否存在后续文本块切换卡片底部圆角。 */
+@Composable
+private fun HttpLogBodyHeaderSurface(
+    detail: HttpLogDetailState,
+    hasContinuation: Boolean,
+    busy: Boolean,
+    exporting: Boolean,
+    emit: HttpLogUiIntent.() -> Unit,
+) {
+    val shape: Shape = if (hasContinuation) {
+        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+    } else {
+        RoundedCornerShape(18.dp)
+    }
+    // 卡片外层保持统一表面底色，无续接块时直接收口显示空正文或二进制导出卡片。
+    AppSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        border = BorderStroke(
-            width = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
-        ),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 14.dp),
-        ) {
-            // 正文工具栏集中提供页码提示、格式化切换、JSON 查看器入口与一键复制。
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, top = 10.dp, end = 8.dp, bottom = 10.dp),
+                    .padding(
+                        start = 14.dp,
+                        top = 10.dp,
+                        end = 8.dp,
+                        bottom = if (hasContinuation) 8.dp else 10.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -543,11 +578,8 @@ private fun HttpLogBodyCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (detail.page > 0L || detail.hasMore) {
-                        HttpMetaPill(
-                            text = stringResource(R.string.http_log_page_number, detail.page + 1),
-                            monospace = false,
-                        )
+                    if (detail.rawBytes > 0L) {
+                        HttpMetaPill(text = formatByteSize(detail.rawBytes))
                     }
                 }
                 if (detail.formattedBody != null) {
@@ -571,55 +603,265 @@ private fun HttpLogBodyCard(
                         )
                     }
                 }
-                if (displayText.isNotEmpty()) {
+                if (detail.rawBytes > 0L) {
                     IconButton(
-                        onClick = { HttpLogUiIntent.CopySection(HttpLogCopyTarget.Body).emit() },
+                        enabled = !exporting,
+                        onClick = { HttpLogUiIntent.ExportBody.emit() },
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = stringResource(R.string.http_log_copy_body),
-                            modifier = Modifier.size(16.dp),
+                            imageVector = Icons.Rounded.FileUpload,
+                            contentDescription = stringResource(R.string.http_log_export_body),
+                            modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
 
-            if (displayText.isEmpty()) {
+            if (detail.isBinary) {
+                HttpLogBinaryBodyPanel(
+                    detail = detail,
+                    exporting = exporting,
+                    onExport = { HttpLogUiIntent.ExportBody.emit() },
+                )
+            } else if (!hasContinuation) {
                 Text(
                     text = stringResource(R.string.http_log_empty_body),
-                    modifier = Modifier.padding(horizontal = 14.dp),
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else {
-                AppSurface(
+            }
+        }
+    }
+}
+
+/** 二进制或未解压载荷的紧凑提示面板，直接引导导出原始字节文件。 */
+@Composable
+private fun HttpLogBinaryBodyPanel(
+    detail: HttpLogDetailState,
+    exporting: Boolean,
+    onExport: () -> Unit,
+) {
+    AppSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+    ) {
+        // 汇总载荷类型、体积与一键导出按钮，替代不可读的多页 Base64 文本。
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RpIconBubble(
+                    icon = Icons.AutoMirrored.Rounded.InsertDriveFile,
+                    size = 36.dp,
+                    iconSize = 19.dp,
+                    containerColor = AccentAmberColor.copy(alpha = 0.14f),
+                    contentColor = AccentAmberColor,
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.http_log_binary_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(R.string.http_log_binary_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            PageOutlinedButton(
+                enabled = !exporting && detail.rawBytes > 0L,
+                onClick = onExport,
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FileUpload,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.http_log_export_body))
+            }
+        }
+    }
+}
+
+/** 单个 2 KB 正文渲染块，与相邻块共享代码浅底表面并在回收时重建独立选择区。 */
+@Composable
+private fun HttpLogBodyBlockSurface(
+    block: HttpLogBodyBlock,
+    isFirst: Boolean,
+    isLastBlock: Boolean,
+    closesCard: Boolean,
+    isEventStream: Boolean,
+) {
+    // 非末块剥离末尾单个换行，避免相邻 Text 项叠加产生多余空行。
+    val displayText = if (!isLastBlock && block.text.endsWith('\n')) {
+        block.text.dropLast(1)
+    } else {
+        block.text
+    }
+    val jsonColors = rememberDefaultJsonSyntaxColors()
+    val ssePrefixColor = MaterialTheme.colorScheme.primary
+    val sseCommentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val highlighted = remember(
+        displayText,
+        block.jsonTokens,
+        isEventStream,
+        jsonColors,
+        ssePrefixColor,
+        sseCommentColor,
+    ) {
+        buildHighlightedBodyText(
+            text = displayText,
+            jsonTokens = block.jsonTokens,
+            isEventStream = isEventStream,
+            jsonColors = jsonColors,
+            ssePrefixColor = ssePrefixColor,
+            sseCommentColor = sseCommentColor,
+        )
+    }
+    val cardShape: Shape = if (closesCard) {
+        RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+    } else {
+        RectangleShape
+    }
+    val codeShape: Shape = when {
+        isFirst && isLastBlock -> RoundedCornerShape(12.dp)
+        isFirst -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+        isLastBlock -> RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)
+        else -> RectangleShape
+    }
+
+    AppSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        AppSurface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = 14.dp,
+                    end = 14.dp,
+                    bottom = if (closesCard) 14.dp else 0.dp,
+                ),
+            shape = codeShape,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+        ) {
+            SelectionContainer {
+                Text(
+                    text = highlighted,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                ) {
-                    SelectionContainer {
-                        Text(
-                            text = highlightedBody,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            lineHeight = 19.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
+                        .padding(
+                            start = 12.dp,
+                            top = if (isFirst) 12.dp else 0.dp,
+                            end = 12.dp,
+                            bottom = if (isLastBlock) 12.dp else 0.dp,
+                        ),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 19.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+/** 预览截断时的正文底部操作区，支持无缝向下追加更多或直接导出完整正文。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HttpLogBodyFooterSurface(
+    detail: HttpLogDetailState,
+    busy: Boolean,
+    exporting: Boolean,
+    emit: HttpLogUiIntent.() -> Unit,
+) {
+    val loadedLabel = formatByteSize(detail.bodyCharLimit.toLong())
+    val noticeText = if (detail.canLoadMoreBody) {
+        stringResource(R.string.http_log_preview_truncated, loadedLabel)
+    } else {
+        stringResource(R.string.http_log_preview_limit_reached, loadedLabel)
+    }
+
+    AppSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        // 截断说明与增量展开、完整导出操作同区收口，避免强行把大文档塞入内存。
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = noticeText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (detail.canLoadMoreBody) {
+                    PageOutlinedButton(
+                        enabled = !busy,
+                        onClick = { HttpLogUiIntent.LoadMoreBody.emit() },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = stringResource(R.string.content_search_more))
                     }
+                }
+                PageOutlinedButton(
+                    enabled = !exporting,
+                    onClick = { HttpLogUiIntent.ExportBody.emit() },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FileUpload,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = stringResource(R.string.http_log_export_body))
                 }
             }
         }
     }
 }
 
-/** 单页 JSON 的格式化/原文切换胶囊，采用非可点击 Surface + 内层 clickable 保持紧凑行高。 */
+/** 完整 JSON 的格式化/原文切换胶囊，采用非可点击 Surface + 内层 clickable 保持紧凑行高。 */
 @Composable
 private fun BodyFormatTogglePill(
     bodyFormat: HttpLogBodyFormat,
@@ -667,97 +909,6 @@ private fun BodyFormatTogglePill(
     }
 }
 
-/** 超长正文的分页切换卡片，提供清晰的上一页、当前页码与下一页操作。 */
-@Composable
-private fun HttpLogPaginationCard(
-    detail: HttpLogDetailState,
-    busy: Boolean,
-    emit: HttpLogUiIntent.() -> Unit,
-) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        border = BorderStroke(
-            width = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 翻页按钮在忙态或到达边界时禁用，防止重复触发分页查询。
-            PageOutlinedButton(
-                enabled = detail.page > 0L && !busy,
-                onClick = {
-                    HttpLogUiIntent.Open(
-                        id = detail.id,
-                        side = detail.side,
-                        page = detail.page - 1L,
-                    ).emit()
-                },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(2.dp))
-                Text(
-                    text = stringResource(R.string.http_log_previous),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            HttpMetaPill(
-                text = stringResource(R.string.http_log_page_number, detail.page + 1),
-                monospace = false,
-            )
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            PageOutlinedButton(
-                enabled = detail.hasMore && !busy,
-                onClick = {
-                    HttpLogUiIntent.Open(
-                        id = detail.id,
-                        side = detail.side,
-                        page = detail.page + 1L,
-                    ).emit()
-                },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.http_log_next),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.width(2.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-    }
-}
-
 /** 按正文类型构建 JSON 词法着色或 SSE 字段高亮文本。 */
 private fun buildHighlightedBodyText(
     text: String,
@@ -772,9 +923,9 @@ private fun buildHighlightedBodyText(
             append(text)
             // 词法区间由 ViewModel 在后台线程算好，这里只附加轻量的 SpanStyle。
             jsonTokens.forEach { token ->
-                if (token.start < 0 || token.end > text.length || token.start >= token.end) {
-                    return@forEach
-                }
+                val start = token.start.coerceAtLeast(0)
+                val end = token.end.coerceAtMost(text.length)
+                if (start >= end) return@forEach
                 val color = when (token.type) {
                     JsonSyntaxTokenType.Key -> jsonColors.key
                     JsonSyntaxTokenType.String -> jsonColors.string
@@ -791,8 +942,8 @@ private fun buildHighlightedBodyText(
                             FontWeight.Normal
                         },
                     ),
-                    start = token.start,
-                    end = token.end,
+                    start = start,
+                    end = end,
                 )
             }
         }

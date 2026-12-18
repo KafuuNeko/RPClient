@@ -134,8 +134,6 @@
     <string name="http_log_warning">Mencatat data HTTP mentah termasuk kunci API. Tidak disertakan dalam cadangan.</string>
     <string name="http_log_request">Permintaan</string>
     <string name="http_log_response">Respons</string>
-    <string name="http_log_previous">Sebelumnya</string>
-    <string name="http_log_next">Berikutnya</string>
     <string name="http_log_clear_confirm">Hapus hanya log HTTP? Tindakan ini tidak dapat dibatalkan.</string>
     <string name="http_log_failed">Tidak dapat mengakses log HTTP. Coba lagi.</string>
     <string name="http_log_empty_desc">Permintaan HTTP yang direkam dalam mode debug akan muncul di sini.</string>
@@ -147,12 +145,15 @@
     <string name="http_log_empty_body">Body kosong</string>
     <string name="http_log_formatted">Terformat</string>
     <string name="http_log_raw">Mentah</string>
-    <string name="http_log_page_number">Halaman %1$d</string>
     <string name="http_log_duration_seconds">%1$s s</string>
     <string name="http_log_copy_url">Salin URL</string>
     <string name="http_log_copy_headers">Salin header</string>
-    <string name="http_log_copy_body">Salin body</string>
-    <string name="http_log_copy_raw">Salin HTTP mentah</string>
+    <string name="http_log_export_body">Ekspor body</string>
+    <string name="http_log_export_exchange">Ekspor pertukaran lengkap</string>
+    <string name="http_log_binary_title">Muatan biner</string>
+    <string name="http_log_binary_desc">Ekspor berkas mentah untuk memeriksa konten biner atau yang tidak didekode.</string>
+    <string name="http_log_preview_truncated">Menampilkan %1$s pertama</string>
+    <string name="http_log_preview_limit_reached">Pratinjau dibatasi hingga %1$s. Ekspor untuk melihat body lengkap.</string>
     <string name="http_log_open_json">Periksa JSON</string>
     <string name="request_logs">Log Permintaan</string>
     <string name="request_logs_subtitle">JSON permintaan dan respons LLM mentah, terbaru di atas</string>

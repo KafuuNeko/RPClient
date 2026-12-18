@@ -30,9 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material.icons.rounded.Http
 import androidx.compose.material.icons.rounded.Language
@@ -55,10 +55,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.httplog.model.buildHttpBodyBlocks
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogBodyFormat
-import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogCopyTarget
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogDetailState
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogDialogState
+import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogExportState
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogFilter
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogHeaderItem
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogItem
@@ -67,6 +68,7 @@ import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogSide
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogUiIntent
 import me.kafuuneko.rpclient.feature.httplog.presentation.HttpLogUiState
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
+import me.kafuuneko.rpclient.ui.dialog.LoadingDialog
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
@@ -77,7 +79,6 @@ import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.RpInfoCard
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
-import me.kafuuneko.rpclient.utils.tokenizeJsonSyntax
 
 /** HTTP 调试日志列表及结构化详情查看页入口。 */
 @Composable
@@ -99,6 +100,10 @@ fun HttpLogLayout(
                 busy = state.busy,
                 emit = emit,
             )
+            ExportSwitch(
+                exportState = state.exportState,
+                emit = emit,
+            )
         }
     }
 }
@@ -113,6 +118,7 @@ private fun LogPage(
     val listState = rememberLazyListState()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val detail = state.detail
+    val exporting = state.exportState != HttpLogExportState.None
     val topBarTitle = if (detail != null) {
         "${detail.method} ${detail.path}"
     } else {
@@ -129,14 +135,12 @@ private fun LogPage(
                 actions = {
                     if (detail != null) {
                         IconButton(
-                            enabled = !state.busy,
-                            onClick = {
-                                HttpLogUiIntent.CopySection(HttpLogCopyTarget.Raw).emit()
-                            },
+                            enabled = !exporting,
+                            onClick = { HttpLogUiIntent.ExportExchange.emit() },
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = stringResource(R.string.http_log_copy_raw),
+                                imageVector = Icons.Rounded.FileUpload,
+                                contentDescription = stringResource(R.string.http_log_export_exchange),
                                 tint = MaterialTheme.colorScheme.onBackground,
                             )
                         }
@@ -167,7 +171,7 @@ private fun LogPage(
             )
         },
     ) { padding ->
-        // 加载条叠加在内容顶缘，刷新与翻页时不造成页面纵向跳动。
+        // 加载条叠加在内容顶缘，刷新与增量加载时不造成页面纵向跳动。
         Box(
             modifier = Modifier
                 .padding(padding)
@@ -178,6 +182,7 @@ private fun LogPage(
                 HttpLogDetailContent(
                     detail = detail,
                     busy = state.busy,
+                    exporting = exporting,
                     bottomInset = bottomInset,
                     emit = emit,
                 )
@@ -481,6 +486,23 @@ private fun DialogSwitch(
     }
 }
 
+/** 准备或写出导出文件期间显示可取消的统一加载弹窗，等待系统选择器时交由系统处理。 */
+@Composable
+private fun ExportSwitch(
+    exportState: HttpLogExportState,
+    emit: HttpLogUiIntent.() -> Unit,
+) {
+    if (exportState != HttpLogExportState.Preparing && exportState != HttpLogExportState.Writing) {
+        return
+    }
+    LoadingDialog(
+        title = stringResource(R.string.json_export_label),
+        description = stringResource(R.string.json_export_working),
+        onCancel = { HttpLogUiIntent.CancelExport.emit() },
+        cancelOnBackPress = true,
+    )
+}
+
 @Preview(name = "HTTP Log List - Light", widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun HttpLogListLightPreview() {
@@ -563,7 +585,7 @@ private fun previewListState(): HttpLogUiState.Normal = HttpLogUiState.Normal(
     ),
 )
 
-/** 预览用详情样本，展示结构化头部与语法高亮 JSON 载荷。 */
+/** 预览用详情样本，展示结构化头部与连续虚拟化 JSON 载荷。 */
 private fun previewDetailState(): HttpLogUiState.Normal {
     val rawBody =
         """{"model":"gpt-4o-mini","stream":true,"messages":[{"role":"user","content":"Hello"}]}"""
@@ -584,7 +606,6 @@ private fun previewDetailState(): HttpLogUiState.Normal {
         detail = HttpLogDetailState(
             id = 4L,
             side = HttpLogSide.Request,
-            page = 0L,
             method = "POST",
             url = "https://api.openai.com/v1/chat/completions",
             host = "api.openai.com",
@@ -602,14 +623,17 @@ private fun previewDetailState(): HttpLogUiState.Normal {
             ),
             contentType = "application/json",
             contentEncoding = "gzip",
-            rawHead = "POST https://api.openai.com/v1/chat/completions",
+            rawBytes = 2480L,
+            bodyCharLimit = 65_536,
             rawBody = rawBody,
             formattedBody = formattedBody,
             bodyFormat = HttpLogBodyFormat.Formatted,
-            jsonTokens = tokenizeJsonSyntax(formattedBody),
+            bodyBlocks = buildHttpBodyBlocks(text = formattedBody, isJsonContent = true),
+            isJsonContent = true,
             isEventStream = false,
-            isBase64 = false,
-            hasMore = false,
+            isBinary = false,
+            hasMoreBody = false,
+            canLoadMoreBody = false,
             canOpenJsonViewer = true,
         ),
     )
