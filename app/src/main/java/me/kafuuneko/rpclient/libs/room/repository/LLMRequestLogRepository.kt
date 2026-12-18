@@ -1,9 +1,7 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
 import androidx.room.withTransaction
-import androidx.sqlite.db.SupportSQLiteDatabase
 import java.io.ByteArrayOutputStream
-import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import me.kafuuneko.rpclient.libs.AppModel
@@ -13,6 +11,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
 import me.kafuuneko.rpclient.libs.room.entity.LLMRequestLog
 import me.kafuuneko.rpclient.libs.room.model.LLMRequestLogOverview
+import me.kafuuneko.rpclient.libs.room.reclaimStorageBestEffort
 
 /**
  * 调试请求日志仓库。
@@ -127,53 +126,14 @@ class LLMRequestLogRepository(
             if (!AppModel.debugLogAutoPruneEnabled) return@withTransaction 0
             mLLMRequestLogDao.pruneOldLogs(maxCount)
         }
-        if (deletedCount > 0) reclaimStorageBestEffort()
+        if (deletedCount > 0) mRequestLogDatabase.reclaimStorageBestEffort()
         return deletedCount
     }
 
     /** 清空本地调试日志，并尽力截断 WAL 与回收空闲页。 */
     suspend fun deleteAll() {
         mLLMRequestLogDao.deleteAll()
-        reclaimStorageBestEffort()
-    }
-
-    /** 尽力截断 WAL 并按实际 auto_vacuum 模式回收空闲页；并发占用或内存库时静默跳过。 */
-    private fun reclaimStorageBestEffort() {
-        runCatching {
-            val db = mRequestLogDatabase.openHelper.writableDatabase
-            val path = db.path ?: return
-            if (path == ":memory:") return
-            // 先执行一次截断检查点，让已提交的删除操作落盘。
-            checkpointTruncate(db)
-            val freePages = queryPragmaLong(db, "PRAGMA freelist_count")
-            if (freePages > 0L) {
-                when (queryPragmaLong(db, "PRAGMA auto_vacuum")) {
-                    AUTO_VACUUM_INCREMENTAL -> db.execSQL("PRAGMA incremental_vacuum")
-                    AUTO_VACUUM_NONE -> {
-                        // NONE 模式重写主库前需确认磁盘余量充足，避免低存储设备写爆空间。
-                        val dbBytes =
-                            queryPragmaLong(db, "PRAGMA page_count") * queryPragmaLong(db, "PRAGMA page_size")
-                        val availableBytes = File(path).parentFile?.usableSpace ?: 0L
-                        if (availableBytes >= dbBytes * 2L + MIN_VACUUM_HEADROOM_BYTES) {
-                            db.execSQL("VACUUM")
-                        }
-                    }
-                }
-                checkpointTruncate(db)
-            }
-        }
-    }
-
-    private fun checkpointTruncate(db: SupportSQLiteDatabase) {
-        db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
-            cursor.moveToFirst()
-        }
-    }
-
-    private fun queryPragmaLong(db: SupportSQLiteDatabase, sql: String): Long {
-        return db.query(sql).use { cursor ->
-            if (cursor.moveToFirst()) cursor.getLong(0) else 0L
-        }
+        mRequestLogDatabase.reclaimStorageBestEffort()
     }
 
     companion object {
@@ -182,8 +142,5 @@ class LLMRequestLogRepository(
 
         private const val CHUNK_SIZE = 65_536
         private const val MAX_READ_BYTES = 16_777_216
-        private const val AUTO_VACUUM_NONE = 0L
-        private const val AUTO_VACUUM_INCREMENTAL = 2L
-        private const val MIN_VACUUM_HEADROOM_BYTES = 64L * 1024L * 1024L
     }
 }

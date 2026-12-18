@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
 import me.kafuuneko.rpclient.libs.room.entity.HttpLogChunk
 import me.kafuuneko.rpclient.libs.room.entity.HttpRequestLog
 import me.kafuuneko.rpclient.libs.room.model.HttpLogOverview
+import me.kafuuneko.rpclient.libs.room.reclaimStorageBestEffort
 
 /**
  * 独立的 HTTP 调试日志仓库。
@@ -19,7 +20,7 @@ class HttpRequestLogRepository(private val mDatabase: RequestLogDatabase) {
         if (!AppModel.debugModeEnabled) return null
         return mDatabase.runInTransaction<Long> {
             val id = mDao.insert(log)
-            pruneOldLogsIfEnabled()
+            if (AppModel.debugLogAutoPruneEnabled) mDao.prune(MAX_LOGS)
             id
         }
     }
@@ -34,9 +35,16 @@ class HttpRequestLogRepository(private val mDatabase: RequestLogDatabase) {
         if (AppModel.debugModeEnabled) mDao.append(chunk)
     }
 
-    /** 开启自动淘汰时独立保留最近的 HTTP 请求。 */
-    fun pruneOldLogsIfEnabled() {
-        if (AppModel.debugLogAutoPruneEnabled) mDao.prune(MAX_LOGS)
+    /** 开启自动淘汰时独立保留最近的 HTTP 请求，并在实际删除记录后尽力回收磁盘空间。 */
+    fun pruneOldLogsIfEnabled(maxCount: Int = MAX_LOGS): Int {
+        require(maxCount > 0) { "maxCount must be positive." }
+        if (!AppModel.debugLogAutoPruneEnabled) return 0
+        val deletedCount = mDatabase.runInTransaction<Int> {
+            if (!AppModel.debugLogAutoPruneEnabled) return@runInTransaction 0
+            mDao.prune(maxCount)
+        }
+        if (deletedCount > 0) mDatabase.reclaimStorageBestEffort()
+        return deletedCount
     }
 
     /** 检查是否存在任意 HTTP 调试日志，用于区分筛选空态与整体空态。 */
@@ -102,8 +110,11 @@ class HttpRequestLogRepository(private val mDatabase: RequestLogDatabase) {
     internal fun totalBytes(id: Long, response: Boolean): Long =
         mDao.totalBytes(id = id, response = response)
 
-    /** 仅清除 HTTP 日志及正文，保留模型日志。 */
-    fun clear() = mDao.deleteAll()
+    /** 仅清除 HTTP 日志及正文并尽力截断 WAL 与回收空闲页，保留模型日志。 */
+    fun clear() {
+        mDao.deleteAll()
+        mDatabase.reclaimStorageBestEffort()
+    }
 
     private companion object {
         const val MAX_LOGS = 150

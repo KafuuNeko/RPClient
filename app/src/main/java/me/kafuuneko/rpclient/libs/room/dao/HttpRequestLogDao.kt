@@ -70,9 +70,9 @@ interface HttpRequestLogDao {
     @Query("SELECT COALESCE(SUM(LENGTH(bytes)), 0) FROM http_log_chunks WHERE logId = :id AND response = :response")
     fun totalBytes(id: Long, response: Boolean): Long
 
-    /** 仅保留最近的指定条数。 */
+    /** 仅保留最近的指定条数，返回实际删除的记录条数。 */
     @Query("DELETE FROM http_logs WHERE id NOT IN (SELECT id FROM http_logs ORDER BY id DESC LIMIT :limit)")
-    fun prune(limit: Int)
+    fun prune(limit: Int): Int
 
     /** 清空 HTTP 日志及关联的全部正文。 */
     @Query("DELETE FROM http_logs")
