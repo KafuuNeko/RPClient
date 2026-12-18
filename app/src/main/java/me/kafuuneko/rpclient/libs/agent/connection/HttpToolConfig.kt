@@ -22,7 +22,6 @@ data class HttpToolConnection(
     val credentialRef: String? = null,
     val timeoutMillis: Long = 30_000,
     val maxResponseBytes: Int = MAX_RESPONSE_BYTES,
-    val allowPrivateAddresses: Boolean = false,
 ) {
     companion object {
         const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
@@ -68,8 +67,8 @@ object HttpToolConfigCodec {
             // 解析连接 JSON 并拦截未知配置字段。
             val value = objectValue(raw)
             known(
-                value,
-                setOf(
+                value = value,
+                names = setOf(
                     "url",
                     "method",
                     "query",
@@ -79,16 +78,15 @@ object HttpToolConfigCodec {
                     "credentialRef",
                     "timeoutMillis",
                     "maxResponseBytes",
-                    "allowPrivateAddresses"
                 )
             )
-            // 读取强类型字段，拒绝将字符串隐式转换成布尔或整数。
+            // 读取强类型字段，拒绝将字符串隐式转换成整数。
             ToolConfigValues.validate(
-                value,
+                value = value,
                 strings = setOf("url", "method", "authMode", "authHeader"),
                 nullableStrings = setOf("credentialRef"),
                 integers = setOf("timeoutMillis", "maxResponseBytes"),
-                objects = setOf("query", "headers"), booleans = setOf("allowPrivateAddresses")
+                objects = setOf("query", "headers")
             )
             val result = HttpToolConnection(
                 url = value["url"]?.asString.orEmpty(),
@@ -101,7 +99,6 @@ object HttpToolConfigCodec {
                 timeoutMillis = value["timeoutMillis"]?.asBigDecimal?.longValueExact() ?: 30_000,
                 maxResponseBytes = value["maxResponseBytes"]?.asBigDecimal?.intValueExact()
                     ?: HttpToolConnection.MAX_RESPONSE_BYTES,
-                allowPrivateAddresses = value["allowPrivateAddresses"]?.asBoolean ?: false,
             )
             validateConnection(result)
             result
@@ -109,21 +106,25 @@ object HttpToolConfigCodec {
 
     private fun HttpToolConnection.isAuthHeader(name: String): Boolean = when (authMode) {
         ToolAuthMode.Bearer ->
-            name.equals("Authorization", ignoreCase = true) ||
-                name.equals(authHeader, ignoreCase = true)
+            name.equals(other = "Authorization", ignoreCase = true) ||
+                name.equals(other = authHeader, ignoreCase = true)
 
-        ToolAuthMode.ApiKey, ToolAuthMode.Header -> name.equals(authHeader, ignoreCase = true)
+        ToolAuthMode.ApiKey, ToolAuthMode.Header -> name.equals(
+            other = authHeader,
+            ignoreCase = true
+        )
+
         else -> false
     }
 
     private fun HttpToolConnection.isAuthQuery(name: String): Boolean =
-        authMode == ToolAuthMode.Query && name.equals(authHeader, ignoreCase = true)
+        authMode == ToolAuthMode.Query && name.equals(other = authHeader, ignoreCase = true)
 
     /** 在强类型字段解码后验证方法、限额、认证与目标 URL 的安全约束。 */
     private fun validateConnection(result: HttpToolConnection) {
         // 校验方法、认证模式与限额，凭据必须走加密仓库且不能明文写入静态配置。
         requireConfig(
-            result.method in setOf(
+            condition = result.method in setOf(
                 ToolHttpMethod.Get,
                 ToolHttpMethod.Head,
                 ToolHttpMethod.Post,
@@ -131,42 +132,42 @@ object HttpToolConfigCodec {
                 ToolHttpMethod.Patch,
                 ToolHttpMethod.Delete
             ),
-            ToolErrorCode.INVALID_METHOD,
-            "Invalid HTTP method",
+            code = ToolErrorCode.INVALID_METHOD,
+            message = "Invalid HTTP method",
         )
         requireConfig(
-            result.authMode in setOf(
+            condition = result.authMode in setOf(
                 ToolAuthMode.None,
                 ToolAuthMode.Bearer,
                 ToolAuthMode.ApiKey,
                 ToolAuthMode.Header,
                 ToolAuthMode.Query
             ),
-            ToolErrorCode.INVALID_AUTH,
-            "Invalid HTTP authentication",
+            code = ToolErrorCode.INVALID_AUTH,
+            message = "Invalid HTTP authentication",
         )
         requireConfig(
-            result.timeoutMillis in 1000..120_000 &&
+            condition = result.timeoutMillis in 1000..120_000 &&
                 result.maxResponseBytes in 1..HttpToolConnection.MAX_RESPONSE_BYTES,
-            ToolErrorCode.INVALID_LIMITS,
-            "Invalid HTTP limits",
+            code = ToolErrorCode.INVALID_LIMITS,
+            message = "Invalid HTTP limits",
         )
         requireConfig(
-            result.credentialRef == null || result.credentialRef.matches(Regex("[0-9a-f-]{36}")),
-            ToolErrorCode.INVALID_AUTH,
-            "Invalid credential reference",
+            condition = result.credentialRef == null || result.credentialRef.matches(Regex("[0-9a-f-]{36}")),
+            code = ToolErrorCode.INVALID_AUTH,
+            message = "Invalid credential reference",
         )
         requireConfig(
-            result.headers.keys.none { reservedHeader(it) || result.isAuthHeader(it) } &&
-                result.query.keys.none { sensitiveQueryName(it) || result.isAuthQuery(it) },
-            ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG,
-            "Credentials require encrypted storage",
+            condition = result.headers.keys.none { reservedHeader(it) || result.isAuthHeader(it) } &&
+                result.query.keys.none { sensitiveQueryName(it) || result.isAuthQuery(name = it) },
+            code = ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG,
+            message = "Credentials require encrypted storage",
         )
         requireConfig(
-            result.authHeader.matches(Regex("[A-Za-z0-9_-]{1,100}")) &&
+            condition = result.authHeader.matches(Regex("[A-Za-z0-9_-]{1,100}")) &&
                 (result.authMode == ToolAuthMode.Query || result.authHeader.lowercase() !in TRANSPORT_HEADERS),
-            ToolErrorCode.INVALID_AUTH,
-            "Invalid authentication header",
+            code = ToolErrorCode.INVALID_AUTH,
+            message = "Invalid authentication header",
         )
         // 验证静态请求头格式并校验非空 URL 的协议与敏感参数约束。
         try {
@@ -174,8 +175,8 @@ object HttpToolConfigCodec {
                 .build()
         } catch (error: IllegalArgumentException) {
             throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_HEADERS,
-                error.message ?: "Invalid HTTP headers"
+                code = ToolErrorCode.INVALID_HEADERS,
+                message = error.message ?: "Invalid HTTP headers"
             )
         }
         if (result.url.isNotBlank()) {
@@ -183,19 +184,21 @@ object HttpToolConfigCodec {
                 ToolNetworkPolicy.url(result.url)
             } catch (error: ToolHttpException) {
                 throw ToolConfigValidationException(
-                    ToolErrorCode.INVALID_URL,
-                    error.message ?: "Invalid HTTP URL"
+                    code = ToolErrorCode.INVALID_URL,
+                    message = error.message ?: "Invalid HTTP URL"
                 )
             }
             requireConfig(
-                url.queryParameterNames.none { sensitiveQueryName(it) || result.isAuthQuery(it) },
-                ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG,
-                "Credentials require encrypted storage",
+                condition = url.queryParameterNames.none {
+                    sensitiveQueryName(it) || result.isAuthQuery(name = it)
+                },
+                code = ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG,
+                message = "Credentials require encrypted storage",
             )
             requireConfig(
-                url.fragment == null,
-                ToolErrorCode.INVALID_URL,
-                "URL fragment is not supported",
+                condition = url.fragment == null,
+                code = ToolErrorCode.INVALID_URL,
+                message = "URL fragment is not supported",
             )
         }
     }
@@ -217,7 +220,6 @@ object HttpToolConfigCodec {
         value.credentialRef?.let { addProperty("credentialRef", it) }
         addProperty("timeoutMillis", value.timeoutMillis)
         addProperty("maxResponseBytes", value.maxResponseBytes)
-        addProperty("allowPrivateAddresses", value.allowPrivateAddresses)
     }.toString()
 
     /**
@@ -230,8 +232,8 @@ object HttpToolConfigCodec {
         // 解析映射对象并验证允许的顶层配置键。
         val value = objectValue(raw)
         known(
-            value,
-            setOf(
+            value = value,
+            names = setOf(
                 "body",
                 "bindings",
                 "responsePath",
@@ -243,7 +245,7 @@ object HttpToolConfigCodec {
             )
         )
         ToolConfigValues.validate(
-            value,
+            value = value,
             strings = setOf("responsePath", "searchMode", "htmlAdapter"),
             nullableStrings = setOf("errorPath", "nextCursorPath"),
             objects = setOf("body", "fields"),
@@ -253,22 +255,25 @@ object HttpToolConfigCodec {
         val bindings = value.getAsJsonArray("bindings")?.map { item ->
             val binding = item.asJsonObject
             known(binding, setOf("argument", "target", "path"))
-            ToolConfigValues.validate(binding, strings = setOf("argument", "target", "path"))
+            ToolConfigValues.validate(
+                value = binding,
+                strings = setOf("argument", "target", "path")
+            )
             HttpToolBinding(
                 argument = binding["argument"]?.asString
                     ?: throw ToolConfigValidationException(
-                        ToolErrorCode.INVALID_MAPPING,
-                        "Missing binding argument"
+                        code = ToolErrorCode.INVALID_MAPPING,
+                        message = "Missing binding argument"
                     ),
                 target = binding["target"]?.asString
                     ?: throw ToolConfigValidationException(
-                        ToolErrorCode.INVALID_MAPPING,
-                        "Missing binding target"
+                        code = ToolErrorCode.INVALID_MAPPING,
+                        message = "Missing binding target"
                     ),
                 path = binding["path"]?.asString
                     ?: throw ToolConfigValidationException(
-                        ToolErrorCode.INVALID_MAPPING,
-                        "Missing binding path"
+                        code = ToolErrorCode.INVALID_MAPPING,
+                        message = "Missing binding path"
                     ),
             )
         }.orEmpty()
@@ -292,41 +297,44 @@ object HttpToolConfigCodec {
         val bindings = result.bindings
         // 路径预先编译校验，配置错误不留到实际外部派发之后才发现。
         requireConfig(
-            bindings.size <= 100 && result.fields.size <= 32,
-            ToolErrorCode.INVALID_MAPPING,
-            "Too many HTTP mappings",
+            condition = bindings.size <= 100 && result.fields.size <= 32,
+            code = ToolErrorCode.INVALID_MAPPING,
+            message = "Too many HTTP mappings",
         )
         bindings.forEach { binding ->
             requireConfig(
-                binding.target in setOf(ToolBindingTarget.Query, ToolBindingTarget.Body),
-                ToolErrorCode.INVALID_MAPPING,
-                "Invalid HTTP binding target",
+                condition = binding.target in setOf(
+                    ToolBindingTarget.Query,
+                    ToolBindingTarget.Body
+                ),
+                code = ToolErrorCode.INVALID_MAPPING,
+                message = "Invalid HTTP binding target",
             )
             validatePointer(binding.argument)
             if (binding.target == ToolBindingTarget.Body) {
                 requireConfig(
-                    validatePointer(binding.path).isNotEmpty(),
-                    ToolErrorCode.INVALID_MAPPING,
-                    "Cannot replace request root",
+                    condition = validatePointer(binding.path).isNotEmpty(),
+                    code = ToolErrorCode.INVALID_MAPPING,
+                    message = "Cannot replace request root",
                 )
             } else {
                 requireConfig(
-                    binding.path.isNotBlank(),
-                    ToolErrorCode.INVALID_MAPPING,
-                    "Query binding path cannot be empty",
+                    condition = binding.path.isNotBlank(),
+                    code = ToolErrorCode.INVALID_MAPPING,
+                    message = "Query binding path cannot be empty",
                 )
                 requireConfig(
-                    !sensitiveQueryName(binding.path),
-                    ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG,
-                    "Cannot bind authentication query",
+                    condition = !sensitiveQueryName(binding.path),
+                    code = ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG,
+                    message = "Cannot bind authentication query",
                 )
             }
         }
         // 禁止同一目标路径重复绑定，并验证响应与游标 JSON Pointer 语法合法。
         requireConfig(
-            bindings.map { it.target to it.path }.distinct().size == bindings.size,
-            ToolErrorCode.INVALID_MAPPING,
-            "Duplicate HTTP binding",
+            condition = bindings.map { it.target to it.path }.distinct().size == bindings.size,
+            code = ToolErrorCode.INVALID_MAPPING,
+            message = "Duplicate HTTP binding",
         )
         (listOfNotNull(
             result.responsePath,
@@ -365,15 +373,19 @@ object HttpToolConfigCodec {
     }.toString()
 
     private fun objectValue(raw: String): JsonObject = try {
-        val parsed = AgentJson.parse(raw, maxDepth = 24)
-        requireConfig(parsed.isJsonObject, ToolErrorCode.INVALID_JSON, "Expected JSON object")
+        val parsed = AgentJson.parse(raw = raw, maxDepth = 24)
+        requireConfig(
+            condition = parsed.isJsonObject,
+            code = ToolErrorCode.INVALID_JSON,
+            message = "Expected JSON object"
+        )
         parsed.asJsonObject
     } catch (error: ToolConfigValidationException) {
         throw error
     } catch (error: Exception) {
         throw ToolConfigValidationException(
-            ToolErrorCode.INVALID_JSON,
-            error.message ?: "Invalid JSON"
+            code = ToolErrorCode.INVALID_JSON,
+            message = error.message ?: "Invalid JSON"
         )
     }
 
@@ -381,17 +393,17 @@ object HttpToolConfigCodec {
         ToolJsonPointer.segments(pointer)
     } catch (error: IllegalArgumentException) {
         throw ToolConfigValidationException(
-            ToolErrorCode.INVALID_MAPPING,
-            error.message ?: "Invalid JSON pointer"
+            code = ToolErrorCode.INVALID_MAPPING,
+            message = error.message ?: "Invalid JSON pointer"
         )
     }
 
     private fun strings(value: JsonObject, key: String): Map<String, String> =
         value.getAsJsonObject(key)?.entrySet()?.associate { (name, text) ->
             requireConfig(
-                text.isJsonPrimitive && text.asJsonPrimitive.isString,
-                ToolErrorCode.INVALID_JSON,
-                "Expected string mapping",
+                condition = text.isJsonPrimitive && text.asJsonPrimitive.isString,
+                code = ToolErrorCode.INVALID_JSON,
+                message = "Expected string mapping",
             )
             name to text.asString
         }.orEmpty()
@@ -402,9 +414,9 @@ object HttpToolConfigCodec {
 
     private fun known(value: JsonObject, names: Set<String>) {
         requireConfig(
-            value.keySet().all { it in names },
-            ToolErrorCode.INVALID_JSON,
-            "Unknown HTTP configuration field",
+            condition = value.keySet().all { it in names },
+            code = ToolErrorCode.INVALID_JSON,
+            message = "Unknown HTTP configuration field",
         )
     }
 

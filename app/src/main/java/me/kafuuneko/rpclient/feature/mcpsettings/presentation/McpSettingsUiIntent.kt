@@ -22,7 +22,6 @@ sealed interface McpSettingsUiIntent {
     data class ChangeEditorName(val value: String) : McpSettingsUiIntent
     data class ChangeEditorUrl(val value: String) : McpSettingsUiIntent
     data class SelectEditorTransport(val transport: McpTransportType) : McpSettingsUiIntent
-    data class ToggleEditorAllowLocal(val enabled: Boolean) : McpSettingsUiIntent
     data object StartReplaceBearer : McpSettingsUiIntent
     data object ClearBearer : McpSettingsUiIntent
     data object KeepExistingBearer : McpSettingsUiIntent

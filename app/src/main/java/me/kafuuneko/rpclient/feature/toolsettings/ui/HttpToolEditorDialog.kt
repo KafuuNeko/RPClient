@@ -42,7 +42,7 @@ import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 
 
-/** 渲染 HTTP 或公网读取工具的结构化编辑弹窗，复杂 JSON 由独立子编辑器承接。 */
+/** 渲染 HTTP 或网页读取工具的结构化编辑弹窗，复杂 JSON 由独立子编辑器承接。 */
 @Composable
 internal fun ToolEditorDialog(
     dialog: ToolSettingsDialogState.ToolEditor,
@@ -95,10 +95,10 @@ internal fun ToolEditorDialog(
             )
 
             HttpToolMappingFields(
-                dialog,
-                connections.firstOrNull { it.id == dialog.connectionId }?.method,
-                busy,
-                emit
+                dialog = dialog,
+                method = connections.firstOrNull { it.id == dialog.connectionId }?.method,
+                busy = busy,
+                emit = emit
             )
 
             dialog.errorRes?.let { resId ->
@@ -117,7 +117,7 @@ internal fun ToolJsonSubEditorDialog(
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
     // 随编辑目标重建文本缓冲，确认后通过意图回写父表单草稿。
-    val state = remember(target, initialValue) { TextFieldState(initialValue) }
+    val state = remember(key1 = target, key2 = initialValue) { TextFieldState(initialValue) }
     val titleRes = if (target == ToolCodeEditorTarget.Parameters) {
         R.string.tool_settings_schema
     } else {
@@ -129,7 +129,8 @@ internal fun ToolJsonSubEditorDialog(
         state = state,
         editorHeight = 280.dp,
         onConfirm = {
-            ToolSettingsUiIntent.ApplyCodeEditor(target, state.text.toString()).emit()
+            ToolSettingsUiIntent.ApplyCodeEditor(target = target, value = state.text.toString())
+                .emit()
         },
         modifier = Modifier
             .padding(horizontal = 16.dp)
@@ -147,7 +148,7 @@ private fun AdvancedHttpMappingFields(
     // 已存在错误路径、游标路径或非空静态请求体时默认展开，避免隐藏生效配置。
     var showAdvancedMapping by remember(dialog.id) {
         mutableStateOf(
-            dialog.htmlAdapter != HtmlAdapter.None || dialog.errorPath.isNotBlank() ||
+            value = dialog.htmlAdapter != HtmlAdapter.None || dialog.errorPath.isNotBlank() ||
                 dialog.nextCursorPath.isNotBlank() ||
                 dialog.bodyJson.trim() != "{}",
         )
@@ -208,7 +209,7 @@ private fun AdvancedHttpMappingFields(
     }
 }
 
-/** 函数身份和连接绑定独立展示，公网读取工具不提供连接选择。 */
+/** 函数身份和连接绑定独立展示，网页读取工具不提供连接选择。 */
 @Composable
 private fun HttpToolIdentityFields(
     dialog: ToolSettingsDialogState.ToolEditor,
@@ -270,7 +271,7 @@ private fun HttpToolMappingFields(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
         )
-        SearchOptions(dialog, method, busy, emit)
+        SearchOptions(dialog = dialog, method = method, busy = busy, emit = emit)
         BindingsSection(
             bindings = dialog.bindings,
             enabled = !busy,
@@ -294,7 +295,7 @@ private fun HttpToolMappingFields(
             enabled = !busy,
             onAdd = { ToolSettingsUiIntent.AddToolField.emit() },
             onUpdate = { idx, key, value ->
-                ToolSettingsUiIntent.UpdateToolField(idx, key, value).emit()
+                ToolSettingsUiIntent.UpdateToolField(index = idx, key = key, value = value).emit()
             },
             onRemove = { idx -> ToolSettingsUiIntent.RemoveToolField(idx).emit() },
         )
@@ -337,7 +338,7 @@ private fun SearchOptions(
     }
     if (dialog.searchMode != SearchMode.None) {
         Text(
-            stringResource(R.string.tool_settings_search_hint),
+            text = stringResource(R.string.tool_settings_search_hint),
             style = MaterialTheme.typography.bodySmall
         )
     }

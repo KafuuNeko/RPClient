@@ -1787,7 +1787,6 @@ Falhas: %2$d</string>
     <string name="tool_settings_needs_configuration">Requer configuração</string>
     <string name="tool_settings_run_test">Enviar solicitação de teste</string>
     <string name="tool_settings_schema">Esquema dos parâmetros</string>
-    <string name="tool_settings_subtitle">Gerencie ferramentas locais, conexões HTTP e configurações globais do Agent.</string>
     <string name="tool_settings_test_failed">Falha na solicitação. Verifique a conexão e tente novamente.</string>
     <string name="tool_settings_test_passed">Solicitação e mapeamento da resposta concluídos.</string>
     <string name="tool_settings_title">Ferramentas do Agent</string>
@@ -1804,7 +1803,6 @@ Falhas: %2$d</string>
     <string name="tool_settings_add_custom">Ferramenta personalizada</string>
     <string name="tool_settings_add_entry">Adicionar item</string>
     <string name="tool_settings_advanced_mapping">Mapeamento avançado de resposta</string>
-    <string name="tool_settings_allow_private">Permitir endereços de rede local</string>
     <string name="tool_settings_auth_api_key">Chave de API (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Token Bearer</string>
     <string name="tool_settings_auth_bind_after_save">Os segredos são criptografados separadamente neste dispositivo. Salve a conexão primeiro e vincule a credencial na lista.</string>
@@ -1819,10 +1817,8 @@ Falhas: %2$d</string>
     <string name="tool_settings_binding_path_query">Chave de consulta (ex. q)</string>
     <string name="tool_settings_bindings_title">Vínculos de argumentos</string>
     <string name="tool_settings_bound_tools_count">%1$d vinculada(s)</string>
-    <string name="tool_settings_builtins_tip">Ferramentas locais integradas não podem ser excluídas. Personalize aqui o nome exibido, orientações ou valores padrão.</string>
     <string name="tool_settings_connection_name_label">Nome da conexão</string>
     <string name="tool_settings_connection_url_label">URL do endpoint</string>
-    <string name="tool_settings_connections_tip">As conexões armazenam URL, método HTTP e autenticação. Os segredos ficam criptografados neste dispositivo e fora dos backups.</string>
     <string name="tool_settings_copy_connection_title">Copiar conexão HTTP</string>
     <string name="tool_settings_copy_tool_title">Copiar ferramenta HTTP</string>
     <string name="tool_settings_create_connection_title">Nova conexão HTTP</string>
@@ -1846,9 +1842,7 @@ Falhas: %2$d</string>
     <string name="tool_settings_edit_connection_title">Editar conexão HTTP</string>
     <string name="tool_settings_edit_json">Editar JSON</string>
     <string name="tool_settings_edit_tool_title">Editar ferramenta HTTP</string>
-    <string name="tool_settings_empty_connections_desc">Crie uma conexão HTTP primeiro para que as ferramentas compartilhem URL, cabeçalhos e credenciais criptografadas.</string>
     <string name="tool_settings_empty_connections_title">Nenhuma conexão HTTP</string>
-    <string name="tool_settings_empty_tools_desc">Comece com um modelo de busca web ou leitor de URL acima, ou crie sua própria ferramenta HTTP.</string>
     <string name="tool_settings_empty_tools_title">Nenhuma ferramenta HTTP</string>
     <string name="tool_settings_error_connection_body_conflict">Não é possível mudar para GET ou HEAD enquanto uma ferramenta vinculada enviar dados no corpo.</string>
     <string name="tool_settings_error_duplicate_name">Este nome de função já está em uso.</string>
@@ -1884,7 +1878,6 @@ Falhas: %2$d</string>
     <string name="tool_settings_original_description">Descrição padrão</string>
     <string name="tool_settings_param_descriptions_title">Orientação dos parâmetros</string>
     <string name="tool_settings_quick_templates">Modelos rápidos</string>
-    <string name="tool_settings_read_url_destination">A URL de destino vem do argumento url (somente http/https públicos)</string>
     <string name="tool_settings_request_body">Corpo JSON estático</string>
     <string name="tool_settings_required_badge">Obrigatório</string>
     <string name="tool_settings_reset_done">Padrões integrados restaurados</string>
@@ -1931,6 +1924,7 @@ Falhas: %2$d</string>
     <string name="agent_policy_save_failed">Não foi possível salvar a política.</string>
     <string name="agent_policy_tab_permissions">Permissões e ferramentas</string>
     <string name="agent_policy_skip_external_confirmation">Pular confirmações de gravação e leituras posteriores</string>
+    <string name="agent_policy_private_network">Permitir que URLs dinâmicos acessem o dispositivo e a rede local</string>
     <string name="agent_policy_view">Visualizar</string>
     <string name="agent_active_time_limit">O tempo ativo do agente atingiu o limite</string>
     <string name="agent_proposal_evidence">Descartada · sem evidência</string>
@@ -1941,7 +1935,6 @@ Falhas: %2$d</string>
     <string name="agent_protocol_failure">O modelo retornou uma resposta de ferramenta inválida. Tente novamente.</string>
     <string name="agent_contract_changed">A configuração da ferramenta ou do modelo mudou durante o turno.</string>
     <string name="agent_tool_execution_failed">Falha na execução da ferramenta. Tente novamente.</string>
-    <string name="agent_balanced_desc">Todas as ferramentas com limites padrão.</string>
     <string name="agent_policy_global">Vale para todas as conversas com agente</string>
     <string name="agent_publish_answer">Publicar no grupo</string>
     <string name="agent_present_characters">Personagens presentes</string>
@@ -1966,7 +1959,6 @@ Falhas: %2$d</string>
     <string name="mcp_add_server">Adicionar servidor MCP</string>
     <string name="mcp_edit_server">Editar servidor MCP</string>
     <string name="mcp_empty_title">Nenhum servidor MCP ainda</string>
-    <string name="mcp_empty_desc">Conecte um servidor MCP via Streamable HTTP ou SSE legado para usar suas ferramentas no agente.</string>
     <string name="mcp_transport_label">Transporte</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (Legado)</string>
@@ -1980,7 +1972,6 @@ Falhas: %2$d</string>
     <string name="mcp_custom_headers_saved_summary">%1$d cabeçalhos salvos: %2$s</string>
     <string name="mcp_custom_headers_cleared_hint">Os cabeçalhos personalizados salvos serão removidos ao salvar.</string>
     <string name="mcp_custom_headers_replace">Substituir cabeçalhos</string>
-    <string name="mcp_network_security_section">Rede e segurança</string>
     <string name="mcp_protocol_version">Versão do protocolo</string>
     <string name="mcp_status_enabled">Ativado</string>
     <string name="mcp_status_ready">Conectado</string>
@@ -2000,7 +1991,6 @@ Falhas: %2$d</string>
     <string name="mcp_capabilities">Recursos suportados</string>
     <string name="mcp_capability_logging">Logs</string>
     <string name="mcp_connect_and_refresh">Conectar e atualizar</string>
-    <string name="mcp_not_connected_detail_hint">Atualize para conectar ao servidor MCP e carregar instruções, ferramentas, prompts e recursos.</string>
     <string name="mcp_reconfigure_detail_hint">Faltam credenciais locais após restaurar backup. Edite e salve o servidor antes de atualizar.</string>
     <string name="mcp_tool_compatible">Disponível</string>
     <string name="mcp_tool_incompatible">Incompatível</string>
@@ -2014,10 +2004,9 @@ Falhas: %2$d</string>
     <string name="mcp_empty_resources">Nenhum recurso disponibilizado por este servidor.</string>
     <string name="mcp_error_invalid_name">Insira um nome de servidor válido (1 a 100 caracteres).</string>
     <string name="mcp_error_invalid_url">Insira uma URL HTTP ou HTTPS válida.</string>
-    <string name="mcp_error_https_required">Endpoints públicos exigem HTTPS. Ative o acesso à rede local para usar HTTP.</string>
+    <string name="mcp_error_https_required">Servidores MCP públicos exigem HTTPS. HTTP só é permitido para servidores locais.</string>
     <string name="mcp_error_invalid_headers">Cabeçalhos personalizados inválidos ou em conflito com cabeçalhos reservados.</string>
     <string name="mcp_error_empty_header_replacement">Insira novos cabeçalhos ou desfaça a alteração para manter os cabeçalhos salvos.</string>
-    <string name="mcp_error_address_blocked">Endereço bloqueado pela política de rede. Ative o acesso local para servidores LAN ou localhost.</string>
     <string name="mcp_error_http_status">O servidor retornou HTTP %1$d. Verifique URL, credenciais e transporte.</string>
     <string name="mcp_error_protocol">Falha na negociação de protocolo ou leitura da resposta. Tente alternar entre Streamable HTTP e SSE.</string>
     <string name="mcp_error_network">Não foi possível conectar ao servidor MCP. Verifique a rede e o endereço.</string>
@@ -2028,12 +2017,10 @@ Falhas: %2$d</string>
     <string name="mcp_review_required_readonly">Aprove a definição atual desta ferramenta em Servidores MCP.</string>
     <string name="mcp_status_pending_review">Revisão necessária</string>
     <string name="mcp_pending_review_count">%1$d pendentes de revisão</string>
-    <string name="mcp_pending_review_list_hint">Algumas definições de ferramentas precisam de aprovação. Toque para revisar e aprovar.</string>
     <string name="mcp_pending_review_detail_hint">%1$d ferramentas têm definições novas ou atualizadas. Revise-as na aba Ferramentas e aprove para disponibilizá-las às políticas do Agente.</string>
     <string name="mcp_approve_current_definitions">Aprovar definições atuais</string>
     <string name="mcp_view_tools">Ver ferramentas</string>
     <string name="mcp_tool_pending_review">Pendente</string>
-    <string name="mcp_tool_pending_review_reason">A definição atual desta ferramenta ainda não foi aprovada e fica bloqueada nas políticas do Agente até ser aprovada.</string>
     <string name="mcp_catalog_approved">Definições atuais das ferramentas aprovadas.</string>
     <string name="vector_activation">Modo de ativação</string>
     <string name="vector_optional">Palavras-chave são opcionais. Uma palavra-chave ou um sentido semelhante pode ativar a entrada.</string>

@@ -38,27 +38,42 @@ class WebToolsTest {
 
     private fun page(html: String, args: String): ToolResult.Success {
         val reader = WebPageReader.parse(ToolConfigCodec.parse(args))
-        val payload = ToolHttpPayload(html, "text/html", finalUrl = "https://example.com/post/1")
-        return reader.render(payload, mSession, mHtml) as ToolResult.Success
+        val payload = ToolHttpPayload(
+            text = html,
+            contentType = "text/html",
+            finalUrl = "https://example.com/post/1"
+        )
+        return reader.render(
+            payload = payload,
+            session = mSession,
+            html = mHtml
+        ) as ToolResult.Success
     }
 
     /** 用真实协议声明核对默认搜索工具与网页读取器的总预算。 */
     @Test
     fun defaultWebDefinitionsStayWithinBudget() {
         val base = ToolConfigCodec.definition(
-            DefaultSearchToolPresets.tool,
-            DefaultSearchToolPresets.connection
+            tool = DefaultSearchToolPresets.tool,
+            connection = DefaultSearchToolPresets.connection
         )
         val plan = WebSearchPlan(
-            "web_search", listOf(
-                WebSearchPlan.Source("duckduckgo", base.toolId, "digest", 1, true, true)
+            name = "web_search", sources = listOf(
+                WebSearchPlan.Source(
+                    key = "duckduckgo",
+                    id = base.toolId,
+                    digest = "digest",
+                    version = 1,
+                    automatic = true,
+                    read = true
+                )
             )
         )
         val reader = ToolDefinition(
-            DefaultSearchToolPresets.READER_ID,
-            "read_url",
-            DefaultSearchToolPresets.READER_DESCRIPTION,
-            DefaultSearchToolPresets.READER_SCHEMA,
+            id = DefaultSearchToolPresets.READER_ID,
+            name = "read_url",
+            description = DefaultSearchToolPresets.READER_DESCRIPTION,
+            parametersJson = DefaultSearchToolPresets.READER_SCHEMA,
             kind = "ReadUrl"
         )
 
@@ -69,7 +84,8 @@ class WebToolsTest {
             }).toString())
 
         val search = plan.definition(base)
-        val unified = count(listOf(search, ToolConfigCodec.definition(reader, null)))
+        val unified =
+            count(listOf(search, ToolConfigCodec.definition(tool = reader, connection = null)))
         assertTrue("Search and reader = $unified", unified < 300)
     }
 
@@ -120,7 +136,7 @@ class WebToolsTest {
         ).forEach {
             assertThrows(ToolPreparationException::class.java) {
                 WebPageReader.parse(
-                    ToolConfigCodec.parse(
+                    arguments = ToolConfigCodec.parse(
                         it
                     )
                 )
@@ -156,20 +172,79 @@ class WebToolsTest {
         assertEquals(text, output.toString())
     }
 
+    /** 搜索和网页中的局域网链接跟随同一个开关，嵌入凭据的地址始终丢弃。 */
+    @Test
+    fun localLinksFollowPolicyInSearchAndReader(): Unit = runBlocking(mSession) {
+        val base = ToolConfigCodec.definition(
+            tool = DefaultSearchToolPresets.tool,
+            connection = DefaultSearchToolPresets.connection
+        )
+        val plan = WebSearchPlan(
+            name = "web_search",
+            sources = listOf(
+                WebSearchPlan.Source(
+                    key = "test",
+                    id = "a",
+                    digest = "d",
+                    version = 1,
+                    automatic = true,
+                    read = true
+                )
+            )
+        )
+        val call = ToolCallRequest(
+            stepId = 1,
+            ordinal = 0,
+            toolId = "a",
+            contractVersion = 1,
+            definitionDigest = "d",
+            argumentsJson = """{"query":"page"}"""
+        )
+        val urls = listOf("http://192.168.1.8/page", "http://user:pass@192.168.1.8/page")
+        val payload = ToolHttpPayload(
+            text = urls.joinToString { "<a href='$it'>page</a>" },
+            contentType = "text/html"
+        )
+        // 只投影链接，不发起请求。
+        for (allow in listOf(false, true)) {
+            val search = plan.execute(call = call, base = base, allowPrivateNetworkAccess = allow) {
+                ToolResult.Success(jsonObject("items" to jsonArray(urls.map { jsonObject("url" to it) })))
+            } as ToolResult.Success
+            val reader = WebPageReader.parse(
+                arguments = ToolConfigCodec.parse("""{"select":"a","fields":["href"]}"""),
+                allowPrivateNetworkAccess = allow
+            )
+            val page = reader.render(
+                payload = payload,
+                session = mSession,
+                html = mHtml
+            ) as ToolResult.Success
+            for (result in listOf(page, search)) {
+                val items = result.data.getAsJsonArray("items")
+                assertEquals(if (allow) 1 else 0, items.size())
+                assertEquals(allow, items.toString().contains(urls.first()))
+            }
+        }
+    }
+
     /** 同一任务的普通读取允许重用，独立授权及新任务不能继承数据。 */
     @Test
     fun pageCacheIsScopedAndExcludesFailures(): Unit = runBlocking {
         var calls = 0
         suspend fun fetch(session: WebToolSession, id: String, error: Boolean = false) =
-            session.read(id, "url") {
+            session.read(toolKey = id, url = "url") {
                 calls++
-                ToolHttpPayload("text", "text/plain", status = if (error) 403 else 200)
+                ToolHttpPayload(
+                    text = "text",
+                    contentType = "text/plain",
+                    status = if (error) 403 else 200
+                )
             }
-        fetch(mSession, "one", true)
-        fetch(mSession, "one")
-        fetch(mSession, "one")
-        fetch(mSession, "two")
-        fetch(WebToolSession(), "one")
+        fetch(session = mSession, id = "one", error = true)
+        fetch(session = mSession, id = "one")
+        fetch(session = mSession, id = "one")
+        fetch(session = mSession, id = "two")
+        fetch(session = WebToolSession(), id = "one")
         assertEquals(4, calls)
     }
 
@@ -177,20 +252,48 @@ class WebToolsTest {
     @Test
     fun searchUsesIndependentAttemptsAndHonorsSourceAndBudget(): Unit = runBlocking(mSession) {
         val base = ToolConfigCodec.definition(
-            DefaultSearchToolPresets.tool,
-            DefaultSearchToolPresets.connection
+            tool = DefaultSearchToolPresets.tool,
+            connection = DefaultSearchToolPresets.connection
         )
         val plan = WebSearchPlan(
-            "web_search", listOf(
-                WebSearchPlan.Source("fixture", "b", "db", 1, true, true),
-                WebSearchPlan.Source("duckduckgo", "d", "dd", 1, true, true),
-                WebSearchPlan.Source("web_search_custom", "n", "dn", 1, false, true)
+            name = "web_search", sources = listOf(
+                WebSearchPlan.Source(
+                    key = "fixture",
+                    id = "b",
+                    digest = "db",
+                    version = 1,
+                    automatic = true,
+                    read = true
+                ),
+                WebSearchPlan.Source(
+                    key = "duckduckgo",
+                    id = "d",
+                    digest = "dd",
+                    version = 1,
+                    automatic = true,
+                    read = true
+                ),
+                WebSearchPlan.Source(
+                    key = "web_search_custom",
+                    id = "n",
+                    digest = "dn",
+                    version = 1,
+                    automatic = false,
+                    read = true
+                )
             )
         )
-        val call = ToolCallRequest(9, 3, "b", 1, "db", """{"query":"雪","limit":2}""")
+        val call = ToolCallRequest(
+            stepId = 9,
+            ordinal = 3,
+            toolId = "b",
+            contractVersion = 1,
+            definitionDigest = "db",
+            argumentsJson = """{"query":"雪","limit":2}"""
+        )
         val attempts = mutableListOf<ToolCallRequest>()
         // 首个来源限流时第二个来源仍以自身的权限与参数派发。
-        val response = plan.execute(call, base) {
+        val response = plan.execute(call = call, base = base) {
             attempts += it
             if (it.toolId == "b") ToolResult.RecoverableError(ToolErrorCode.HTTP_RATE_LIMITED)
             else ToolResult.Success(jsonObject("items" to jsonArray((1..5).map { i ->
@@ -210,20 +313,23 @@ class WebToolsTest {
         assertTrue(mEncoding.countTokens(ToolResultCodec.encode(response).toString()) <= 512)
         // 单次拒绝不会自动换另一家继续发送。
         attempts.clear()
-        plan.execute(call, base) { attempts += it; ToolResult.RecoverableError("user_declined") }
+        plan.execute(
+            call = call,
+            base = base
+        ) { attempts += it; ToolResult.RecoverableError("user_declined") }
         assertEquals("b", attempts.single().toolId)
         attempts.clear()
         plan.execute(
-            call.copy(argumentsJson = """{"query":"q","source":"web_search_custom","page_offset":2}"""),
-            base
+            call = call.copy(argumentsJson = """{"query":"q","source":"web_search_custom","page_offset":2}"""),
+            base = base
         ) {
             attempts += it
             ToolResult.RecoverableError(ToolErrorCode.HTTP_RATE_LIMITED)
         }
         assertEquals("n", attempts.single().toolId)
         val invalid = plan.execute(
-            call.copy(argumentsJson = """{"query":"q","page_offset":2}"""),
-            base
+            call = call.copy(argumentsJson = """{"query":"q","page_offset":2}"""),
+            base = base
         ) { error("Unexpected dispatch") }
         assertTrue(invalid is ToolResult.RecoverableError)
     }
@@ -232,14 +338,31 @@ class WebToolsTest {
     @Test
     fun manualSearchRequiresSelectionAndPostCannotRunAutomatically(): Unit = runBlocking {
         val preset = DefaultSearchToolPresets.tool
-        val base = ToolConfigCodec.definition(preset, DefaultSearchToolPresets.connection)
+        val base = ToolConfigCodec.definition(
+            tool = preset,
+            connection = DefaultSearchToolPresets.connection
+        )
         val plan = WebSearchPlan(
-            "web_search", listOf(
-                WebSearchPlan.Source("web_search_custom", "c", "digest", 1, false, true)
+            name = "web_search", sources = listOf(
+                WebSearchPlan.Source(
+                    key = "web_search_custom",
+                    id = "c",
+                    digest = "digest",
+                    version = 1,
+                    automatic = false,
+                    read = true
+                )
             )
         )
-        val call = ToolCallRequest(1, 0, "c", 1, "digest", """{"query":"sample"}""")
-        val missing = plan.execute(call, base) { error("Unexpected dispatch") }
+        val call = ToolCallRequest(
+            stepId = 1,
+            ordinal = 0,
+            toolId = "c",
+            contractVersion = 1,
+            definitionDigest = "digest",
+            argumentsJson = """{"query":"sample"}"""
+        )
+        val missing = plan.execute(call = call, base = base) { error("Unexpected dispatch") }
         assertTrue(missing is ToolResult.RecoverableError)
         // 保存时即拒绝会自动重放的 POST 绑定，手动来源仍需走正常确认。
         val mapping = HttpToolConfigCodec.mapping(preset.mappingJson)
@@ -255,19 +378,36 @@ class WebToolsTest {
     @Test
     fun searchCursorSkipsInvalidLinks(): Unit = runBlocking(mSession) {
         val base = ToolConfigCodec.definition(
-            DefaultSearchToolPresets.tool,
-            DefaultSearchToolPresets.connection
+            tool = DefaultSearchToolPresets.tool,
+            connection = DefaultSearchToolPresets.connection
         )
         val plan = WebSearchPlan(
-            "web_search", listOf(
-                WebSearchPlan.Source("custom", "c", "digest", 1, false, true)
+            name = "web_search", sources = listOf(
+                WebSearchPlan.Source(
+                    key = "custom",
+                    id = "c",
+                    digest = "digest",
+                    version = 1,
+                    automatic = false,
+                    read = true
+                )
             )
         )
         val args = """{"query":"sample","source":"custom","limit":1}"""
-        val call = ToolCallRequest(1, 0, "c", 1, "digest", args)
-        val result = plan.execute(call, base) {
+        val call = ToolCallRequest(
+            stepId = 1,
+            ordinal = 0,
+            toolId = "c",
+            contractVersion = 1,
+            definitionDigest = "digest",
+            argumentsJson = args
+        )
+        val result = plan.execute(
+            call = call,
+            base = base
+        ) {
             ToolResult.Success(
-                jsonObject(
+                data = jsonObject(
                     "items" to jsonArray(
                         listOf(
                             jsonObject("url" to "javascript:bad"),
@@ -289,23 +429,51 @@ class WebToolsTest {
     @Test
     fun weakMatchesFallBackOnlyToAuthorizedAutomaticSources(): Unit = runBlocking(mSession) {
         val base = ToolConfigCodec.definition(
-            DefaultSearchToolPresets.tool,
-            DefaultSearchToolPresets.connection
+            tool = DefaultSearchToolPresets.tool,
+            connection = DefaultSearchToolPresets.connection
         )
         val plan = WebSearchPlan(
-            "web_search", listOf(
-                WebSearchPlan.Source("one", "a", "da", 1, true, true),
-                WebSearchPlan.Source("manual", "b", "db", 1, false, true),
-                WebSearchPlan.Source("two", "c", "dc", 1, true, true),
+            name = "web_search", sources = listOf(
+                WebSearchPlan.Source(
+                    key = "one",
+                    id = "a",
+                    digest = "da",
+                    version = 1,
+                    automatic = true,
+                    read = true
+                ),
+                WebSearchPlan.Source(
+                    key = "manual",
+                    id = "b",
+                    digest = "db",
+                    version = 1,
+                    automatic = false,
+                    read = true
+                ),
+                WebSearchPlan.Source(
+                    key = "two",
+                    id = "c",
+                    digest = "dc",
+                    version = 1,
+                    automatic = true,
+                    read = true
+                ),
             )
         )
-        val call = ToolCallRequest(1, 0, "a", 1, "da", """{"query":"Kotlin"}""")
+        val call = ToolCallRequest(
+            stepId = 1,
+            ordinal = 0,
+            toolId = "a",
+            contractVersion = 1,
+            definitionDigest = "da",
+            argumentsJson = """{"query":"Kotlin"}"""
+        )
         val attempts = mutableListOf<String>()
-        val result = plan.execute(call, base) {
+        val result = plan.execute(call = call, base = base) {
             attempts += it.toolId
             val title = if (it.toolId == "a") "unrelated" else "Kotlin reference"
             ToolResult.Success(
-                jsonObject(
+                data = jsonObject(
                     "items" to jsonArray(
                         listOf(
                             jsonObject(

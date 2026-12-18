@@ -86,9 +86,9 @@ class HttpToolBoundaryTest {
             }
             val http = ToolHttpEngine(mDns = dns, mProxySelector = selector)
             val result = http.execute(
-                HttpToolConnection("http://fixture.invalid/"),
-                emptyMap(),
-                null,
+                config = HttpToolConnection("http://fixture.invalid/"),
+                query = emptyMap(),
+                body = null,
                 readUrl = true
             )
             assertEquals("ok", result.text)
@@ -138,13 +138,12 @@ class HttpToolBoundaryTest {
             override fun lookup(hostname: String) = addresses
         }
         val page = ToolNetworkPolicy.url("https://en.wikipedia.org/wiki/Is_the_Order_a_Rabbit%3F")
-        val guarded = ToolSafeDns(false, delegate, page)
+        val guarded = ToolSafeDns(mDelegate = delegate, httpsTarget = page)
         assertEquals(addresses, guarded.lookup(page.host))
         assertThrows(ToolHttpException::class.java) { guarded.lookup("other.example") }
         assertThrows(ToolHttpException::class.java) {
             ToolSafeDns(
-                false,
-                delegate
+                mDelegate = delegate
             ).lookup(page.host)
         }
 
@@ -158,7 +157,7 @@ class HttpToolBoundaryTest {
         ).forEach {
             val target = ToolNetworkPolicy.url(it)
             assertThrows(ToolHttpException::class.java) {
-                ToolSafeDns(false, delegate, target).lookup(target.host)
+                ToolSafeDns(mDelegate = delegate, httpsTarget = target).lookup(target.host)
             }
         }
     }
@@ -185,7 +184,7 @@ class HttpToolBoundaryTest {
                     ).map(InetAddress::getByName)
             }
             val error = assertThrows(ToolHttpException::class.java) {
-                ToolSafeDns(false, delegate, page).lookup(page.host)
+                ToolSafeDns(mDelegate = delegate, httpsTarget = page).lookup(page.host)
             }
             assertEquals(ToolErrorCode.HTTP_ADDRESS_BLOCKED, error.code)
         }
@@ -202,10 +201,9 @@ class HttpToolBoundaryTest {
                 else listOf(InetAddress.getByName("8.8.8.8"), InetAddress.getByName("127.0.0.1"))
             }
         }
-        val guarded = ToolSafeDns(false, delegate)
+        val guarded = ToolSafeDns(delegate)
         assertEquals(1, guarded.lookup("fixture.invalid").size)
         assertThrows(ToolHttpException::class.java) { guarded.lookup("fixture.invalid") }
-        assertEquals(2, ToolSafeDns(true, delegate).lookup("fixture.invalid").size)
     }
 
     @Test
@@ -223,7 +221,6 @@ class HttpToolBoundaryTest {
             """{"headers":{"Authorization":"Bearer secret"}}""",
             """{"headers":{"Host":"other.example"}}""",
             """{"query":{"access_token":"secret"}}""",
-            """{"allowPrivateAddresses":"true"}""",
             """{"maxResponseBytes":2097153}""",
         ).forEach { raw -> assertThrows(Exception::class.java) { HttpToolConfigCodec.connection(raw) } }
         assertThrows(Exception::class.java) { HttpToolConfigCodec.mapping("""{"bindings":[{"argument":"/url","target":"url","path":"host"}]}""") }
@@ -291,7 +288,7 @@ class HttpToolBoundaryTest {
         )
         val remote = ToolHttpPayload("""{"error":{"token":"private"}}""", "application/json")
         assertEquals(
-            ToolResult.RecoverableError("http_remote_error", httpStatus = 200),
+            ToolResult.RecoverableError(code = "http_remote_error", httpStatus = 200),
             HttpToolResultCodec.map(remote, HttpToolMapping(errorPath = "/error"), 0)
         )
         val cursor = ToolHttpPayload(

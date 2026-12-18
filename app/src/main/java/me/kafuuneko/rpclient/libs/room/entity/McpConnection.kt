@@ -18,5 +18,4 @@ data class McpConnection(
     val credentialRef: String?,
     @ColumnInfo(defaultValue = "''") val displayUrl: String = "",
     @ColumnInfo(defaultValue = "'streamable_http'") val transport: String = "streamable_http",
-    @ColumnInfo(defaultValue = "0") val allowLocal: Boolean = false,
 )

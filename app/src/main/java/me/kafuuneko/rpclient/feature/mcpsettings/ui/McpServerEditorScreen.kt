@@ -62,7 +62,6 @@ import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
-import me.kafuuneko.rpclient.ui.widgets.PageSwitch
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpPanel
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
@@ -87,7 +86,7 @@ internal fun McpServerEditorScreen(
 ) {
     // 敏感认证输入仅存活于当前组合实例，离开编辑页即释放。
     var bearerInput by remember(state.existingId) { mutableStateOf("") }
-    var bearerVisible by remember(state.existingId) { mutableStateOf(false) }
+    var bearerVisible by remember(state.existingId) { mutableStateOf(value = false) }
     var headerRows by remember(state.existingId) {
         mutableStateOf<List<Pair<String, String>>>(emptyList())
     }
@@ -97,7 +96,7 @@ internal fun McpServerEditorScreen(
 
     // 保存时表单可能停在请求头区域，确保顶部的校验提示进入视口。
     val listState = rememberLazyListState()
-    LaunchedEffect(state.validationError, busy) {
+    LaunchedEffect(key1 = state.validationError, key2 = busy) {
         if (!busy && state.validationError != null) listState.scrollToItem(0)
     }
     val canSave = !busy && state.name.isNotBlank() && state.url.isNotBlank()
@@ -118,7 +117,7 @@ internal fun McpServerEditorScreen(
     ) {
         AppTopBar(
             title = stringResource(
-                if (state.isEditing) R.string.mcp_edit_server else R.string.mcp_add_server,
+                id = if (state.isEditing) R.string.mcp_edit_server else R.string.mcp_add_server,
             ),
             onBack = { McpSettingsUiIntent.Back.emit() },
             actions = {
@@ -184,14 +183,6 @@ internal fun McpServerEditorScreen(
                     onToggleHeadersExpanded = { headersExpanded = !headersExpanded },
                     headerRows = headerRows,
                     onHeaderRowsChange = { headerRows = it },
-                    emit = emit,
-                )
-            }
-
-            item(key = "editor-network") {
-                EditorNetworkSafetyPanel(
-                    state = state,
-                    busy = busy,
                     emit = emit,
                 )
             }
@@ -398,7 +389,7 @@ private fun BearerCredentialSection(
                 }
                 Text(
                     text = stringResource(
-                        if (bearerMode == McpSecretEditMode.Clear) {
+                        id = if (bearerMode == McpSecretEditMode.Clear) {
                             R.string.mcp_api_key_cleared_hint
                         } else {
                             R.string.mcp_api_key_keep_hint
@@ -563,9 +554,11 @@ private fun CustomHeadersSection(
                                     stringResource(R.string.mcp_custom_headers_cleared_hint)
                                 } else {
                                     stringResource(
-                                        R.string.mcp_custom_headers_saved_summary,
-                                        existingHeaderNames.size,
-                                        existingHeaderNames.joinToString(", "),
+                                        id = R.string.mcp_custom_headers_saved_summary,
+                                        formatArgs = arrayOf(
+                                            existingHeaderNames.size,
+                                            existingHeaderNames.joinToString(", ")
+                                        ),
                                     )
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -691,55 +684,6 @@ private fun CustomHeadersSection(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/**
- * 网络与安全面板：显式控制局域网/HTTP 放行。
- *
- * @param state 当前服务器的编辑草稿。
- * @param busy 是否正在处理后台操作。
- * @param emit 将用户操作交回页面处理的回调。
- */
-@Composable
-private fun EditorNetworkSafetyPanel(
-    state: McpSettingsPageState.Editor,
-    busy: Boolean,
-    emit: McpSettingsUiIntent.() -> Unit,
-) {
-    // 此开关只决定本连接的地址范围，系统授权仍由宿主单独处理。
-    RpPanel {
-        RpSectionHeader(title = stringResource(R.string.mcp_network_security_section))
-        AppSurface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !busy) {
-                        McpSettingsUiIntent.ToggleEditorAllowLocal(!state.allowLocal).emit()
-                    }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.tool_settings_allow_private),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                PageSwitch(
-                    checked = state.allowLocal,
-                    enabled = !busy,
-                    onCheckedChange = { checked ->
-                        McpSettingsUiIntent.ToggleEditorAllowLocal(checked).emit()
-                    },
-                )
             }
         }
     }

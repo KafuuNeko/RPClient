@@ -93,7 +93,7 @@ class McpClientTest {
             val method = msg["method"].asString
             methods.add(method)
             when (method) {
-                "server/discover" -> exchange.respond("legacy", status = 400)
+                "server/discover" -> exchange.respond(text = "legacy", status = 400)
                 "initialize" -> {
                     exchange.responseHeaders.add("Mcp-Session-Id", "fixture-session")
                     val result = jsonObject(
@@ -108,9 +108,9 @@ class McpClientTest {
                     require(exchange.requestHeaders.getFirst("MCP-Protocol-Version") == "2025-06-18")
                     if (method == "notifications/initialized") {
                         // 兼容真实服务对通知返回 200 OK 而非 202 Accepted 的情况。
-                        exchange.respond("", status = 200)
+                        exchange.respond(text = "", status = 200)
                     } else if (method == "tools/call") {
-                        exchange.respond("", status = 503)
+                        exchange.respond(text = "", status = 503)
                     } else {
                         exchange.respond(
                             rpcResult(msg["id"], jsonObject("tools" to JsonArray()))
@@ -147,7 +147,7 @@ class McpClientTest {
             val method = msg["method"]?.asString ?: exchange.requestMethod
             requests.add(method)
             when (method) {
-                "server/discover" -> exchange.respond("legacy", status = 400)
+                "server/discover" -> exchange.respond(text = "legacy", status = 400)
                 "initialize" -> {
                     exchange.responseHeaders.add("Mcp-Session-Id", "fixture-session")
                     val result = jsonObject(
@@ -217,7 +217,7 @@ class McpClientTest {
             server.createContext("/messages") { exchange ->
                 exchange.use {
                     val body = it.requestBody.bufferedReader().readText()
-                    val msg = AgentJson.parse(body, maxDepth = 32).asJsonObject
+                    val msg = AgentJson.parse(raw = body, maxDepth = 32).asJsonObject
                     val method = msg.stringOrNull("method").orEmpty()
                     methods.add(method)
                     it.sendResponseHeaders(202, -1)
@@ -273,7 +273,6 @@ class McpClientTest {
                     url = "http://127.0.0.1:${server.address.port}/sse",
                     bearer = "",
                     custom = "",
-                    local = true,
                     transport = McpTransportType.LegacySse,
                 )
                 val client = McpClient(McpEndpoint.decode(binding))
@@ -309,7 +308,6 @@ class McpClientTest {
                     url = "http://127.0.0.1:${server.address.port}/evil-sse",
                     bearer = "",
                     custom = "",
-                    local = true,
                     transport = McpTransportType.LegacySse,
                 )
                 val evilClient = McpClient(McpEndpoint.decode(evilBinding))
@@ -592,36 +590,36 @@ class McpClientTest {
         }
 
     @Test
-    fun endpointAllowsVpnFakeIpForHttpsDomainsButBlocksLiteralFakeIpAndShortHeaderRedaction() {
+    fun fixedMcpRequiresHttpsOnlyOutsideLocalNetworkAndRedactsSecrets() {
         val publicEndpoint = McpEndpoint.decode(
             McpEndpoint.binding(
                 url = "https://mcp.deepwiki.com/mcp",
                 bearer = "secret-token-1234",
                 customHeaders = listOf("X-Org" to "1"),
-                local = false,
             )
         )
-        // 非字面量 HTTPS 域名兼容 TUN VPN 的 Fake-IP（198.18.0.0/15），但仍阻断私网与回环地址。
-        publicEndpoint.checkAddress(InetAddress.getByName("198.18.0.5"))
-        assertThrows(McpException::class.java) {
-            publicEndpoint.checkAddress(InetAddress.getByName("127.0.0.1"))
+        // 明文传输需要在实际 DNS 解析时核对地址，数字 IP 在解析配置时检查。
+        val local = McpEndpoint.decode(
+            McpEndpoint.binding(
+                url = "http://nas.local/mcp",
+                bearer = "",
+                custom = ""
+            )
+        )
+        local.checkTransport(InetAddress.getByName("192.168.1.1"))
+        local.checkTransport(InetAddress.getByName("fd00::1"))
+        val domainError = assertThrows(McpException::class.java) {
+            local.checkTransport(InetAddress.getByName("8.8.8.8"))
         }
-        assertThrows(McpException::class.java) {
-            publicEndpoint.checkAddress(InetAddress.getByName("192.168.1.1"))
+        assertEquals(McpErrorCode.HttpsRequired, domainError.code)
+        val literalError = assertThrows(McpException::class.java) {
+            McpEndpoint.binding(url = "http://8.8.8.8/mcp", bearer = "", custom = "")
         }
-        // 字面量 Fake-IP 或未授权局域网的 HTTP 地址仍被拒绝。
-        val literalFakeIpError = assertThrows(McpException::class.java) {
-            McpEndpoint.binding("https://198.18.0.5/mcp", "", "", false)
-        }
-        assertEquals(McpErrorCode.AddressBlocked, literalFakeIpError.code)
-        val httpPublicError = assertThrows(McpException::class.java) {
-            McpEndpoint.binding("http://mcp.deepwiki.com/mcp", "", "", false)
-        }
-        assertEquals(McpErrorCode.HttpsRequired, httpPublicError.code)
+        assertEquals(McpErrorCode.HttpsRequired, literalError.code)
 
         // 短小非敏感自定义头不会误伤普通工具文案，但 Bearer 密钥始终脱敏。
         val redacted = publicEndpoint.redact(
-            jsonObject("text" to "Page 1 with secret-token-1234"),
+            value = jsonObject("text" to "Page 1 with secret-token-1234"),
             session = null,
         ).asJsonObject
         assertEquals("Page 1 with [redacted]", redacted.stringOrNull("text"))
@@ -653,7 +651,7 @@ class McpClientTest {
     @Test
     fun remoteWeatherAndNewsConstraintsHoldBeforeDispatch(): Unit = runBlocking {
         val definitions = AgentJson.parse(
-            """
+            raw = """
             [
               {
                 "name": "current_weather",
@@ -794,7 +792,7 @@ class McpClientTest {
                 val message = if (body.isEmpty()) {
                     JsonObject()
                 } else {
-                    AgentJson.parse(body, maxDepth = 32).asJsonObject
+                    AgentJson.parse(raw = body, maxDepth = 32).asJsonObject
                 }
                 reply(it, message)
             }
@@ -802,7 +800,11 @@ class McpClientTest {
         server.start()
         try {
             val binding =
-                McpEndpoint.binding("http://127.0.0.1:${server.address.port}", "", "", true)
+                McpEndpoint.binding(
+                    url = "http://127.0.0.1:${server.address.port}",
+                    bearer = "",
+                    custom = ""
+                )
             val client = McpClient(McpEndpoint.decode(binding))
             try {
                 test(client)

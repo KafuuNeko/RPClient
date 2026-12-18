@@ -28,6 +28,7 @@ internal class WebPageReader private constructor(
     private val mFields: List<String>?,
     private val mFind: String,
     private val mOffset: Int,
+    val allowPrivateNetworkAccess: Boolean,
 ) {
     val metadataOnly: Boolean get() = mFields?.isEmpty() == true
 
@@ -50,7 +51,10 @@ internal class WebPageReader private constructor(
             Regex("""(?i)(og:(image|video|audio|url)(:url|:secure_url)?|twitter:(image|player)(:src)?)""")
 
         /** 校验可移植的 CSS 子集，同时拒绝隐藏表单值和事件属性。 */
-        fun parse(arguments: JsonObject): WebPageReader {
+        fun parse(
+            arguments: JsonObject,
+            allowPrivateNetworkAccess: Boolean = false
+        ): WebPageReader {
             val selector = arguments["select"]?.asString?.trim().orEmpty()
             val fields =
                 arguments["fields"]?.asJsonArray?.map { it.asString.lowercase() }?.distinct()
@@ -62,8 +66,8 @@ internal class WebPageReader private constructor(
                         !mPart.matcher(it).matches()
                     }) {
                     throw ToolPreparationException(
-                        ToolErrorCode.INVALID_TOOL_ARGUMENTS,
-                        "Use simple CSS tags, classes, attributes or descendants."
+                        code = ToolErrorCode.INVALID_TOOL_ARGUMENTS,
+                        hint = "Use simple CSS tags, classes, attributes or descendants."
                     )
                 }
             }
@@ -76,11 +80,17 @@ internal class WebPageReader private constructor(
                     )
                 } || selector.isEmpty() && fields.isNotEmpty())) {
                 throw ToolPreparationException(
-                    ToolErrorCode.INVALID_TOOL_ARGUMENTS,
-                    "Use select with text or public attribute names, or fields=[] for metadata."
+                    code = ToolErrorCode.INVALID_TOOL_ARGUMENTS,
+                    hint = "Use select with text or public attribute names, or fields=[] for metadata."
                 )
             }
-            return WebPageReader(selector, fields, find, arguments["page_offset"]?.asInt ?: 0)
+            return WebPageReader(
+                mSelector = selector,
+                mFields = fields,
+                mFind = find,
+                mOffset = arguments["page_offset"]?.asInt ?: 0,
+                allowPrivateNetworkAccess = allowPrivateNetworkAccess
+            )
         }
     }
 
@@ -100,14 +110,14 @@ internal class WebPageReader private constructor(
                 429 -> ToolErrorCode.HTTP_RATE_LIMITED
                 else -> ToolErrorCode.HTTP_STATUS_ERROR
             }
-            return ToolResult.RecoverableError(code, httpStatus = payload.status)
+            return ToolResult.RecoverableError(code = code, httpStatus = payload.status)
         }
         if (payload.metadataOnly || metadataOnly) return session.metadata(data)
         // 普通正文不重复传输请求中的长地址，提取到的链接已解析为绝对地址。
         data.remove("finalUrl")
         if (payload.contentType !in setOf("text/html", "application/xhtml+xml")) {
             if (mSelector.isNotEmpty()) return ToolResult.RecoverableError(ToolErrorCode.HTTP_UNSUPPORTED_CONTENT)
-            return session.text(data, findText(payload.text), mOffset)
+            return session.text(metadata = data, text = findText(payload.text), offset = mOffset)
         }
         val document = Jsoup.parse(payload.text, payload.finalUrl.orEmpty())
         document.title().takeIf { it.isNotBlank() }
@@ -118,13 +128,21 @@ internal class WebPageReader private constructor(
             .remove()
         val body = document.body()
         if (scripts && body.text().length < 80) data.addProperty("mayRequireJS", true)
-        if (mSelector.isNotEmpty()) return select(document, session, data)
+        if (mSelector.isNotEmpty()) return select(
+            document = document,
+            session = session,
+            data = data
+        )
         // 就地保留短链接，长地址可通过选择器完整读取。
         body.select("a[href]").take(8).forEach { link ->
-            resolve(link, link.attr("href"))?.takeIf { it.length <= 120 }
+            resolve(node = link, value = link.attr("href"))?.takeIf { it.length <= 120 }
                 ?.let { link.appendText(" <$it>") }
         }
-        return session.text(data, findText(html.extract(body.html())), mOffset)
+        return session.text(
+            metadata = data,
+            text = findText(html.extract(body.html())),
+            offset = mOffset
+        )
     }
 
     private fun select(document: Document, session: WebToolSession, data: JsonObject): ToolResult {
@@ -133,8 +151,8 @@ internal class WebPageReader private constructor(
             document.select(mSelector)
         } catch (_: IllegalArgumentException) {
             return ToolResult.RecoverableError(
-                ToolErrorCode.INVALID_TOOL_ARGUMENTS,
-                "Invalid CSS selector"
+                code = ToolErrorCode.INVALID_TOOL_ARGUMENTS,
+                hint = "Invalid CSS selector"
             )
         }
         // 字段名只传一次。按投影结果筛选后再应用偏移，避免漏行或重复行。
@@ -146,10 +164,17 @@ internal class WebPageReader private constructor(
             data.addProperty("tags", tags.joinToString(" "))
         }
         val rows = matches.asSequence().map { node ->
-            fields.map { field -> extract(node, field) }
-        }.filter { row -> row.any { it.isNotBlank() && it.contains(mFind, ignoreCase = true) } }
+            fields.map { field -> extract(node = node, field = field) }
+        }.filter { row ->
+            row.any {
+                it.isNotBlank() && it.contains(
+                    other = mFind,
+                    ignoreCase = true
+                )
+            }
+        }
             .drop(mOffset).map { row -> JsonArray().apply { row.forEach { add(it) } } }
-        return session.rows(data, rows, mOffset)
+        return session.rows(metadata = data, rows = rows, offset = mOffset)
     }
 
     private fun extract(node: Element, field: String): String {
@@ -159,7 +184,7 @@ internal class WebPageReader private constructor(
         if (field in mUrlFields || field == "content" && mMetaUrl.matches(
                 node.attr("property").ifEmpty { node.attr("name") }
             )
-        ) return resolve(node, value).orEmpty()
+        ) return resolve(node = node, value = value).orEmpty()
         if (field != "srcset" && field != "data-srcset") return value
         // 候选 URL 中允许逗号，描述符与下一候选之间才是分隔符。
         val candidates = mutableListOf<String>()
@@ -172,7 +197,10 @@ internal class WebPageReader private constructor(
             val end = if (raw.endsWith(',')) index else value.indexOf(',', index).takeIf { it >= 0 }
                 ?: value.length
             val descriptor = value.substring(index, end).trim()
-            resolve(node, raw.trimEnd(','))?.let { candidates += "$it $descriptor".trimEnd() }
+            resolve(
+                node = node,
+                value = raw.trimEnd(',')
+            )?.let { candidates += "$it $descriptor".trimEnd() }
             index = end
         }
         return candidates.joinToString(", ")
@@ -182,8 +210,9 @@ internal class WebPageReader private constructor(
         if (value.isBlank()) return null
         val url = node.baseUri().toHttpUrlOrNull()?.resolve(value) ?: value.toHttpUrlOrNull()
         ?: return null
-        if (url.username.isNotEmpty() || url.password.isNotEmpty() || ToolNetworkPolicy.isNonPublicLiteral(
-                url.host
+        if (!ToolNetworkPolicy.acceptsLink(
+                url = url,
+                allowPrivate = allowPrivateNetworkAccess
             )
         ) return null
         return url.toString()
@@ -195,7 +224,7 @@ internal class WebPageReader private constructor(
         return buildString {
             var end = 0
             while (end < text.length) {
-                val hit = text.indexOf(mFind, end, ignoreCase = true)
+                val hit = text.indexOf(string = mFind, startIndex = end, ignoreCase = true)
                 if (hit < 0) break
                 var start = maxOf(end, hit - 140)
                 if (text[start].isLowSurrogate()) start--

@@ -288,8 +288,8 @@ class AgentRuntimeIntegrationTest {
             mDatabase.getChatMessageDao().updateMessageContent(id, "Go west.")
             val failure = runCatching {
                 mManager.resume(
-                    mConversation,
-                    "North",
+                    conversation = mConversation,
+                    answer = "North",
                     confirmed = false,
                     expectedInvocationId = waiting.invocationId
                 )
@@ -316,10 +316,10 @@ class AgentRuntimeIntegrationTest {
         val groupRun = mRuns.observe(group).first().single().id
 
         // 等待确认时不能提前释放，提交后只清理实际级联删除的单聊。
-        assertFalse(lifecycle.deleteCharacters(listOf(mCharacterId), chatsConfirmed = false))
+        assertFalse(lifecycle.deleteCharacters(ids = listOf(mCharacterId), chatsConfirmed = false))
         assertNotNull(mManager.inspection(mConversation))
         assertNotNull(progress.get(mConversation, singleRun))
-        assertTrue(lifecycle.deleteCharacters(listOf(mCharacterId), chatsConfirmed = true))
+        assertTrue(lifecycle.deleteCharacters(ids = listOf(mCharacterId), chatsConfirmed = true))
         assertNull(mManager.inspection(mConversation))
         assertNull(progress.get(mConversation, singleRun))
         assertNotNull(mManager.inspection(group))
@@ -377,7 +377,7 @@ class AgentRuntimeIntegrationTest {
             )
         }.use { server ->
             val omitted = PromptOmittedItem(
-                source = PromptSource(PromptSourceKind.WorldInfo, referenceId = 42),
+                source = PromptSource(kind = PromptSourceKind.WorldInfo, referenceId = 42),
                 tokenCount = 75,
                 reason = PromptOmissionReason.WorldInfoBudget,
             )
@@ -536,7 +536,11 @@ class AgentRuntimeIntegrationTest {
                 AgentJson.parse(get<SceneStateRepository>().get(mConversation).stateJson).asJsonObject["location"].asString
             )
             val panel =
-                get<AgentUiCoordinator>().load(mConversation, AgentUiState(), settings = true)
+                get<AgentUiCoordinator>().load(
+                    conversation = mConversation,
+                    previous = AgentUiState(),
+                    settings = true
+                )
             assertEquals(
                 "gate",
                 panel.sceneSections.single { it.titleRes == R.string.agent_location }.rows.single().title
@@ -725,7 +729,7 @@ class AgentRuntimeIntegrationTest {
                         )
                     )
                 )
-            ) else AgentHttpServer.Reply("", stream = true, hold = true)
+            ) else AgentHttpServer.Reply(body = "", stream = true, hold = true)
         }.use { server ->
             val executing = async { mManager.run(input(provider(server)).copy(streaming = false)) }
             withTimeout(4000) {
@@ -1164,7 +1168,7 @@ class AgentRuntimeIntegrationTest {
     @Test
     fun activeTimeoutIsDistinctFromPlayerCancellation(): Unit = runBlocking {
         mRuns.updateTestPolicy { it.copy(maxActiveMillis = 1200) }
-        AgentHttpServer { _, _ -> AgentHttpServer.Reply("", hold = true) }.use { server ->
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(body = "", hold = true) }.use { server ->
             val result = runCatching { mManager.run(input(provider(server))) }
             assertTrue(result.exceptionOrNull() is AgentActiveTimeLimit)
             val run = mRuns.observe(mConversation).first().first()
@@ -1187,12 +1191,12 @@ class AgentRuntimeIntegrationTest {
             val history = (1L..40L).map { id ->
                 PromptMessageDraft(
                     LLMMessageRole.User, "The traveller crosses a bridge. ".repeat(80) + id,
-                    PromptSource(PromptSourceKind.ChatHistory, referenceId = id), 100, true,
+                    PromptSource(kind = PromptSourceKind.ChatHistory, referenceId = id), 100, true,
                 )
             } + PromptMessageDraft(
                 LLMMessageRole.User,
                 "Latest gate question",
-                PromptSource(PromptSourceKind.ChatHistory, referenceId = 41),
+                PromptSource(kind = PromptSourceKind.ChatHistory, referenceId = 41),
                 100,
                 false
             )
@@ -1227,7 +1231,7 @@ class AgentRuntimeIntegrationTest {
                 composer.inputTokens(plan, composer.request(plan)).toInt() + MIN_EXCHANGE_TOKENS
             val provider = initial.provider.copy(contextTokens = limit + initial.provider.maxTokens)
             val fitted = composer.reserveExchange(
-                plan.copy(input = plan.input.copy(provider = provider)),
+                plan = plan.copy(input = plan.input.copy(provider = provider)),
                 reserve = MIN_EXCHANGE_TOKENS
             )
             val request = composer.request(fitted)
@@ -1305,7 +1309,7 @@ class AgentRuntimeIntegrationTest {
             PromptMessageDraft(
                 if (id % 2 == 0L) LLMMessageRole.Assistant else LLMMessageRole.User,
                 "Historical event $id. " + "They travelled along the river. ".repeat(if (id <= 4) 28 else 0),
-                PromptSource(PromptSourceKind.ChatHistory, referenceId = id), 100, true,
+                PromptSource(kind = PromptSourceKind.ChatHistory, referenceId = id), 100, true,
             )
         }
         return base.copy(
@@ -1342,7 +1346,7 @@ class AgentRuntimeIntegrationTest {
                 MemoryDraft("A wagon passed the village at noon " + it)
             )
         }
-        repository.save(target, MemoryDraft(privateFact, privateCharacterId = mOtherId))
+        repository.save(target, MemoryDraft(body = privateFact, privateCharacterId = mOtherId))
         AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("The innkeeper answers.")) }.use { server ->
             val base = input(provider(server))
             mManager.run(
@@ -1442,7 +1446,11 @@ class AgentRuntimeIntegrationTest {
             }
             assertEquals(1, server.requests.size)
             val resumed =
-                mManager.resume(group, "PRIVATE_ANSWER_SENTINEL", confirmed = false).input
+                mManager.resume(
+                    conversation = group,
+                    answer = "PRIVATE_ANSWER_SENTINEL",
+                    confirmed = false
+                ).input
             assertEquals(input.remainingSpeakers, resumed.remainingSpeakers)
             assertEquals(input.groupSchedule, resumed.groupSchedule)
             assertEquals(input.batchId, resumed.batchId)
@@ -1662,7 +1670,7 @@ class AgentRuntimeIntegrationTest {
             val initial = input(provider(server))
             assertTrue(runCatching { mManager.run(initial) }.exceptionOrNull() is AgentWaitingForUser)
             val run = requireNotNull(mManager.waiting(mConversation))
-            mManager.resume(mConversation, "", confirmed = false)
+            mManager.resume(conversation = mConversation, answer = "", confirmed = false)
             // 回放使用原调用的恢复结果，未获得批准的写入不会出现在最终提交里。
             val result = server.requests[1].getAsJsonArray("messages")
                 .last { it.asJsonObject["role"].asString == "tool" }.asJsonObject
@@ -1890,7 +1898,7 @@ class AgentRuntimeIntegrationTest {
         val methods = java.util.concurrent.CopyOnWriteArrayList<String>()
         var description = "Read the map"
         ToolFixtureServer { request ->
-            val msg = AgentJson.parse(request.body, maxDepth = 32).asJsonObject
+            val msg = AgentJson.parse(raw = request.body, maxDepth = 32).asJsonObject
             val method = msg["method"].asString
             methods.add(method)
             val result = when (method) {
@@ -1938,10 +1946,9 @@ class AgentRuntimeIntegrationTest {
                 null,
                 "Map server",
                 McpEndpoint.binding(
-                    endpoint.url.replace("tool.fixture", "127.0.0.1"),
-                    "test-token",
-                    "",
-                    true
+                    url = endpoint.url.replace("tool.fixture", "127.0.0.1"),
+                    bearer = "test-token",
+                    custom = ""
                 )
             )
             val row = repo.listings().single().connection
@@ -2060,6 +2067,50 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 连续调用使用最新策略，撤权后不能通过分页缓存取回私网内容。 */
+    @Test
+    fun dynamicUrlFollowsCurrentPolicyAndCacheScope(): Unit = runBlocking {
+        val configs = get<ToolConfigRepository>()
+        val reader = configs.template(readUrl = true)
+        configs.save(reader)
+        mRuns.updateTestPolicy {
+            it.copy(
+                toolOverridesJson = mRuns.onlyTestTools("http.${reader.id}"),
+                allowPrivateNetworkAccess = false
+            )
+        }
+        ToolFixtureServer {
+            ToolFixtureServer.Reply(
+                body = "private-page",
+                type = "text/plain"
+            )
+        }.use { server ->
+            val url = server.url.replace("tool.fixture", "127.0.0.1")
+            AgentHttpServer { index, _ ->
+                // 变换查找参数以复用同一 URL 的原始响应，避免重复请求保护提前结束运行。
+                if (index in 2..3) runBlocking {
+                    mRuns.updateTestPolicy { it.copy(allowPrivateNetworkAccess = index == 2) }
+                }
+                val response = if (index <= 3) {
+                    val find = listOf("private", "page", "private-page")[index - 1]
+                    call(name = reader.name, args = jsonObject("url" to url, "find" to find))
+                } else text("done")
+                AgentHttpServer.Reply(response)
+            }.use { model ->
+                mManager.run(input(provider(model)))
+                val results = model.requests.drop(1).map {
+                    it.getAsJsonArray("messages").last { message ->
+                        message.asJsonObject["role"].asString == "tool"
+                    }.asJsonObject["content"].asString
+                }
+                assertTrue(results[0].contains("http_address_blocked"))
+                assertTrue(results[1].contains("private-page"))
+                assertTrue(results[2].contains("http_address_blocked"))
+                assertEquals(1, server.requests.size)
+            }
+        }
+    }
+
     /** DuckDuckGo 通过统一入口搜索，网页属性读取可复用同一页面并验证二进制响应。 */
     @Test
     fun defaultSearchAndReaderShareOneBoundedWebWorkflow(): Unit = runBlocking {
@@ -2164,7 +2215,7 @@ class AgentRuntimeIntegrationTest {
                     "Search",
                     HttpToolConfigCodec.encode(
                         HttpToolConnection(
-                            external.url,
+                            url = external.url,
                             authMode = "Bearer",
                             credentialRef = reference
                         )
@@ -2304,7 +2355,7 @@ class AgentRuntimeIntegrationTest {
             val configs = get<ToolConfigRepository>()
             val connection = ToolConnection(
                 UUID.randomUUID().toString(), "Search",
-                HttpToolConfigCodec.encode(HttpToolConnection(server.url, method = "POST")),
+                HttpToolConfigCodec.encode(HttpToolConnection(url = server.url, method = "POST")),
             )
             val tool = configs.template(readUrl = false).copy(
                 connectionId = connection.id,
@@ -2350,7 +2401,7 @@ class AgentRuntimeIntegrationTest {
             val invoker = get<HttpToolInvoker>()
             val connection = ToolConnection(
                 UUID.randomUUID().toString(), "Writer",
-                HttpToolConfigCodec.encode(HttpToolConnection(server.url, method = "POST")),
+                HttpToolConfigCodec.encode(HttpToolConnection(url = server.url, method = "POST")),
             )
             val tool = get<ToolConfigRepository>().template(false)
                 .copy(connectionId = connection.id, mappingJson = "{}")
@@ -2361,12 +2412,23 @@ class AgentRuntimeIntegrationTest {
                 ).parameters.properties
             )
             val result =
-                invoker.plan(tool, connection, JsonObject()).execute() as ToolResult.Success
+                invoker.plan(
+                    tool = tool,
+                    connection = connection,
+                    arguments = JsonObject(),
+                    allowPrivateNetworkAccess = false
+                )
+                    .execute() as ToolResult.Success
             assertTrue(result.truncated)
             assertNull(result.nextCursor)
             assertFalse(result.data.has("nextPageOffset"))
             val failure = runCatching {
-                invoker.plan(tool, connection, jsonObject("page_offset" to 20))
+                invoker.plan(
+                    tool = tool,
+                    connection = connection,
+                    arguments = jsonObject("page_offset" to 20),
+                    allowPrivateNetworkAccess = false
+                )
             }.exceptionOrNull()
             assertTrue(failure is ToolPreparationException)
             assertEquals(1, server.requests.size)
@@ -2376,11 +2438,17 @@ class AgentRuntimeIntegrationTest {
                 connection.copy(configJson = HttpToolConfigCodec.encode(HttpToolConnection(server.url)))
             assertTrue(
                 "page_offset" in ToolConfigCodec.definition(
-                    tool,
-                    read
+                    tool = tool,
+                    connection = read
                 ).parameters.properties
             )
-            val page = invoker.plan(tool, read, JsonObject()).execute() as ToolResult.Success
+            val page = invoker.plan(
+                tool = tool,
+                connection = read,
+                arguments = JsonObject(),
+                allowPrivateNetworkAccess = false
+            )
+                .execute() as ToolResult.Success
             assertEquals("20", page.nextCursor)
             assertEquals(20, page.data["nextPageOffset"].asInt)
         }
@@ -2397,7 +2465,7 @@ class AgentRuntimeIntegrationTest {
             val connection = ToolConnection(
                 UUID.randomUUID().toString(),
                 "Writer",
-                HttpToolConfigCodec.encode(HttpToolConnection(external.url, method = "POST"))
+                HttpToolConfigCodec.encode(HttpToolConnection(url = external.url, method = "POST"))
             )
             configurations.save(connection)
             val tool = configurations.template(false).copy(
@@ -2438,7 +2506,7 @@ class AgentRuntimeIntegrationTest {
     fun failedHttpWritePersistsUnknownOutcomeWithoutAutomaticResend(): Unit = runBlocking {
         ToolFixtureServer {
             ToolFixtureServer.Reply(
-                "{\"error\":\"private detail\"}",
+                body = "{\"error\":\"private detail\"}",
                 status = 500
             )
         }.use { external ->
@@ -2446,7 +2514,7 @@ class AgentRuntimeIntegrationTest {
             val connection = ToolConnection(
                 UUID.randomUUID().toString(),
                 "Writer",
-                HttpToolConfigCodec.encode(HttpToolConnection(external.url, method = "POST"))
+                HttpToolConfigCodec.encode(HttpToolConnection(url = external.url, method = "POST"))
             )
             configurations.save(connection)
             val tool = configurations.template(false)
@@ -2485,7 +2553,7 @@ class AgentRuntimeIntegrationTest {
     fun httpEditRequiresRebindingAcrossOrigins(): Unit = runBlocking {
         val repo = get<ToolConfigRepository>()
         val config = HttpToolConnection(
-            "https://example.org/a",
+            url = "https://example.org/a",
             headers = mapOf("X-Mode" to "test"),
             credentialRef = UUID.randomUUID().toString(),
         )
@@ -2493,7 +2561,10 @@ class AgentRuntimeIntegrationTest {
             ToolConnection(UUID.randomUUID().toString(), "Test", HttpToolConfigCodec.encode(config))
         repo.save(row)
         val sameOrigin = config.copy(url = "https://example.org:443/b", headers = emptyMap())
-        repo.save(row.copy(configJson = HttpToolConfigCodec.encode(sameOrigin)), keepHeaders = true)
+        repo.save(
+            value = row.copy(configJson = HttpToolConfigCodec.encode(sameOrigin)),
+            keepHeaders = true
+        )
         assertEquals(
             config.headers,
             HttpToolConfigCodec.connection(repo.connection(row.id)!!.configJson).headers
@@ -2520,7 +2591,7 @@ class AgentRuntimeIntegrationTest {
         val repo = get<McpRepository>()
         val input = McpServerSaveInput(
             existingId = null, name = "Test", url = "https://a.example.org/mcp",
-            transport = McpTransportType.StreamableHttp, allowLocal = false,
+            transport = McpTransportType.StreamableHttp,
             bearerMode = McpSecretEditMode.Replace, bearerValue = "fixture",
             headersMode = McpSecretEditMode.Replace, customHeaders = listOf("X-Mode" to "test"),
         )
@@ -2566,18 +2637,17 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
-    /** 导入不继承启用状态、本机密钥和私网授权，任何坏工具都回滚同包的连接写入。 */
+    /** 导入不继承启用状态、本机密钥，任何坏工具都回滚同包的连接写入。 */
     @Test
     fun configImportRemapsIdentityAndRejectsPartialPackages(): Unit = runBlocking {
         val configurations = get<ToolConfigRepository>()
         val connection = ToolConnection(
-            UUID.randomUUID().toString(),
-            "Connection",
-            HttpToolConfigCodec.encode(
+            id = UUID.randomUUID().toString(),
+            name = "Connection",
+            configJson = HttpToolConfigCodec.encode(
                 HttpToolConnection(
-                    "https://example.com",
+                    url = "https://example.com",
                     credentialRef = UUID.randomUUID().toString(),
-                    allowPrivateAddresses = true,
                 )
             )
         )
@@ -2595,7 +2665,6 @@ class AgentRuntimeIntegrationTest {
         val importedConfig = HttpToolConfigCodec.connection(imported.configJson)
         assertFalse(imported.enabled)
         assertNull(importedConfig.credentialRef)
-        assertFalse(importedConfig.allowPrivateAddresses)
         val importedTool = configurations.tools().single { it.connectionId == imported.id }
         assertFalse(importedTool.enabled)
         assertEquals(
@@ -2641,8 +2710,11 @@ class AgentRuntimeIntegrationTest {
                         parameters = ToolSchema(
                             type = ToolSchema.Type.Object,
                             properties = linkedMapOf(
-                                "evidence" to ToolSchema(ToolSchema.Type.String, minLength = 1),
-                                "tag" to ToolSchema(ToolSchema.Type.String, minLength = 1),
+                                "evidence" to ToolSchema(
+                                    type = ToolSchema.Type.String,
+                                    minLength = 1
+                                ),
+                                "tag" to ToolSchema(type = ToolSchema.Type.String, minLength = 1),
                             ),
                             required = setOf("evidence"),
                         ),
@@ -2671,7 +2743,7 @@ class AgentRuntimeIntegrationTest {
                                 addProperty("sourceMessageId", 0L)
                             }
                             return LocalChangePlan(
-                                ToolResult.Success(
+                                result = ToolResult.Success(
                                     jsonObject("staged" to true),
                                     ToolWriteDisposition.Proposed,
                                 ),
@@ -2899,15 +2971,20 @@ class AgentRuntimeIntegrationTest {
             get<LLMRepository>().saveProvider(changed)
             get<ToolCallingCapabilityResolver>().record(
                 changed.toConfig(),
-                listOf(LLMAvailableModel(changed.model, supportedParameters = setOf("temperature")))
+                listOf(
+                    LLMAvailableModel(
+                        id = changed.model,
+                        supportedParameters = setOf("temperature")
+                    )
+                )
             )
 
             // 无效的旧操作既未回答问题，也未撤销仍可恢复的原任务。
             val waiting = requireNotNull(mManager.waiting(mConversation))
             val stale = runCatching {
                 mManager.resume(
-                    mConversation,
-                    "Wrong card",
+                    conversation = mConversation,
+                    answer = "Wrong card",
                     confirmed = false,
                     expectedInvocationId = "old-call"
                 )
@@ -2917,8 +2994,8 @@ class AgentRuntimeIntegrationTest {
             assertEquals(1, server.requests.size)
 
             val resumed = mManager.resume(
-                mConversation,
-                "North",
+                conversation = mConversation,
+                answer = "North",
                 confirmed = false,
                 expectedInvocationId = waiting.invocationId
             )
@@ -2933,7 +3010,7 @@ class AgentRuntimeIntegrationTest {
     fun detachedPreviewCanBeStoppedWithoutPersistingAnUnfinishedToolTurn(): Unit = runBlocking {
         val preview = "Looking for a tool result."
         AgentHttpServer { _, _ ->
-            AgentHttpServer.Reply(previewFrame(preview), stream = true, hold = true)
+            AgentHttpServer.Reply(body = previewFrame(preview), stream = true, hold = true)
         }.use { server ->
             val run = input(provider(server)).copy(streaming = true)
             val page = async { mManager.run(run) }
@@ -2954,7 +3031,7 @@ class AgentRuntimeIntegrationTest {
     fun interruptedFinalStreamSavesOnlyNewReplyText(): Unit = runBlocking {
         val preview = "The final reply begins here."
         AgentHttpServer { _, _ ->
-            AgentHttpServer.Reply(previewFrame(preview), stream = true)
+            AgentHttpServer.Reply(body = previewFrame(preview), stream = true)
         }.use { server ->
             val run = input(provider(server)).copy(streaming = true)
             val uncertain = runCatching { mManager.run(run) }
@@ -3094,11 +3171,15 @@ class AgentRuntimeIntegrationTest {
         }.use { server ->
             val base = input(provider(server))
             assertTrue(runCatching { mManager.run(base) }.exceptionOrNull() is AgentWaitingForUser)
-            mManager.resume(mConversation, "HIDDEN_ANSWER", confirmed = false)
+            mManager.resume(
+                conversation = mConversation,
+                answer = "HIDDEN_ANSWER",
+                confirmed = false
+            )
             val reply = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
             val draft = PromptMessageDraft(
                 role = LLMMessageRole.Assistant, content = reply.content,
-                source = PromptSource(PromptSourceKind.ChatHistory, referenceId = reply.id),
+                source = PromptSource(kind = PromptSourceKind.ChatHistory, referenceId = reply.id),
                 retentionPriority = 100, canDrop = true,
             )
             // 仅真实进入 Prompt 的已经提交消息可召回其工具结果。
@@ -3144,7 +3225,10 @@ class AgentRuntimeIntegrationTest {
             val edited = PromptMessageDraft(
                 role = LLMMessageRole.Assistant,
                 content = editedText,
-                source = PromptSource(PromptSourceKind.ChatHistory, referenceId = original.id),
+                source = PromptSource(
+                    kind = PromptSourceKind.ChatHistory,
+                    referenceId = original.id
+                ),
                 retentionPriority = 100,
                 canDrop = true,
             )
@@ -3174,20 +3258,20 @@ class AgentRuntimeIntegrationTest {
         "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":${JsonPrimitive(text)}}}]}\n\n"
 
     private fun input(provider: LLMProvider) = AgentTurnInput(
-        mConversation,
-        mCharacterId,
-        1,
-        provider,
-        LLMGenerationRequest(
-            listOf(LLMMessage(LLMMessageRole.User, "Continue the scene.")),
+        conversation = mConversation,
+        characterId = mCharacterId,
+        personaId = 1,
+        provider = provider,
+        request = LLMGenerationRequest(
+            messages = listOf(LLMMessage(LLMMessageRole.User, "Continue the scene.")),
             options = LLMGenerationOptions(maxTokens = 256),
             isPromptFinalized = true
         ),
-        emptyList(),
-        PromptTemplateSnapshot.defaults(),
-        emptyList(),
-        mapOf("char" to "Alice", "user" to "User"),
-        "{}",
+        drafts = emptyList(),
+        templates = PromptTemplateSnapshot.defaults(),
+        scripts = emptyList(),
+        macros = mapOf("char" to "Alice", "user" to "User"),
+        worldInfoStateJson = "{}",
         streaming = false
     )
 

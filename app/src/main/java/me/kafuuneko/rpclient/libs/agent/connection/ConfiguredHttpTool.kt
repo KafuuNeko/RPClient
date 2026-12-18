@@ -20,7 +20,7 @@ class ConfiguredHttpTool(
     private val mInvoker: HttpToolInvoker,
     private val mAvailability: ToolAvailability,
 ) : AbstractExternalTool(
-    EffectiveToolConfig(ToolConfigCodec.definition(mTool, mConnection)),
+    EffectiveToolConfig(ToolConfigCodec.definition(tool = mTool, connection = mConnection)),
     mAvailability
 ) {
     override val discoveryTerms: List<String> get() = listOfNotNull(mConnection?.name)
@@ -32,15 +32,24 @@ class ConfiguredHttpTool(
      * 固定确认时使用的目标和参数，网络请求留到派发阶段。
      *
      * @param arguments 此次调用的结构化参数。
+     * @param allowPrivateNetworkAccess 当前策略对动态目标的授权。
      * @return 请求计划；派发前再次复核授权，等待期间停用不能绕过检查。
      */
-    override suspend fun planRequest(arguments: JsonObject): ExternalRequestPlan {
-        val plan = mInvoker.plan(mTool, mConnection, arguments)
+    override suspend fun planRequest(
+        arguments: JsonObject,
+        allowPrivateNetworkAccess: Boolean
+    ): ExternalRequestPlan {
+        val plan = mInvoker.plan(
+            tool = mTool,
+            connection = mConnection,
+            arguments = arguments,
+            allowPrivateNetworkAccess = allowPrivateNetworkAccess
+        )
         return plan.copy(execute = {
             when (mAvailability.state()) {
                 ToolAvailabilityState.Revoked -> throw ToolAuthorizationRevokedException()
                 ToolAvailabilityState.NeedsConfiguration -> ToolResult.RecoverableError(
-                    ToolErrorCode.HTTP_NEEDS_CONFIGURATION
+                    code = ToolErrorCode.HTTP_NEEDS_CONFIGURATION
                 )
 
                 ToolAvailabilityState.Ready -> plan.execute()

@@ -36,48 +36,59 @@ import org.junit.Test
 /** 真实 socket 验证每跳安全边界、认证隔离、解压上限和取消，不依赖外网。 */
 class ToolHttpEngineTest {
     @Test
-    fun privateAddressRequiresExplicitConnectionPermissionAndReaderNeverInheritsIt(): Unit =
-        runBlocking {
-            // 数字 IP 会绕过 OkHttp Dns，实际请求必须仍被字面地址检查拦截。
-            Fixture { Reply("ok") }.use { server ->
-                expect("http_address_blocked") {
-                    ToolHttpEngine().execute(
-                        HttpToolConnection(server.localUrl),
-                        emptyMap(),
-                        null
-                    )
-                }
-                assertEquals(
-                    "ok",
-                    ToolHttpEngine().execute(
-                        HttpToolConnection(
-                            server.localUrl,
-                            allowPrivateAddresses = true
-                        ), emptyMap(), null
-                    ).text
-                )
-                expect("http_address_blocked") {
-                    ToolHttpEngine().execute(
-                        HttpToolConnection(
-                            server.localUrl,
-                            allowPrivateAddresses = true
-                        ), emptyMap(), null, readUrl = true
-                    )
-                }
-                assertEquals(1, server.requests.size)
+    fun fixedTargetIsAllowedButDynamicReadsAndRedirectsFollowPolicy(): Unit = runBlocking {
+        val http = ToolHttpEngine()
+        Fixture { Reply("ok") }.use { server ->
+            val config = HttpToolConnection(server.localUrl)
+            assertEquals("ok", http.execute(config = config, query = emptyMap(), body = null).text)
+            expect("http_address_blocked") {
+                http.execute(config = config, query = emptyMap(), body = null, readUrl = true)
             }
+            assertEquals(
+                "ok", http.execute(
+                    config = config,
+                    query = emptyMap(),
+                    body = null,
+                    readUrl = true,
+                    allowPrivateNetworkAccess = true
+                ).text
+            )
+
+            // 端口变化也属于跨源跳转，允许访问目标时仍需剥离原站请求头。
+            Fixture { Reply(body = "", status = 302, location = server.localUrl) }.use { origin ->
+                val redirect =
+                    HttpToolConnection(
+                        url = origin.localUrl,
+                        headers = mapOf("X-Origin" to "secret")
+                    )
+                expect("http_address_blocked") {
+                    http.execute(
+                        config = redirect,
+                        query = emptyMap(),
+                        body = null
+                    )
+                }
+                http.execute(
+                    config = redirect,
+                    query = emptyMap(),
+                    body = null,
+                    allowPrivateNetworkAccess = true
+                )
+                assertFalse(server.requests.last().second.containsKey("x-origin"))
+            }
+            assertEquals(3, server.requests.size)
         }
+    }
 
     @Test
     fun queryEncodingAndCredentialRedactionUseIsolatedHttpClient(): Unit = runBlocking {
         // 认证仅存在于线上请求头，服务端回显也要在返回上下文前脱敏。
-        Fixture { Reply("secret-fixture", contentType = "application/json") }.use { server ->
+        Fixture { Reply(body = "secret-fixture", contentType = "application/json") }.use { server ->
             val result = ToolHttpEngine().execute(
-                HttpToolConnection(
-                    server.localUrl,
+                config = HttpToolConnection(
+                    url = server.localUrl,
                     authMode = "Bearer",
-                    allowPrivateAddresses = true
-                ), mapOf("q" to "a&b +中文"), null, "secret-fixture"
+                ), query = mapOf("q" to "a&b +中文"), body = null, secret = "secret-fixture"
             )
             assertEquals("[redacted]", result.text)
             val request = server.requests.single()
@@ -92,33 +103,43 @@ class ToolHttpEngineTest {
         // 每跳重新授权地址，不允许通过已放行的公共主机跳入内网。
         Fixture { index ->
             if (index == 1) Reply(
-                "",
+                body = "",
                 status = 302,
                 location = "/next"
             ) else Reply("ok")
         }.use { server ->
             assertEquals(
                 "ok",
-                engine().execute(HttpToolConnection(server.publicUrl), emptyMap(), null).text
+                engine().execute(
+                    config = HttpToolConnection(server.publicUrl),
+                    query = emptyMap(),
+                    body = null
+                ).text
             )
             assertEquals(2, server.requests.size)
         }
-        Fixture { Reply("", status = 302, location = "http://private.fixture/") }.use { server ->
+        Fixture {
+            Reply(
+                body = "",
+                status = 302,
+                location = "http://private.fixture/"
+            )
+        }.use { server ->
             expect("http_address_blocked") {
                 engine().execute(
-                    HttpToolConnection(server.publicUrl),
-                    emptyMap(),
-                    null
+                    config = HttpToolConnection(server.publicUrl),
+                    query = emptyMap(),
+                    body = null
                 )
             }
             assertEquals(1, server.requests.size)
         }
-        Fixture { Reply("", status = 302, location = "/again") }.use { server ->
+        Fixture { Reply(body = "", status = 302, location = "/again") }.use { server ->
             expect("http_redirect_limit") {
                 engine().execute(
-                    HttpToolConnection(server.publicUrl),
-                    emptyMap(),
-                    null
+                    config = HttpToolConnection(server.publicUrl),
+                    query = emptyMap(),
+                    body = null
                 )
             }
             assertEquals(6, server.requests.size)
@@ -126,17 +147,17 @@ class ToolHttpEngineTest {
         Fixture { Reply("ok") }.use { destination ->
             Fixture {
                 Reply(
-                    "",
+                    body = "",
                     status = 302,
                     location = destination.publicUrl.replace("public.fixture", "other.fixture")
                 )
             }.use { origin ->
                 engine().execute(
-                    HttpToolConnection(
-                        origin.publicUrl,
+                    config = HttpToolConnection(
+                        url = origin.publicUrl,
                         headers = mapOf("X-Fixture" to "private"),
                         authMode = "Bearer"
-                    ), emptyMap(), null, "credential"
+                    ), query = emptyMap(), body = null, secret = "credential"
                 )
                 assertFalse(destination.requests.single().second.containsKey("authorization"))
                 assertFalse(destination.requests.single().second.containsKey("x-fixture"))
@@ -145,42 +166,41 @@ class ToolHttpEngineTest {
     }
 
     @Test
-    fun httpsReaderAndSearchShareRestrictedFakeIpAccess(): Unit = runBlocking {
+    fun fixedAndDynamicHttpsDomainsSupportFakeIp(): Unit = runBlocking {
         val fakeIp = InetAddress.getByName("198.18.0.48")
         val dns = object : Dns {
             override fun lookup(hostname: String) = listOf(fakeIp)
         }
         // 在建连边界记录路由并主动中断，无需连接外网或跳过 TLS 验证。
         val attempts = CopyOnWriteArrayList<InetSocketAddress>()
-        val http = ToolHttpEngine(dns, FixtureSocketFactory { address ->
-            attempts.add(address)
-            throw IOException("Stop before TLS")
-        })
+        val http = ToolHttpEngine(
+            mDns = dns,
+            mSocketFactory = FixtureSocketFactory { address ->
+                attempts.add(address)
+                throw IOException("Stop before TLS")
+            })
         val page = HttpToolConnection("https://en.wikipedia.org/wiki/Is_the_Order_a_Rabbit%3F")
         expect(ToolErrorCode.HTTP_ADDRESS_BLOCKED) {
-            http.execute(page, emptyMap(), null)
-        }
-        expect(ToolErrorCode.HTTP_ADDRESS_BLOCKED) {
             http.execute(
-                HttpToolConnection("http://en.wikipedia.org/"),
-                emptyMap(),
-                null,
+                config = HttpToolConnection("http://en.wikipedia.org/"),
+                query = emptyMap(),
+                body = null,
                 readUrl = true
             )
         }
         assertTrue(attempts.isEmpty())
         expect(ToolErrorCode.HTTP_NETWORK_ERROR) {
-            http.execute(page, emptyMap(), null, readUrl = true)
+            http.execute(config = page, query = emptyMap(), body = null, readUrl = true)
         }
         expect(ToolErrorCode.HTTP_NETWORK_ERROR) {
-            http.execute(page, emptyMap(), null, webSearch = true)
+            http.execute(config = page, query = emptyMap(), body = null)
         }
         expect(ToolErrorCode.HTTP_ADDRESS_BLOCKED) {
             http.execute(
-                HttpToolConnection("https://198.18.0.48/"),
-                emptyMap(),
-                null,
-                webSearch = true
+                config = HttpToolConnection("https://198.18.0.48/"),
+                query = emptyMap(),
+                body = null,
+                readUrl = true
             )
         }
         assertEquals(List(2) { InetSocketAddress(fakeIp, 443) }, attempts.toList())
@@ -190,11 +210,17 @@ class ToolHttpEngineTest {
     fun readerRechecksFakeIpLiteralsAfterRedirect(): Unit = runBlocking {
         // 域名的 HTTPS 代理许可不能授权 Location 中直接指定的映射地址。
         for (host in listOf("198.18.0.48", "[2001:2::d5]")) {
-            Fixture { Reply("", status = 302, location = "https://$host/image") }.use { server ->
+            Fixture {
+                Reply(
+                    body = "",
+                    status = 302,
+                    location = "https://$host/image"
+                )
+            }.use { server ->
                 expect(ToolErrorCode.HTTP_ADDRESS_BLOCKED) {
                     engine().execute(
-                        HttpToolConnection(server.publicUrl, allowPrivateAddresses = true),
-                        emptyMap(), null, readUrl = true
+                        config = HttpToolConnection(server.publicUrl),
+                        query = emptyMap(), body = null, readUrl = true
                     )
                 }
                 assertEquals(1, server.requests.size)
@@ -205,22 +231,28 @@ class ToolHttpEngineTest {
     @Test
     fun unsafeSchemesAndCrossOriginWriteRedirectsNeverDispatch(): Unit = runBlocking {
         // 写入确认绑定固定目标，跨源跳转不能继承原确认。
-        Fixture { Reply("", status = 302, location = "file:///etc/hosts") }.use { server ->
+        Fixture { Reply(body = "", status = 302, location = "file:///etc/hosts") }.use { server ->
             expect("http_invalid_url") {
                 engine().execute(
-                    HttpToolConnection(server.publicUrl),
-                    emptyMap(),
-                    null
+                    config = HttpToolConnection(server.publicUrl),
+                    query = emptyMap(),
+                    body = null
                 )
             }
         }
-        Fixture { Reply("", status = 307, location = "http://other.fixture/") }.use { server ->
+        Fixture {
+            Reply(
+                body = "",
+                status = 307,
+                location = "http://other.fixture/"
+            )
+        }.use { server ->
             expect("http_unsafe_redirect") {
                 engine().execute(
-                    HttpToolConnection(
-                        server.publicUrl,
+                    config = HttpToolConnection(
+                        url = server.publicUrl,
                         method = "POST"
-                    ), emptyMap(), "{}"
+                    ), query = emptyMap(), body = "{}"
                 )
             }
             assertEquals(1, server.requests.size)
@@ -237,16 +269,16 @@ class ToolHttpEngineTest {
             compressor.use { it.write(ByteArray(2 * 1024 * 1024 + 1) { 65 }) }
             Fixture {
                 Reply(
-                    "",
+                    body = "",
                     compressed = output.toByteArray(),
                     encoding = encoding
                 )
             }.use { server ->
                 expect("http_response_too_large") {
                     engine().execute(
-                        HttpToolConnection(server.publicUrl),
-                        emptyMap(),
-                        null,
+                        config = HttpToolConnection(server.publicUrl),
+                        query = emptyMap(),
+                        body = null,
                         readUrl = true
                     )
                 }
@@ -258,9 +290,15 @@ class ToolHttpEngineTest {
     @Test
     fun cancellationClosesSocketWhileWaitingForResponseBody(): Unit = runBlocking {
         // 服务端保持响应体打开，验证取消不依赖 read 自行返回。
-        Fixture { Reply("", hold = true) }.use { server ->
+        Fixture { Reply(body = "", hold = true) }.use { server ->
             val job =
-                async { engine().execute(HttpToolConnection(server.publicUrl), emptyMap(), null) }
+                async {
+                    engine().execute(
+                        config = HttpToolConnection(server.publicUrl),
+                        query = emptyMap(),
+                        body = null
+                    )
+                }
             withTimeout(3000) { while (server.requests.isEmpty()) delay(10) }
             withTimeout(3000) { job.cancelAndJoin() }
             withTimeout(3000) { while (!server.disconnected) delay(10) }
@@ -269,11 +307,11 @@ class ToolHttpEngineTest {
 
     @Test
     fun noContentWritesReturnExplicitSuccessMetadata(): Unit = runBlocking {
-        Fixture { Reply("", status = 204) }.use { server ->
+        Fixture { Reply(body = "", status = 204) }.use { server ->
             val result = engine().execute(
-                HttpToolConnection(server.publicUrl, method = "DELETE"),
-                emptyMap(),
-                "{}"
+                config = HttpToolConnection(url = server.publicUrl, method = "DELETE"),
+                query = emptyMap(),
+                body = "{}"
             )
             assertEquals("{\"status\":204}", result.text)
             assertEquals("application/json", result.contentType)
@@ -285,14 +323,18 @@ class ToolHttpEngineTest {
     fun queryAuthRejectsAnyCaseOfCredentialParameterBeforeDispatch(): Unit = runBlocking {
         Fixture { Reply("unexpected") }.use { server ->
             val config = HttpToolConnection(
-                server.localUrl,
+                url = server.localUrl,
                 authMode = "Query",
                 authHeader = "key",
-                allowPrivateAddresses = true
             )
             for (name in listOf("key", "KEY")) {
                 expect(ToolErrorCode.HTTP_INVALID_CONFIGURATION) {
-                    ToolHttpEngine().execute(config, mapOf(name to "override"), null, "secret")
+                    ToolHttpEngine().execute(
+                        config = config,
+                        query = mapOf(name to "override"),
+                        body = null,
+                        secret = "secret"
+                    )
                 }
             }
             assertTrue(server.requests.isEmpty())
@@ -304,18 +346,17 @@ class ToolHttpEngineTest {
         val secret = "fixture key/+"
         Fixture {
             Reply(
-                "echo $secret fixture+key%2F%2B fixture%20key%2F%2B",
+                body = "echo $secret fixture+key%2F%2B fixture%20key%2F%2B",
                 contentType = "application/json"
             )
         }.use { server ->
             val result = ToolHttpEngine().execute(
-                HttpToolConnection(
-                    server.localUrl,
+                config = HttpToolConnection(
+                    url = server.localUrl,
                     authMode = "Query",
                     authHeader = "key",
-                    allowPrivateAddresses = true
                 ),
-                mapOf("q" to "hello"), null, secret,
+                query = mapOf("q" to "hello"), body = null, secret = secret,
             )
             assertEquals("echo [redacted] [redacted] [redacted]", result.text)
             val firstLine = server.requests.single().first
@@ -329,23 +370,31 @@ class ToolHttpEngineTest {
     fun readerReportsFinalUrlTypeAndStatusWithoutReadingBodies(): Unit = runBlocking {
         Fixture { count ->
             when (count) {
-                1 -> Reply("", status = 302, location = "/media")
-                2 -> Reply("long HTML", "text/html")
-                3 -> Reply("binary", "image/webp")
-                else -> Reply("private", "text/plain", status = 403)
+                1 -> Reply(body = "", status = 302, location = "/media")
+                2 -> Reply(body = "long HTML", contentType = "text/html")
+                3 -> Reply(body = "binary", contentType = "image/webp")
+                else -> Reply(body = "private", contentType = "text/plain", status = 403)
             }
         }.use { server ->
-            val config = HttpToolConnection(server.publicUrl, maxResponseBytes = 1)
+            val config = HttpToolConnection(url = server.publicUrl, maxResponseBytes = 1)
             // 不论响应大小，仅读取元数据时都不触发解压或正文限额。
             val result =
-                engine().execute(config, emptyMap(), null, readUrl = true, metadataOnly = true)
+                engine().execute(
+                    config = config,
+                    query = emptyMap(),
+                    body = null,
+                    readUrl = true,
+                    metadataOnly = true
+                )
             assertEquals(server.publicUrl + "media", result.finalUrl)
             assertTrue(result.metadataOnly)
             assertEquals(9L, result.contentLength)
-            val media = engine().execute(config, emptyMap(), null, readUrl = true)
+            val media =
+                engine().execute(config = config, query = emptyMap(), body = null, readUrl = true)
             assertEquals("image/webp", media.contentType)
             assertEquals("", media.text)
-            val denied = engine().execute(config, emptyMap(), null, readUrl = true)
+            val denied =
+                engine().execute(config = config, query = emptyMap(), body = null, readUrl = true)
             assertEquals(403, denied.status)
             assertEquals("", denied.text)
         }
@@ -356,14 +405,14 @@ class ToolHttpEngineTest {
         // 文档站常见的 text/markdown 响应在网页读取模式中也应放行。
         Fixture {
             Reply(
-                "# Heading\nBody",
+                body = "# Heading\nBody",
                 contentType = "text/markdown; charset=utf-8"
             )
         }.use { server ->
             val result = engine().execute(
-                HttpToolConnection(server.publicUrl),
-                emptyMap(),
-                null,
+                config = HttpToolConnection(server.publicUrl),
+                query = emptyMap(),
+                body = null,
                 readUrl = true,
             )
             assertEquals("# Heading\nBody", result.text)
@@ -375,15 +424,15 @@ class ToolHttpEngineTest {
         val html = "<html><meta charset=windows-1252><p>café</p></html>"
         Fixture {
             Reply(
-                "",
+                body = "",
                 contentType = "text/html",
                 compressed = html.toByteArray(charset("windows-1252"))
             )
         }.use { server ->
             val result = engine().execute(
-                HttpToolConnection(server.publicUrl),
-                emptyMap(),
-                null,
+                config = HttpToolConnection(server.publicUrl),
+                query = emptyMap(),
+                body = null,
                 readUrl = true
             )
             assertEquals(html, result.text)
@@ -397,20 +446,24 @@ class ToolHttpEngineTest {
     fun unsuccessfulResponseRetainsStatusAndMappedError(): Unit = runBlocking {
         Fixture {
             Reply(
-                """{"error":{"message":"Retry after reset"}}""",
+                body = """{"error":{"message":"Retry after reset"}}""",
                 contentType = "application/json",
                 status = 429
             )
         }.use { server ->
-            val payload = engine().execute(HttpToolConnection(server.publicUrl), emptyMap(), null)
+            val payload = engine().execute(
+                config = HttpToolConnection(server.publicUrl),
+                query = emptyMap(),
+                body = null
+            )
             assertEquals(429, payload.status)
             val result =
                 HttpToolResultCodec.map(payload, HttpToolMapping(errorPath = "/error/message"), 0)
             assertEquals(
                 ToolResult.RecoverableError(
-                    ToolErrorCode.HTTP_REMOTE_ERROR,
-                    "Retry after reset",
-                    429
+                    code = ToolErrorCode.HTTP_REMOTE_ERROR,
+                    hint = "Retry after reset",
+                    httpStatus = 429
                 ), result
             )
         }
@@ -432,15 +485,19 @@ class ToolHttpEngineTest {
             assertEquals(
                 "ok",
                 local.execute(
-                    HttpToolConnection(server.localUrl, allowPrivateAddresses = true),
-                    emptyMap(),
-                    null
+                    config = HttpToolConnection(server.localUrl),
+                    query = emptyMap(),
+                    body = null
                 ).text
             )
             val injected = engine(selector)
             assertEquals(
                 "ok",
-                injected.execute(HttpToolConnection(server.publicUrl), emptyMap(), null).text
+                injected.execute(
+                    config = HttpToolConnection(server.publicUrl),
+                    query = emptyMap(),
+                    body = null
+                ).text
             )
             assertEquals(0, selections)
         }
@@ -457,11 +514,11 @@ class ToolHttpEngineTest {
 
     private fun engine(proxySelector: ProxySelector? = ProxySelector.getDefault()): ToolHttpEngine =
         ToolHttpEngine(
-            object : Dns {
+            mDns = object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> =
                     listOf(InetAddress.getByName(if (hostname == "private.fixture") "127.0.0.1" else "8.8.8.8"))
             },
-            FixtureSocketFactory(), proxySelector,
+            mSocketFactory = FixtureSocketFactory(), mProxySelector = proxySelector,
         )
 
     private data class Reply(

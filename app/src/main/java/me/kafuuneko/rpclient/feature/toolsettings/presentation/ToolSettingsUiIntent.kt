@@ -37,7 +37,6 @@ sealed interface ToolSettingsUiIntent {
     data class SelectConnectionAuthMode(val authMode: String) : ToolSettingsUiIntent
     data class ChangeConnectionAuthHeader(val value: String) : ToolSettingsUiIntent
     data class ChangeConnectionTimeout(val value: String) : ToolSettingsUiIntent
-    data class ToggleConnectionAllowPrivate(val enabled: Boolean) : ToolSettingsUiIntent
     data object AddConnectionQuery : ToolSettingsUiIntent
     data class UpdateConnectionQuery(val index: Int, val key: String, val value: String) :
         ToolSettingsUiIntent

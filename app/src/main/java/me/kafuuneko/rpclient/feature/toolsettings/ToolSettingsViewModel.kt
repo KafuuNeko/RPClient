@@ -148,7 +148,7 @@ class ToolSettingsViewModel :
 
     /** 用内置默认值打开新建草稿。 */
     @UiIntentObserver(ToolSettingsUiIntent.CreatePolicy::class)
-    private fun onCreatePolicy() = openPolicy(AgentPolicy.BUILTIN_ID, createCopy = true)
+    private fun onCreatePolicy() = openPolicy(id = AgentPolicy.BUILTIN_ID, createCopy = true)
 
     /**
      * 查看或编辑指定策略。
@@ -157,7 +157,7 @@ class ToolSettingsViewModel :
      */
     @UiIntentObserver(ToolSettingsUiIntent.OpenPolicy::class)
     private fun onOpenPolicy(intent: ToolSettingsUiIntent.OpenPolicy) =
-        openPolicy(intent.id, createCopy = false)
+        openPolicy(id = intent.id, createCopy = false)
 
     /**
      * 使用所选策略初始化新草稿。
@@ -166,7 +166,7 @@ class ToolSettingsViewModel :
      */
     @UiIntentObserver(ToolSettingsUiIntent.CopyPolicy::class)
     private fun onCopyPolicy(intent: ToolSettingsUiIntent.CopyPolicy) =
-        openPolicy(intent.id, createCopy = true)
+        openPolicy(id = intent.id, createCopy = true)
 
     /**
      * 切换应用正在使用的策略。
@@ -196,8 +196,8 @@ class ToolSettingsViewModel :
     private fun openPolicy(id: Long, createCopy: Boolean) {
         if (ready()?.content?.tab != ToolSettingsTab.Policy) return
         AppViewEvent.StartActivity(
-            AgentPolicyActivity::class.java,
-            AgentPolicyActivity.extras(id, createCopy),
+            activity = AgentPolicyActivity::class.java,
+            extras = AgentPolicyActivity.extras(id = id, createCopy = createCopy),
         ).tryEmit()
     }
 
@@ -220,7 +220,8 @@ class ToolSettingsViewModel :
     @UiIntentObserver(ToolSettingsUiIntent.EditConnection::class)
     private fun onEditConnection(intent: ToolSettingsUiIntent.EditConnection) = perform {
         val source = mConfigurations.connection(intent.id) ?: return@perform
-        val editor = mEditor.buildConnectionEditor(source, ToolSettingsEditorMode.Edit)
+        val editor =
+            mEditor.buildConnectionEditor(value = source, mode = ToolSettingsEditorMode.Edit)
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = editor)?.setup()
     }
 
@@ -232,12 +233,13 @@ class ToolSettingsViewModel :
     @UiIntentObserver(ToolSettingsUiIntent.CopyConnection::class)
     private fun onCopyConnection(intent: ToolSettingsUiIntent.CopyConnection) = perform {
         val source = mConfigurations.connection(intent.id) ?: return@perform
-        val copied = mEditor.buildConnectionEditor(source, ToolSettingsEditorMode.Copy).copy(
-            id = UUID.randomUUID().toString(),
-            name = "${source.name} (2)",
-            credentialRef = null,
-            hasCredential = false,
-        )
+        val copied =
+            mEditor.buildConnectionEditor(value = source, mode = ToolSettingsEditorMode.Copy).copy(
+                id = UUID.randomUUID().toString(),
+                name = "${source.name} (2)",
+                credentialRef = null,
+                hasCredential = false,
+            )
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = copied)?.setup()
     }
 
@@ -315,9 +317,9 @@ class ToolSettingsViewModel :
                 defaultAuthFieldName(nextAuthMode)
             }
             mConfigurations.save(
-                connection.copy(
+                value = connection.copy(
                     configJson = HttpToolConfigCodec.encode(
-                        config.copy(
+                        value = config.copy(
                             credentialRef = reference,
                             authMode = nextAuthMode,
                             authHeader = nextAuthHeader,
@@ -344,7 +346,7 @@ class ToolSettingsViewModel :
         val connection = mConfigurations.connection(dialog.connectionId) ?: return@perform
         val config = HttpToolConfigCodec.connection(connection.configJson)
         mConfigurations.save(
-            connection.copy(
+            value = connection.copy(
                 configJson = HttpToolConfigCodec.encode(config.copy(credentialRef = null)),
             ),
         )
@@ -423,16 +425,6 @@ class ToolSettingsViewModel :
         updateConnectionDraft { it.copy(timeoutSeconds = digits, errorRes = null) }
     }
 
-    /**
-     * 切换连接局域网/私有地址访问开关。
-     *
-     * @param intent 是否放行当前连接的私网地址。
-     */
-    @UiIntentObserver(ToolSettingsUiIntent.ToggleConnectionAllowPrivate::class)
-    private fun onToggleConnectionAllowPrivate(intent: ToolSettingsUiIntent.ToggleConnectionAllowPrivate) {
-        updateConnectionDraft { it.copy(allowPrivateAddresses = intent.enabled, errorRes = null) }
-    }
-
     /** 追加一条连接静态 Query 参数草稿。 */
     @UiIntentObserver(ToolSettingsUiIntent.AddConnectionQuery::class)
     private fun onAddConnectionQuery() {
@@ -454,7 +446,8 @@ class ToolSettingsViewModel :
         updateConnectionDraft { draft ->
             if (intent.index !in draft.queryParams.indices) return@updateConnectionDraft draft
             val updated = draft.queryParams.toMutableList()
-            updated[intent.index] = KeyValueDraft(intent.key.take(128), intent.value.take(2048))
+            updated[intent.index] =
+                KeyValueDraft(key = intent.key.take(128), value = intent.value.take(2048))
             draft.copy(queryParams = updated, errorRes = null)
         }
     }
@@ -497,7 +490,12 @@ class ToolSettingsViewModel :
             val dialog =
                 getOrNull<ToolSettingsUiState.Normal>()?.dialog as? ToolSettingsDialogState.ConnectionEditor
                     ?: return@perform
-            withContext(Dispatchers.IO) { mEditor.saveConnectionDraft(dialog, intent.headers) }
+            withContext(Dispatchers.IO) {
+                mEditor.saveConnectionDraft(
+                    draft = dialog,
+                    headers = intent.headers
+                )
+            }
             if (dialog.mode == ToolSettingsEditorMode.Edit && dialog.credentialRef == null) pruneUnusedCredentials()
             closeDialog()
             reload()
@@ -509,7 +507,10 @@ class ToolSettingsViewModel :
     private fun onCreateTool() {
         val state = ready() ?: return
         val editor =
-            mEditor.buildToolEditor(mConfigurations.newTool(), ToolSettingsEditorMode.Create)
+            mEditor.buildToolEditor(
+                value = mConfigurations.newTool(),
+                mode = ToolSettingsEditorMode.Create
+            )
         state.copy(dialog = editor).setup()
     }
 
@@ -523,10 +524,10 @@ class ToolSettingsViewModel :
         val state = ready() ?: return
         val template = mConfigurations.template(intent.readUrl)
         val existingNames = state.content.tools.mapTo(HashSet()) { it.name }
-        val uniqueName = suggestUniqueToolName(template.name, existingNames)
+        val uniqueName = suggestUniqueToolName(base = template.name, existing = existingNames)
         val editor = mEditor.buildToolEditor(
-            template.copy(name = uniqueName),
-            ToolSettingsEditorMode.Create,
+            value = template.copy(name = uniqueName),
+            mode = ToolSettingsEditorMode.Create,
         )
         state.copy(dialog = editor).setup()
     }
@@ -539,7 +540,7 @@ class ToolSettingsViewModel :
     @UiIntentObserver(ToolSettingsUiIntent.EditTool::class)
     private fun onEditTool(intent: ToolSettingsUiIntent.EditTool) = perform {
         val source = mConfigurations.tool(intent.id) ?: return@perform
-        val editor = mEditor.buildToolEditor(source, ToolSettingsEditorMode.Edit)
+        val editor = mEditor.buildToolEditor(value = source, mode = ToolSettingsEditorMode.Edit)
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = editor)?.setup()
     }
 
@@ -552,10 +553,10 @@ class ToolSettingsViewModel :
     private fun onCopyTool(intent: ToolSettingsUiIntent.CopyTool) = perform {
         val source = mConfigurations.tool(intent.id) ?: return@perform
         val existingNames = mConfigurations.tools().mapTo(HashSet()) { it.name }
-        val copyName = suggestUniqueToolName(source.name, existingNames)
+        val copyName = suggestUniqueToolName(base = source.name, existing = existingNames)
         val copied = mEditor.buildToolEditor(
-            source.copy(id = UUID.randomUUID().toString(), name = copyName),
-            ToolSettingsEditorMode.Copy,
+            value = source.copy(id = UUID.randomUUID().toString(), name = copyName),
+            mode = ToolSettingsEditorMode.Copy,
         )
         getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = copied)?.setup()
     }
@@ -725,7 +726,8 @@ class ToolSettingsViewModel :
         updateToolDraft { draft ->
             if (intent.index !in draft.fields.indices) return@updateToolDraft draft
             val updated = draft.fields.toMutableList()
-            updated[intent.index] = KeyValueDraft(intent.key.take(128), intent.value.take(512))
+            updated[intent.index] =
+                KeyValueDraft(key = intent.key.take(128), value = intent.value.take(512))
             draft.copy(fields = updated, errorRes = null)
         }
     }
@@ -952,7 +954,7 @@ class ToolSettingsViewModel :
      */
     @UiIntentObserver(ToolSettingsUiIntent.OpenTestDialog::class)
     private fun onOpenTestDialog(intent: ToolSettingsUiIntent.OpenTestDialog) = perform {
-        // 读取工具及绑定连接摘要，公网读取不绑定连接故目标留空。
+        // 读取工具及绑定连接摘要，网页读取不绑定连接故目标留空。
         val tool = mConfigurations.tool(intent.toolId) ?: return@perform
         val connection = tool.connectionId?.let { mConfigurations.connection(it) }
         val config =
@@ -1014,15 +1016,19 @@ class ToolSettingsViewModel :
                 val result = withContext(Dispatchers.IO) {
                     val arguments = AgentJson.parse(test.arguments)
                     if (!arguments.isJsonObject) throw ToolConfigValidationException(
-                        ToolErrorCode.INVALID_JSON, "Expected JSON object",
+                        code = ToolErrorCode.INVALID_JSON, message = "Expected JSON object",
                     )
-                    mTools.test(test.toolId, arguments.asJsonObject)
+                    mTools.test(
+                        id = test.toolId,
+                        arguments = arguments.asJsonObject,
+                        allowPrivateNetworkAccess = mRuns.policy().allowPrivateNetworkAccess
+                    )
                 }
-                applyTestResult(test.toolId, result)
+                applyTestResult(toolId = test.toolId, result = result)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                applyTestFailure(test.toolId, validationErrorResource(error))
+                applyTestFailure(toolId = test.toolId, errorRes = validationErrorResource(error))
             } finally {
                 val latest = getOrNull<ToolSettingsUiState.Normal>()
                 val latestTest = latest?.dialog as? ToolSettingsDialogState.Test
@@ -1097,8 +1103,8 @@ class ToolSettingsViewModel :
         perform {
             withContext(Dispatchers.IO) {
                 mTransfer.write(
-                    uri,
-                    requireNotNull(json) { "Missing export snapshot" })
+                    uri = uri,
+                    json = requireNotNull(json) { "Missing export snapshot" })
             }
             AppViewEvent.PopupToastMessageByResId(R.string.tool_settings_export_success).tryEmit()
         }
@@ -1115,8 +1121,8 @@ class ToolSettingsViewModel :
         val base = withContext(Dispatchers.IO) { mEditor.content() }
         val content = base.copy(policies = withContext(Dispatchers.IO) {
             policyItems(
-                base.builtins,
-                base.tools
+                builtins = base.builtins,
+                httpTools = base.tools
             )
         })
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
@@ -1128,8 +1134,8 @@ class ToolSettingsViewModel :
         val current = getOrNull<ToolSettingsUiState.Normal>() ?: return
         val items = withContext(Dispatchers.IO) {
             policyItems(
-                current.content.builtins,
-                current.content.tools
+                builtins = current.content.builtins,
+                httpTools = current.content.tools
             )
         }
         val latest = getOrNull<ToolSettingsUiState.Normal>() ?: return
@@ -1160,6 +1166,7 @@ class ToolSettingsViewModel :
                 name = listing.name,
                 builtin = AgentPolicy.isBuiltin(listing.id),
                 active = listing.active,
+                allowPrivateNetworkAccess = policy.allowPrivateNetworkAccess,
                 enabledToolCount = enabledCount,
                 totalToolCount = builtinIds.size + visibleHttpIds.size + mcp.size,
                 memoryReadOnly = policy.memoryReadOnly,

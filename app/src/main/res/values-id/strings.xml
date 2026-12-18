@@ -1772,7 +1772,6 @@ Gagal: %2$d</string>
     <string name="tool_settings_needs_configuration">Perlu konfigurasi</string>
     <string name="tool_settings_run_test">Kirim permintaan uji</string>
     <string name="tool_settings_schema">Skema parameter</string>
-    <string name="tool_settings_subtitle">Kelola alat lokal, koneksi HTTP, dan pengaturan Agent global.</string>
     <string name="tool_settings_test_failed">Permintaan gagal. Periksa koneksi dan coba lagi.</string>
     <string name="tool_settings_test_passed">Permintaan dan pemetaan respons berhasil.</string>
     <string name="tool_settings_title">Alat Agent</string>
@@ -1789,7 +1788,6 @@ Gagal: %2$d</string>
     <string name="tool_settings_add_custom">Alat kustom</string>
     <string name="tool_settings_add_entry">Tambah item</string>
     <string name="tool_settings_advanced_mapping">Pemetaan respons lanjutan</string>
-    <string name="tool_settings_allow_private">Izinkan alamat jaringan lokal</string>
     <string name="tool_settings_auth_api_key">Kunci API (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Token Bearer</string>
     <string name="tool_settings_auth_bind_after_save">Rahasia dienkripsi terpisah di perangkat ini. Simpan koneksi terlebih dahulu, lalu ikat kredensial dari daftar.</string>
@@ -1804,10 +1802,8 @@ Gagal: %2$d</string>
     <string name="tool_settings_binding_path_query">Kunci kueri (mis. q)</string>
     <string name="tool_settings_bindings_title">Pengikatan argumen</string>
     <string name="tool_settings_bound_tools_count">%1$d terhubung</string>
-    <string name="tool_settings_builtins_tip">Alat lokal bawaan tidak dapat dihapus. Ubah nama tampilan, panduan model, atau nilai default opsional di sini.</string>
     <string name="tool_settings_connection_name_label">Nama koneksi</string>
     <string name="tool_settings_connection_url_label">URL endpoint</string>
-    <string name="tool_settings_connections_tip">Koneksi menyimpan URL, metode HTTP, dan autentikasi. Rahasia tetap terenkripsi di perangkat dan dikecualikan dari cadangan.</string>
     <string name="tool_settings_copy_connection_title">Salin koneksi HTTP</string>
     <string name="tool_settings_copy_tool_title">Salin alat HTTP</string>
     <string name="tool_settings_create_connection_title">Koneksi HTTP baru</string>
@@ -1831,9 +1827,7 @@ Gagal: %2$d</string>
     <string name="tool_settings_edit_connection_title">Edit koneksi HTTP</string>
     <string name="tool_settings_edit_json">Edit JSON</string>
     <string name="tool_settings_edit_tool_title">Edit alat HTTP</string>
-    <string name="tool_settings_empty_connections_desc">Buat koneksi HTTP terlebih dahulu agar alat dapat berbagi endpoint, header, dan kredensial terenkripsi.</string>
     <string name="tool_settings_empty_connections_title">Belum ada koneksi HTTP</string>
-    <string name="tool_settings_empty_tools_desc">Mulai dari templat pencarian web atau pembaca URL di atas, atau buat alat HTTP kustom.</string>
     <string name="tool_settings_empty_tools_title">Belum ada alat HTTP</string>
     <string name="tool_settings_error_connection_body_conflict">Tidak dapat beralih ke GET atau HEAD saat alat terhubung masih menulis ke body permintaan.</string>
     <string name="tool_settings_error_duplicate_name">Nama fungsi alat ini sudah digunakan.</string>
@@ -1869,7 +1863,6 @@ Gagal: %2$d</string>
     <string name="tool_settings_original_description">Deskripsi bawaan</string>
     <string name="tool_settings_param_descriptions_title">Panduan parameter</string>
     <string name="tool_settings_quick_templates">Templat cepat</string>
-    <string name="tool_settings_read_url_destination">URL tujuan berasal dari argumen url (hanya http/https publik)</string>
     <string name="tool_settings_request_body">Body JSON statis</string>
     <string name="tool_settings_required_badge">Wajib</string>
     <string name="tool_settings_reset_done">Pengaturan bawaan dipulihkan</string>
@@ -1916,6 +1909,7 @@ Gagal: %2$d</string>
     <string name="agent_policy_save_failed">Kebijakan tidak dapat disimpan.</string>
     <string name="agent_policy_tab_permissions">Izin &amp; alat</string>
     <string name="agent_policy_skip_external_confirmation">Lewati konfirmasi penulisan dan pembacaan lanjutan</string>
+    <string name="agent_policy_private_network">Izinkan URL dinamis mengakses perangkat ini dan jaringan lokal</string>
     <string name="agent_policy_view">Lihat</string>
     <string name="agent_active_time_limit">Batas waktu aktif agen tercapai</string>
     <string name="agent_proposal_evidence">Diabaikan · bukti tidak ada</string>
@@ -1926,7 +1920,6 @@ Gagal: %2$d</string>
     <string name="agent_protocol_failure">Model mengembalikan respons alat yang tidak valid. Coba lagi.</string>
     <string name="agent_contract_changed">Konfigurasi alat atau model berubah selama proses ini.</string>
     <string name="agent_tool_execution_failed">Alat gagal dijalankan. Coba lagi.</string>
-    <string name="agent_balanced_desc">Semua alat dengan batas standar.</string>
     <string name="agent_policy_global">Berlaku untuk semua obrolan agen</string>
     <string name="agent_publish_answer">Kirim ke grup</string>
     <string name="agent_present_characters">Karakter dalam adegan</string>
@@ -1951,7 +1944,6 @@ Gagal: %2$d</string>
     <string name="mcp_add_server">Tambah server MCP</string>
     <string name="mcp_edit_server">Edit server MCP</string>
     <string name="mcp_empty_title">Belum ada server MCP</string>
-    <string name="mcp_empty_desc">Hubungkan server MCP melalui Streamable HTTP atau SSE lama untuk menggunakan alatnya di Agen.</string>
     <string name="mcp_transport_label">Transportasi</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (Lama)</string>
@@ -1965,7 +1957,6 @@ Gagal: %2$d</string>
     <string name="mcp_custom_headers_saved_summary">%1$d header kustom tersimpan: %2$s</string>
     <string name="mcp_custom_headers_cleared_hint">Header kustom tersimpan akan dihapus saat Anda menyimpan.</string>
     <string name="mcp_custom_headers_replace">Ganti header</string>
-    <string name="mcp_network_security_section">Jaringan &amp; Keamanan</string>
     <string name="mcp_protocol_version">Versi protokol</string>
     <string name="mcp_status_enabled">Aktif</string>
     <string name="mcp_status_ready">Terhubung</string>
@@ -1985,7 +1976,6 @@ Gagal: %2$d</string>
     <string name="mcp_capabilities">Kemampuan</string>
     <string name="mcp_capability_logging">Log</string>
     <string name="mcp_connect_and_refresh">Hubungkan &amp; Segarkan</string>
-    <string name="mcp_not_connected_detail_hint">Segarkan untuk terhubung ke server MCP ini dan memuat instruksi, alat, prompt, serta sumber daya.</string>
     <string name="mcp_reconfigure_detail_hint">Kredensial lokal hilang setelah pemulihan cadangan. Edit dan simpan konfigurasi server sebelum menyegarkan.</string>
     <string name="mcp_tool_compatible">Tersedia</string>
     <string name="mcp_tool_incompatible">Tidak kompatibel</string>
@@ -1999,10 +1989,9 @@ Gagal: %2$d</string>
     <string name="mcp_empty_resources">Tidak ada sumber daya yang disediakan server ini.</string>
     <string name="mcp_error_invalid_name">Masukkan nama server yang valid (1–100 karakter).</string>
     <string name="mcp_error_invalid_url">Masukkan URL server HTTP atau HTTPS yang valid.</string>
-    <string name="mcp_error_https_required">Endpoint publik mewajibkan HTTPS. Aktifkan akses jaringan lokal untuk menggunakan HTTP.</string>
+    <string name="mcp_error_https_required">Server MCP publik memerlukan HTTPS. HTTP hanya diizinkan untuk server lokal.</string>
     <string name="mcp_error_invalid_headers">Header kustom tidak valid atau bentrok dengan header protokol tercadang.</string>
     <string name="mcp_error_empty_header_replacement">Masukkan header baru atau urungkan perubahan untuk mempertahankan header yang tersimpan.</string>
-    <string name="mcp_error_address_blocked">Alamat tujuan diblokir kebijakan jaringan. Aktifkan akses lokal untuk server LAN atau localhost.</string>
     <string name="mcp_error_http_status">Server mengembalikan HTTP %1$d. Periksa URL, kredensial, dan jenis transportasi.</string>
     <string name="mcp_error_protocol">Negosiasi protokol atau penguraian respons gagal. Coba ganti antara Streamable HTTP dan SSE.</string>
     <string name="mcp_error_network">Tidak dapat menjangkau server MCP. Periksa koneksi jaringan dan alamat server.</string>
@@ -2013,12 +2002,10 @@ Gagal: %2$d</string>
     <string name="mcp_review_required_readonly">Setujui definisi alat ini saat ini di pengaturan Server MCP.</string>
     <string name="mcp_status_pending_review">Perlu ditinjau</string>
     <string name="mcp_pending_review_count">%1$d perlu ditinjau</string>
-    <string name="mcp_pending_review_list_hint">Beberapa definisi alat perlu disetujui. Ketuk untuk meninjau dan menyetujui.</string>
     <string name="mcp_pending_review_detail_hint">%1$d alat memiliki definisi baru atau diperbarui. Tinjau di tab Alat lalu setujui agar tersedia untuk kebijakan Agent.</string>
     <string name="mcp_approve_current_definitions">Setujui definisi saat ini</string>
     <string name="mcp_view_tools">Lihat alat</string>
     <string name="mcp_tool_pending_review">Perlu ditinjau</string>
-    <string name="mcp_tool_pending_review_reason">Definisi alat ini saat ini belum disetujui dan diblokir dari kebijakan Agent hingga disetujui.</string>
     <string name="mcp_catalog_approved">Definisi alat saat ini telah disetujui.</string>
     <string name="vector_activation">Cara aktivasi</string>
     <string name="vector_optional">Kata kunci bersifat opsional. Entri dapat aktif jika kata kunci cocok atau makna percakapan serupa.</string>

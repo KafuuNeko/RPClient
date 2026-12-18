@@ -119,10 +119,6 @@ internal fun AgentPolicyCard(
                 titleColor = titleColor,
             )
 
-            if (item.builtin) Text(
-                stringResource(R.string.agent_balanced_desc),
-                style = MaterialTheme.typography.bodySmall
-            )
             AgentPolicyMetaRow(item = item)
 
             HorizontalDivider(
@@ -198,9 +194,8 @@ private fun AgentPolicyMetaRow(item: AgentPolicyItem) {
         }
         if (item.totalToolCount > 0) {
             val toolsLabel = stringResource(
-                R.string.agent_tools_enabled_count,
-                item.enabledToolCount,
-                item.totalToolCount,
+                id = R.string.agent_tools_enabled_count,
+                formatArgs = arrayOf(item.enabledToolCount, item.totalToolCount),
             )
             if (item.active) {
                 PolicyMetaChip(text = toolsLabel, onActiveCard = true, emphasized = true)
@@ -210,10 +205,12 @@ private fun AgentPolicyMetaRow(item: AgentPolicyItem) {
         }
         PolicyMetaChip(
             text = stringResource(
-                R.string.agent_limits_summary,
-                item.maxToolRounds,
-                item.maxToolCalls,
-                item.compactionWatermarkPercent,
+                id = R.string.agent_limits_summary,
+                formatArgs = arrayOf(
+                    item.maxToolRounds,
+                    item.maxToolCalls,
+                    item.compactionWatermarkPercent
+                ),
             ),
             onActiveCard = item.active,
         )

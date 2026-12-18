@@ -75,9 +75,14 @@ class ToolSettingsEditor(
             BuiltinDefaultDraft(
                 key = spec.key,
                 labelRes = spec.labelRes,
-                value = override.defaults[spec.key]?.let { formatDefault(it, propertyType) }
+                value = override.defaults[spec.key]?.let {
+                    formatDefault(
+                        value = it,
+                        type = propertyType
+                    )
+                }
                     .orEmpty(),
-                originalValue = formatDefault(spec.defaultValue, propertyType),
+                originalValue = formatDefault(value = spec.defaultValue, type = propertyType),
                 numeric = propertyType in setOf(ToolSchema.Type.Integer, ToolSchema.Type.Number),
             )
         }
@@ -90,7 +95,10 @@ class ToolSettingsEditor(
             usageHint = override.usageHint,
             parameters = params,
             editableDefaults = editableDefaults,
-            effectiveDescription = mCatalog.resolve(id, existingRaw).definition.description,
+            effectiveDescription = mCatalog.resolve(
+                id = id,
+                raw = existingRaw
+            ).definition.description,
             customized = existingRaw != null,
         )
         return editor
@@ -105,9 +113,9 @@ class ToolSettingsEditor(
     fun preview(draft: ToolSettingsDialogState.BuiltinEditor): ToolSettingsDialogState.BuiltinEditor =
         draft.copy(
             effectiveDescription = builtinToolDescription(
-                draft.originalDescription,
-                draft.description,
-                draft.usageHint
+                original = draft.originalDescription,
+                override = draft.description,
+                usageHint = draft.usageHint
             )
         )
 
@@ -121,15 +129,18 @@ class ToolSettingsEditor(
         headers: List<KeyValueDraft>?
     ) {
         val timeoutSeconds = draft.timeoutSeconds.trim().toLongOrNull()
-            ?: throw ToolConfigValidationException(ToolErrorCode.INVALID_LIMITS, "Invalid timeout")
+            ?: throw ToolConfigValidationException(
+                code = ToolErrorCode.INVALID_LIMITS,
+                message = "Invalid timeout"
+            )
         // 忽略完全空白的键值对行；填写了键或值其中一项但另一项缺键时明确报错。
         val queryMap = linkedMapOf<String, String>()
         draft.queryParams.forEach { row ->
             val key = row.key.trim()
             if (key.isEmpty() && row.value.isEmpty()) return@forEach
             if (key.isEmpty()) throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_MAPPING,
-                "Empty query key"
+                code = ToolErrorCode.INVALID_MAPPING,
+                message = "Empty query key"
             )
             queryMap[key] = row.value
         }
@@ -138,8 +149,8 @@ class ToolSettingsEditor(
             val key = row.key.trim()
             if (key.isEmpty() && row.value.isEmpty()) return@forEach
             if (key.isEmpty()) throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_HEADERS,
-                "Empty header name"
+                code = ToolErrorCode.INVALID_HEADERS,
+                message = "Empty header name"
             )
             headerMap[key] = row.value
         }
@@ -153,10 +164,9 @@ class ToolSettingsEditor(
             credentialRef = draft.credentialRef,
             timeoutMillis = timeoutSeconds * 1000L,
             maxResponseBytes = draft.maxResponseBytes,
-            allowPrivateAddresses = draft.allowPrivateAddresses,
         )
         mConfigurations.save(
-            ToolConnection(
+            value = ToolConnection(
                 id = draft.id,
                 name = draft.name.trim(),
                 configJson = HttpToolConfigCodec.encode(config),
@@ -184,7 +194,7 @@ class ToolSettingsEditor(
                 val normalizedArg = if (argument.startsWith('/')) argument else "/$argument"
                 val normalizedPath =
                     if (row.target == ToolBindingTarget.Body && path.isNotEmpty() && !path.startsWith(
-                            '/'
+                            char = '/'
                         )
                     ) {
                         "/$path"
@@ -203,8 +213,8 @@ class ToolSettingsEditor(
                 val path = row.value.trim()
                 if (key.isEmpty() && path.isEmpty()) return@forEach
                 if (key.isEmpty()) throw ToolConfigValidationException(
-                    ToolErrorCode.INVALID_MAPPING,
-                    "Empty field name"
+                    code = ToolErrorCode.INVALID_MAPPING,
+                    message = "Empty field name"
                 )
                 fields[key] = if (path.isEmpty() || path.startsWith('/')) path else "/$path"
             }
@@ -219,7 +229,7 @@ class ToolSettingsEditor(
                     if (raw.startsWith('/')) raw else "/$raw"
                 }
             HttpToolConfigCodec.encode(
-                HttpToolMapping(
+                value = HttpToolMapping(
                     body = bodyObject,
                     bindings = bindings,
                     searchMode = draft.searchMode,
@@ -232,7 +242,7 @@ class ToolSettingsEditor(
             )
         }
         mConfigurations.save(
-            ToolDefinition(
+            value = ToolDefinition(
                 id = draft.id,
                 name = draft.name.trim(),
                 description = draft.description.trim(),
@@ -251,7 +261,7 @@ class ToolSettingsEditor(
      * @param draft 本次编辑的表单快照。
      */
     suspend fun saveBuiltinDraft(draft: ToolSettingsDialogState.BuiltinEditor) {
-        mConfigurations.saveOverride(draft.toolId, encodeBuiltin(draft))
+        mConfigurations.saveOverride(id = draft.toolId, raw = encodeBuiltin(draft))
     }
 
     /** @return 未产生 IO 的稀疏覆写 JSON，编辑预览与保存共用。 */
@@ -267,8 +277,8 @@ class ToolSettingsEditor(
                     AgentJson.parse(field.value)
                 } catch (_: Exception) {
                     throw ToolConfigValidationException(
-                        ToolErrorCode.INVALID_OVERRIDE,
-                        "Invalid default value"
+                        code = ToolErrorCode.INVALID_OVERRIDE,
+                        message = "Invalid default value"
                     )
                 }
             }
@@ -279,7 +289,7 @@ class ToolSettingsEditor(
             .associate { it.name to it.overrideDescription.trim() }
             .filterValues { it.isNotEmpty() }
         return BuiltinToolOverrideCodec.encode(
-            BuiltinToolOverrideData(
+            data = BuiltinToolOverrideData(
                 displayName = draft.displayName.trim(),
                 description = draft.description.trim(),
                 usageHint = draft.usageHint.trim(),
@@ -320,7 +330,6 @@ class ToolSettingsEditor(
                 authMode = config.authMode,
                 authHeader = config.authHeader,
                 hasCredential = hasCredential,
-                allowPrivateAddresses = config.allowPrivateAddresses,
                 enabled = connection.enabled,
                 needsConfiguration = missing,
                 boundToolCount = boundCounts[connection.id] ?: 0,
@@ -330,9 +339,9 @@ class ToolSettingsEditor(
         val toolItems = rawTools.map { tool ->
             val bound = tool.connectionId?.let(connectionMap::get)
             val missing = mToolStatus.needsConfiguration(
-                tool.kind,
-                bound?.enabled == true,
-                bound?.needsConfiguration ?: true
+                kind = tool.kind,
+                connectionEnabled = bound?.enabled == true,
+                connectionMissing = bound?.needsConfiguration ?: true
             )
             HttpToolListItem(
                 id = tool.id,
@@ -353,7 +362,8 @@ class ToolSettingsEditor(
             val overrideData = overrides[id]?.let {
                 runCatching { BuiltinToolOverrideCodec.decode(it) }.getOrNull()
             }
-            val effectiveDescription = mCatalog.resolve(id, overrides[id]).definition.description
+            val effectiveDescription =
+                mCatalog.resolve(id = id, raw = overrides[id]).definition.description
             BuiltinToolListItem(
                 id = id,
                 defaultLabelRes = registration.labelRes,
@@ -396,8 +406,7 @@ class ToolSettingsEditor(
             hasCredential = hasCredential,
             timeoutSeconds = (config.timeoutMillis / 1000L).toString(),
             maxResponseBytes = config.maxResponseBytes,
-            allowPrivateAddresses = config.allowPrivateAddresses,
-            queryParams = config.query.map { (k, v) -> KeyValueDraft(k, v) },
+            queryParams = config.query.map { (k, v) -> KeyValueDraft(key = k, value = v) },
             savedHeaderNames = if (mode == ToolSettingsEditorMode.Edit) config.headers.keys.toList() else emptyList(),
             enabled = value.enabled,
         )
@@ -437,8 +446,14 @@ class ToolSettingsEditor(
             errorPath = mapping.errorPath.orEmpty(),
             nextCursorPath = mapping.nextCursorPath.orEmpty(),
             bodyJson = prettyBody,
-            bindings = mapping.bindings.map { HttpBindingDraft(it.argument, it.target, it.path) },
-            fields = mapping.fields.map { (k, v) -> KeyValueDraft(k, v) },
+            bindings = mapping.bindings.map {
+                HttpBindingDraft(
+                    argument = it.argument,
+                    target = it.target,
+                    path = it.path
+                )
+            },
+            fields = mapping.fields.map { (k, v) -> KeyValueDraft(key = k, value = v) },
             enabled = value.enabled,
         )
     }

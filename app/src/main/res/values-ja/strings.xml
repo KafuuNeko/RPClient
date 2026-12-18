@@ -1766,7 +1766,6 @@
     <string name="tool_settings_needs_configuration">設定が必要</string>
     <string name="tool_settings_run_test">テストリクエストを送信</string>
     <string name="tool_settings_schema">引数スキーマ</string>
-    <string name="tool_settings_subtitle">ローカルツール、HTTP 接続、Agent の共通設定を管理します。</string>
     <string name="tool_settings_test_failed">リクエストに失敗しました。接続を確認して再試行してください。</string>
     <string name="tool_settings_test_passed">リクエストと応答のマッピングに成功しました。</string>
     <string name="tool_settings_title">Agent ツール</string>
@@ -1783,7 +1782,6 @@
     <string name="tool_settings_add_custom">カスタムツール</string>
     <string name="tool_settings_add_entry">項目を追加</string>
     <string name="tool_settings_advanced_mapping">高度なレスポンスマッピング</string>
-    <string name="tool_settings_allow_private">ローカルネットワークを許可</string>
     <string name="tool_settings_auth_api_key">API キー (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Bearer トークン</string>
     <string name="tool_settings_auth_bind_after_save">認証情報は端末内で個別に暗号化保存されます。まず接続を保存し、一覧から認証情報を設定してください。</string>
@@ -1798,10 +1796,8 @@
     <string name="tool_settings_binding_path_query">クエリキー (例: q)</string>
     <string name="tool_settings_bindings_title">引数バインディング</string>
     <string name="tool_settings_bound_tools_count">%1$d 件のツールが接続中</string>
-    <string name="tool_settings_builtins_tip">組み込みツールは削除できません。表示名、モデル向け説明、任意パラメータの初期値をカスタマイズできます。</string>
     <string name="tool_settings_connection_name_label">接続名</string>
     <string name="tool_settings_connection_url_label">エンドポイント URL</string>
-    <string name="tool_settings_connections_tip">接続には URL、HTTP メソッド、認証方式を保存します。認証情報は端末内に暗号化保存され、バックアップには含まれません。</string>
     <string name="tool_settings_copy_connection_title">HTTP 接続を複製</string>
     <string name="tool_settings_copy_tool_title">HTTP ツールを複製</string>
     <string name="tool_settings_create_connection_title">新しい HTTP 接続</string>
@@ -1825,9 +1821,7 @@
     <string name="tool_settings_edit_connection_title">HTTP 接続を編集</string>
     <string name="tool_settings_edit_json">JSON を編集</string>
     <string name="tool_settings_edit_tool_title">HTTP ツールを編集</string>
-    <string name="tool_settings_empty_connections_desc">先に HTTP 接続を作成すると、ツール間でエンドポイントやヘッダー、暗号化認証情報を共有できます。</string>
     <string name="tool_settings_empty_connections_title">HTTP 接続がありません</string>
-    <string name="tool_settings_empty_tools_desc">上のテンプレートから Web 検索や URL リーダーを追加するか、カスタム HTTP ツールを作成してください。</string>
     <string name="tool_settings_empty_tools_title">HTTP ツールがありません</string>
     <string name="tool_settings_error_connection_body_conflict">リクエストボディにバインドしているツールがあるため、GET または HEAD に変更できません。</string>
     <string name="tool_settings_error_duplicate_name">この関数名はすでに使用されています。</string>
@@ -1863,7 +1857,6 @@
     <string name="tool_settings_original_description">既定の説明</string>
     <string name="tool_settings_param_descriptions_title">パラメータ説明の上書き</string>
     <string name="tool_settings_quick_templates">クイックテンプレート</string>
-    <string name="tool_settings_read_url_destination">送信先 URL は url 引数で動的に決まります (公開 http/https のみ)</string>
     <string name="tool_settings_request_body">固定 JSON リクエストボディ</string>
     <string name="tool_settings_required_badge">必須</string>
     <string name="tool_settings_reset_done">既定の設定に戻しました</string>
@@ -1910,6 +1903,7 @@
     <string name="agent_policy_save_failed">ポリシーを保存できませんでした。</string>
     <string name="agent_policy_tab_permissions">権限とツール</string>
     <string name="agent_policy_skip_external_confirmation">書き込みと後続の読み取りの確認を省略</string>
+    <string name="agent_policy_private_network">動的 URL から端末とローカルネットワークへのアクセスを許可</string>
     <string name="agent_policy_view">表示</string>
     <string name="agent_active_time_limit">エージェントの実行時間が上限に達しました</string>
     <string name="agent_proposal_evidence">破棄 · 本文に根拠なし</string>
@@ -1920,7 +1914,6 @@
     <string name="agent_protocol_failure">モデルのツール応答が無効です。もう一度お試しください。</string>
     <string name="agent_contract_changed">実行中にツールまたはモデルの設定が変更されました。</string>
     <string name="agent_tool_execution_failed">ツールの実行に失敗しました。もう一度お試しください。</string>
-    <string name="agent_balanced_desc">標準の上限ですべてのツールを使用します。</string>
     <string name="agent_policy_global">すべてのエージェント会話に適用</string>
     <string name="agent_publish_answer">グループに公開</string>
     <string name="agent_present_characters">その場にいるキャラクター</string>
@@ -1945,7 +1938,6 @@
     <string name="mcp_add_server">MCP サーバーを追加</string>
     <string name="mcp_edit_server">MCP サーバーを編集</string>
     <string name="mcp_empty_title">MCP サーバーがありません</string>
-    <string name="mcp_empty_desc">Streamable HTTP または旧版 SSE の MCP サーバーに接続して、そのツールをエージェントで使用します。</string>
     <string name="mcp_transport_label">通信方式</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE（旧版）</string>
@@ -1959,7 +1951,6 @@
     <string name="mcp_custom_headers_saved_summary">%1$d 件のカスタムヘッダーを保存済み: %2$s</string>
     <string name="mcp_custom_headers_cleared_hint">保存すると保存済みのカスタムヘッダーが削除されます。</string>
     <string name="mcp_custom_headers_replace">ヘッダーを置換</string>
-    <string name="mcp_network_security_section">ネットワークとセキュリティ</string>
     <string name="mcp_protocol_version">プロトコルバージョン</string>
     <string name="mcp_status_enabled">有効</string>
     <string name="mcp_status_ready">接続済み</string>
@@ -1979,7 +1970,6 @@
     <string name="mcp_capabilities">対応機能</string>
     <string name="mcp_capability_logging">ログ</string>
     <string name="mcp_connect_and_refresh">接続して更新</string>
-    <string name="mcp_not_connected_detail_hint">更新を押すとサーバーへ接続し、指示・ツール・プロンプト・リソースを取得します。</string>
     <string name="mcp_reconfigure_detail_hint">バックアップ復元後に端末の認証情報がありません。先に設定を編集・保存してから更新してください。</string>
     <string name="mcp_tool_compatible">利用可能</string>
     <string name="mcp_tool_incompatible">非対応</string>
@@ -1993,10 +1983,9 @@
     <string name="mcp_empty_resources">このサーバーが公開しているリソースはありません。</string>
     <string name="mcp_error_invalid_name">有効なサーバー名（1〜100 文字）を入力してください。</string>
     <string name="mcp_error_invalid_url">有効な HTTP または HTTPS のサーバー URL を入力してください。</string>
-    <string name="mcp_error_https_required">公開エンドポイントには HTTPS が必要です。HTTP を使う場合はローカルネットワーク接続を許可してください。</string>
+    <string name="mcp_error_https_required">公開 MCP サーバーには HTTPS が必要です。HTTP はローカルサーバーでのみ使用できます。</string>
     <string name="mcp_error_invalid_headers">カスタムヘッダーが無効か、予約済みプロトコルヘッダーと競合しています。</string>
     <string name="mcp_error_empty_header_replacement">新しいヘッダーを入力するか、「変更を元に戻す」をタップして保存済みのヘッダーを保持してください。</string>
-    <string name="mcp_error_address_blocked">接続先アドレスがネットワークポリシーで遮断されました。LAN/localhost の場合はローカルネットワーク許可を有効にしてください。</string>
     <string name="mcp_error_http_status">サーバーが HTTP %1$d を返しました。URL・認証情報・通信方式を確認してください。</string>
     <string name="mcp_error_protocol">プロトコルネゴシエーションまたは応答の解析に失敗しました。Streamable HTTP と SSE の切替を確認してください。</string>
     <string name="mcp_error_network">MCP サーバーに接続できません。ネットワーク接続と URL を確認してください。</string>
@@ -2007,12 +1996,10 @@
     <string name="mcp_review_required_readonly">MCP サーバー設定でこのツールの現在の定義を承認してください。</string>
     <string name="mcp_status_pending_review">承認待ち</string>
     <string name="mcp_pending_review_count">%1$d 件の承認待ち</string>
-    <string name="mcp_pending_review_list_hint">未承認のツール定義があります。タップして詳細を確認・承認してください。</string>
     <string name="mcp_pending_review_detail_hint">%1$d 件のツール定義が新規追加または変更されています。「ツール」タブで確認し、承認すると Agent ポリシーで利用可能になります。</string>
     <string name="mcp_approve_current_definitions">現在の定義を承認</string>
     <string name="mcp_view_tools">ツールを確認</string>
     <string name="mcp_tool_pending_review">承認待ち</string>
-    <string name="mcp_tool_pending_review_reason">このツールの現在の定義は未承認のため、承認されるまで Agent ポリシーでは使用されません。</string>
     <string name="mcp_catalog_approved">現在のツール定義を承認しました。</string>
     <string name="vector_activation">有効化の条件</string>
     <string name="vector_optional">キーワードは任意です。キーワードが一致するか、会話と項目の意味が近い場合に有効になります。</string>

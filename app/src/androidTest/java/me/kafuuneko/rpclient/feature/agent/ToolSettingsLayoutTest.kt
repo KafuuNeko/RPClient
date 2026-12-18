@@ -37,22 +37,21 @@ class ToolSettingsLayoutTest {
     val rule = createComposeRule()
     private val mContext = InstrumentationRegistry.getInstrumentation().targetContext
 
-    /** 私网许可与系统授权独立，回环地址和已授权的设备不显示额外引导。 */
+    /** 回环地址和已授权的设备不显示额外引导。 */
     @Test
     fun lanAccessFollowsDestinationAndSystemGrant() {
         val connection = ToolConnectionListItem(
-            id = "lan", name = "Local", url = "http://127.0.0.1/", allowPrivateAddresses = true,
+            id = "lan", name = "Local", url = "http://127.0.0.1/",
         )
-        // 显式放行的公网域名，停用或未放行的内网连接均不应触发列表提示。
+        // 公网域名和停用的内网连接均不应触发列表提示。
         val lan = connection.copy(url = "http://192.168.1.8/")
         val state = mutableStateOf(
-            ToolSettingsUiState.Normal(
+            value = ToolSettingsUiState.Normal(
                 content = ToolSettingsContentState(
                     connections = listOf(
                         connection,
                         connection.copy(id = "public", url = "https://search.example.org/"),
                         lan.copy(id = "disabled", enabled = false),
-                        lan.copy(id = "blocked", allowPrivateAddresses = false),
                     ),
                 ),
                 localNetworkAccess = LocalNetworkAccess.Requestable,
@@ -88,17 +87,16 @@ class ToolSettingsLayoutTest {
             .assertDoesNotExist()
     }
 
-    /** 分流域名只在编辑当前连接时提供授权操作，拒绝后可以从原表单进入设置。 */
+    /** 编辑局域网地址时提供系统授权操作，拒绝后可以从原表单进入设置。 */
     @Test
-    fun customDomainKeepsManualNetworkAccessInConnectionEditor() {
+    fun localEditorOffersSystemPermissionOnlyForLanHost() {
         val connection = ToolConnectionListItem(
             id = "split",
             name = "Search",
             url = "https://search.example.com/",
-            allowPrivateAddresses = true,
         )
         val state = mutableStateOf(
-            ToolSettingsUiState.Normal(
+            value = ToolSettingsUiState.Normal(
                 content = ToolSettingsContentState(connections = listOf(connection)),
                 localNetworkAccess = LocalNetworkAccess.Requestable,
             )
@@ -112,10 +110,9 @@ class ToolSettingsLayoutTest {
         val label = mContext.getString(R.string.tool_settings_lan_allow)
         rule.onNodeWithText(label).assertDoesNotExist()
 
-        // 同一域名可通过私网 DNS 解析，编辑表单允许用户主动申请系统权限。
+        // 在编辑器切换为局域网地址后，保存之前即可申请系统权限。
         val editor = ToolSettingsDialogState.ConnectionEditor(
-            id = connection.id, mode = ToolSettingsEditorMode.Edit, url = connection.url,
-            allowPrivateAddresses = connection.allowPrivateAddresses,
+            id = connection.id, mode = ToolSettingsEditorMode.Edit, url = "http://nas.local/",
         )
         rule.runOnIdle { state.value = state.value.copy(dialog = editor) }
         rule.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
@@ -126,16 +123,17 @@ class ToolSettingsLayoutTest {
         val settings = mContext.getString(R.string.provider_lan_open_settings)
         rule.onNodeWithText(settings).performScrollTo().assertIsDisplayed()
         rule.runOnIdle {
-            state.value = state.value.copy(dialog = editor.copy(allowPrivateAddresses = false))
+            state.value =
+                state.value.copy(dialog = editor.copy(url = "https://search.example.org/"))
         }
         rule.onNodeWithText(settings).assertDoesNotExist()
     }
 
     @Test
     fun narrowLargeFontLayoutsKeepActionsReachableInBothThemes() {
-        val dark = mutableStateOf(false)
+        val dark = mutableStateOf(value = false)
         val state = mutableStateOf(
-            ToolSettingsUiState.Normal(
+            value = ToolSettingsUiState.Normal(
                 content = ToolSettingsContentState(
                     tools = listOf(
                         HttpToolListItem(
@@ -155,7 +153,6 @@ class ToolSettingsLayoutTest {
                             method = "POST",
                             authMode = "Bearer",
                             hasCredential = true,
-                            allowPrivateAddresses = false,
                             boundToolCount = 1,
                         )
                     ),
@@ -195,7 +192,7 @@ class ToolSettingsLayoutTest {
     fun testDialogShowsDestinationRequiresExplicitSendAndSupportsCancel() {
         val actions = mutableListOf<ToolSettingsUiIntent>()
         val state = mutableStateOf(
-            ToolSettingsUiState.Normal(
+            value = ToolSettingsUiState.Normal(
                 dialog = ToolSettingsDialogState.Test(
                     toolId = "fixture",
                     toolName = "web_search",

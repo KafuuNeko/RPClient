@@ -340,7 +340,7 @@ private fun ServerSummaryCard(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(weight = 1f, fill = false),
                     )
                     summary.serverVersion?.let { version ->
                         RpMetaPill(text = version)
@@ -367,7 +367,10 @@ private fun ServerSummaryCard(
                 checked = summary.enabled,
                 enabled = !busy && (summary.enabled || summary.canEnable),
                 onCheckedChange = { checked ->
-                    McpSettingsUiIntent.ToggleServerEnabled(summary.id, checked).emit()
+                    McpSettingsUiIntent.ToggleServerEnabled(
+                        serverId = summary.id,
+                        enabled = checked
+                    ).emit()
                 },
             )
         }
@@ -390,12 +393,6 @@ private fun ServerSummaryCard(
                 label = stringResource(R.string.mcp_protocol_version),
                 value = summary.protocolVersion ?: "—",
             )
-            if (summary.allowLocal) {
-                DetailMetaRow(
-                    label = stringResource(R.string.mcp_network_security_section),
-                    value = stringResource(R.string.tool_settings_allow_private),
-                )
-            }
         }
     }
 }
@@ -465,17 +462,13 @@ private fun ServerConnectCalloutCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = stringResource(
-                    if (needsReconfigure) {
-                        R.string.mcp_reconfigure_detail_hint
-                    } else {
-                        R.string.mcp_not_connected_detail_hint
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (needsReconfigure) {
+                Text(
+                    text = stringResource(R.string.mcp_reconfigure_detail_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             PageButton(
                 onClick = {
                     if (needsReconfigure) {
@@ -495,7 +488,7 @@ private fun ServerConnectCalloutCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = stringResource(
-                        if (needsReconfigure) R.string.edit else R.string.mcp_connect_and_refresh,
+                        id = if (needsReconfigure) R.string.edit else R.string.mcp_connect_and_refresh,
                     ),
                 )
             }
@@ -532,8 +525,8 @@ private fun ServerPendingReviewCard(
         ) {
             Text(
                 text = stringResource(
-                    R.string.mcp_pending_review_detail_hint,
-                    summary.unapprovedToolCount,
+                    id = R.string.mcp_pending_review_detail_hint,
+                    formatArgs = arrayOf(summary.unapprovedToolCount),
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -645,8 +638,8 @@ private fun ServerCapabilitiesCard(
             if (capabilities.tools || summary.compatibleToolCount > 0) {
                 McpStatusPill(
                     text = stringResource(
-                        R.string.mcp_tab_tools_count,
-                        summary.compatibleToolCount
+                        id = R.string.mcp_tab_tools_count,
+                        formatArgs = arrayOf(summary.compatibleToolCount)
                     ),
                     color = AccentEmeraldColor,
                 )
@@ -654,8 +647,8 @@ private fun ServerCapabilitiesCard(
             if (summary.hasPendingReview) {
                 McpStatusPill(
                     text = stringResource(
-                        R.string.mcp_pending_review_count,
-                        summary.unapprovedToolCount,
+                        id = R.string.mcp_pending_review_count,
+                        formatArgs = arrayOf(summary.unapprovedToolCount),
                     ),
                     color = AccentAmberColor,
                 )
@@ -663,8 +656,8 @@ private fun ServerCapabilitiesCard(
             if (summary.incompatibleToolCount > 0) {
                 McpStatusPill(
                     text = stringResource(
-                        R.string.mcp_incompatible_count,
-                        summary.incompatibleToolCount,
+                        id = R.string.mcp_incompatible_count,
+                        formatArgs = arrayOf(summary.incompatibleToolCount),
                     ),
                     color = AccentAmberColor,
                 )
@@ -822,12 +815,6 @@ private fun McpToolDetailCard(
                     if (!tool.compatible) {
                         Text(
                             text = stringResource(R.string.mcp_tool_incompatible_reason),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AccentAmberColor,
-                        )
-                    } else if (pendingReview) {
-                        Text(
-                            text = stringResource(R.string.mcp_tool_pending_review_reason),
                             style = MaterialTheme.typography.labelSmall,
                             color = AccentAmberColor,
                         )

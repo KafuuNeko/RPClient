@@ -11,7 +11,6 @@ import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
 import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
-import me.kafuuneko.rpclient.libs.llm.mayRequireToolLocalNetworkAccess
 import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.model.resolveLocalNetworkBannerState
 
@@ -26,24 +25,22 @@ sealed interface ToolSettingsUiState {
         val choosingDocument: Boolean = false,
         val localNetworkAccess: LocalNetworkAccess = LocalNetworkAccess.Available,
     ) : ToolSettingsUiState {
-        // 允许私网的公网预设无需主动提示，列表只考虑启用的明确局域网地址。
+        // 仅有动态网页工具时也应能申请系统权限，普通公网配置不触发提示。
         val localNetworkBanner: LocalNetworkBannerState = resolveLocalNetworkBannerState(
-            mayRequireLocalNetwork = content.tab in setOf(
-                ToolSettingsTab.Tools,
-                ToolSettingsTab.Connections
-            ) &&
-                content.connections.any {
-                    it.enabled && it.allowPrivateAddresses && isExplicitLocalNetworkHost(it.url)
-                },
+            mayRequireLocalNetwork = when (content.tab) {
+                ToolSettingsTab.Policy -> content.policies.any { it.active && it.allowPrivateNetworkAccess }
+                ToolSettingsTab.Tools, ToolSettingsTab.Connections ->
+                    content.connections.any { it.enabled && isExplicitLocalNetworkHost(it.url) }
+
+                ToolSettingsTab.Builtins -> false
+            },
             localNetworkAccess = localNetworkAccess,
         )
 
-        // 分流域名无法仅凭主机名判断，在连接表单中保留手动授权入口。
         val localNetworkAction: LocalNetworkBannerState =
             if (dialog is ToolSettingsDialogState.ConnectionEditor) {
                 resolveLocalNetworkBannerState(
-                    mayRequireLocalNetwork = dialog.enabled && dialog.allowPrivateAddresses &&
-                        mayRequireToolLocalNetworkAccess(dialog.url),
+                    mayRequireLocalNetwork = dialog.enabled && isExplicitLocalNetworkHost(dialog.url),
                     localNetworkAccess = localNetworkAccess,
                 )
             } else localNetworkBanner
@@ -73,6 +70,7 @@ data class AgentPolicyItem(
     val name: String,
     val builtin: Boolean,
     val active: Boolean,
+    val allowPrivateNetworkAccess: Boolean = false,
     val enabledToolCount: Int = 0,
     val totalToolCount: Int = 0,
     val memoryReadOnly: Boolean = false,
@@ -106,7 +104,6 @@ data class ToolConnectionListItem(
     val authMode: String = ToolAuthMode.None,
     val authHeader: String = "Authorization",
     val hasCredential: Boolean = false,
-    val allowPrivateAddresses: Boolean = false,
     val enabled: Boolean = true,
     val needsConfiguration: Boolean = false,
     val boundToolCount: Int = 0,
@@ -166,7 +163,6 @@ sealed interface ToolSettingsDialogState {
         val hasCredential: Boolean = false,
         val timeoutSeconds: String = "30",
         val maxResponseBytes: Int = HttpToolConnection.MAX_RESPONSE_BYTES,
-        val allowPrivateAddresses: Boolean = false,
         val queryParams: List<KeyValueDraft> = emptyList(),
         val savedHeaderNames: List<String> = emptyList(),
         val enabled: Boolean = true,

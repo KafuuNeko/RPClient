@@ -23,7 +23,11 @@ class ToolConfigurationStatus(
         val hasCredential = config?.credentialRef?.let { mCredentials.read(it) != null } == true
         val missing =
             config == null || config.url.isBlank() || (config.authMode != ToolAuthMode.None && !hasCredential)
-        return ToolConnectionReadiness(config, hasCredential, missing)
+        return ToolConnectionReadiness(
+            configuration = config,
+            hasCredential = hasCredential,
+            needsConfiguration = missing
+        )
     }
 
     /**
@@ -40,13 +44,13 @@ class ToolConfigurationStatus(
      *
      * @param tool 需要核验配置的工具定义。
      * @param connection 工具绑定的连接，未绑定时为空。
-     * @return 该工具是否尚未具备完整可用的连接；公网读取无需绑定。
+     * @return 该工具是否尚未具备完整可用的连接；网页读取无需绑定。
      */
     suspend fun needsConfiguration(tool: ToolDefinition, connection: ToolConnection?): Boolean =
         needsConfiguration(
-            tool.kind,
-            connection?.enabled == true,
-            connectionNeedsConfiguration(connection)
+            kind = tool.kind,
+            connectionEnabled = connection?.enabled == true,
+            connectionMissing = connectionNeedsConfiguration(connection)
         )
 
     /**
@@ -75,7 +79,11 @@ class ToolConfigurationStatus(
         ToolAvailability {
             when {
                 !mConfigurations.permitted(tool, connection) -> ToolAvailabilityState.Revoked
-                needsConfiguration(tool, connection) -> ToolAvailabilityState.NeedsConfiguration
+                needsConfiguration(
+                    tool = tool,
+                    connection = connection
+                ) -> ToolAvailabilityState.NeedsConfiguration
+
                 else -> ToolAvailabilityState.Ready
             }
         }

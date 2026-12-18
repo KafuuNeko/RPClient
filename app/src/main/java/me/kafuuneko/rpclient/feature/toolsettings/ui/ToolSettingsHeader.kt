@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsTab
@@ -68,7 +67,7 @@ internal fun ToolSettingsHeader(
 }
 
 
-/** 渲染常用搜索、公网读取模板及自定义工具的快捷创建入口栏。 */
+/** 渲染常用搜索、网页读取模板及自定义工具的快捷创建入口栏。 */
 @Composable
 internal fun QuickTemplateBar(
     enabled: Boolean,
@@ -148,13 +147,13 @@ internal fun TemplateActionPill(
 }
 
 
-/** HTTP 工具列表为空时的引导卡片，提供一键添加公网读取模板入口。 */
+/** HTTP 工具列表为空时的引导卡片，提供一键添加网页读取模板入口。 */
 @Composable
 internal fun EmptyToolsCard(
     enabled: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
-    // 居中呈现空态说明与无认证网页读取模板创建按钮。
+    // 空列表仍提供创建网页读取工具的入口。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -184,12 +183,6 @@ internal fun EmptyToolsCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            Text(
-                text = stringResource(R.string.tool_settings_empty_tools_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
             Spacer(modifier = Modifier.height(4.dp))
             PageButton(
                 onClick = { ToolSettingsUiIntent.CreateTemplate(readUrl = true).emit() },
@@ -215,7 +208,7 @@ internal fun EmptyConnectionsCard(
     enabled: Boolean,
     onCreate: () -> Unit,
 ) {
-    // 居中呈现空态说明并引导用户先建立连接再绑定工具。
+    // 空列表可直接创建连接。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -244,12 +237,6 @@ internal fun EmptyConnectionsCard(
                 text = stringResource(R.string.tool_settings_empty_connections_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = stringResource(R.string.tool_settings_empty_connections_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(4.dp))
             PageButton(

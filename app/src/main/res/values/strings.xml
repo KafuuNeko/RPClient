@@ -1783,7 +1783,6 @@
     <string name="tool_settings_needs_configuration">Needs configuration</string>
     <string name="tool_settings_run_test">Send test request</string>
     <string name="tool_settings_schema">Parameter schema</string>
-    <string name="tool_settings_subtitle">Manage local tools, HTTP connections, and shared Agent settings.</string>
     <string name="tool_settings_test_failed">The request failed. Check the connection and try again.</string>
     <string name="tool_settings_test_passed">Request and response mapping succeeded.</string>
     <string name="tool_settings_title">Agent tools</string>
@@ -1800,7 +1799,6 @@
     <string name="tool_settings_add_custom">Custom tool</string>
     <string name="tool_settings_add_entry">Add item</string>
     <string name="tool_settings_advanced_mapping">Advanced response mapping</string>
-    <string name="tool_settings_allow_private">Allow local network addresses</string>
     <string name="tool_settings_auth_api_key">API Key (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Bearer Token</string>
     <string name="tool_settings_auth_bind_after_save">Secrets are encrypted separately on this device. Save this connection first, then bind its credential from the list.</string>
@@ -1815,10 +1813,8 @@
     <string name="tool_settings_binding_path_query">Query key (e.g. q)</string>
     <string name="tool_settings_bindings_title">Argument bindings</string>
     <string name="tool_settings_bound_tools_count">%1$d bound</string>
-    <string name="tool_settings_builtins_tip">Built-in local tools cannot be deleted. Customize their display name, model guidance, or optional defaults here.</string>
     <string name="tool_settings_connection_name_label">Connection name</string>
     <string name="tool_settings_connection_url_label">Endpoint URL</string>
-    <string name="tool_settings_connections_tip">Connections store the URL, HTTP method, and authentication mode. Secrets stay encrypted on this device and are excluded from backups.</string>
     <string name="tool_settings_copy_connection_title">Copy HTTP connection</string>
     <string name="tool_settings_copy_tool_title">Copy HTTP tool</string>
     <string name="tool_settings_create_connection_title">New HTTP connection</string>
@@ -1842,9 +1838,7 @@
     <string name="tool_settings_edit_connection_title">Edit HTTP connection</string>
     <string name="tool_settings_edit_json">Edit JSON</string>
     <string name="tool_settings_edit_tool_title">Edit HTTP tool</string>
-    <string name="tool_settings_empty_connections_desc">Create an HTTP connection first so tools can share its endpoint, headers, and encrypted credentials.</string>
     <string name="tool_settings_empty_connections_title">No HTTP connections yet</string>
-    <string name="tool_settings_empty_tools_desc">Start from a web search or URL reader template above, or build a custom HTTP tool.</string>
     <string name="tool_settings_empty_tools_title">No HTTP tools yet</string>
     <string name="tool_settings_error_connection_body_conflict">Cannot switch to GET or HEAD while a bound tool still writes to the request body.</string>
     <string name="tool_settings_error_duplicate_name">This tool function name is already in use.</string>
@@ -1880,7 +1874,6 @@
     <string name="tool_settings_original_description">Built-in description</string>
     <string name="tool_settings_param_descriptions_title">Parameter guidance</string>
     <string name="tool_settings_quick_templates">Quick templates</string>
-    <string name="tool_settings_read_url_destination">Target URL comes from the url argument (public http/https only)</string>
     <string name="tool_settings_request_body">Static JSON request body</string>
     <string name="tool_settings_required_badge">Required</string>
     <string name="tool_settings_reset_done">Restored built-in defaults</string>
@@ -1927,6 +1920,7 @@
     <string name="agent_policy_save_failed">Could not save the policy.</string>
     <string name="agent_policy_tab_permissions">Permissions &amp; tools</string>
     <string name="agent_policy_skip_external_confirmation">Skip confirmations for writes and follow-up reads</string>
+    <string name="agent_policy_private_network">Allow dynamic URLs to access this device and local network</string>
     <string name="agent_policy_view">View</string>
     <string name="agent_active_time_limit">Agent active time limit reached</string>
     <string name="agent_proposal_evidence">Skipped · evidence missing</string>
@@ -1937,7 +1931,6 @@
     <string name="agent_protocol_failure">The model returned an invalid tool response. Try again.</string>
     <string name="agent_contract_changed">The tool or model configuration changed during this run.</string>
     <string name="agent_tool_execution_failed">Tool execution failed. Try again.</string>
-    <string name="agent_balanced_desc">All tools with standard limits.</string>
     <string name="agent_policy_global">Active in all Agent conversations</string>
     <string name="agent_publish_answer">Publish to group</string>
     <string name="agent_present_characters">Present characters</string>
@@ -1962,7 +1955,6 @@
     <string name="mcp_add_server">Add MCP server</string>
     <string name="mcp_edit_server">Edit MCP server</string>
     <string name="mcp_empty_title">No MCP servers yet</string>
-    <string name="mcp_empty_desc">Connect a Streamable HTTP or legacy SSE MCP server to use its tools in Agent.</string>
     <string name="mcp_transport_label">Transport</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (Legacy)</string>
@@ -1976,7 +1968,6 @@
     <string name="mcp_custom_headers_saved_summary">%1$d custom headers saved: %2$s</string>
     <string name="mcp_custom_headers_cleared_hint">Saved custom headers will be cleared when you save.</string>
     <string name="mcp_custom_headers_replace">Replace headers</string>
-    <string name="mcp_network_security_section">Network &amp; Security</string>
     <string name="mcp_protocol_version">Protocol version</string>
     <string name="mcp_status_enabled">Enabled</string>
     <string name="mcp_status_ready">Connected</string>
@@ -1996,7 +1987,6 @@
     <string name="mcp_capabilities">Capabilities</string>
     <string name="mcp_capability_logging">Logging</string>
     <string name="mcp_connect_and_refresh">Connect &amp; Refresh</string>
-    <string name="mcp_not_connected_detail_hint">Refresh to connect to this MCP server and load its instructions, tools, prompts, and resources.</string>
     <string name="mcp_reconfigure_detail_hint">Local credentials are missing after backup restore. Edit and save the server configuration before refreshing.</string>
     <string name="mcp_tool_compatible">Available</string>
     <string name="mcp_tool_incompatible">Incompatible</string>
@@ -2010,10 +2000,9 @@
     <string name="mcp_empty_resources">No resources exposed by this server.</string>
     <string name="mcp_error_invalid_name">Please enter a valid server name (1-100 characters).</string>
     <string name="mcp_error_invalid_url">Please enter a valid HTTP or HTTPS server URL.</string>
-    <string name="mcp_error_https_required">Public endpoints require HTTPS. Enable local network access to use HTTP.</string>
+    <string name="mcp_error_https_required">Public MCP endpoints require HTTPS. HTTP is only allowed for local servers.</string>
     <string name="mcp_error_invalid_headers">Custom headers are invalid or conflict with reserved protocol headers.</string>
     <string name="mcp_error_empty_header_replacement">Enter new headers or undo the change to keep the saved headers.</string>
-    <string name="mcp_error_address_blocked">Target address was blocked by network policy. Enable local network access for LAN or localhost servers.</string>
     <string name="mcp_error_http_status">Server returned HTTP %1$d. Check the endpoint URL, credentials, and transport type.</string>
     <string name="mcp_error_protocol">Protocol negotiation or response parsing failed. Try switching between Streamable HTTP and SSE.</string>
     <string name="mcp_error_network">Could not reach the MCP server. Check your network connection and server address.</string>
@@ -2024,12 +2013,10 @@
     <string name="mcp_review_required_readonly">Approve this tool\'s current definition in MCP servers.</string>
     <string name="mcp_status_pending_review">Review required</string>
     <string name="mcp_pending_review_count">%1$d pending review</string>
-    <string name="mcp_pending_review_list_hint">Some tool definitions need approval. Tap to review and approve.</string>
     <string name="mcp_pending_review_detail_hint">%1$d tools have new or updated definitions. Review them in the Tools tab and approve to make them available to Agent policies.</string>
     <string name="mcp_approve_current_definitions">Approve current definitions</string>
     <string name="mcp_view_tools">View tools</string>
     <string name="mcp_tool_pending_review">Pending review</string>
-    <string name="mcp_tool_pending_review_reason">This tool\'s current definition has not been approved yet and is blocked from Agent policies until approved.</string>
     <string name="mcp_catalog_approved">Current tool definitions approved.</string>
     <string name="vector_activation">Activation strategy</string>
     <string name="vector_optional">Keywords are optional. A keyword match or a similar message can activate this entry.</string>

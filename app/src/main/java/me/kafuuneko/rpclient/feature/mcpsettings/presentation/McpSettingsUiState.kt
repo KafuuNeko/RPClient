@@ -3,7 +3,6 @@ package me.kafuuneko.rpclient.feature.mcpsettings.presentation
 import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
 import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
-import me.kafuuneko.rpclient.libs.llm.mayRequireToolLocalNetworkAccess
 import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.model.resolveLocalNetworkBannerState
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpSecretEditMode
@@ -29,15 +28,9 @@ sealed interface McpSettingsUiState {
     ) : McpSettingsUiState {
         val localNetworkBanner: LocalNetworkBannerState = resolveLocalNetworkBannerState(
             mayRequireLocalNetwork = when (page) {
-                is McpSettingsPageState.Detail -> page.detail.summary.let {
-                    it.allowLocal && mayRequireToolLocalNetworkAccess(
-                        it.displayUrl
-                    )
-                }
-
-                // 列表仅提示启用的局域网服务，分流域名仍可从详情页手动授权。
+                is McpSettingsPageState.Detail -> isExplicitLocalNetworkHost(page.detail.summary.displayUrl)
                 McpSettingsPageState.ServerList -> servers.any {
-                    it.enabled && it.allowLocal && isExplicitLocalNetworkHost(it.displayUrl)
+                    it.enabled && isExplicitLocalNetworkHost(it.displayUrl)
                 }
 
                 is McpSettingsPageState.Editor -> false
@@ -91,7 +84,6 @@ sealed interface McpSettingsPageState {
      * @property name 服务器显示名草稿。
      * @property url 服务器地址草稿。
      * @property transport 当前选择的传输方式。
-     * @property allowLocal 是否允许访问本机与局域网地址。
      * @property hasExistingBearer 已有连接是否保存了 Bearer API 密钥。
      * @property bearerMode 本次保存对 API 密钥的处理策略。
      * @property existingHeaderNames 已有连接保存的自定义请求头名称列表（不含值）。
@@ -104,7 +96,6 @@ sealed interface McpSettingsPageState {
         val name: String = "",
         val url: String = "",
         val transport: McpTransportType = McpTransportType.StreamableHttp,
-        val allowLocal: Boolean = false,
         val hasExistingBearer: Boolean = false,
         val bearerMode: McpSecretEditMode = McpSecretEditMode.Replace,
         val existingHeaderNames: List<String> = emptyList(),

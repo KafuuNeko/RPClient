@@ -33,15 +33,9 @@ object ToolNetworkPolicy {
         return result
     }
 
-    /**
-     * OkHttp 对 IP 字面值会跳过 Dns，必须在每跳派发前单独校验。
-     *
-     * @param host 本跳目标主机，不包含认证信息。
-     * @param allowPrivate 是否由用户明确允许访问私有地址。
-     */
-    fun checkLiteralHost(host: String, allowPrivate: Boolean) {
-        if (!allowPrivate && isNonPublicLiteral(host)) throw ToolHttpException(ToolErrorCode.HTTP_ADDRESS_BLOCKED)
-    }
+    /** 链接投影不触发 DNS，域名解析后的实际地址由连接层校验。 */
+    internal fun acceptsLink(url: HttpUrl, allowPrivate: Boolean): Boolean =
+        url.username.isEmpty() && url.password.isEmpty() && (allowPrivate || !isNonPublicLiteral(url.host))
 
     /** 用同一地址分类校验访问权限和私有端点的直连路由。 */
     internal fun isNonPublicLiteral(host: String): Boolean {
@@ -67,7 +61,7 @@ object ToolNetworkPolicy {
     }
 
     /** 判断 IPv4 地址是否位于代理 TUN 常用的 Fake-IP 网段（198.18.0.0/15）。 */
-    internal fun isBenchmarkIpv4(address: InetAddress): Boolean {
+    private fun isBenchmarkIpv4(address: InetAddress): Boolean {
         val bytes = address.address
         return bytes.size == 4 && bytes[0] == 198.toByte() && bytes[1].toInt() in 18..19
     }
@@ -121,7 +115,6 @@ object ToolNetworkPolicy {
  * 在 OkHttp 实际建立连接所用的 DNS 中校验，避免预检后再次解析产生重绑定。
  */
 class ToolSafeDns(
-    private val mAllowPrivate: Boolean,
     private val mDelegate: Dns = Dns.SYSTEM,
     httpsTarget: HttpUrl? = null,
 ) : Dns {
@@ -136,7 +129,7 @@ class ToolSafeDns(
     override fun lookup(hostname: String): List<InetAddress> {
         val addresses = mDelegate.lookup(hostname)
         val allowFakeIp = hostname == mFakeIpHost
-        val allowed = mAllowPrivate || addresses.all {
+        val allowed = addresses.all {
             ToolNetworkPolicy.isPublic(it) || (allowFakeIp && ToolNetworkPolicy.isProxyFakeIp(it))
         }
         if (addresses.isEmpty() || !allowed) {

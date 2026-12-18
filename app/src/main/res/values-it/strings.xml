@@ -1762,7 +1762,6 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_needs_configuration">Configurazione necessaria</string>
     <string name="tool_settings_run_test">Invia richiesta di prova</string>
     <string name="tool_settings_schema">Schema dei parametri</string>
-    <string name="tool_settings_subtitle">Gestisci gli strumenti locali, le connessioni HTTP e le impostazioni globali di Agent.</string>
     <string name="tool_settings_test_failed">Richiesta non riuscita. Controlla la connessione e riprova.</string>
     <string name="tool_settings_test_passed">Richiesta e mappatura della risposta riuscite.</string>
     <string name="tool_settings_title">Strumenti Agent</string>
@@ -1779,7 +1778,6 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_add_custom">Strumento personalizzato</string>
     <string name="tool_settings_add_entry">Aggiungi voce</string>
     <string name="tool_settings_advanced_mapping">Mappatura risposta avanzata</string>
-    <string name="tool_settings_allow_private">Consenti indirizzi di rete locale</string>
     <string name="tool_settings_auth_api_key">Chiave API (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Token Bearer</string>
     <string name="tool_settings_auth_bind_after_save">I segreti sono cifrati separatamente su questo dispositivo. Salva prima la connessione, poi associa la credenziale dalla lista.</string>
@@ -1794,10 +1792,8 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_binding_path_query">Chiave query (es. q)</string>
     <string name="tool_settings_bindings_title">Associazioni argomenti</string>
     <string name="tool_settings_bound_tools_count">%1$d associato/i</string>
-    <string name="tool_settings_builtins_tip">Gli strumenti locali integrati non possono essere eliminati. Personalizza qui nome visualizzato, guida o valori predefiniti.</string>
     <string name="tool_settings_connection_name_label">Nome connessione</string>
     <string name="tool_settings_connection_url_label">URL endpoint</string>
-    <string name="tool_settings_connections_tip">Le connessioni salvano URL, metodo HTTP e autenticazione. I segreti restano cifrati sul dispositivo ed esclusi dai backup.</string>
     <string name="tool_settings_copy_connection_title">Copia connessione HTTP</string>
     <string name="tool_settings_copy_tool_title">Copia strumento HTTP</string>
     <string name="tool_settings_create_connection_title">Nuova connessione HTTP</string>
@@ -1821,9 +1817,7 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_edit_connection_title">Modifica connessione HTTP</string>
     <string name="tool_settings_edit_json">Modifica JSON</string>
     <string name="tool_settings_edit_tool_title">Modifica strumento HTTP</string>
-    <string name="tool_settings_empty_connections_desc">Crea prima una connessione HTTP così gli strumenti potranno condividere URL, header e credenziali cifrate.</string>
     <string name="tool_settings_empty_connections_title">Nessuna connessione HTTP</string>
-    <string name="tool_settings_empty_tools_desc">Inizia da un modello di ricerca web o lettore URL qui sopra, oppure crea uno strumento HTTP personalizzato.</string>
     <string name="tool_settings_empty_tools_title">Nessuno strumento HTTP</string>
     <string name="tool_settings_error_connection_body_conflict">Impossibile passare a GET o HEAD finché uno strumento associato scrive nel body della richiesta.</string>
     <string name="tool_settings_error_duplicate_name">Questo nome di funzione è già in uso.</string>
@@ -1859,7 +1853,6 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_original_description">Descrizione integrata</string>
     <string name="tool_settings_param_descriptions_title">Guida ai parametri</string>
     <string name="tool_settings_quick_templates">Modelli rapidi</string>
-    <string name="tool_settings_read_url_destination">L\'URL di destinazione deriva dall\'argomento url (solo http/https pubblici)</string>
     <string name="tool_settings_request_body">Body JSON statico</string>
     <string name="tool_settings_required_badge">Obbligatorio</string>
     <string name="tool_settings_reset_done">Valori predefiniti ripristinati</string>
@@ -1906,6 +1899,7 @@ Non riusciti: %2$d</string>
     <string name="agent_policy_save_failed">Impossibile salvare i criteri.</string>
     <string name="agent_policy_tab_permissions">Permessi e strumenti</string>
     <string name="agent_policy_skip_external_confirmation">Salta la conferma di scritture e letture successive</string>
+    <string name="agent_policy_private_network">Consenti agli URL dinamici di accedere al dispositivo e alla rete locale</string>
     <string name="agent_policy_view">Visualizza</string>
     <string name="agent_active_time_limit">Tempo attivo massimo per l’agente raggiunto</string>
     <string name="agent_proposal_evidence">Scartata · prova assente</string>
@@ -1916,7 +1910,6 @@ Non riusciti: %2$d</string>
     <string name="agent_protocol_failure">Il modello ha restituito una risposta strumento non valida. Riprova.</string>
     <string name="agent_contract_changed">La configurazione dello strumento o del modello è cambiata durante il turno.</string>
     <string name="agent_tool_execution_failed">Esecuzione dello strumento non riuscita. Riprova.</string>
-    <string name="agent_balanced_desc">Tutti gli strumenti con limiti standard.</string>
     <string name="agent_policy_global">Valido per tutte le chat con agente</string>
     <string name="agent_publish_answer">Pubblica nel gruppo</string>
     <string name="agent_present_characters">Personaggi presenti</string>
@@ -1941,7 +1934,6 @@ Non riusciti: %2$d</string>
     <string name="mcp_add_server">Aggiungi server MCP</string>
     <string name="mcp_edit_server">Modifica server MCP</string>
     <string name="mcp_empty_title">Nessun server MCP</string>
-    <string name="mcp_empty_desc">Collega un server MCP tramite Streamable HTTP o SSE legacy per usare i suoi strumenti nell’agente.</string>
     <string name="mcp_transport_label">Trasporto</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (Legacy)</string>
@@ -1955,7 +1947,6 @@ Non riusciti: %2$d</string>
     <string name="mcp_custom_headers_saved_summary">%1$d intestazioni salvate: %2$s</string>
     <string name="mcp_custom_headers_cleared_hint">Le intestazioni personalizzate salvate verranno rimosse al salvataggio.</string>
     <string name="mcp_custom_headers_replace">Sostituisci intestazioni</string>
-    <string name="mcp_network_security_section">Rete e sicurezza</string>
     <string name="mcp_protocol_version">Versione protocollo</string>
     <string name="mcp_status_enabled">Attivo</string>
     <string name="mcp_status_ready">Connesso</string>
@@ -1975,7 +1966,6 @@ Non riusciti: %2$d</string>
     <string name="mcp_capabilities">Funzionalità</string>
     <string name="mcp_capability_logging">Log</string>
     <string name="mcp_connect_and_refresh">Connetti e aggiorna</string>
-    <string name="mcp_not_connected_detail_hint">Aggiorna per connetterti a questo server MCP e caricare istruzioni, strumenti, prompt e risorse.</string>
     <string name="mcp_reconfigure_detail_hint">Mancano le credenziali locali dopo il ripristino del backup. Modifica e salva il server prima di aggiornare.</string>
     <string name="mcp_tool_compatible">Disponibile</string>
     <string name="mcp_tool_incompatible">Incompatibile</string>
@@ -1989,10 +1979,9 @@ Non riusciti: %2$d</string>
     <string name="mcp_empty_resources">Nessuna risorsa esposta da questo server.</string>
     <string name="mcp_error_invalid_name">Inserisci un nome server valido (1–100 caratteri).</string>
     <string name="mcp_error_invalid_url">Inserisci un URL server HTTP o HTTPS valido.</string>
-    <string name="mcp_error_https_required">Gli endpoint pubblici richiedono HTTPS. Abilita l\'accesso alla rete locale per usare HTTP.</string>
+    <string name="mcp_error_https_required">I server MCP pubblici richiedono HTTPS. HTTP è consentito solo per i server locali.</string>
     <string name="mcp_error_invalid_headers">Intestazioni personalizzate non valide o in conflitto con intestazioni riservate.</string>
     <string name="mcp_error_empty_header_replacement">Inserisci nuove intestazioni o annulla la modifica per mantenere quelle salvate.</string>
-    <string name="mcp_error_address_blocked">Indirizzo bloccato dalla policy di rete. Abilita l\'accesso locale per server LAN o localhost.</string>
     <string name="mcp_error_http_status">Il server ha restituito HTTP %1$d. Controlla URL, credenziali e tipo di trasporto.</string>
     <string name="mcp_error_protocol">Negoziazione del protocollo o lettura risposta non riuscita. Prova a cambiare tra Streamable HTTP e SSE.</string>
     <string name="mcp_error_network">Impossibile raggiungere il server MCP. Controlla la connessione di rete e l\'indirizzo.</string>
@@ -2003,12 +1992,10 @@ Non riusciti: %2$d</string>
     <string name="mcp_review_required_readonly">Approva la definizione attuale di questo strumento in Server MCP.</string>
     <string name="mcp_status_pending_review">Revisione richiesta</string>
     <string name="mcp_pending_review_count">%1$d da rivedere</string>
-    <string name="mcp_pending_review_list_hint">Alcune definizioni degli strumenti richiedono approvazione. Tocca per rivedere e approvare.</string>
     <string name="mcp_pending_review_detail_hint">%1$d strumenti hanno definizioni nuove o aggiornate. Rivedili nella scheda Strumenti e approvali per renderli disponibili alle politiche Agent.</string>
     <string name="mcp_approve_current_definitions">Approva definizioni attuali</string>
     <string name="mcp_view_tools">Vedi strumenti</string>
     <string name="mcp_tool_pending_review">Da rivedere</string>
-    <string name="mcp_tool_pending_review_reason">La definizione attuale di questo strumento non è ancora stata approvata ed è bloccata nelle politiche Agent fino all\'approvazione.</string>
     <string name="mcp_catalog_approved">Definizioni attuali degli strumenti approvate.</string>
     <string name="vector_activation">Modalità di attivazione</string>
     <string name="vector_optional">Le parole chiave sono facoltative. Una parola chiave o una somiglianza di significato può attivare la voce.</string>

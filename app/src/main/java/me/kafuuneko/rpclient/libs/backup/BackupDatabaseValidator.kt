@@ -60,7 +60,7 @@ internal object BackupDatabaseValidator {
         // 恢复库不具备原设备的执行环境，未决派发不能恢复为可重试调用。
         db.beginTransaction()
         try {
-            db.execSQL("UPDATE mcp_connections SET enabled = 0, credentialRef = NULL, allowLocal = 0")
+            db.execSQL("UPDATE mcp_connections SET enabled = 0, credentialRef = NULL")
             db.execSQL("UPDATE agent_policy SET mcpGrantsJson = '{}'")
             db.execSQL("DELETE FROM agent_run_checkpoints")
             db.execSQL(

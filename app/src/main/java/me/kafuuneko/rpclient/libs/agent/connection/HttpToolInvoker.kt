@@ -5,7 +5,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
-import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.ExternalRequestPlan
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
@@ -14,7 +13,7 @@ import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 /**
  * 无会话身份的 HTTP 调用器，运行工具与手工测试共用请求规划及结果映射。
  * - 凭据正文仅在执行闭包内读取。
- * - 公网读取始终隔离认证与私网许可，不借用模型 Provider 权限。
+ * - 动态读取不携带连接凭据，私网访问由当前策略决定。
  */
 class HttpToolInvoker(
     private val mCredentials: ToolCredentialRepository,
@@ -27,12 +26,14 @@ class HttpToolInvoker(
      * @param tool 需要核验配置的工具定义。
      * @param connection 工具绑定的连接，未绑定时为空。
      * @param arguments 此次调用的结构化参数。
+     * @param allowPrivateNetworkAccess 当前策略是否允许访问动态私网地址。
      * @return 固定目标与本次调用的参数摘要，规划本身不产生网络 IO。
      */
     fun plan(
         tool: ToolDefinition,
         connection: ToolConnection?,
-        arguments: JsonObject
+        arguments: JsonObject,
+        allowPrivateNetworkAccess: Boolean,
     ): ExternalRequestPlan {
         // 确认卡从本次调用的参数读取目标，执行闭包复用同一组参数。
         val config = connection?.let { HttpToolConfigCodec.connection(it.configJson) }
@@ -48,8 +49,19 @@ class HttpToolInvoker(
         } catch (error: ToolHttpException) {
             throw ToolPreparationException(error.code)
         }
-        val reader = if (tool.kind == HttpToolKind.ReadUrl) WebPageReader.parse(arguments) else null
-        return ExternalRequestPlan(host, arguments) { execute(tool, connection, arguments, reader) }
+        val reader = if (tool.kind == HttpToolKind.ReadUrl) WebPageReader.parse(
+            arguments = arguments,
+            allowPrivateNetworkAccess = allowPrivateNetworkAccess
+        ) else null
+        return ExternalRequestPlan(destinationHost = host, parameterSummary = arguments) {
+            execute(
+                tool = tool,
+                connection = connection,
+                arguments = arguments,
+                reader = reader,
+                allowPrivateNetworkAccess = allowPrivateNetworkAccess
+            )
+        }
     }
 
     /** 仅在当前工具和运行均相同的情况下复用无认证响应，元数据探测始终重新请求。 */
@@ -62,12 +74,19 @@ class HttpToolInvoker(
         suspend fun fetch() = mHttp.execute(
             config = HttpToolConnection(url), query = emptyMap(), body = null,
             readUrl = true, metadataOnly = reader.metadataOnly,
+            allowPrivateNetworkAccess = reader.allowPrivateNetworkAccess,
         )
 
         val payload = if (reader.metadataOnly) fetch() else session.read(
-            ToolConfigCodec.definition(tool, null).configurationDigest, url, ::fetch
+            toolKey = ToolConfigCodec.definition(
+                tool = tool,
+                connection = null
+            ).configurationDigest,
+            url = url,
+            allowPrivateNetworkAccess = reader.allowPrivateNetworkAccess,
+            load = ::fetch
         )
-        return reader.render(payload, session, mHtml)
+        return reader.render(payload = payload, session = session, html = mHtml)
     }
 
     /** 按已校验的配置执行一次请求，只有只读方法允许重发原请求获取本地分页。 */
@@ -76,12 +95,13 @@ class HttpToolInvoker(
         connection: ToolConnection?,
         arguments: JsonObject,
         reader: WebPageReader?,
+        allowPrivateNetworkAccess: Boolean,
     ): ToolResult {
         try {
             val offset = arguments["page_offset"]?.asInt ?: 0
-            // read_url 永远创建无认证公网连接，不能继承局域网白名单或 Provider 密钥。
+            // read_url 始终使用无认证连接。
             if (reader != null) {
-                return readPage(tool, arguments["url"].asString, reader)
+                return readPage(tool = tool, url = arguments["url"].asString, reader = reader)
             }
             // 读取绑定的连接配置与本机加密凭据，按结构化映射拼装 Query 与 JSON 请求体。
             val config = connection?.let { HttpToolConfigCodec.connection(it.configJson) }
@@ -92,9 +112,10 @@ class HttpToolInvoker(
             val body = mapping.body.deepCopy()
             val query = mutableMapOf<String, String>()
             mapping.bindings.forEach { binding ->
-                val value = ToolJsonPointer.read(arguments, binding.argument) ?: return@forEach
+                val value = ToolJsonPointer.read(value = arguments, pointer = binding.argument)
+                    ?: return@forEach
                 if (binding.target == ToolBindingTarget.Body) {
-                    ToolJsonPointer.assign(body, binding.path, value)
+                    ToolJsonPointer.assign(target = body, pointer = binding.path, value = value)
                 } else if (!value.isJsonNull) {
                     require(value.isJsonPrimitive) { "Query binding must be a scalar" }
                     query[binding.path] = value.asString
@@ -109,14 +130,14 @@ class HttpToolInvoker(
                 else -> null
             }
             val payload = mHttp.execute(
-                config,
-                query,
-                bodyPayload,
-                secret,
-                webSearch = mapping.searchMode != SearchMode.None
+                config = config,
+                query = query,
+                body = bodyPayload,
+                secret = secret,
+                allowPrivateNetworkAccess = allowPrivateNetworkAccess
             )
             val result = HttpToolResultCodec.map(
-                payload, mapping, offset, method = config.method,
+                payload = payload, mapping = mapping, offset = offset, method = config.method,
             )
             if (result is ToolResult.Success) result.data.addProperty("httpStatus", payload.status)
             return result

@@ -13,20 +13,18 @@ import okhttp3.HttpUrl
 
 /**
  * 已校验的 MCP 连接端点，只在内存传输与本机密文解码期间存活。
- * - 对公网地址强制 HTTPS，并放行 TUN VPN 常用的 Fake-IP 基准网段（仅非字面量 HTTPS 域名）。
- * - 局域网与本机地址仅在用户为该连接显式开启授权时放行。
+ * - 明文 HTTP 仅允许本机与局域网地址，域名在建立连接时校验。
  * - 提供统一的凭据脱敏与同源校验，防止查询参数与密钥回显至模型上下文。
  */
 internal class McpEndpoint(
     val url: HttpUrl,
     val headers: Headers,
-    val allowLocal: Boolean,
     val transport: McpTransportType = McpTransportType.StreamableHttp,
 ) {
     /** 去除查询参数与片段后的安全展示地址，用于列表与详情界面呈现。 */
     val displayUrl: String = url.newBuilder()
-        .query(null)
-        .fragment(null)
+        .query(query = null)
+        .fragment(fragment = null)
         .build()
         .toString()
 
@@ -56,22 +54,9 @@ internal class McpEndpoint(
         }
     }.filter(String::isNotEmpty).sortedByDescending(String::length)
 
-    /**
-     * 对实际套接字连接使用的全部解析地址执行统一的许可判断。
-     * - 局域网授权开启时放行回环、私网与 IPv6 ULA 地址。
-     * - 公网 HTTPS 放行全球单播地址；非字面量 HTTPS 域名额外兼容代理 TUN 常用的 Fake-IP（198.18.0.0/15）。
-     *
-     * @param address DNS 解析结果或字面量解析得到的 IP 地址。
-     * @throws McpException 当地址不符合当前连接的安全策略时抛出 [McpErrorCode.AddressBlocked]。
-     */
-    fun checkAddress(address: InetAddress) {
-        val allowedLocal = allowLocal && isLocalAddress(address)
-        val allowedPublic = url.isHttps && ToolNetworkPolicy.isPublic(address)
-        val allowedVpnFakeIp =
-            url.isHttps && !isLiteralHost && ToolNetworkPolicy.isBenchmarkIpv4(address)
-        if (!allowedLocal && !allowedPublic && !allowedVpnFakeIp) {
-            throw McpException(McpErrorCode.AddressBlocked)
-        }
+    /** 对字面地址和实际 DNS 结果执行相同的明文传输限制。 */
+    fun checkTransport(address: InetAddress) {
+        if (!url.isHttps && !isLocalAddress(address)) throw McpException(McpErrorCode.HttpsRequired)
     }
 
     /**
@@ -162,7 +147,6 @@ internal class McpEndpoint(
          * @param url 完整 MCP 服务地址。
          * @param bearer 可选 Bearer API 密钥。
          * @param customHeaders 自定义请求头键值对映射。
-         * @param local 是否授权访问局域网与本机地址。
          * @param transport 传输方式（Streamable HTTP 或旧版 SSE）。
          * @return 已通过校验、可直接加密持久化的绑定 JSON 对象。
          */
@@ -170,7 +154,6 @@ internal class McpEndpoint(
             url: String,
             bearer: String,
             customHeaders: List<Pair<String, String>>,
-            local: Boolean,
             transport: McpTransportType = McpTransportType.StreamableHttp,
         ): JsonObject {
             // 逐项校验原始名称后再写入对象，防止重复键被静默覆盖。
@@ -195,7 +178,6 @@ internal class McpEndpoint(
                 "url" to url.trim(),
                 "bearer" to bearer.trim(),
                 "headers" to headersObject,
-                "local" to local,
                 "transport" to transport.persistedValue,
             ).also(::decode)
         }
@@ -206,7 +188,6 @@ internal class McpEndpoint(
          * @param url 完整 MCP 服务地址。
          * @param bearer 可选 Bearer API 密钥。
          * @param custom JSON 对象格式的自定义请求头文本，允许为空。
-         * @param local 是否授权访问局域网与本机地址。
          * @param transport 传输方式。
          * @return 已通过校验的绑定 JSON 对象。
          */
@@ -214,7 +195,6 @@ internal class McpEndpoint(
             url: String,
             bearer: String,
             custom: String,
-            local: Boolean,
             transport: McpTransportType = McpTransportType.StreamableHttp,
         ): JsonObject {
             // 先约束旧输入的 JSON 类型，再交给结构化入口执行统一校验。
@@ -222,9 +202,9 @@ internal class McpEndpoint(
                 JsonObject()
             } else {
                 val parsed = runCatching {
-                    AgentJson.parse(custom, MAX_CUSTOM_HEADERS_BYTES)
+                    AgentJson.parse(raw = custom, maxBytes = MAX_CUSTOM_HEADERS_BYTES)
                 }.getOrElse { error ->
-                    throw McpException(McpErrorCode.InvalidHeaders, cause = error)
+                    throw McpException(code = McpErrorCode.InvalidHeaders, cause = error)
                 }
                 if (!parsed.isJsonObject) {
                     throw McpException(McpErrorCode.InvalidHeaders)
@@ -235,13 +215,12 @@ internal class McpEndpoint(
                 "url" to url.trim(),
                 "bearer" to bearer.trim(),
                 "headers" to headers,
-                "local" to local,
                 "transport" to transport.persistedValue,
             ).also(::decode)
         }
 
         /**
-         * 解码并校验密文绑定，拒绝保留传输头、重复头名与未授权的非公网字面量地址。
+         * 解码并校验密文绑定，拒绝保留传输头、重复头名与使用明文 HTTP 的公网地址。
          *
          * @param binding 解密后的连接绑定 JSON。
          * @return 可供传输层使用的 [McpEndpoint] 实例。
@@ -254,15 +233,15 @@ internal class McpEndpoint(
             val rawUrl = binding.stringOrNull("url")
                 ?: throw McpException(McpErrorCode.InvalidUrl)
             val url = runCatching { ToolNetworkPolicy.url(rawUrl) }
-                .getOrElse { error -> throw McpException(McpErrorCode.InvalidUrl, cause = error) }
-            val local = binding.booleanOrNull("local") ?: false
+                .getOrElse { error ->
+                    throw McpException(
+                        code = McpErrorCode.InvalidUrl,
+                        cause = error
+                    )
+                }
             if (url.fragment != null) {
                 throw McpException(McpErrorCode.InvalidUrl)
             }
-            if (!url.isHttps && !local) {
-                throw McpException(McpErrorCode.HttpsRequired)
-            }
-
             // 组装 Bearer 认证头与自定义请求头，拒绝覆盖协议保留头或出现大小写重复键。
             val bearer = binding.stringOrNull("bearer").orEmpty()
             val transport = McpTransportType.fromPersisted(binding.stringOrNull("transport"))
@@ -294,18 +273,17 @@ internal class McpEndpoint(
             val endpoint = McpEndpoint(
                 url = url,
                 headers = headerBuilder.build(),
-                allowLocal = local,
                 transport = transport,
             )
-            if (endpoint.isLiteralHost) {
+            if (!url.isHttps && endpoint.isLiteralHost) {
                 val literalAddress = runCatching { InetAddress.getByName(url.host) }
                     .getOrElse { error ->
                         throw McpException(
-                            McpErrorCode.InvalidUrl,
+                            code = McpErrorCode.InvalidUrl,
                             cause = error
                         )
                     }
-                endpoint.checkAddress(literalAddress)
+                endpoint.checkTransport(literalAddress)
             }
             return endpoint
         }

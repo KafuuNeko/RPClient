@@ -11,7 +11,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 
 /**
  * 一次连续运行的网页缓存和模型计量器。
- * - 仅缓存无认证、成功的公网正文，按调用时的工具配置隔离。
+ * - 仅缓存无认证、成功的网页正文，按工具配置和动态地址权限隔离。
  * - 停止、等待或完成后随协程释放，不写入检查点。
  */
 internal class WebToolSession(
@@ -22,7 +22,7 @@ internal class WebToolSession(
         const val PAGE_TOKENS = 512
     }
 
-    private val mPages = linkedMapOf<Pair<String, String>, ToolHttpPayload>()
+    private val mPages = linkedMapOf<Triple<String, String, Boolean>, ToolHttpPayload>()
     private val mCooling = mutableSetOf<String>()
 
     /** 若已在本轮触发限流，后续自动搜索优先使用其他来源。 */
@@ -37,9 +37,10 @@ internal class WebToolSession(
     suspend fun read(
         toolKey: String,
         url: String,
+        allowPrivateNetworkAccess: Boolean = false,
         load: suspend () -> ToolHttpPayload
     ): ToolHttpPayload {
-        val key = toolKey to url
+        val key = Triple(toolKey, url, allowPrivateNetworkAccess)
         mPages[key]?.let { return it }
         val payload = load()
         if (!payload.metadataOnly && payload.status in 200..299) {
@@ -79,7 +80,7 @@ internal class WebToolSession(
             val next = nextOffset(items.size())
             if (truncated && canPage) data.addProperty("nextPageOffset", next)
             else data.remove("nextPageOffset")
-            return ToolResult.Success(data, truncated = truncated)
+            return ToolResult.Success(data = data, truncated = truncated)
         }
         // 多看一项来判断还有没有下一页，避免遍历整个文档。
         val iterator = rows.iterator()
@@ -88,7 +89,7 @@ internal class WebToolSession(
             if (!fits(result(more || iterator.hasNext()))) {
                 items.remove(items.size() - 1)
                 if (items.isEmpty) return ToolResult.RecoverableError(ToolErrorCode.HTTP_ITEM_TOO_LARGE)
-                return result(true)
+                return result(truncated = true)
             }
         }
         val page = result(more || iterator.hasNext())
@@ -104,7 +105,11 @@ internal class WebToolSession(
             val data = metadata.deepCopy()
             data.addProperty("text", text.substring(offset, end))
             if (end < text.length) data.addProperty("nextPageOffset", end)
-            return ToolResult.Success(data, textOffset = offset, truncated = end < text.length)
+            return ToolResult.Success(
+                data = data,
+                textOffset = offset,
+                truncated = end < text.length
+            )
         }
         // 优先尝试短页，超额时逐步缩小，避免对长文全文分词。
         var end = minOf(offset + 2048, text.length)
@@ -124,6 +129,6 @@ internal class WebToolSession(
         if (fits(result)) return result
         data.remove("finalUrl")
         data.remove("title")
-        return ToolResult.Success(data, truncated = true)
+        return ToolResult.Success(data = data, truncated = true)
     }
 }

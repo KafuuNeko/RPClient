@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -24,9 +23,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -38,7 +37,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -57,13 +55,13 @@ import me.kafuuneko.rpclient.ui.theme.AccentVioletColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
-import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
 import me.kafuuneko.rpclient.ui.widgets.PageButton
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
+import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpPanel
 import me.kafuuneko.rpclient.ui.widgets.RpSegmentedTabs
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsDivider
@@ -182,7 +180,7 @@ private fun AgentPolicyTopBar(
     }
 }
 
-/** 渲染策略主体表单，顶部承载身份或只读卡，下方以两段式选项卡切换权限与限额。 */
+/** 渲染策略主体表单，顶部显示策略名称或只读标记，下方以两段式选项卡切换权限与限额。 */
 @Composable
 private fun AgentPolicyContent(
     state: AgentPolicyUiState.Normal,
@@ -205,11 +203,7 @@ private fun AgentPolicyContent(
     ) {
         item(key = "policy-identity") {
             if (state.builtin) {
-                BuiltinReadOnlyCard(
-                    description = stringResource(R.string.agent_balanced_desc),
-                    enabled = enabled,
-                    onDuplicate = { AgentPolicyUiIntent.DuplicateToCustom.emit() },
-                )
+                RpMetaPill(text = stringResource(R.string.prompt_template_builtin_badge))
             } else {
                 PolicyNameCard(
                     name = state.form.name,
@@ -237,6 +231,7 @@ private fun AgentPolicyContent(
                         memoryReadOnly = state.form.memoryReadOnly,
                         autoPromoteMemory = state.form.autoPromoteMemory,
                         skipExternalConfirmation = state.form.skipExternalConfirmation,
+                        allowPrivateNetworkAccess = state.form.allowPrivateNetworkAccess,
                         enabled = enabled && editable,
                         emit = emit,
                     )
@@ -291,84 +286,13 @@ private fun PolicyNameCard(
     }
 }
 
-/** 内置默认策略的紧凑只读状态栏，直接提供原地复制编辑入口。 */
-@Composable
-private fun BuiltinReadOnlyCard(
-    description: String,
-    enabled: Boolean,
-    onDuplicate: () -> Unit,
-) {
-    // 用带底板的紧凑卡片替代裸浮提示文案，并直接内嵌复制自定义按钮。
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-        ),
-        border = BorderStroke(
-            width = 0.6.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            RpIconBubble(
-                icon = Icons.Rounded.Visibility,
-                size = 36.dp,
-            )
-            Text(
-                text = description,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            AppSurface(
-                onClick = onDuplicate,
-                enabled = enabled,
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                border = BorderStroke(
-                    width = 0.5.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.copy),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** 渲染记忆读写和联网工具确认的策略开关。 */
 @Composable
 private fun PolicyPermissionsCard(
     memoryReadOnly: Boolean,
     autoPromoteMemory: Boolean,
     skipExternalConfirmation: Boolean,
+    allowPrivateNetworkAccess: Boolean,
     enabled: Boolean,
     emit: AgentPolicyUiIntent.() -> Unit,
 ) {
@@ -407,6 +331,18 @@ private fun PolicyPermissionsCard(
             enabled = enabled,
             onCheckedChange = { checked ->
                 AgentPolicyUiIntent.ToggleSkipExternalConfirmation(checked).emit()
+            },
+        )
+        RpSettingsDivider()
+        RpSettingsSwitchTile(
+            icon = Icons.Rounded.Router,
+            iconColor = AccentAmberColor,
+            iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.agent_policy_private_network),
+            checked = allowPrivateNetworkAccess,
+            enabled = enabled,
+            onCheckedChange = { checked ->
+                AgentPolicyUiIntent.TogglePrivateNetworkAccess(checked).emit()
             },
         )
     }

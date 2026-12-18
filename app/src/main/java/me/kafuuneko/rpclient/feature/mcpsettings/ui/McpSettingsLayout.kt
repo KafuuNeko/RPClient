@@ -265,7 +265,6 @@ private fun McpSettingsListPreview() {
                         host = "mcp.deepwiki.com",
                         displayUrl = "https://mcp.deepwiki.com/mcp",
                         transport = McpTransportType.StreamableHttp,
-                        allowLocal = false,
                         enabled = true,
                         hasCredential = true,
                         protocolVersion = "2026-07-28",
@@ -283,7 +282,6 @@ private fun McpSettingsListPreview() {
                         host = "192.168.1.20",
                         displayUrl = "http://192.168.1.20:8080/sse",
                         transport = McpTransportType.LegacySse,
-                        allowLocal = true,
                         enabled = false,
                         hasCredential = true,
                         protocolVersion = null,
@@ -310,7 +308,6 @@ private fun McpSettingsDetailPreview() {
         host = "mcp.deepwiki.com",
         displayUrl = "https://mcp.deepwiki.com/mcp",
         transport = McpTransportType.StreamableHttp,
-        allowLocal = false,
         enabled = true,
         hasCredential = true,
         protocolVersion = "2026-07-28",
@@ -344,16 +341,16 @@ private fun McpSettingsDetailPreview() {
                                 approved = true,
                                 parameters = listOf(
                                     McpToolParameterInfo(
-                                        "repoName",
-                                        "string | array",
-                                        true,
-                                        "owner/repo"
+                                        name = "repoName",
+                                        typeLabel = "string | array",
+                                        required = true,
+                                        description = "owner/repo"
                                     ),
                                     McpToolParameterInfo(
-                                        "question",
-                                        "string",
-                                        true,
-                                        "Question to ask"
+                                        name = "question",
+                                        typeLabel = "string",
+                                        required = true,
+                                        description = "Question to ask"
                                     ),
                                 ),
                                 inputSchemaJson = "{}",
@@ -379,7 +376,6 @@ private fun McpSettingsEditorPreview() {
                     name = "DeepWiki",
                     url = "https://mcp.deepwiki.com/mcp",
                     transport = McpTransportType.StreamableHttp,
-                    allowLocal = false,
                 ),
             ),
         )

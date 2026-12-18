@@ -212,7 +212,6 @@ class McpSettingsViewModel :
                     name = meta.name,
                     url = meta.url,
                     transport = meta.transport,
-                    allowLocal = meta.allowLocal,
                     hasExistingBearer = meta.hasBearer,
                     bearerMode = if (meta.hasBearer) {
                         McpSecretEditMode.KeepExisting
@@ -259,18 +258,6 @@ class McpSettingsViewModel :
     private fun onSelectEditorTransport(intent: McpSettingsUiIntent.SelectEditorTransport) {
         updateEditor { editor ->
             editor.copy(transport = intent.transport, validationError = null)
-        }
-    }
-
-    /**
-     * 切换编辑表单中的局域网与本机地址访问开关。
-     *
-     * @param intent 是否允许该服务器访问局域网地址。
-     */
-    @UiIntentObserver(McpSettingsUiIntent.ToggleEditorAllowLocal::class)
-    private fun onToggleEditorAllowLocal(intent: McpSettingsUiIntent.ToggleEditorAllowLocal) {
-        updateEditor { editor ->
-            editor.copy(allowLocal = intent.enabled, validationError = null)
         }
     }
 
@@ -350,7 +337,6 @@ class McpSettingsViewModel :
             name = editor.name,
             url = editor.url,
             transport = editor.transport,
-            allowLocal = editor.allowLocal,
             bearerMode = effectiveBearerMode,
             bearerValue = intent.bearerValue,
             headersMode = editor.headersMode,
@@ -454,7 +440,7 @@ class McpSettingsViewModel :
         launchAction(
             onError = { error -> emitErrorToast(mapError(error)) },
         ) {
-            mMcpRepository.setEnabled(intent.serverId, intent.enabled)
+            mMcpRepository.setEnabled(id = intent.serverId, enabled = intent.enabled)
             syncCurrentState(targetDetailId = intent.serverId)
         }
     }
@@ -571,7 +557,6 @@ class McpSettingsViewModel :
                 McpErrorCode.OriginChanged -> McpUiError(R.string.tool_settings_error_origin_changed)
                 McpErrorCode.InvalidHeaders -> McpUiError(R.string.mcp_error_invalid_headers)
                 McpErrorCode.EmptyHeaderReplacement -> McpUiError(R.string.mcp_error_empty_header_replacement)
-                McpErrorCode.AddressBlocked -> McpUiError(R.string.mcp_error_address_blocked)
                 McpErrorCode.AuthFailed -> McpUiError(R.string.tool_settings_test_auth_failed)
                 McpErrorCode.HttpError -> McpUiError(
                     messageRes = R.string.mcp_error_http_status,
@@ -590,7 +575,10 @@ class McpSettingsViewModel :
 
     private fun emitErrorToast(error: McpUiError) {
         if (error.httpStatus != null) {
-            McpSettingsViewEvent.ShowFormattedToast(error.messageRes, error.httpStatus).tryEmit()
+            McpSettingsViewEvent.ShowFormattedToast(
+                messageRes = error.messageRes,
+                arg = error.httpStatus
+            ).tryEmit()
         } else {
             AppViewEvent.PopupToastMessageByResId(error.messageRes).tryEmit()
         }

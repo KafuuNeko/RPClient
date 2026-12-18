@@ -39,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
@@ -197,12 +196,6 @@ private fun EmptyMcpServersCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            Text(
-                text = stringResource(R.string.mcp_empty_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
             Spacer(modifier = Modifier.height(4.dp))
             PageButton(
                 onClick = onCreate,
@@ -296,7 +289,7 @@ private fun McpServerCard(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier.weight(weight = 1f, fill = false),
                         )
                         server.serverVersion?.let { ver ->
                             RpMetaPill(text = ver)
@@ -318,7 +311,10 @@ private fun McpServerCard(
                     checked = server.enabled,
                     enabled = !busy && (server.enabled || server.canEnable),
                     onCheckedChange = { checked ->
-                        McpSettingsUiIntent.ToggleServerEnabled(server.id, checked).emit()
+                        McpSettingsUiIntent.ToggleServerEnabled(
+                            serverId = server.id,
+                            enabled = checked
+                        ).emit()
                     },
                 )
             }
@@ -350,8 +346,8 @@ private fun McpServerCard(
                     server.compatibleToolCount > 0 -> {
                         McpStatusPill(
                             text = stringResource(
-                                R.string.mcp_tools_count,
-                                server.compatibleToolCount
+                                id = R.string.mcp_tools_count,
+                                formatArgs = arrayOf(server.compatibleToolCount)
                             ),
                             color = AccentEmeraldColor,
                         )
@@ -366,8 +362,8 @@ private fun McpServerCard(
                 if (server.hasPendingReview) {
                     McpStatusPill(
                         text = stringResource(
-                            R.string.mcp_pending_review_count,
-                            server.unapprovedToolCount,
+                            id = R.string.mcp_pending_review_count,
+                            formatArgs = arrayOf(server.unapprovedToolCount),
                         ),
                         color = AccentAmberColor,
                     )
@@ -375,26 +371,12 @@ private fun McpServerCard(
                 if (server.incompatibleToolCount > 0) {
                     McpStatusPill(
                         text = stringResource(
-                            R.string.mcp_incompatible_count,
-                            server.incompatibleToolCount,
+                            id = R.string.mcp_incompatible_count,
+                            formatArgs = arrayOf(server.incompatibleToolCount),
                         ),
                         color = AccentAmberColor,
                     )
                 }
-                if (server.allowLocal) {
-                    McpStatusPill(
-                        text = stringResource(R.string.tool_settings_allow_private),
-                        color = AccentAmberColor,
-                    )
-                }
-            }
-
-            if (server.hasPendingReview) {
-                Text(
-                    text = stringResource(R.string.mcp_pending_review_list_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AccentAmberColor,
-                )
             }
 
             HorizontalDivider(
@@ -425,7 +407,10 @@ private fun McpServerCard(
                 Spacer(modifier = Modifier.weight(1f))
                 IconButton(
                     onClick = {
-                        McpSettingsUiIntent.ShowDeleteDialog(server.id, server.name).emit()
+                        McpSettingsUiIntent.ShowDeleteDialog(
+                            serverId = server.id,
+                            serverName = server.name
+                        ).emit()
                     },
                     enabled = !busy,
                     modifier = Modifier.size(36.dp),

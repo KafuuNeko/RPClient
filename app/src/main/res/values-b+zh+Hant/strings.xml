@@ -1765,7 +1765,6 @@
     <string name="tool_settings_needs_configuration">需要設定</string>
     <string name="tool_settings_run_test">傳送測試請求</string>
     <string name="tool_settings_schema">參數 Schema</string>
-    <string name="tool_settings_subtitle">管理本機工具、HTTP 連線與全域 Agent 設定。</string>
     <string name="tool_settings_test_failed">請求失敗，請檢查連線後重試。</string>
     <string name="tool_settings_test_passed">請求與回應對應成功。</string>
     <string name="tool_settings_title">Agent 工具</string>
@@ -1782,7 +1781,6 @@
     <string name="tool_settings_add_custom">自訂工具</string>
     <string name="tool_settings_add_entry">新增一項</string>
     <string name="tool_settings_advanced_mapping">進階回應對應</string>
-    <string name="tool_settings_allow_private">允許存取區域網路與本機位址</string>
     <string name="tool_settings_auth_api_key">API Key（X-API-Key）</string>
     <string name="tool_settings_auth_bearer">Bearer 權杖</string>
     <string name="tool_settings_auth_bind_after_save">金鑰會透過本機加密獨立儲存。請先儲存此連線，再於清單卡片中綁定憑證。</string>
@@ -1797,10 +1795,8 @@
     <string name="tool_settings_binding_path_query">查詢參數鍵名（如 q）</string>
     <string name="tool_settings_bindings_title">參數綁定</string>
     <string name="tool_settings_bound_tools_count">已關聯 %1$d 個工具</string>
-    <string name="tool_settings_builtins_tip">內建工具為本機能力，不可刪除。可在此調整顯示名稱、模型提示說明或選用參數預設值。</string>
     <string name="tool_settings_connection_name_label">連線名稱</string>
     <string name="tool_settings_connection_url_label">端點網址（URL）</string>
-    <string name="tool_settings_connections_tip">連線用於儲存介面網址、請求方法與驗證設定。金鑰僅加密存於本機，匯出與備份均不含明文金鑰。</string>
     <string name="tool_settings_copy_connection_title">複製 HTTP 連線</string>
     <string name="tool_settings_copy_tool_title">複製 HTTP 工具</string>
     <string name="tool_settings_create_connection_title">新增 HTTP 連線</string>
@@ -1824,9 +1820,7 @@
     <string name="tool_settings_edit_connection_title">編輯 HTTP 連線</string>
     <string name="tool_settings_edit_json">編輯 JSON</string>
     <string name="tool_settings_edit_tool_title">編輯 HTTP 工具</string>
-    <string name="tool_settings_empty_connections_desc">請先建立一個 HTTP 連線，自訂工具即可共用其端點網址、固定標頭與本機加密憑證。</string>
     <string name="tool_settings_empty_connections_title">尚無 HTTP 連線</string>
-    <string name="tool_settings_empty_tools_desc">可從上方的網頁搜尋或網頁讀取範本快速開始，或直接建立自訂 HTTP 工具。</string>
     <string name="tool_settings_empty_tools_title">尚無 HTTP 工具</string>
     <string name="tool_settings_error_connection_body_conflict">仍有工具設定了請求主體（body）綁定，無法切換為 GET 或 HEAD。</string>
     <string name="tool_settings_error_duplicate_name">此工具函式名稱已被使用，請更換名稱。</string>
@@ -1862,7 +1856,6 @@
     <string name="tool_settings_original_description">預設說明</string>
     <string name="tool_settings_param_descriptions_title">參數說明覆寫</string>
     <string name="tool_settings_quick_templates">快速範本</string>
-    <string name="tool_settings_read_url_destination">目標網址由參數中的 url 動態決定（僅允許公網 http/https）</string>
     <string name="tool_settings_request_body">靜態 JSON 請求主體</string>
     <string name="tool_settings_required_badge">必填</string>
     <string name="tool_settings_reset_done">已還原內建預設設定</string>
@@ -1909,6 +1902,7 @@
     <string name="agent_policy_save_failed">無法儲存策略。</string>
     <string name="agent_policy_tab_permissions">權限與工具</string>
     <string name="agent_policy_skip_external_confirmation">寫入與後續讀取免確認</string>
+    <string name="agent_policy_private_network">允許動態網址存取本機與區域網路</string>
     <string name="agent_policy_view">檢視</string>
     <string name="agent_active_time_limit">Agent 主動執行時間已達上限</string>
     <string name="agent_proposal_evidence">已捨棄 · 正文缺少證據</string>
@@ -1919,7 +1913,6 @@
     <string name="agent_protocol_failure">模型傳回的工具回應無效，請重試。</string>
     <string name="agent_contract_changed">執行期間工具或模型設定已變更。</string>
     <string name="agent_tool_execution_failed">工具執行失敗，請重試。</string>
-    <string name="agent_balanced_desc">啟用所有工具，採用標準限額。</string>
     <string name="agent_policy_global">對所有 Agent 對話生效</string>
     <string name="agent_publish_answer">公開為群組訊息</string>
     <string name="agent_present_characters">在場角色</string>
@@ -1944,7 +1937,6 @@
     <string name="mcp_add_server">新增 MCP 伺服器</string>
     <string name="mcp_edit_server">編輯 MCP 伺服器</string>
     <string name="mcp_empty_title">尚無 MCP 伺服器</string>
-    <string name="mcp_empty_desc">新增 Streamable HTTP 或舊版 SSE MCP 伺服器，以在 Agent 中使用其工具。</string>
     <string name="mcp_transport_label">傳輸方式</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE（舊版）</string>
@@ -1958,7 +1950,6 @@
     <string name="mcp_custom_headers_saved_summary">已儲存 %1$d 個自訂標頭：%2$s</string>
     <string name="mcp_custom_headers_cleared_hint">儲存後將清除已儲存的自訂標頭。</string>
     <string name="mcp_custom_headers_replace">取代標頭</string>
-    <string name="mcp_network_security_section">網路與安全</string>
     <string name="mcp_protocol_version">協定版本</string>
     <string name="mcp_status_enabled">已啟用</string>
     <string name="mcp_status_ready">已連線</string>
@@ -1978,7 +1969,6 @@
     <string name="mcp_capabilities">支援能力</string>
     <string name="mcp_capability_logging">日誌</string>
     <string name="mcp_connect_and_refresh">連線並重新整理</string>
-    <string name="mcp_not_connected_detail_hint">點擊重新整理以連線伺服器並讀取服務指令、工具、提示詞與資源目錄。</string>
     <string name="mcp_reconfigure_detail_hint">備份還原後缺少本機憑證，請先編輯並重新儲存伺服器設定後再重新整理。</string>
     <string name="mcp_tool_compatible">可用</string>
     <string name="mcp_tool_incompatible">不相容</string>
@@ -1992,10 +1982,9 @@
     <string name="mcp_empty_resources">該伺服器未提供任何資源。</string>
     <string name="mcp_error_invalid_name">請輸入有效的伺服器名稱（1-100 個字元）。</string>
     <string name="mcp_error_invalid_url">請輸入有效的 HTTP 或 HTTPS 伺服器位址。</string>
-    <string name="mcp_error_https_required">公網位址必須使用 HTTPS；如需使用 HTTP，請開啟允許區域網路位址。</string>
+    <string name="mcp_error_https_required">公用網路 MCP 位址必須使用 HTTPS，只有本機與區域網路服務可使用 HTTP。</string>
     <string name="mcp_error_invalid_headers">自訂標頭格式無效或與協定保留標頭衝突。</string>
     <string name="mcp_error_empty_header_replacement">請輸入新的標頭，或點選「復原變更」保留已儲存的標頭。</string>
-    <string name="mcp_error_address_blocked">目標位址遭網路策略攔截；若為區域網路或本機服務，請開啟允許區域網路位址。</string>
     <string name="mcp_error_http_status">伺服器回傳 HTTP %1$d 錯誤，請檢查位址、憑證與傳輸方式。</string>
     <string name="mcp_error_protocol">協定協商或回應解析失敗，請確認傳輸方式（Streamable HTTP / SSE）是否相符。</string>
     <string name="mcp_error_network">無法連線至 MCP 伺服器，請檢查網路連線與伺服器位址。</string>
@@ -2006,12 +1995,10 @@
     <string name="mcp_review_required_readonly">請前往 MCP 服務頁面核准此工具的目前定義。</string>
     <string name="mcp_status_pending_review">待核准</string>
     <string name="mcp_pending_review_count">%1$d 個待核准</string>
-    <string name="mcp_pending_review_list_hint">有工具定義尚未核准，點擊進入詳情檢視並核准。</string>
     <string name="mcp_pending_review_detail_hint">有 %1$d 個工具的定義為新增或已變更。請在「工具」頁檢視定義，核准後才可供 Agent 策略使用。</string>
     <string name="mcp_approve_current_definitions">核准目前定義</string>
     <string name="mcp_view_tools">檢視工具</string>
     <string name="mcp_tool_pending_review">待核准</string>
-    <string name="mcp_tool_pending_review_reason">此工具的目前定義尚未核准，核准前不會提供給 Agent 策略使用。</string>
     <string name="mcp_catalog_approved">已核准目前工具定義。</string>
     <string name="vector_activation">啟用策略</string>
     <string name="vector_optional">關鍵字可留空。符合關鍵字或對話內容與條目語意相近時，皆可啟用條目。</string>

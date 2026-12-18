@@ -97,15 +97,18 @@ class DefaultSearchToolsTest {
             // 验证默认声明会合并，托管同名入口不冲突，且模型不能选择被策略排除的来源。
             val credentials = ToolCredentialRepository(context)
             val registry = ToolRegistry(
-                HttpAgentTools(
-                    configs,
-                    HttpToolInvoker(
-                        credentials,
-                        fixtureToolHttpEngine(),
-                        AndroidHtmlTextExtractor()
+                mBase = HttpAgentTools(
+                    mConfigurations = configs,
+                    mInvoker = HttpToolInvoker(
+                        mCredentials = credentials,
+                        mHttp = fixtureToolHttpEngine(),
+                        mHtml = AndroidHtmlTextExtractor()
                     ),
-                    ToolConfigurationStatus(configs, credentials)
-                ).create(configs.tools(), connections)
+                    mStatus = ToolConfigurationStatus(
+                        mConfigurations = configs,
+                        mCredentials = credentials
+                    )
+                ).create(tools = configs.tools(), connections = connections)
             )
             val all = registry.available { true }
             val projected = WebSearchPlan.project(all)
@@ -126,22 +129,28 @@ class DefaultSearchToolsTest {
             }
             val transport = HttpToolConfigCodec.connection(connection.configJson)
             assertEquals("https://html.duckduckgo.com/html/", transport.url)
-            assertFalse(transport.allowPrivateAddresses)
 
             // 保留预置的参数绑定和响应映射，使用本地 HTML 样本验证完整测试入口。
             ToolFixtureServer {
                 ToolFixtureServer.Reply(
-                    mSearchPage,
-                    "text/html; charset=utf-8"
+                    body = mSearchPage,
+                    type = "text/html; charset=utf-8"
                 )
             }.use { server ->
                 val invoker = HttpToolInvoker(
-                    credentials,
-                    fixtureToolHttpEngine(),
-                    AndroidHtmlTextExtractor()
+                    mCredentials = credentials,
+                    mHttp = fixtureToolHttpEngine(),
+                    mHtml = AndroidHtmlTextExtractor()
                 )
                 val http =
-                    HttpAgentTools(configs, invoker, ToolConfigurationStatus(configs, credentials))
+                    HttpAgentTools(
+                        mConfigurations = configs,
+                        mInvoker = invoker,
+                        mStatus = ToolConfigurationStatus(
+                            mConfigurations = configs,
+                            mCredentials = credentials
+                        )
+                    )
                 val timeout = transport.copy(timeoutMillis = 5000)
                 configs.save(connection.copy(configJson = HttpToolConfigCodec.encode(timeout)))
                 fun mode(raw: String) = HttpToolConfigCodec.mapping(raw).searchMode
@@ -159,10 +168,10 @@ class DefaultSearchToolsTest {
                 )
                 // 名称只负责展示和选择。普通工具不会因为使用旧前缀而加入搜索。
                 suspend fun project() = WebSearchPlan.project(
-                    ToolRegistry(
-                        http.create(
-                            configs.tools(),
-                            configs.connections()
+                    tools = ToolRegistry(
+                        mBase = http.create(
+                            tools = configs.tools(),
+                            connections = configs.connections()
                         )
                     ).available { true }
                 )
@@ -173,7 +182,7 @@ class DefaultSearchToolsTest {
                 val standalone = HttpToolConfigCodec.mapping(rebound.mappingJson)
                     .copy(searchMode = SearchMode.None)
                 configs.save(
-                    rebound.copy(
+                    value = rebound.copy(
                         name = "web_search_fake",
                         mappingJson = HttpToolConfigCodec.encode(standalone)
                     )
@@ -181,7 +190,10 @@ class DefaultSearchToolsTest {
                 assertTrue(project().none { it.search != null })
                 configs.save(rebound)
                 val query = "a&b +中文"
-                val result = http.test(tool.id, jsonObject("query" to query)) as ToolResult.Success
+                val result = http.test(
+                    id = tool.id,
+                    arguments = jsonObject("query" to query)
+                ) as ToolResult.Success
                 val request = server.requests.single()
                 val requestUrl =
                     (server.url.trimEnd('/') + request.target.split(' ')[1]).toHttpUrl()
@@ -211,11 +223,15 @@ class DefaultSearchToolsTest {
     @Test
     fun rssRejectsDocumentType() {
         val payload = ToolHttpPayload(
-            "<!DOCTYPE rss SYSTEM 'https://example.invalid/feed.dtd'>$mFeed",
-            "text/xml"
+            text = "<!DOCTYPE rss SYSTEM 'https://example.invalid/feed.dtd'>$mFeed",
+            contentType = "text/xml"
         )
         val result =
-            HttpToolResultCodec.map(payload, HttpToolMapping(responsePath = "/items"), offset = 0)
+            HttpToolResultCodec.map(
+                payload = payload,
+                mapping = HttpToolMapping(responsePath = "/items"),
+                offset = 0
+            )
         assertEquals(
             ToolErrorCode.HTTP_INVALID_RESPONSE,
             (result as ToolResult.RecoverableError).code

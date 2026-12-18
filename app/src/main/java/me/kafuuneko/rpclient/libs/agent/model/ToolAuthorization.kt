@@ -19,6 +19,7 @@ data class ToolExecutionContext(
     val characterId: Long,
     val personaId: Long,
     val externalCandidates: Map<String, String> = emptyMap(),
+    val allowPrivateNetworkAccess: Boolean = false,
 )
 
 /** 确认与普通提问分别处理，不能把 ask_user 的回答当作外部写入授权。 */

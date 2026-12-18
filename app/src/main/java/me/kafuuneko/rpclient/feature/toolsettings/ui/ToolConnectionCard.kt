@@ -40,7 +40,6 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolConnectionListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
-import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
 import me.kafuuneko.rpclient.ui.widgets.AppCard
@@ -152,7 +151,7 @@ private fun ConnectionToolCardHeading(
             checked = item.enabled,
             enabled = !busy,
             onCheckedChange = { checked ->
-                ToolSettingsUiIntent.ToggleConnectionEnabled(item.id, checked).emit()
+                ToolSettingsUiIntent.ToggleConnectionEnabled(id = item.id, enabled = checked).emit()
             },
         )
     }
@@ -161,7 +160,7 @@ private fun ConnectionToolCardHeading(
 /** 配置与认证状态由统一就绪服务提供，控件只选择展示样式。 */
 @Composable
 private fun ConnectionToolCardStatus(item: ToolConnectionListItem) {
-    // 清晰展示 HTTP 方法、认证凭据状态、局域网权限与已关联工具数。
+    // 清晰展示 HTTP 方法、认证凭据状态、和已关联工具数。
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -173,31 +172,25 @@ private fun ConnectionToolCardStatus(item: ToolConnectionListItem) {
         } else if (item.hasCredential) {
             StatusPill(
                 text = stringResource(
-                    R.string.tool_settings_connection_credential_bound,
-                    authLabel
+                    id = R.string.tool_settings_connection_credential_bound,
+                    formatArgs = arrayOf(authLabel)
                 ),
                 color = AccentEmeraldColor,
             )
         } else {
             StatusPill(
                 text = stringResource(
-                    R.string.tool_settings_connection_credential_missing,
-                    authLabel
+                    id = R.string.tool_settings_connection_credential_missing,
+                    formatArgs = arrayOf(authLabel)
                 ),
                 color = MaterialTheme.colorScheme.error,
-            )
-        }
-        if (item.allowPrivateAddresses) {
-            StatusPill(
-                text = stringResource(R.string.tool_settings_allow_private),
-                color = AccentAmberColor,
             )
         }
         if (item.boundToolCount > 0) {
             RpMetaPill(
                 text = stringResource(
-                    R.string.tool_settings_bound_tools_count,
-                    item.boundToolCount,
+                    id = R.string.tool_settings_bound_tools_count,
+                    formatArgs = arrayOf(item.boundToolCount),
                 ),
             )
         }
@@ -227,7 +220,7 @@ private fun ConnectionToolCardActions(
         CardActionPill(
             icon = Icons.Rounded.Key,
             label = stringResource(
-                if (item.hasCredential) {
+                id = if (item.hasCredential) {
                     R.string.tool_settings_credential_manage
                 } else {
                     R.string.tool_settings_credential

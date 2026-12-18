@@ -1,8 +1,6 @@
 package me.kafuuneko.rpclient.feature.agent
 
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -11,7 +9,6 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.JsonArray
@@ -36,7 +33,7 @@ class McpSettingsFlowTest {
     fun manageRealEndpointWithoutInvokingTools() {
         var toolDescription = "Initial lookup contract"
         ToolFixtureServer { request ->
-            val msg = AgentJson.parse(request.body, maxDepth = 24).asJsonObject
+            val msg = AgentJson.parse(raw = request.body, maxDepth = 24).asJsonObject
             val result = when (msg["method"].asString) {
                 "server/discover" -> jsonObject(
                     "supportedVersions" to JsonArray().apply { add("2026-07-28") },
@@ -52,7 +49,7 @@ class McpSettingsFlowTest {
                 else -> error("Unexpected method")
             }
             ToolFixtureServer.Reply(
-                jsonObject(
+                body = jsonObject(
                     "jsonrpc" to "2.0",
                     "id" to msg["id"],
                     "result" to result,
@@ -68,9 +65,6 @@ class McpSettingsFlowTest {
             val fields = rule.onAllNodes(hasSetTextAction())
             fields[0].performTextInput(name)
             fields[1].performTextInput(endpoint.url.replace("tool.fixture", "127.0.0.1"))
-            val allowLocalText = context.getString(R.string.tool_settings_allow_private)
-            rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(allowLocalText))
-            rule.onNodeWithText(allowLocalText).performClick()
             rule.onNodeWithText(context.getString(R.string.save)).performClick()
 
             // 保存不会隐式联网，只有用户点击刷新后才会出现协商版本与工具统计。

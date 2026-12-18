@@ -1783,7 +1783,6 @@
     <string name="tool_settings_needs_configuration">Configuration requise</string>
     <string name="tool_settings_run_test">Envoyer une requête de test</string>
     <string name="tool_settings_schema">Schéma des paramètres</string>
-    <string name="tool_settings_subtitle">Gérez les outils locaux, les connexions HTTP et les paramètres globaux d’Agent.</string>
     <string name="tool_settings_test_failed">Échec de la requête. Vérifiez la connexion et réessayez.</string>
     <string name="tool_settings_test_passed">Requête et mappage de réponse réussis.</string>
     <string name="tool_settings_title">Outils Agent</string>
@@ -1800,7 +1799,6 @@
     <string name="tool_settings_add_custom">Outil personnalisé</string>
     <string name="tool_settings_add_entry">Ajouter un élément</string>
     <string name="tool_settings_advanced_mapping">Mappage de réponse avancé</string>
-    <string name="tool_settings_allow_private">Autoriser les adresses réseau locales</string>
     <string name="tool_settings_auth_api_key">Clé API (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Jeton Bearer</string>
     <string name="tool_settings_auth_bind_after_save">Les secrets sont chiffrés séparément sur cet appareil. Enregistrez d\'abord la connexion, puis associez ses identifiants dans la liste.</string>
@@ -1815,10 +1813,8 @@
     <string name="tool_settings_binding_path_query">Clé de requête (ex. q)</string>
     <string name="tool_settings_bindings_title">Liaisons d\'arguments</string>
     <string name="tool_settings_bound_tools_count">%1$d associé(s)</string>
-    <string name="tool_settings_builtins_tip">Les outils locaux intégrés ne peuvent pas être supprimés. Personnalisez ici leur nom affiché, leurs indications ou leurs valeurs par défaut.</string>
     <string name="tool_settings_connection_name_label">Nom de la connexion</string>
     <string name="tool_settings_connection_url_label">URL du point de terminaison</string>
-    <string name="tool_settings_connections_tip">Les connexions stockent l\'URL, la méthode HTTP et l\'authentification. Les secrets restent chiffrés localement et exclus des sauvegardes.</string>
     <string name="tool_settings_copy_connection_title">Copier la connexion HTTP</string>
     <string name="tool_settings_copy_tool_title">Copier l\'outil HTTP</string>
     <string name="tool_settings_create_connection_title">Nouvelle connexion HTTP</string>
@@ -1842,9 +1838,7 @@
     <string name="tool_settings_edit_connection_title">Modifier la connexion HTTP</string>
     <string name="tool_settings_edit_json">Modifier le JSON</string>
     <string name="tool_settings_edit_tool_title">Modifier l\'outil HTTP</string>
-    <string name="tool_settings_empty_connections_desc">Créez d\'abord une connexion HTTP afin que vos outils partagent son URL, ses en-têtes et ses identifiants chiffrés.</string>
     <string name="tool_settings_empty_connections_title">Aucune connexion HTTP</string>
-    <string name="tool_settings_empty_tools_desc">Commencez à partir d\'un modèle de recherche web ou de lecteur d\'URL ci-dessus, ou créez votre propre outil HTTP.</string>
     <string name="tool_settings_empty_tools_title">Aucun outil HTTP</string>
     <string name="tool_settings_error_connection_body_conflict">Impossible de passer à GET ou HEAD tant qu\'un outil associé écrit dans le corps de la requête.</string>
     <string name="tool_settings_error_duplicate_name">Ce nom de fonction est déjà utilisé.</string>
@@ -1880,7 +1874,6 @@
     <string name="tool_settings_original_description">Description par défaut</string>
     <string name="tool_settings_param_descriptions_title">Indications sur les paramètres</string>
     <string name="tool_settings_quick_templates">Modèles rapides</string>
-    <string name="tool_settings_read_url_destination">L\'URL cible provient de l\'argument url (http/https publics uniquement)</string>
     <string name="tool_settings_request_body">Corps JSON statique</string>
     <string name="tool_settings_required_badge">Obligatoire</string>
     <string name="tool_settings_reset_done">Valeurs par défaut restaurées</string>
@@ -1927,6 +1920,7 @@
     <string name="agent_policy_save_failed">Impossible d’enregistrer la politique.</string>
     <string name="agent_policy_tab_permissions">Droits et outils</string>
     <string name="agent_policy_skip_external_confirmation">Ne pas confirmer les écritures et lectures suivantes</string>
+    <string name="agent_policy_private_network">Autoriser les URL dynamiques à accéder à cet appareil et au réseau local</string>
     <string name="agent_policy_view">Voir</string>
     <string name="agent_active_time_limit">Temps actif maximal de l’agent atteint</string>
     <string name="agent_proposal_evidence">Écartée · preuve absente</string>
@@ -1937,7 +1931,6 @@
     <string name="agent_protocol_failure">Le modèle a renvoyé une réponse d’outil invalide. Réessayez.</string>
     <string name="agent_contract_changed">La configuration du modèle ou de l’outil a changé pendant ce tour.</string>
     <string name="agent_tool_execution_failed">L’exécution de l’outil a échoué. Réessayez.</string>
-    <string name="agent_balanced_desc">Tous les outils avec les limites standard.</string>
     <string name="agent_policy_global">Actif dans toutes les conversations Agent</string>
     <string name="agent_publish_answer">Publier dans le groupe</string>
     <string name="agent_present_characters">Personnages présents</string>
@@ -1962,7 +1955,6 @@
     <string name="mcp_add_server">Ajouter un serveur MCP</string>
     <string name="mcp_edit_server">Modifier le serveur MCP</string>
     <string name="mcp_empty_title">Aucun serveur MCP</string>
-    <string name="mcp_empty_desc">Connectez un serveur MCP via Streamable HTTP ou SSE hérité pour utiliser ses outils dans Agent.</string>
     <string name="mcp_transport_label">Transport</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (Ancien)</string>
@@ -1976,7 +1968,6 @@
     <string name="mcp_custom_headers_saved_summary">%1$d en-têtes enregistrés : %2$s</string>
     <string name="mcp_custom_headers_cleared_hint">Les en-têtes personnalisés enregistrés seront supprimés lors de l\'enregistrement.</string>
     <string name="mcp_custom_headers_replace">Remplacer les en-têtes</string>
-    <string name="mcp_network_security_section">Réseau et sécurité</string>
     <string name="mcp_protocol_version">Version du protocole</string>
     <string name="mcp_status_enabled">Activé</string>
     <string name="mcp_status_ready">Connecté</string>
@@ -1996,7 +1987,6 @@
     <string name="mcp_capabilities">Capacités</string>
     <string name="mcp_capability_logging">Journalisation</string>
     <string name="mcp_connect_and_refresh">Connecter et actualiser</string>
-    <string name="mcp_not_connected_detail_hint">Actualisez pour vous connecter à ce serveur MCP et charger ses instructions, outils, prompts et ressources.</string>
     <string name="mcp_reconfigure_detail_hint">Les identifiants locaux manquent après une restauration. Modifiez et enregistrez le serveur avant d\'actualiser.</string>
     <string name="mcp_tool_compatible">Disponible</string>
     <string name="mcp_tool_incompatible">Incompatible</string>
@@ -2010,10 +2000,9 @@
     <string name="mcp_empty_resources">Aucune ressource exposée par ce serveur.</string>
     <string name="mcp_error_invalid_name">Veuillez saisir un nom de serveur valide (1 à 100 caractères).</string>
     <string name="mcp_error_invalid_url">Veuillez saisir une URL HTTP ou HTTPS valide.</string>
-    <string name="mcp_error_https_required">Les serveurs publics exigent HTTPS. Activez l\'accès réseau local pour utiliser HTTP.</string>
+    <string name="mcp_error_https_required">Les serveurs MCP publics exigent HTTPS. HTTP est réservé aux serveurs locaux.</string>
     <string name="mcp_error_invalid_headers">Les en-têtes personnalisés sont invalides ou entrent en conflit avec des en-têtes réservés.</string>
     <string name="mcp_error_empty_header_replacement">Saisissez de nouveaux en-têtes ou annulez la modification pour conserver les en-têtes enregistrés.</string>
-    <string name="mcp_error_address_blocked">Adresse bloquée par la politique réseau. Activez l\'accès local pour les serveurs LAN ou localhost.</string>
     <string name="mcp_error_http_status">Le serveur a renvoyé HTTP %1$d. Vérifiez l\'URL, les identifiants et le transport.</string>
     <string name="mcp_error_protocol">Échec de négociation ou d\'analyse du protocole. Essayez de basculer entre Streamable HTTP et SSE.</string>
     <string name="mcp_error_network">Impossible de joindre le serveur MCP. Vérifiez la connexion réseau et l\'adresse.</string>
@@ -2024,12 +2013,10 @@
     <string name="mcp_review_required_readonly">Approuvez la définition actuelle de cet outil dans Serveurs MCP.</string>
     <string name="mcp_status_pending_review">Vérification requise</string>
     <string name="mcp_pending_review_count">%1$d à vérifier</string>
-    <string name="mcp_pending_review_list_hint">Certaines définitions d\'outils doivent être approuvées. Touchez pour vérifier et approuver.</string>
     <string name="mcp_pending_review_detail_hint">%1$d outils ont des définitions nouvelles ou modifiées. Vérifiez-les dans l\'onglet Outils puis approuvez-les pour les politiques d\'agent.</string>
     <string name="mcp_approve_current_definitions">Approuver les définitions actuelles</string>
     <string name="mcp_view_tools">Voir les outils</string>
     <string name="mcp_tool_pending_review">À vérifier</string>
-    <string name="mcp_tool_pending_review_reason">La définition actuelle de cet outil n\'a pas encore été approuvée et reste bloquée dans les politiques d\'agent jusqu\'à son approbation.</string>
     <string name="mcp_catalog_approved">Définitions actuelles des outils approuvées.</string>
     <string name="vector_activation">Mode d’activation</string>
     <string name="vector_optional">Mots-clés facultatifs. Une correspondance par mot-clé ou par sens peut activer l’entrée.</string>

@@ -15,6 +15,7 @@ sealed interface AgentPolicyUiIntent {
     data class ToggleMemoryReadOnly(val enabled: Boolean) : AgentPolicyUiIntent
     data class ToggleAutoPromote(val enabled: Boolean) : AgentPolicyUiIntent
     data class ToggleSkipExternalConfirmation(val enabled: Boolean) : AgentPolicyUiIntent
+    data class TogglePrivateNetworkAccess(val enabled: Boolean) : AgentPolicyUiIntent
     data class ToggleTool(val id: String) : AgentPolicyUiIntent
     data class SetGroupTools(val group: ToolGroup, val enabled: Boolean) : AgentPolicyUiIntent
     data class SetAllTools(val enabled: Boolean) : AgentPolicyUiIntent

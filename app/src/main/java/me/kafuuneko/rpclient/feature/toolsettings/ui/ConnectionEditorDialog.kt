@@ -3,12 +3,10 @@
 package me.kafuuneko.rpclient.feature.toolsettings.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -25,10 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -42,9 +38,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
 import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
-import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
-import me.kafuuneko.rpclient.ui.widgets.PageSwitch
 
 
 /** 渲染 HTTP 连接的新建、编辑与复制结构化表单，密钥正文始终与表单隔离。 */
@@ -55,7 +49,7 @@ internal fun ConnectionEditorDialog(
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
-    // 根据编辑模式匹配标题，分段组合身份、认证、安全与高级键值表单。
+    // 根据编辑模式匹配标题，分段组合身份、认证、超时与高级键值表单。
     val titleRes = when (dialog.mode) {
         ToolSettingsEditorMode.Create -> R.string.tool_settings_create_connection_title
         ToolSettingsEditorMode.Edit -> R.string.tool_settings_edit_connection_title
@@ -90,7 +84,16 @@ internal fun ConnectionEditorDialog(
 
             ConnectionAuthenticationFields(dialog = dialog, busy = busy, emit = emit)
 
-            ConnectionSafetyFields(dialog = dialog, busy = busy, emit = emit)
+            PageOutlinedTextField(
+                value = dialog.timeoutSeconds,
+                onValueChange = { ToolSettingsUiIntent.ChangeConnectionTimeout(it).emit() },
+                label = { Text(stringResource(R.string.tool_settings_timeout_seconds)) },
+                singleLine = true,
+                enabled = !busy,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
             if (localNetworkAction is LocalNetworkBannerState.Visible) {
                 TextButton(
                     enabled = !busy,
@@ -188,8 +191,8 @@ private fun ConnectionAuthenticationFields(
             onValueChange = { ToolSettingsUiIntent.ChangeConnectionAuthHeader(it).emit() },
             label = {
                 Text(
-                    stringResource(
-                        if (dialog.authMode == ToolAuthMode.Query) {
+                    text = stringResource(
+                        id = if (dialog.authMode == ToolAuthMode.Query) {
                             R.string.tool_settings_auth_query_label
                         } else {
                             R.string.tool_settings_auth_header_label
@@ -204,7 +207,7 @@ private fun ConnectionAuthenticationFields(
         )
         Text(
             text = stringResource(
-                if (dialog.hasCredential) {
+                id = if (dialog.hasCredential) {
                     R.string.tool_settings_credential_bound
                 } else {
                     R.string.tool_settings_auth_bind_after_save
@@ -223,57 +226,6 @@ private fun ConnectionAuthenticationFields(
             enabled = !busy,
             onClick = { ToolSettingsUiIntent.UnbindConnectionCredential.emit() },
         ) { Text(stringResource(R.string.tool_settings_credential_clear)) }
-    }
-}
-
-/** 网络安全限制保留独立状态，局域网授权由显式开关决定。 */
-@Composable
-private fun ConnectionSafetyFields(
-    dialog: ToolSettingsDialogState.ConnectionEditor,
-    busy: Boolean,
-    emit: ToolSettingsUiIntent.() -> Unit
-) {
-    // 超时与局域网安全访问开关。
-    PageOutlinedTextField(
-        value = dialog.timeoutSeconds,
-        onValueChange = { ToolSettingsUiIntent.ChangeConnectionTimeout(it).emit() },
-        label = { Text(stringResource(R.string.tool_settings_timeout_seconds)) },
-        singleLine = true,
-        enabled = !busy,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    AppSurface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(enabled = !busy) {
-                    ToolSettingsUiIntent.ToggleConnectionAllowPrivate(!dialog.allowPrivateAddresses)
-                        .emit()
-                }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.tool_settings_allow_private),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            PageSwitch(
-                checked = dialog.allowPrivateAddresses,
-                enabled = !busy,
-                onCheckedChange = { checked ->
-                    ToolSettingsUiIntent.ToggleConnectionAllowPrivate(checked).emit()
-                },
-            )
-        }
     }
 }
 
@@ -306,7 +258,11 @@ private fun ConnectionAdvancedFields(
                 enabled = !busy,
                 onAdd = { ToolSettingsUiIntent.AddConnectionQuery.emit() },
                 onUpdate = { idx, key, value ->
-                    ToolSettingsUiIntent.UpdateConnectionQuery(idx, key, value).emit()
+                    ToolSettingsUiIntent.UpdateConnectionQuery(
+                        index = idx,
+                        key = key,
+                        value = value
+                    ).emit()
                 },
                 onRemove = { idx ->
                     ToolSettingsUiIntent.RemoveConnectionQuery(idx).emit()
@@ -315,10 +271,12 @@ private fun ConnectionAdvancedFields(
             // 已保存的头仅显示名称；替换和清除都需用户主动选择后再保存。
             if (dialog.savedHeaderNames.isNotEmpty()) {
                 Text(
-                    stringResource(
-                        R.string.mcp_custom_headers_saved_summary,
-                        dialog.savedHeaderNames.size,
-                        dialog.savedHeaderNames.joinToString(),
+                    text = stringResource(
+                        id = R.string.mcp_custom_headers_saved_summary,
+                        formatArgs = arrayOf(
+                            dialog.savedHeaderNames.size,
+                            dialog.savedHeaderNames.joinToString()
+                        ),
                     )
                 )
                 TextButton(
@@ -341,7 +299,8 @@ private fun ConnectionAdvancedFields(
                     onAdd = { onHeadersChange(headers + KeyValueDraft()) },
                     onUpdate = { index, key, value ->
                         onHeadersChange(headers.toMutableList().apply {
-                            this[index] = KeyValueDraft(key.take(128), value.take(2048))
+                            this[index] =
+                                KeyValueDraft(key = key.take(128), value = value.take(2048))
                         })
                     },
                     onRemove = { index -> onHeadersChange(headers.filterIndexed { idx, _ -> idx != index }) },

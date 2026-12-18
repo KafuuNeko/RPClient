@@ -1793,7 +1793,6 @@
     <string name="tool_settings_needs_configuration">Требуется настройка</string>
     <string name="tool_settings_run_test">Отправить тестовый запрос</string>
     <string name="tool_settings_schema">Схема параметров</string>
-    <string name="tool_settings_subtitle">Управляйте локальными инструментами, HTTP-подключениями и общими настройками Agent.</string>
     <string name="tool_settings_test_failed">Ошибка запроса. Проверьте подключение и повторите попытку.</string>
     <string name="tool_settings_test_passed">Запрос и сопоставление ответа выполнены успешно.</string>
     <string name="tool_settings_title">Инструменты Agent</string>
@@ -1810,7 +1809,6 @@
     <string name="tool_settings_add_custom">Свой инструмент</string>
     <string name="tool_settings_add_entry">Добавить</string>
     <string name="tool_settings_advanced_mapping">Расширенный маппинг ответа</string>
-    <string name="tool_settings_allow_private">Разрешить локальные адреса</string>
     <string name="tool_settings_auth_api_key">API-ключ (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Bearer-токен</string>
     <string name="tool_settings_auth_bind_after_save">Секреты шифруются отдельно на этом устройстве. Сначала сохраните подключение, затем привяжите ключ в списке.</string>
@@ -1825,10 +1823,8 @@
     <string name="tool_settings_binding_path_query">Ключ запроса (напр. q)</string>
     <string name="tool_settings_bindings_title">Привязки аргументов</string>
     <string name="tool_settings_bound_tools_count">Связано: %1$d</string>
-    <string name="tool_settings_builtins_tip">Встроенные локальные инструменты нельзя удалить. Здесь можно изменить отображаемое имя, подсказки модели и значения по умолчанию.</string>
     <string name="tool_settings_connection_name_label">Название подключения</string>
     <string name="tool_settings_connection_url_label">URL конечной точки</string>
-    <string name="tool_settings_connections_tip">Подключения хранят URL, метод HTTP и настройки авторизации. Секреты шифруются локально и не попадают в резервные копии.</string>
     <string name="tool_settings_copy_connection_title">Копировать HTTP-подключение</string>
     <string name="tool_settings_copy_tool_title">Копировать HTTP-инструмент</string>
     <string name="tool_settings_create_connection_title">Новое HTTP-подключение</string>
@@ -1852,9 +1848,7 @@
     <string name="tool_settings_edit_connection_title">Редактировать HTTP-подключение</string>
     <string name="tool_settings_edit_json">Редактировать JSON</string>
     <string name="tool_settings_edit_tool_title">Редактировать HTTP-инструмент</string>
-    <string name="tool_settings_empty_connections_desc">Сначала создайте HTTP-подключение, чтобы инструменты могли использовать общий URL, заголовки и зашифрованные ключи.</string>
     <string name="tool_settings_empty_connections_title">Нет HTTP-подключений</string>
-    <string name="tool_settings_empty_tools_desc">Начните с шаблона веб-поиска или чтения URL выше, либо создайте собственный HTTP-инструмент.</string>
     <string name="tool_settings_empty_tools_title">Нет HTTP-инструментов</string>
     <string name="tool_settings_error_connection_body_conflict">Нельзя переключиться на GET или HEAD, пока связанный инструмент передаёт данные в теле запроса.</string>
     <string name="tool_settings_error_duplicate_name">Имя функции инструмента уже занято.</string>
@@ -1890,7 +1884,6 @@
     <string name="tool_settings_original_description">Исходное описание</string>
     <string name="tool_settings_param_descriptions_title">Описание параметров</string>
     <string name="tool_settings_quick_templates">Быстрые шаблоны</string>
-    <string name="tool_settings_read_url_destination">Целевой URL берётся из аргумента url (только публичные http/https)</string>
     <string name="tool_settings_request_body">Статическое JSON-тело запроса</string>
     <string name="tool_settings_required_badge">Обязательно</string>
     <string name="tool_settings_reset_done">Восстановлены значения по умолчанию</string>
@@ -1937,6 +1930,7 @@
     <string name="agent_policy_save_failed">Не удалось сохранить политику.</string>
     <string name="agent_policy_tab_permissions">Права и инструменты</string>
     <string name="agent_policy_skip_external_confirmation">Не подтверждать запись и последующее чтение</string>
+    <string name="agent_policy_private_network">Разрешить динамическим URL доступ к устройству и локальной сети</string>
     <string name="agent_policy_view">Просмотр</string>
     <string name="agent_active_time_limit">Достигнут предел активного времени агента</string>
     <string name="agent_proposal_evidence">Отклонено · нет подтверждения</string>
@@ -1947,7 +1941,6 @@
     <string name="agent_protocol_failure">Модель вернула некорректный ответ инструмента. Повторите попытку.</string>
     <string name="agent_contract_changed">Во время работы изменилась конфигурация инструмента или модели.</string>
     <string name="agent_tool_execution_failed">Не удалось выполнить инструмент. Повторите попытку.</string>
-    <string name="agent_balanced_desc">Все инструменты со стандартными лимитами.</string>
     <string name="agent_policy_global">Действует во всех чатах с агентом</string>
     <string name="agent_publish_answer">Опубликовать в группе</string>
     <string name="agent_present_characters">Персонажи в сцене</string>
@@ -1972,7 +1965,6 @@
     <string name="mcp_add_server">Добавить сервер MCP</string>
     <string name="mcp_edit_server">Изменить сервер MCP</string>
     <string name="mcp_empty_title">Нет серверов MCP</string>
-    <string name="mcp_empty_desc">Подключите сервер MCP по Streamable HTTP или устаревшему SSE, чтобы использовать его инструменты в агенте.</string>
     <string name="mcp_transport_label">Транспорт</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (устаревший)</string>
@@ -1986,7 +1978,6 @@
     <string name="mcp_custom_headers_saved_summary">Сохранено заголовков: %1$d (%2$s)</string>
     <string name="mcp_custom_headers_cleared_hint">Сохранённые пользовательские заголовки будут удалены при сохранении.</string>
     <string name="mcp_custom_headers_replace">Заменить заголовки</string>
-    <string name="mcp_network_security_section">Сеть и безопасность</string>
     <string name="mcp_protocol_version">Версия протокола</string>
     <string name="mcp_status_enabled">Включён</string>
     <string name="mcp_status_ready">Подключён</string>
@@ -2006,7 +1997,6 @@
     <string name="mcp_capabilities">Возможности</string>
     <string name="mcp_capability_logging">Журнал</string>
     <string name="mcp_connect_and_refresh">Подключить и обновить</string>
-    <string name="mcp_not_connected_detail_hint">Нажмите обновление, чтобы подключиться к серверу MCP и загрузить инструкции, инструменты, промпты и ресурсы.</string>
     <string name="mcp_reconfigure_detail_hint">После восстановления резервной копии отсутствуют локальные учётные данные. Измените и сохраните сервер перед обновлением.</string>
     <string name="mcp_tool_compatible">Доступен</string>
     <string name="mcp_tool_incompatible">Несовместим</string>
@@ -2020,10 +2010,9 @@
     <string name="mcp_empty_resources">Этот сервер не предоставляет ресурсов.</string>
     <string name="mcp_error_invalid_name">Введите корректное название сервера (1–100 символов).</string>
     <string name="mcp_error_invalid_url">Введите корректный URL сервера HTTP или HTTPS.</string>
-    <string name="mcp_error_https_required">Для публичных адресов требуется HTTPS. Включите доступ к локальной сети для HTTP.</string>
+    <string name="mcp_error_https_required">Для публичных серверов MCP требуется HTTPS. HTTP разрешён только для локальных серверов.</string>
     <string name="mcp_error_invalid_headers">Пользовательские заголовки некорректны или конфликтуют с зарезервированными.</string>
     <string name="mcp_error_empty_header_replacement">Введите новые заголовки или отмените изменение, чтобы сохранить прежние.</string>
-    <string name="mcp_error_address_blocked">Адрес заблокирован политикой сети. Включите доступ к локальной сети для LAN или localhost.</string>
     <string name="mcp_error_http_status">Сервер вернул HTTP %1$d. Проверьте адрес, учётные данные и транспорт.</string>
     <string name="mcp_error_protocol">Ошибка согласования протокола или разбора ответа. Попробуйте переключить Streamable HTTP / SSE.</string>
     <string name="mcp_error_network">Не удалось подключиться к серверу MCP. Проверьте сеть и адрес сервера.</string>
@@ -2034,12 +2023,10 @@
     <string name="mcp_review_required_readonly">Одобрите текущее определение этого инструмента в разделе «Серверы MCP».</string>
     <string name="mcp_status_pending_review">Требуется одобрение</string>
     <string name="mcp_pending_review_count">%1$d на проверке</string>
-    <string name="mcp_pending_review_list_hint">Некоторые определения инструментов ожидают одобрения. Нажмите, чтобы проверить и одобрить.</string>
     <string name="mcp_pending_review_detail_hint">У %1$d инструментов появились новые или обновлённые определения. Проверьте их во вкладке «Инструменты» и одобрите для политик агента.</string>
     <string name="mcp_approve_current_definitions">Одобрить текущие определения</string>
     <string name="mcp_view_tools">Показать инструменты</string>
     <string name="mcp_tool_pending_review">На проверке</string>
-    <string name="mcp_tool_pending_review_reason">Текущее определение этого инструмента ещё не одобрено и заблокировано в политиках агента до одобрения.</string>
     <string name="mcp_catalog_approved">Текущие определения инструментов одобрены.</string>
     <string name="vector_activation">Способ активации</string>
     <string name="vector_optional">Ключевые слова необязательны. Запись активируется при совпадении по словам или по смыслу.</string>

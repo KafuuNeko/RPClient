@@ -85,18 +85,28 @@ class HttpRequestLogTest {
             val url = server.url.replace("tool.fixture", "127.0.0.1")
             val http = mApp.koin.get<ToolHttpEngine>()
             val config = HttpToolConnection(
-                url,
+                url = url,
                 authMode = ToolAuthMode.Query,
                 authHeader = "key",
-                allowPrivateAddresses = true,
             )
             // 业务层仍脱敏，日志保留查询参数及原始回显。
             AppModel.debugModeEnabled = false
-            http.execute(config, emptyMap(), null, "fixture-key")
+            http.execute(config = config, query = emptyMap(), body = null, secret = "fixture-key")
             AppModel.debugModeEnabled = true
-            val result = http.execute(config, mapOf("q" to "hello"), null, "fixture-key")
+            val result = http.execute(
+                config = config,
+                query = mapOf("q" to "hello"),
+                body = null,
+                secret = "fixture-key"
+            )
             assertEquals("echo [redacted]", result.text)
-            val endpoint = McpEndpoint.decode(McpEndpoint.binding(url, "fixture-key", "", true))
+            val endpoint = McpEndpoint.decode(
+                McpEndpoint.binding(
+                    url = url,
+                    bearer = "fixture-key",
+                    custom = ""
+                )
+            )
             McpClient(endpoint, mApp.koin.get()).use { it.connect() }
             mApp.koin.get<EmbeddingClient>().embed(
                 url + "embeddings",
@@ -144,7 +154,7 @@ class HttpRequestLogTest {
     fun streamIsNotDrainedBeforeConsumption() {
         AgentHttpServer { _, _ ->
             AgentHttpServer.Reply(
-                "data: first\n\n",
+                body = "data: first\n\n",
                 stream = true,
                 hold = true
             )
@@ -203,7 +213,12 @@ class HttpRequestLogTest {
             failing.newCall(request).execute()
         }.exceptionOrNull() is IOException)
         assertTrue(mLogs.page(Long.MAX_VALUE, 10).single().failed)
-        ToolFixtureServer { ToolFixtureServer.Reply("raw error", status = 401) }.use { server ->
+        ToolFixtureServer {
+            ToolFixtureServer.Reply(
+                body = "raw error",
+                status = 401
+            )
+        }.use { server ->
             val url = server.url.replace("tool.fixture", "127.0.0.1")
             mClient.newCall(Request.Builder().url(url).build()).execute().close()
             val row = mLogs.page(Long.MAX_VALUE, 10).first()

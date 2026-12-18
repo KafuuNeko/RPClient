@@ -57,7 +57,7 @@ internal data class McpResponse(val message: JsonObject?, val session: String?)
 /**
  * MCP 网络传输层，同时支持 Streamable HTTP 与旧版 2024-11-05 HTTP+SSE。
  * - 禁用重定向和自动重发，取消协程同时中止正在读取的响应体。
- * - 本机或数字 IP 端点直连并执行严格 DNS 校验；公网 HTTPS 域名兼容系统代理与 TUN Fake-IP。
+ * - 明文连接直连并校验实际目标，HTTPS 域名兼容系统代理。
  * - JSON-RPC 请求体采用 one-shot 写入，避免工具调用被底层 HTTP 栈重复发送。
  */
 internal class McpTransport(
@@ -65,10 +65,10 @@ internal class McpTransport(
     private val mProxySelector: ProxySelector? = ProxySelector.getDefault(),
     private val mLogs: HttpLogInterceptor? = null,
 ) {
-    private val mSafeDns = object : Dns {
+    private val mLocalHttpDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> =
             Dns.SYSTEM.lookup(hostname).also { addresses ->
-                addresses.forEach(mEndpoint::checkAddress)
+                addresses.forEach(mEndpoint::checkTransport)
             }
     }
 
@@ -95,11 +95,23 @@ internal class McpTransport(
         maxResponseBytes: Int = MCP_LIMIT,
         onRequest: (JsonObject) -> Unit = {},
     ): McpResponse {
-        val request = buildPostRequest(mEndpoint, mEndpoint.url, message, headers)
+        val request = buildPostRequest(
+            endpoint = mEndpoint,
+            targetUrl = mEndpoint.url,
+            message = message,
+            headers = headers
+        )
         val position = StreamPosition(maxResponseBytes)
         val client = buildClient(streaming = false)
         return try {
-            exchange(client, request, message, position, maxResponseBytes, onRequest)
+            exchange(
+                client = client,
+                request = request,
+                message = message,
+                position = position,
+                maxResponseBytes = maxResponseBytes,
+                onRequest = onRequest
+            )
         } catch (error: IOException) {
             val cursor = position.lastId
             val canResume = error !is McpHttpError &&
@@ -115,7 +127,14 @@ internal class McpTransport(
                 .header("Last-Event-ID", requireNotNull(cursor))
                 .build()
             try {
-                exchange(client, resumeRequest, message, position, maxResponseBytes, onRequest)
+                exchange(
+                    client = client,
+                    request = resumeRequest,
+                    message = message,
+                    position = position,
+                    maxResponseBytes = maxResponseBytes,
+                    onRequest = onRequest
+                )
             } catch (resumeError: IOException) {
                 throw mapTransportError(resumeError)
             }
@@ -147,19 +166,11 @@ internal class McpTransport(
         }
     }
 
-    /**
-     * 按当前端点安全策略与系统代理配置构造 OkHttpClient。
-     * - 本机与数字 IP 端点强制直连并经过 [mSafeDns]。
-     * - 公网域名若存在系统 HTTP/SOCKS 代理则交由系统代理转发，否则直连并经过 [mSafeDns]。
-     */
+    /** 明文 HTTP 只允许直连本地地址，HTTPS 沿用系统代理设置。 */
     private fun buildClient(streaming: Boolean): OkHttpClient {
-        val proxy = selectProxy(mEndpoint.url)
         val builder = if (streaming) mStreamBase.newBuilder() else mRequestBase.newBuilder()
-        if (proxy.type() == Proxy.Type.DIRECT) {
-            builder.proxy(Proxy.NO_PROXY).dns(mSafeDns)
-        } else {
-            builder.proxy(proxy)
-        }
+        builder.proxy(selectProxy(mEndpoint.url))
+        if (!mEndpoint.url.isHttps) builder.dns(mLocalHttpDns)
         mLogs?.install(builder)
         return builder.build()
     }
@@ -169,7 +180,8 @@ internal class McpTransport(
         if (mEndpoint.isLiteralHost || isLocalHostname(url.host) || !url.isHttps) {
             return Proxy.NO_PROXY
         }
-        val origin = url.newBuilder().encodedPath("/").query(null).fragment(null).build()
+        val origin =
+            url.newBuilder().encodedPath("/").query(query = null).fragment(fragment = null).build()
         return runCatching { mProxySelector?.select(origin.toUri())?.firstOrNull() }
             .getOrNull()
             ?: Proxy.NO_PROXY
@@ -196,7 +208,13 @@ internal class McpTransport(
             override fun onResponse(call: Call, response: Response) {
                 try {
                     val result = response.use {
-                        read(it, message, position, maxResponseBytes, onRequest)
+                        read(
+                            response = it,
+                            request = message,
+                            position = position,
+                            maxResponseBytes = maxResponseBytes,
+                            onRequest = onRequest
+                        )
                     }
                     if (!continuation.isCancelled) {
                         continuation.resume(result)
@@ -220,20 +238,27 @@ internal class McpTransport(
         val body = response.body
         val source = body?.source()
         if (!response.isSuccessful) {
-            val errorEnvelope = source?.let { runCatching { readJson(it, MCP_LIMIT) }.getOrNull() }
-            throw McpHttpError(response.code, errorEnvelope)
+            val errorEnvelope = source?.let {
+                runCatching {
+                    readJson(
+                        source = it,
+                        maxBytes = MCP_LIMIT
+                    )
+                }.getOrNull()
+            }
+            throw McpHttpError(status = response.code, envelope = errorEnvelope)
         }
         val session = response.header("Mcp-Session-Id")
         // 通知及客户端应答接受任意 2xx 成功状态，兼容返回 200/202/204 的不同服务端实现。
         if (!request.has("id") || !request.has("method")) {
-            return McpResponse(null, session)
+            return McpResponse(message = null, session = session)
         }
         if (body == null || source == null) {
             throw McpException(McpErrorCode.ProtocolError)
         }
         val subtype = body.contentType()?.subtype?.lowercase().orEmpty()
         val message = when {
-            isJsonSubtype(subtype) -> readJson(source, maxResponseBytes)
+            isJsonSubtype(subtype) -> readJson(source = source, maxBytes = maxResponseBytes)
             subtype == "event-stream" -> readEvents(
                 source = source,
                 request = request,
@@ -245,7 +270,7 @@ internal class McpTransport(
             else -> throw McpException(McpErrorCode.ProtocolError)
         }
         validateRpcResponseEnvelope(message, request["id"])
-        return McpResponse(message, session)
+        return McpResponse(message = message, session = session)
     }
 
     /**
@@ -334,18 +359,23 @@ internal class McpTransport(
 
             try {
                 // 先完成 POST 投递；若服务端直接同步返回 JSON 响应则立即消费，否则等待 SSE 分发。
-                val request = buildPostRequest(mEndpoint, postUrl, message, headers)
+                val request = buildPostRequest(
+                    endpoint = mEndpoint,
+                    targetUrl = postUrl,
+                    message = message,
+                    headers = headers
+                )
                 val directResponse = executePost(request, message, maxResponseBytes)
                 if (!isRequest) {
-                    return McpResponse(null, null)
+                    return McpResponse(message = null, session = null)
                 }
                 if (directResponse != null) {
                     mPending.remove(idKey)
-                    return McpResponse(directResponse, null)
+                    return McpResponse(message = directResponse, session = null)
                 }
                 val incoming = requireNotNull(pending).await()
                 validateRpcResponseEnvelope(incoming, message["id"])
-                return McpResponse(incoming, null)
+                return McpResponse(message = incoming, session = null)
             } catch (error: IOException) {
                 throw mapTransportError(error)
             } finally {
@@ -367,8 +397,15 @@ internal class McpTransport(
             val body = response.body
             val source = body?.source()
             if (!response.isSuccessful) {
-                val envelope = source?.let { runCatching { readJson(it, MCP_LIMIT) }.getOrNull() }
-                throw McpHttpError(response.code, envelope)
+                val envelope = source?.let {
+                    runCatching {
+                        readJson(
+                            source = it,
+                            maxBytes = MCP_LIMIT
+                        )
+                    }.getOrNull()
+                }
+                throw McpHttpError(status = response.code, envelope = envelope)
             }
             val subtype = body?.contentType()?.subtype?.lowercase().orEmpty()
             if (source == null || subtype != "event-stream") {
@@ -379,7 +416,8 @@ internal class McpTransport(
             var event = ""
             var firstLine = true
             while (!mClosed.get()) {
-                val rawLine = readSseLine(source, MCP_CALL_RESULT_LIMIT.toLong()) ?: break
+                val rawLine =
+                    readSseLine(source = source, limit = MCP_CALL_RESULT_LIMIT.toLong()) ?: break
                 val line = if (firstLine) {
                     firstLine = false
                     rawLine.removePrefix("\uFEFF")
@@ -399,14 +437,14 @@ internal class McpTransport(
                     }
 
                     line.isEmpty() -> {
-                        dispatchSseEvent(event, data.toString())
+                        dispatchSseEvent(event = event, payload = data.toString())
                         data.clear()
                         event = ""
                     }
                 }
             }
             if (data.isNotEmpty()) {
-                dispatchSseEvent(event, data.toString())
+                dispatchSseEvent(event = event, payload = data.toString())
             }
         }
 
@@ -424,7 +462,11 @@ internal class McpTransport(
             }
             if (event !in setOf("", "message")) return
             val parsed = runCatching {
-                AgentJson.parse(payload, MCP_CALL_RESULT_LIMIT, 48).asJsonObject
+                AgentJson.parse(
+                    raw = payload,
+                    maxBytes = MCP_CALL_RESULT_LIMIT,
+                    maxDepth = 48
+                ).asJsonObject
             }.getOrNull() ?: return
             if (parsed.has("method") && parsed.has("id")) {
                 mScope.launch { mOnRequest(parsed) }
@@ -459,17 +501,22 @@ internal class McpTransport(
                                 val envelope = source?.let {
                                     runCatching {
                                         readJson(
-                                            it,
-                                            MCP_LIMIT
+                                            source = it,
+                                            maxBytes = MCP_LIMIT
                                         )
                                     }.getOrNull()
                                 }
-                                throw McpHttpError(res.code, envelope)
+                                throw McpHttpError(status = res.code, envelope = envelope)
                             }
                             val subtype = body?.contentType()?.subtype?.lowercase().orEmpty()
                             if (message.has("id") && source != null && isJsonSubtype(subtype)) {
                                 val direct =
-                                    runCatching { readJson(source, maxResponseBytes) }.getOrNull()
+                                    runCatching {
+                                        readJson(
+                                            source = source,
+                                            maxBytes = maxResponseBytes
+                                        )
+                                    }.getOrNull()
                                 if (direct != null && direct.has("jsonrpc") && direct["id"] == message["id"]) {
                                     return@use direct
                                 }
@@ -505,21 +552,21 @@ internal class McpTransport(
 
         // 不启用 OkHttp 隐式 10s readTimeout，交由调用方协程超时（刷新 30s / 策略 toolTimeoutMillis）统一取消。
         private val mRequestBase = OkHttpClient.Builder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.MILLISECONDS)
-            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .followRedirects(followRedirects = false)
+            .followSslRedirects(followProtocolRedirects = false)
+            .retryOnConnectionFailure(retryOnConnectionFailure = false)
+            .connectTimeout(timeout = 15, unit = TimeUnit.SECONDS)
+            .writeTimeout(timeout = 30, unit = TimeUnit.SECONDS)
+            .readTimeout(timeout = 0, unit = TimeUnit.MILLISECONDS)
+            .callTimeout(timeout = 0, unit = TimeUnit.MILLISECONDS)
             .build()
 
         private val mStreamBase = OkHttpClient.Builder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .followRedirects(followRedirects = false)
+            .followSslRedirects(followProtocolRedirects = false)
+            .retryOnConnectionFailure(retryOnConnectionFailure = false)
+            .connectTimeout(timeout = 15, unit = TimeUnit.SECONDS)
+            .readTimeout(timeout = 0, unit = TimeUnit.MILLISECONDS)
             .build()
 
         private fun buildPostRequest(
@@ -552,9 +599,9 @@ internal class McpTransport(
                 throw McpException(McpErrorCode.CatalogLimitExceeded)
             }
             val parsed = runCatching {
-                AgentJson.parse(source.readUtf8(), maxBytes, 48)
+                AgentJson.parse(raw = source.readUtf8(), maxBytes = maxBytes, maxDepth = 48)
             }.getOrElse { error ->
-                throw McpException(McpErrorCode.ProtocolError, cause = error)
+                throw McpException(code = McpErrorCode.ProtocolError, cause = error)
             }
             if (!parsed.isJsonObject) {
                 throw McpException(McpErrorCode.ProtocolError)
@@ -576,7 +623,7 @@ internal class McpTransport(
 
             // 逐行消费响应流，兼容 BOM、心跳注释、服务端 ping 与流末尾缺省空行。
             while (position.remaining > 0) {
-                val rawLine = readSseLine(source, position.remaining) ?: break
+                val rawLine = readSseLine(source = source, limit = position.remaining) ?: break
                 val line = if (firstLine) {
                     firstLine = false
                     rawLine.removePrefix("\uFEFF")
@@ -642,7 +689,8 @@ internal class McpTransport(
         ): JsonObject? {
             // 先解析完整事件帧，再按消息标识交给等待中的请求。
             if (payload.isBlank() || event !in setOf("", "message")) return null
-            val value = AgentJson.parse(payload, maxBytes, 48).asJsonObject
+            val value =
+                AgentJson.parse(raw = payload, maxBytes = maxBytes, maxDepth = 48).asJsonObject
             if (value.has("method") && value.has("id")) {
                 onRequest(value)
                 return null
@@ -687,7 +735,7 @@ internal class McpTransport(
         private fun mapTransportError(error: IOException): IOException = when (error) {
             is McpHttpError -> error
             is McpException -> error
-            is SocketTimeoutException -> McpException(McpErrorCode.Timeout, cause = error)
+            is SocketTimeoutException -> McpException(code = McpErrorCode.Timeout, cause = error)
             else -> error
         }
     }

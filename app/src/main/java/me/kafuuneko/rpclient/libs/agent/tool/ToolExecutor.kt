@@ -70,7 +70,8 @@ class ToolExecutor(
                 requireNotNull(mRuns.get(token.runId)).toolCalls + 2 <= mRuns.policy().maxToolCalls
             ) 2 else 1
             val batch =
-                calls.subList(index, index + count).map { call -> async { execute(token, call) } }
+                calls.subList(index, index + count)
+                    .map { call -> async { execute(token = token, call = call) } }
                     .awaitAll()
             results += batch
             if (batch.any { it is ToolResult.AwaitingUser || it is ToolResult.FatalError }) break
@@ -88,7 +89,7 @@ class ToolExecutor(
      */
     suspend fun execute(token: AgentExecutionToken, call: ToolCallRequest): ToolResult {
         mRegistry.refresh()
-        val tool = mRegistry.find(call.toolId, call.definitionDigest)
+        val tool = mRegistry.find(toolId = call.toolId, digest = call.definitionDigest)
         if (tool == null) {
             return if (mRegistry.find(call.toolId) == null) {
                 ToolResult.RecoverableError(ToolErrorCode.UNKNOWN_TOOL)
@@ -97,17 +98,23 @@ class ToolExecutor(
             }
         }
         call.search?.let { plan ->
-            return plan.execute(call, tool.definition) { attempt -> execute(token, attempt) }
+            return plan.execute(
+                call = call,
+                base = tool.definition,
+                allowPrivateNetworkAccess = mRuns.policy().allowPrivateNetworkAccess
+            ) { attempt ->
+                execute(token = token, call = attempt)
+            }
         }
         if (!tool.handler.isEnabled()) return ToolResult.FatalError(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)
         if (tool.definition.contractVersion != call.contractVersion) return ToolResult.FatalError(
-            ToolErrorCode.TOOL_CONTRACT_CHANGED
+            code = ToolErrorCode.TOOL_CONTRACT_CHANGED
         )
         if (call.ordinal < 0) return ToolResult.FatalError(ToolErrorCode.INVALID_INVOCATION_ORDINAL)
         val arguments = try {
-            ToolInputParser.parse(call.argumentsJson, tool.definition.parameters)
+            ToolInputParser.parse(raw = call.argumentsJson, schema = tool.definition.parameters)
         } catch (error: ToolPreparationException) {
-            return ToolResult.RecoverableError(error.code, error.hint)
+            return ToolResult.RecoverableError(code = error.code, hint = error.hint)
         }
         val invocationId = AgentJson.digest("${token.runId}/${call.stepId}/${call.ordinal}")
         var dispatched = false
@@ -115,7 +122,7 @@ class ToolExecutor(
             // 首次派发持久化客户端身份，重试始终复核同一参数与定义指纹。
             val claim = try {
                 mRuns.claimInvocation(
-                    token, ToolInvocation(
+                    token = token, invocation = ToolInvocation(
                         id = invocationId,
                         runId = token.runId,
                         stepId = call.stepId,
@@ -126,10 +133,10 @@ class ToolExecutor(
                         definitionDigest = tool.digest,
                         argumentsDigest = AgentJson.digest(AgentJson.canonical(arguments)),
                         createdAt = System.currentTimeMillis(),
-                    ), tool.definition
+                    ), definition = tool.definition
                 )
             } catch (error: ToolPreparationException) {
-                return ToolResult.RecoverableError(error.code, error.hint)
+                return ToolResult.RecoverableError(code = error.code, hint = error.hint)
             }
             if (claim.invocation.state != ToolInvocationState.Prepared) return replay(claim.invocation)
             val result = withTimeoutOrNull(claim.policy.toolTimeoutMillis.milliseconds) {
@@ -138,7 +145,10 @@ class ToolExecutor(
                     tool = tool,
                     invocation = claim.invocation,
                     arguments = arguments,
-                    context = claim.context.copy(externalCandidates = call.externalCandidates),
+                    context = claim.context.copy(
+                        externalCandidates = call.externalCandidates,
+                        allowPrivateNetworkAccess = claim.policy.allowPrivateNetworkAccess,
+                    ),
                     skipExternalConfirmation = claim.policy.skipExternalConfirmation,
                 ) {
                     dispatched = true
@@ -176,35 +186,39 @@ class ToolExecutor(
         onDispatched: () -> Unit,
     ): ToolResult {
         val action = try {
-            tool.handler.prepare(context, arguments)
+            tool.handler.prepare(context = context, arguments = arguments)
         } catch (error: ToolPreparationException) {
             // 准备失败也发布确定结果，恢复不能因后续状态变更把旧错误重新执行成写入。
             if (!tool.definition.isLocalRead) {
-                mRuns.dispatchInvocation(token, invocation.id, tool.definition)
+                mRuns.dispatchInvocation(
+                    token = token,
+                    invocationId = invocation.id,
+                    definition = tool.definition
+                )
                 onDispatched()
             }
             return saveResult(
-                token,
-                tool,
-                invocation,
-                ToolResult.RecoverableError(error.code, error.hint)
+                token = token,
+                tool = tool,
+                invocation = invocation,
+                result = ToolResult.RecoverableError(code = error.code, hint = error.hint)
             )
         }
-        validateAction(tool.definition, action)
+        validateAction(definition = tool.definition, action = action)
         // 策略免确认直接走派发流程，单次确认记录只由玩家操作写入。
         val externalConfirmation = when {
             skipExternalConfirmation || invocation.confirmationGranted -> null
             action is ToolAction.ExternalWrite -> Triple(
-                action.destinationHost,
-                action.parameterSummary,
-                ToolUserRequestKind.ExternalWriteConfirmation
+                first = action.destinationHost,
+                second = action.parameterSummary,
+                third = ToolUserRequestKind.ExternalWriteConfirmation
             )
 
             action is ToolAction.ExternalRead && mRuns.get(token.runId)?.untrustedExternalOutput == true ->
                 Triple(
-                    action.destinationHost,
-                    action.parameterSummary,
-                    ToolUserRequestKind.ExternalReadConfirmation
+                    first = action.destinationHost,
+                    second = action.parameterSummary,
+                    third = ToolUserRequestKind.ExternalReadConfirmation
                 )
 
             else -> null
@@ -219,19 +233,28 @@ class ToolExecutor(
                     add("parameters", confirmationSummary(externalConfirmation.second))
                 },
             )
-            return saveResult(token, tool, invocation, request)
+            return saveResult(token = token, tool = tool, invocation = invocation, result = request)
         }
         if (action is ToolAction.LocalWrite && action.confirmation != null && !invocation.confirmationGranted) {
-            return saveResult(token, tool, invocation, action.confirmation)
+            return saveResult(
+                token = token,
+                tool = tool,
+                invocation = invocation,
+                result = action.confirmation
+            )
         }
         if (action is ToolAction.AwaitingUser) return saveResult(
-            token,
-            tool,
-            invocation,
-            action.result
+            token = token,
+            tool = tool,
+            invocation = invocation,
+            result = action.result
         )
         if (!tool.definition.isLocalRead) {
-            mRuns.dispatchInvocation(token, invocation.id, tool.definition)
+            mRuns.dispatchInvocation(
+                token = token,
+                invocationId = invocation.id,
+                definition = tool.definition
+            )
             onDispatched()
         }
         val result = when (action) {
@@ -250,12 +273,12 @@ class ToolExecutor(
         }
         val commit = (action as? ToolAction.LocalWrite)?.commit ?: {}
         return saveResult(
-            token,
-            tool,
-            invocation,
-            result,
-            (action as? ToolAction.LocalWrite)?.stagedProposal,
-            commit
+            token = token,
+            tool = tool,
+            invocation = invocation,
+            result = result,
+            stagedProposal = (action as? ToolAction.LocalWrite)?.stagedProposal,
+            commit = commit
         )
     }
 
@@ -267,7 +290,7 @@ class ToolExecutor(
             )
         ) return ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)
         // 读取并校验检查点载荷与指纹，解码已固定的工具结果。
-        val payload = mRuns.readCheckpoint(invocation.runId, invocation.id)
+        val payload = mRuns.readCheckpoint(runId = invocation.runId, slot = invocation.id)
             ?: return ToolResult.FatalError(ToolErrorCode.TOOL_CHECKPOINT_MISSING)
         return runCatching {
             when (val result = ToolResultCodec.decode(payload.getAsJsonObject("result"))) {
@@ -276,7 +299,7 @@ class ToolExecutor(
             }
         }.getOrElse {
             ToolResult.FatalError(
-                ToolErrorCode.TOOL_CHECKPOINT_INVALID
+                code = ToolErrorCode.TOOL_CHECKPOINT_INVALID
             )
         }
     }
@@ -348,7 +371,7 @@ class ToolExecutor(
 
     private fun canParallel(call: ToolCallRequest): Boolean = call.independent &&
         mRegistry.find(
-            call.toolId,
-            call.definitionDigest
+            toolId = call.toolId,
+            digest = call.definitionDigest
         )?.definition?.let { it.effect == ToolEffect.ReadOnly && it.parallelSafe } == true
 }

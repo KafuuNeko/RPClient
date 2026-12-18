@@ -29,18 +29,21 @@ abstract class AbstractExternalTool(config: EffectiveToolConfig, availability: T
         arguments: JsonObject
     ): ToolAction {
         // 先规划无会话上下文的请求，再严格按冻结执行性质封装对应外发动作。
-        val plan = planRequest(arguments)
+        val plan = planRequest(
+            arguments = arguments,
+            allowPrivateNetworkAccess = context.allowPrivateNetworkAccess
+        )
         return when (definition.effect) {
             ToolEffect.ReadOnly -> ToolAction.ExternalRead(
-                plan.destinationHost,
-                plan.parameterSummary,
-                plan.execute
+                destinationHost = plan.destinationHost,
+                parameterSummary = plan.parameterSummary,
+                execute = plan.execute
             )
 
             ToolEffect.ExternalWrite -> ToolAction.ExternalWrite(
-                plan.destinationHost,
-                plan.parameterSummary,
-                plan.execute
+                destinationHost = plan.destinationHost,
+                parameterSummary = plan.parameterSummary,
+                execute = plan.execute
             )
 
             else -> error("Invalid external tool effect")
@@ -51,7 +54,11 @@ abstract class AbstractExternalTool(config: EffectiveToolConfig, availability: T
      * 固定确认时使用的目标和参数，网络请求留到派发阶段。
      *
      * @param arguments 此次调用的结构化参数。
+     * @param allowPrivateNetworkAccess 是否允许动态地址访问本机与局域网。
      * @return 无上下文请求规划，禁止在准备阶段派发 HTTP。
      */
-    protected abstract suspend fun planRequest(arguments: JsonObject): ExternalRequestPlan
+    protected abstract suspend fun planRequest(
+        arguments: JsonObject,
+        allowPrivateNetworkAccess: Boolean
+    ): ExternalRequestPlan
 }

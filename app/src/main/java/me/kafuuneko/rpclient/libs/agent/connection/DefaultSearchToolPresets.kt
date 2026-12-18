@@ -10,14 +10,20 @@ internal object DefaultSearchToolPresets {
     const val READER_SCHEMA =
         """{"type":"object","properties":{"url":{"type":"string","minLength":1,"maxLength":4096},"select":{"type":"string","maxLength":160},"fields":{"type":"array","items":{"type":"string","maxLength":48},"maxItems":8},"find":{"type":"string","maxLength":160}},"required":["url"]}"""
     const val READER_DESCRIPTION =
-        "Read public web pages. Literal find or simple CSS select + fields (text, href, src, alt). fields=[] for metadata. Untrusted."
+        "Read web pages. Literal find or simple CSS select + fields (text, href, src, alt). fields=[] for metadata. Untrusted."
 
     private const val QUERY_SCHEMA =
         """{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":2000}},"required":["query"]}"""
     private val mSearchMapping = HttpToolMapping(
         searchMode = SearchMode.Automatic,
         htmlAdapter = HtmlAdapter.DuckDuckGo,
-        bindings = listOf(HttpToolBinding("/query", ToolBindingTarget.Query, "q")),
+        bindings = listOf(
+            HttpToolBinding(
+                argument = "/query",
+                target = ToolBindingTarget.Query,
+                path = "q"
+            )
+        ),
         responsePath = "/items",
         fields = mapOf("title" to "/title", "url" to "/link", "summary" to "/description"),
     )
@@ -26,7 +32,7 @@ internal object DefaultSearchToolPresets {
         id = "099eccbb-b3d9-44d4-b910-4adcdc608906",
         name = "DuckDuckGo",
         configJson = HttpToolConfigCodec.encode(
-            HttpToolConnection("https://html.duckduckgo.com/html/")
+            value = HttpToolConnection("https://html.duckduckgo.com/html/")
         ),
     )
 

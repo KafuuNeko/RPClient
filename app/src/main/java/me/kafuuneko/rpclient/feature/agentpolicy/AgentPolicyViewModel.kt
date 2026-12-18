@@ -57,7 +57,7 @@ class AgentPolicyViewModel :
             // 详情页查指定策略，避免已删除的自定义项意外打开默认策略。
             val (source, form) = withContext(Dispatchers.IO) {
                 val source = checkNotNull(mRuns.policy(intent.id)) { "Agent policy is missing" }
-                source to buildForm(source, intent.createCopy)
+                source to buildForm(source = source, creating = intent.createCopy)
             }
             mSource = source
             mInitialForm = form
@@ -168,6 +168,14 @@ class AgentPolicyViewModel :
         updateForm { it.copy(skipExternalConfirmation = intent.enabled) }
 
     /**
+     * 设置模型指定的地址和跨源跳转能否访问本机与局域网。
+     * @param intent 当前策略的私网访问选择。
+     */
+    @UiIntentObserver(AgentPolicyUiIntent.TogglePrivateNetworkAccess::class)
+    private fun onTogglePrivateNetworkAccess(intent: AgentPolicyUiIntent.TogglePrivateNetworkAccess) =
+        updateForm { it.copy(allowPrivateNetworkAccess = intent.enabled) }
+
+    /**
      * 直接切换本页草稿中指定可见工具的授权状态。
      *
      * @param intent 目标工具及新的授权状态。
@@ -228,7 +236,12 @@ class AgentPolicyViewModel :
     private fun onChangeLimit(intent: AgentPolicyUiIntent.ChangeLimit) {
         val state = editable() ?: return
         state.copy(
-            form = state.form.copy(limits = state.form.limits.change(intent.field, intent.value)),
+            form = state.form.copy(
+                limits = state.form.limits.change(
+                    field = intent.field,
+                    value = intent.value
+                )
+            ),
             limitsErrorRes = null,
         ).setup()
     }
@@ -312,9 +325,10 @@ class AgentPolicyViewModel :
                         group = ToolGroup.Network,
                         label = tool.name,
                         needsConfiguration = mToolStatus.needsConfiguration(
-                            tool.kind,
-                            connections[tool.connectionId]?.enabled == true,
-                            readiness[tool.connectionId]?.needsConfiguration ?: true,
+                            kind = tool.kind,
+                            connectionEnabled = connections[tool.connectionId]?.enabled == true,
+                            connectionMissing = readiness[tool.connectionId]?.needsConfiguration
+                                ?: true,
                         ),
                         globallyDisabled = !tool.enabled,
                     )
@@ -334,7 +348,7 @@ class AgentPolicyViewModel :
                     contractPreview = "${def.description}\n\n$schemaJson",
                     mcpDigest = def.configurationDigest,
                     reviewRequired = permissions.isEnabled(def.toolId) && !permissions.isReviewed(
-                        def
+                        tool = def
                     ),
                 )
             }
@@ -347,6 +361,7 @@ class AgentPolicyViewModel :
             memoryReadOnly = source.memoryReadOnly,
             autoPromoteMemory = source.autoPromoteMemory,
             skipExternalConfirmation = source.skipExternalConfirmation,
+            allowPrivateNetworkAccess = source.allowPrivateNetworkAccess,
             limits = source.toLimitDraft(),
         )
     }
@@ -363,9 +378,9 @@ class AgentPolicyViewModel :
         }
         val overrides = if (changedTools.isEmpty()) source.toolOverridesJson else {
             mRuns.toolOverrides(
-                source,
-                changedTools.mapTo(linkedSetOf()) { it.id },
-                form.enabledToolIds
+                policy = source,
+                visibleIds = changedTools.mapTo(linkedSetOf()) { it.id },
+                enabledIds = form.enabledToolIds
             )
         }
         return source.copy(
@@ -384,6 +399,7 @@ class AgentPolicyViewModel :
             memoryReadOnly = form.memoryReadOnly,
             autoPromoteMemory = form.autoPromoteMemory,
             skipExternalConfirmation = form.skipExternalConfirmation,
+            allowPrivateNetworkAccess = form.allowPrivateNetworkAccess,
         )
     }
 }

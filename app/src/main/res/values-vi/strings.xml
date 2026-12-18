@@ -1772,7 +1772,6 @@ Thất bại: %2$d</string>
     <string name="tool_settings_needs_configuration">Cần cấu hình</string>
     <string name="tool_settings_run_test">Gửi yêu cầu thử</string>
     <string name="tool_settings_schema">Lược đồ tham số</string>
-    <string name="tool_settings_subtitle">Quản lý công cụ cục bộ, kết nối HTTP và cài đặt chung của Agent.</string>
     <string name="tool_settings_test_failed">Yêu cầu thất bại. Kiểm tra kết nối rồi thử lại.</string>
     <string name="tool_settings_test_passed">Yêu cầu và ánh xạ phản hồi thành công.</string>
     <string name="tool_settings_title">Công cụ Agent</string>
@@ -1789,7 +1788,6 @@ Thất bại: %2$d</string>
     <string name="tool_settings_add_custom">Công cụ tùy chỉnh</string>
     <string name="tool_settings_add_entry">Thêm mục</string>
     <string name="tool_settings_advanced_mapping">Ánh xạ phản hồi nâng cao</string>
-    <string name="tool_settings_allow_private">Cho phép địa chỉ mạng nội bộ</string>
     <string name="tool_settings_auth_api_key">Khóa API (X-API-Key)</string>
     <string name="tool_settings_auth_bearer">Token Bearer</string>
     <string name="tool_settings_auth_bind_after_save">Khóa bí mật được mã hóa riêng trên thiết bị này. Hãy lưu kết nối trước rồi gắn thông tin xác thực từ danh sách.</string>
@@ -1804,10 +1802,8 @@ Thất bại: %2$d</string>
     <string name="tool_settings_binding_path_query">Khóa truy vấn (vd: q)</string>
     <string name="tool_settings_bindings_title">Liên kết tham số</string>
     <string name="tool_settings_bound_tools_count">Đã gắn %1$d công cụ</string>
-    <string name="tool_settings_builtins_tip">Không thể xóa công cụ cục bộ tích hợp. Bạn có thể tùy chỉnh tên hiển thị, hướng dẫn mô hình hoặc giá trị mặc định tại đây.</string>
     <string name="tool_settings_connection_name_label">Tên kết nối</string>
     <string name="tool_settings_connection_url_label">URL điểm cuối</string>
-    <string name="tool_settings_connections_tip">Kết nối lưu URL, phương thức HTTP và xác thực. Khóa bí mật chỉ được mã hóa trên thiết bị và không nằm trong bản sao lưu.</string>
     <string name="tool_settings_copy_connection_title">Sao chép kết nối HTTP</string>
     <string name="tool_settings_copy_tool_title">Sao chép công cụ HTTP</string>
     <string name="tool_settings_create_connection_title">Kết nối HTTP mới</string>
@@ -1831,9 +1827,7 @@ Thất bại: %2$d</string>
     <string name="tool_settings_edit_connection_title">Chỉnh sửa kết nối HTTP</string>
     <string name="tool_settings_edit_json">Chỉnh sửa JSON</string>
     <string name="tool_settings_edit_tool_title">Chỉnh sửa công cụ HTTP</string>
-    <string name="tool_settings_empty_connections_desc">Hãy tạo kết nối HTTP trước để các công cụ dùng chung URL, header và thông tin xác thực đã mã hóa.</string>
     <string name="tool_settings_empty_connections_title">Chưa có kết nối HTTP</string>
-    <string name="tool_settings_empty_tools_desc">Bắt đầu từ mẫu tìm kiếm web hoặc đọc URL phía trên, hoặc tự tạo công cụ HTTP tùy chỉnh.</string>
     <string name="tool_settings_empty_tools_title">Chưa có công cụ HTTP</string>
     <string name="tool_settings_error_connection_body_conflict">Không thể chuyển sang GET hoặc HEAD khi còn công cụ ghi dữ liệu vào phần thân yêu cầu.</string>
     <string name="tool_settings_error_duplicate_name">Tên hàm công cụ này đã được sử dụng.</string>
@@ -1869,7 +1863,6 @@ Thất bại: %2$d</string>
     <string name="tool_settings_original_description">Mô tả mặc định</string>
     <string name="tool_settings_param_descriptions_title">Hướng dẫn tham số</string>
     <string name="tool_settings_quick_templates">Mẫu nhanh</string>
-    <string name="tool_settings_read_url_destination">URL đích lấy từ tham số url (chỉ cho phép http/https công khai)</string>
     <string name="tool_settings_request_body">Nội dung JSON tĩnh</string>
     <string name="tool_settings_required_badge">Bắt buộc</string>
     <string name="tool_settings_reset_done">Đã khôi phục mặc định</string>
@@ -1916,6 +1909,7 @@ Thất bại: %2$d</string>
     <string name="agent_policy_save_failed">Không thể lưu chính sách.</string>
     <string name="agent_policy_tab_permissions">Quyền &amp; công cụ</string>
     <string name="agent_policy_skip_external_confirmation">Bỏ qua xác nhận ghi và các lần đọc tiếp theo</string>
+    <string name="agent_policy_private_network">Cho phép URL động truy cập thiết bị và mạng cục bộ</string>
     <string name="agent_policy_view">Xem</string>
     <string name="agent_active_time_limit">Đã hết thời gian hoạt động của tác tử</string>
     <string name="agent_proposal_evidence">Đã bỏ · thiếu bằng chứng</string>
@@ -1926,7 +1920,6 @@ Thất bại: %2$d</string>
     <string name="agent_protocol_failure">Mô hình trả về phản hồi công cụ không hợp lệ. Hãy thử lại.</string>
     <string name="agent_contract_changed">Cấu hình công cụ hoặc mô hình đã thay đổi trong lượt này.</string>
     <string name="agent_tool_execution_failed">Chạy công cụ thất bại. Hãy thử lại.</string>
-    <string name="agent_balanced_desc">Mọi công cụ với giới hạn tiêu chuẩn.</string>
     <string name="agent_policy_global">Áp dụng cho mọi cuộc trò chuyện dùng tác nhân</string>
     <string name="agent_publish_answer">Đăng vào nhóm</string>
     <string name="agent_present_characters">Nhân vật có mặt</string>
@@ -1951,7 +1944,6 @@ Thất bại: %2$d</string>
     <string name="mcp_add_server">Thêm máy chủ MCP</string>
     <string name="mcp_edit_server">Chỉnh sửa máy chủ MCP</string>
     <string name="mcp_empty_title">Chưa có máy chủ MCP</string>
-    <string name="mcp_empty_desc">Kết nối máy chủ MCP qua Streamable HTTP hoặc SSE cũ để sử dụng công cụ của máy chủ trong tác nhân.</string>
     <string name="mcp_transport_label">Phương thức truyền</string>
     <string name="mcp_transport_streamable_http">Streamable HTTP</string>
     <string name="mcp_transport_sse_legacy">SSE (Cũ)</string>
@@ -1965,7 +1957,6 @@ Thất bại: %2$d</string>
     <string name="mcp_custom_headers_saved_summary">Đã lưu %1$d tiêu đề tùy chỉnh: %2$s</string>
     <string name="mcp_custom_headers_cleared_hint">Các tiêu đề tùy chỉnh đã lưu sẽ bị xóa khi bạn lưu.</string>
     <string name="mcp_custom_headers_replace">Thay thế tiêu đề</string>
-    <string name="mcp_network_security_section">Mạng &amp; Bảo mật</string>
     <string name="mcp_protocol_version">Phiên bản giao thức</string>
     <string name="mcp_status_enabled">Đang bật</string>
     <string name="mcp_status_ready">Đã kết nối</string>
@@ -1985,7 +1976,6 @@ Thất bại: %2$d</string>
     <string name="mcp_capabilities">Khả năng hỗ trợ</string>
     <string name="mcp_capability_logging">Nhật ký</string>
     <string name="mcp_connect_and_refresh">Kết nối &amp; Làm mới</string>
-    <string name="mcp_not_connected_detail_hint">Làm mới để kết nối máy chủ MCP này và tải hướng dẫn, công cụ, lời nhắc cùng tài nguyên.</string>
     <string name="mcp_reconfigure_detail_hint">Thiếu thông tin xác thực cục bộ sau khi khôi phục bản sao lưu. Hãy chỉnh sửa và lưu lại cấu hình trước khi làm mới.</string>
     <string name="mcp_tool_compatible">Khả dụng</string>
     <string name="mcp_tool_incompatible">Không tương thích</string>
@@ -1999,10 +1989,9 @@ Thất bại: %2$d</string>
     <string name="mcp_empty_resources">Máy chủ này không cung cấp tài nguyên nào.</string>
     <string name="mcp_error_invalid_name">Vui lòng nhập tên máy chủ hợp lệ (1–100 ký tự).</string>
     <string name="mcp_error_invalid_url">Vui lòng nhập địa chỉ URL HTTP hoặc HTTPS hợp lệ.</string>
-    <string name="mcp_error_https_required">Điểm cuối công khai yêu cầu HTTPS. Bật quyền mạng cục bộ nếu dùng HTTP.</string>
+    <string name="mcp_error_https_required">Máy chủ MCP công cộng yêu cầu HTTPS. Chỉ máy chủ cục bộ mới được dùng HTTP.</string>
     <string name="mcp_error_invalid_headers">Tiêu đề tùy chỉnh không hợp lệ hoặc xung đột với tiêu đề giao thức dành riêng.</string>
     <string name="mcp_error_empty_header_replacement">Nhập tiêu đề mới hoặc hoàn tác thay đổi để giữ các tiêu đề đã lưu.</string>
-    <string name="mcp_error_address_blocked">Địa chỉ đích bị chính sách mạng chặn. Hãy bật quyền mạng cục bộ cho máy chủ LAN hoặc localhost.</string>
     <string name="mcp_error_http_status">Máy chủ trả về lỗi HTTP %1$d. Hãy kiểm tra URL, thông tin xác thực và phương thức truyền.</string>
     <string name="mcp_error_protocol">Thương lượng giao thức hoặc phân tích phản hồi thất bại. Hãy thử chuyển giữa Streamable HTTP và SSE.</string>
     <string name="mcp_error_network">Không thể kết nối máy chủ MCP. Hãy kiểm tra mạng và địa chỉ máy chủ.</string>
@@ -2013,12 +2002,10 @@ Thất bại: %2$d</string>
     <string name="mcp_review_required_readonly">Hãy phê duyệt định nghĩa hiện tại của công cụ này trong phần Máy chủ MCP.</string>
     <string name="mcp_status_pending_review">Cần phê duyệt</string>
     <string name="mcp_pending_review_count">%1$d chờ phê duyệt</string>
-    <string name="mcp_pending_review_list_hint">Một số định nghĩa công cụ cần được phê duyệt. Nhấn để xem và phê duyệt.</string>
     <string name="mcp_pending_review_detail_hint">%1$d công cụ có định nghĩa mới hoặc đã thay đổi. Hãy xem trong mục Công cụ rồi phê duyệt để áp dụng cho chính sách tác nhân.</string>
     <string name="mcp_approve_current_definitions">Phê duyệt định nghĩa hiện tại</string>
     <string name="mcp_view_tools">Xem công cụ</string>
     <string name="mcp_tool_pending_review">Chờ phê duyệt</string>
-    <string name="mcp_tool_pending_review_reason">Định nghĩa hiện tại của công cụ này chưa được phê duyệt và tạm thời bị chặn trong chính sách tác nhân.</string>
     <string name="mcp_catalog_approved">Đã phê duyệt định nghĩa công cụ hiện tại.</string>
     <string name="vector_activation">Cách kích hoạt</string>
     <string name="vector_optional">Từ khóa là tùy chọn. Mục có thể kích hoạt khi khớp từ khóa hoặc khi nội dung trò chuyện có nghĩa tương tự.</string>

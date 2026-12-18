@@ -58,8 +58,12 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
                 val def = tool.definition
                 val read = def.effect == ToolEffect.ReadOnly
                 Source(
-                    def.name, def.toolId, tool.digest, def.contractVersion,
-                    read && tool.handler.searchMode == SearchMode.Automatic, read
+                    key = def.name,
+                    id = def.toolId,
+                    digest = tool.digest,
+                    version = def.contractVersion,
+                    automatic = read && tool.handler.searchMode == SearchMode.Automatic,
+                    read = read
                 )
             }.sortedBy { session?.isCooling(it.id) == true }
             val names = remaining.mapTo(hashSetOf()) { it.definition.name }
@@ -67,15 +71,15 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
             val name =
                 generateSequence(0) { it + 1 }.map { if (it == 0) "web_search" else "web_search_$it" }
                     .first { it !in names }
-            val plan = WebSearchPlan(name, sources)
+            val plan = WebSearchPlan(name = name, sources = sources)
             val base = ready.first { it.definition.toolId == sources.first().id }
             val definition = plan.definition(base.definition)
             return remaining + RegisteredAgentTool(
-                definition,
-                ToolRegistry.snapshot(definition),
-                base.digest,
-                base.handler,
-                plan
+                definition = definition,
+                snapshotJson = ToolRegistry.snapshot(definition),
+                digest = base.digest,
+                handler = base.handler,
+                search = plan
             )
         }
     }
@@ -85,13 +89,21 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
         val parameters = ToolSchema(
             type = ToolSchema.Type.Object,
             properties = mapOf(
-                "query" to ToolSchema(ToolSchema.Type.String, minLength = 1, maxLength = 2000),
-                "limit" to ToolSchema(ToolSchema.Type.Integer, minimum = 1.0, maximum = 10.0),
+                "query" to ToolSchema(
+                    type = ToolSchema.Type.String,
+                    minLength = 1,
+                    maxLength = 2000
+                ),
+                "limit" to ToolSchema(
+                    type = ToolSchema.Type.Integer,
+                    minimum = 1.0,
+                    maximum = 10.0
+                ),
                 "source" to ToolSchema(
-                    ToolSchema.Type.String,
+                    type = ToolSchema.Type.String,
                     enumValues = sources.map { JsonPrimitive(it.key) }),
                 "page_offset" to ToolSchema(
-                    ToolSchema.Type.Integer,
+                    type = ToolSchema.Type.Integer,
                     minimum = 0.0,
                     maximum = 2097152.0
                 ),
@@ -111,12 +123,13 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
     internal suspend fun execute(
         call: ToolCallRequest,
         base: AgentToolDefinition,
+        allowPrivateNetworkAccess: Boolean = false,
         dispatch: suspend (ToolCallRequest) -> ToolResult,
     ): ToolResult {
         val arguments = try {
-            ToolInputParser.parse(call.argumentsJson, definition(base).parameters)
+            ToolInputParser.parse(raw = call.argumentsJson, schema = definition(base).parameters)
         } catch (error: ToolPreparationException) {
-            return ToolResult.RecoverableError(error.code, error.hint)
+            return ToolResult.RecoverableError(code = error.code, hint = error.hint)
         }
         val limit = arguments.remove("limit")?.asInt ?: 5
         if (arguments["query"].asString.isBlank()) return ToolResult.RecoverableError(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
@@ -126,8 +139,8 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
         // 续页必须使用原来源，不能把一个搜索引擎的偏移套到另一个引擎上。
         if (offset > 0 && source == null && sources.size > 1) {
             return ToolResult.RecoverableError(
-                ToolErrorCode.INVALID_TOOL_ARGUMENTS,
-                "Include source for pagination"
+                code = ToolErrorCode.INVALID_TOOL_ARGUMENTS,
+                hint = "Include source for pagination"
             )
         }
         val selected =
@@ -151,20 +164,27 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
                     ?: return ToolResult.RecoverableError(ToolErrorCode.HTTP_INVALID_RESPONSE)
                 // 保留原始下标，跳过无效链接时仍按上游的偏移续读。
                 val hits = items.mapIndexedNotNull { i, item ->
-                    if (item.isJsonObject) compact(item.asJsonObject)?.let {
+                    if (item.isJsonObject) compact(
+                        hit = item.asJsonObject,
+                        allowPrivateNetworkAccess = allowPrivateNetworkAccess
+                    )?.let {
                         IndexedValue(
-                            i,
-                            it
+                            index = i,
+                            value = it
                         )
                     } else null
                 }
                 val weak = source == null && offset == 0 && hits.isNotEmpty() &&
-                    !matches(arguments["query"].asString, hits.map { it.value })
+                    !matches(query = arguments["query"].asString, hits = hits.map { it.value })
                 val data = jsonObject("untrusted" to true, "source" to route.key)
                 if (weak) data.addProperty("weakMatch", true)
                 last = session.rows(
-                    data, hits.asSequence().map { it.value }, offset, limit,
-                    more = result.truncated, canPage = route.read,
+                    metadata = data,
+                    rows = hits.asSequence().map { it.value },
+                    offset = offset,
+                    limit = limit,
+                    more = result.truncated,
+                    canPage = route.read,
                     nextOffset = { count ->
                         offset + (hits.getOrNull(count)?.index ?: items.size())
                     })
@@ -189,11 +209,12 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
     }
 
     /** 校验链接，保留显式投影的附加字段。完整条目仍受统一分页预算限制。 */
-    private fun compact(hit: JsonObject): JsonObject? {
+    private fun compact(hit: JsonObject, allowPrivateNetworkAccess: Boolean): JsonObject? {
         val url =
             hit["url"]?.takeIf { it.isJsonPrimitive }?.asString?.toHttpUrlOrNull() ?: return null
-        if (url.username.isNotEmpty() || url.password.isNotEmpty() || ToolNetworkPolicy.isNonPublicLiteral(
-                url.host
+        if (!ToolNetworkPolicy.acceptsLink(
+                url = url,
+                allowPrivate = allowPrivateNetworkAccess
             )
         ) return null
         return JsonObject().apply {
@@ -201,9 +222,9 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
                 if (name == "url") addProperty(name, url.toString())
                 else if (value.isJsonPrimitive && value.asJsonPrimitive.isString &&
                     !value.asString.startsWith(
-                        "https://",
-                        true
-                    ) && !value.asString.startsWith("http://", true)
+                        prefix = "https://",
+                        ignoreCase = true
+                    ) && !value.asString.startsWith(prefix = "http://", ignoreCase = true)
                 ) {
                     addProperty(name, value.asString.webExcerpt(160))
                 } else add(name, value)

@@ -51,9 +51,9 @@ class ToolConfigRepository(
     suspend fun snapshot(): ToolConfigurationSnapshot = mMutationMutex.withLock {
         mDatabase.withTransaction {
             ToolConfigurationSnapshot(
-                mDao.connections(),
-                mDao.tools(),
-                mDao.overrides()
+                connections = mDao.connections(),
+                tools = mDao.tools(),
+                overrides = mDao.overrides()
             )
         }
     }
@@ -131,7 +131,7 @@ class ToolConfigRepository(
      * @param keepHeaders 是否从本机原记录读取请求头，编辑器无需持有其值。
      */
     suspend fun save(value: ToolConnection, keepHeaders: Boolean = false) =
-        mutate { saveConnection(value, keepHeaders) }
+        mutate { saveConnection(value = value, keepHeaders = keepHeaders) }
 
     /**
      * 只允许同源编辑复用绑定，空地址不能作为跨主机迁移密钥的中间状态。
@@ -149,9 +149,10 @@ class ToolConfigRepository(
             val before = previous.url.takeIf { it.isNotBlank() }?.let(ToolNetworkPolicy::url)
             val after = draft.url.takeIf { it.isNotBlank() }?.let(ToolNetworkPolicy::url)
             requireConfig(
-                before != null && after != null && before.scheme == after.scheme &&
+                condition = before != null && after != null && before.scheme == after.scheme &&
                     before.host == after.host && before.port == after.port,
-                ToolErrorCode.ORIGIN_CHANGED, "Credentials cannot be reused across origins"
+                code = ToolErrorCode.ORIGIN_CHANGED,
+                message = "Credentials cannot be reused across origins"
             )
         }
         // 合并后重新校验，认证方式变化也可能与保留的静态头冲突。
@@ -163,8 +164,9 @@ class ToolConfigRepository(
         mDao.tools().filter { it.connectionId == checked.id }.forEach { tool ->
             val mapping = HttpToolConfigCodec.mapping(tool.mappingJson)
             requireConfig(
-                config.method !in ToolHttpMethod.reads || mapping.bindings.none { it.target == ToolBindingTarget.Body },
-                ToolErrorCode.CONNECTION_IN_USE_BODY_BINDING, "Bound tools require a request body"
+                condition = config.method !in ToolHttpMethod.reads || mapping.bindings.none { it.target == ToolBindingTarget.Body },
+                code = ToolErrorCode.CONNECTION_IN_USE_BODY_BINDING,
+                message = "Bound tools require a request body"
             )
             // 变更请求目标不能把自动查询许可转移到新地址，修改超时等传输参数不受影响。
             val effective = if (mapping.searchMode == SearchMode.Automatic &&
@@ -174,8 +176,8 @@ class ToolConfigRepository(
                 mDao.saveTool(tool.copy(mappingJson = HttpToolConfigCodec.encode(manual)))
                 manual
             } else mapping
-            ToolConfigCodec.validateSearchMethod(effective, config.method)
-            ToolConfigCodec.validateAuthBindings(config, effective)
+            ToolConfigCodec.validateSearchMethod(mapping = effective, method = config.method)
+            ToolConfigCodec.validateAuthBindings(config = config, mapping = effective)
         }
         mDao.saveConnection(checked)
     }
@@ -190,23 +192,31 @@ class ToolConfigRepository(
     /** 在调用方事务内验证工具身份及参数映射。 */
     private suspend fun saveTool(value: ToolDefinition) {
         // 先校验基础契约与保留名，再检查绑定连接存在性与全局唯一函数名。
-        val checked = ToolConfigCodec.checkedTool(value, mCatalog.reservedNames)
+        val checked =
+            ToolConfigCodec.checkedTool(row = value, reservedNames = mCatalog.reservedNames)
         val bound = checked.row.connectionId?.let { connectionId ->
             mDao.connection(connectionId)
                 ?: throw ToolConfigValidationException(
-                    ToolErrorCode.MISSING_CONNECTION,
-                    "HTTP connection is missing"
+                    code = ToolErrorCode.MISSING_CONNECTION,
+                    message = "HTTP connection is missing"
                 )
         }
         requireConfig(
-            mDao.tools().none { it.id != value.id && it.name == value.name },
-            ToolErrorCode.DUPLICATE_NAME,
-            "Duplicate tool name",
+            condition = mDao.tools().none { it.id != value.id && it.name == value.name },
+            code = ToolErrorCode.DUPLICATE_NAME,
+            message = "Duplicate tool name",
         )
         // 核验参数映射与连接 HTTP 方法兼容后再写入数据库。
         val config = bound?.let { HttpToolConfigCodec.connection(it.configJson) }
-        if (config != null) ToolConfigCodec.validateAuthBindings(config, checked.mapping)
-        ToolConfigCodec.validateBindings(checked.schema, checked.mapping, config?.method)
+        if (config != null) ToolConfigCodec.validateAuthBindings(
+            config = config,
+            mapping = checked.mapping
+        )
+        ToolConfigCodec.validateBindings(
+            schema = checked.schema,
+            mapping = checked.mapping,
+            connectionMethod = config?.method
+        )
         val previous = mDao.tool(value.id)
         val rebound = previous != null && previous.connectionId != value.connectionId
         mDao.saveTool(if (rebound) checked.row.withoutAutomaticSearch() else checked.row)
@@ -247,15 +257,15 @@ class ToolConfigRepository(
     private fun validateOverride(id: String, raw: String): JsonObject {
         val spec = mCatalog.find(id)?.specification
             ?: throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_OVERRIDE,
-                "Unknown built-in tool"
+                code = ToolErrorCode.INVALID_OVERRIDE,
+                message = "Unknown built-in tool"
             )
         val parsed = ToolConfigCodec.parse(raw)
         BuiltinToolOverrideCodec.validateForSchema(
-            id,
-            spec.prompt.parameters,
-            parsed,
-            spec.editableDefaults
+            id = id,
+            schema = spec.prompt.parameters,
+            value = parsed,
+            editableDefaults = spec.editableDefaults
         )
         return parsed
     }
@@ -296,9 +306,9 @@ class ToolConfigRepository(
      */
     suspend fun export(): String = mDatabase.withTransaction {
         ToolConfigCodec.export(
-            mDao.connections(),
-            mDao.tools(),
-            mDao.overrides().associate { it.toolId to it.configJson })
+            connections = mDao.connections(),
+            tools = mDao.tools(),
+            overrides = mDao.overrides().associate { it.toolId to it.configJson })
     }
 
     /**
@@ -327,48 +337,52 @@ class ToolConfigRepository(
     private fun parsePackageRoot(raw: String): Triple<JsonObject, JsonArray, JsonArray> {
         // 严格解析 JSON 根节点并校验顶层字段类型与协议版本。
         val root = try {
-            AgentJson.parse(raw, ToolConfigCodec.MAX_PACKAGE_BYTES, 48).asJsonObject
+            AgentJson.parse(
+                raw = raw,
+                maxBytes = ToolConfigCodec.MAX_PACKAGE_BYTES,
+                maxDepth = 48
+            ).asJsonObject
         } catch (error: Exception) {
             throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_PACKAGE,
-                error.message ?: "Invalid tool package"
+                code = ToolErrorCode.INVALID_PACKAGE,
+                message = error.message ?: "Invalid tool package"
             )
         }
         ToolConfigValues.validate(
-            root,
+            value = root,
             strings = setOf("format"),
             integers = setOf("version"),
             objects = setOf("overrides"),
             arrays = setOf("connections", "tools")
         )
         requireConfig(
-            root.keySet().all {
+            condition = root.keySet().all {
                 it in setOf("format", "version", "connections", "tools", "overrides")
             },
-            ToolErrorCode.INVALID_PACKAGE,
-            "Unknown tool package field",
+            code = ToolErrorCode.INVALID_PACKAGE,
+            message = "Unknown tool package field",
         )
         requireConfig(
-            root["format"]?.asString == "rpclient.http-tools" &&
+            condition = root["format"]?.asString == "rpclient.http-tools" &&
                 root["version"]?.asBigDecimal?.intValueExact() == 1,
-            ToolErrorCode.INVALID_PACKAGE,
-            "Unsupported tool package",
+            code = ToolErrorCode.INVALID_PACKAGE,
+            message = "Unsupported tool package",
         )
         // 提取连接与工具数组并限制单包最大规模。
         val connectionRows = root.getAsJsonArray("connections")
             ?: throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_PACKAGE,
-                "Missing connections"
+                code = ToolErrorCode.INVALID_PACKAGE,
+                message = "Missing connections"
             )
         val toolRows = root.getAsJsonArray("tools")
             ?: throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_PACKAGE,
-                "Missing tools"
+                code = ToolErrorCode.INVALID_PACKAGE,
+                message = "Missing tools"
             )
         requireConfig(
-            connectionRows.size() <= 100 && toolRows.size() <= 200,
-            ToolErrorCode.INVALID_PACKAGE,
-            "Too many imported tools",
+            condition = connectionRows.size() <= 100 && toolRows.size() <= 200,
+            code = ToolErrorCode.INVALID_PACKAGE,
+            message = "Too many imported tools",
         )
         return Triple(root, connectionRows, toolRows)
     }
@@ -381,24 +395,24 @@ class ToolConfigRepository(
             val value = row.asJsonObject
             val old = value["id"]?.asString
                 ?: throw ToolConfigValidationException(
-                    ToolErrorCode.INVALID_PACKAGE,
-                    "Missing connection id"
+                    code = ToolErrorCode.INVALID_PACKAGE,
+                    message = "Missing connection id"
                 )
             requireConfig(
-                old !in ids,
-                ToolErrorCode.INVALID_PACKAGE,
-                "Duplicate connection identity"
+                condition = old !in ids,
+                code = ToolErrorCode.INVALID_PACKAGE,
+                message = "Duplicate connection identity"
             )
             val id = UUID.randomUUID().toString()
             ids[old] = id
-            // 校验原包后丢弃本机授权信息，不能让新身份沿用凭据或私网访问许可。
-            val draft = ToolConfigCodec.connectionDraft(value, id)
+            // 校验原包后丢弃本机授权信息，不能让新身份沿用凭据。
+            val draft = ToolConfigCodec.connectionDraft(value = value, id = id)
             val config = HttpToolConfigCodec.connection(draft.configJson)
             saveConnection(
-                draft.copy(
+                value = draft.copy(
                     enabled = false,
                     configJson = HttpToolConfigCodec.encode(
-                        config.copy(credentialRef = null, allowPrivateAddresses = false)
+                        value = config.copy(credentialRef = null)
                     ),
                 )
             )
@@ -415,16 +429,16 @@ class ToolConfigRepository(
             value["connectionId"]?.takeUnless { it.isJsonNull }?.asString?.let { old ->
                 val mapped = ids[old]
                     ?: throw ToolConfigValidationException(
-                        ToolErrorCode.INVALID_PACKAGE,
-                        "Missing imported connection"
+                        code = ToolErrorCode.INVALID_PACKAGE,
+                        message = "Missing imported connection"
                     )
                 value.addProperty("connectionId", mapped)
             }
             var name = value["name"]?.asString.orEmpty()
             requireConfig(
-                name.matches(Regex("^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$")),
-                ToolErrorCode.INVALID_NAME,
-                "Invalid tool name",
+                condition = name.matches(Regex("^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$")),
+                code = ToolErrorCode.INVALID_NAME,
+                message = "Invalid tool name",
             )
             while (name in used) {
                 name = name.take(48) + "_" + UUID.randomUUID().toString().take(8)
@@ -432,7 +446,7 @@ class ToolConfigRepository(
             used += name
             value.addProperty("name", name)
             saveTool(
-                ToolConfigCodec.toolDraft(value, UUID.randomUUID().toString())
+                value = ToolConfigCodec.toolDraft(value = value, id = UUID.randomUUID().toString())
                     .withoutAutomaticSearch().copy(enabled = false)
             )
         }
@@ -457,7 +471,7 @@ class ToolConfigRepository(
      * @return 与所选用途匹配的 HTTP 工具草稿。
      */
     fun template(readUrl: Boolean): ToolDefinition {
-        // 网页读取按参数选择公网目标，搜索模板需要另行绑定连接。
+        // 网页读取按参数选择目标，搜索模板需要另行绑定连接。
         val parameters =
             if (readUrl) DefaultSearchToolPresets.READER_SCHEMA
             else """{"type":"object","properties":{"query":{"type":"string","maxLength":2000},"cursor":{"type":"string"}},"required":["query"]}"""

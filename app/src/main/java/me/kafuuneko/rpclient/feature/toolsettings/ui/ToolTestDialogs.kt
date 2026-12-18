@@ -124,7 +124,7 @@ internal fun TestToolDialog(
     // 展示目标摘要、参数提示与 JSON 输入区，运行中将次按钮切换为取消测试。
     val destinationText = when {
         dialog.destination.isNotBlank() -> dialog.destination
-        dialog.kind == HttpToolKind.ReadUrl -> stringResource(R.string.tool_settings_read_url_destination)
+        dialog.kind == HttpToolKind.ReadUrl -> null
         else -> stringResource(R.string.tool_settings_needs_configuration)
     }
     AppDialogScaffold(
@@ -137,7 +137,7 @@ internal fun TestToolDialog(
         scrollableContent = true,
         confirmText = stringResource(R.string.tool_settings_run_test),
         dismissText = stringResource(
-            if (dialog.running) R.string.tool_settings_test_cancel else R.string.close,
+            id = if (dialog.running) R.string.tool_settings_test_cancel else R.string.close,
         ),
         confirmEnabled = !dialog.running,
         isConfirmLoading = dialog.running,
@@ -198,19 +198,21 @@ internal fun DeleteConfigDialog(
     // 按删除目标和受影响工具数量拼装具体提示文案，复用公共危险确认弹窗。
     val message = when {
         dialog.tab == ToolSettingsTab.Tools -> stringResource(
-            R.string.tool_settings_delete_tool_message,
-            dialog.name,
+            id = R.string.tool_settings_delete_tool_message,
+            formatArgs = arrayOf(dialog.name),
         )
 
         dialog.affectedToolCount > 0 -> stringResource(
-            R.string.tool_settings_delete_connection_impact_message,
-            dialog.name,
-            dialog.affectedToolCount,
+            id = R.string.tool_settings_delete_connection_impact_message,
+            formatArgs = arrayOf(
+                dialog.name,
+                dialog.affectedToolCount
+            ),
         )
 
         else -> stringResource(
-            R.string.tool_settings_delete_connection_message,
-            dialog.name,
+            id = R.string.tool_settings_delete_connection_message,
+            formatArgs = arrayOf(dialog.name),
         )
     }
     AppDangerDialog(

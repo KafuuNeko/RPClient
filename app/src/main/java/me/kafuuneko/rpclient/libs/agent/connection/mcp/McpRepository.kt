@@ -152,9 +152,8 @@ class McpRepository(
                 name = row.name,
                 url = secret?.stringOrNull("url") ?: row.displayUrl,
                 transport = McpTransportType.fromPersisted(
-                    secret?.stringOrNull("transport") ?: row.transport
+                    raw = secret?.stringOrNull("transport") ?: row.transport
                 ),
-                allowLocal = secret?.booleanOrNull("local") ?: row.allowLocal,
                 hasBearer = !secret?.stringOrNull("bearer").isNullOrEmpty(),
                 headerNames = headers?.keySet()?.toList()?.sorted().orEmpty(),
             )
@@ -212,7 +211,6 @@ class McpRepository(
             url = input.url,
             bearer = resolvedBearer,
             customHeaders = resolvedHeaders,
-            local = input.allowLocal,
             transport = input.transport,
         )
         // 地址已通过协议校验。跨源变更必须显式替换或清除旧密钥及自定义请求头。
@@ -225,7 +223,11 @@ class McpRepository(
         ) {
             throw McpException(McpErrorCode.OriginChanged)
         }
-        return@withContext persistConnection(existingRow, trimmedName, nextBinding)
+        return@withContext persistConnection(
+            existing = existingRow,
+            name = trimmedName,
+            binding = nextBinding
+        )
     }
 
     /**
@@ -236,7 +238,7 @@ class McpRepository(
     suspend fun refreshById(id: String) = withContext(Dispatchers.IO) {
         val row = mMutex.withLock { mDao.find(id) }
             ?: throw McpException(McpErrorCode.ConnectionMissing)
-        load(row, force = true)
+        load(row = row, force = true)
     }
 
     /**
@@ -308,7 +310,7 @@ class McpRepository(
 
     /** 兼容集成测试保存已构造绑定。 */
     internal suspend fun save(existing: McpConnection?, name: String, binding: JsonObject) {
-        persistConnection(existing, name.trim(), binding)
+        persistConnection(existing = existing, name = name.trim(), binding = binding)
     }
 
     /**
@@ -344,7 +346,7 @@ class McpRepository(
      *
      * @param row 目标服务器的持久化记录。
      */
-    suspend fun refresh(row: McpConnection) = load(row, force = true)
+    suspend fun refresh(row: McpConnection) = load(row = row, force = true)
 
     /**
      * 仅针对当前策略已授权的 MCP 工具所属连接检查目录有效期。
@@ -366,7 +368,7 @@ class McpRepository(
         val ready = mutableSetOf<String>()
         for (row in rows) {
             try {
-                load(row, force = false)
+                load(row = row, force = false)
                 mMutex.withLock {
                     cached(row)?.contracts?.mapTo(ready) { it.definition.toolId }
                 }
@@ -387,10 +389,10 @@ class McpRepository(
                     val catalog = cached(row) ?: return@flatMap emptyList()
                     catalog.contracts.map { contract ->
                         McpAgentTool(
-                            row,
-                            contract,
-                            catalog.definition(contract),
-                            this@McpRepository
+                            row = row,
+                            contract = contract,
+                            definition = catalog.definition(contract),
+                            mRepository = this@McpRepository
                         )
                     }
                 }
@@ -424,24 +426,25 @@ class McpRepository(
         tool: McpToolContract,
         args: JsonObject,
         context: ToolExecutionContext,
-    ): ToolResult = operation(row, requireEnabled = true) {
+    ): ToolResult = operation(row = row, requireEnabled = true) {
         val ref = requireNotNull(row.credentialRef) { "Missing MCP credential reference" }
         // 复用仍存活的连接客户端，旧版 SSE 断开或缓存缺失时按需重建并重新握手。
         val existingClient = mMutex.withLock { mClients[ref]?.takeIf(McpClient::isAlive) }
         val endpoint = McpEndpoint.decode(
-            requireNotNull(binding(row)) { "Missing MCP credential binding" }
+            binding = requireNotNull(binding(row)) { "Missing MCP credential binding" }
         )
-        val client = existingClient ?: McpClient(endpoint, mHttpLogs).also { created ->
-            try {
-                created.connect()
-            } catch (error: Exception) {
-                created.close()
-                throw error
+        val client =
+            existingClient ?: McpClient(mEndpoint = endpoint, logs = mHttpLogs).also { created ->
+                try {
+                    created.connect()
+                } catch (error: Exception) {
+                    created.close()
+                    throw error
+                }
+                if (endpoint.transport == McpTransportType.StreamableHttp) {
+                    mMutex.withLock { mClients[ref] = created }
+                }
             }
-            if (endpoint.transport == McpTransportType.StreamableHttp) {
-                mMutex.withLock { mClients[ref] = created }
-            }
-        }
         val shouldCloseAfterCall = existingClient == null &&
             endpoint.transport == McpTransportType.LegacySse
 
@@ -517,7 +520,7 @@ class McpRepository(
         val raw = readSnapshot(ref) ?: throw McpException(McpErrorCode.ProtocolError)
         val approved =
             catalog.contracts.mapTo(linkedSetOf()) { it.definition.configurationDigest }
-        writeSnapshot(ref, raw, approved)
+        writeSnapshot(ref = ref, raw = raw, approvedDigests = approved)
         mSnapshots[ref] = catalog.copy(approvedDigests = approved)
     }
 
@@ -546,11 +549,10 @@ class McpRepository(
             // 仅修改名称且连接绑定未变化时保留原修订、启用状态与目录快照。
             if (old != null && binding(old) == binding) {
                 mDao.save(
-                    old.copy(
+                    row = old.copy(
                         name = name,
                         displayUrl = endpoint.displayUrl,
                         transport = endpoint.transport.persistedValue,
-                        allowLocal = endpoint.allowLocal,
                     )
                 )
                 mConfigurations.invalidate()
@@ -567,7 +569,6 @@ class McpRepository(
                     credentialRef = ref,
                     displayUrl = endpoint.displayUrl,
                     transport = endpoint.transport.persistedValue,
-                    allowLocal = endpoint.allowLocal,
                 )
                 try {
                     mDao.save(row)
@@ -593,13 +594,13 @@ class McpRepository(
                 ) {
                     return@withLock
                 }
-                operation(row, requireEnabled = false) {
+                operation(row = row, requireEnabled = false) {
                     try {
                         withTimeout(REFRESH_TIMEOUT_MS) {
                             val secret = binding(row)
                                 ?: throw McpException(McpErrorCode.ConnectionMissing)
                             val endpoint = McpEndpoint.decode(secret)
-                            val client = McpClient(endpoint, mHttpLogs)
+                            val client = McpClient(mEndpoint = endpoint, logs = mHttpLogs)
                             var keepClient = false
                             try {
                                 client.connect()
@@ -618,7 +619,7 @@ class McpRepository(
                                         throw McpException(McpErrorCode.ConnectionMissing)
                                     }
                                     val approved = cached(latest)?.approvedDigests.orEmpty()
-                                    writeSnapshot(ref, raw, approved)
+                                    writeSnapshot(ref = ref, raw = raw, approvedDigests = approved)
                                     mClients.remove(ref)?.close()
                                     if (endpoint.transport == McpTransportType.StreamableHttp) {
                                         mClients[ref] = client
@@ -634,7 +635,7 @@ class McpRepository(
                             }
                         }
                     } catch (error: TimeoutCancellationException) {
-                        throw McpException(McpErrorCode.Timeout, cause = error)
+                        throw McpException(code = McpErrorCode.Timeout, cause = error)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: McpException) {
@@ -645,15 +646,15 @@ class McpRepository(
                         } else {
                             McpErrorCode.HttpError
                         }
-                        throw McpException(code, httpStatus = error.status, cause = error)
+                        throw McpException(code = code, httpStatus = error.status, cause = error)
                     } catch (error: McpRpcError) {
                         throw McpException(
-                            McpErrorCode.ProtocolError,
+                            code = McpErrorCode.ProtocolError,
                             rpcCode = error.code,
                             cause = error,
                         )
                     } catch (error: IOException) {
-                        throw McpException(McpErrorCode.NetworkError, cause = error)
+                        throw McpException(code = McpErrorCode.NetworkError, cause = error)
                     }
                 }
             }
@@ -730,7 +731,11 @@ class McpRepository(
 
     private fun readSnapshot(ref: String): JsonObject? = runCatching {
         val text = snapshotFile(ref).openRead().bufferedReader().use { it.readText() }
-        AgentJson.parse(text, MCP_LIMIT + 4096 + MAX_APPROVAL_BYTES, 48).asJsonObject
+        AgentJson.parse(
+            raw = text,
+            maxBytes = MCP_LIMIT + 4096 + MAX_APPROVAL_BYTES,
+            maxDepth = 48
+        ).asJsonObject
     }.getOrNull()
 
     private fun mergeCachedAuxiliary(ref: String, fetched: JsonObject): JsonObject {
@@ -759,7 +764,13 @@ class McpRepository(
         for (element in entries) {
             if (!element.isJsonObject) continue
             val toolObj = element.asJsonObject
-            val compiled = runCatching { McpToolContract(row, version, toolObj) }.getOrNull()
+            val compiled = runCatching {
+                McpToolContract(
+                    row = row,
+                    version = version,
+                    raw = toolObj
+                )
+            }.getOrNull()
             val inputSchema = toolObj.objectOrNull("inputSchema")
             if (compiled != null) {
                 contracts.add(compiled)
@@ -858,7 +869,6 @@ class McpRepository(
             host = row.host,
             displayUrl = row.displayUrl.ifBlank { row.host },
             transport = McpTransportType.fromPersisted(row.transport),
-            allowLocal = row.allowLocal,
             enabled = row.enabled,
             hasCredential = row.credentialRef != null,
             protocolVersion = catalog?.version,

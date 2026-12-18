@@ -29,13 +29,25 @@ class HttpAgentTools(
         val indexed = connections.associateBy { it.id }
         return tools.filter { it.enabled }.map { tool ->
             val connection = tool.connectionId?.let(indexed::get)
-            val availability = mStatus.availability(tool, connection)
+            val availability = mStatus.availability(tool = tool, connection = connection)
             when (tool.kind) {
-                HttpToolKind.ReadUrl -> ConfiguredHttpTool(tool, null, mInvoker, availability)
-                HttpToolKind.Http -> ConfiguredHttpTool(tool, connection, mInvoker, availability)
+                HttpToolKind.ReadUrl -> ConfiguredHttpTool(
+                    mTool = tool,
+                    mConnection = null,
+                    mInvoker = mInvoker,
+                    mAvailability = availability
+                )
+
+                HttpToolKind.Http -> ConfiguredHttpTool(
+                    mTool = tool,
+                    mConnection = connection,
+                    mInvoker = mInvoker,
+                    mAvailability = availability
+                )
+
                 else -> throw ToolConfigValidationException(
-                    ToolErrorCode.INVALID_TOOL,
-                    "Unknown HTTP tool kind"
+                    code = ToolErrorCode.INVALID_TOOL,
+                    message = "Unknown HTTP tool kind"
                 )
             }
         }
@@ -46,31 +58,44 @@ class HttpAgentTools(
      *
      * @param id 目标工具的稳定标识。
      * @param arguments 此次调用的结构化参数。
+     * @param allowPrivateNetworkAccess 手动测试沿用当前策略的动态地址权限。
      * @return 用户明确触发的有界测试结果，不创建或伪造聊天运行身份。
      */
-    suspend fun test(id: String, arguments: JsonObject): ToolResult {
+    suspend fun test(
+        id: String,
+        arguments: JsonObject,
+        allowPrivateNetworkAccess: Boolean = false
+    ): ToolResult {
         val tool = mConfigurations.tool(id)
-            ?: throw ToolConfigValidationException(ToolErrorCode.INVALID_TOOL, "Tool is missing")
+            ?: throw ToolConfigValidationException(
+                code = ToolErrorCode.INVALID_TOOL,
+                message = "Tool is missing"
+            )
         val connection = tool.connectionId?.let { mConfigurations.connection(it) }
         // 与执行器共用原始参数解析，测试也不能绕过 Schema 或实时撤权。
         val parsed = try {
             ToolInputParser.parse(
-                arguments.toString(),
-                ToolConfigCodec.definition(tool, connection).parameters
+                raw = arguments.toString(),
+                schema = ToolConfigCodec.definition(tool = tool, connection = connection).parameters
             )
         } catch (_: ToolPreparationException) {
             throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_TEST_ARGUMENTS,
-                "Invalid test arguments"
+                code = ToolErrorCode.INVALID_TEST_ARGUMENTS,
+                message = "Invalid test arguments"
             )
         }
-        return when (mStatus.availability(tool, connection).state()) {
+        return when (mStatus.availability(tool = tool, connection = connection).state()) {
             ToolAvailabilityState.Revoked -> ToolResult.FatalError(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)
             ToolAvailabilityState.NeedsConfiguration -> ToolResult.RecoverableError(ToolErrorCode.HTTP_NEEDS_CONFIGURATION)
             ToolAvailabilityState.Ready -> try {
-                mInvoker.plan(tool, connection, parsed).execute()
+                mInvoker.plan(
+                    tool = tool,
+                    connection = connection,
+                    arguments = parsed,
+                    allowPrivateNetworkAccess = allowPrivateNetworkAccess
+                ).execute()
             } catch (error: ToolPreparationException) {
-                ToolResult.RecoverableError(error.code, error.hint)
+                ToolResult.RecoverableError(code = error.code, hint = error.hint)
             }
         }
     }
