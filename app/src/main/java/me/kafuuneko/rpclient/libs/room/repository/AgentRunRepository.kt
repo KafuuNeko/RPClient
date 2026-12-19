@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.agent.model.AgentBatchUsage
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
@@ -873,11 +874,15 @@ class AgentRunRepository(
         val run = checkAuthorized(token, verifyHistory = true)
         val policy = policy()
         if (run.activeMillis >= policy.maxActiveMillis) throw AgentActiveTimeLimit()
-        if (!(run.modelRequests < policy.maxModelRequests && run.totalTokens + estimate <= policy.maxTotalTokens)) throw AgentCostLimitException()
+        if (run.modelRequests >= policy.maxModelRequests || run.totalTokens + estimate > policy.maxTotalTokens) {
+            throw AgentCostLimitException()
+        }
         if (token.conversation is ConversationRef.Group && run.batchId != null) {
-            val batch = mDao.batchRuns(run.batchId, token.conversation.key)
-            if (batch.sumOf { it.activeMillis } >= policy.maxGroupActiveMillis) throw AgentActiveTimeLimit()
-            if (!(batch.sumOf { it.modelRequests } < policy.maxGroupModelRequests && batch.sumOf { it.totalTokens } + estimate <= policy.maxGroupTotalTokens)) throw AgentCostLimitException()
+            val batch = batchUsage(run)
+            if (batch.activeMillis >= policy.maxGroupActiveMillis) throw AgentActiveTimeLimit()
+            if (batch.requests >= policy.maxGroupModelRequests || batch.tokens + estimate > policy.maxGroupTotalTokens) {
+                throw AgentCostLimitException(group = true)
+            }
         }
         // 写入步骤并预先累加估算成本，防止失败重试绕过限额。
         val step = insertStep(
@@ -947,16 +952,16 @@ class AgentRunRepository(
     /**
      * 群聊成员共用同一批次账本，收尾请求也需为其他成员已耗额度留出空间。
      *
-     * @param token 绑定会话与运行版本的执行令牌。
+     * @param run 当前发言已读取的运行快照。
      * @return 批次已用请求数、Token 总数和活跃毫秒数。
      */
-    suspend fun batchUsage(token: AgentExecutionToken): Triple<Int, Long, Long> {
-        val run = requireNotNull(mDao.run(token.runId))
-        val batch = run.batchId?.let { mDao.batchRuns(it, token.conversation.key) }.orEmpty()
-        return Triple(
-            batch.sumOf { it.modelRequests },
-            batch.sumOf { it.totalTokens },
-            batch.sumOf { it.activeMillis })
+    internal suspend fun batchUsage(run: AgentRun): AgentBatchUsage {
+        val batch = run.batchId?.let { mDao.batchRuns(it, run.conversationKey) }.orEmpty()
+        return AgentBatchUsage(
+            requests = batch.sumOf { it.modelRequests },
+            tokens = batch.sumOf { it.totalTokens },
+            activeMillis = batch.sumOf { it.activeMillis }
+        )
     }
 
     /**

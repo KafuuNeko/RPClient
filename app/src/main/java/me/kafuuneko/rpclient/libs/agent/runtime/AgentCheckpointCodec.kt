@@ -73,7 +73,7 @@ class AgentCheckpointCodec(
                 plan.prefixMessageCount,
                 plan.omittedItems,
                 contracts,
-                checkpoint.exchanges,
+                checkpoint.batches,
                 checkpoint.pending,
                 checkpoint.pendingStepId,
                 checkpoint.pendingInstruction,
@@ -82,6 +82,7 @@ class AgentCheckpointCodec(
                 input.worldBookMatches,
                 input.worldBookNames,
                 plan.search?.takeIf { search -> contracts.any { it.name == search.name } },
+                plan.memory,
             )
         ).asJsonObject
     }
@@ -156,13 +157,14 @@ class AgentCheckpointCodec(
             externalCandidates = saved.externalCandidates.orEmpty(),
             toolNames = saved.contracts.associate { it.name to it.id },
             search = saved.search,
+            memory = saved.memory,
         )
         return AgentRuntimeCheckpoint(
             plan,
-            saved.exchanges,
+            saved.batches,
             saved.pending,
             saved.pendingStep,
-            saved.pendingInstruction
+            saved.pendingInstruction,
         )
     }
 

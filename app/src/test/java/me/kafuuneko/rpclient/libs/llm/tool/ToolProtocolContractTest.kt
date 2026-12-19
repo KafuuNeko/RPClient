@@ -108,6 +108,74 @@ class ToolProtocolContractTest {
         }
     }
 
+    /** 禁用工具时不再发送目录；只有历史续接确需的声明可以留下。 */
+    @Test
+    fun finalRequestsReleaseClientAndHostedDefinitions() {
+        for (protocol in LLMProviderProtocol.entries) {
+            val config = provider(protocol)
+            val request = mRequest.copy(choice = LLMToolChoice.None)
+            val payload = parseObject(ToolWireRequest.encode(config, request, false) { it.uuid })
+            assertFalse(protocol.name, payload.has("tools"))
+            assertFalse(protocol.name, payload.has("tool_choice"))
+            assertFalse(protocol.name, payload.has("toolConfig"))
+            assertFalse(payload.toString().contains("lookup"))
+        }
+        // 仅有托管工具的请求也必须支持独立收尾，不复用打开工具时的补丁。
+        val hosted = provider(LLMProviderProtocol.OpenAIResponses).copy(
+            requestBodyPatchJson = """{"tools":[{"type":"web_search"}]}"""
+        )
+        val hostedRequest = mRequest.copy(tools = emptyList())
+        assertTrue(ToolWireRequest.encode(hosted, hostedRequest, false) { it.uuid }
+            .contains("web_search"))
+        assertFalse(
+            ToolWireRequest.encode(
+                hosted,
+                hostedRequest.copy(choice = LLMToolChoice.None),
+                false
+            ) { it.uuid }.contains("web_search")
+        )
+    }
+
+    /** 签名只在计量副本中移除，真实续接和同名业务字段仍保持原值。 */
+    @Test
+    fun finalHistoryCountsWrappedResultsAndRetainsOnlyNecessaryDeclarations() {
+        val provider = provider(LLMProviderProtocol.AnthropicMessages)
+        val turn = LLMToolTurn(
+            "", listOf(LLMToolCall("lookup", "{}", "first")),
+            jsonArray(
+                listOf(
+                    jsonObject(
+                        "type" to "thinking",
+                        "thinking" to "x",
+                        "signature" to "opaque-content"
+                    ),
+                    jsonObject(
+                        "type" to "tool_use",
+                        "name" to "lookup",
+                        "id" to "first",
+                        "input" to JsonObject()
+                    )
+                )
+            ), "tool_use", "fixture"
+        )
+        val result =
+            jsonObject("kind" to "success", "data" to jsonObject("signature" to "actual-result"))
+        val request = mRequest.copy(
+            exchanges = listOf(LLMToolExchange(turn, listOf(result))), choice = LLMToolChoice.None
+        )
+        // 连续计量不应改写后续实际请求中的原生签名。
+        val counted = ToolWireRequest.forTokenCount(provider, request, false)
+        assertFalse(counted.contains("opaque-content"))
+        assertTrue(counted.contains("actual-result"))
+        val wire = parseObject(ToolWireRequest.encode(provider, request, false) { it.uuid })
+        assertTrue(wire.toString().contains("opaque-content"))
+        val placeholder = wire.getAsJsonArray("tools").single().asJsonObject
+        assertEquals("lookup", placeholder["name"].asString)
+        assertFalse(placeholder.has("description"))
+        assertFalse(placeholder.toString().contains("query"))
+        assertEquals("none", wire.getAsJsonObject("tool_choice")["type"].asString)
+    }
+
     @Test
     fun patchesCannotOverrideToolChoiceOrContinuation() {
         val patches = mapOf(

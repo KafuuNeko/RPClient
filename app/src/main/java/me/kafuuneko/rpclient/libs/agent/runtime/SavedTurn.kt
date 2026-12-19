@@ -1,10 +1,9 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
-import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import androidx.annotation.Keep
+import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
-import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
@@ -30,7 +29,7 @@ internal data class SavedTurn(
     val prefixCount: Int,
     val omissions: List<PromptOmittedItem>,
     val contracts: List<PendingContract>,
-    val exchanges: List<LLMToolExchange>,
+    val batches: List<AgentToolBatch>,
     val pending: LLMToolTurn?,
     val pendingStep: Long,
     val pendingInstruction: String,
@@ -38,7 +37,8 @@ internal data class SavedTurn(
     val vectorRecall: VectorRecall? = null,
     val worldBookMatches: Map<Long, WorldBookMatch>? = null,
     val worldBookNames: Map<Long, String>? = null,
-    val search: WebSearchPlan? = null,
+    val search: WebSearchPlan?,
+    val memory: AgentMemoryBlock?,
 )
 
 @Keep

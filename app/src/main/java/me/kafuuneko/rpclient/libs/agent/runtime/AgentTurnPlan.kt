@@ -1,7 +1,9 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import androidx.annotation.Keep
 import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
@@ -58,16 +60,32 @@ data class AgentTurnPlan(
     val toolNames: Map<String, String> = emptyMap(),
     val externalCandidates: Map<String, String>? = null,
     val search: WebSearchPlan? = null,
+    val memory: AgentMemoryBlock? = null,
+)
+
+/** 冻结已授权、已转义的记忆项和外层模板，缩减时仅移除低排名项。 */
+@Keep
+data class AgentMemoryBlock(val frame: String, val slot: String, val items: List<String>) {
+    val content: String get() = frame.replace(slot, items.joinToString("\n"))
+}
+
+/** 执行性质与原生交换一起冻结，工具目录变化后仍可安全判断哪些结果能回收。 */
+@Keep
+data class AgentToolBatch(
+    val exchange: LLMToolExchange,
+    val effects: List<ToolEffect?>,
 )
 
 /** 每轮模型和工具完成后发布一次检查点，流式 Token 不写 Room。 */
 data class AgentRuntimeCheckpoint(
     val plan: AgentTurnPlan,
-    val exchanges: List<LLMToolExchange> = emptyList(),
+    val batches: List<AgentToolBatch> = emptyList(),
     val pending: LLMToolTurn? = null,
     val pendingStepId: Long = 0,
     val pendingInstruction: String = "",
-)
+) {
+    val exchanges: List<LLMToolExchange> get() = batches.map { it.exchange }
+}
 
 /** 挂起属于正常运行结果，外层群聊必须暂停剩余队列。 */
 class AgentWaitingForUser : IllegalStateException("Agent is waiting for user input")

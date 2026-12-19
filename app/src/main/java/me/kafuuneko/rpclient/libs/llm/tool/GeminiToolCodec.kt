@@ -43,13 +43,20 @@ internal class GeminiToolCodec : ToolProtocolCodec {
         appendUserText(contents, request.tailInstruction)
         payload.add(
             "tools",
-            jsonArray(listOf(jsonObject("functionDeclarations" to jsonArray(request.tools.map {
-                jsonObject(
-                    "name" to it.name,
-                    "description" to it.description,
-                    "parametersJsonSchema" to wireSchema(it.parameters)
+            if (request.tools.isEmpty()) JsonArray() else jsonArray(
+                listOf(
+                    jsonObject(
+                        "functionDeclarations" to jsonArray(
+                            request.tools.map {
+                                jsonObject(
+                                    "name" to it.name,
+                                    "description" to it.description,
+                                    "parametersJsonSchema" to wireSchema(it.parameters)
+                                )
+                            })
+                    )
                 )
-            }))))
+            )
         )
         val config = when (val choice = request.choice) {
             LLMToolChoice.Auto -> jsonObject("mode" to "AUTO")

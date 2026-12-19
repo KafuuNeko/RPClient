@@ -167,6 +167,21 @@ data class PromptInspectionItem(
     val segments: List<PromptInspectionSegment> = emptyList()
 )
 
+/** 只记录实际发送时的工具决策，不携带原生续接或授权信息。 */
+enum class AgentRequestDecision {
+    Tools, NoTools, RepeatedReads, ToolLimit, RunLimit, GroupLimit, ContextLimit
+}
+
+/** 预算诊断保留请求前的可用额度，细项和遗漏沿用消息来源记录。 */
+data class AgentBudgetInspection(
+    val decision: AgentRequestDecision,
+    val inputLimit: Int,
+    val remainingRequests: Int,
+    val remainingTokens: Long,
+    val clientToolCount: Int,
+    val filteredMatches: Int,
+)
+
 /**
  * Prompt 构建检查报告。
  *
@@ -205,6 +220,7 @@ data class PromptInspection(
     val vectorRecall: VectorRecall = VectorRecall(),
     val worldBookMatches: Map<Long, WorldBookMatch> = emptyMap(),
     val worldBookNames: Map<Long, String> = emptyMap(),
+    val agentBudget: AgentBudgetInspection? = null,
 ) {
     /** 同一条目可能有多个来源，任一最终消息保留该来源都视为已发送，并优先展示可读条目名。 */
     fun vectorRows(): List<VectorInspectionRow> {
@@ -215,7 +231,10 @@ data class PromptInspection(
                     if (source.kind == PromptSourceKind.WorldInfo) {
                         source.referenceId?.let { id ->
                             add(id)
-                            if (source.detail.isNotBlank()) sourceNames.putIfAbsent(id, source.detail)
+                            if (source.detail.isNotBlank()) sourceNames.putIfAbsent(
+                                id,
+                                source.detail
+                            )
                         }
                     }
                 }

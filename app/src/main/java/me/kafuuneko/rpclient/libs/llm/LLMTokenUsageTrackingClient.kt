@@ -60,7 +60,7 @@ internal class LLMTokenUsageTrackingClient(
         start: Long
     ) {
         val tokenizer = mTokenizerRegistry.resolveForUsage(mProvider)
-        val projection = ToolWireRequest.encode(mProvider, request, streaming) { it.uuid }
+        val projection = ToolWireRequest.forTokenCount(mProvider, request, streaming)
         trySaveRecord(
             request.base, turn.model, streaming, turn.continuation.toString(), turn.usage, start,
             inputEstimate = tokenizer.countText(projection)

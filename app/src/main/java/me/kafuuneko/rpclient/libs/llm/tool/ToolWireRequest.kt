@@ -93,8 +93,11 @@ internal object ToolWireRequest {
             "stream_function_call_arguments",
             "streamFunctionCallArguments"
         )
-        val payload = base(effective, request, stream, image)
-        codec(provider.protocol).extend(payload, request)
+        // 收尾仅保留协议续接必需的占位声明，不让客户端目录继续占用窗口。
+        val projected =
+            if (request.choice == LLMToolChoice.None) request.copy(tools = emptyList()) else request
+        val payload = base(effective, projected, stream, image)
+        codec(provider.protocol).extend(payload, projected)
         val merged = parseObject(
             mergeRequestBodyExtensionsJson(
                 payload.toString(),
@@ -104,8 +107,8 @@ internal object ToolWireRequest {
                 provider.protocol
             )
         )
-        addHostedTools(merged, provider.protocol, request, hosted)
-        removeUnusedTools(merged, provider.protocol, request)
+        addHostedTools(merged, provider.protocol, projected, hosted)
+        removeUnusedTools(merged, provider.protocol, projected)
         when (provider.protocol) {
             LLMProviderProtocol.OpenAIResponses -> OpenAIResponsesRequestCodec.applyReasoningOptions(
                 merged, effective.model, toolTurn = true,
@@ -118,6 +121,39 @@ internal object ToolWireRequest {
             else -> Unit
         }
         return merged.toString()
+    }
+
+    /**
+     * 按发送协议估算输入。签名与密文只计包装，绝不修改检查点或待发的原生块。
+     * @param provider 本轮服务配置。
+     * @param request 已选定目录和交换的请求。
+     * @param stream 实际流式设置。
+     * @return 以资源标识代替图片数据的计量文本。
+     */
+    fun forTokenCount(
+        provider: LLMProviderConfig,
+        request: LLMToolGenerationRequest,
+        stream: Boolean
+    ): String {
+        val opaqueKey = when (provider.protocol) {
+            LLMProviderProtocol.OpenAICompatible -> null
+            LLMProviderProtocol.OpenAIResponses -> "encrypted_content"
+            LLMProviderProtocol.Gemini -> "thoughtSignature"
+            LLMProviderProtocol.AnthropicMessages, LLMProviderProtocol.GeminiInteractions -> "signature"
+        }
+        // 只处理协议块的顶层字段，同名工具参数和结果正文仍按原文计量。
+        val measured =
+            if (opaqueKey == null || request.exchanges.isEmpty()) request else request.copy(
+                exchanges = request.exchanges.map { exchange ->
+                    val blocks = jsonArray(exchange.turn.continuation.map { block ->
+                        if (block.isJsonObject && block.asJsonObject.has(opaqueKey)) {
+                            block.asJsonObject.deepCopy().apply { addProperty(opaqueKey, "") }
+                        } else block
+                    })
+                    exchange.copy(turn = exchange.turn.copy(continuation = blocks))
+                }
+            )
+        return encode(provider, measured, stream) { it.uuid }
     }
 
     /** 补丁只允许显式托管的服务端工具，不得借此注册客户端函数。 */

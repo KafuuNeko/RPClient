@@ -1,7 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
-import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import com.google.gson.JsonObject
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -9,6 +9,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
+import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
@@ -17,10 +19,10 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAuthorizationRevokedException
+import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
-import kotlin.time.Duration.Companion.milliseconds
 
 /** 一轮内的客户端调用序号不使用模型 callId，定义版本与指纹来自冻结请求。 */
 data class ToolCallRequest(
@@ -51,11 +53,13 @@ class ToolExecutor(
      *
      * @param token 绑定会话与运行版本的执行令牌。
      * @param calls 本轮按原始顺序排列的调用。
+     * @param beforeExternalWrite 仅在新写入派发前，使用已完成的结果复核收尾预算。
      * @return 与原调用顺序对应的执行结果。
      */
     suspend fun executeBatch(
         token: AgentExecutionToken,
-        calls: List<ToolCallRequest>
+        calls: List<ToolCallRequest>,
+        beforeExternalWrite: suspend (List<ToolResult>) -> Unit = {},
     ): List<ToolResult> = coroutineScope {
         require(calls.map { it.ordinal }
             .distinct().size == calls.size) { "Duplicate invocation ordinal" }
@@ -71,7 +75,7 @@ class ToolExecutor(
             ) 2 else 1
             val batch =
                 calls.subList(index, index + count)
-                    .map { call -> async { execute(token = token, call = call) } }
+                    .map { call -> async { execute(token, call) { beforeExternalWrite(results) } } }
                     .awaitAll()
             results += batch
             if (batch.any { it is ToolResult.AwaitingUser || it is ToolResult.FatalError }) break
@@ -87,7 +91,14 @@ class ToolExecutor(
      * @param call 当前待执行的工具调用。
      * @return 已处理授权及重复派发的调用结果。
      */
-    suspend fun execute(token: AgentExecutionToken, call: ToolCallRequest): ToolResult {
+    suspend fun execute(token: AgentExecutionToken, call: ToolCallRequest): ToolResult =
+        execute(token, call) {}
+
+    private suspend fun execute(
+        token: AgentExecutionToken,
+        call: ToolCallRequest,
+        beforeExternalWrite: suspend () -> Unit
+    ): ToolResult {
         mRegistry.refresh()
         val tool = mRegistry.find(toolId = call.toolId, digest = call.definitionDigest)
         if (tool == null) {
@@ -103,7 +114,7 @@ class ToolExecutor(
                 base = tool.definition,
                 allowPrivateNetworkAccess = mRuns.policy().allowPrivateNetworkAccess
             ) { attempt ->
-                execute(token = token, call = attempt)
+                execute(token, attempt, beforeExternalWrite)
             }
         }
         if (!tool.handler.isEnabled()) return ToolResult.FatalError(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)
@@ -150,6 +161,7 @@ class ToolExecutor(
                         allowPrivateNetworkAccess = claim.policy.allowPrivateNetworkAccess,
                     ),
                     skipExternalConfirmation = claim.policy.skipExternalConfirmation,
+                    beforeExternalWrite = beforeExternalWrite,
                 ) {
                     dispatched = true
                 }
@@ -159,6 +171,10 @@ class ToolExecutor(
         } catch (error: CancellationException) {
             // 取消之后仍完成少量本地状态收尾，不吞掉上层取消信号。
             if (dispatched) withContext(NonCancellable) { mRuns.markUnknown(invocationId) }
+            throw error
+        } catch (error: AgentCostLimitException) {
+            throw error
+        } catch (error: PromptBudgetExceededException) {
             throw error
         } catch (_: ToolAuthorizationRevokedException) {
             if (dispatched) mRuns.markUnknown(invocationId)
@@ -183,6 +199,7 @@ class ToolExecutor(
         arguments: JsonObject,
         context: ToolExecutionContext,
         skipExternalConfirmation: Boolean,
+        beforeExternalWrite: suspend () -> Unit,
         onDispatched: () -> Unit,
     ): ToolResult {
         val action = try {
@@ -249,6 +266,8 @@ class ToolExecutor(
             invocation = invocation,
             result = action.result
         )
+        // 用户确认后可能换过策略。回放和拒绝不经过此处，也不会产生第二次写入。
+        if (action is ToolAction.ExternalWrite) beforeExternalWrite()
         if (!tool.definition.isLocalRead) {
             mRuns.dispatchInvocation(
                 token = token,

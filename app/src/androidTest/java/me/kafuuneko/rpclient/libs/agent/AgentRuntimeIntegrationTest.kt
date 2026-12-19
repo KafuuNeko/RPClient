@@ -38,6 +38,8 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
 import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
+import me.kafuuneko.rpclient.libs.agent.runtime.EXCHANGE_RESERVE
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
@@ -59,6 +61,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeCheckpoint
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnPlan
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.agent.runtime.MIN_EXCHANGE_TOKENS
@@ -94,6 +97,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
+import me.kafuuneko.rpclient.libs.prompt.model.AgentRequestDecision
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
@@ -478,11 +482,8 @@ class AgentRuntimeIntegrationTest {
             assertEquals(waiting.id, mRuns.active(mConversation)?.id)
             mManager.resume(mConversation, "Yes", false)
             val request = server.requests[2]
-            val names = request.getAsJsonArray("tools").map { tool ->
-                tool.asJsonObject.getAsJsonObject("function")["name"].asString
-            }.toSet()
-            assertEquals(setOf("ask_user", "calculate"), names)
-            assertEquals("none", request["tool_choice"].asString)
+            // 新策略只剩一次模型请求，必须直接撤下全部工具收尾。
+            assertNoTools(request)
             assertEquals(AgentRunState.Completed, mRuns.get(waiting.id)?.state)
             assertEquals(
                 "PolicyRejected",
@@ -775,7 +776,7 @@ class AgentRuntimeIntegrationTest {
             val composer = get<AgentPromptComposer>()
             val inputTokens = composer.inputTokens(plan, composer.request(plan))
             assertTrue(2 * (inputTokens + provider.maxTokens) >= 64_000L)
-            mRuns.updateTestPolicy { it.copy(maxTotalTokens = 2 * inputTokens + provider.maxTokens + 2048) }
+            mRuns.updateTestPolicy { it.copy(maxTotalTokens = 2 * (inputTokens + provider.maxTokens) + EXCHANGE_RESERVE) }
             mManager.run(turn)
             assertEquals("auto", server.requests.last()["tool_choice"].asString)
             val finalBase = composer.request(plan).copy(choice = LLMToolChoice.None)
@@ -788,7 +789,7 @@ class AgentRuntimeIntegrationTest {
                 )
             }
             mManager.run(turn)
-            assertEquals("auto", server.requests.last()["tool_choice"].asString)
+            assertNoTools(server.requests.last())
             assertEquals("Four.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
         }
     }
@@ -900,7 +901,7 @@ class AgentRuntimeIntegrationTest {
             )
         }.use { server ->
             val plan = mManager.run(input(provider(server)))
-            assertEquals("none", server.requests[1]["tool_choice"].asString)
+            assertNoTools(server.requests[1])
             val first = server.requests[0].getAsJsonArray("messages")
             val second = server.requests[1].getAsJsonArray("messages")
             first.forEachIndexed { index, message -> assertEquals(message, second[index]) }
@@ -939,7 +940,7 @@ class AgentRuntimeIntegrationTest {
 
             // 从实际请求核对指令被省略，工具仍禁用，且正文正常落库。
             val request = server.requests.single()
-            assertEquals("none", request["tool_choice"].asString)
+            assertNoTools(request)
             assertFalse(request.toString().contains("Finish marker"))
             assertEquals("Done.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
         }
@@ -971,7 +972,10 @@ class AgentRuntimeIntegrationTest {
                 // 两个请求须维持原调用与结果的配对，超限的可选指令未被发送。
                 assertEquals(2, server.requests.size)
                 val request = server.requests.last()
-                assertEquals(if (finalizing) "none" else "auto", request["tool_choice"].asString)
+                if (finalizing) assertNoTools(request) else assertEquals(
+                    "auto",
+                    request["tool_choice"].asString
+                )
                 assertTrue(
                     request.getAsJsonArray("messages")
                         .any { it.asJsonObject["role"].asString == "tool" })
@@ -1026,6 +1030,7 @@ class AgentRuntimeIntegrationTest {
             )
             val run = mRuns.observe(mConversation).first().first()
             assertEquals(AgentRunState.Failed, run.state)
+            assertEquals("context_budget_exceeded", run.outcomeCode)
             assertEquals("Proposed", mRuns.invocations(run.id).single().writeDisposition)
             assertEquals(1, server.requests.size)
             assertEquals("{}", get<SceneStateRepository>().get(mConversation).stateJson)
@@ -1078,7 +1083,7 @@ class AgentRuntimeIntegrationTest {
                 listOf("same-remote-id", "second"),
                 results.map { it["tool_call_id"].asString })
             assertTrue(results.last()["content"].asString.contains("tool_call_limit"))
-            assertEquals("none", request["tool_choice"].asString)
+            assertNoTools(request)
             assertEquals(1, mRuns.observe(mConversation).first().first().toolCalls)
             assertEquals("Five.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
         }
@@ -1230,14 +1235,94 @@ class AgentRuntimeIntegrationTest {
             val limit =
                 composer.inputTokens(plan, composer.request(plan)).toInt() + MIN_EXCHANGE_TOKENS
             val provider = initial.provider.copy(contextTokens = limit + initial.provider.maxTokens)
-            val fitted = composer.reserveExchange(
+            val fitted = composer.fitDrafts(
                 plan = plan.copy(input = plan.input.copy(provider = provider)),
-                reserve = MIN_EXCHANGE_TOKENS
-            )
+                limit = limit - EXCHANGE_RESERVE
+            ) { composer.inputTokens(it, composer.request(it)) }
             val request = composer.request(fitted)
             assertEquals(system, fitted.input.request.messages.first().content)
             assertEquals(initial.drafts.drop(1), fitted.input.drafts)
             assertTrue(composer.inputTokens(fitted, request) + MIN_EXCHANGE_TOKENS < limit)
+        }
+    }
+
+    /** 只剩工具和正文两次请求时，已命中的定义能通过重排旧历史进入下一轮。 */
+    @Test
+    fun discoveryUsesDroppableHistoryBeforeFilteringMatches(): Unit = runBlocking {
+        val configs = get<ToolConfigRepository>()
+        val tools = List(5) { index ->
+            configs.template(readUrl = true).copy(
+                name = if (index == 0) "atlas_lookup" else "other_$index",
+                description = if (index == 0) "Read the fictional atlas" else "Index $index"
+            ).also { configs.save(it) }
+        }
+        mRuns.updateTestPolicy {
+            it.copy(
+                maxModelRequests = 3,
+                toolOverridesJson = mRuns.onlyTestTools(
+                    ToolDiscovery.ID,
+                    *tools.map { tool -> "http.${tool.id}" }.toTypedArray()
+                )
+            )
+        }
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call(
+                    ToolDiscovery.ID,
+                    jsonObject("query" to "atlas")
+                ) else text("Found.")
+            )
+        }.use { server ->
+            // 第一轮仅为发现器和最小交换留余量，第二轮同时增加交换与命中工具的定义。
+            val original = inputWithOldHistory(provider(server))
+            val context =
+                measuredInitialInput(original) + EXCHANGE_RESERVE + original.provider.maxTokens
+            val plan =
+                mManager.run(original.copy(provider = original.provider.copy(contextTokens = context)))
+            assertEquals(2, server.requests.size)
+            val sent = server.requests.last()
+            assertTrue(sent.getAsJsonArray("tools").toString().contains("atlas_lookup"))
+            val messages = sent.getAsJsonArray("messages")
+            assertTrue(messages.last().asJsonObject["content"].asString.contains("atlas_lookup"))
+            assertTrue(messages.toString().contains("Historical event 6."))
+            assertTrue(plan.omittedItems.any { it.source.kind == PromptSourceKind.ChatHistory })
+            val inspection = requireNotNull(mManager.inspection(mConversation))
+            assertTrue(inspection.finalTokenCount + MIN_EXCHANGE_TOKENS < inspection.promptBudget)
+        }
+    }
+
+    /** 群聊剩余请求数优先于角色自己的配额，不能用最后一次请求调用工具。 */
+    @Test
+    fun lastBatchRequestSkipsToolsAndSummary(): Unit = runBlocking {
+        mRuns.updateTestPolicy { it.copy(maxGroupModelRequests = 1) }
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("We made it.")) }.use { server ->
+            val group = createAgentGroup()
+            val turn = inputWithOldHistory(provider(server)).copy(
+                conversation = group, batchId = UUID.randomUUID().toString(), speakerName = "Alice"
+            )
+            mManager.run(turn)
+            assertNoTools(server.requests.single())
+            assertEquals(
+                AgentRequestDecision.GroupLimit,
+                mManager.inspection(group)?.agentBudget?.decision
+            )
+            assertTrue(server.requests.single().toString().contains("Historical event 6."))
+        }
+    }
+
+    /** 单个成员仍有额度时，批次连正文也无法支付则禁止发起请求。 */
+    @Test
+    fun groupTokenLimitRejectsEvenTheMinimumReply(): Unit = runBlocking {
+        mRuns.updateTestPolicy { it.copy(maxGroupTotalTokens = 256) }
+        AgentHttpServer { _, _ -> error("No network expected") }.use { server ->
+            val group = createAgentGroup()
+            val turn = input(provider(server)).copy(
+                conversation = group, batchId = UUID.randomUUID().toString(), speakerName = "Alice"
+            )
+            val failure = runCatching { mManager.run(turn) }.exceptionOrNull()
+            assertTrue(failure.toString(), failure is AgentCostLimitException)
+            assertEquals("group_budget_exceeded", mRuns.observe(group).first().first().outcomeCode)
+            assertTrue(server.requests.isEmpty())
         }
     }
 
@@ -1250,14 +1335,9 @@ class AgentRuntimeIntegrationTest {
             )
         }
         AgentHttpServer { index, _ ->
-            // 原生推理只是交换的一部分，应在第二轮首度形成窗口压力。
-            val toolTurn =
-                AgentJson.parse(call("calculate", jsonObject("expression" to "3+2"))).asJsonObject
-            toolTurn.getAsJsonArray("choices")[0].asJsonObject.getAsJsonObject("message")
-                .addProperty("reasoning_content", "Review arithmetic. ".repeat(36))
             AgentHttpServer.Reply(
                 when (index) {
-                    1 -> toolTurn.toString()
+                    1 -> largeReasoningCall()
                     2 -> text("Old events summarized.")
                     else -> text("Final reply.")
                 }
@@ -1279,6 +1359,81 @@ class AgentRuntimeIntegrationTest {
             assertTrue(server.requests[2].toString().contains("Old events summarized."))
             assertTrue(server.requests[2].toString().contains("Historical event 6."))
             assertEquals(3, mRuns.observe(mConversation).first().first().modelRequests)
+        }
+    }
+
+    private fun largeReasoningCall(): String {
+        // 原生推理只是交换的一部分，应在第二轮首度形成窗口压力。
+        val toolTurn =
+            AgentJson.parse(call("calculate", jsonObject("expression" to "3+2"))).asJsonObject
+        toolTurn.getAsJsonArray("choices")[0].asJsonObject.getAsJsonObject("message")
+            .addProperty("reasoning_content", "Review arithmetic. ".repeat(195))
+        return toolTurn.toString()
+    }
+
+    /** 摘要失效时保留本地方案，已发出的摘要请求仍计入额度。 */
+    @Test
+    fun unusableSummariesPreserveTheLocalProjection(): Unit = runBlocking {
+        mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools("calculate")) }
+        val oversized = text("UNUSABLE ".repeat(1000))
+        val truncated = text("UNUSABLE").replace("\"stop\"", "\"length\"")
+        val summaries = listOf(
+            AgentHttpServer.Reply(oversized),
+            AgentHttpServer.Reply(truncated),
+            AgentHttpServer.Reply("{}", status = 503)
+        )
+        for (summary in summaries) {
+            AgentHttpServer { index, _ ->
+                when (index) {
+                    1 -> AgentHttpServer.Reply(largeReasoningCall())
+                    2 -> summary
+                    else -> AgentHttpServer.Reply(text("Final reply."))
+                }
+            }.use { server ->
+                val initial = inputWithOldHistory(provider(server))
+                val budget = measuredInitialInput(initial) + MIN_EXCHANGE_TOKENS + 24
+                val plan = mManager.run(
+                    initial.copy(provider = initial.provider.copy(contextTokens = budget + initial.provider.maxTokens))
+                )
+                assertEquals(3, server.requests.size)
+                assertFalse(plan.input.drafts.any { it.source.kind == PromptSourceKind.Summary })
+                val sent = server.requests.last().toString()
+                assertFalse(sent.contains("UNUSABLE"))
+                assertTrue(sent.contains("Historical event 6."))
+                assertEquals(3, mRuns.observe(mConversation).first().first().modelRequests)
+            }
+        }
+    }
+
+    /** 仅超出一个 Token 时先退让最低排名的记忆，保留原始对话。 */
+    @Test
+    fun partialMemoryTrimPreservesAllHistory(): Unit = runBlocking {
+        val target = MemoryTarget.Chat(mConversation.id)
+        repeat(4) {
+            get<MemoryRepository>().save(
+                target,
+                MemoryDraft("The river flows past gate $it.")
+            )
+        }
+        AgentHttpServer { _, _ -> error("No network expected") }.use { server ->
+            val initial = inputWithOldHistory(provider(server))
+            val composer = get<AgentPromptComposer>()
+            val token = AgentExecutionToken(mConversation, "measurement", "fixture", 0L)
+            val plan = composer.prepare(initial, token)
+            val memory = requireNotNull(plan.memory)
+            assertTrue(memory.items.size > 1)
+            fun cost(candidate: AgentTurnPlan) =
+                composer.inputTokens(candidate, composer.request(candidate))
+
+            val fitted = composer.fitDrafts(plan, cost(plan).toInt() - 1, ::cost)
+            assertEquals(memory.items.dropLast(1), fitted.memory?.items)
+            assertEquals(initial.drafts, fitted.input.drafts)
+            assertTrue(fitted.omittedItems.any { it.source.kind == PromptSourceKind.Memory })
+            val codec = get<AgentCheckpointCodec>()
+            val saved = codec.encode(AgentRuntimeCheckpoint(fitted))
+            val restored = codec.decode(saved, initial.provider, mConversation)
+            assertEquals(fitted.memory, restored.plan.memory)
+            assertEquals(fitted.input.request.messages, restored.plan.input.request.messages)
         }
     }
 
@@ -2501,6 +2656,45 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 确认期间收紧配额，已获确认的请求也不应在无力收尾时产生外部副作用。 */
+    @Test
+    fun confirmedWriteRechecksTheRemainingReplyBudget(): Unit = runBlocking {
+        ToolFixtureServer { ToolFixtureServer.Reply("{}") }.use { external ->
+            val configs = get<ToolConfigRepository>()
+            val connection = ToolConnection(
+                UUID.randomUUID().toString(), "Writer",
+                HttpToolConfigCodec.encode(HttpToolConnection(url = external.url, method = "POST"))
+            )
+            configs.save(connection)
+            val tool = configs.template(false).copy(
+                name = "http_write", connectionId = connection.id,
+                mappingJson = """{"bindings":[{"argument":"/query","target":"body","path":"/payload/text"}]}"""
+            )
+            configs.save(tool)
+            mRuns.updateTestPolicy {
+                it.copy(
+                    toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"),
+                    skipExternalConfirmation = false
+                )
+            }
+            AgentHttpServer { _, _ ->
+                AgentHttpServer.Reply(call(tool.name, jsonObject("query" to "confirm")))
+            }.use { model ->
+                // 保留恰好一次最大输出，配对的调用和结果无法仅靠输出额度回传。
+                val initial = input(provider(model))
+                assertTrue(runCatching { mManager.run(initial) }.exceptionOrNull() is AgentWaitingForUser)
+                val waiting = requireNotNull(mRuns.active(mConversation))
+                mRuns.updateTestPolicy { it.copy(maxTotalTokens = waiting.totalTokens + initial.provider.maxTokens) }
+                val failure =
+                    runCatching { mManager.resume(mConversation, "", true) }.exceptionOrNull()
+                assertTrue(failure.toString(), failure is AgentCostLimitException)
+                assertTrue(external.requests.isEmpty())
+                assertEquals(1, model.requests.size)
+                assertEquals("run_budget_exceeded", mRuns.get(waiting.id)?.outcomeCode)
+            }
+        }
+    }
+
     /** 写请求已派发后无法确认提交结果时，保留未知标记且不再请求模型重试。 */
     @Test
     fun failedHttpWritePersistsUnknownOutcomeWithoutAutomaticResend(): Unit = runBlocking {
@@ -3044,7 +3238,7 @@ class AgentRuntimeIntegrationTest {
             val saved = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
             assertEquals(saved.id, final?.messageId)
             assertEquals(preview, saved.content)
-            assertEquals("none", server.requests.last()["tool_choice"].asString)
+            assertNoTools(server.requests.last())
 
             val retry = runCatching { mManager.run(run.copy(replacingMessageId = saved.id)) }
             assertTrue(retry.isFailure)
@@ -3110,6 +3304,29 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 关闭发现器时，直接目录应跳过首个超大定义并继续试放后续候选。 */
+    @Test
+    fun directCatalogSkipsAnOversizedFirstTool(): Unit = runBlocking {
+        val configs = get<ToolConfigRepository>()
+        val large = configs.template(readUrl = true).copy(
+            name = "atlas_archive", description = "param: A/7_$#%[]!".repeat(380)
+        )
+        val small = configs.template(readUrl = true)
+            .copy(name = "atlas_lookup", description = "Atlas overview")
+        listOf(large, small).forEach { configs.save(it) }
+        mRuns.updateTestPolicy {
+            it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${large.id}", "http.${small.id}"))
+        }
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("Found.")) }.use { server ->
+            mManager.run(inputWithOldHistory(provider(server).copy(contextTokens = 3072)))
+            val sent = server.requests.single()
+            val offered = sent.getAsJsonArray("tools")
+                .map { it.asJsonObject.getAsJsonObject("function")["name"].asString }
+            assertEquals(listOf(small.name), offered)
+            assertTrue(sent.toString().contains("Historical event 6."))
+        }
+    }
+
     /** 同次发现命中大小不同的契约时，仍可使用预算内的工具完成回复。 */
     @Test
     fun discoveredToolsShareTheRemainingContextBudget(): Unit = runBlocking {
@@ -3146,6 +3363,7 @@ class AgentRuntimeIntegrationTest {
                 .first { it["role"].asString == "tool" }
             assertTrue(result["content"].asString.contains(short.name))
             assertFalse(result["content"].asString.contains(long.name))
+            assertEquals(1, mManager.inspection(mConversation)?.agentBudget?.filteredMatches)
             assertEquals(
                 "We follow the river.",
                 mChats.getLatestMessageBySessionId(mConversation.id)?.content
@@ -3256,6 +3474,11 @@ class AgentRuntimeIntegrationTest {
 
     private fun previewFrame(text: String): String =
         "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":${JsonPrimitive(text)}}}]}\n\n"
+
+    private fun assertNoTools(request: JsonObject) {
+        assertFalse(request.has("tool_choice"))
+        assertFalse(request.has("tools"))
+    }
 
     private fun input(provider: LLMProvider) = AgentTurnInput(
         conversation = mConversation,

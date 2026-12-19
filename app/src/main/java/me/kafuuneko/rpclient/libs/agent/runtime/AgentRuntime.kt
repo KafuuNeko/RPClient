@@ -1,11 +1,12 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import com.google.gson.JsonObject
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.connection.WebToolSession
 import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
@@ -19,9 +20,11 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
-import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
+import me.kafuuneko.rpclient.libs.llm.LLMHttpStatusException
+import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
@@ -33,7 +36,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.llm.model.isTruncated
 import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
-import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
@@ -117,34 +120,27 @@ class AgentRuntime(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint
     ): AgentTurnPlan {
+        val planner =
+            AgentRequestPlanner(mComposer, mTokenizers.resolve(initial.plan.input.provider))
         var checkpoint = initial
-        var mustFinalize = false
         while (true) {
-            // 先接续已经返回的工具，下一轮模型必须收到同一顺序的已完成结果。
-            val pending = checkpoint.pending
-            if (pending == null && checkpoint.exchanges.isEmpty()) {
-                checkpoint = checkpoint.copy(
-                    plan = mComposer.selectTools(
-                        plan = checkpoint.plan,
-                        policy = mRuns.policy(),
-                        history = checkpoint.exchanges
-                    )
-                )
-            } else if (pending != null) {
-                checkpoint = completePending(token, checkpoint, pending)
-                if (repeatsWithoutProgress(checkpoint)) {
-                    mustFinalize = true
-                    mRuns.noteOutcome(token, "repeated_reads")
-                }
-                save(token, checkpoint)
+            // 仅派发已经返回的调用。结果先保留原貌，选择工具和缩页都在副本上进行。
+            checkpoint.pending?.let { pending ->
+                checkpoint = completePending(token, checkpoint, pending, planner)
             }
-
+            val repeated = repeatsWithoutProgress(checkpoint)
+            if (repeated) mRuns.noteOutcome(token, "repeated_reads")
             val policy = mRuns.policy()
-            checkpoint = prepareContext(token, checkpoint, policy, mustFinalize)
+            val budget = requestBudget(token, policy)
+            val local = planner.plan(checkpoint, budget, policy, repeated)
+            val projection = compactOnce(token, checkpoint, policy, planner, budget, local)
+            checkpoint = projection.checkpoint
             val plan = checkpoint.plan
-            val (request, projectedInput) = projectRequest(token, checkpoint, policy, mustFinalize)
-            mComposer.recordProjection(plan, request, projectedInput)
-            val turn = requestModel(token, plan, request, projectedInput, policy)
+            val request = projection.request.copy(runId = token.runId)
+            // 检查器、恢复和实际发送共用同一个已通过硬上限校验的版本。
+            if (checkpoint.batches.isNotEmpty()) save(token, checkpoint)
+            mComposer.recordProjection(projection)
+            val turn = requestModel(token, plan, request, projection.tokens, policy)
             // 正文完成即提交消息及提案；工具调用只在非收尾轮进入待办检查点。
             if (turn.calls.isEmpty()) {
                 mRuns.transition(token, AgentRunState.Committing)
@@ -161,107 +157,50 @@ class AgentRuntime(
         }
     }
 
+    /** 单聊和群聊均按当前持久化账本试算，等待期间的策略变更即时生效。 */
+    private suspend fun requestBudget(
+        token: AgentExecutionToken,
+        policy: AgentPolicy
+    ): AgentRequestBudget {
+        val run = requireNotNull(mRuns.get(token.runId))
+        val batch = if (token.conversation is ConversationRef.Group && run.batchId != null)
+            mRuns.batchUsage(run) else null
+        return AgentRequestBudget(policy, run, batch)
+    }
+
+    /** 冻结已完成交换的执行性质，后续只读回收不依赖可能被修改的工具目录。 */
     private suspend fun completePending(
         token: AgentExecutionToken,
         checkpoint: AgentRuntimeCheckpoint,
         pending: LLMToolTurn,
+        planner: AgentRequestPlanner,
     ): AgentRuntimeCheckpoint {
-        // 工具按本轮冻结契约执行，下一轮才应用新配置，并按预算回填结果。
-        val results = executeTools(token, checkpoint, pending, mRuns.policy())
-        val policy = mRuns.policy()
-        val original = LLMToolExchange(pending, results, checkpoint.pendingInstruction)
-        val plan = mComposer.selectTools(checkpoint.plan, policy, checkpoint.exchanges + original)
-        val offered = ToolDiscovery.offeredResults(original, plan.toolNames.keys)
-        val exchange = mComposer.fitResultPages(plan, checkpoint.exchanges, offered)
-        val history = checkpoint.exchanges + exchange
-        val nextPlan =
-            if (exchange == offered) plan else mComposer.selectTools(plan, policy, history)
-        return checkpoint.copy(
-            plan = nextPlan.copy(
-                omittedItems = nextPlan.omittedItems + mComposer.resultOmissions(
-                    plan = plan,
-                    original = original,
-                    fitted = exchange
-                )
-            ),
-            exchanges = history,
-            pending = null,
-            pendingStepId = 0,
-            pendingInstruction = "",
-        )
-    }
-
-    private suspend fun prepareContext(
-        token: AgentExecutionToken,
-        initial: AgentRuntimeCheckpoint,
-        policy: AgentPolicy,
-        mustFinalize: Boolean,
-    ): AgentRuntimeCheckpoint {
-        val plan = initial.plan
-        val projection = mComposer.request(plan).copy(exchanges = initial.exchanges)
-        val maxInput = plan.input.provider.contextTokens - plan.input.provider.maxTokens
-        val projected = mComposer.inputTokens(plan, projection)
-        val continueTools =
-            !mustFinalize && projection.tools.isNotEmpty() && initial.exchanges.isNotEmpty()
-        val enoughPressure =
-            projected * 100 >= maxInput.toLong() * policy.compactionWatermarkPercent
-        // 到达水位只是前提。只有工具交换确实将当前请求推近窗口上限时才支付摘要开销。
-        val needsCompaction = projected > maxInput ||
-            (enoughPressure && continueTools && projected + MIN_EXCHANGE_TOKENS >= maxInput)
-        val checkpoint = if (needsCompaction) compactOnce(token, initial, policy) else initial
-        val reserve = if (projection.tools.isNotEmpty()) MIN_EXCHANGE_TOKENS else 0
-        return checkpoint.copy(plan = mComposer.reserveExchange(checkpoint.plan, reserve))
-    }
-
-    private suspend fun projectRequest(
-        token: AgentExecutionToken,
-        checkpoint: AgentRuntimeCheckpoint,
-        policy: AgentPolicy,
-        mustFinalize: Boolean,
-    ): Pair<LLMToolGenerationRequest, Long> {
         val plan = checkpoint.plan
-        val run = requireNotNull(mRuns.get(token.runId))
-        val base =
-            mComposer.request(plan).copy(exchanges = checkpoint.exchanges, runId = token.runId)
-        val inputTokens = mComposer.inputTokens(plan, base)
-        val (batchRequests, batchTokens) = mRuns.batchUsage(token)
-        val grouped = token.conversation is ConversationRef.Group && run.batchId != null
-        val maxOutput = plan.input.provider.maxTokens
-        val inputBudget = plan.input.provider.contextTokens - maxOutput
-        // 首轮只预估工具输出，后续轮为已经深化的上下文同时保留正文请求预算。
-        val callReserve = minOf(maxOutput, TOOL_CALL_OUTPUT_RESERVE)
-        val continuing = checkpoint.exchanges.isNotEmpty()
-        val jointCost =
-            if (continuing) 2 * inputTokens + maxOutput + callReserve else inputTokens + callReserve
-        val groupNearLimit = grouped &&
-            (batchRequests >= policy.maxGroupModelRequests - 1 || batchTokens + jointCost >= policy.maxGroupTotalTokens)
-        val contextNearLimit = continuing && inputTokens + MIN_EXCHANGE_TOKENS >= inputBudget
-        val finalize = mustFinalize || contextNearLimit || groupNearLimit ||
-            run.toolRounds >= policy.maxToolRounds || run.toolCalls >= policy.maxToolCalls ||
-            run.modelRequests >= policy.maxModelRequests - 1 || run.totalTokens + jointCost >= policy.maxTotalTokens
-        val lastFailed =
-            checkpoint.exchanges.lastOrNull()?.results?.any { it["kind"]?.asString != "success" } == true
-        val guidance = when {
-            finalize -> plan.finalizeInstruction
-            lastFailed -> plan.errorInstruction
-            else -> ""
+        val effects = pending.calls.map { call ->
+            plan.toolNames[call.name]?.let { id ->
+                mRegistry.find(
+                    id,
+                    plan.toolDigests.getValue(id)
+                )?.definition?.effect
+            }
         }
-        val mayUseTools = base.tools.isNotEmpty() ||
-            ToolWireRequest.hasHostedTools(plan.input.provider.toConfig())
-        val request = base.copy(
-            choice = if (finalize || !mayUseTools) LLMToolChoice.None else LLMToolChoice.Auto,
-            tailInstruction = guidance
+
+        fun completed(results: List<JsonObject>) = checkpoint.copy(
+            batches = checkpoint.batches + AgentToolBatch(
+                LLMToolExchange(pending, results, checkpoint.pendingInstruction), effects
+            ),
+            pending = null, pendingStepId = 0, pendingInstruction = ""
         )
-        val guidedTokens = mComposer.inputTokens(plan, request)
-        // 引导可以省略，此时按真实收尾请求重新核对窗口与账本，而非拿 Auto 的工具声明挡住回复。
-        val guidedCost = guidedTokens + maxOutput
-        val omitGuidance = guidance.isNotEmpty() && (guidedTokens > inputBudget ||
-            guidedCost > policy.maxTotalTokens - run.totalTokens ||
-            grouped && guidedCost > policy.maxGroupTotalTokens - batchTokens)
-        val projected = if (omitGuidance) request.copy(tailInstruction = "") else request
-        val tokens = if (omitGuidance) mComposer.inputTokens(plan, projected) else guidedTokens
-        requireInputBudget(plan, tokens)
-        return projected to tokens
+        // 不可逆操作紧邻派发前按真实参数、已经完成的结果与剩余调用占位重新核对。
+        val results = executeTools(token, checkpoint, pending, mRuns.policy()) { previous ->
+            val minimum =
+                previous.map(ToolResultCodec::encode) + List(pending.calls.size - previous.size) {
+                    ToolResultCodec.encode(ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE))
+                }
+            val budget = requestBudget(token, mRuns.policy())
+            budget.requireReply(plan, planner.minimumReplyTokens(completed(minimum)))
+        }
+        return completed(results)
     }
 
     /** 仅由撤权事务使用已冻结并清洗的停止快照，不提交任何未决工具提案。 */
@@ -317,7 +256,7 @@ class AgentRuntime(
         val step = mRuns.reserveRequest(
             token = token,
             requestId = UUID.randomUUID().toString(),
-            estimate = inputTokens + plan.input.provider.maxTokens,
+            estimate = inputTokens + plan.outputLimit,
             compaction = false
         )
         val start = System.nanoTime()
@@ -392,7 +331,8 @@ class AgentRuntime(
         token: AgentExecutionToken,
         checkpoint: AgentRuntimeCheckpoint,
         pending: LLMToolTurn,
-        policy: AgentPolicy
+        policy: AgentPolicy,
+        beforeExternalWrite: suspend (List<ToolResult>) -> Unit,
     ): List<JsonObject> {
         mRuns.transition(token, AgentRunState.ExecutingTools)
         // 按本轮冻结指纹查找每个工具定义，运行中改配置不能悄悄改变并发判定或契约。
@@ -428,7 +368,7 @@ class AgentRuntime(
                 token = token,
                 policy = policy,
                 schedule = checkpoint.plan.input.groupSchedule
-            ) { mExecutor.executeBatch(token, calls) }
+            ) { mExecutor.executeBatch(token, calls, beforeExternalWrite) }
         mRuns.addActiveTime(token, (System.nanoTime() - start) / 1_000_000)
         // 致命错误直接终止运行，等待用户前持久化检查点并释放执行栈。
         results.filterIsInstance<ToolResult.FatalError>().firstOrNull()
@@ -441,122 +381,136 @@ class AgentRuntime(
         return results.map(ToolResultCodec::encode)
     }
 
-    /** 剩余配额允许时只尝试一次，压缩仅处理最旧且可替换的消息。 */
+    /** 仅在本地重排会舍弃大段可摘要历史且仍能继续工具时，尝试一次付费压缩。 */
     private suspend fun compactOnce(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint,
-        policy: AgentPolicy
-    ): AgentRuntimeCheckpoint {
+        policy: AgentPolicy,
+        planner: AgentRequestPlanner,
+        budget: AgentRequestBudget,
+        local: AgentProjection,
+    ): AgentProjection {
         val plan = initial.plan
-        if (mRuns.steps(token.runId).any { it.kind == AgentStepType.Compaction }) return initial
-        val run = requireNotNull(mRuns.get(token.runId))
-        if (run.modelRequests >= policy.maxModelRequests - 1) return initial
-        val (batchRequests, batchTokens) = mRuns.batchUsage(token)
-        val grouped = token.conversation is ConversationRef.Group && run.batchId != null
-        if (grouped && batchRequests >= policy.maxGroupModelRequests - 1) return initial
-        val candidates = mComposer.compactionCandidates(plan.input)
-        if (candidates.isEmpty()) return initial
+        if (local.request.choice == LLMToolChoice.None || budget.requests < 3 ||
+            local.beforeTrimming * 100 < plan.window.toLong() * policy.compactionWatermarkPercent
+        ) return local
+        // 已有会话摘要只保留未覆盖的草稿，不再把摘要本身送去压缩。
+        val retained = local.checkpoint.plan.input.drafts
+        if (retained.size >= plan.input.drafts.size) return local
+        val retainedSet = retained.toSet()
+        val candidates = mComposer.compactionCandidates(plan.input).takeWhile { it !in retainedSet }
+        val tokenizer = mTokenizers.resolve(plan.input.provider)
+        val removed = candidates.sumOf { tokenizer.countText(it.content) }
+        // 摘要最多使用本地方案空出的空间，不能为它再挤掉最近原文。
+        val available = local.inspection.inputLimit - local.tokens.toInt()
+        val output = minOf(AppModel.summaryResponseTokens, plan.outputLimit, available)
+        if (output <= 0 || removed < output + MIN_EXCHANGE_TOKENS) return local
+        if (mRuns.steps(token.runId).any { it.kind == AgentStepType.Compaction }) return local
+
+        // 除本次摘要外，还要有继续工具和最终正文各自的输入与输出。
+        val request = summaryRequest(
+            token,
+            plan,
+            candidates.joinToString("\n\n") { "${it.role}: ${it.content}" },
+            output
+        )
+        val input =
+            mComposer.inputTokens(plan.copy(input = plan.input.copy(streaming = false)), request)
+        val estimate = input + output
+        if (estimate > plan.input.provider.contextTokens) return local
+        val remainingCost = local.tokens + output + 2L * plan.outputLimit +
+            planner.minimumReplyTokens(local.checkpoint) + EXCHANGE_RESERVE
+        if (estimate + remainingCost > budget.remaining) return local
+        val frozen = plan.copy(externalCandidates = local.checkpoint.plan.externalCandidates)
+        val result = summarize(token, plan, policy, request, input, removed)
+
+        // 较长的请求返回时策略可能已变，所有分支都从原始命中重排，不重新发现外部服务。
+        val current = mRuns.policy()
+        val updated = requestBudget(token, current)
+        if (result != null) {
+            val compacted = mComposer.compact(frozen, candidates, result)
+            val candidate =
+                planner.plan(initial.copy(plan = compacted), updated, current, mustFinalize = false)
+            val kept = candidate.checkpoint.plan.input.drafts
+            val retainsSummary = kept.any {
+                it.source.kind == PromptSourceKind.Summary && it.source.detail == COMPACTION_SOURCE
+            }
+            if (retainsSummary && candidate.request.choice == LLMToolChoice.Auto &&
+                candidate.beforeTrimming < local.beforeTrimming && kept.containsAll(retainedSet)
+            ) return candidate
+        }
+        return planner.plan(initial.copy(plan = frozen), updated, current, mustFinalize = false)
+    }
+
+    /** 仅完整且缩短了原文的摘要可以参与试排，所有已发送的请求均计费。 */
+    private suspend fun summarize(
+        token: AgentExecutionToken, plan: AgentTurnPlan, policy: AgentPolicy,
+        request: LLMToolGenerationRequest, input: Long, removed: Int,
+    ): String? {
+        val estimate = input + requireNotNull(request.base.options.maxTokens)
+        val step = try {
+            mRuns.reserveRequest(token, UUID.randomUUID().toString(), estimate, compaction = true)
+        } catch (_: AgentCostLimitException) {
+            return null
+        }
+        // 账本已预占本次开销，只有模型报告可用时才按服务端用量替换。
+        val tokenizer = mTokenizers.resolve(plan.input.provider)
+        val start = System.nanoTime()
+        val response = requestCompaction(token, plan, request, policy)
+        val usage = response?.usage?.takeIf { plan.input.provider.useServerReportedUsage }
+        val actual = if (response == null) estimate else (usage?.promptTokens?.toLong() ?: input) +
+            (usage?.completionTokens ?: tokenizer.countText(response.content + response.reasoning))
+        val usable = response != null && !response.isTruncated && response.calls.isEmpty() &&
+            tokenizer.countText(response.content) < removed
+        mRuns.completeRequest(
+            token, step, actual, (System.nanoTime() - start) / 1_000_000,
+            outcomeCode = if (usable) "completed" else "discarded_summary"
+        )
+        return response?.content?.takeIf { usable }
+    }
+
+    /** 临时摘要不携带工具、图片和活动交换。 */
+    private fun summaryRequest(
+        token: AgentExecutionToken, plan: AgentTurnPlan, history: String, output: Int,
+    ): LLMToolGenerationRequest {
         val provider = plan.input.provider
-        // 摘要请求只接收将被替换的历史草稿，最近消息和工具交换继续原样续接。
-        val history = candidates.joinToString("\n\n") { "${it.role}: ${it.content}" }
         val messages = listOfNotNull(
             provider.systemPrompt.takeIf(String::isNotBlank)
                 ?.let { LLMMessage(LLMMessageRole.System, it) },
             LLMMessage(LLMMessageRole.System, plan.compactionInstruction),
             LLMMessage(LLMMessageRole.User, history)
         )
-        val tokenizer = mTokenizers.resolve(provider)
-        val request = LLMToolGenerationRequest(
+        return LLMToolGenerationRequest(
             base = LLMGenerationRequest(
-                messages = messages,
-                model = provider.model,
-                routingSessionId = plan.input.request.routingSessionId,
-                isPromptFinalized = true
+                messages = messages, model = provider.model,
+                options = LLMGenerationOptions(maxTokens = output),
+                routingSessionId = plan.input.request.routingSessionId, isPromptFinalized = true
             ),
             tools = emptyList(),
             choice = LLMToolChoice.None,
             systemPromptApplied = true,
-            runId = token.runId,
+            runId = token.runId
         )
-        val inputTokens =
-            mComposer.inputTokens(plan.copy(input = plan.input.copy(streaming = false)), request)
-        if (inputTokens > provider.contextTokens - provider.maxTokens) return initial
-        val estimate = inputTokens + provider.maxTokens
-        // 压缩也使用同源投影和运行关联账本，空工具集不发送工具字段。
-        val remaining = policy.maxTotalTokens - run.totalTokens
-        if (estimate + provider.maxTokens > remaining ||
-            grouped && estimate + provider.maxTokens > policy.maxGroupTotalTokens - batchTokens
-        ) return initial
-        val step = try {
-            mRuns.reserveRequest(
-                token = token,
-                requestId = UUID.randomUUID().toString(),
-                estimate = estimate,
-                compaction = true
-            )
-        } catch (_: AgentCostLimitException) {
-            return initial
-        }
-        val start = System.nanoTime()
-        val response = requestCompaction(token, plan, request, policy, step, estimate, start)
-            ?: return initial
-        if (response.calls.isNotEmpty()) throw AgentRuntimeException("tools_returned_after_finalize")
-        val usage = response.usage.takeIf { provider.useServerReportedUsage }
-        val actual =
-            (usage?.promptTokens?.toLong() ?: inputTokens) + (usage?.completionTokens?.toLong()
-                ?: tokenizer.countText(response.content + response.reasoning).toLong())
-        if (response.isTruncated) {
-            mRuns.completeRequest(
-                token = token,
-                stepId = step,
-                tokens = actual,
-                activeMillis = (System.nanoTime() - start) / 1_000_000,
-                outcomeCode = "discarded_incomplete"
-            )
-            return initial
-        }
-        mRuns.completeRequest(
-            token = token,
-            stepId = step,
-            tokens = actual,
-            activeMillis = (System.nanoTime() - start) / 1_000_000
-        )
-        val compacted = mComposer.compact(plan, candidates, response.content)
-        val checkpoint = initial.copy(plan = compacted)
-        save(token, checkpoint)
-        return checkpoint
     }
 
     private suspend fun requestCompaction(
         token: AgentExecutionToken, plan: AgentTurnPlan, request: LLMToolGenerationRequest,
-        policy: AgentPolicy, step: Long, estimate: Long, start: Long,
+        policy: AgentPolicy,
     ): LLMToolTurn? = try {
         withinActiveBudget(token = token, policy = policy, schedule = plan.input.groupSchedule) {
             mLLM.generateToolTurn(plan.input.provider, request)
         }
-    } catch (error: LLMToolProtocolException) {
-        if (error.code != ToolErrorCode.INCOMPLETE_OR_REJECTED) throw error
-        // 已发送却截断的请求维持账本，同时让原始历史继续用于收尾。
-        mRuns.completeRequest(
-            token = token,
-            stepId = step,
-            tokens = estimate,
-            activeMillis = (System.nanoTime() - start) / 1_000_000,
-            outcomeCode = "discarded_incomplete"
-        )
+    } catch (_: LLMToolProtocolException) {
+        // 摘要不执行工具，无法验证的响应整段弃用。
+        null
+    } catch (error: LLMHttpStatusException) {
+        // 临时服务故障可继续原任务，鉴权失败和限流等拒绝仍交给上层。
+        if (error.statusCode !in 500..599) throw error
+        null
+    } catch (_: IOException) {
         null
     }
 
-    /** 复用普通 Prompt 的结构化预算错误，页面可显示已本地化的具体 Token 缺口。 */
-    private fun requireInputBudget(plan: AgentTurnPlan, tokens: Long) {
-        val budget = plan.input.provider.contextTokens - plan.input.provider.maxTokens
-        if (tokens > budget) throw PromptBudgetExceededException(
-            requiredTokens = tokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            promptBudget = budget
-        )
-    }
-
-    /** 只有本层耗时用尽才记为预算失败，外部停止信号沿调用链传播。 */
     private suspend fun <T : Any> withinActiveBudget(
         token: AgentExecutionToken,
         policy: AgentPolicy,
@@ -578,32 +532,23 @@ class AgentRuntime(
     ): Long {
         val run = requireNotNull(mRuns.get(token.runId))
         val own = policy.maxActiveMillis - run.activeMillis
-        val batch =
-            if (token.conversation is ConversationRef.Group && run.batchId != null) policy.maxGroupActiveMillis - previousActiveMillis - mRuns.batchUsage(
-                token = token
-            ).third else Long.MAX_VALUE
+        val batch = if (token.conversation is ConversationRef.Group && run.batchId != null) {
+            policy.maxGroupActiveMillis - previousActiveMillis - mRuns.batchUsage(run).activeMillis
+        } else Long.MAX_VALUE
         return minOf(own, batch).takeIf { it > 0 }
             ?: throw AgentActiveTimeLimit()
     }
 
     /** 确定性读取连续三轮完全相同时没有进展；随机工具永远不触发此拦截。 */
     private fun repeatsWithoutProgress(checkpoint: AgentRuntimeCheckpoint): Boolean {
-        val last = checkpoint.exchanges.takeLast(3)
+        val last = checkpoint.batches.takeLast(3)
         if (last.size != 3) return false
-        // 按本轮冻结指纹复核执行性质，只要含非确定性读取或写入便放行。
-        if (last.any { exchange ->
-                exchange.turn.calls.any { call ->
-                    checkpoint.plan.toolDigests.mapNotNull { (id, digest) ->
-                        mRegistry.find(
-                            toolId = id,
-                            digest = digest
-                        )
-                    }
-                        .firstOrNull { it.definition.name == call.name }?.definition?.effect?.let { it != ToolEffect.ReadOnly } == true
-                }
+        // 读取性质随每批调用冻结，工具撤下后仍能区分随机操作和写入。
+        if (last.any { batch ->
+                batch.effects.any { it != ToolEffect.ReadOnly }
             }) return false
         // 比较连续三轮调用参数与规范化结果指纹，完全一致即触发强制收尾。
-        return last.map { exchange ->
+        return last.map { (exchange) ->
             AgentJson.digest(value = exchange.turn.calls.joinToString { it.name + it.arguments } + exchange.results.joinToString {
                 AgentJson.canonical(
                     value = it
@@ -613,5 +558,3 @@ class AgentRuntime(
     }
 
 }
-
-private const val TOOL_CALL_OUTPUT_RESERVE = 1024

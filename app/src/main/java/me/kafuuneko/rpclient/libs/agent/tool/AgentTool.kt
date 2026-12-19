@@ -1,11 +1,13 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
+import androidx.annotation.Keep
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.ToolAuthorization
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 
 /** 工具副作用决定执行、确认与重试策略，随机读取不能当作确定性只读重算。 */
+@Keep
 enum class ToolEffect { ReadOnly, NonDeterministicRead, LocalWrite, ExternalWrite }
 
 /** 搜索由工具显式声明，自动模式允许在未指定来源时发送查询。 */

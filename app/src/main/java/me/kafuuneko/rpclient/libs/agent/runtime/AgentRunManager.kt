@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
@@ -28,6 +29,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
+import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
@@ -382,7 +384,12 @@ class AgentRunManager(
             if (error is AgentWaitingForUser) return@withContext error
             val cancelled = error is CancellationException
             val terminal = if (cancelled) AgentRunState.Cancelled else AgentRunState.Failed
-            val outcome = AgentActiveTimeLimit.CODE.takeIf { error is AgentActiveTimeLimit }
+            val outcome = when (error) {
+                is AgentActiveTimeLimit -> AgentActiveTimeLimit.CODE
+                is AgentCostLimitException -> error.code
+                is PromptBudgetExceededException -> "context_budget_exceeded"
+                else -> null
+            }
             val partial =
                 mRuntime.partial(token.conversation)?.takeIf { it.token.runId == token.runId }
             val messageId = partial?.let {

@@ -84,6 +84,15 @@ class ToolDiscovery(
             return exchange.copy(results = results)
         }
 
+        /** 区分真实空搜和因权限、预算或收尾而不可调用的命中，无需记录原始名称。 */
+        internal fun filteredMatches(exchange: LLMToolExchange, names: Set<String>): Int =
+            exchange.turn.calls.zip(exchange.results).sumOf { (call, result) ->
+                if (call.name == ID && result["kind"]?.asString == "success") {
+                    result.getAsJsonObject("data").getAsJsonArray("tools")
+                        .count { it.asJsonObject["name"].asString !in names }
+                } else 0
+            }
+
         /** 直接声明和目录检索共享就绪条件与首次核准的外部契约快照。 */
         internal suspend fun catalog(
             authorized: List<RegisteredAgentTool>,

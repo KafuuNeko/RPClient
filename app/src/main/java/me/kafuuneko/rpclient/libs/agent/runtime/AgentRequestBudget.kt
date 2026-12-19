@@ -1,0 +1,67 @@
+package me.kafuuneko.rpclient.libs.agent.runtime
+
+import me.kafuuneko.rpclient.libs.agent.model.AgentBatchUsage
+import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
+import me.kafuuneko.rpclient.libs.prompt.model.AgentRequestDecision
+import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
+import me.kafuuneko.rpclient.libs.room.entity.AgentRun
+
+/** 请求覆盖的输出上限优先于服务默认值，与协议编码一致。 */
+internal val AgentTurnPlan.outputLimit: Int
+    get() = input.request.options.maxTokens ?: input.provider.maxTokens
+
+internal val AgentTurnPlan.window: Int get() = input.provider.contextTokens - outputLimit
+
+/**
+ * 单轮决策使用同一份额度快照。
+ * - 窗口约束每一笔请求，单次运行和群聊账本约束所有后续请求之和。
+ * - 最终扣款仍由仓库在事务内校验，等待恢复后重新读取快照。
+ */
+internal class AgentRequestBudget(
+    policy: AgentPolicy,
+    run: AgentRun,
+    batch: AgentBatchUsage?,
+) {
+    private val mRunTokens = policy.maxTotalTokens - run.totalTokens
+    private val mBatchTokens =
+        batch?.let { policy.maxGroupTotalTokens - it.tokens } ?: Long.MAX_VALUE
+    private val mRunRequests = policy.maxModelRequests - run.modelRequests
+    private val mBatchRequests =
+        batch?.let { policy.maxGroupModelRequests - it.requests } ?: Int.MAX_VALUE
+
+    val remaining = minOf(mRunTokens, mBatchTokens)
+    val requests = minOf(mRunRequests, mBatchRequests)
+    val stopReason = when {
+        mRunRequests < 2 -> AgentRequestDecision.RunLimit
+        mBatchRequests < 2 -> AgentRequestDecision.GroupLimit
+        run.toolRounds >= policy.maxToolRounds || run.toolCalls >= policy.maxToolCalls -> AgentRequestDecision.ToolLimit
+        else -> null
+    }
+    val tokenLimitReason =
+        if (mBatchTokens < mRunTokens) AgentRequestDecision.GroupLimit else AgentRequestDecision.RunLimit
+
+    /** 本次正文必须同时满足两个账本以及单请求窗口。 */
+    fun replyLimit(plan: AgentTurnPlan): Int =
+        minOf(plan.window.toLong(), remaining - plan.outputLimit).toInt()
+
+    /**
+     * 为工具轮和下一次最小正文分别保留输出，并为新增的配对交换留出输入空间。
+     * @param finalInput 已有交换和必留内容在收尾协议中的成本。
+     */
+    fun toolLimit(plan: AgentTurnPlan, finalInput: Long): Int {
+        val available = remaining - plan.outputLimit * 2L - finalInput
+        return minOf(plan.window.toLong(), available).toInt() - EXCHANGE_RESERVE
+    }
+
+    /** 窗口不足和累计配额不足需要不同的恢复操作。 */
+    fun requireReply(plan: AgentTurnPlan, input: Long) {
+        if (input > plan.window) throw PromptBudgetExceededException(
+            requiredTokens = input.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            promptBudget = plan.window
+        )
+        val cost = input + plan.outputLimit
+        if (mRunRequests <= 0 || cost > mRunTokens) throw AgentCostLimitException()
+        if (mBatchRequests <= 0 || cost > mBatchTokens) throw AgentCostLimitException(group = true)
+    }
+}
