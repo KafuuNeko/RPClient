@@ -290,7 +290,7 @@
     <string name="character_tags">Tags</string>
     <string name="character_tag_index">Tag %d</string>
     <string name="character_description">Beschreibung</string>
-    <string name="character_creator_notes">Charakternotizen</string>
+    <string name="character_creator_notes">Notizen des Erstellers</string>
     <string name="character_definition">Definition</string>
     <string name="character_personality">Kern / Persönlichkeit</string>
     <string name="character_scenario">Szenario</string>
@@ -302,7 +302,7 @@
     <string name="character_creator">Ersteller</string>
     <string name="character_version">Version</string>
     <string name="character_main_prompt_override">Haupt-Prompt überschreiben</string>
-    <string name="character_note">Charakternotiz</string>
+    <string name="character_note">Tiefenprompt des Charakters</string>
     <string name="character_note_depth">Notiztiefe</string>
     <string name="character_note_role">Rolle 0/1/2</string>
     <string name="character_alternate_greetings">Alternative Begrüßungen</string>

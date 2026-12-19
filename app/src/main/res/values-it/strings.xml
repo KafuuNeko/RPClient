@@ -286,7 +286,7 @@ Non riusciti: %2$d</string>
     <string name="character_tags">Tag</string>
     <string name="character_tag_index">Tag %d</string>
     <string name="character_description">Descrizione</string>
-    <string name="character_creator_notes">Note sul personaggio</string>
+    <string name="character_creator_notes">Note del creatore</string>
     <string name="character_definition">Definizione</string>
     <string name="character_personality">Tratti / Personalità</string>
     <string name="character_scenario">Scenario</string>
@@ -298,7 +298,7 @@ Non riusciti: %2$d</string>
     <string name="character_creator">Autore</string>
     <string name="character_version">Versione</string>
     <string name="character_main_prompt_override">Sovrascrittura prompt principale</string>
-    <string name="character_note">Nota del personaggio</string>
+    <string name="character_note">Prompt di profondità del personaggio</string>
     <string name="character_note_depth">Profondità nota</string>
     <string name="character_note_role">Ruolo 0/1/2</string>
     <string name="character_alternate_greetings">Saluti alternativi</string>

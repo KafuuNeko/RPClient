@@ -290,7 +290,7 @@ Falhas: %2$d</string>
     <string name="character_tags">Tags</string>
     <string name="character_tag_index">Tag %d</string>
     <string name="character_description">Descrição</string>
-    <string name="character_creator_notes">Notas do Personagem</string>
+    <string name="character_creator_notes">Notas do criador</string>
     <string name="character_definition">Definição</string>
     <string name="character_personality">Núcleo / Personalidade</string>
     <string name="character_scenario">Cenário</string>
@@ -302,7 +302,7 @@ Falhas: %2$d</string>
     <string name="character_creator">Criador</string>
     <string name="character_version">Versão</string>
     <string name="character_main_prompt_override">Substituição do Prompt Principal</string>
-    <string name="character_note">Nota do Personagem</string>
+    <string name="character_note">Prompt de profundidade do personagem</string>
     <string name="character_note_depth">Profundidade da Nota</string>
     <string name="character_note_role">Papel 0/1/2</string>
     <string name="character_alternate_greetings">Saudações Alternativas</string>

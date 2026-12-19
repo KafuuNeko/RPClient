@@ -289,7 +289,7 @@
     <string name="character_tags">Теги</string>
     <string name="character_tag_index">Тег %d</string>
     <string name="character_description">Описание</string>
-    <string name="character_creator_notes">Заметки о персонаже</string>
+    <string name="character_creator_notes">Заметки автора</string>
     <string name="character_definition">Определение</string>
     <string name="character_personality">Суть / Личность</string>
     <string name="character_scenario">Сценарий</string>
@@ -301,7 +301,7 @@
     <string name="character_creator">Создатель</string>
     <string name="character_version">Версия</string>
     <string name="character_main_prompt_override">Переопределение главного промпта</string>
-    <string name="character_note">Заметка персонажа</string>
+    <string name="character_note">Промпт персонажа на заданной глубине</string>
     <string name="character_note_depth">Глубина заметки</string>
     <string name="character_note_role">Роль 0/1/2</string>
     <string name="character_alternate_greetings">Альтернативные приветствия</string>

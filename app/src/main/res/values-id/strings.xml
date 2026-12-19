@@ -290,7 +290,7 @@ Gagal: %2$d</string>
     <string name="character_tags">Tag</string>
     <string name="character_tag_index">Tag %d</string>
     <string name="character_description">Deskripsi</string>
-    <string name="character_creator_notes">Catatan Karakter</string>
+    <string name="character_creator_notes">Catatan Pembuat</string>
     <string name="character_definition">Definisi</string>
     <string name="character_personality">Inti / Kepribadian</string>
     <string name="character_scenario">Skenario</string>
@@ -302,7 +302,7 @@ Gagal: %2$d</string>
     <string name="character_creator">Pembuat</string>
     <string name="character_version">Versi</string>
     <string name="character_main_prompt_override">Penggantian Prompt Utama</string>
-    <string name="character_note">Catatan Karakter</string>
+    <string name="character_note">Prompt Kedalaman Karakter</string>
     <string name="character_note_depth">Kedalaman Catatan</string>
     <string name="character_note_role">Peran 0/1/2</string>
     <string name="character_alternate_greetings">Salam Alternatif</string>

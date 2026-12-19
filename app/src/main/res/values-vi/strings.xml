@@ -302,7 +302,7 @@ Thất bại: %2$d</string>
     <string name="character_creator">Người tạo</string>
     <string name="character_version">Phiên bản</string>
     <string name="character_main_prompt_override">Ghi đè prompt chính</string>
-    <string name="character_note">Ghi chú của nhân vật (Character\'s Note)</string>
+    <string name="character_note">Lời nhắc theo độ sâu của nhân vật</string>
     <string name="character_note_depth">Độ sâu ghi chú</string>
     <string name="character_note_role">Vai trò 0/1/2</string>
     <string name="character_alternate_greetings">Lời chào thay thế</string>
