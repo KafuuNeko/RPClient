@@ -17,6 +17,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.httplog.HttpLogInterceptor
+import me.kafuuneko.rpclient.libs.media.ToolImageSession
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
@@ -38,6 +39,7 @@ data class ToolHttpPayload(
     val finalUrl: String? = null,
     val contentLength: Long? = null,
     val metadataOnly: Boolean = false,
+    internal val imageBytes: ByteArray? = null,
 )
 
 /**
@@ -278,7 +280,8 @@ class ToolHttpEngine(
                         consume(
                             response = it,
                             maxBytes = maxBytes,
-                            readUrl = readUrl
+                            readUrl = readUrl,
+                            allowImage = continuation.context[ToolImageSession]?.enabled == true,
                         )
                     }
                 }
@@ -299,7 +302,12 @@ class ToolHttpEngine(
     /** 每次跳转均保留仅检查元数据的请求意图。 */
     private object MetadataRequest
 
-    private fun consume(response: Response, maxBytes: Int, readUrl: Boolean): HopResult {
+    private fun consume(
+        response: Response,
+        maxBytes: Int,
+        readUrl: Boolean,
+        allowImage: Boolean
+    ): HopResult {
         if (response.code in setOf(301, 302, 303, 307, 308)) {
             return HopResult.Redirect(
                 location = response.header("Location")
@@ -324,7 +332,7 @@ class ToolHttpEngine(
         }
         val contentType =
             response.body?.contentType()?.let { "${it.type}/${it.subtype}" }.orEmpty().lowercase()
-        // 同一次 GET 即可检查跳转后的真实响应，不为二进制资源或错误页下载正文。
+        // 只对已启用视觉的动态读取下载图片，探测、错误页及其他二进制响应仍只读头。
         val finalUrl = if (readUrl) response.request.url.toString() else null
         val textual = contentType in setOf(
             "text/plain",
@@ -333,28 +341,28 @@ class ToolHttpEngine(
             "application/xhtml+xml",
             "application/json"
         )
-        if (readUrl && (!response.isSuccessful || !textual || response.request.tag(MetadataRequest::class.java) != null)) {
+        val metadataOnly = response.request.tag(MetadataRequest::class.java) != null
+        if (readUrl && (!response.isSuccessful || !textual || metadataOnly)) {
+            val length = response.body?.contentLength()?.takeIf { it >= 0 }
+            val image = allowImage && response.isSuccessful && contentType.startsWith("image/") &&
+                !metadataOnly && (length == null || length <= maxBytes)
             return HopResult.Payload(
                 value = ToolHttpPayload(
                     text = "",
                     contentType = contentType,
                     status = response.code,
                     finalUrl = finalUrl,
-                    contentLength = response.body?.contentLength()?.takeIf { it >= 0 },
-                    metadataOnly = true
+                    contentLength = length,
+                    metadataOnly = true,
+                    imageBytes = if (image) try {
+                        readBody(response = response, maxBytes = maxBytes)
+                    } catch (_: IOException) {
+                        null
+                    } else null
                 )
             )
         }
-        val input = response.body?.byteStream()
-            ?: throw ToolHttpException(ToolErrorCode.HTTP_INVALID_RESPONSE)
-        // 显式处理 gzip/deflate，并在解压流上限流，不能信任 Content-Length。
-        val decoded = when (response.header("Content-Encoding")?.lowercase()?.trim()) {
-            null, "", "identity" -> input
-            "gzip" -> GZIPInputStream(input)
-            "deflate" -> InflaterInputStream(input)
-            else -> throw ToolHttpException(ToolErrorCode.HTTP_UNSUPPORTED_ENCODING)
-        }
-        val bytes = decoded.use { readBounded(input = it, maxBytes = maxBytes) }
+        val bytes = readBody(response = response, maxBytes = maxBytes)
         val headerCharset = response.body?.contentType()?.charset()
         val metaCharset = if (headerCharset == null && contentType in setOf(
                 "text/html",
@@ -374,6 +382,19 @@ class ToolHttpEngine(
                 finalUrl = finalUrl
             )
         )
+    }
+
+    private fun readBody(response: Response, maxBytes: Int): ByteArray {
+        val input = response.body?.byteStream()
+            ?: throw ToolHttpException(ToolErrorCode.HTTP_INVALID_RESPONSE)
+        // 显式处理 gzip/deflate，并在解压流上限流，不能信任 Content-Length。
+        val decoded = when (response.header("Content-Encoding")?.lowercase()?.trim()) {
+            null, "", "identity" -> input
+            "gzip" -> GZIPInputStream(input)
+            "deflate" -> InflaterInputStream(input)
+            else -> throw ToolHttpException(ToolErrorCode.HTTP_UNSUPPORTED_ENCODING)
+        }
+        return decoded.use { readBounded(input = it, maxBytes = maxBytes) }
     }
 
     private fun readBounded(input: InputStream, maxBytes: Int): ByteArray {

@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.llm.adapter.GeminiInteractionsResponseCodec
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
@@ -19,7 +20,11 @@ import me.kafuuneko.rpclient.utils.jsonObject
 /** Interactions 无存储工具链：完整有序步骤与签名保存在本机。 */
 internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
     /** 将冻结工具和已完成交换按协议原序编码。 */
-    override fun extend(payload: JsonObject, request: LLMToolGenerationRequest) {
+    override fun extend(
+        payload: JsonObject,
+        request: LLMToolGenerationRequest,
+        image: (LLMImageReference) -> JsonObject
+    ) {
         // 工具结果必须保持调用位置，不能改变已经发送的前缀。
         request.checkExchanges()
         val input = payload.history("input")
@@ -38,19 +43,16 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
                 )
             )
             exchange.turn.continuation.forEach { input.add(it.deepCopy()) }
-            exchange.turn.calls.zip(exchange.results).forEach { (call, result) ->
+            exchange.turn.calls.forEachIndexed { index, call ->
                 input.add(
                     jsonObject(
                         "type" to "function_result",
                         "name" to call.name,
                         "call_id" to requireNotNull(call.remoteId),
-                        "result" to jsonArray(
-                            listOf(
-                                jsonObject(
-                                    "type" to "text",
-                                    "text" to result.toString()
-                                )
-                            )
+                        "result" to exchange.resultContent(
+                            index = index,
+                            image = image,
+                            alwaysArray = true
                         )
                     )
                 )

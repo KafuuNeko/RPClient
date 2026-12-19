@@ -6,6 +6,7 @@ import me.kafuuneko.rpclient.libs.llm.adapter.anthropicUsage
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
@@ -18,7 +19,11 @@ import me.kafuuneko.rpclient.utils.jsonObject
 /** Messages 保留思考签名，工具结果位于后继 user 内容数组首部。 */
 internal class AnthropicToolCodec : ToolProtocolCodec {
     /** 将冻结工具和已完成交换按协议原序编码。 */
-    override fun extend(payload: JsonObject, request: LLMToolGenerationRequest) {
+    override fun extend(
+        payload: JsonObject,
+        request: LLMToolGenerationRequest,
+        image: (LLMImageReference) -> JsonObject
+    ) {
         // 工具结果必须保持调用位置，不能改变已经发送的前缀。
         request.checkExchanges()
         val messages = payload.history("messages")
@@ -29,12 +34,12 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
                 jsonObject(
                     "role" to "user",
                     "content" to jsonArray(
-                        exchange.turn.calls.zip(exchange.results).map { (call, result) ->
+                        exchange.turn.calls.mapIndexed { index, call ->
                             jsonObject(
                                 "type" to "tool_result",
                                 "tool_use_id" to requireNotNull(call.remoteId),
-                                "content" to result.toString(),
-                                "is_error" to (result.cleanString("kind") in setOf(
+                                "content" to exchange.resultContent(index = index, image = image),
+                                "is_error" to (exchange.results[index].cleanString("kind") in setOf(
                                     "recoverable_error",
                                     "fatal_error"
                                 ))

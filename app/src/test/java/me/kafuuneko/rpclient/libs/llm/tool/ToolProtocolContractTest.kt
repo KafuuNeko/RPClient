@@ -724,6 +724,60 @@ class ToolProtocolContractTest {
         }
     }
 
+    /** 同名并行调用只有后者返回图片，原生结果与兼容投影必须保持相同顺序。 */
+    @Test
+    fun toolImageStaysWithSecondResultAcrossProtocols() {
+        val calls =
+            listOf("a", "b").map { LLMToolCall(name = "lookup", arguments = "{}", remoteId = it) }
+        val image = LLMImageReference(
+            uuid = "fixture-pixels",
+            mimeType = "image/png",
+            width = 32,
+            height = 24,
+            byteCount = 128
+        )
+        val exchange = LLMToolExchange(
+            turn = LLMToolTurn(
+                content = "",
+                calls = calls,
+                continuation = JsonArray(),
+                finishReason = "tool_calls",
+                model = "fixture"
+            ),
+            results = calls.map {
+                jsonObject(
+                    "kind" to "success",
+                    "data" to jsonObject("value" to it.remoteId)
+                )
+            },
+            resultImages = mapOf(1 to listOf(image))
+        )
+        val request = mRequest.copy(exchanges = listOf(exchange), tailInstruction = "finish")
+        // 计量和发送使用相同位置，尾部指令不能覆盖工具图片。
+        for (protocol in LLMProviderProtocol.entries) {
+            val raw = ToolWireRequest.forTokenCount(
+                provider = provider(protocol),
+                request = request,
+                stream = false
+            )
+            assertEquals(protocol.name, 1, raw.split(image.uuid).size - 1)
+            assertTrue(raw.indexOf(image.uuid) < raw.lastIndexOf("finish"))
+            val body = parseObject(raw)
+            val second = when (protocol) {
+                LLMProviderProtocol.OpenAICompatible -> body.getAsJsonArray("messages").last()
+                LLMProviderProtocol.Gemini -> body.getAsJsonArray("contents").last()
+                LLMProviderProtocol.AnthropicMessages -> body.getAsJsonArray("messages")
+                    .last().asJsonObject.getAsJsonArray("content")[1]
+
+                else -> body.getAsJsonArray("input")[2]
+            }
+            assertTrue(protocol.name, second.toString().contains(image.uuid))
+            if (protocol == LLMProviderProtocol.OpenAICompatible || protocol == LLMProviderProtocol.Gemini) {
+                assertTrue(second.toString().contains("result #2"))
+            }
+        }
+    }
+
     /** 直接核对兼容协议实际发送的角色、正文与图片块顺序。 */
     @Test
     fun openAiPrefixRespectsPostProcessingAndPreservesImageOrder() {

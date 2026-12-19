@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.ToolAuthorization
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 
 /** 工具副作用决定执行、确认与重试策略，随机读取不能当作确定性只读重算。 */
 @Keep
@@ -48,6 +49,8 @@ sealed interface ToolResult {
         val textOffset: Int? = null,
         val displaySummary: String? = null,
         val nextOffset: Int? = null,
+        /** 仅当前运行可用的附件，不进入工具 JSON 或调用账本。 */
+        val images: List<LLMImageReference> = emptyList(),
     ) : ToolResult
 
     data class RecoverableError(

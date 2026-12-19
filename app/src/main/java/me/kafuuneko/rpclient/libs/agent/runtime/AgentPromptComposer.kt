@@ -218,11 +218,20 @@ class AgentPromptComposer(
                 .joinToString("\n")
             items.add(
                 PromptInspectionItem(
-                    items.size,
-                    LLMMessageRole.Assistant,
-                    listOf(PromptSource(PromptSourceKind.Other, "Tool exchange")),
-                    tokenizer.countText(content),
-                    content
+                    index = items.size,
+                    role = LLMMessageRole.Assistant,
+                    sources = listOf(
+                        PromptSource(
+                            kind = PromptSourceKind.Other,
+                            detail = "Tool exchange"
+                        )
+                    ),
+                    tokenCount = (tokenizer.countText(content) + tokenizer.countImages(exchange.images)).coerceAtMost(
+                        Int.MAX_VALUE.toLong()
+                    ).toInt(),
+                    content = content,
+                    images = exchange.images,
+                    imageTokenCounts = exchange.images.map { tokenizer.countImages(listOf(it)) },
                 )
             )
         }
@@ -366,7 +375,7 @@ class AgentPromptComposer(
         val wire =
             ToolWireRequest.forTokenCount(input.provider.toConfig(), normalized, input.streaming)
         val total = tokenizer.countText(wire).toLong() +
-            tokenizer.countImages(request.base.messages.flatMap { it.images })
+            tokenizer.countImages(request.images)
         val cost = ProjectionCost(input.provider, normalized, input.streaming, total)
         mProjectionCosts[key] = (listOf(cost) + projections).take(PROJECTION_CACHE_SIZE)
         return total
@@ -390,11 +399,17 @@ class AgentPromptComposer(
         val tokenizer = mTokenizers.resolve(plan.input.provider)
         return original.results.mapIndexedNotNull { index, result ->
             val kept = fitted.results[index]
-            if (kept == result) return@mapIndexedNotNull null
+            val removed =
+                original.resultImages?.get(index).orEmpty() - fitted.resultImages?.get(index)
+                    .orEmpty().toSet()
+            if (kept == result && removed.isEmpty()) return@mapIndexedNotNull null
             PromptOmittedItem(
                 source = PromptSource(PromptSourceKind.Other),
                 tokenCount = (tokenizer.countText(result.toString()) -
-                    tokenizer.countText(kept.toString())).coerceAtLeast(0),
+                    tokenizer.countText(kept.toString()) + tokenizer.countImages(removed)).coerceIn(
+                    0L,
+                    Int.MAX_VALUE.toLong()
+                ).toInt(),
                 reason = PromptOmissionReason.ContextBudget,
             )
         }

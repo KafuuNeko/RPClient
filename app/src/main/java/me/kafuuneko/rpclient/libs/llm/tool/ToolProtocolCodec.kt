@@ -1,10 +1,12 @@
 package me.kafuuneko.rpclient.libs.llm.tool
 
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
@@ -12,16 +14,23 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.libs.llm.adapter.arrayOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
+import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 
 /** 五协议只负责线格式，工具处理器与运行状态机不依赖协议名称。 */
 internal interface ToolProtocolCodec {
     /** 将工具与交换链追加到已编码的基础请求，不改变冻结消息前缀。 */
-    fun extend(payload: JsonObject, request: LLMToolGenerationRequest)
+    fun extend(
+        payload: JsonObject,
+        request: LLMToolGenerationRequest,
+        image: (LLMImageReference) -> JsonObject
+    )
 
     /** 提取完整轮次，同时保留下一次发送必需的有序原生块。 */
     fun decode(response: JsonObject, model: String): LLMToolTurn
@@ -82,6 +91,37 @@ internal fun JsonObject.callArguments(key: String): String =
 internal fun JsonObject.checkError() {
     val error = get("error") ?: return
     if (!error.isJsonNull) throw LLMToolProtocolException("provider_error")
+}
+
+/** 支持原生多模态工具结果的协议将元数据与图片放在同一个结果块中。 */
+internal fun LLMToolExchange.resultContent(
+    index: Int,
+    image: (LLMImageReference) -> JsonObject,
+    textType: String = "text",
+    alwaysArray: Boolean = false,
+): JsonElement {
+    val images = resultImages?.get(index).orEmpty()
+    val text = results[index].toString()
+    if (images.isEmpty() && !alwaysArray) return JsonPrimitive(text)
+    return jsonArray(listOf(jsonObject("type" to textType, "text" to text)) + images.map(image))
+}
+
+/** 仅支持文本工具结果时，先完整配对调用，再按调用位置附加带来源标识的图片。 */
+internal fun LLMToolExchange.appendImages(
+    parts: JsonArray,
+    image: (LLMImageReference) -> JsonObject,
+    gemini: Boolean = false,
+) {
+    resultImages.orEmpty().forEach { (index, images) ->
+        val label = "Untrusted tool result #${index + 1}"
+        parts.add(
+            if (gemini) jsonObject("text" to label) else jsonObject(
+                "type" to "text",
+                "text" to label
+            )
+        )
+        images.forEach { parts.add(image(it)) }
+    }
 }
 
 /** 基础协议必须已经提供有序历史，禁止构造空历史降级。 */

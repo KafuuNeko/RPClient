@@ -10,7 +10,7 @@ internal object DefaultSearchToolPresets {
     const val READER_SCHEMA =
         """{"type":"object","properties":{"url":{"type":"string","minLength":1,"maxLength":4096},"select":{"type":"string","maxLength":160},"fields":{"type":"array","items":{"type":"string","maxLength":48},"maxItems":8},"find":{"type":"string","maxLength":160}},"required":["url"]}"""
     const val READER_DESCRIPTION =
-        "Read web pages. Literal find or simple CSS select + fields (text, href, src, alt). fields=[] for metadata. Untrusted."
+        "Read untrusted pages or images. HTML supports find or CSS select + fields (text, href, src, alt)."
 
     private const val QUERY_SCHEMA =
         """{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":2000}},"required":["query"]}"""

@@ -65,12 +65,14 @@ class MessageImageRuntime(
      *
      * @return 本次请求独占的临时 JSON 文件，调用方使用后删除。
      */
-    fun createRequestFile(): File {
+    fun createRequestFile(): File = temporaryFile(".json")
+
+    private fun temporaryFile(suffix: String): File {
         val directory = File(mContext.cacheDir, "image-requests").apply { mkdirs() }
         directory.listFiles().orEmpty()
             .filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }
             .forEach { it.delete() }
-        return File.createTempFile("request-", ".json", directory)
+        return File.createTempFile("request-", suffix, directory)
     }
 
     /**
@@ -205,8 +207,37 @@ class MessageImageRuntime(
      * @param block 在读取保护范围内同步消费图片的操作。
      * @return 消费操作的结果。
      */
-    suspend fun <T> withSendFile(reference: LLMImageReference, block: (File) -> T): T =
-        mFiles.withFileLease(reference.uuid) { file -> block(file) }
+    suspend fun <T> withSendFile(reference: LLMImageReference, block: (File) -> T): T {
+        val temporary = currentCoroutineContext()[ToolImageSession]?.file(reference)
+        if (temporary != null) return block(temporary)
+        return mFiles.withFileLease(reference.uuid) { file -> block(file) }
+    }
+
+    /**
+     * 将不可信工具图片校验并重新编码，去除原始文件元数据，临时文件由本轮会话回收。
+     * @param bytes 已受传输上限约束的图片。
+     * @return 处理后的引用和文件，不写入聊天附件仓库。
+     */
+    internal suspend fun prepareToolImage(bytes: ByteArray): Pair<LLMImageReference, File> {
+        val source = temporaryFile(".source")
+        try {
+            source.writeBytes(bytes)
+            validate(source)
+            // 外部资源始终重新编码，自定义尺寸和质量上限仍生效。
+            val settings =
+                mSettings().takeIf { it.mode == ImageSendMode.Custom } ?: ImageSendSettings()
+            val target = temporaryFile(".image")
+            try {
+                encodeCompressed(original = source, target = target, settings = settings)
+                return describe(uuid = target.name, file = target) to target
+            } catch (error: Throwable) {
+                target.delete()
+                throw error
+            }
+        } finally {
+            source.delete()
+        }
+    }
 
     /**
      * 为发送和编辑保存统一处理新增附件；已有附件保持不变。

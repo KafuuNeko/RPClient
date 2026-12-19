@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.geminiUsage
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
@@ -17,7 +18,11 @@ import me.kafuuneko.rpclient.utils.jsonObject
 /** GenerateContent 保存 Part 的位置和 thoughtSignature，无 ID 调用按出现次序回传。 */
 internal class GeminiToolCodec : ToolProtocolCodec {
     /** 将冻结工具和已完成交换按协议原序编码。 */
-    override fun extend(payload: JsonObject, request: LLMToolGenerationRequest) {
+    override fun extend(
+        payload: JsonObject,
+        request: LLMToolGenerationRequest,
+        image: (LLMImageReference) -> JsonObject
+    ) {
         // 工具结果必须保持调用位置，不能改变已经发送的前缀。
         request.checkExchanges()
         val contents = payload.history("contents")
@@ -36,7 +41,9 @@ internal class GeminiToolCodec : ToolProtocolCodec {
                                     "response" to result
                                 )
                             )
-                        })
+                        }).apply {
+                        exchange.appendImages(parts = this, image = image, gemini = true)
+                    }
                 )
             )
         }

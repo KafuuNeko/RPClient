@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.ExternalRequestPlan
+import me.kafuuneko.rpclient.libs.media.ToolImageSession
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 
@@ -86,7 +87,21 @@ class HttpToolInvoker(
             allowPrivateNetworkAccess = reader.allowPrivateNetworkAccess,
             load = ::fetch
         )
-        return reader.render(payload = payload, session = session, html = mHtml)
+        val result = reader.render(payload = payload, session = session, html = mHtml)
+        if (result !is ToolResult.Success || payload.status !in 200..299 ||
+            !payload.contentType.startsWith("image/")
+        ) return result
+        val images = currentCoroutineContext()[ToolImageSession] ?: return result
+        // 仅在没有附图时说明原因，避免把探测成功误读为已经看到了画面。
+        val image = payload.imageBytes?.let { images.prepare(it) }
+        if (image != null) return result.copy(images = listOf(image))
+        val hint = when {
+            !images.enabled -> "Image input unavailable."
+            reader.metadataOnly -> "Metadata only. Use url alone to view the image."
+            else -> "Image unavailable or too large."
+        }
+        result.data.addProperty("hint", hint)
+        return session.metadata(result.data)
     }
 
     /** 按已校验的配置执行一次请求，只有只读方法允许重发原请求获取本地分页。 */

@@ -1,11 +1,15 @@
 package me.kafuuneko.rpclient.libs.agent
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import java.io.ByteArrayOutputStream
+import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -23,39 +27,36 @@ import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolInvoker
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpErrorCode
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpException
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpSecretEditMode
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpServerSaveInput
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpTransportType
-import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
-import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
-import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
-import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
-import me.kafuuneko.rpclient.libs.room.repository.historyFingerprint
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpEndpoint
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpErrorCode
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpException
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpSecretEditMode
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpServerSaveInput
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpTransportType
 import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
-import me.kafuuneko.rpclient.libs.agent.runtime.EXCHANGE_RESERVE
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPartialFailure
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeCheckpoint
@@ -64,7 +65,9 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnPlan
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
+import me.kafuuneko.rpclient.libs.agent.runtime.EXCHANGE_RESERVE
 import me.kafuuneko.rpclient.libs.agent.runtime.MIN_EXCHANGE_TOKENS
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
 import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
@@ -80,8 +83,10 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolRegistration
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolSpecification
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
+import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
@@ -91,13 +96,13 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.memory.MemoryDraft
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
+import me.kafuuneko.rpclient.libs.prompt.model.AgentRequestDecision
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
-import me.kafuuneko.rpclient.libs.prompt.model.AgentRequestDecision
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
@@ -117,6 +122,7 @@ import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
+import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
@@ -125,6 +131,7 @@ import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
+import me.kafuuneko.rpclient.libs.room.repository.historyFingerprint
 import me.kafuuneko.rpclient.libs.room.withTestPersonas
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
@@ -135,8 +142,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpEndpoint
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -2052,6 +2057,7 @@ class AgentRuntimeIntegrationTest {
     fun mcpCallsFollowActiveConfirmationPolicyAndToolAuthorization(): Unit = runBlocking {
         val methods = java.util.concurrent.CopyOnWriteArrayList<String>()
         var description = "Read the map"
+        val picture = Base64.getEncoder().encodeToString(fixturePicture())
         ToolFixtureServer { request ->
             val msg = AgentJson.parse(raw = request.body, maxDepth = 32).asJsonObject
             val method = msg["method"].asString
@@ -2082,6 +2088,16 @@ class AgentRuntimeIntegrationTest {
                                 jsonObject(
                                     "type" to "text",
                                     "text" to "Map fixture result test-token"
+                                ),
+                                jsonObject(
+                                    "type" to "image",
+                                    "mimeType" to "image/png",
+                                    "data" to "invalid!!"
+                                ),
+                                jsonObject(
+                                    "type" to "image",
+                                    "mimeType" to "image/png",
+                                    "data" to picture
                                 )
                             )
                         )
@@ -2150,7 +2166,10 @@ class AgentRuntimeIntegrationTest {
                         assertTrue(
                             model.requests.last().toString().contains("Map fixture result")
                         )
-                        assertFalse(model.requests.last().toString().contains("test-token"))
+                        val sent = model.requests.last().toString()
+                        assertFalse(sent.contains("test-token"))
+                        assertFalse(sent.contains("invalid!!"))
+                        assertTrue(protocol.name, sent.contains("iVBORw0KGgo"))
                         assertEquals(index + 1, methods.count { it == "tools/call" })
                     }
                 }
@@ -2163,11 +2182,19 @@ class AgentRuntimeIntegrationTest {
                             if (round <= 2) call(tool.name, JsonObject()) else text("done")
                         AgentHttpServer.Reply(response)
                     }.use { model ->
+                        val setting =
+                            if (conversation == group) ImageInputSetting.Unsupported else ImageInputSetting.Auto
                         mManager.run(
-                            input(provider(model)).copy(
+                            input(provider(model).copy(imageInputSetting = setting)).copy(
                                 conversation = conversation,
                                 speakerName = "Alice"
                             )
+                        )
+                        val sent = model.requests.last().toString()
+                        assertTrue(sent.contains("Map fixture result"))
+                        assertEquals(
+                            if (conversation == group) 0 else 1,
+                            sent.split("base64,").size - 1
                         )
                         expectedCalls += 2
                         assertEquals(expectedCalls, methods.count { it == "tools/call" })
@@ -2218,6 +2245,113 @@ class AgentRuntimeIntegrationTest {
                 assertEquals(expectedCalls, methods.count { it == "tools/call" })
             } finally {
                 repo.delete(repo.listings().single().connection)
+            }
+        }
+    }
+
+    private fun fixturePicture(): ByteArray {
+        val bitmap = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
+        return ByteArrayOutputStream().use { output ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+            bitmap.recycle()
+            output.toByteArray()
+        }
+    }
+
+    /** 相同资源只附带一次，元数据探测和纯文本模型不携带图片。 */
+    @Test
+    fun readerProjectsImageOnceAndHonorsTextOnlyModels(): Unit = runBlocking {
+        val configs = get<ToolConfigRepository>()
+        val reader = configs.template(readUrl = true)
+        configs.save(reader)
+        mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${reader.id}")) }
+        val picture = fixturePicture()
+        ToolFixtureServer {
+            ToolFixtureServer.Reply(body = "", type = "image/png", binary = picture)
+        }.use { server ->
+            // 无扩展名的地址按实际响应处理，首轮即使图片有效也只能检查元数据。
+            for (setting in listOf(ImageInputSetting.Supported, ImageInputSetting.Unsupported)) {
+                AgentHttpServer { index, _ ->
+                    val args = jsonObject("url" to server.url + index)
+                    if (index == 1) args.add("fields", JsonArray())
+                    // 模型误把图片直链当作页面元素时，仍按响应类型处理。
+                    if (index == 2) args.add("fields", JsonArray().apply {
+                        add("alt")
+                        add("src")
+                    })
+                    AgentHttpServer.Reply(
+                        if (index <= 3) call(
+                            name = reader.name,
+                            args = args
+                        ) else text("done")
+                    )
+                }.use { model ->
+                    mManager.run(input(provider(model).copy(imageInputSetting = setting)))
+                    assertTrue(model.requests[1].toString().contains("image/png"))
+                    assertFalse(model.requests[1].toString().contains("base64,"))
+                    val supported = setting == ImageInputSetting.Supported
+                    val hint = if (supported) "Use url alone" else "Image input unavailable"
+                    assertTrue(model.requests[1].toString().contains(hint))
+                    assertEquals(supported, model.requests[2].toString().contains("base64,"))
+                    assertFalse(model.requests[2].toString().contains("invalid_tool_arguments"))
+                    val sent = model.requests.last().getAsJsonArray("messages")
+                    val expected = if (supported) 1 else 0
+                    assertTrue(
+                        mContext.cacheDir.resolve("image-requests").listFiles().orEmpty().none {
+                            it.extension in setOf("image", "source")
+                        })
+                    assertEquals(expected, sent.toString().split("base64,").size - 1)
+                    if (expected == 1) {
+                        val parts =
+                            sent.first { it.asJsonObject["content"]?.isJsonArray == true }.asJsonObject.getAsJsonArray(
+                                "content"
+                            )
+                        val url =
+                            parts.last().asJsonObject.getAsJsonObject("image_url")["url"].asString
+                        val decoded = Base64.getDecoder().decode(url.substringAfter("base64,"))
+                        val bitmap = BitmapFactory.decodeByteArray(decoded, 0, decoded.size)
+                        assertEquals(32, bitmap.width)
+                        assertEquals(24, bitmap.height)
+                        bitmap.recycle()
+                    }
+                }
+            }
+        }
+    }
+
+    /** 未知模型明确拒绝图片时按剩余预算回退，已经完成的工具不能重复调用。 */
+    @Test
+    fun rejectedVisionRetriesOnlyModelWithMetadata(): Unit = runBlocking {
+        val configs = get<ToolConfigRepository>()
+        val reader = configs.template(readUrl = true)
+        configs.save(reader)
+        mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${reader.id}")) }
+        ToolFixtureServer {
+            ToolFixtureServer.Reply(body = "", type = "image/png", binary = fixturePicture())
+        }.use { server ->
+            AgentHttpServer { index, _ ->
+                when (index) {
+                    1 -> AgentHttpServer.Reply(
+                        call(
+                            name = reader.name,
+                            args = jsonObject("url" to server.url)
+                        )
+                    )
+
+                    2 -> AgentHttpServer.Reply(
+                        body = """{"error":{"code":"vision_not_supported"}}""",
+                        status = 400
+                    )
+
+                    else -> AgentHttpServer.Reply(text("done"))
+                }
+            }.use { model ->
+                mManager.run(input(provider(model)))
+                assertEquals(1, server.requests.size)
+                assertEquals(3, model.requests.size)
+                assertTrue(model.requests[1].toString().contains("base64,"))
+                assertFalse(model.requests[2].toString().contains("base64,"))
+                assertTrue(model.requests[2].toString().contains("image/png"))
             }
         }
     }

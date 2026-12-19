@@ -97,7 +97,10 @@ internal object ToolWireRequest {
         val projected =
             if (request.choice == LLMToolChoice.None) request.copy(tools = emptyList()) else request
         val payload = base(effective, projected, stream, image)
-        codec(provider.protocol).extend(payload, projected)
+        val imageCodec = ImageContentCodec(effective)
+        codec(provider.protocol).extend(payload = payload, request = projected) { reference ->
+            imageCodec.encode(image = reference, marker = image(reference))
+        }
         val merged = parseObject(
             mergeRequestBodyExtensionsJson(
                 payload.toString(),
@@ -114,7 +117,7 @@ internal object ToolWireRequest {
                 merged, effective.model, toolTurn = true,
             )
 
-            LLMProviderProtocol.Gemini -> if (request.base.messages.any { it.images.isNotEmpty() }) {
+            LLMProviderProtocol.Gemini -> if (request.images.isNotEmpty()) {
                 merged.applyLegacyGeminiImageOptions(effective)
             }
 

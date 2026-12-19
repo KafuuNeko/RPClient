@@ -78,10 +78,10 @@ internal class WebPageReader private constructor(
                         "nonce",
                         "srcdoc"
                     )
-                } || selector.isEmpty() && fields.isNotEmpty())) {
+                })) {
                 throw ToolPreparationException(
                     code = ToolErrorCode.INVALID_TOOL_ARGUMENTS,
-                    hint = "Use select with text or public attribute names, or fields=[] for metadata."
+                    hint = "Use url alone for images. For HTML, use select with text or public attributes."
                 )
             }
             return WebPageReader(
@@ -111,6 +111,15 @@ internal class WebPageReader private constructor(
                 else -> ToolErrorCode.HTTP_STATUS_ERROR
             }
             return ToolResult.RecoverableError(code = code, httpStatus = payload.status)
+        }
+        // 响应类型在请求后才能确定。图片直链不需要 HTML 选择器，空字段数组仍只探测元数据。
+        if (!metadataOnly && !mFields.isNullOrEmpty() && mSelector.isEmpty() &&
+            !payload.contentType.startsWith("image/")
+        ) {
+            return ToolResult.RecoverableError(
+                code = ToolErrorCode.INVALID_TOOL_ARGUMENTS,
+                hint = "Use url alone to read content. HTML fields require select."
+            )
         }
         if (payload.metadataOnly || metadataOnly) return session.metadata(data)
         // 普通正文不重复传输请求中的长地址，提取到的链接已解析为绝对地址。

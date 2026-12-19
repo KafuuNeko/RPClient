@@ -371,16 +371,25 @@ object ToolConfigCodec {
         effect: ToolEffect,
         digest: String
     ): AgentToolDefinition {
+        // 读取行为由客户端决定，既有模板也要获得参数约束，保留用户填写的说明。
+        val properties = schema.properties.toMutableMap()
+        if (tool.kind == HttpToolKind.ReadUrl) {
+            val fields = properties["fields"]
+            if (fields != null && fields.description.isBlank()) {
+                properties["fields"] =
+                    fields.copy(description = "Omit for images. [] = metadata only.")
+            }
+        }
         // 本地翻页会重新发送 HTTP 请求，写操作绝不能向模型提供此参数。
-        val pagedSchema = if (effect == ToolEffect.ExternalWrite) schema else schema.copy(
-            properties = schema.properties + ("page_offset" to ToolSchema(
+        if (effect != ToolEffect.ExternalWrite) {
+            properties["page_offset"] = ToolSchema(
                 type = ToolSchema.Type.Integer, minimum = 0.0, maximum = 2_097_152.0,
                 description = "Use nextPageOffset to continue.",
-            ))
-        )
+            )
+        }
         return AgentToolDefinition(
             toolId = "http.${tool.id}", name = tool.name, contractVersion = 1,
-            description = tool.description, parameters = pagedSchema,
+            description = tool.description, parameters = schema.copy(properties = properties),
             effect = effect,
             external = true,
             configurationDigest = digest,

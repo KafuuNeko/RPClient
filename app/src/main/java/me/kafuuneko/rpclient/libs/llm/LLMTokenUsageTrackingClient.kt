@@ -64,7 +64,7 @@ internal class LLMTokenUsageTrackingClient(
         trySaveRecord(
             request.base, turn.model, streaming, turn.continuation.toString(), turn.usage, start,
             inputEstimate = tokenizer.countText(projection)
-                .toLong() + tokenizer.countImages(request.base.messages.flatMap { it.images }),
+                .toLong() + tokenizer.countImages(request.images),
             runId = request.runId
         )
     }

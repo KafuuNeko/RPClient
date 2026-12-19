@@ -458,7 +458,8 @@ class McpRepository(
             currentCoroutineContext().ensureActive()
             try {
                 val terminal = client.call(tool, args)
-                runCatching { client.result(tool, terminal) }.getOrElse {
+                runCatching { client.result(tool = tool, terminal = terminal) }.getOrElse {
+                    if (it is CancellationException) throw it
                     ToolResult.RecoverableError(
                         code = "mcp_invalid_result",
                         confirmedTerminal = true,

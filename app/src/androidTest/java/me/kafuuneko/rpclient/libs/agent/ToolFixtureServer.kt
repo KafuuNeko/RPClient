@@ -16,7 +16,12 @@ import okio.source
 /** HTTP 工具合成服务，区分目标、认证与请求体，支持 JSON 和 HTML。 */
 internal class ToolFixtureServer(private val respond: (Request) -> Reply) : AutoCloseable {
     data class Request(val target: String, val headers: Map<String, String>, val body: String)
-    data class Reply(val body: String, val type: String = "application/json", val status: Int = 200)
+    data class Reply(
+        val body: String,
+        val type: String = "application/json",
+        val status: Int = 200,
+        val binary: ByteArray? = null
+    )
 
     private val mListener = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
     private val mClients = CopyOnWriteArrayList<Socket>()
@@ -42,7 +47,7 @@ internal class ToolFixtureServer(private val respond: (Request) -> Reply) : Auto
                 )
                 requests.add(request)
                 val reply = respond(request)
-                val bytes = reply.body.toByteArray()
+                val bytes = reply.binary ?: reply.body.toByteArray()
                 client.getOutputStream().apply {
                     write("HTTP/1.1 ${reply.status} Fixture\r\nContent-Type: ${reply.type}\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
                     write(bytes)

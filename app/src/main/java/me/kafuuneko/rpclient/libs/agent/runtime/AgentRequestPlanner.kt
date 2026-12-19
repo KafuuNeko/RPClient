@@ -159,7 +159,7 @@ internal class AgentRequestPlanner(
             canReduce = { effects[it] == ToolEffect.ReadOnly && latest.turn.calls[it].name != ToolDiscovery.ID },
             cost = ::cost
         )
-        if (latest.results.any { it.has("textOffset") }) {
+        if (latest.resultImages == null && latest.results.any { it.has("textOffset") }) {
             val fitted = page(latest)
             if (cost(fitted) <= limit && fitted.results.any { it.has("textOffset") }) return older + fitted
         }
@@ -171,8 +171,11 @@ internal class AgentRequestPlanner(
             older[index] = reduced
             if (cost(latest) <= limit) return older + latest
         }
+        // 最后一批图片放不下时优先保留工具文本和元数据。
+        val textOnly = latest.copy(resultImages = null)
+        if (cost(textOnly) <= limit) return older + textOnly
         // 写入返回过大时仅精简数据，不能把已经成功的动作报告为可重试错误。
-        val bounded = latest.copy(results = latest.results.mapIndexed { index, result ->
+        val bounded = textOnly.copy(results = latest.results.mapIndexed { index, result ->
             if (effects[index] == ToolEffect.ExternalWrite) withoutPayload(result) else result
         })
         return older + page(bounded)
@@ -204,7 +207,7 @@ internal class AgentRequestPlanner(
             if (!minimumReply && mTokenizer.countText(result.toString()) <= MIN_EXCHANGE_TOKENS) return@mapIndexed result
             withoutPayload(result)
         }
-        return exchange.copy(results = results)
+        return exchange.copy(results = results, resultImages = null)
     }
 
     private fun withoutPayload(result: JsonObject): JsonObject {

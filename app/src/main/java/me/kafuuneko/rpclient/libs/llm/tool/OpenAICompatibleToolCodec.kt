@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.parseOpenAIUsage
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
@@ -19,7 +20,11 @@ import me.kafuuneko.rpclient.utils.jsonObject
 /** Chat Completions 原生函数轮次，保留 reasoning_content 供推理模型续接。 */
 internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
     /** 将冻结工具及已完成交换按协议原序编码，assistant 后紧随对应 tool 结果。 */
-    override fun extend(payload: JsonObject, request: LLMToolGenerationRequest) {
+    override fun extend(
+        payload: JsonObject,
+        request: LLMToolGenerationRequest,
+        image: (LLMImageReference) -> JsonObject
+    ) {
         // 工具结果必须保持调用位置，不能改变已经发送的前缀。
         request.checkExchanges()
         val messages = payload.history("messages")
@@ -34,6 +39,11 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
                         "content" to result.toString()
                     )
                 )
+            }
+            if (!exchange.resultImages.isNullOrEmpty()) {
+                val parts = JsonArray()
+                exchange.appendImages(parts = parts, image = image)
+                messages.add(jsonObject("role" to "user", "content" to parts))
             }
         }
         appendInstruction(messages, request.tailInstruction)

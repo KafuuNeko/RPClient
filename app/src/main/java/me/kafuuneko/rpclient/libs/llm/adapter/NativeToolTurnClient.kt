@@ -47,7 +47,7 @@ internal class NativeToolTurnClient(
                 .requireValidToolTurn()
         } catch (error: Throwable) {
             failure = error
-            throw if (request.base.messages.any { it.images.isNotEmpty() }) mCapabilities.recordFailure(
+            throw if (request.images.isNotEmpty()) mCapabilities.recordFailure(
                 mProvider.copy(model = model),
                 error
             ) else error
@@ -83,7 +83,7 @@ internal class NativeToolTurnClient(
             emit(LLMToolStreamEvent.Finished(turn))
         } catch (error: Throwable) {
             log?.addError(error.message)
-            throw if (request.base.messages.any { it.images.isNotEmpty() }) mCapabilities.recordFailure(
+            throw if (request.images.isNotEmpty()) mCapabilities.recordFailure(
                 mProvider.copy(model = model),
                 error
             ) else error
@@ -108,7 +108,7 @@ internal class NativeToolTurnClient(
         stream: Boolean
     ): LLMHttpRequest {
         val provider = mProvider.copy(model = request.base.model ?: mProvider.model)
-        if (request.base.messages.any { it.images.isNotEmpty() }) mCapabilities.requireImages(
+        if (request.images.isNotEmpty()) mCapabilities.requireImages(
             provider
         )
         val wire = MultimodalWireCodec(provider)

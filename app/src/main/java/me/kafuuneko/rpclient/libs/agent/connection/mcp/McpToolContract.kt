@@ -5,6 +5,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import java.util.Base64
+import kotlinx.coroutines.currentCoroutineContext
 import me.kafuuneko.rpclient.libs.agent.connection.ToolJsonPointer
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
@@ -14,7 +15,10 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
+import me.kafuuneko.rpclient.libs.media.ToolImageSession
 import me.kafuuneko.rpclient.libs.room.entity.McpConnection
+import me.kafuuneko.rpclient.libs.room.model.MessageImagePolicy
 import me.kafuuneko.rpclient.utils.jsonObject
 
 /**
@@ -116,13 +120,13 @@ internal class McpToolContract(
     /**
      * 解析远端已返回的匹配终态结果，对文本与结构化内容执行脱敏和有界裁剪。
      * - 遇到 input_required 或 isError 返回已确认终态的可恢复错误。
-     * - 二进制图片、音频与资源仅保留类型摘要，绝不自动发起二次抓取。
+     * - 内联图片经验证后作为临时附件，其余非文本内容只保留类型，不发起二次抓取。
      *
      * @param message JSON-RPC result 对象。
      * @param redact 连接级凭据与会话脱敏函数。
      * @return 供 Agent 工具执行器回填模型的 [ToolResult]。
      */
-    fun result(
+    suspend fun result(
         message: JsonObject,
         redact: (JsonElement) -> JsonElement,
     ): ToolResult {
@@ -165,6 +169,8 @@ internal class McpToolContract(
         // 将内容块和结构化结果限制在安全字符预算内，并按字符边界截断避免拆断代理对。
         var remaining = MAX_RESULT_CHARS
         var truncated = false
+        val session = currentCoroutineContext()[ToolImageSession]?.takeIf { it.enabled }
+        val images = mutableListOf<LLMImageReference>()
         val items = JsonArray()
         blocks?.forEach { block ->
             if (items.size() >= MAX_RESULT_BLOCKS) {
@@ -175,6 +181,16 @@ internal class McpToolContract(
             val type = when (val rawType = item.stringOrNull("type")) {
                 "text", "image", "audio", "resource", "resource_link" -> rawType
                 else -> "unsupported"
+            }
+            // 只解析标准图片块，绝不将 Base64 当作文本交给模型或写入账本。
+            if (type == "image" && session != null && images.size < MessageImagePolicy.MAX_IMAGES_PER_MESSAGE) {
+                val encoded = item.stringOrNull("data")
+                val bytes = try {
+                    encoded?.let { Base64.getDecoder().decode(it) }
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+                bytes?.let { session.prepare(it) }?.let { images.add(it) }
             }
             items.add(
                 jsonObject("type" to type).apply {
@@ -208,7 +224,7 @@ internal class McpToolContract(
         }
         val data = jsonObject("content" to items)
         structuredToInclude?.let { data.add("structuredContent", it) }
-        return ToolResult.Success(data, truncated = truncated)
+        return ToolResult.Success(data = data, truncated = truncated, images = images)
     }
 
     private fun takeSafeChars(text: String, limit: Int): String {

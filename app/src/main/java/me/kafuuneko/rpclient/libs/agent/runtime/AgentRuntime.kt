@@ -23,9 +23,14 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
+import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
+import me.kafuuneko.rpclient.libs.llm.ImageRequestException
+import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
 import me.kafuuneko.rpclient.libs.llm.LLMHttpStatusException
+import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
@@ -36,10 +41,13 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.llm.model.isTruncated
 import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
+import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
+import me.kafuuneko.rpclient.libs.media.ToolImageSession
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
+import me.kafuuneko.rpclient.libs.room.model.MessageImagePolicy
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 
@@ -59,6 +67,8 @@ class AgentRuntime(
     private val mCommitter: AgentReplyCommitter,
     private val mTokenizers: PromptTokenizerRegistry,
     private val mProgress: AgentProgressStore,
+    private val mImages: MessageImageRuntime,
+    private val mCapabilities: ImageInputCapabilityResolver,
 ) {
     private val mPartials = ConcurrentHashMap<String, AgentPartialReply>()
 
@@ -109,16 +119,26 @@ class AgentRuntime(
         initial: AgentRuntimeCheckpoint
     ): AgentTurnPlan {
         val tokenizer = mTokenizers.resolve(initial.plan.input.provider)
-        val hosted = ToolWireRequest.hostedToolNames(initial.plan.input.provider.toConfig())
-        return withContext(WebToolSession(hostedNames = hosted, mCount = tokenizer::countText)) {
-            executeLoop(token, initial)
+        val input = initial.plan.input
+        val provider =
+            input.provider.toConfig().copy(model = input.request.model ?: input.provider.model)
+        val web = WebToolSession(
+            hostedNames = ToolWireRequest.hostedToolNames(provider),
+            mCount = tokenizer::countText
+        )
+        val vision = mCapabilities.resolve(provider) != ImageInputSetting.Unsupported
+        return ToolImageSession(mRuntime = mImages, enabled = vision).use { images ->
+            withContext(web + images) {
+                executeLoop(token = token, initial = initial, images = images)
+            }
         }
     }
 
     /** 只在当前运行的协程内共享网页读取快照。 */
     private suspend fun executeLoop(
         token: AgentExecutionToken,
-        initial: AgentRuntimeCheckpoint
+        initial: AgentRuntimeCheckpoint,
+        images: ToolImageSession,
     ): AgentTurnPlan {
         val planner =
             AgentRequestPlanner(mComposer, mTokenizers.resolve(initial.plan.input.provider))
@@ -140,7 +160,29 @@ class AgentRuntime(
             // 检查器、恢复和实际发送共用同一个已通过硬上限校验的版本。
             if (checkpoint.batches.isNotEmpty()) save(token, checkpoint)
             mComposer.recordProjection(projection)
-            val turn = requestModel(token, plan, request, projection.tokens, policy)
+            val turn = try {
+                requestModel(
+                    token = token,
+                    plan = plan,
+                    request = request,
+                    inputTokens = projection.tokens,
+                    policy = policy
+                )
+            } catch (error: ImageRequestException) {
+                // 服务端明确拒绝视觉时只重排模型请求，不重复派发工具，也不静默丢弃用户附件。
+                if (request.exchanges.none { it.resultImages != null }) throw error
+                if (error.failure == ImageRequestFailure.Unsupported && request.base.messages.any { it.images.isNotEmpty() }) throw error
+                if (error.failure !in setOf(
+                        ImageRequestFailure.Unsupported,
+                        ImageRequestFailure.TooLarge
+                    )
+                ) throw error
+                images.enabled = false
+                checkpoint = checkpoint.copy(batches = checkpoint.batches.map { batch ->
+                    batch.copy(exchange = batch.exchange.copy(resultImages = null))
+                })
+                continue
+            }
             // 正文完成即提交消息及提案；工具调用只在非收尾轮进入待办检查点。
             if (turn.calls.isEmpty()) {
                 mRuns.transition(token, AgentRunState.Committing)
@@ -185,9 +227,17 @@ class AgentRuntime(
             }
         }
 
-        fun completed(results: List<JsonObject>) = checkpoint.copy(
+        fun completed(
+            results: List<JsonObject>,
+            images: Map<Int, List<LLMImageReference>>? = null
+        ) = checkpoint.copy(
             batches = checkpoint.batches + AgentToolBatch(
-                LLMToolExchange(pending, results, checkpoint.pendingInstruction), effects
+                exchange = LLMToolExchange(
+                    turn = pending,
+                    results = results,
+                    instructionBefore = checkpoint.pendingInstruction,
+                    resultImages = images
+                ), effects = effects
             ),
             pending = null, pendingStepId = 0, pendingInstruction = ""
         )
@@ -200,7 +250,35 @@ class AgentRuntime(
             val budget = requestBudget(token, mRuns.policy())
             budget.requireReply(plan, planner.minimumReplyTokens(completed(minimum)))
         }
-        return completed(results)
+        return completed(
+            results = results.map(ToolResultCodec::encode),
+            images = selectImages(checkpoint = checkpoint, results = results)
+        )
+    }
+
+    /** 同一资源只附带一次，优先保留用户附件，按 Base64 膨胀比例预留请求体空间。 */
+    private fun selectImages(
+        checkpoint: AgentRuntimeCheckpoint,
+        results: List<ToolResult>,
+    ): Map<Int, List<LLMImageReference>>? {
+        if (results.none { it is ToolResult.Success && it.images.isNotEmpty() }) return null
+        val plan = checkpoint.plan
+        val existing =
+            plan.input.request.messages.flatMap { it.images } + checkpoint.exchanges.flatMap { it.images }
+        val seen = existing.toMutableSet()
+        var remaining = MessageImagePolicy.MAX_IMAGES_PER_REQUEST - existing.size
+        var bytes = MessageImagePolicy.MAX_REQUEST_BYTES * 3 / 4 - existing.sumOf { it.byteCount }
+        val attachments = mutableMapOf<Int, List<LLMImageReference>>()
+        results.forEachIndexed { index, result ->
+            val kept = (result as? ToolResult.Success)?.images.orEmpty().filter { image ->
+                if (remaining <= 0 || image.byteCount > bytes || !seen.add(image)) return@filter false
+                remaining--
+                bytes -= image.byteCount
+                true
+            }
+            if (kept.isNotEmpty()) attachments[index] = kept
+        }
+        return attachments.ifEmpty { null }
     }
 
     /** 仅由撤权事务使用已冻结并清洗的停止快照，不提交任何未决工具提案。 */
@@ -270,40 +348,18 @@ class AgentRuntime(
         if (request.choice == LLMToolChoice.None && plan.input.replacingMessageId == null) {
             mPartials[token.conversation.key] = AgentPartialReply(token, plan, "")
         }
-        // Auto 轮可能先输出文字再调用工具，过程预览不能成为停止后保存的角色消息。
-        val turn = withinActiveBudget(
-            token = token,
-            policy = policy,
-            schedule = plan.input.groupSchedule
-        ) {
-            if (!plan.input.streaming) mLLM.generateToolTurn(plan.input.provider, request)
-            else {
-                var finished: LLMToolTurn? = null
-                mLLM.streamToolTurn(plan.input.provider, request).collect { event ->
-                    when (event) {
-                        is LLMToolStreamEvent.Finished -> finished = event.turn
-                        is LLMToolStreamEvent.Preview -> {
-                            // 可保存的正文先写入停止快照，再通知页面显示。
-                            if (!event.reasoning) mPartials.computeIfPresent(
-                                token.conversation.key
-                            ) { _, partial -> partial.copy(content = partial.content + event.text) }
-                            mProgress.append(
-                                token.conversation,
-                                token.runId,
-                                event.text,
-                                event.reasoning
-                            )
-                        }
-
-                        LLMToolStreamEvent.ToolCallStarted -> {
-                            mPartials.remove(token.conversation.key)
-                        }
-
-                        LLMToolStreamEvent.Connected -> Unit
-                    }
-                }
-                finished ?: throw AgentRuntimeException("stream_interrupted")
-            }
+        val turn = try {
+            generateTurn(token = token, plan = plan, policy = policy, request = request)
+        } catch (error: ImageRequestException) {
+            // 失败的请求也占用一次机会，重试仍须通过运行与群聊的剩余额度检查。
+            mRuns.completeRequest(
+                token = token,
+                stepId = step,
+                tokens = inputTokens,
+                activeMillis = (System.nanoTime() - start) / 1_000_000,
+                outcomeCode = "image_rejected"
+            )
+            throw error
         }
         // 完整正文以协议终态为准，按服务端上报或同源估算核销本步用量。
         if (turn.calls.isEmpty()) mPartials.computeIfPresent(token.conversation.key) { _, partial ->
@@ -326,6 +382,52 @@ class AgentRuntime(
         return turn
     }
 
+    /** 流式请求区分过程预览和可保存的最终正文，非流式请求共用主动耗时限制。 */
+    private suspend fun generateTurn(
+        token: AgentExecutionToken,
+        plan: AgentTurnPlan,
+        policy: AgentPolicy,
+        request: LLMToolGenerationRequest,
+    ): LLMToolTurn = withinActiveBudget(
+        token = token,
+        policy = policy,
+        schedule = plan.input.groupSchedule
+    ) {
+        // Auto 轮可能先输出文字再调用工具，过程预览不能成为停止后保存的角色消息。
+        if (!plan.input.streaming) mLLM.generateToolTurn(
+            provider = plan.input.provider,
+            request = request
+        )
+        else {
+            var finished: LLMToolTurn? = null
+            mLLM.streamToolTurn(provider = plan.input.provider, request = request)
+                .collect { event ->
+                    when (event) {
+                        is LLMToolStreamEvent.Finished -> finished = event.turn
+                        is LLMToolStreamEvent.Preview -> {
+                            // 可保存的正文先写入停止快照，再通知页面显示。
+                            if (!event.reasoning) mPartials.computeIfPresent(
+                                token.conversation.key
+                            ) { _, partial -> partial.copy(content = partial.content + event.text) }
+                            mProgress.append(
+                                conversation = token.conversation,
+                                runId = token.runId,
+                                text = event.text,
+                                reasoning = event.reasoning
+                            )
+                        }
+
+                        LLMToolStreamEvent.ToolCallStarted -> {
+                            mPartials.remove(token.conversation.key)
+                        }
+
+                        LLMToolStreamEvent.Connected -> Unit
+                    }
+                }
+            finished ?: throw AgentRuntimeException("stream_interrupted")
+        }
+    }
+
     /** 按冻结工具定义构造调用批次并交由执行器派发，遇等待态或致命错误立即中止后续调用。 */
     private suspend fun executeTools(
         token: AgentExecutionToken,
@@ -333,7 +435,7 @@ class AgentRuntime(
         pending: LLMToolTurn,
         policy: AgentPolicy,
         beforeExternalWrite: suspend (List<ToolResult>) -> Unit,
-    ): List<JsonObject> {
+    ): List<ToolResult> {
         mRuns.transition(token, AgentRunState.ExecutingTools)
         // 按本轮冻结指纹查找每个工具定义，运行中改配置不能悄悄改变并发判定或契约。
         val plan = checkpoint.plan
@@ -378,7 +480,7 @@ class AgentRuntime(
             throw AgentWaitingForUser()
         }
         mRuns.completeTools(token, checkpoint.pendingStepId)
-        return results.map(ToolResultCodec::encode)
+        return results
     }
 
     /** 仅在本地重排会舍弃大段可摘要历史且仍能继续工具时，尝试一次付费压缩。 */

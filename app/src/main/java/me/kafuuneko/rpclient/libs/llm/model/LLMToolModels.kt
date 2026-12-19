@@ -29,8 +29,12 @@ data class LLMToolTurn(
 data class LLMToolExchange(
     val turn: LLMToolTurn,
     val results: List<JsonObject>,
-    val instructionBefore: String = ""
-)
+    val instructionBefore: String = "",
+    /** 按调用下标关联临时附件，恢复检查点时仅保留原有 JSON 元数据。 */
+    @Transient val resultImages: Map<Int, List<LLMImageReference>>? = null,
+) {
+    val images: List<LLMImageReference> get() = resultImages.orEmpty().values.flatten()
+}
 
 /** 基础请求沿用图文消息；工具交换不引入新的持久化消息角色。 */
 data class LLMToolGenerationRequest(
@@ -41,7 +45,9 @@ data class LLMToolGenerationRequest(
     val systemPromptApplied: Boolean = false,
     val runId: String? = null,
     val tailInstruction: String = "",
-)
+) {
+    val images: List<LLMImageReference> get() = base.messages.flatMap { it.images } + exchanges.flatMap { it.images }
+}
 
 /** 高频预览不承诺最终正文；只有 Finished 内的完整轮次可以交给执行器。 */
 sealed interface LLMToolStreamEvent {

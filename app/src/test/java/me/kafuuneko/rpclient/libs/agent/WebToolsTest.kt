@@ -127,6 +127,25 @@ class WebToolsTest {
         assertTrue(text.contains("https://example.com/file"))
     }
 
+    /** 图片直链容忍多余属性，但 HTML 仍需要指定要读取的元素。 */
+    @Test
+    fun directImagesIgnoreHtmlFieldsWithoutWeakeningHtmlValidation() {
+        val reader = WebPageReader.parse(ToolConfigCodec.parse("""{"fields":["alt","src"]}"""))
+        fun render(type: String) = reader.render(
+            payload = ToolHttpPayload(
+                text = "",
+                contentType = type,
+                metadataOnly = type == "image/jpeg"
+            ),
+            session = mSession,
+            html = mHtml
+        )
+        assertTrue(render("image/jpeg") is ToolResult.Success)
+        val error = render("text/html") as ToolResult.RecoverableError
+        assertEquals(ToolErrorCode.INVALID_TOOL_ARGUMENTS, error.code)
+        assertFalse(error.hint.orEmpty().contains("fields=[]"))
+    }
+
     /** 严格限制脚本、复杂选择器和敏感表单读取，失败时不发请求。 */
     @Test
     fun rejectsUnsafeQueriesBeforeFetch() {

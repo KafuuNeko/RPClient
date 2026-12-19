@@ -223,8 +223,8 @@ internal class McpClient(
      * @param terminal 已收到的匹配终态 result 对象。
      * @return 供 Agent 工具执行器使用的受限结果。
      */
-    fun result(tool: McpToolContract, terminal: JsonObject): ToolResult =
-        tool.result(terminal) { element -> mEndpoint.redact(element, mSession) }
+    suspend fun result(tool: McpToolContract, terminal: JsonObject): ToolResult =
+        tool.result(message = terminal) { element -> mEndpoint.redact(element, mSession) }
 
     /** 释放旧版 SSE 长连接句柄。 */
     override fun close() {
