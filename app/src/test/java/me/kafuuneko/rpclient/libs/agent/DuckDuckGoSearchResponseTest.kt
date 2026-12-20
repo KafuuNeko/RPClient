@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent
 
-import me.kafuuneko.rpclient.libs.agent.connection.HtmlAdapter
+import me.kafuuneko.rpclient.libs.agent.connection.DefaultSearchToolPresets
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolMapping
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
@@ -12,6 +13,8 @@ import org.junit.Test
 
 /** 校验 DuckDuckGo HTML 响应与通用 HTTP 投影的兼容性。 */
 class DuckDuckGoSearchResponseTest {
+    private val mMapping = HttpToolConfigCodec.mapping(DefaultSearchToolPresets.tool.mappingJson)
+
     /** 自然结果应输出原始目标与净化后的文本，并忽略广告和非网页链接。 */
     @Test
     fun extractsOrganicSearchResults() {
@@ -27,12 +30,8 @@ class DuckDuckGoSearchResponseTest {
             </div>
         """.trimIndent()
         val result = HttpToolResultCodec.map(
-            ToolHttpPayload(body, "text/html"),
-            HttpToolMapping(
-                htmlAdapter = HtmlAdapter.DuckDuckGo,
-                responsePath = "/items",
-                fields = mapOf("title" to "/title", "url" to "/link", "summary" to "/description"),
-            ),
+            ToolHttpPayload(body, "text/html", finalUrl = "https://html.duckduckgo.com/html/"),
+            mMapping,
             offset = 0,
         ) as ToolResult.Success
         assertTrue(result.data["untrusted"].asBoolean)
@@ -49,7 +48,7 @@ class DuckDuckGoSearchResponseTest {
             """<form id="challenge-form" action="//duckduckgo.com/anomaly.js?sv=html"></form>"""
         val result = HttpToolResultCodec.map(
             ToolHttpPayload(body, "text/html", status = 202),
-            HttpToolMapping(responsePath = "/items", htmlAdapter = HtmlAdapter.DuckDuckGo),
+            mMapping,
             offset = 0,
         ) as ToolResult.RecoverableError
         assertEquals(ToolErrorCode.HTTP_RATE_LIMITED, result.code)

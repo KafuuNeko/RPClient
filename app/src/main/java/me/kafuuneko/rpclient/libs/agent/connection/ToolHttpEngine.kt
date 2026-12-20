@@ -332,8 +332,10 @@ class ToolHttpEngine(
         }
         val contentType =
             response.body?.contentType()?.let { "${it.type}/${it.subtype}" }.orEmpty().lowercase()
+        // 字段转换只需要最终路径，避免将认证查询参数带入相对链接。
+        val finalUrl = if (readUrl) response.request.url.toString() else
+            response.request.url.newBuilder().query(null).fragment(null).build().toString()
         // 只对已启用视觉的动态读取下载图片，探测、错误页及其他二进制响应仍只读头。
-        val finalUrl = if (readUrl) response.request.url.toString() else null
         val textual = contentType in setOf(
             "text/plain",
             "text/markdown",

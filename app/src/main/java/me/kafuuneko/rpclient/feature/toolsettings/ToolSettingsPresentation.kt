@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.agent.connection.compactSearchHit
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
@@ -83,6 +85,7 @@ internal fun validationErrorResource(error: Exception): Int {
             R.string.tool_settings_error_invalid_connection
 
         ToolErrorCode.INVALID_SCHEMA -> R.string.tool_settings_error_invalid_schema
+        ToolErrorCode.INVALID_SELECTOR -> R.string.tool_settings_invalid_css
         ToolErrorCode.INVALID_MAPPING -> R.string.tool_settings_error_invalid_mapping
         ToolErrorCode.CONNECTION_IN_USE_BODY_BINDING -> R.string.tool_settings_error_connection_body_conflict
         ToolErrorCode.MISSING_CONNECTION -> R.string.tool_settings_needs_configuration
@@ -110,4 +113,29 @@ internal fun testErrorResource(code: String): Int = when (code) {
         R.string.tool_settings_mapping_failed
 
     else -> R.string.tool_settings_test_failed
+}
+
+/** 与搜索调度共用链接过滤和文本裁剪，只预览首批可用条目。 */
+internal fun searchPreview(response: ToolResult.Success, allowPrivate: Boolean): ToolResult {
+    val items = response.data.getAsJsonArray("items")
+    val hits = items.mapNotNull {
+        if (it.isJsonObject) compactSearchHit(it.asJsonObject, allowPrivate) else null
+    }
+    if (!items.isEmpty && hits.isEmpty()) return ToolResult.RecoverableError(ToolErrorCode.HTTP_MAPPING_MISSING)
+    val data = JsonObject().apply {
+        response.data["httpStatus"]?.let { add("httpStatus", it) }
+        add("items", JsonArray().apply { hits.take(5).forEach { add(it) } })
+    }
+    return response.copy(data = data, truncated = response.truncated || hits.size > 5)
+}
+
+/** 预览只显示有界字段，不复制响应正文、游标和工具内部元数据。 */
+internal fun previewRows(data: JsonObject): String {
+    val items = data.getAsJsonArray("items") ?: return ""
+    if (items.isEmpty) return "[]"
+    return items.joinToString("\n\n") { row ->
+        if (row.isJsonObject) row.asJsonObject.entrySet().joinToString("\n") { (name, value) ->
+            name + "  " + if (value.isJsonPrimitive) value.asString else value.toString()
+        } else row.toString()
+    }
 }

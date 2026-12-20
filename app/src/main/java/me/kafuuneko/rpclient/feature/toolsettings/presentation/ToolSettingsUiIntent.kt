@@ -1,7 +1,7 @@
 package me.kafuuneko.rpclient.feature.toolsettings.presentation
 
 import android.net.Uri
-import me.kafuuneko.rpclient.libs.agent.connection.HtmlAdapter
+import me.kafuuneko.rpclient.libs.agent.connection.ResponseFormat
 import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 
 /** 工具管理用户行为，按连接、工具、内置覆写、测试及导入导出清晰拆分。 */
@@ -49,6 +49,7 @@ sealed interface ToolSettingsUiIntent {
 
     // HTTP 工具管理
     data object CreateTool : ToolSettingsUiIntent
+    data object CreateSearchPreset : ToolSettingsUiIntent
     data class CreateTemplate(val readUrl: Boolean) : ToolSettingsUiIntent
     data class EditTool(val id: String) : ToolSettingsUiIntent
     data class CopyTool(val id: String) : ToolSettingsUiIntent
@@ -60,7 +61,14 @@ sealed interface ToolSettingsUiIntent {
     data class ChangeToolDescription(val value: String) : ToolSettingsUiIntent
     data class SelectToolConnection(val id: String?) : ToolSettingsUiIntent
     data class SelectSearchMode(val mode: SearchMode) : ToolSettingsUiIntent
-    data class SelectHtmlAdapter(val adapter: HtmlAdapter) : ToolSettingsUiIntent
+    data class SelectResponseFormat(val format: ResponseFormat) : ToolSettingsUiIntent
+    data class ChangeHtmlSelectors(val item: String, val empty: String, val challenge: String) :
+        ToolSettingsUiIntent
+
+    data object AddHtmlField : ToolSettingsUiIntent
+    data class UpdateHtmlField(val index: Int, val field: HtmlFieldDraft) : ToolSettingsUiIntent
+    data class RemoveHtmlField(val index: Int) : ToolSettingsUiIntent
+    data object PreviewTool : ToolSettingsUiIntent
     data class ChangeToolResponsePath(val value: String) : ToolSettingsUiIntent
     data class ChangeToolErrorPath(val value: String) : ToolSettingsUiIntent
     data class ChangeToolNextCursorPath(val value: String) : ToolSettingsUiIntent

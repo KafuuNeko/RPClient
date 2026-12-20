@@ -42,6 +42,7 @@ import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.dialog.AppInputDialog
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
 
@@ -139,7 +140,7 @@ internal fun TestToolDialog(
         dismissText = stringResource(
             id = if (dialog.running) R.string.tool_settings_test_cancel else R.string.close,
         ),
-        confirmEnabled = !dialog.running,
+        confirmEnabled = !dialog.running && (!dialog.search || dialog.arguments.isNotBlank()),
         isConfirmLoading = dialog.running,
         onConfirm = { ToolSettingsUiIntent.RunTest.emit() },
         onDismiss = {
@@ -168,7 +169,13 @@ internal fun TestToolDialog(
                     }
                 }
             }
-            RpScrollableOutlinedTextField(
+            if (dialog.search) PageOutlinedTextField(
+                value = dialog.arguments,
+                onValueChange = { ToolSettingsUiIntent.ChangeTestArguments(it).emit() },
+                label = { Text(stringResource(R.string.tool_settings_search_query)) },
+                enabled = !dialog.running, singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            ) else RpScrollableOutlinedTextField(
                 value = dialog.arguments,
                 onValueChange = { value -> ToolSettingsUiIntent.ChangeTestArguments(value).emit() },
                 label = { Text(stringResource(R.string.tool_settings_arguments)) },

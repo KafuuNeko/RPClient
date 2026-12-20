@@ -22,7 +22,8 @@ internal fun DialogSwitch(
 ) {
     // 按当前弹窗状态互斥分发至对应编辑、凭据、测试或删除确认弹窗。
     val dismiss = { ToolSettingsUiIntent.DismissDialog.emit() }
-    when (val dialog = state.dialog) {
+    val test = state.dialog as? ToolSettingsDialogState.Test
+    when (val dialog = test?.draft ?: state.dialog) {
         ToolSettingsDialogState.None -> Unit
         is ToolSettingsDialogState.DeletePolicy -> AppDangerDialog(
             onDismissRequest = dismiss,
@@ -49,6 +50,7 @@ internal fun DialogSwitch(
                 busy = state.busy,
                 emit = emit,
             )
+            if (test != null) TestToolDialog(dialog = test, emit = emit)
             // 复杂 JSON Schema 与请求体由独立全高代码编辑器承载，彻底消除表单内双层滚动打架。
             dialog.activeCodeEditor?.let { target ->
                 ToolJsonSubEditorDialog(

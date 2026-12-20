@@ -164,7 +164,7 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
                     ?: return ToolResult.RecoverableError(ToolErrorCode.HTTP_INVALID_RESPONSE)
                 // 保留原始下标，跳过无效链接时仍按上游的偏移续读。
                 val hits = items.mapIndexedNotNull { i, item ->
-                    if (item.isJsonObject) compact(
+                    if (item.isJsonObject) compactSearchHit(
                         hit = item.asJsonObject,
                         allowPrivateNetworkAccess = allowPrivateNetworkAccess
                     )?.let {
@@ -207,28 +207,28 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
             }
         }
     }
+}
 
-    /** 校验链接，保留显式投影的附加字段。完整条目仍受统一分页预算限制。 */
-    private fun compact(hit: JsonObject, allowPrivateNetworkAccess: Boolean): JsonObject? {
-        val url =
-            hit["url"]?.takeIf { it.isJsonPrimitive }?.asString?.toHttpUrlOrNull() ?: return null
-        if (!ToolNetworkPolicy.acceptsLink(
-                url = url,
-                allowPrivate = allowPrivateNetworkAccess
-            )
-        ) return null
-        return JsonObject().apply {
-            hit.entrySet().forEach { (name, value) ->
-                if (name == "url") addProperty(name, url.toString())
-                else if (value.isJsonPrimitive && value.asJsonPrimitive.isString &&
-                    !value.asString.startsWith(
-                        prefix = "https://",
-                        ignoreCase = true
-                    ) && !value.asString.startsWith(prefix = "http://", ignoreCase = true)
-                ) {
-                    addProperty(name, value.asString.webExcerpt(160))
-                } else add(name, value)
-            }
+/** 校验链接，保留显式投影的附加字段。完整条目仍受统一分页预算限制。 */
+internal fun compactSearchHit(hit: JsonObject, allowPrivateNetworkAccess: Boolean): JsonObject? {
+    val url =
+        hit["url"]?.takeIf { it.isJsonPrimitive }?.asString?.toHttpUrlOrNull() ?: return null
+    if (!ToolNetworkPolicy.acceptsLink(
+            url = url,
+            allowPrivate = allowPrivateNetworkAccess
+        )
+    ) return null
+    return JsonObject().apply {
+        hit.entrySet().forEach { (name, value) ->
+            if (name == "url") addProperty(name, url.toString())
+            else if (value.isJsonPrimitive && value.asJsonPrimitive.isString &&
+                !value.asString.startsWith(
+                    prefix = "https://",
+                    ignoreCase = true
+                ) && !value.asString.startsWith(prefix = "http://", ignoreCase = true)
+            ) {
+                addProperty(name, value.asString.webExcerpt(160))
+            } else add(name, value)
         }
     }
 }

@@ -1,7 +1,8 @@
 package me.kafuuneko.rpclient.feature.toolsettings.presentation
 
 import androidx.annotation.StringRes
-import me.kafuuneko.rpclient.libs.agent.connection.HtmlAdapter
+import me.kafuuneko.rpclient.libs.agent.connection.HtmlField
+import me.kafuuneko.rpclient.libs.agent.connection.ResponseFormat
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
@@ -54,6 +55,7 @@ data class ToolSettingsContentState(
     val tab: ToolSettingsTab = ToolSettingsTab.Tools,
     val policies: List<AgentPolicyItem> = emptyList(),
     val tools: List<HttpToolListItem> = emptyList(),
+    val searchPresetName: String = "",
     val connections: List<ToolConnectionListItem> = emptyList(),
     val builtins: List<BuiltinToolListItem> = emptyList(),
 ) {
@@ -181,7 +183,8 @@ sealed interface ToolSettingsDialogState {
         val parametersJson: String = """{"type":"object","properties":{}}""",
         val parameterSummary: List<String> = emptyList(),
         val searchMode: SearchMode = SearchMode.None,
-        val htmlAdapter: HtmlAdapter = HtmlAdapter.None,
+        val format: ResponseFormat = ResponseFormat.Auto,
+        val html: HtmlDraft = HtmlDraft(),
         val responsePath: String = "",
         val errorPath: String = "",
         val nextCursorPath: String = "",
@@ -222,6 +225,9 @@ sealed interface ToolSettingsDialogState {
     data class Test(
         val toolId: String,
         val toolName: String,
+        val draft: ToolEditor? = null,
+        val connectionDigest: String? = null,
+        val search: Boolean = false,
         val kind: String = HttpToolKind.Http,
         val destination: String = "",
         val parameterHints: List<String> = emptyList(),
@@ -252,3 +258,13 @@ data class BuiltinDefaultDraft(
     val originalValue: String,
     val numeric: Boolean,
 )
+
+/** 暂存未填完的规则，切换响应格式时保留另一种格式的草稿。 */
+data class HtmlDraft(
+    val item: String = "",
+    val empty: String = "",
+    val challenge: String = "",
+    val fields: List<HtmlFieldDraft> = emptyList(),
+)
+
+data class HtmlFieldDraft(val name: String = "", val rule: HtmlField = HtmlField())

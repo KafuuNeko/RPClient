@@ -5,7 +5,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import me.kafuuneko.rpclient.libs.agent.connection.HtmlAdapter
 import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import me.kafuuneko.rpclient.libs.agent.connection.WebToolSession
 import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
@@ -21,6 +20,8 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigurationStatus
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
+import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
@@ -163,8 +164,8 @@ class DefaultSearchToolsTest {
                 val rebound = requireNotNull(configs.tool(tool.id))
                 assertEquals(SearchMode.Manual, mode(rebound.mappingJson))
                 assertEquals(
-                    HtmlAdapter.DuckDuckGo,
-                    HttpToolConfigCodec.mapping(rebound.mappingJson).htmlAdapter
+                    HttpToolConfigCodec.mapping(tool.mappingJson).html,
+                    HttpToolConfigCodec.mapping(rebound.mappingJson).html
                 )
                 // 名称只负责展示和选择。普通工具不会因为使用旧前缀而加入搜索。
                 suspend fun project() = WebSearchPlan.project(
@@ -205,6 +206,33 @@ class DefaultSearchToolsTest {
                 assertEquals("Android & Kotlin", hit["title"].asString)
                 assertEquals("https://example.com/reference", hit["url"].asString)
                 assertEquals("A reference snippet.", hit["summary"].asString)
+
+                // 草稿修改提取规则后可直接试运行，关闭预览不应改变已保存的工具。
+                val draft = rebound.copy(
+                    mappingJson = rebound.mappingJson.replace(
+                        ".result__snippet",
+                        "a.result__a"
+                    )
+                )
+                val preview = http.preview(
+                    draft = draft, connectionDigest = AgentJson.digest(fixtureConfig),
+                    arguments = jsonObject("query" to "preview"), allowPrivateNetworkAccess = false
+                ) as ToolResult.Success
+                val item = preview.data.getAsJsonArray("items").single().asJsonObject
+                assertEquals("Android & Kotlin", item["summary"].asString)
+                assertEquals(rebound.mappingJson, configs.tool(tool.id)?.mappingJson)
+                // 确认后连接配置改变时不得沿用旧预览授权。
+                configs.save(connection.copy(configJson = HttpToolConfigCodec.encode(timeout)))
+                val changed = runCatching {
+                    http.preview(
+                        draft = draft,
+                        connectionDigest = AgentJson.digest(fixtureConfig),
+                        arguments = jsonObject("query" to "stale"),
+                        allowPrivateNetworkAccess = false
+                    )
+                }
+                assertTrue(changed.exceptionOrNull() is ToolConfigValidationException)
+                assertEquals(2, server.requests.size)
             }
 
             configs.deleteTool(tool.id)

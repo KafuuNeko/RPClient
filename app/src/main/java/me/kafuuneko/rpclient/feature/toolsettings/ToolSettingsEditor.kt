@@ -5,6 +5,8 @@ import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinDefaultDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinParamDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolListItem
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.HtmlDraft
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.HtmlFieldDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpBindingDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
@@ -12,7 +14,10 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolConnectionLis
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsContentState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
+import me.kafuuneko.rpclient.libs.agent.connection.DefaultSearchToolPresets
+import me.kafuuneko.rpclient.libs.agent.connection.HtmlExtraction
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolBinding
+import me.kafuuneko.rpclient.libs.agent.connection.ResponseFormat
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
@@ -182,76 +187,87 @@ class ToolSettingsEditor(
      * @param draft 本次编辑的表单快照。
      */
     suspend fun saveToolDraft(draft: ToolSettingsDialogState.ToolEditor) {
-        val mappingJson = if (draft.kind == HttpToolKind.ReadUrl) {
-            "{}"
-        } else {
-            val bodyObject = ToolConfigCodec.parse(draft.bodyJson.ifBlank { "{}" })
-            // 过滤空白绑定与字段投影，组装结构化映射再交由编解码器强校验。
-            val bindings = draft.bindings.mapNotNull { row ->
-                val argument = row.argument.trim()
-                val path = row.path.trim()
-                if (argument.isEmpty() && path.isEmpty()) return@mapNotNull null
-                val normalizedArg = if (argument.startsWith('/')) argument else "/$argument"
-                val normalizedPath =
-                    if (row.target == ToolBindingTarget.Body && path.isNotEmpty() && !path.startsWith(
-                            char = '/'
-                        )
-                    ) {
-                        "/$path"
-                    } else {
-                        path
-                    }
-                HttpToolBinding(
-                    argument = normalizedArg,
-                    target = row.target,
-                    path = normalizedPath
-                )
-            }
-            val fields = linkedMapOf<String, String>()
-            draft.fields.forEach { row ->
-                val key = row.key.trim()
-                val path = row.value.trim()
-                if (key.isEmpty() && path.isEmpty()) return@forEach
-                if (key.isEmpty()) throw ToolConfigValidationException(
-                    code = ToolErrorCode.INVALID_MAPPING,
-                    message = "Empty field name"
-                )
-                fields[key] = if (path.isEmpty() || path.startsWith('/')) path else "/$path"
-            }
-            val responsePath = draft.responsePath.trim().let { raw ->
-                if (raw.isEmpty() || raw.startsWith('/')) raw else "/$raw"
-            }
-            val errorPath = draft.errorPath.trim().takeIf { it.isNotEmpty() }?.let { raw ->
-                if (raw.startsWith('/')) raw else "/$raw"
-            }
-            val nextCursorPath =
-                draft.nextCursorPath.trim().takeIf { it.isNotEmpty() }?.let { raw ->
-                    if (raw.startsWith('/')) raw else "/$raw"
-                }
-            HttpToolConfigCodec.encode(
-                value = HttpToolMapping(
-                    body = bodyObject,
-                    bindings = bindings,
-                    searchMode = draft.searchMode,
-                    htmlAdapter = draft.htmlAdapter,
-                    responsePath = responsePath,
-                    errorPath = errorPath,
-                    nextCursorPath = nextCursorPath,
-                    fields = fields,
-                ),
+        mConfigurations.save(toolDraft(draft))
+    }
+
+    /** 预览与保存使用相同的请求和映射，未选中的格式不参与验证。 */
+    fun toolDraft(draft: ToolSettingsDialogState.ToolEditor): ToolDefinition {
+        val mappingJson = if (draft.kind == HttpToolKind.ReadUrl) "{}" else {
+            HttpToolConfigCodec.encode(responseMapping(draft))
+        }
+        // 网页读取工具只使用内置参数约束，不保存连接与响应规则。
+        return ToolDefinition(
+            id = draft.id,
+            name = draft.name.trim(),
+            description = draft.description.trim(),
+            parametersJson = draft.parametersJson,
+            mappingJson = mappingJson,
+            connectionId = if (draft.kind == HttpToolKind.ReadUrl) null else draft.connectionId,
+            kind = draft.kind,
+            enabled = draft.enabled,
+        )
+    }
+
+    /** HTML 直接产出结果行，不接收与 JSON 指针相冲突的配置。 */
+    private fun responseMapping(draft: ToolSettingsDialogState.ToolEditor): HttpToolMapping {
+        val mapping = HttpToolMapping(
+            body = ToolConfigCodec.parse(draft.bodyJson.ifBlank { "{}" }),
+            bindings = requestBindings(draft), searchMode = draft.searchMode, format = draft.format
+        )
+        if (draft.format == ResponseFormat.Html) return mapping.copy(html = draft.html.toExtraction())
+        // 用户可以省略指针的起始斜杠，空根路径保持原义。
+        val fields = linkedMapOf<String, String>()
+        draft.fields.forEach { row ->
+            val key = row.key.trim()
+            val path = row.value.trim()
+            if (key.isEmpty() && path.isEmpty()) return@forEach
+            if (key.isEmpty()) throw ToolConfigValidationException(
+                code = ToolErrorCode.INVALID_MAPPING,
+                message = "Empty field name"
+            )
+            fields[key] = pointer(path)
+        }
+        return mapping.copy(
+            responsePath = pointer(draft.responsePath),
+            errorPath = pointer(draft.errorPath).ifEmpty { null },
+            nextCursorPath = pointer(draft.nextCursorPath).ifEmpty { null },
+            fields = fields
+        )
+    }
+
+    private fun pointer(value: String): String = value.trim().let {
+        if (it.isEmpty() || it.startsWith('/')) it else "/$it"
+    }
+
+    /** 参数与 JSON 正文目标使用指针，查询参数保留原始键名。 */
+    private fun requestBindings(draft: ToolSettingsDialogState.ToolEditor): List<HttpToolBinding> {
+        return draft.bindings.mapNotNull { row ->
+            val argument = row.argument.trim()
+            val path = row.path.trim()
+            if (argument.isEmpty() && path.isEmpty()) return@mapNotNull null
+            HttpToolBinding(
+                argument = pointer(argument), target = row.target,
+                path = if (row.target == ToolBindingTarget.Body) pointer(path) else path
             )
         }
-        mConfigurations.save(
-            value = ToolDefinition(
-                id = draft.id,
-                name = draft.name.trim(),
-                description = draft.description.trim(),
-                parametersJson = draft.parametersJson,
-                mappingJson = mappingJson,
-                connectionId = if (draft.kind == HttpToolKind.ReadUrl) null else draft.connectionId,
-                kind = draft.kind,
-                enabled = draft.enabled,
-            ),
+    }
+
+    /** 避免重名输出字段在构造映射时被静默覆盖。 */
+    private fun HtmlDraft.toExtraction(): HtmlExtraction {
+        val output = fields.associate { (name, rule) ->
+            name.trim() to rule.copy(
+                selector = rule.selector.trim(),
+                attribute = rule.attribute.trim().lowercase()
+            )
+        }
+        if (fields.size != output.size) throw ToolConfigValidationException(
+            code = ToolErrorCode.INVALID_MAPPING, message = "Duplicate HTML field"
+        )
+        return HtmlExtraction(
+            item = item.trim(),
+            empty = empty.trim(),
+            challenge = challenge.trim(),
+            fields = output
         )
     }
 
@@ -375,6 +391,7 @@ class ToolSettingsEditor(
         }
         return ToolSettingsContentState(
             tools = toolItems,
+            searchPresetName = DefaultSearchToolPresets.connection.name,
             connections = connectionItems,
             builtins = builtinItems,
         )
@@ -441,7 +458,13 @@ class ToolSettingsEditor(
             parameterSummary = summarizeSchema(prettyParams),
             searchMode = if (mode == ToolSettingsEditorMode.Copy && mapping.searchMode == SearchMode.Automatic)
                 SearchMode.Manual else mapping.searchMode,
-            htmlAdapter = mapping.htmlAdapter,
+            format = mapping.format,
+            html = mapping.html?.let { rules ->
+                HtmlDraft(
+                    item = rules.item, empty = rules.empty, challenge = rules.challenge,
+                    fields = rules.fields.map { (name, rule) -> HtmlFieldDraft(name, rule) }
+                )
+            } ?: HtmlDraft(),
             responsePath = mapping.responsePath,
             errorPath = mapping.errorPath.orEmpty(),
             nextCursorPath = mapping.nextCursorPath.orEmpty(),

@@ -191,6 +191,14 @@ class ToolConfigRepository(
 
     /** 在调用方事务内验证工具身份及参数映射。 */
     private suspend fun saveTool(value: ToolDefinition) {
+        val (row, _) = validateTool(value)
+        val previous = mDao.tool(value.id)
+        val rebound = previous != null && previous.connectionId != value.connectionId
+        mDao.saveTool(if (rebound) row.withoutAutomaticSearch() else row)
+    }
+
+    /** 草稿试运行也必须验证连接、认证参数和搜索契约，不产生持久化副作用。 */
+    internal suspend fun validateTool(value: ToolDefinition): Pair<ToolDefinition, ToolConnection?> {
         // 先校验基础契约与保留名，再检查绑定连接存在性与全局唯一函数名。
         val checked =
             ToolConfigCodec.checkedTool(row = value, reservedNames = mCatalog.reservedNames)
@@ -217,9 +225,7 @@ class ToolConfigRepository(
             mapping = checked.mapping,
             connectionMethod = config?.method
         )
-        val previous = mDao.tool(value.id)
-        val rebound = previous != null && previous.connectionId != value.connectionId
-        mDao.saveTool(if (rebound) checked.row.withoutAutomaticSearch() else checked.row)
+        return checked.row to bound
     }
 
     /** 导入及换绑只保留搜索能力，自动发送查询须由用户重新开启。 */

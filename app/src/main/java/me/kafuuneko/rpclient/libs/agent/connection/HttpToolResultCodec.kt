@@ -5,6 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 
 /**
@@ -39,14 +40,21 @@ object HttpToolResultCodec {
         fun failure(code: String, detail: String? = null) =
             ToolResult.RecoverableError(code, detail, payload.status)
         if (statusError != null && mapping.errorPath == null) return failure(statusError)
+        // 显式格式可处理错误标注的 MIME；自动模式不猜测 HTML 页面结构。
+        val type = when (mapping.format) {
+            ResponseFormat.Auto -> payload.contentType
+            ResponseFormat.Json -> "application/json"
+            ResponseFormat.Rss -> "application/rss+xml"
+            ResponseFormat.Html -> "text/html"
+        }
         val root = when {
-            payload.contentType == "application/json" || payload.contentType.endsWith("+json") -> try {
+            type == "application/json" || type.endsWith("+json") -> try {
                 AgentJson.parse(payload.text, HttpToolConnection.MAX_RESPONSE_BYTES, 32)
             } catch (_: Exception) {
                 return failure(statusError ?: ToolErrorCode.HTTP_INVALID_JSON)
             }
 
-            payload.contentType in setOf(
+            type in setOf(
                 "application/rss+xml",
                 "application/xml",
                 "text/xml"
@@ -57,9 +65,15 @@ object HttpToolResultCodec {
                 return failure(statusError ?: ToolErrorCode.HTTP_INVALID_RESPONSE)
             }
 
-            payload.contentType == "text/html" -> try {
-                mapping.htmlAdapter.decode(payload.text)
-                    ?: return failure(statusError ?: ToolErrorCode.HTTP_UNSUPPORTED_CONTENT)
+            type == "text/html" -> try {
+                val rules = mapping.html ?: return failure(
+                    statusError ?: ToolErrorCode.HTTP_UNSUPPORTED_CONTENT
+                )
+                HtmlExtractionCodec.extract(
+                    payload = payload,
+                    rules = rules,
+                    search = mapping.searchMode != SearchMode.None
+                )
             } catch (error: ToolHttpException) {
                 return failure(statusError ?: error.code)
             } catch (_: Exception) {

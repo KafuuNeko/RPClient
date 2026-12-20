@@ -70,6 +70,7 @@ internal fun ToolSettingsHeader(
 /** 渲染常用搜索、网页读取模板及自定义工具的快捷创建入口栏。 */
 @Composable
 internal fun QuickTemplateBar(
+    searchPresetName: String,
     enabled: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
@@ -86,6 +87,13 @@ internal fun QuickTemplateBar(
                 accent = AccentIndigoColor,
                 enabled = enabled,
                 onClick = { ToolSettingsUiIntent.CreateTemplate(readUrl = false).emit() },
+            )
+            if (searchPresetName.isNotBlank()) TemplateActionPill(
+                icon = Icons.Rounded.Search,
+                label = searchPresetName,
+                accent = AccentIndigoColor,
+                enabled = enabled,
+                onClick = { ToolSettingsUiIntent.CreateSearchPreset.emit() },
             )
             TemplateActionPill(
                 icon = Icons.Rounded.Language,

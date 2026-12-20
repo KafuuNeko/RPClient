@@ -16,7 +16,28 @@ internal object DefaultSearchToolPresets {
         """{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":2000}},"required":["query"]}"""
     private val mSearchMapping = HttpToolMapping(
         searchMode = SearchMode.Automatic,
-        htmlAdapter = HtmlAdapter.DuckDuckGo,
+        format = ResponseFormat.Html,
+        html = HtmlExtraction(
+            item = "#links.results .result.web-result:not(.result--ad)",
+            empty = "#links.results .no-results",
+            challenge = "form#challenge-form[action*=\"duckduckgo.com/anomaly.js\"]",
+            fields = mapOf(
+                "title" to HtmlField(selector = "a.result__a[href]"),
+                "url" to HtmlField(
+                    selector = "a.result__a[href]",
+                    attribute = "href",
+                    transforms = listOf(
+                        FieldTransform(FieldOperation.ResolveUrl),
+                        FieldTransform(FieldOperation.Unwrap, "https://duckduckgo.com/l/?uddg"),
+                        FieldTransform(
+                            FieldOperation.Unwrap,
+                            "https://html.duckduckgo.com/l/?uddg"
+                        ),
+                    )
+                ),
+                "summary" to HtmlField(selector = ".result__snippet")
+            )
+        ),
         bindings = listOf(
             HttpToolBinding(
                 argument = "/query",
@@ -24,8 +45,6 @@ internal object DefaultSearchToolPresets {
                 path = "q"
             )
         ),
-        responsePath = "/items",
-        fields = mapOf("title" to "/title", "url" to "/link", "summary" to "/description"),
     )
 
     val connection = ToolConnection(

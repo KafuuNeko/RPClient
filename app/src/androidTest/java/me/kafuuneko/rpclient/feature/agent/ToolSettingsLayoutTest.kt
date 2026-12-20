@@ -24,6 +24,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEdito
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiState
 import me.kafuuneko.rpclient.feature.toolsettings.ui.ToolSettingsLayout
+import me.kafuuneko.rpclient.libs.agent.connection.ResponseFormat
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
@@ -186,6 +187,42 @@ class ToolSettingsLayoutTest {
             )
         }
         rule.onNodeWithText(mContext.getString(R.string.save)).assertIsDisplayed()
+    }
+
+    /** 预览由响应页显式触发，取消预览后保留原有页签和选择器草稿。 */
+    @Test
+    fun previewKeepsHtmlEditorOpenUntilExplicitSend() {
+        val draft = ToolSettingsDialogState.ToolEditor(
+            id = "fixture", mode = ToolSettingsEditorMode.Create, format = ResponseFormat.Html
+        )
+        val state = mutableStateOf(ToolSettingsUiState.Normal(dialog = draft))
+        val actions = mutableListOf<ToolSettingsUiIntent>()
+        rule.setContent {
+            AppTheme(dynamicColor = false) {
+                ToolSettingsLayout(uiState = state.value, emit = { actions.add(this) })
+            }
+        }
+        // 预览打开时不能直接派发外部请求。
+        rule.onNodeWithText(mContext.getString(R.string.tool_settings_tab_response)).performClick()
+        rule.onNodeWithText(mContext.getString(R.string.tool_settings_preview)).performScrollTo()
+            .performClick()
+        assertEquals(ToolSettingsUiIntent.PreviewTool, actions.single())
+        rule.runOnIdle {
+            state.value = state.value.copy(
+                dialog = ToolSettingsDialogState.Test(
+                    toolId = draft.id,
+                    toolName = "search",
+                    draft = draft,
+                    search = true,
+                    destination = "GET example.org"
+                )
+            )
+        }
+        rule.onNodeWithText(mContext.getString(R.string.tool_settings_search_query))
+            .assertIsDisplayed()
+        rule.runOnIdle { state.value = state.value.copy(dialog = draft) }
+        rule.onNodeWithText(mContext.getString(R.string.tool_settings_css_item)).performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test

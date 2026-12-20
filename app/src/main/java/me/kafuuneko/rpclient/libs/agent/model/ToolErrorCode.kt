@@ -44,6 +44,7 @@ object ToolErrorCode {
     const val INVALID_JSON = "invalid_json"
     const val INVALID_LIMITS = "invalid_limits"
     const val INVALID_LOCAL_TOOL_REQUEST = "invalid_local_tool_request"
+    const val INVALID_SELECTOR = "invalid_selector"
     const val INVALID_MAPPING = "invalid_mapping"
     const val INVALID_MEMORY_TABLE = "invalid_memory_table"
     const val INVALID_METHOD = "invalid_method"

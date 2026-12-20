@@ -3,7 +3,6 @@ package me.kafuuneko.rpclient.libs.agent.connection
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
-import com.google.re2j.Pattern
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
@@ -33,9 +32,6 @@ internal class WebPageReader private constructor(
     val metadataOnly: Boolean get() = mFields?.isEmpty() == true
 
     companion object {
-        private const val ATTRIBUTE = """\[[\w-]+(?:[*^$]?=(?:[\w.:-]+|"[\w.:-]+"|'[\w.:-]+'))?]"""
-        private val mPart = Pattern.compile("""(?:[\w-]+|[.#][\w-]+|$ATTRIBUTE)+""")
-        private val mField = Regex("""[a-z][a-z0-9_-]{0,47}""")
         private val mUrlFields = setOf(
             "src",
             "href",
@@ -61,10 +57,7 @@ internal class WebPageReader private constructor(
             val find = arguments["find"]?.asString?.trim().orEmpty()
             // 只接受短的简单选择器及后代、子代关系，不放行伪类、正则和嵌套选择器。
             if (selector.isNotEmpty()) {
-                val parts = selector.replace(Regex("""\s*>\s*"""), " ").split(Regex("""\s+"""))
-                if (selector.length > 160 || parts.size > 4 || parts.any {
-                        !mPart.matcher(it).matches()
-                    }) {
+                if (!HtmlSelectors.valid(selector)) {
                     throw ToolPreparationException(
                         code = ToolErrorCode.INVALID_TOOL_ARGUMENTS,
                         hint = "Use simple CSS tags, classes, attributes or descendants."
@@ -72,12 +65,7 @@ internal class WebPageReader private constructor(
                 }
             }
             if (fields != null && (fields.size > 8 || fields.any {
-                    !mField.matches(it) || it.startsWith("on") || it in setOf(
-                        "style",
-                        "value",
-                        "nonce",
-                        "srcdoc"
-                    )
+                    !HtmlSelectors.publicAttribute(it)
                 })) {
                 throw ToolPreparationException(
                     code = ToolErrorCode.INVALID_TOOL_ARGUMENTS,
@@ -133,8 +121,7 @@ internal class WebPageReader private constructor(
             ?.let { data.addProperty("title", it.webExcerpt(80)) }
         // 元数据选择器需要 head；可执行节点、表单和隐藏内容不进入结果。
         val scripts = document.getElementsByTag("script").isNotEmpty()
-        document.select("script,style,template,noscript,iframe,svg,input,textarea,select,button,[hidden]")
-            .remove()
+        HtmlSelectors.clean(document)
         val body = document.body()
         if (scripts && body.text().length < 80) data.addProperty("mayRequireJS", true)
         if (mSelector.isNotEmpty()) return select(

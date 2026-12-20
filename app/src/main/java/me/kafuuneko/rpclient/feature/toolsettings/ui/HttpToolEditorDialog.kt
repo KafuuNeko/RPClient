@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,7 +46,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolConnectionLis
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
-import me.kafuuneko.rpclient.libs.agent.connection.HtmlAdapter
+import me.kafuuneko.rpclient.libs.agent.connection.ResponseFormat
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.ToolBindingTarget
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
@@ -330,8 +331,16 @@ private fun HttpToolResponseTab(
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
-    // 依次排列响应解包、字段提取与低频高级指针配置。
+    // 试运行显式打开确认弹窗，编辑和切换格式都不会发起请求。
     ResponseParsingCard(dialog = dialog, busy = busy, emit = emit)
+    OutlinedButton(
+        onClick = { ToolSettingsUiIntent.PreviewTool.emit() },
+        enabled = !busy, modifier = Modifier.fillMaxWidth()
+    ) { Text(stringResource(R.string.tool_settings_preview)) }
+    if (dialog.format == ResponseFormat.Html) {
+        HtmlRulesEditor(draft = dialog.html, enabled = !busy, emit = emit)
+        return
+    }
     FieldMappingsSection(
         fields = dialog.fields,
         enabled = !busy,
@@ -479,47 +488,36 @@ private fun RequestBodyPreviewCard(
     )
 }
 
-/** 响应列表路径与 HTML 解析器分组卡片。 */
+/** 将响应格式与服务提供方分离，仅结构化响应显示列表指针。 */
 @Composable
 private fun ResponseParsingCard(
     dialog: ToolSettingsDialogState.ToolEditor,
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
-    val adapterOptions = HtmlAdapter.entries.map { adapter ->
-        CompactSegmentedOption(
-            value = adapter,
-            label = if (adapter == HtmlAdapter.None) {
-                stringResource(R.string.none)
-            } else {
-                adapter.name
-            },
-        )
-    }
-    // 将结果列表路径与 HTML 解析器并置在同一分组，明确响应解包前后的处理链路。
     EditorSectionCard {
-        PageOutlinedTextField(
-            value = dialog.responsePath,
-            onValueChange = { value -> ToolSettingsUiIntent.ChangeToolResponsePath(value).emit() },
-            label = { Text(stringResource(R.string.tool_settings_response_path)) },
-            placeholder = { Text("/results") },
-            textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-            singleLine = true,
+        DialogFieldLabel(text = stringResource(R.string.tool_settings_format))
+        CompactSegmentedSelector(
+            options = ResponseFormat.entries.map {
+                CompactSegmentedOption(
+                    it,
+                    if (it == ResponseFormat.Auto) stringResource(R.string.auto) else it.name.uppercase()
+                )
+            },
+            selected = dialog.format,
             enabled = !busy,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
+            compact = true,
+            onSelect = { ToolSettingsUiIntent.SelectResponseFormat(it).emit() },
         )
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DialogFieldLabel(text = stringResource(R.string.tool_settings_html_adapter))
-            CompactSegmentedSelector(
-                options = adapterOptions,
-                selected = dialog.htmlAdapter,
-                enabled = !busy,
-                onSelect = { adapter -> ToolSettingsUiIntent.SelectHtmlAdapter(adapter).emit() },
+        // HTML 的字段相对于结果节点提取，不再经过第二套 JSON 指针。
+        if (dialog.format != ResponseFormat.Html) {
+            PageOutlinedTextField(
+                value = dialog.responsePath,
+                onValueChange = { ToolSettingsUiIntent.ChangeToolResponsePath(it).emit() },
+                label = { Text(stringResource(R.string.tool_settings_response_path)) },
+                placeholder = { Text("/results") },
+                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth()
             )
         }
     }
@@ -577,8 +575,8 @@ private fun AdvancedResponseCard(
 private fun previewSampleConnections(): List<ToolConnectionListItem> = listOf(
     ToolConnectionListItem(
         id = "ddg",
-        name = "DuckDuckGo",
-        url = "https://html.duckduckgo.com/html/",
+        name = "Example",
+        url = "https://example.org/search",
         method = ToolHttpMethod.Get,
     ),
 )
@@ -588,12 +586,12 @@ private fun previewSampleHttpTool(): ToolSettingsDialogState.ToolEditor =
         id = "ddg-tool",
         mode = ToolSettingsEditorMode.Edit,
         kind = HttpToolKind.Http,
-        name = "duckduckgo_search",
-        description = "Search the public web with DuckDuckGo for page titles, links, and snippets.",
+        name = "example_search",
+        description = "Search the public web with Example for page titles, links, and snippets.",
         connectionId = "ddg",
         parameterSummary = listOf("query* (string)"),
         searchMode = SearchMode.Automatic,
-        htmlAdapter = HtmlAdapter.DuckDuckGo,
+        format = ResponseFormat.Json,
         responsePath = "/items",
         bindings = listOf(
             HttpBindingDraft(

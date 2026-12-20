@@ -248,7 +248,11 @@ private fun LazyListScope.toolSettingsItems(
     when (tab) {
         ToolSettingsTab.Tools -> {
             item(key = "quick-templates") {
-                QuickTemplateBar(enabled = !state.busy, emit = emit)
+                QuickTemplateBar(
+                    searchPresetName = state.content.searchPresetName,
+                    enabled = !state.busy,
+                    emit = emit
+                )
             }
             if (state.content.tools.isEmpty()) {
                 item(key = "empty-tools") {

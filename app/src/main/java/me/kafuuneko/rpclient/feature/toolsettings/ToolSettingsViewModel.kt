@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.feature.toolsettings
 
 import androidx.annotation.StringRes
 import androidx.lifecycle.viewModelScope
+import com.google.gson.JsonObject
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agentpolicy.AgentPolicyActivity
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.AgentPolicyItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolListItem
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.HtmlFieldDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpBindingDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
@@ -24,6 +26,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsTab
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsViewEvent
+import me.kafuuneko.rpclient.libs.agent.connection.DefaultSearchToolPresets
 import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
@@ -116,7 +119,7 @@ class ToolSettingsViewModel :
         }
         if (dialog is ToolSettingsDialogState.Test) {
             cancelRunningTest()
-            state.copy(dialog = ToolSettingsDialogState.None).setup()
+            state.copy(dialog = dialog.draft ?: ToolSettingsDialogState.None).setup()
             return
         }
         // 持久化 IO 忙碌期间拦截普通返回，否则关闭弹窗或进入结束过渡态。
@@ -532,6 +535,27 @@ class ToolSettingsViewModel :
         state.copy(dialog = editor).setup()
     }
 
+    /** 从原始预置创建手动搜索草稿，不覆盖用户已编辑的工具，也不重建已删除的连接。 */
+    @UiIntentObserver(ToolSettingsUiIntent.CreateSearchPreset::class)
+    private fun onCreateSearchPreset() {
+        val state = ready() ?: return
+        val preset = DefaultSearchToolPresets.tool
+        val target = HttpToolConfigCodec.connection(DefaultSearchToolPresets.connection.configJson)
+        val connection = state.content.connections.firstOrNull {
+            it.id == preset.connectionId && it.url == target.url && it.method == target.method && it.enabled
+        }
+        val name = suggestUniqueToolName(
+            base = preset.name,
+            existing = state.content.tools.mapTo(HashSet()) { it.name })
+        val copy = preset.copy(
+            id = UUID.randomUUID().toString(),
+            name = name,
+            connectionId = connection?.id
+        )
+        val editor = mEditor.buildToolEditor(value = copy, mode = ToolSettingsEditorMode.Create)
+        state.copy(dialog = editor.copy(searchMode = SearchMode.Manual)).setup()
+    }
+
     /**
      * 打开已有 HTTP 工具的结构化编辑表单。
      *
@@ -633,10 +657,45 @@ class ToolSettingsViewModel :
         updateToolDraft { it.copy(searchMode = intent.mode, errorRes = null) }
     }
 
-    /** 选择明确的 HTML 响应适配器。 */
-    @UiIntentObserver(ToolSettingsUiIntent.SelectHtmlAdapter::class)
-    private fun onSelectHtmlAdapter(intent: ToolSettingsUiIntent.SelectHtmlAdapter) {
-        updateToolDraft { it.copy(htmlAdapter = intent.adapter, errorRes = null) }
+    /** 切换格式只改变当前使用的草稿。 */
+    @UiIntentObserver(ToolSettingsUiIntent.SelectResponseFormat::class)
+    private fun onSelectResponseFormat(intent: ToolSettingsUiIntent.SelectResponseFormat) {
+        updateToolDraft { it.copy(format = intent.format, errorRes = null) }
+    }
+
+    /** 编辑列表与页面状态标志。 */
+    @UiIntentObserver(ToolSettingsUiIntent.ChangeHtmlSelectors::class)
+    private fun onChangeHtmlSelectors(intent: ToolSettingsUiIntent.ChangeHtmlSelectors) {
+        updateToolDraft {
+            val html =
+                it.html.copy(item = intent.item, empty = intent.empty, challenge = intent.challenge)
+            it.copy(html = html, errorRes = null)
+        }
+    }
+
+    /** 增加空白提取规则。 */
+    @UiIntentObserver(ToolSettingsUiIntent.AddHtmlField::class)
+    private fun onAddHtmlField() {
+        updateHtmlFields { if (size < 32) add(HtmlFieldDraft()) }
+    }
+
+    /** 替换指定位置的字段及其有序转换。 */
+    @UiIntentObserver(ToolSettingsUiIntent.UpdateHtmlField::class)
+    private fun onUpdateHtmlField(intent: ToolSettingsUiIntent.UpdateHtmlField) {
+        updateHtmlFields { if (intent.index in indices) set(intent.index, intent.field) }
+    }
+
+    /** 删除字段及所属转换链。 */
+    @UiIntentObserver(ToolSettingsUiIntent.RemoveHtmlField::class)
+    private fun onRemoveHtmlField(intent: ToolSettingsUiIntent.RemoveHtmlField) {
+        updateHtmlFields { if (intent.index in indices) removeAt(intent.index) }
+    }
+
+    private fun updateHtmlFields(change: MutableList<HtmlFieldDraft>.() -> Unit) {
+        updateToolDraft {
+            val fields = it.html.fields.toMutableList().apply(change).toList()
+            it.copy(html = it.html.copy(fields = fields), errorRes = null)
+        }
     }
 
     /**
@@ -940,11 +999,35 @@ class ToolSettingsViewModel :
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
         if (state.dialog is ToolSettingsDialogState.Test) {
             cancelRunningTest()
-            state.copy(dialog = ToolSettingsDialogState.None).setup()
+            state.copy(dialog = state.dialog.draft ?: ToolSettingsDialogState.None).setup()
             return
         }
         if (state.busy) return
         state.copy(dialog = ToolSettingsDialogState.None).setup()
+    }
+
+    /** 校验未保存的规则并显示本次实际请求的方法与域名，等待用户确认。 */
+    @UiIntentObserver(ToolSettingsUiIntent.PreviewTool::class)
+    private fun onPreviewTool() = perform(onError = ::showDialogError) {
+        val draft =
+            getOrNull<ToolSettingsUiState.Normal>()?.dialog as? ToolSettingsDialogState.ToolEditor
+                ?: return@perform
+        val (tool, connection) = withContext(Dispatchers.IO) {
+            mConfigurations.validateTool(mEditor.toolDraft(draft))
+        }
+        if (connection == null || !connection.enabled || !tool.enabled) throw ToolConfigValidationException(
+            code = ToolErrorCode.MISSING_CONNECTION, message = "No enabled preview connection"
+        )
+        // 只将目标摘要和连接指纹带入弹窗，实际凭据仍由调用器读取。
+        val config = HttpToolConfigCodec.connection(connection.configJson)
+        val search = draft.searchMode != SearchMode.None
+        val test = ToolSettingsDialogState.Test(
+            toolId = tool.id, toolName = tool.name, draft = draft.copy(errorRes = null),
+            connectionDigest = AgentJson.digest(connection.configJson), search = search,
+            destination = config.method + " " + ToolNetworkPolicy.url(config.url).host,
+            arguments = if (search) "" else defaultTestArguments(tool.parametersJson)
+        )
+        getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = test)?.setup()
     }
 
     /**
@@ -990,7 +1073,12 @@ class ToolSettingsViewModel :
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
         val test = state.dialog as? ToolSettingsDialogState.Test ?: return
         if (test.running) return
-        state.copy(dialog = test.copy(arguments = intent.value.take(64 * 1024))).setup()
+        state.copy(
+            dialog = test.copy(
+                arguments = intent.value.take(if (test.search) 2000 else 64 * 1024),
+                preview = "", passed = null, statusRes = null, httpStatus = null, resultBytes = null
+            )
+        ).setup()
     }
 
     /** 在独立可取消协程中运行真实测试请求，更新映射状态和结果字节数。 */
@@ -1014,15 +1102,7 @@ class ToolSettingsViewModel :
             try {
                 // 清空旧结果后解析，JSON 出错时与请求失败共用同一状态回填。
                 val result = withContext(Dispatchers.IO) {
-                    val arguments = AgentJson.parse(test.arguments)
-                    if (!arguments.isJsonObject) throw ToolConfigValidationException(
-                        code = ToolErrorCode.INVALID_JSON, message = "Expected JSON object",
-                    )
-                    mTools.test(
-                        id = test.toolId,
-                        arguments = arguments.asJsonObject,
-                        allowPrivateNetworkAccess = mRuns.policy().allowPrivateNetworkAccess
-                    )
+                    runToolTest(test)
                 }
                 applyTestResult(toolId = test.toolId, result = result)
             } catch (error: CancellationException) {
@@ -1037,6 +1117,33 @@ class ToolSettingsViewModel :
                 }
             }
         }
+    }
+
+    /** 搜索草稿只要求输入关键词，其他工具使用完整的测试参数。 */
+    private suspend fun runToolTest(test: ToolSettingsDialogState.Test): ToolResult {
+        val arguments = if (test.search) JsonObject().apply {
+            addProperty("query", test.arguments.trim())
+        } else AgentJson.parse(test.arguments)
+        if (!arguments.isJsonObject) throw ToolConfigValidationException(
+            code = ToolErrorCode.INVALID_JSON, message = "Expected JSON object"
+        )
+        // 使用与正式调度相同的动态链接权限。
+        val allowPrivate = mRuns.policy().allowPrivateNetworkAccess
+        val draft = test.draft ?: return mTools.test(
+            id = test.toolId,
+            arguments = arguments.asJsonObject,
+            allowPrivateNetworkAccess = allowPrivate
+        )
+        val response = mTools.preview(
+            draft = mEditor.toolDraft(draft),
+            connectionDigest = requireNotNull(test.connectionDigest),
+            arguments = arguments.asJsonObject,
+            allowPrivateNetworkAccess = allowPrivate
+        )
+        return if (test.search && response is ToolResult.Success) searchPreview(
+            response,
+            allowPrivate
+        ) else response
     }
 
     /** 中止正在进行中的工具测试请求。 */
@@ -1192,17 +1299,22 @@ class ToolSettingsViewModel :
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
         val test = state.dialog as? ToolSettingsDialogState.Test ?: return
         if (test.toolId != toolId) return
-        // 只把体积和状态发布到页面，避免响应正文进入普通 UiState。
+        // 仅保留限长的映射预览，不展示远程错误正文。
         when (result) {
             is ToolResult.Success -> {
+                val preview = when {
+                    test.draft == null -> result.data.toString()
+                    !test.search && test.draft.fields.isEmpty() && test.draft.html.fields.isEmpty() -> ""
+                    else -> previewRows(result.data)
+                }
                 state.copy(
                     dialog = test.copy(
                         running = false,
                         passed = true,
                         statusRes = R.string.tool_settings_test_passed,
                         resultBytes = result.data.toString().toByteArray(Charsets.UTF_8).size,
-                        truncated = result.truncated,
-                        preview = result.data.toString().take(2000),
+                        truncated = result.truncated || preview.length > 2000,
+                        preview = preview.take(2000),
                         httpStatus = result.data["httpStatus"]?.asInt,
                     ),
                 ).setup()
@@ -1213,7 +1325,7 @@ class ToolSettingsViewModel :
                     running = false,
                     passed = false,
                     statusRes = testErrorResource(result.code),
-                    preview = result.hint.orEmpty(),
+                    preview = "",
                     httpStatus = result.httpStatus,
                     resultBytes = null,
                     truncated = false,

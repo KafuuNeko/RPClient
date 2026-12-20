@@ -119,7 +119,7 @@ internal fun EditorSectionCard(
 }
 
 /**
- * 弹窗内紧凑分段单选条，用于网页搜索来源、HTML 解析器与参数绑定目标切换。
+ * 弹窗内紧凑分段单选条，用于网页搜索来源、响应格式与参数绑定目标切换。
  *
  * @param options 按顺序展示的候选项集合。
  * @param selected 当前选中的值。
@@ -639,7 +639,7 @@ internal fun ErrorMessageBanner(resId: Int) {
 
 /** 统一的分段标题、条目计数与新增操作行。 */
 @Composable
-private fun SectionHeaderWithAddAction(
+internal fun SectionHeaderWithAddAction(
     title: String,
     count: Int,
     enabled: Boolean,

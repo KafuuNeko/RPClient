@@ -206,7 +206,7 @@ object ToolConfigCodec {
             if (kind == HttpToolKind.ReadUrl) {
                 requireConfig(
                     connection == null && mapping.searchMode == SearchMode.None &&
-                        mapping.htmlAdapter == HtmlAdapter.None &&
+                        mapping.format == ResponseFormat.Auto &&
                         schema.properties["url"]?.type == ToolSchema.Type.String &&
                         "url" in schema.required,
                     ToolErrorCode.INVALID_SCHEMA,
@@ -320,7 +320,8 @@ object ToolConfigCodec {
             requireConfig(
                 schema.required == setOf("query") && schema.properties["query"]?.type == ToolSchema.Type.String &&
                     mapping.bindings.any { it.argument == "/query" } &&
-                    mapping.nextCursorPath == null && "url" in mapping.fields,
+                    mapping.nextCursorPath == null && "url" in (mapping.html?.fields?.keys
+                    ?: mapping.fields.keys),
                 ToolErrorCode.INVALID_MAPPING, "Search requires a query binding and URL projection"
             )
             if (connectionMethod != null) validateSearchMethod(mapping, connectionMethod)

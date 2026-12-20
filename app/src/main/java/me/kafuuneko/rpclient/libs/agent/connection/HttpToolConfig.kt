@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
+import androidx.annotation.Keep
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
@@ -31,11 +32,9 @@ data class HttpToolConnection(
 /** 绑定仅能写入查询参数或 JSON 请求体，不接受模型指定的主机、路径或认证头。 */
 data class HttpToolBinding(val argument: String, val target: String, val path: String)
 
-/** HTML 结构必须由配置显式选择，普通 HTTP 映射不猜测服务商。 */
-enum class HtmlAdapter(val decode: (String) -> JsonObject?) {
-    None({ null }),
-    DuckDuckGo(DuckDuckGoHtmlResponseCodec::decode)
-}
+/** 自动识别结构化响应。HTML 必须提供显式的提取规则。 */
+@Keep
+enum class ResponseFormat { Auto, Json, Rss, Html }
 
 /** 响应映射使用 JSON Pointer，数组保持顺序且支持列表字段投影。 */
 data class HttpToolMapping(
@@ -46,7 +45,8 @@ data class HttpToolMapping(
     val nextCursorPath: String? = null,
     val fields: Map<String, String> = emptyMap(),
     val searchMode: SearchMode = SearchMode.None,
-    val htmlAdapter: HtmlAdapter = HtmlAdapter.None,
+    val format: ResponseFormat = ResponseFormat.Auto,
+    val html: HtmlExtraction? = null,
 )
 
 /**
@@ -241,14 +241,14 @@ object HttpToolConfigCodec {
                 "nextCursorPath",
                 "fields",
                 "searchMode",
-                "htmlAdapter"
+                "format", "html"
             )
         )
         ToolConfigValues.validate(
             value = value,
-            strings = setOf("responsePath", "searchMode", "htmlAdapter"),
+            strings = setOf("responsePath", "searchMode", "format"),
             nullableStrings = setOf("errorPath", "nextCursorPath"),
-            objects = setOf("body", "fields"),
+            objects = setOf("body", "fields", "html"),
             arrays = setOf("bindings")
         )
         // 读取参数绑定列表并校验每个绑定项的必填字段。
@@ -285,8 +285,8 @@ object HttpToolConfigCodec {
             nextCursorPath = value["nextCursorPath"]?.takeUnless { it.isJsonNull }?.asString,
             fields = strings(value, "fields"),
             searchMode = value["searchMode"]?.asString?.let(SearchMode::valueOf) ?: SearchMode.None,
-            htmlAdapter = value["htmlAdapter"]?.asString?.let(HtmlAdapter::valueOf)
-                ?: HtmlAdapter.None,
+            format = value["format"]?.asString?.let(ResponseFormat::valueOf) ?: ResponseFormat.Auto,
+            html = value.getAsJsonObject("html")?.let(HtmlExtractionCodec::decode),
         )
         validateMappingRules(result)
         result
@@ -294,6 +294,12 @@ object HttpToolConfigCodec {
 
     /** 预编译并校验所有绑定路径、目标约束与响应投影指针。 */
     private fun validateMappingRules(result: HttpToolMapping) {
+        requireConfig(
+            condition = (result.format == ResponseFormat.Html) == (result.html != null) &&
+                (result.html == null || result.fields.isEmpty() && result.responsePath.isEmpty() &&
+                    result.errorPath == null && result.nextCursorPath == null),
+            code = ToolErrorCode.INVALID_MAPPING, message = "Conflicting response mappings"
+        )
         val bindings = result.bindings
         // 路径预先编译校验，配置错误不留到实际外部派发之后才发现。
         requireConfig(
@@ -366,10 +372,8 @@ object HttpToolConfigCodec {
         value.nextCursorPath?.let { addProperty("nextCursorPath", it) }
         add("fields", stringObject(value.fields))
         if (value.searchMode != SearchMode.None) addProperty("searchMode", value.searchMode.name)
-        if (value.htmlAdapter != HtmlAdapter.None) addProperty(
-            "htmlAdapter",
-            value.htmlAdapter.name
-        )
+        if (value.format != ResponseFormat.Auto) addProperty("format", value.format.name)
+        value.html?.let { add("html", HtmlExtractionCodec.encode(it)) }
     }.toString()
 
     private fun objectValue(raw: String): JsonObject = try {

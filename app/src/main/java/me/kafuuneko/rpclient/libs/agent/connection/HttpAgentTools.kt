@@ -1,7 +1,8 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
 import com.google.gson.JsonObject
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.requireConfig
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
@@ -72,6 +73,30 @@ class HttpAgentTools(
                 message = "Tool is missing"
             )
         val connection = tool.connectionId?.let { mConfigurations.connection(it) }
+        return executeTest(tool, connection, arguments, allowPrivateNetworkAccess, draft = false)
+    }
+
+    /** 用已确认的连接试运行尚未保存的 HTTP 工具，不注册工具或开启自动搜索。 */
+    suspend fun preview(
+        draft: ToolDefinition,
+        connectionDigest: String,
+        arguments: JsonObject,
+        allowPrivateNetworkAccess: Boolean
+    ): ToolResult {
+        val (tool, connection) = mConfigurations.validateTool(draft)
+        requireConfig(
+            condition = tool.kind == HttpToolKind.Http && tool.enabled && connection?.enabled == true &&
+                AgentJson.digest(connection.configJson) == connectionDigest,
+            code = ToolErrorCode.MISSING_CONNECTION, message = "Preview connection changed"
+        )
+        return executeTest(tool, connection, arguments, allowPrivateNetworkAccess, draft = true)
+    }
+
+    /** 已保存工具复核当前授权；草稿没有运行身份，仅允许本次显式确认的连接。 */
+    private suspend fun executeTest(
+        tool: ToolDefinition, connection: ToolConnection?, arguments: JsonObject,
+        allowPrivateNetworkAccess: Boolean, draft: Boolean
+    ): ToolResult {
         // 与执行器共用原始参数解析，测试也不能绕过 Schema 或实时撤权。
         val parsed = try {
             ToolInputParser.parse(
@@ -84,7 +109,16 @@ class HttpAgentTools(
                 message = "Invalid test arguments"
             )
         }
-        return when (mStatus.availability(tool = tool, connection = connection).state()) {
+        // 请求发出前再次核对连接，防止确认后发生换绑或撤权。
+        val status = when {
+            !draft -> mStatus.availability(tool = tool, connection = connection).state()
+            mStatus.needsConfiguration(tool, connection) -> ToolAvailabilityState.NeedsConfiguration
+            connection == null || mConfigurations.connection(connection.id) != connection ||
+                mConfigurations.tool(tool.id)?.enabled == false -> ToolAvailabilityState.Revoked
+
+            else -> ToolAvailabilityState.Ready
+        }
+        return when (status) {
             ToolAvailabilityState.Revoked -> ToolResult.FatalError(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)
             ToolAvailabilityState.NeedsConfiguration -> ToolResult.RecoverableError(ToolErrorCode.HTTP_NEEDS_CONFIGURATION)
             ToolAvailabilityState.Ready -> try {
