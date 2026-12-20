@@ -49,7 +49,7 @@ sealed interface ToolSettingsUiIntent {
 
     // HTTP 工具管理
     data object CreateTool : ToolSettingsUiIntent
-    data object CreateSearchPreset : ToolSettingsUiIntent
+    data class CreateSearchPreset(val id: String) : ToolSettingsUiIntent
     data class CreateTemplate(val readUrl: Boolean) : ToolSettingsUiIntent
     data class EditTool(val id: String) : ToolSettingsUiIntent
     data class CopyTool(val id: String) : ToolSettingsUiIntent

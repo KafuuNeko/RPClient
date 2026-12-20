@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.agent
 
 import me.kafuuneko.rpclient.feature.toolsettings.previewRows
 import me.kafuuneko.rpclient.feature.toolsettings.searchPreview
+import me.kafuuneko.rpclient.libs.agent.connection.DefaultSearchToolPresets
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
@@ -118,5 +119,53 @@ class HtmlExtractionTest {
         assertTrue(text.contains("Public"))
         assertFalse(text.contains("internal"))
         assertFalse(text.contains("httpStatus"))
+    }
+
+    /** 用不同页面结构验证预置的请求绑定、标题与网址配对，以及摘要范围。 */
+    @Test
+    fun searchPresetsExtractOnlyResultLinks() {
+        val pages = mapOf(
+            "yahoo_japan_search" to """
+                <a href="/menu">Menu</a><div id="web"><ol><li>
+                <a href="https://example.org/topic"><b>Topic</b></a><div>Summary</div>
+                </li></ol></div>
+            """,
+            "wikipedia_en_search" to """
+                <div class="mw-search-result">
+                <div class="mw-search-result-heading"><a href="/wiki/Topic">Topic</a></div>
+                <div class="searchresult">Summary</div><a href="/help">Help</a></div>
+            """,
+            "wiby_search" to """
+                <blockquote><a class="tlink" href="https://example.org/topic">Topic</a>
+                <p class="url">https://example.org/topic</p><p>Summary</p></blockquote>
+                <blockquote><a class="more" href="/next">Next page</a></blockquote>
+            """
+        )
+        val params = mapOf(
+            "yahoo_japan_search" to "p",
+            "wikipedia_en_search" to "search",
+            "wiby_search" to "q"
+        )
+        // 使用预置序列化结果，覆盖连接静态参数、查询字段和 HTML 映射之间的约束。
+        for ((name, body) in pages) {
+            val preset = DefaultSearchToolPresets.all.single { it.tool.name == name }
+            val mapping = HttpToolConfigCodec.mapping(preset.tool.mappingJson)
+            val connection = HttpToolConfigCodec.connection(preset.connection.configJson)
+            assertEquals(params.getValue(name), mapping.bindings.single().path)
+            val result = HttpToolResultCodec.map(
+                payload = ToolHttpPayload(body, "text/html", finalUrl = connection.url),
+                mapping = mapping, offset = 0
+            ) as ToolResult.Success
+            val row = result.data.getAsJsonArray("items").single().asJsonObject
+            assertEquals("Topic", row["title"].asString)
+            assertEquals("Summary", row["summary"].asString)
+            if (name == "wikipedia_en_search") {
+                assertEquals(
+                    mapOf("title" to "Special:Search", "fulltext" to "1"),
+                    connection.query
+                )
+                assertEquals("https://en.wikipedia.org/wiki/Topic", row["url"].asString)
+            } else assertEquals("https://example.org/topic", row["url"].asString)
+        }
     }
 }

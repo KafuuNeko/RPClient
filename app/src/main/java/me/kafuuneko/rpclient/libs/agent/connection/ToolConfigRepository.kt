@@ -77,11 +77,13 @@ class ToolConfigRepository(
                 if (existing.none { it.id == reader.id || it.name == reader.name }) saveTool(reader)
             }
             if (AppModel.defaultSearchToolsInitialized) return@mutate
-            val tool = DefaultSearchToolPresets.tool
-            if (existing.any { it.id == tool.id || it.name == tool.name }) return@mutate
-            val connection = DefaultSearchToolPresets.connection
-            if (mDao.connection(connection.id) == null) saveConnection(connection)
-            saveTool(tool)
+            for (preset in DefaultSearchToolPresets.all) {
+                val tool = preset.tool
+                if (existing.any { it.id == tool.id || it.name == tool.name }) continue
+                val connection = preset.connection
+                if (mDao.connection(connection.id) == null) saveConnection(connection)
+                saveTool(tool)
+            }
         }
         AppModel.defaultReaderInitialized = true
         AppModel.defaultSearchToolsInitialized = true

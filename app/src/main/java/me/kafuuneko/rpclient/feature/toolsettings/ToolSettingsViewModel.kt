@@ -537,10 +537,12 @@ class ToolSettingsViewModel :
 
     /** 从原始预置创建手动搜索草稿，不覆盖用户已编辑的工具，也不重建已删除的连接。 */
     @UiIntentObserver(ToolSettingsUiIntent.CreateSearchPreset::class)
-    private fun onCreateSearchPreset() {
+    private fun onCreateSearchPreset(intent: ToolSettingsUiIntent.CreateSearchPreset) {
         val state = ready() ?: return
-        val preset = DefaultSearchToolPresets.tool
-        val target = HttpToolConfigCodec.connection(DefaultSearchToolPresets.connection.configJson)
+        val source = DefaultSearchToolPresets.all.firstOrNull { it.tool.id == intent.id } ?: return
+        val preset = source.tool
+        val target = HttpToolConfigCodec.connection(source.connection.configJson)
+        // 换址或停用的连接不能自动绑定到新建的模板。
         val connection = state.content.connections.firstOrNull {
             it.id == preset.connectionId && it.url == target.url && it.method == target.method && it.enabled
         }

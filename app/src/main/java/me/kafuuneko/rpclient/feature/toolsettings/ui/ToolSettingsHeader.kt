@@ -35,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.SearchPresetItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsTab
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
@@ -70,7 +71,7 @@ internal fun ToolSettingsHeader(
 /** 渲染常用搜索、网页读取模板及自定义工具的快捷创建入口栏。 */
 @Composable
 internal fun QuickTemplateBar(
-    searchPresetName: String,
+    searchPresets: List<SearchPresetItem>,
     enabled: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
@@ -88,13 +89,15 @@ internal fun QuickTemplateBar(
                 enabled = enabled,
                 onClick = { ToolSettingsUiIntent.CreateTemplate(readUrl = false).emit() },
             )
-            if (searchPresetName.isNotBlank()) TemplateActionPill(
-                icon = Icons.Rounded.Search,
-                label = searchPresetName,
-                accent = AccentIndigoColor,
-                enabled = enabled,
-                onClick = { ToolSettingsUiIntent.CreateSearchPreset.emit() },
-            )
+            searchPresets.forEach { preset ->
+                TemplateActionPill(
+                    icon = Icons.Rounded.Search,
+                    label = preset.name,
+                    accent = AccentIndigoColor,
+                    enabled = enabled,
+                    onClick = { ToolSettingsUiIntent.CreateSearchPreset(preset.id).emit() },
+                )
+            }
             TemplateActionPill(
                 icon = Icons.Rounded.Language,
                 label = stringResource(R.string.tool_settings_add_reader),

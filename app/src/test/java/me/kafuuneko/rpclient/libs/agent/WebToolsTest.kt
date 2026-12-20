@@ -54,20 +54,21 @@ class WebToolsTest {
     @Test
     fun defaultWebDefinitionsStayWithinBudget() {
         val base = ToolConfigCodec.definition(
-            tool = DefaultSearchToolPresets.tool,
-            connection = DefaultSearchToolPresets.connection
+            tool = DefaultSearchToolPresets.duckDuckGo.tool,
+            connection = DefaultSearchToolPresets.duckDuckGo.connection
         )
         val plan = WebSearchPlan(
-            name = "web_search", sources = listOf(
+            name = "web_search",
+            sources = DefaultSearchToolPresets.all.map { preset ->
                 WebSearchPlan.Source(
-                    key = "duckduckgo",
-                    id = base.toolId,
+                    key = preset.tool.name,
+                    id = preset.tool.id,
                     digest = "digest",
                     version = 1,
-                    automatic = true,
+                    automatic = HttpToolConfigCodec.mapping(preset.tool.mappingJson).searchMode == SearchMode.Automatic,
                     read = true
                 )
-            )
+            }
         )
         val reader = ToolDefinition(
             id = DefaultSearchToolPresets.READER_ID,
@@ -195,8 +196,8 @@ class WebToolsTest {
     @Test
     fun localLinksFollowPolicyInSearchAndReader(): Unit = runBlocking(mSession) {
         val base = ToolConfigCodec.definition(
-            tool = DefaultSearchToolPresets.tool,
-            connection = DefaultSearchToolPresets.connection
+            tool = DefaultSearchToolPresets.duckDuckGo.tool,
+            connection = DefaultSearchToolPresets.duckDuckGo.connection
         )
         val plan = WebSearchPlan(
             name = "web_search",
@@ -271,8 +272,8 @@ class WebToolsTest {
     @Test
     fun searchUsesIndependentAttemptsAndHonorsSourceAndBudget(): Unit = runBlocking(mSession) {
         val base = ToolConfigCodec.definition(
-            tool = DefaultSearchToolPresets.tool,
-            connection = DefaultSearchToolPresets.connection
+            tool = DefaultSearchToolPresets.duckDuckGo.tool,
+            connection = DefaultSearchToolPresets.duckDuckGo.connection
         )
         val plan = WebSearchPlan(
             name = "web_search", sources = listOf(
@@ -356,10 +357,10 @@ class WebToolsTest {
     /** 手动来源不因仅剩一个就自动发送，名称前缀不参与授权。 */
     @Test
     fun manualSearchRequiresSelectionAndPostCannotRunAutomatically(): Unit = runBlocking {
-        val preset = DefaultSearchToolPresets.tool
+        val preset = DefaultSearchToolPresets.duckDuckGo.tool
         val base = ToolConfigCodec.definition(
             tool = preset,
-            connection = DefaultSearchToolPresets.connection
+            connection = DefaultSearchToolPresets.duckDuckGo.connection
         )
         val plan = WebSearchPlan(
             name = "web_search", sources = listOf(
@@ -397,8 +398,8 @@ class WebToolsTest {
     @Test
     fun searchCursorSkipsInvalidLinks(): Unit = runBlocking(mSession) {
         val base = ToolConfigCodec.definition(
-            tool = DefaultSearchToolPresets.tool,
-            connection = DefaultSearchToolPresets.connection
+            tool = DefaultSearchToolPresets.duckDuckGo.tool,
+            connection = DefaultSearchToolPresets.duckDuckGo.connection
         )
         val plan = WebSearchPlan(
             name = "web_search", sources = listOf(
@@ -448,8 +449,8 @@ class WebToolsTest {
     @Test
     fun weakMatchesFallBackOnlyToAuthorizedAutomaticSources(): Unit = runBlocking(mSession) {
         val base = ToolConfigCodec.definition(
-            tool = DefaultSearchToolPresets.tool,
-            connection = DefaultSearchToolPresets.connection
+            tool = DefaultSearchToolPresets.duckDuckGo.tool,
+            connection = DefaultSearchToolPresets.duckDuckGo.connection
         )
         val plan = WebSearchPlan(
             name = "web_search", sources = listOf(

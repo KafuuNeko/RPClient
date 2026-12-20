@@ -10,6 +10,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.HtmlFieldDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpBindingDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.SearchPresetItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolConnectionListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsContentState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
@@ -391,7 +392,9 @@ class ToolSettingsEditor(
         }
         return ToolSettingsContentState(
             tools = toolItems,
-            searchPresetName = DefaultSearchToolPresets.connection.name,
+            searchPresets = DefaultSearchToolPresets.all.map { preset ->
+                SearchPresetItem(id = preset.tool.id, name = preset.connection.name)
+            },
             connections = connectionItems,
             builtins = builtinItems,
         )

@@ -55,13 +55,16 @@ data class ToolSettingsContentState(
     val tab: ToolSettingsTab = ToolSettingsTab.Tools,
     val policies: List<AgentPolicyItem> = emptyList(),
     val tools: List<HttpToolListItem> = emptyList(),
-    val searchPresetName: String = "",
+    val searchPresets: List<SearchPresetItem> = emptyList(),
     val connections: List<ToolConnectionListItem> = emptyList(),
     val builtins: List<BuiltinToolListItem> = emptyList(),
 ) {
     val builtinGroups: Map<ToolGroup, List<BuiltinToolListItem>> =
         builtins.groupBy { it.group }.toSortedMap()
 }
+
+/** 快捷模板只展示来源名称，选择时按稳定的预置工具 ID 查找。 */
+data class SearchPresetItem(val id: String, val name: String)
 
 /** 页面分区。 */
 enum class ToolSettingsTab { Tools, Connections, Builtins, Policy }

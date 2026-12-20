@@ -13,7 +13,8 @@ import org.junit.Test
 
 /** 校验 DuckDuckGo HTML 响应与通用 HTTP 投影的兼容性。 */
 class DuckDuckGoSearchResponseTest {
-    private val mMapping = HttpToolConfigCodec.mapping(DefaultSearchToolPresets.tool.mappingJson)
+    private val mMapping =
+        HttpToolConfigCodec.mapping(DefaultSearchToolPresets.duckDuckGo.tool.mappingJson)
 
     /** 自然结果应输出原始目标与净化后的文本，并忽略广告和非网页链接。 */
     @Test

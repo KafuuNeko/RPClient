@@ -87,14 +87,17 @@ class DefaultSearchToolsTest {
             AppModel.defaultSearchToolsInitialized = false
             configs.initializeDefaultSearchTools()
             assertEquals(existing.name, configs.tool(existing.id)?.name)
-            assertEquals(
-                setOf(existing.name, "duckduckgo_search"),
-                configs.tools().map { it.name }.toSet(),
+            val expected = setOf(
+                "duckduckgo_search",
+                "yahoo_japan_search",
+                "wikipedia_en_search",
+                "wiby_search"
             )
+            assertEquals(expected + existing.name, configs.tools().map { it.name }.toSet())
             val tool = configs.tools().single { it.name == "duckduckgo_search" }
             val connections = configs.connections()
-            val connection = connections.single()
-            assertEquals(tool.connectionId, connection.id)
+            assertEquals(4, connections.size)
+            val connection = connections.single { it.id == tool.connectionId }
             // 验证默认声明会合并，托管同名入口不冲突，且模型不能选择被策略排除的来源。
             val credentials = ToolCredentialRepository(context)
             val registry = ToolRegistry(
@@ -118,15 +121,17 @@ class DefaultSearchToolsTest {
                 projected.map { it.definition.name }.toSet()
             )
             val plan = requireNotNull(projected.firstNotNullOfOrNull { it.search })
-            assertEquals(tool.name, plan.sources.single().key)
-            assertTrue(plan.sources.single().automatic)
+            assertEquals(expected, plan.sources.map { it.key }.toSet())
+            assertEquals(tool.name, plan.sources.single { it.automatic }.key)
             val restricted = WebSearchPlan.project(registry.available { it.name != tool.name })
-            assertTrue(restricted.none { it.search != null })
+            val manual = restricted.firstNotNullOf { it.search }
+            assertEquals(expected - tool.name, manual.sources.map { it.key }.toSet())
+            assertTrue(manual.sources.none { it.automatic })
             withContext(WebToolSession(setOf("web_search"))) {
                 val alias =
                     requireNotNull(WebSearchPlan.project(all).firstNotNullOfOrNull { it.search })
                 assertEquals("web_search_1", alias.name)
-                assertEquals(listOf(tool.name), alias.sources.map { it.key })
+                assertEquals(plan.sources, alias.sources)
             }
             val transport = HttpToolConfigCodec.connection(connection.configJson)
             assertEquals("https://html.duckduckgo.com/html/", transport.url)
@@ -177,7 +182,8 @@ class DefaultSearchToolsTest {
                     ).available { true }
                 )
                 configs.save(rebound.copy(name = "custom_lookup"))
-                val source = project().firstNotNullOf { it.search }.sources.single()
+                val source =
+                    project().firstNotNullOf { it.search }.sources.single { it.key == "custom_lookup" }
                 assertEquals("custom_lookup", source.key)
                 assertFalse(source.automatic)
                 val standalone = HttpToolConfigCodec.mapping(rebound.mappingJson)
@@ -188,7 +194,10 @@ class DefaultSearchToolsTest {
                         mappingJson = HttpToolConfigCodec.encode(standalone)
                     )
                 )
-                assertTrue(project().none { it.search != null })
+                assertEquals(
+                    expected - tool.name,
+                    project().firstNotNullOf { it.search }.sources.map { it.key }.toSet()
+                )
                 configs.save(rebound)
                 val query = "a&b +中文"
                 val result = http.test(
