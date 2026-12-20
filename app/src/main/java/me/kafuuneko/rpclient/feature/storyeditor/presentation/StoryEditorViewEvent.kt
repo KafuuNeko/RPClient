@@ -12,6 +12,8 @@ sealed class StoryEditorViewEvent : IViewEvent {
 
     data class CopyCodeBlock(val content: String) : StoryEditorViewEvent()
 
+    data class OpenExternalUrl(val url: String) : StoryEditorViewEvent()
+
     data object OpenTextImporter : StoryEditorViewEvent()
 
     data object OpenStoryImporter : StoryEditorViewEvent()

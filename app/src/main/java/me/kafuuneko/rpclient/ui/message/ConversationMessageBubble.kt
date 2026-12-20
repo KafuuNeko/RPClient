@@ -352,6 +352,7 @@ private fun ConversationBubbleCard(
                 onClick = onBubbleClick,
             ),
         shape = bubbleShape,
+        drawShapeOnly = true,
         color = bubbleColor,
         shadowElevation = bubbleShadowElevation,
     ) {

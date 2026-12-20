@@ -7,10 +7,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.flowWithLifecycle
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiIntent
@@ -26,10 +28,15 @@ import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.search.SearchNavigation
 import me.kafuuneko.rpclient.ui.permission.launchLocalNetworkAccessRequest
 import me.kafuuneko.rpclient.ui.permission.shouldShowLocalNetworkPermissionRationale
+import me.kafuuneko.rpclient.ui.widgets.MarkdownUriHandler
+import me.kafuuneko.rpclient.utils.safeOpenExternalUrl
 
 /** 单角色聊天页面宿主，绑定会话 ID、状态流和一次性事件。 */
 class ChatActivity : CoreActivityWithEvent() {
     private val mViewModel by viewModels<ChatViewModel>()
+    private val mMarkdownUriHandler = MarkdownUriHandler { url ->
+        mViewModel.emit(ChatUiIntent.OpenMarkdownLink(url))
+    }
     private val mBackgroundFlow by lazy { mViewModel.backgroundFlow.flowWithLifecycle(lifecycle) }
     private var mIsFirstFrameReady = false
     private val mImagePicker = registerForActivityResult(
@@ -71,11 +78,13 @@ class ChatActivity : CoreActivityWithEvent() {
             if (uiState is ChatUiState.Finished) finish()
         }
 
-        ChatLayout(
-            uiState = uiState,
-            background = background,
-            emit = { mViewModel.emit(this) },
-        )
+        CompositionLocalProvider(LocalUriHandler provides mMarkdownUriHandler) {
+            ChatLayout(
+                uiState = uiState,
+                background = background,
+                emit = { mViewModel.emit(this) },
+            )
+        }
     }
 
     /**
@@ -124,6 +133,7 @@ class ChatActivity : CoreActivityWithEvent() {
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
         // 图片保存使用本次原图的格式元数据，其他导出沿用各自的文档合约。
         when (viewEvent) {
+            is ChatViewEvent.OpenExternalUrl -> safeOpenExternalUrl(viewEvent.url)
             ChatViewEvent.PickImages -> mImagePicker.launch(
                 input = PickVisualMediaRequest(mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly),
             )

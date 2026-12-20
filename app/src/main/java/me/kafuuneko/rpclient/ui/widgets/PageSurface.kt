@@ -50,6 +50,7 @@ internal val LocalPageBackdropFrame = staticCompositionLocalOf { PageBackdropFra
 /**
  * 在表面下绘制局部模糊壁纸，文字、按钮与容器底色继续由 Material Surface 渲染。
  * @param kind 当前表面对应的独立外观栏位。
+ * @param drawShapeOnly 仅在绘制时裁切外形，避免超长气泡的非对称圆角路径影响子控件点击。
  */
 @Composable
 fun PageSurface(
@@ -61,6 +62,7 @@ fun PageSurface(
     tonalElevation: Dp = 0.dp,
     shadowElevation: Dp = 0.dp,
     border: BorderStroke? = null,
+    drawShapeOnly: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val opacity = LocalPageBackground.current?.settings?.surfaceOpacity(kind) ?: 1f
@@ -69,8 +71,9 @@ fun PageSurface(
     Surface(
         modifier = modifier
             .shadow(elevation = elevation, shape = shape, clip = false)
-            .pageSurfaceBlur(kind, shape),
-        shape = shape,
+            .pageSurfaceBlur(kind, shape)
+            .then(if (drawShapeOnly) Modifier.clipDrawingTo(shape) else Modifier),
+        shape = if (drawShapeOnly) RectangleShape else shape,
         color = color,
         contentColor = contentColor,
         tonalElevation = tonalElevation,
@@ -80,6 +83,20 @@ fun PageSurface(
         // 普通会话页也需要区分输入框所属栏位，不能沿用正文区的透明度。
         CompositionLocalProvider(LocalGeneralSurfaceKind provides kind, content = content)
     }
+}
+
+/** 将裁切限制在画布上，触摸命中仍按布局边界计算。 */
+private fun Modifier.clipDrawingTo(shape: Shape): Modifier = drawWithCache {
+    val path = shape.createOutline(size, layoutDirection, this).asClipPath()
+    onDrawWithContent {
+        clipPath(path) { this@onDrawWithContent.drawContent() }
+    }
+}
+
+private fun Outline.asClipPath(): Path = when (this) {
+    is Outline.Rectangle -> Path().apply { addRect(rect) }
+    is Outline.Rounded -> Path().apply { addRoundRect(roundRect) }
+    is Outline.Generic -> path
 }
 
 /**
@@ -104,11 +121,7 @@ fun Modifier.pageSurfaceBlur(kind: PageSurfaceKind, shape: Shape = RectangleShap
     return onGloballyPositioned(onGloballyPositioned = {
         origin = it.positionInRoot()
     }).drawWithCache {
-        val path = when (val outline = shape.createOutline(size, layoutDirection, this)) {
-            is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
-            is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
-            is Outline.Generic -> outline.path
-        }
+        val path = shape.createOutline(size, layoutDirection, this).asClipPath()
         val scale = maxOf(
             frame.size.width.toFloat() / image.width,
             frame.size.height.toFloat() / image.height

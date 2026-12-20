@@ -79,7 +79,7 @@ class MarkdownParserTest {
                     ),
                 ),
                 MarkdownInline.Text(" "),
-                MarkdownInline.Link(listOf(MarkdownInline.Text("link"))),
+                MarkdownInline.Link(listOf(MarkdownInline.Text("link")), "https://example.com/"),
                 MarkdownInline.Text(" "),
                 MarkdownInline.Code("code"),
             ),
@@ -97,12 +97,41 @@ class MarkdownParserTest {
 
     @Test
     fun linksSupportParenthesesInUrls() {
+        val url = "https://example.com/page_(section)?q=a%20b#ref"
+        val parts = MarkdownParser.parseInline("[Read **the** reference]($url \"Title\")")
+        assertEquals("Read the reference", visibleInline(parts))
+        assertEquals(url, (parts.single() as MarkdownInline.Link).url)
+    }
+
+    @Test
+    fun autolinksPreserveVisibleTextAndSourceOffsets() {
+        val url = "https://example.com/_tag_/中文"
+        val source = "<$url>"
+        val (parts, ranges) = MarkdownParser.parseInlineWithHighlight(source, listOf(1..5))
+        assertEquals(url, visibleInline(parts))
         assertEquals(
-            "Read the reference",
-            visibleInline(
-                parts = MarkdownParser.parseInline("[Read the reference](https://example.com/page_(section))"),
-            ),
+            "https://example.com/_tag_/%E4%B8%AD%E6%96%87",
+            (parts.single() as MarkdownInline.Link).url
         )
+        assertEquals(listOf(0..4), ranges)
+        assertEquals(listOf(MarkdownInline.Code(source)), MarkdownParser.parseInline("`$source`"))
+        val partial = "<https://example.com/page"
+        assertEquals(listOf(MarkdownInline.Text(partial)), MarkdownParser.parseInline(partial))
+    }
+
+    @Test
+    fun nonWebLinksKeepLabelsWithoutClickableTargets() {
+        listOf(
+            "file:///tmp/item",
+            "content://item",
+            "javascript:alert(1)",
+            "intent://item",
+            "/relative"
+        ).forEach { url ->
+            val parts = MarkdownParser.parseInline("[label]($url)")
+            assertEquals("label", visibleInline(parts))
+            assertEquals(null, (parts.single() as MarkdownInline.Link).url)
+        }
     }
 
     @Test
@@ -304,7 +333,10 @@ class MarkdownParserTest {
         assertEquals(
             listOf(
                 MarkdownInline.Text("!"),
-                MarkdownInline.Link(listOf(MarkdownInline.Text("not image"))),
+                MarkdownInline.Link(
+                    listOf(MarkdownInline.Text("not image")),
+                    "https://example.com/a.png"
+                ),
             ),
             MarkdownParser.parseInline("\\![not image](https://example.com/a.png)"),
         )
@@ -321,6 +353,7 @@ class MarkdownParserTest {
         assertEquals(
             listOf(
                 MarkdownInline.Link(
+                    url = "https://example.com/",
                     content = listOf(
                         MarkdownInline.Image(
                             alt = "badge",

@@ -12,6 +12,8 @@ sealed class ChatViewEvent : IViewEvent {
 
     data class CopyText(val text: String) : ChatViewEvent()
 
+    data class OpenExternalUrl(val url: String) : ChatViewEvent()
+
     data class OpenSession(val sessionId: String) : ChatViewEvent()
 
     data class OpenChatExporter(val fileName: String) : ChatViewEvent()

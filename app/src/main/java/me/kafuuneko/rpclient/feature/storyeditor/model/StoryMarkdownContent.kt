@@ -268,7 +268,12 @@ private fun compileStoryInline(
     return StoryInlineProjection(MarkdownSourceText(visible.toString(), mapping), leaves)
 }
 
-private enum class InlineWrapper { Strong, Emphasis, Strike, Link }
+private sealed interface InlineWrapper {
+    data object Strong : InlineWrapper
+    data object Emphasis : InlineWrapper
+    data object Strike : InlineWrapper
+    data class Link(val url: String?) : InlineWrapper
+}
 
 private data class StoryInlineLeaf(
     val start: Int,
@@ -290,7 +295,7 @@ private data class StoryInlineLeaf(
                 InlineWrapper.Strong -> MarkdownInline.Strong(children)
                 InlineWrapper.Emphasis -> MarkdownInline.Emphasis(children)
                 InlineWrapper.Strike -> MarkdownInline.Strikethrough(children)
-                InlineWrapper.Link -> MarkdownInline.Link(children)
+                is InlineWrapper.Link -> MarkdownInline.Link(children, wrapper.url)
             }
         }
     }
@@ -352,7 +357,7 @@ private fun collectInlineLeaves(
 
             is MarkdownInline.Link -> collectInlineLeaves(
                 part.content,
-                wrappers + InlineWrapper.Link,
+                wrappers + InlineWrapper.Link(part.url),
                 addLeaf,
             )
         }

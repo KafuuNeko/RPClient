@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.utils
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
 /** Markdown 渲染器支持的块级语法模型，不依赖 Compose 类型。 */
 internal sealed class MarkdownBlock {
     data class Paragraph(val content: String) : MarkdownBlock()
@@ -76,7 +78,8 @@ internal sealed class MarkdownInline {
 
     data class Strikethrough(val content: List<MarkdownInline>) : MarkdownInline()
 
-    data class Link(val content: List<MarkdownInline>) : MarkdownInline()
+    /** 仅为可打开的网页地址保留跳转目标，其余链接只展示标签。 */
+    data class Link(val content: List<MarkdownInline>, val url: String?) : MarkdownInline()
 
     data class Image(
         val alt: String,
@@ -115,6 +118,7 @@ internal data class MarkdownImageSpan(
  * - 未识别或未闭合的语法保留为普通文本，兼容流式输出中间态。
  */
 internal object MarkdownParser {
+    private val mWebAutolink = Regex("""<https?://[^<>\s]+>""", RegexOption.IGNORE_CASE)
     private val mEscapableMarkdownCharacters = setOf(
         '\\',
         '`',
@@ -243,7 +247,7 @@ internal object MarkdownParser {
                         start = chunkOffset + index,
                         endExclusive = chunkOffset + parsedImage.nextIndex,
                         alt = parsedImage.imageAlt.orEmpty(),
-                        destination = parsedImage.imageDestination.orEmpty(),
+                        destination = parsedImage.destination.orEmpty(),
                         title = parsedImage.imageTitle,
                     )
                     index = parsedImage.nextIndex
@@ -472,6 +476,7 @@ internal object MarkdownParser {
                 source[index] == '_' -> parseDelimited(source, index, "_", InlineStyle.Emphasis)
                 source.startsWith("![", index) -> parseImage(source, index)
                 source[index] == '[' -> parseLink(source, index)
+                source[index] == '<' -> parseWebAutolink(source, index)
                 else -> null
             }
             if (parsed == null) {
@@ -496,12 +501,17 @@ internal object MarkdownParser {
         if (parsed.style == InlineStyle.Image) {
             return MarkdownInline.Image(
                 alt = parsed.imageAlt.orEmpty(),
-                destination = parsed.imageDestination.orEmpty(),
+                destination = parsed.destination.orEmpty(),
                 title = parsed.imageTitle,
             )
         }
         // 行内代码按字面显示，选区映射只记录标记内部的原文。
         val text = source.substring(parsed.start, parsed.end)
+        // 尖括号内的地址按字面展示，路径中的下划线等符号不参与样式解析。
+        if (parsed.style == InlineStyle.Autolink) {
+            onVisibleText?.invoke(offset + parsed.start, offset + parsed.end)
+            return MarkdownInline.Link(listOf(MarkdownInline.Text(text)), parsed.destination)
+        }
         if (parsed.style == InlineStyle.Code) {
             onVisibleText?.invoke(offset + parsed.start, offset + parsed.end)
             return MarkdownInline.Code(text)
@@ -520,7 +530,8 @@ internal object MarkdownParser {
             InlineStyle.Strong -> MarkdownInline.Strong(children)
             InlineStyle.Emphasis -> MarkdownInline.Emphasis(children)
             InlineStyle.Strikethrough -> MarkdownInline.Strikethrough(children)
-            InlineStyle.Link -> MarkdownInline.Link(children)
+            InlineStyle.Link -> MarkdownInline.Link(children, parsed.destination)
+            InlineStyle.Autolink -> error("Autolinks have no nested inline syntax")
             InlineStyle.Code -> error("Code spans have no nested inline syntax")
             InlineStyle.Image -> error("Image spans have no nested inline syntax")
         }
@@ -686,7 +697,7 @@ internal object MarkdownParser {
         return ParsedBlock(
             block = MarkdownBlock.Image(
                 alt = parsed.imageAlt.orEmpty(),
-                destination = parsed.imageDestination.orEmpty(),
+                destination = parsed.destination.orEmpty(),
                 title = parsed.imageTitle,
             ),
             nextIndex = index + 1,
@@ -710,7 +721,7 @@ internal object MarkdownParser {
             nextIndex = urlEnd + 1,
             style = InlineStyle.Image,
             imageAlt = unescapeMarkdownText(rawAlt),
-            imageDestination = destination,
+            destination = destination,
             imageTitle = title,
         )
     }
@@ -720,8 +731,28 @@ internal object MarkdownParser {
         val (labelEnd, urlEnd) = findBracketAndParenBounds(source, openBracketIndex = startIndex)
             ?: return null
         val rawDestinationAndTitle = source.substring(labelEnd + 2, urlEnd)
-        if (parseDestinationAndTitle(rawDestinationAndTitle) == null) return null
-        return ParsedInline(startIndex + 1, labelEnd, urlEnd + 1, InlineStyle.Link)
+        val (destination, _) = parseDestinationAndTitle(rawDestinationAndTitle) ?: return null
+        return ParsedInline(
+            start = startIndex + 1,
+            end = labelEnd,
+            nextIndex = urlEnd + 1,
+            style = InlineStyle.Link,
+            destination = destination.toHttpUrlOrNull()?.toString(),
+        )
+    }
+
+    /** 仅识别完整的 HTTP(S) 自动链接，流式输出尚未闭合时保留原文。 */
+    private fun parseWebAutolink(source: String, startIndex: Int): ParsedInline? {
+        val match = mWebAutolink.matchAt(source, startIndex) ?: return null
+        val end = match.range.last
+        val url = source.substring(startIndex + 1, end).toHttpUrlOrNull() ?: return null
+        return ParsedInline(
+            start = startIndex + 1,
+            end = end,
+            nextIndex = end + 1,
+            style = InlineStyle.Autolink,
+            destination = url.toString(),
+        )
     }
 
     /** 扫描 `[label](destination)` 的成对括号边界，转义括号不计入嵌套深度。 */
@@ -916,7 +947,7 @@ internal object MarkdownParser {
         val hasOpenFence: Boolean = false,
     )
 
-    private enum class InlineStyle { StrongEmphasis, Strong, Emphasis, Strikethrough, Code, Link, Image }
+    private enum class InlineStyle { StrongEmphasis, Strong, Emphasis, Strikethrough, Code, Link, Autolink, Image }
 
     private data class ParsedInline(
         val start: Int,
@@ -924,7 +955,7 @@ internal object MarkdownParser {
         val nextIndex: Int,
         val style: InlineStyle,
         val imageAlt: String? = null,
-        val imageDestination: String? = null,
+        val destination: String? = null,
         val imageTitle: String? = null,
     )
 }

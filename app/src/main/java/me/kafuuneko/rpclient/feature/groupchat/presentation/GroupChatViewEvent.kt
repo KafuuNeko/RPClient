@@ -12,6 +12,8 @@ sealed class GroupChatViewEvent : IViewEvent {
 
     data class CopyText(val text: String) : GroupChatViewEvent()
 
+    data class OpenExternalUrl(val url: String) : GroupChatViewEvent()
+
     /** 请求 Android 17 局域网访问权限，或永久拒绝后跳转应用详情页。 */
     data class RequestLocalNetworkAccess(val openSettings: Boolean) : GroupChatViewEvent()
 }

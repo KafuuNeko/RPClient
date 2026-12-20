@@ -5,23 +5,35 @@ import android.app.Instrumentation
 import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
 import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.media.MessageImageState
+import me.kafuuneko.rpclient.model.MessageContentPart
 import me.kafuuneko.rpclient.testing.clickSelectionMenuItem
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.MarkdownMessageText
+import me.kafuuneko.rpclient.ui.widgets.MarkdownUriHandler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
@@ -33,6 +45,54 @@ import java.util.concurrent.TimeUnit
 class MessageTextSelectionTest {
     @get:Rule
     val compose = createComposeRule()
+
+    /** 超长气泡滚动到底部后，真实触摸应交给链接，不能被外层气泡截获。 */
+    @Test
+    fun tapLinkAtBottomOfTallBubble() {
+        val opened = mutableListOf<String>()
+        val url = "https://example.org/page_(section)?q=1#tag"
+        val content = "- [Read **more**]($url)"
+        compose.setContent {
+            AppTheme(dynamicColor = false) {
+                CompositionLocalProvider(LocalUriHandler provides MarkdownUriHandler { opened.add(it) }) {
+                    Box(Modifier.verticalScroll(rememberScrollState())) {
+                        ConversationMessageBubble(
+                            message = ConversationMessageItem(
+                                id = "link",
+                                role = ConversationMessageRole.Assistant,
+                                speaker = "Speaker",
+                                content = content,
+                                parts = listOf(MessageContentPart.Text(content)),
+                                time = "",
+                            ),
+                            imageState = MessageImageState(),
+                            expandedThinkBlockIds = emptySet(),
+                            editing = false,
+                            editingDraft = "",
+                            onToggleThinkBlock = {},
+                            onCopyCodeBlock = {},
+                            onEditingDraftChange = {},
+                            onSaveEdit = {},
+                            onCancelEdit = {},
+                            onImageAction = {},
+                            actions = {},
+                            // 用固定像素高度模拟多张图片占用的空间，避免依赖网络和设备密度。
+                            agentContent = {
+                                Spacer(Modifier.height(with(LocalDensity.current) { 12_000.toDp() }))
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        // 使用实际字形坐标点击，语义点击会绕过图层的触摸命中检查。
+        val text = compose.onNodeWithText("Read more", useUnmergedTree = true)
+        text.performScrollTo()
+        val layouts = mutableListOf<TextLayoutResult>()
+        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        text.performTouchInput { click(layouts.single().getBoundingBox(offset = 6).center) }
+        compose.runOnIdle { assertEquals(listOf(url), opened) }
+    }
 
     /** 分享选中的 Markdown 渲染片段，且不通过剪贴板中转。 */
     @Test

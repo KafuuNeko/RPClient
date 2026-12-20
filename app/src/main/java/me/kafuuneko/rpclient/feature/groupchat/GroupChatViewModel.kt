@@ -2835,6 +2835,16 @@ class GroupChatViewModel :
     }
 
     /**
+     * 请求宿主打开正文中点击的网页。
+     * @param intent 包含已校验的链接地址。
+     */
+    @UiIntentObserver(GroupChatUiIntent.OpenMarkdownLink::class)
+    private suspend fun onOpenMarkdownLink(intent: GroupChatUiIntent.OpenMarkdownLink) {
+        if (!isStateOf<GroupChatUiState.Normal>()) return
+        GroupChatViewEvent.OpenExternalUrl(intent.url).emit()
+    }
+
+    /**
      * 从已保存消息创建独立群聊，成功后打开分支并结束当前页面。
      *
      * - 回复、摘要和代写共用生成任务，执行期间不允许复制占位内容。

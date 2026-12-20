@@ -54,9 +54,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -89,6 +92,16 @@ import me.kafuuneko.rpclient.utils.MarkdownBlock
 import me.kafuuneko.rpclient.utils.MarkdownHighlightMapper
 import me.kafuuneko.rpclient.utils.MarkdownInline
 import me.kafuuneko.rpclient.utils.MarkdownParser
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/** 将 Compose 文本的网页点击交给当前页面的意图入口，拒绝非网页协议。 */
+internal class MarkdownUriHandler(private val mOnOpen: (String) -> Unit) : UriHandler {
+    /** 只转发经过校验的 HTTP(S) 地址。 */
+    override fun openUri(uri: String) {
+        val url = uri.toHttpUrlOrNull() ?: return
+        mOnOpen(url.toString())
+    }
+}
 
 /**
  * 渲染聊天消息支持的轻量 Markdown 子集，支持标准图片语法（在线 HTTP/HTTPS 与本地 `rpclient://image/<sha256>`）。
@@ -818,7 +831,7 @@ private fun splitInlineSegments(parts: List<MarkdownInline>): List<InlineRenderS
                 )
             }
 
-            is MarkdownInline.Link -> emitWrapped(part) { items -> MarkdownInline.Link(items) }
+            is MarkdownInline.Link -> emitWrapped(part) { items -> part.copy(content = items) }
             is MarkdownInline.Text, is MarkdownInline.Code -> pendingText += part
         }
     }
@@ -1157,16 +1170,25 @@ private fun AnnotatedString.Builder.appendMarkdownInline(
                 )
             }
 
-            is MarkdownInline.Link -> withStyle(
-                style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
-            ) {
+            is MarkdownInline.Link -> {
+                val start = length
                 appendMarkdownInline(
-                    part.content,
-                    textColor,
-                    narrationColor,
-                    linkColor,
-                    strongColor
+                    parts = part.content,
+                    textColor = textColor,
+                    narrationColor = narrationColor,
+                    linkColor = linkColor,
+                    strongColor = strongColor,
                 )
+                // 仅标记实际可见的标签字符，图片仍交给独立卡片处理预览。
+                if (part.url != null && start < length) {
+                    val style =
+                        SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+                    addLink(
+                        url = LinkAnnotation.Url(part.url, styles = TextLinkStyles(style = style)),
+                        start = start,
+                        end = length,
+                    )
+                }
             }
 
             is MarkdownInline.Image -> Unit

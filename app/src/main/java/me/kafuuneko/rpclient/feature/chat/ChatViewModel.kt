@@ -2624,6 +2624,16 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     }
 
     /**
+     * 请求宿主打开正文中点击的网页。
+     * @param intent 包含已校验的链接地址。
+     */
+    @UiIntentObserver(ChatUiIntent.OpenMarkdownLink::class)
+    private suspend fun onOpenMarkdownLink(intent: ChatUiIntent.OpenMarkdownLink) {
+        if (!isStateOf<ChatUiState.Normal>()) return
+        ChatViewEvent.OpenExternalUrl(intent.url).emit()
+    }
+
+    /**
      * 进入单条消息的编辑模式。
      *
      * 会从数据库拉取该消息未经 Display Regex 替换的原始正文，填入编辑草稿框中。

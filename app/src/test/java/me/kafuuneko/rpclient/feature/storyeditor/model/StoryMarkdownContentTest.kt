@@ -9,6 +9,17 @@ import org.junit.Test
 
 class StoryMarkdownContentTest {
     @Test
+    fun preservesLinkTargetAcrossSlices() {
+        val url = "https://example.org/page"
+        val source = "[" + "甲".repeat(3_000) + "]($url)"
+        val preview = StoryMarkdownContent.parse(StoryDraftSnapshot(1L, source)) {}
+        assertEquals(2, preview.items.size)
+        preview.items.forEach { item ->
+            assertEquals(url, (item.inlineContent?.single() as MarkdownInline.Link).url)
+        }
+    }
+
+    @Test
     fun splitsHugeParagraphWithoutBreakingSurrogatePairAndProjectsSourceOffset() {
         val source = "甲".repeat(2_047) + "😀" + "乙".repeat(4_100)
         val preview = StoryMarkdownContent.parse(StoryDraftSnapshot(1L, source)) {}

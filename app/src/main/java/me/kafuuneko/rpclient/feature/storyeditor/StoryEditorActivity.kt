@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.flowWithLifecycle
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryEditorUiIntent
@@ -24,10 +25,15 @@ import me.kafuuneko.rpclient.libs.search.SearchNavigation
 import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
 import me.kafuuneko.rpclient.ui.permission.launchLocalNetworkAccessRequest
 import me.kafuuneko.rpclient.ui.permission.shouldShowLocalNetworkPermissionRationale
+import me.kafuuneko.rpclient.ui.widgets.MarkdownUriHandler
+import me.kafuuneko.rpclient.utils.safeOpenExternalUrl
 
 /** 分卷/章节编辑器宿主，负责页面生命周期与剪贴板系统能力。 */
 class StoryEditorActivity : CoreActivityWithEvent() {
     private val mViewModel by viewModels<StoryEditorViewModel>()
+    private val mMarkdownUriHandler = MarkdownUriHandler { url ->
+        mViewModel.emit(StoryEditorUiIntent.OpenMarkdownLink(url))
+    }
     private val mDraftAccess by lazy {
         StoryDraftAccess(
             read = mViewModel::readDraft,
@@ -78,7 +84,10 @@ class StoryEditorActivity : CoreActivityWithEvent() {
         }
 
         // 原生输入回调需要同步拿到已接收版本，普通页面操作仍可排队。
-        CompositionLocalProvider(LocalStoryDraftAccess provides mDraftAccess) {
+        CompositionLocalProvider(
+            LocalStoryDraftAccess provides mDraftAccess,
+            LocalUriHandler provides mMarkdownUriHandler,
+        ) {
             StoryEditorLayout(
                 uiState = uiState,
                 background = background,
@@ -132,6 +141,7 @@ class StoryEditorActivity : CoreActivityWithEvent() {
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
         // 复制统一使用宿主剪贴板保护，导入导出则按文档格式选择系统合约。
         when (viewEvent) {
+            is StoryEditorViewEvent.OpenExternalUrl -> safeOpenExternalUrl(viewEvent.url)
             is StoryEditorViewEvent.CopyDraft ->
                 copyTextToClipboard(viewEvent.content, R.string.story_draft_clip_label)
 

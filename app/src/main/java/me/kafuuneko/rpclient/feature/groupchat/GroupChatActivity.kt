@@ -6,10 +6,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.flowWithLifecycle
 import kotlinx.coroutines.flow.merge
 import me.kafuuneko.rpclient.R
@@ -26,10 +28,15 @@ import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.search.SearchNavigation
 import me.kafuuneko.rpclient.ui.permission.launchLocalNetworkAccessRequest
 import me.kafuuneko.rpclient.ui.permission.shouldShowLocalNetworkPermissionRationale
+import me.kafuuneko.rpclient.ui.widgets.MarkdownUriHandler
+import me.kafuuneko.rpclient.utils.safeOpenExternalUrl
 
 /** 群聊页面宿主，绑定群聊会话 ID 与 MVI 事件流。 */
 class GroupChatActivity : CoreActivityWithEvent() {
     private val mViewModel by viewModels<GroupChatViewModel>()
+    private val mMarkdownUriHandler = MarkdownUriHandler { url ->
+        mViewModel.emit(GroupChatUiIntent.OpenMarkdownLink(url))
+    }
     private val mBackgroundFlow by lazy { mViewModel.backgroundFlow.flowWithLifecycle(lifecycle) }
     private var mIsFirstFrameReady = false
     private val mImagePicker = registerForActivityResult(
@@ -73,11 +80,13 @@ class GroupChatActivity : CoreActivityWithEvent() {
         LaunchedEffect(uiState) {
             if (uiState is GroupChatUiState.Finished) finish()
         }
-        GroupChatLayout(
-            uiState = uiState,
-            background = background,
-            emitIntent = mViewModel::emit,
-        )
+        CompositionLocalProvider(LocalUriHandler provides mMarkdownUriHandler) {
+            GroupChatLayout(
+                uiState = uiState,
+                background = background,
+                emitIntent = mViewModel::emit,
+            )
+        }
     }
 
     /**
@@ -126,6 +135,7 @@ class GroupChatActivity : CoreActivityWithEvent() {
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
         // 图片保存保留原图格式，聊天正文和代码使用相同的剪贴板保护。
         when (viewEvent) {
+            is GroupChatViewEvent.OpenExternalUrl -> safeOpenExternalUrl(viewEvent.url)
             GroupChatViewEvent.PickImages -> mImagePicker.launch(
                 input = PickVisualMediaRequest(mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly),
             )

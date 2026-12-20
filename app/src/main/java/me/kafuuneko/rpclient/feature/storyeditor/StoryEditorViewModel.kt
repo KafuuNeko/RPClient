@@ -1681,6 +1681,16 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     }
 
     /**
+     * 请求宿主打开正文中点击的网页。
+     * @param intent 包含已校验的链接地址。
+     */
+    @UiIntentObserver(StoryEditorUiIntent.OpenMarkdownLink::class)
+    private suspend fun onOpenMarkdownLink(intent: StoryEditorUiIntent.OpenMarkdownLink) {
+        if (!isStateOf<StoryEditorUiState.Normal>()) return
+        StoryEditorViewEvent.OpenExternalUrl(intent.url).emit()
+    }
+
+    /**
      * 打开文件操作对话框（导入/导出菜单）。
      */
     @UiIntentObserver(StoryEditorUiIntent.OpenFileActions::class)
