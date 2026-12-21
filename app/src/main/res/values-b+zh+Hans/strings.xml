@@ -2130,4 +2130,27 @@
     <string name="image_load_failed">图片加载失败</string>
     <string name="image_unsupported_source">不支持的图片地址</string>
     <string name="image_insert_markdown_ref">插入图片引用</string>
+    <string name="image_caption_title">图片描写</string>
+    <string name="image_caption_recognition">识图指令</string>
+    <string name="image_caption_layout">消息排版</string>
+    <string name="image_caption_prompt">图片描写生成提示词</string>
+    <string name="image_caption_injection">图片描述注入模板</string>
+    <string name="image_caption_item">图片描述条目模板</string>
+    <string name="image_caption_reference">图片引用模板</string>
+    <string name="image_caption_invalid">请填写提示词。排版模板中每个必填宏须出现一次，且只能使用列出的宏。</string>
+    <string name="image_caption_failure">消息 %1$d 中的第 %2$d 张图片识别失败。请检查识图模型或手动填写描述。</string>
+    <string name="image_caption_model">图片描写专用模型</string>
+    <string name="image_caption_clear">清除图片描述缓存</string>
+    <string name="image_caption_clear_hint">保留已保存到消息中的描述。</string>
+    <string name="image_caption_hint">无描述的图片可能上传至识图服务并产生费用。历史用户图或识别失败的用户图可能直接发送给支持图片的聊天或摘要模型。识图请求不使用聊天请求体补丁。</string>
+    <string name="image_caption_description">图片描述</string>
+    <string name="image_caption_retry">重新识别</string>
+    <string name="image_caption_retry_hint">将此图片发送给 %1$s 识别？可能产生费用，结果可在保存前预览。</string>
+    <string name="image_caption_limit">描述不能超过 4096 个字符。</string>
+    <string name="image_caption_error">无法更新描述，请检查图片和模型设置。</string>
+    <string name="image_caption_manual">手动填写</string>
+    <string name="image_caption_auto">模型生成</string>
+    <string name="image_caption_empty">添加图片描述</string>
+    <string name="image_caption_processing">正在识别图片…</string>
+    <string name="image_caption_output_limit">识图模型已达到输出上限，推理也会消耗输出额度。请调高该模型的最大输出 Token 数后重试。</string>
 </resources>

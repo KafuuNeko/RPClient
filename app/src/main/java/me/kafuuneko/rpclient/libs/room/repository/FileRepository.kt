@@ -409,6 +409,11 @@ class FileRepository(
                 val files = mFileDao.getByUuids(batch)
                 garbage.addAll(files.map { fileEntity -> fileEntity.hash })
                 mFileDao.deleteByUuids(batch)
+                // 与最后一份索引同事务删除，物理文件可能仍由读取租约持有。
+                if (files.isNotEmpty()) {
+                    val hashes = files.map { it.hash }.distinct()
+                    mAppDatabase.getMessageImageDao().deleteOrphanCaptions(hashes)
+                }
             }
         }
 

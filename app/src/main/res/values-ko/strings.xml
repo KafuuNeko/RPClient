@@ -2128,4 +2128,27 @@
     <string name="image_load_failed">이미지를 불러오지 못했습니다</string>
     <string name="image_unsupported_source">지원하지 않는 이미지 소스입니다</string>
     <string name="image_insert_markdown_ref">이미지 참조 삽입</string>
+    <string name="image_caption_title">이미지 설명</string>
+    <string name="image_caption_recognition">인식 지침</string>
+    <string name="image_caption_layout">메시지 형식</string>
+    <string name="image_caption_prompt">이미지 설명 프롬프트</string>
+    <string name="image_caption_injection">설명 블록 템플릿</string>
+    <string name="image_caption_item">개별 설명 템플릿</string>
+    <string name="image_caption_reference">이미지 참조 템플릿</string>
+    <string name="image_caption_invalid">프롬프트를 입력하세요. 나열된 매크로만 사용하고 필수 매크로는 각각 한 번씩 넣으세요.</string>
+    <string name="image_caption_failure">메시지 %1$d의 이미지 %2$d을(를) 설명할 수 없습니다. 비전 모델을 확인하거나 설명을 입력하세요.</string>
+    <string name="image_caption_model">비전 모델</string>
+    <string name="image_caption_clear">이미지 설명 캐시 삭제</string>
+    <string name="image_caption_clear_hint">메시지에 저장한 설명은 유지됩니다.</string>
+    <string name="image_caption_hint">설명이 없는 이미지는 인식 서비스로 전송되어 요금이 발생할 수 있습니다. 사용자의 이전 이미지나 인식에 실패한 이미지는 이미지를 지원하는 채팅 또는 요약 모델에 직접 전송될 수 있습니다. 인식에는 채팅 요청 본문 패치를 적용하지 않습니다.</string>
+    <string name="image_caption_description">이미지 설명</string>
+    <string name="image_caption_retry">다시 인식</string>
+    <string name="image_caption_retry_hint">이 이미지를 %1$s에 전송할까요? 요금이 발생할 수 있습니다. 저장 전에 결과를 확인하세요.</string>
+    <string name="image_caption_limit">4096자 이내로 입력하세요.</string>
+    <string name="image_caption_error">설명을 업데이트할 수 없습니다. 이미지와 모델 설정을 확인하세요.</string>
+    <string name="image_caption_manual">직접 입력</string>
+    <string name="image_caption_auto">모델이 생성함</string>
+    <string name="image_caption_empty">설명 추가</string>
+    <string name="image_caption_processing">이미지 인식 중…</string>
+    <string name="image_caption_output_limit">비전 모델의 출력 한도에 도달했습니다. 추론도 이 한도에 포함됩니다. 모델의 최대 출력 토큰 수를 늘리고 다시 시도하세요.</string>
 </resources>

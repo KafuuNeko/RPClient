@@ -1,9 +1,9 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
 import androidx.sqlite.db.SupportSQLiteDatabase
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import java.nio.ByteBuffer
 import java.security.MessageDigest
-import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 
 /**
  * 仅在 Agent 的授权边界散列已提交的消息、群摘要和图片引用。
@@ -58,7 +58,7 @@ internal fun SupportSQLiteDatabase.historyFingerprint(conversation: Conversation
     val type = if (single) "single" else "group"
     field("images".toByteArray())
     query(
-        """SELECT i.messageId, i.position, i.imageUuid FROM message_images i JOIN $family m ON m.id = i.messageId
+        """SELECT i.messageId, i.position, i.imageUuid, i.captionRevision FROM message_images i JOIN $family m ON m.id = i.messageId
         WHERE m.sessionId = ? AND i.messageType = ? ORDER BY i.messageId, i.position""",
         arrayOf<Any>(conversation.id, type)
     ).use { rows ->

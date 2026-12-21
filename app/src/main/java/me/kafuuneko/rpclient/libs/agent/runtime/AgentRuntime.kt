@@ -1,9 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
 import com.google.gson.JsonObject
-import java.io.IOException
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.AppModel
@@ -43,6 +40,7 @@ import me.kafuuneko.rpclient.libs.llm.model.isTruncated
 import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
 import me.kafuuneko.rpclient.libs.media.ToolImageSession
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
@@ -50,6 +48,9 @@ import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.model.MessageImagePolicy
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 单次角色工具循环，单聊与群聊共用且不包含工具名分支。
@@ -460,6 +461,9 @@ class AgentRuntime(
                 argumentsJson = call.arguments,
                 remoteCallId = call.remoteId,
                 externalCandidates = plan.externalCandidates.orEmpty(),
+                imageTemplates = plan.input.templates.takeIf { it.imageCaptionEnabled }?.let {
+                    ImageCaptionTemplates(it.values)
+                },
                 search = search,
                 independent = registered?.definition?.let { it.effect == ToolEffect.ReadOnly && it.parallelSafe } == true)
         }

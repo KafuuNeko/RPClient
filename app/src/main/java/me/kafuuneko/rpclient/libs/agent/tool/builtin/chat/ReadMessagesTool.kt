@@ -33,16 +33,19 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
             excludedMessageId = context.token.replacingMessageId
         )
         val names = mData.macros(context)
-        val imageHashes = mData.imageHashes(context.token.conversation, messages.map { it.id })
+        val imageSlots = mData.imageSlots(context.token.conversation, messages.map { it.id })
         val text = messages.joinToString("\n\n") { message ->
             val author = message.speaker ?: names[if (message.user) "user" else "char"].orEmpty()
-            val hashes = imageHashes[message.id].orEmpty()
+            val slots = imageSlots[message.id].orEmpty()
+            // 主动翻页只能读取已有描述，不授权额外识图。没有描述时保留替代文字或缺项提示。
+            val rendered =
+                context.imageTemplates?.render(message.id, author, message.content, slots)
             val cleanContent = PromptLocalImageResolver.replaceLocalImagesWithPlaceholders(
-                content = message.content,
-                imageHashes = hashes,
+                content = rendered ?: message.content,
+                imageHashes = if (rendered == null) slots.map { it.hash } else emptyList(),
             )
             val attachments =
-                hashes.takeIf { it.isNotEmpty() }?.let { "[image x${it.size}]" }.orEmpty()
+                if (rendered == null && slots.isNotEmpty()) "[image x${slots.size}]" else ""
             listOf("[" + message.id + " " + author + "]", cleanContent, attachments).filter(
                 String::isNotBlank
             ).joinToString("\n")

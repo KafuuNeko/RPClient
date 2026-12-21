@@ -1,7 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
 import com.google.gson.JsonObject
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -19,10 +18,12 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAuthorizationRevokedException
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import kotlin.time.Duration.Companion.milliseconds
 
 /** 一轮内的客户端调用序号不使用模型 callId，定义版本与指纹来自冻结请求。 */
 data class ToolCallRequest(
@@ -35,6 +36,7 @@ data class ToolCallRequest(
     val remoteCallId: String? = null,
     val independent: Boolean = false,
     val externalCandidates: Map<String, String> = emptyMap(),
+    val imageTemplates: ImageCaptionTemplates? = null,
     val search: WebSearchPlan? = null,
 )
 
@@ -158,6 +160,7 @@ class ToolExecutor(
                     arguments = arguments,
                     context = claim.context.copy(
                         externalCandidates = call.externalCandidates,
+                        imageTemplates = call.imageTemplates,
                         allowPrivateNetworkAccess = claim.policy.allowPrivateNetworkAccess,
                     ),
                     skipExternalConfirmation = claim.policy.skipExternalConfirmation,

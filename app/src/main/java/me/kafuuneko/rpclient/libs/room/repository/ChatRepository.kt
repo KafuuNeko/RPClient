@@ -166,6 +166,12 @@ class ChatRepository(
         }
     }
 
+    /** 手改描述和重新识别采用后，与编辑消息共用摘要、记忆和等待任务失效边界。 */
+    internal suspend fun invalidateCaptionEdit(id: Long) {
+        val message = requireNotNull(mChatMessageDao.getMessageById(id))
+        updateMessageContentInternal(id, message.content, imagesChanged = true)
+    }
+
     /** 原子编辑普通消息的图文；附件移除和顺序变化与正文使用同一摘要失效边界。 */
     suspend fun editMessageWithImages(
         sessionId: Long,

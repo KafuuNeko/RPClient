@@ -211,7 +211,7 @@ internal object PromptLocalImageResolver {
     }
 
     /** 仅提取指向本地 `rpclient://image/<sha256>` 的有效图片区间，自动忽略在线图片与代码块。 */
-    private fun findLocalImageSpans(content: String): List<LocalImageSpan> {
+    internal fun findLocalImageSpans(content: String): List<LocalImageSpan> {
         return MarkdownParser.findImageSpans(content).mapNotNull { span ->
             val target = MarkdownImageUri.parse(span.destination) as? MarkdownImageTarget.LocalHash
                 ?: return@mapNotNull null
@@ -240,7 +240,7 @@ internal object PromptLocalImageResolver {
     private fun sanitizeAlt(alt: String): String =
         alt.replace('\r', ' ').replace('\n', ' ').trim()
 
-    private data class LocalImageSpan(
+    internal data class LocalImageSpan(
         val start: Int,
         val endExclusive: Int,
         val alt: String,

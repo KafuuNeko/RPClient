@@ -2128,4 +2128,27 @@
     <string name="image_load_failed">圖片載入失敗</string>
     <string name="image_unsupported_source">不支援的圖片位址</string>
     <string name="image_insert_markdown_ref">插入圖片引用</string>
+    <string name="image_caption_title">圖片描寫</string>
+    <string name="image_caption_recognition">辨識指令</string>
+    <string name="image_caption_layout">訊息排版</string>
+    <string name="image_caption_prompt">圖片描寫生成提示詞</string>
+    <string name="image_caption_injection">圖片描述插入範本</string>
+    <string name="image_caption_item">圖片描述項目範本</string>
+    <string name="image_caption_reference">圖片引用範本</string>
+    <string name="image_caption_invalid">請填寫提示詞。排版範本的每個必要巨集須出現一次，且只能使用列出的巨集。</string>
+    <string name="image_caption_failure">訊息 %1$d 中的第 %2$d 張圖片辨識失敗。請檢查視覺模型或手動填寫描述。</string>
+    <string name="image_caption_model">圖片描寫專用模型</string>
+    <string name="image_caption_clear">清除圖片描述快取</string>
+    <string name="image_caption_clear_hint">保留已儲存至訊息的描述。</string>
+    <string name="image_caption_hint">沒有描述的圖片可能上傳至辨識服務並產生費用。使用者的舊圖或辨識失敗的圖片可能直接傳給支援圖片的聊天或摘要模型。辨識時不套用聊天請求本文修補。</string>
+    <string name="image_caption_description">圖片描述</string>
+    <string name="image_caption_retry">重新辨識</string>
+    <string name="image_caption_retry_hint">將此圖片傳給 %1$s 辨識？可能產生費用，可在儲存前預覽結果。</string>
+    <string name="image_caption_limit">描述不得超過 4096 個字元。</string>
+    <string name="image_caption_error">無法更新描述，請檢查圖片和模型設定。</string>
+    <string name="image_caption_manual">手動填寫</string>
+    <string name="image_caption_auto">模型產生</string>
+    <string name="image_caption_empty">新增圖片描述</string>
+    <string name="image_caption_processing">正在辨識圖片…</string>
+    <string name="image_caption_output_limit">圖片辨識模型已達輸出上限，推理也會消耗輸出額度。請調高該模型的最大輸出 Token 數後重試。</string>
 </resources>

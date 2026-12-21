@@ -33,6 +33,7 @@ data class MessageImageState(
     val canAddEditing: Boolean = true,
     /** 图片选择或处理失败时展示的本地化提示资源；null 表示当前没有错误。 */
     @param:StringRes val errorResId: Int? = null,
+    val captionEditor: CaptionEditorState? = null,
     val preview: ImagePreviewState? = null
 )
 

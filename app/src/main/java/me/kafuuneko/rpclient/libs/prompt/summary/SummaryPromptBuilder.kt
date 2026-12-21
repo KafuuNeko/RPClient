@@ -1,7 +1,5 @@
 package me.kafuuneko.rpclient.libs.prompt.summary
 
-import me.kafuuneko.rpclient.libs.macro.MacroScope
-import me.kafuuneko.rpclient.libs.macro.MacroValue
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
@@ -9,7 +7,10 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.modelSystemMessage
 import me.kafuuneko.rpclient.libs.llm.withModelSystemMessage
+import me.kafuuneko.rpclient.libs.macro.MacroScope
+import me.kafuuneko.rpclient.libs.macro.MacroValue
 import me.kafuuneko.rpclient.libs.prompt.FormattedHistoryBuilder
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionLayout
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 import me.kafuuneko.rpclient.libs.prompt.model.PromptBuildContext
@@ -100,6 +101,7 @@ class SummaryPromptBuilder(
         existingSummary: String,
         messages: List<ChatMessage>,
         provider: LLMProvider?,
+        imageCaptions: Map<Long, ImageCaptionLayout> = emptyMap(),
         messageImages: Map<Long, List<LLMImageReference>> = emptyMap(),
         unavailableImages: Map<Long, List<UnavailablePromptImage>> = emptyMap(),
         templates: PromptTemplateSnapshot = PromptTemplateSnapshot.defaults(),
@@ -117,7 +119,10 @@ class SummaryPromptBuilder(
         )
         val safeExistingSummary = existingSummary.summarySafeContent()
         val sanitized = limited.map { message ->
-            message.copy(content = message.content.summarySafeContent())
+            val content = message.content.summarySafeContent()
+            val layout = imageCaptions[message.id]
+            val speaker = mHistoryBuilder.speakerName(message.source, userName, character.name)
+            message.copy(content = layout?.render(content = content, speaker = speaker) ?: content)
         }
         val modelInstruction = provider?.systemPrompt.modelSystemMessage()
         fun render(prefix: List<ChatMessage>) = renderRequestMessages(

@@ -127,6 +127,7 @@ private class ChatPromptBuildSession(
     private val mRegexProcessor: RegexMessageProcessor = RegexMessageProcessor(mRegexRuntime)
 ) {
     private lateinit var mMacroScope: MacroScope
+    private var mCaptionDependencies = emptyMap<String, Set<Long>>()
     private lateinit var mOutletEntries: Map<String, List<LorebookEntry>>
     private val mHasWorldInfoSlot = promptMacroExpander.references(mPreferences.worldInfoFormat)
         .any { it.name == "0" }
@@ -206,7 +207,8 @@ private class ChatPromptBuildSession(
         val inChatPieces = buildInChatPieces(context, worldInfo)
         val examplePieces = buildExamplePieces(context, worldInfo, exampleBehavior)
         // 清洗历史消息推理块，并执行用户输入/AI 输出的 Prompt 阶段 Regex 处理
-        val imageMessageIds = context.messageImages.keys + context.unavailableImages.keys
+        val imageMessageIds =
+            context.messageImages.keys + context.unavailableImages.keys + context.imageCaptions.keys
         val historyMessages =
             context.messages.sanitizeThinkBlocks(imageMessageIds).mapIndexed { index, message ->
                 val depth = context.messages.lastIndex - index
@@ -237,6 +239,14 @@ private class ChatPromptBuildSession(
                     regexErrors += result.errors
                     message.copy(content = result.text)
                 }
+            }.map { message ->
+                val layout = context.imageCaptions[message.id] ?: return@map message
+                val speaker = mHistoryBuilder.speakerName(
+                    message.source,
+                    context.userName,
+                    context.character.name
+                )
+                message.copy(content = layout.render(message.content, speaker))
             }
         // 组装格式化历史文本供 {{history}} 宏使用
         val historyText = mHistoryBuilder.build(
@@ -250,7 +260,20 @@ private class ChatPromptBuildSession(
                 references.map { reference -> reference.hash }
             },
         )
-        mMacroScope = mMacroResolver.scope(context, historyText, outlets)
+        // 历史原消息被裁剪后，保留的宏仍可能引用它。只替换带描述的消息，其他宏沿用原文。
+        val macroContext = if (context.imageCaptions.isEmpty()) context else {
+            val rendered =
+                historyMessages.filter { it.id in context.imageCaptions }.associateBy { it.id }
+            val messages = context.messages.map { rendered[it.id] ?: it }
+            mCaptionDependencies = mapOf(
+                "history" to rendered.keys,
+                "lastmessage" to setOfNotNull(messages.lastOrNull()?.id),
+                "lastusermessage" to setOfNotNull(messages.lastOrNull { it.source == ChatMessage.Source.User }?.id),
+                "lastcharmessage" to setOfNotNull(messages.lastOrNull { it.source == ChatMessage.Source.Char }?.id),
+            )
+            context.copy(messages = messages)
+        }
+        mMacroScope = mMacroResolver.scope(macroContext, historyText, outlets)
         // 组装合并了 At Depth 注入项的聊天历史草稿列表
         val chatMessages = buildChatMessages(
             historyMessages = historyMessages,
@@ -730,8 +753,9 @@ private class ChatPromptBuildSession(
         val latestUserId = historyMessages.lastOrNull { it.source == ChatMessage.Source.User }?.id
         // 映射历史消息草稿，除最后一条外均允许在超出预算时被裁剪
         val chatMessages = historyMessages.mapIndexed { index, message ->
-            val hasImages = !context.messageImages[message.id].isNullOrEmpty()
-                || !context.unavailableImages[message.id].isNullOrEmpty()
+            val hasImages =
+                message.id in context.imageCaptions || !context.messageImages[message.id].isNullOrEmpty()
+                    || !context.unavailableImages[message.id].isNullOrEmpty()
             val protectsUserImages = hasImages && message.id == latestUserId
             message.toPromptDraft(
                 retentionPriority = PromptRetentionPolicy.HISTORY,
@@ -762,6 +786,7 @@ private class ChatPromptBuildSession(
                 content = expanded.text,
                 source = source,
                 sources = listOf(source) + expanded.outletSources(),
+                captionDependencies = expanded.captionDependencies(),
                 retentionPriority = PRIORITY_ESSENTIAL,
                 canDrop = false,
             )
@@ -884,6 +909,7 @@ private class ChatPromptBuildSession(
             content = nudge.text.trim(),
             source = source,
             sources = listOf(source) + nudge.outletSources(),
+            captionDependencies = nudge.captionDependencies(),
             retentionPriority = PRIORITY_ESSENTIAL,
             canDrop = false,
         )
@@ -928,6 +954,7 @@ private class ChatPromptBuildSession(
             content = resolved.text.trim(),
             source = source,
             sources = listOf(source) + resolved.outletSources(),
+            captionDependencies = resolved.captionDependencies(),
             retentionPriority = retentionPriority,
             canDrop = canDrop,
         )
@@ -943,7 +970,14 @@ private class ChatPromptBuildSession(
             retentionPriority = retentionPriority,
             canDrop = canDrop,
             sources = sources + resolved.outletSources(),
+            captionDependencies = resolved.captionDependencies(),
         )
+    }
+
+    /** 只计入实际使用的宏，避免为未展开或已裁剪的片段发送图片。 */
+    private fun MacroExpansion.captionDependencies(): Set<Long> {
+        if (mCaptionDependencies.isEmpty()) return emptySet()
+        return bindings.flatMapTo(mutableSetOf()) { mCaptionDependencies[it.reference.name].orEmpty() }
     }
 
     /** 将实际求值的插槽绑定到最终消息上，避免只凭激活状态推断已发送。 */

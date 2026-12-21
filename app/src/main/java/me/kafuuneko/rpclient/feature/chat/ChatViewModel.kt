@@ -28,17 +28,14 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.characteredit.CharacterEditActivity
 import me.kafuuneko.rpclient.feature.chat.model.ActiveStreamingGeneration
-import me.kafuuneko.rpclient.libs.chat.BuiltGenerationRequest
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
 import me.kafuuneko.rpclient.feature.chat.model.ChatLorebookEntryData
 import me.kafuuneko.rpclient.feature.chat.model.ChatMessageCursor
 import me.kafuuneko.rpclient.feature.chat.model.ChatMessageDisplayContext
 import me.kafuuneko.rpclient.feature.chat.model.ChatMessageUiModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatReplyRetryTarget
-import me.kafuuneko.rpclient.libs.chat.GeneratedSummaryCandidate
 import me.kafuuneko.rpclient.feature.chat.model.GenerationOutput
 import me.kafuuneko.rpclient.feature.chat.model.LoadedChatMessagePage
-import me.kafuuneko.rpclient.libs.chat.PreparedSummaryRequest
 import me.kafuuneko.rpclient.feature.chat.model.filterForQuery
 import me.kafuuneko.rpclient.feature.chat.model.hasCreatorNotesChange
 import me.kafuuneko.rpclient.feature.chat.model.hasUnsavedChanges
@@ -76,10 +73,13 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.appearance.PageBackgroundProvider
+import me.kafuuneko.rpclient.libs.chat.BuiltGenerationRequest
+import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
 import me.kafuuneko.rpclient.libs.chat.ChatReplyPreparer
 import me.kafuuneko.rpclient.libs.chat.ChatSummaryGenerator
-import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
+import me.kafuuneko.rpclient.libs.chat.GeneratedSummaryCandidate
 import me.kafuuneko.rpclient.libs.chat.ImpersonationOutput
+import me.kafuuneko.rpclient.libs.chat.PreparedSummaryRequest
 import me.kafuuneko.rpclient.libs.chat.UserWritingProgress
 import me.kafuuneko.rpclient.libs.chat.UserWritingRuntime
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
@@ -95,6 +95,8 @@ import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.isExplicitLocalNetworkHost
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.UnsupportedToolCalling
+import me.kafuuneko.rpclient.libs.media.CaptionAction
+import me.kafuuneko.rpclient.libs.media.ImageCaptionEditor
 import me.kafuuneko.rpclient.libs.media.MarkdownImageUri
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageCoordinator
@@ -102,16 +104,16 @@ import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
-import me.kafuuneko.rpclient.libs.prompt.model.usesCharacterReplyTask
 import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
+import me.kafuuneko.rpclient.libs.prompt.model.usesCharacterReplyTask
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetNotice
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
-import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPreparationIssue
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputTruncatedException
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPreparationIssue
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPromptBuilder
 import me.kafuuneko.rpclient.libs.prompt.summary.summarySafeContent
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
@@ -138,8 +140,8 @@ import me.kafuuneko.rpclient.model.GenerationFailureAction
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
 import me.kafuuneko.rpclient.model.ProviderBannerState
 import me.kafuuneko.rpclient.model.SummaryEditorState
-import me.kafuuneko.rpclient.model.resolveProviderBannerState
 import me.kafuuneko.rpclient.model.noProviderModelSettingsGuide
+import me.kafuuneko.rpclient.model.resolveProviderBannerState
 import me.kafuuneko.rpclient.model.toGenerationFailurePresentation
 import me.kafuuneko.rpclient.model.toUiState
 import me.kafuuneko.rpclient.utils.MessageEditPolicy
@@ -512,7 +514,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             (enabled ?: (mChatRepository.getSessionById(target.sessionId)?.agentEnabled == true))
         if (!mLastGenerationUsedAgent) return null
         return mAgentRuntime.start(
-            target.sessionId, target.generationMode, target.targetMessageId, templates, persona
+            sessionId = target.sessionId,
+            mode = target.generationMode,
+            replacingMessageId = target.targetMessageId,
+            templates = templates,
+            persona = persona,
+            newUserMessageId = target.triggerUserMessageId,
         )
     }
 
@@ -546,6 +553,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 mSummaryGenerator.prepareReply(
                     sessionId = target.sessionId,
                     generationMode = target.generationMode,
+                    newUserMessageId = target.triggerUserMessageId,
                     templates = templates,
                     persona = persona,
                     maySummarize = !mAgentCoordinator.hasActiveRun(conversation),
@@ -566,6 +574,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 mReplyPreparer.prepare(
                     sessionId = target.sessionId,
                     generationMode = target.generationMode,
+                    newUserMessageId = target.triggerUserMessageId,
                     excludedMessageId = target.targetMessageId,
                     templates = templates,
                     personaOverride = persona,
@@ -708,8 +717,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private val mPromptPresets by inject<PromptPresetRepository>()
     private val mImageCapabilities by inject<ImageInputCapabilityResolver>()
     private val mImageRuntime by inject<MessageImageRuntime>()
+    private val mImageCaptions by inject<ImageCaptionEditor>()
     private val mImageCoordinator by lazy {
-        MessageImageCoordinator(mImageRuntime, mFileRepository) { state ->
+        MessageImageCoordinator(mImageRuntime, mFileRepository, mImageCaptions) { state ->
             getOrNull<ChatUiState.Normal>()?.copy(imageState = state)?.setup()
         }
     }
@@ -755,6 +765,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 if (mImageCoordinator.state.loadState.isBusy) return
                 viewModelScope.launch { mImageCoordinator.handle(action) }
             }
+
+            // 识图等待不占用意图队列，用户仍可关闭面板取消请求。
+            CaptionAction.Recognize -> viewModelScope.launch { mImageCoordinator.handle(action) }
 
             MessageImageAction.CancelProcessing -> mImageCoordinator.cancelProcessing()
 
@@ -1229,7 +1242,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 // 在任何输入转换之前固定身份，读取失败也走发送流程的错误处理。
                 val persona = mPersonas.resolveChat(sessionId) ?: return@runCatching
                 // 已知不支持时保留草稿，防止先清空输入后才发现模型能力不足。
-                if (images.isNotEmpty()) {
+                if (images.isNotEmpty() && !AppModel.imageCaptionEnabled) {
                     val character = mCharacterRepository.getCharacterById(uiState.character.id)
                         ?: return@runCatching
                     mImageCapabilities.requireImages(

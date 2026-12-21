@@ -2146,4 +2146,27 @@
     <string name="image_load_failed">Échec du chargement de l\'image</string>
     <string name="image_unsupported_source">Source d\'image non prise en charge</string>
     <string name="image_insert_markdown_ref">Insérer la référence de l\'image</string>
+    <string name="image_caption_title">Descriptions d’images</string>
+    <string name="image_caption_recognition">Reconnaissance</string>
+    <string name="image_caption_layout">Format du message</string>
+    <string name="image_caption_prompt">Consigne de description</string>
+    <string name="image_caption_injection">Bloc de descriptions</string>
+    <string name="image_caption_item">Description par image</string>
+    <string name="image_caption_reference">Référence à l’image</string>
+    <string name="image_caption_invalid">Saisissez une consigne. Utilisez uniquement les variables indiquées et chaque variable obligatoire une seule fois.</string>
+    <string name="image_caption_failure">Message %1$d, impossible de décrire l’image %2$d. Vérifiez le modèle de vision ou modifiez la description.</string>
+    <string name="image_caption_model">Modèle de vision</string>
+    <string name="image_caption_clear">Vider le cache des descriptions</string>
+    <string name="image_caption_clear_hint">Les descriptions enregistrées dans les messages seront conservées.</string>
+    <string name="image_caption_hint">L’envoi d’images sans description au service de vision peut entraîner des frais. Les anciennes images de l’utilisateur ou celles non reconnues peuvent être envoyées directement au modèle de discussion ou de résumé compatible. Les modifications du corps des requêtes de discussion sont ignorées lors de la reconnaissance.</string>
+    <string name="image_caption_description">Description de l’image</string>
+    <string name="image_caption_retry">Décrire à nouveau</string>
+    <string name="image_caption_retry_hint">Envoyer cette image à %1$s ? Des frais peuvent s’appliquer. Vérifiez le résultat avant d’enregistrer.</string>
+    <string name="image_caption_limit">Limite de 4096 caractères.</string>
+    <string name="image_caption_error">Impossible de modifier la description. Vérifiez l’image et le modèle.</string>
+    <string name="image_caption_manual">Modification manuelle</string>
+    <string name="image_caption_auto">Générée par le modèle</string>
+    <string name="image_caption_empty">Ajouter une description</string>
+    <string name="image_caption_processing">Description en cours…</string>
+    <string name="image_caption_output_limit">Le modèle de vision a atteint sa limite de sortie, raisonnement compris. Augmentez le nombre maximal de jetons de sortie et réessayez.</string>
 </resources>

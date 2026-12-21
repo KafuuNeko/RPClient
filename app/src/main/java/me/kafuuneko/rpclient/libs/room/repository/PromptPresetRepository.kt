@@ -4,11 +4,12 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import me.kafuuneko.rpclient.libs.AppModel
-import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
-import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.prompt.preset.PortablePromptPreset
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptPresetCodec
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.PromptPreset
 import me.kafuuneko.rpclient.libs.room.entity.PromptPresetEntry
@@ -84,6 +85,7 @@ class PromptPresetRepository(private val mDatabase: AppDatabase) {
             worldInfoBudgetPercent = AppModel.worldInfoBudgetPercent,
             worldInfoBudgetCap = AppModel.worldInfoBudgetCap,
             includeThinkInContext = AppModel.includeThinkInContext,
+            imageCaptionEnabled = AppModel.imageCaptionEnabled,
         )
     }
 
@@ -149,6 +151,12 @@ class PromptPresetRepository(private val mDatabase: AppDatabase) {
     suspend fun savePrompt(id: Long, revision: Long, type: PromptType, content: String) =
         mDatabase.withTransaction {
             require(id != PromptTemplateSnapshot.BUILTIN_ID) { "Default prompt preset is read-only" }
+            require(
+                ImageCaptionTemplates.valid(
+                    type,
+                    content
+                )
+            ) { "Invalid image caption template: ${type.key}" }
             MemoryPromptRenderer.validate(type, content)
             val preset = requireNotNull(mDao.getPreset(id)) { "Prompt preset is missing" }
             checkRevision(

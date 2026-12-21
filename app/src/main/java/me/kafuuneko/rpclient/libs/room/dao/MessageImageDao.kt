@@ -3,6 +3,9 @@ package me.kafuuneko.rpclient.libs.room.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Update
+import androidx.room.Upsert
+import me.kafuuneko.rpclient.libs.room.entity.ImageCaptionCache
 import me.kafuuneko.rpclient.libs.room.entity.MessageImageEntity
 import me.kafuuneko.rpclient.libs.room.model.MessageType
 
@@ -17,6 +20,47 @@ import me.kafuuneko.rpclient.libs.room.model.MessageType
  */
 @Dao
 interface MessageImageDao {
+    /** 更新已核对归属和修订号的附件。 */
+    @Update
+    suspend fun updateImage(image: MessageImageEntity): Int
+
+    /** 同一内容只复用识图配置与有效指令均一致的文字。 */
+    @Query(
+        """SELECT * FROM image_caption_cache
+           WHERE fileHash IN (:hashes)
+             AND configFingerprint = :config
+             AND instructionHash = :instruction"""
+    )
+    suspend fun captions(
+        hashes: List<String>,
+        config: String,
+        instruction: String
+    ): List<ImageCaptionCache>
+
+    /** 写入或刷新自动识图缓存。 */
+    @Upsert
+    suspend fun putCaption(entry: ImageCaptionCache)
+
+    /** 仅当所有业务引用都已释放才清除此文件的全部版本。 */
+    @Query(
+        """DELETE FROM image_caption_cache
+           WHERE fileHash IN (:hashes)
+             AND NOT EXISTS (SELECT 1 FROM files WHERE hash = image_caption_cache.fileHash)"""
+    )
+    suspend fun deleteOrphanCaptions(hashes: List<String>)
+
+    /** 缓存不属于聊天记录，保留最近使用的条目。 */
+    @Query(
+        """DELETE FROM image_caption_cache
+           WHERE rowid IN (SELECT rowid FROM image_caption_cache
+               ORDER BY lastUsedAt DESC, rowid DESC LIMIT -1 OFFSET 1000)"""
+    )
+    suspend fun trimCaptions()
+
+    /** 清理自动缓存不会修改历史附件。 */
+    @Query("DELETE FROM image_caption_cache")
+    suspend fun clearCaptions()
+
     /**
      * 导出前仅检测附件是否存在，不加载整份历史。
      *

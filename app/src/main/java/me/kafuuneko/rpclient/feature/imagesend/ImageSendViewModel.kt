@@ -1,14 +1,26 @@
 package me.kafuuneko.rpclient.feature.imagesend
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.imagesend.model.ImageSendField
+import me.kafuuneko.rpclient.feature.imagesend.presentation.ImageCaptionDialog
+import me.kafuuneko.rpclient.feature.imagesend.presentation.ImageCaptionSettingsState
 import me.kafuuneko.rpclient.feature.imagesend.presentation.ImageSendUiIntent
 import me.kafuuneko.rpclient.feature.imagesend.presentation.ImageSendUiState
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.media.ImageSendMode
 import me.kafuuneko.rpclient.libs.media.ImageSendSettings
+import me.kafuuneko.rpclient.libs.room.repository.ImageCaptionRepository
+import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialogItem
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 
 /**
  * 图片发送设置页的状态持有者。
@@ -20,7 +32,9 @@ import me.kafuuneko.rpclient.libs.media.ImageSendSettings
  */
 class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUiState>(
     initStatus = ImageSendUiState.None,
-) {
+), KoinComponent {
+    private val mModels by inject<LLMRepository>()
+    private val mCaptions by inject<ImageCaptionRepository>()
 
     /** 初始化加载已保存的图片发送配置。 */
     @UiIntentObserver(ImageSendUiIntent.Init::class)
@@ -43,7 +57,7 @@ class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUi
         if (uiState.mode == intent.mode) return
         val settings = ImageSendSettings.decode(AppModel.imageSendSettings).copy(mode = intent.mode)
         AppModel.imageSendSettings = settings.encode()
-        ImageSendUiState.from(settings).setup()
+        ImageSendUiState.from(settings).copy(captions = uiState.captions).setup()
     }
 
     /** 记录自定义限制字段的编辑草稿，校验失败前不写入持久偏好。 */
@@ -73,10 +87,81 @@ class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUi
         )
         val updated = if (settings.isValid()) {
             AppModel.imageSendSettings = settings.encode()
-            ImageSendUiState.from(settings)
+            ImageSendUiState.from(settings).copy(captions = uiState.captions)
         } else {
             uiState.copy(errorResId = R.string.image_send_invalid_limits)
         }
         updated.setup()
+    }
+
+    /** 返回设置页时更新模型信息，保持压缩选项和未保存的数值草稿。 */
+    @UiIntentObserver(ImageSendUiIntent.RefreshCaptionModels::class)
+    private suspend fun onRefreshCaptionModels() {
+        val state = getOrNull<ImageSendUiState.Normal>() ?: return
+        val providers = withContext(Dispatchers.IO) {
+            mModels.getEnabledProviders().map { provider ->
+                ProviderPickerDialogItem(
+                    id = provider.id,
+                    name = provider.name,
+                    providerType = provider.providerType,
+                    model = provider.model,
+                    isConfigured = provider.baseUrl.isNotBlank() && provider.model.isNotBlank(),
+                )
+            }
+        }
+        // 不自动替换已失效的显式配置，避免意外更换图片接收方。
+        updateCaptions(
+            state.captions.copy(
+                enabled = AppModel.imageCaptionEnabled,
+                selectedProviderId = AppModel.imageCaptionLLMProvider,
+                globalProviderId = AppModel.currentLLMProvider,
+                providers = providers,
+            )
+        )
+    }
+
+    private fun updateCaptions(captions: ImageCaptionSettingsState) {
+        getOrNull<ImageSendUiState.Normal>()?.copy(captions = captions)?.setup()
+    }
+
+    /** 开关仅影响后续请求，不回填历史。 */
+    @UiIntentObserver(ImageSendUiIntent.ToggleCaptions::class)
+    private fun onToggleCaptions(intent: ImageSendUiIntent.ToggleCaptions) {
+        val state = getOrNull<ImageSendUiState.Normal>()?.captions ?: return
+        AppModel.imageCaptionEnabled = intent.enabled
+        updateCaptions(state.copy(enabled = intent.enabled))
+    }
+
+    /** 仅接受可见模型或跟随全局。 */
+    @UiIntentObserver(ImageSendUiIntent.SelectCaptionProvider::class)
+    private fun onSelectCaptionProvider(intent: ImageSendUiIntent.SelectCaptionProvider) {
+        val state = getOrNull<ImageSendUiState.Normal>()?.captions ?: return
+        if (intent.id != 0L && state.providers.none { it.id == intent.id }) return
+        AppModel.imageCaptionLLMProvider = intent.id
+        updateCaptions(state.copy(selectedProviderId = intent.id, dialog = null))
+    }
+
+    /** 清理提交期间保持确认框可见。 */
+    @UiIntentObserver(ImageSendUiIntent.ShowCaptionDialog::class)
+    private fun onShowCaptionDialog(intent: ImageSendUiIntent.ShowCaptionDialog) {
+        val state = getOrNull<ImageSendUiState.Normal>()?.captions ?: return
+        if (!state.clearing) updateCaptions(state.copy(dialog = intent.dialog))
+    }
+
+    /** 清除共享缓存，已绑定描述继续随消息保存。 */
+    @UiIntentObserver(ImageSendUiIntent.ClearCaptionCache::class)
+    private suspend fun onClearCaptionCache() {
+        val state = getOrNull<ImageSendUiState.Normal>()?.captions ?: return
+        if (state.clearing || state.dialog != ImageCaptionDialog.Clear) return
+        updateCaptions(state.copy(clearing = true))
+        val notice = try {
+            mCaptions.clear()
+            R.string.success
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            R.string.image_caption_error
+        }
+        updateCaptions(state.copy(dialog = null))
+        AppViewEvent.PopupToastMessageByResId(notice).tryEmit()
     }
 }

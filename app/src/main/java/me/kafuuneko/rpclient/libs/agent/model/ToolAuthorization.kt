@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.model
 
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
+
 /** 授权存储只依赖稳定身份和副作用分类。 */
 interface ToolAuthorization {
     val configurationDigest: String get() = ""
@@ -19,6 +21,7 @@ data class ToolExecutionContext(
     val characterId: Long,
     val personaId: Long,
     val externalCandidates: Map<String, String> = emptyMap(),
+    val imageTemplates: ImageCaptionTemplates? = null,
     val allowPrivateNetworkAccess: Boolean = false,
 )
 

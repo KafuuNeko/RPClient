@@ -2147,4 +2147,27 @@
     <string name="image_load_failed">Error al cargar la imagen</string>
     <string name="image_unsupported_source">Fuente de imagen no compatible</string>
     <string name="image_insert_markdown_ref">Insertar referencia de imagen</string>
+    <string name="image_caption_title">Descripciones de imágenes</string>
+    <string name="image_caption_recognition">Reconocimiento</string>
+    <string name="image_caption_layout">Formato del mensaje</string>
+    <string name="image_caption_prompt">Instrucciones de descripción</string>
+    <string name="image_caption_injection">Bloque de descripciones</string>
+    <string name="image_caption_item">Entrada de descripción</string>
+    <string name="image_caption_reference">Referencia a imagen</string>
+    <string name="image_caption_invalid">Escribe las instrucciones. Usa solo los marcadores indicados y cada marcador obligatorio una vez.</string>
+    <string name="image_caption_failure">Mensaje %1$d, no se pudo describir la imagen %2$d. Revisa el modelo de visión o edita la descripción.</string>
+    <string name="image_caption_model">Modelo de visión</string>
+    <string name="image_caption_clear">Borrar caché de descripciones</string>
+    <string name="image_caption_clear_hint">Se conservarán las descripciones guardadas en los mensajes.</string>
+    <string name="image_caption_hint">Enviar imágenes sin descripción al servicio de visión puede generar cargos. Las imágenes antiguas del usuario o con errores de reconocimiento pueden enviarse directamente al modelo compatible de chat o resumen. El reconocimiento omite los ajustes del cuerpo de la solicitud de chat.</string>
+    <string name="image_caption_description">Descripción de imagen</string>
+    <string name="image_caption_retry">Volver a describir</string>
+    <string name="image_caption_retry_hint">¿Enviar esta imagen a %1$s? Puede generar cargos. Revisa el resultado antes de guardar.</string>
+    <string name="image_caption_limit">Usa hasta 4096 caracteres.</string>
+    <string name="image_caption_error">No se pudo actualizar la descripción. Revisa la imagen y el modelo.</string>
+    <string name="image_caption_manual">Edición manual</string>
+    <string name="image_caption_auto">Generada por el modelo</string>
+    <string name="image_caption_empty">Añadir descripción</string>
+    <string name="image_caption_processing">Describiendo imágenes…</string>
+    <string name="image_caption_output_limit">El modelo de visión alcanzó el límite de salida, que incluye el razonamiento. Aumenta el máximo de tokens de salida del modelo y vuelve a intentarlo.</string>
 </resources>

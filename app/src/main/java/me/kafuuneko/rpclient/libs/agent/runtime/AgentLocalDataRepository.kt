@@ -14,6 +14,7 @@ import me.kafuuneko.rpclient.libs.groupchat.renderGroupMacros
 import me.kafuuneko.rpclient.libs.memory.MemoryEntry
 import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
+import me.kafuuneko.rpclient.libs.prompt.CaptionSlot
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
@@ -178,16 +179,16 @@ class AgentLocalDataRepository(
     }
 
     /**
-     * 按附件顺序读取指定消息的图片内容 SHA-256 哈希列表，供读历史工具将本地图片引用转换为位置占位符。
+     * 按附件顺序读取本地描述。哈希仅用于匹配正文引用，工具不得返回文件标识。
      *
      * @param conversation 当前单聊或群聊的唯一标识。
-     * @param ids 需要查询附件哈希的消息主键集合。
-     * @return 按消息主键索引、与附件顺序一致的内容哈希列表（文件索引缺失时对应位为 null）。
+     * @param ids 需要查询附件的消息主键集合。
+     * @return 按消息主键索引的附件描述，未识别的图片保留空描述。
      */
-    suspend fun imageHashes(
+    suspend fun imageSlots(
         conversation: ConversationRef,
         ids: List<Long>,
-    ): Map<Long, List<String?>> {
+    ): Map<Long, List<CaptionSlot>> {
         if (ids.isEmpty()) return emptyMap()
         val type =
             if (conversation is ConversationRef.Single) MessageType.Single else MessageType.Group
@@ -202,7 +203,11 @@ class AgentLocalDataRepository(
             .associateBy { it.uuid }
         return attachments
             .groupBy { it.messageId }
-            .mapValues { (_, items) -> items.map { item -> filesByUuid[item.imageUuid]?.hash } }
+            .mapValues { (_, items) ->
+                items.map { item ->
+                    CaptionSlot(hash = filesByUuid[item.imageUuid]?.hash, caption = item.caption)
+                }
+            }
     }
 
     /**

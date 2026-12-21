@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "9dbd9f67226ff8b9d3617d267dd67a6d",
+    "identityHash": "7e412f318fe49b0ab1d9cbe602c461ec",
     "entities": [
       {
         "tableName": "mcp_connections",
@@ -3237,7 +3237,18 @@
           "columnNames": [
             "uuid"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_files_hash",
+            "unique": false,
+            "columnNames": [
+              "hash"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_files_hash` ON `${TABLE_NAME}` (`hash`)"
+          }
+        ]
       },
       {
         "tableName": "group_chat_sessions",
@@ -4444,8 +4455,58 @@
         ]
       },
       {
+        "tableName": "image_caption_cache",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fileHash` TEXT NOT NULL, `configFingerprint` TEXT NOT NULL, `instructionHash` TEXT NOT NULL, `caption` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `lastUsedAt` INTEGER NOT NULL, PRIMARY KEY(`fileHash`, `configFingerprint`, `instructionHash`))",
+        "fields": [
+          {
+            "fieldPath": "fileHash",
+            "columnName": "fileHash",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "configFingerprint",
+            "columnName": "configFingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "instructionHash",
+            "columnName": "instructionHash",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "caption",
+            "columnName": "caption",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastUsedAt",
+            "columnName": "lastUsedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "fileHash",
+            "configFingerprint",
+            "instructionHash"
+          ]
+        }
+      },
+      {
         "tableName": "message_images",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`messageType` TEXT NOT NULL DEFAULT 'single', `messageId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `imageUuid` TEXT NOT NULL, PRIMARY KEY(`messageType`, `messageId`, `position`), FOREIGN KEY(`imageUuid`) REFERENCES `files`(`uuid`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`messageType` TEXT NOT NULL DEFAULT 'single', `messageId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `imageUuid` TEXT NOT NULL, `caption` TEXT NOT NULL DEFAULT '', `captionSource` TEXT NOT NULL DEFAULT 'none', `captionRevision` INTEGER NOT NULL DEFAULT 0, `imageOrigin` TEXT NOT NULL DEFAULT 'unknown', PRIMARY KEY(`messageType`, `messageId`, `position`), FOREIGN KEY(`imageUuid`) REFERENCES `files`(`uuid`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
         "fields": [
           {
             "fieldPath": "messageType",
@@ -4471,6 +4532,34 @@
             "columnName": "imageUuid",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "caption",
+            "columnName": "caption",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "captionSource",
+            "columnName": "captionSource",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'none'"
+          },
+          {
+            "fieldPath": "captionRevision",
+            "columnName": "captionRevision",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "imageOrigin",
+            "columnName": "imageOrigin",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'unknown'"
           }
         ],
         "primaryKey": {
@@ -4519,7 +4608,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9dbd9f67226ff8b9d3617d267dd67a6d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7e412f318fe49b0ab1d9cbe602c461ec')"
     ]
   }
 }

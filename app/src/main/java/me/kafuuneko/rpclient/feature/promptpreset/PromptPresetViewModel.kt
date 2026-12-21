@@ -22,12 +22,13 @@ import me.kafuuneko.rpclient.feature.promptpreset.presentation.PromptPresetViewE
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
+import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
+import me.kafuuneko.rpclient.libs.memory.MissingMemorySlotException
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.summary.requiredRawSummaryMacro
 import me.kafuuneko.rpclient.libs.prompt.summary.splitRawSummaryFormat
-import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
-import me.kafuuneko.rpclient.libs.memory.MissingMemorySlotException
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetConflictException
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import org.koin.core.component.KoinComponent
@@ -180,6 +181,11 @@ class PromptPresetViewModel :
         state.copy(
             dialogState = dialog.copy(
                 draftText = intent.value,
+                example = ImageCaptionTemplates.preview(
+                    state.promptValues,
+                    dialog.type,
+                    intent.value
+                ),
                 hasInvalidRequiredMacro = invalidRequiredMacro,
             ),
         ).setup()
@@ -190,7 +196,7 @@ class PromptPresetViewModel :
     private fun onSavePrompt() {
         val state = getOrNull<PromptPresetUiState.Normal>() ?: return
         val dialog = state.dialogState as? PromptPresetDialogState.EditPrompt ?: return
-        if (dialog.readOnly || !dialog.hasChanges) return
+        if (dialog.readOnly || !dialog.hasChanges || dialog.hasInvalidRequiredMacro) return
         // 校验非空记忆模板是否保留必需的正文占位槽。
         try {
             MemoryPromptRenderer.validate(dialog.type, dialog.draftText)
@@ -343,8 +349,9 @@ class PromptPresetViewModel :
         return collapsed.take(PREVIEW_MAX_LENGTH)
     }
 
-    /** 判断草稿是否缺少 Raw 摘要格式要求的唯一占位宏。 */
+    /** 校验图片模板及 Raw 摘要格式的专用占位宏。 */
     private fun isMissingRequiredMacro(type: PromptType, text: String): Boolean {
+        if (!ImageCaptionTemplates.valid(type, text)) return true
         val required = type.requiredRawSummaryMacro() ?: return false
         return type.splitRawSummaryFormat(text) == null && required.isNotEmpty()
     }
@@ -360,6 +367,7 @@ class PromptPresetViewModel :
         return PromptPresetDialogState.EditPrompt(
             type = type,
             draftText = currentText,
+            example = ImageCaptionTemplates.preview(state.promptValues, type, currentText),
             defaultText = type.defaultValue,
             availableMacros = availableMacros(type),
             readOnly = state.isBuiltin,

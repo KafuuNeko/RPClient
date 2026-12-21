@@ -62,10 +62,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.ui.theme.AppTheme
+import me.kafuuneko.rpclient.ui.widgets.AppSurface as Surface
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
 import me.kafuuneko.rpclient.ui.widgets.rememberBoundTextFieldState
 import me.kafuuneko.rpclient.utils.rememberPromptMacroOutputTransformation
-import me.kafuuneko.rpclient.ui.widgets.AppSurface as Surface
 
 private const val SHORT_TEXT_CURSOR_END_LIMIT = 200
 
@@ -91,6 +91,7 @@ fun AppPromptEditorDialog(
     availableMacros: List<String> = emptyList(),
     requiredMacro: String? = null,
     errorMessage: String? = null,
+    example: String? = null,
     readOnly: Boolean = false,
     allowFullscreen: Boolean = true,
     editorHeightMin: Dp = 180.dp,
@@ -203,6 +204,14 @@ fun AppPromptEditorDialog(
             )
             if (!errorMessage.isNullOrBlank()) {
                 PromptEditorErrorBanner(message = errorMessage)
+            } else if (!example.isNullOrBlank()) {
+                Text(
+                    text = example,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             PromptMacroChips(
                 macros = availableMacros,

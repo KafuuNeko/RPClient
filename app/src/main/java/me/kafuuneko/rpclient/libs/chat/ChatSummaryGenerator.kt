@@ -1,39 +1,39 @@
 package me.kafuuneko.rpclient.libs.chat
 
-import kotlinx.coroutines.NonCancellable
-import me.kafuuneko.rpclient.libs.llm.GenerationFailure
-import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
-import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
-import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
-import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetNotices
-import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
-import me.kafuuneko.rpclient.libs.prompt.summary.attemptPreReplySummary
-import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
-import me.kafuuneko.rpclient.libs.room.entity.toConfig
-import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.llm.GenerationFailure
+import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
+import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
-import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
+import me.kafuuneko.rpclient.libs.media.ImageCaptionCoordinator
+import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
+import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetNotices
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPreparationIssue
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPromptBuildResult
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPromptBuilder
+import me.kafuuneko.rpclient.libs.prompt.summary.attemptPreReplySummary
 import me.kafuuneko.rpclient.libs.prompt.summary.classicSummaryInstruction
 import me.kafuuneko.rpclient.libs.prompt.summary.nextSummaryCandidateWindowSize
+import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
 import me.kafuuneko.rpclient.libs.prompt.summary.requireCompleteSummaryOutput
 import me.kafuuneko.rpclient.libs.prompt.summary.summaryCandidateMessageLimit
 import me.kafuuneko.rpclient.libs.prompt.summary.summarySafeContent
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
+import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftContext
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftVersion
 import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
@@ -43,6 +43,7 @@ import me.kafuuneko.rpclient.libs.room.repository.ChatPromptHistoryContext
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatSummaryGenerationContext
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.vector.VectorRecallTurn
 
@@ -57,7 +58,7 @@ class ChatSummaryGenerator(
     private val mPersonas: UserPersonaRepository,
     private val mProviderSelectionResolver: LLMProviderSelectionResolver,
     private val mLLMRepository: LLMRepository,
-    private val mImageRuntime: MessageImageRuntime,
+    private val mCaptions: ImageCaptionCoordinator,
     private val mSummaryPromptBuilder: SummaryPromptBuilder,
     private val mReplyPreparer: ChatReplyPreparer,
     private val mImageCapabilities: ImageInputCapabilityResolver,
@@ -84,6 +85,7 @@ class ChatSummaryGenerator(
         excludedMessageId: Long? = null,
         templates: PromptTemplateSnapshot? = null,
         persona: UserPersona? = null,
+        newUserMessageId: Long? = null,
         maySummarize: Boolean = true,
         redisplayDismissedNotice: Boolean = false,
         onCommitted: suspend () -> Unit = {},
@@ -96,6 +98,7 @@ class ChatSummaryGenerator(
         ) {
             return withContext(Dispatchers.IO) {
                 mReplyPreparer.prepare(
+                    newUserMessageId = newUserMessageId,
                     sessionId = sessionId,
                     generationMode = generationMode,
                     excludedMessageId = excludedMessageId,
@@ -145,6 +148,7 @@ class ChatSummaryGenerator(
             build = { candidate ->
                 withContext(Dispatchers.IO) {
                     val request = mReplyPreparer.prepare(
+                        newUserMessageId = newUserMessageId,
                         sessionId = sessionId,
                         generationMode = generationMode,
                         templates = promptTemplates,
@@ -483,33 +487,49 @@ class ChatSummaryGenerator(
             ) {
                 "Summary input changed, retry"
             }
-            val summaryImages = mImageRuntime.prepareCandidates(inputSnapshot.messages)
-            // 格式化与 BPE Token 统计属于 CPU 密集任务，不能占用 UI 主线程
-            val built = withContext(Dispatchers.Default) {
-                mSummaryPromptBuilder.buildWithSelection(
-                    templates = templates,
-                    userName = data.persona.name,
-                    userDescription = data.persona.description,
-                    character = data.character,
-                    session = data.session,
-                    existingSummary = context.existingSummary,
-                    messages = context.messages,
-                    messageImages = summaryImages.references,
-                    unavailableImages = summaryImages.unavailable,
-                    provider = data.provider,
-                    includeLastMessage = true,
-                )
+            // 扩窗只试算，确认连续前缀后才允许为选中的图片请求描述。
+            fun shouldExpand(result: SummaryPromptBuildResult) =
+                result.selectedMessages.size == context.messages.size
+                    && context.hasMoreCandidateMessages && windowSize < maximumCandidates
+
+            val prepared = mCaptions.prepare(
+                messages = inputSnapshot.messages,
+                provider = data.provider,
+                templates = templates,
+                preferOldest = true,
+                selected = { result: SummaryPromptBuildResult ->
+                    if (shouldExpand(result)) emptySet() else result.selectedMessages.mapTo(
+                        mutableSetOf()
+                    ) { it.id }
+                },
+            ) { summaryImages ->
+                // 格式化与 BPE Token 统计属于 CPU 密集任务，不能占用 UI 主线程
+                withContext(Dispatchers.Default) {
+                    mSummaryPromptBuilder.buildWithSelection(
+                        templates = templates,
+                        userName = data.persona.name,
+                        userDescription = data.persona.description,
+                        character = data.character,
+                        session = data.session,
+                        existingSummary = context.existingSummary,
+                        messages = context.messages,
+                        imageCaptions = summaryImages.captions,
+                        messageImages = summaryImages.references,
+                        unavailableImages = summaryImages.unavailable,
+                        provider = data.provider,
+                        includeLastMessage = true,
+                    )
+                }
             }
-            val shouldExpand = built.selectedMessages.size == context.messages.size
-                && context.hasMoreCandidateMessages
-                && windowSize < maximumCandidates
-            if (!shouldExpand) {
+            val built = prepared.result
+            if (!shouldExpand(built)) {
                 val coveredMessageId = built.selectedMessages.lastOrNull()?.id ?: return null
                 return PreparedSummaryRequest(
                     request = built.request,
                     coveredMessageId = coveredMessageId,
                     summaryIdToUpdate = initialContext.summaryToUpdate?.id,
-                    inputSnapshot = inputSnapshot.withDependency(context.draftBase?.inputSnapshot),
+                    inputSnapshot = inputSnapshot.copy(messages = prepared.messages)
+                        .withDependency(context.draftBase?.inputSnapshot),
                     sourceSummaries = context.draftBase?.sources.orEmpty(),
                 )
             }
@@ -582,7 +602,11 @@ class ChatSummaryGenerator(
             totalMessageCount = mChatRepository.getMessageCountBySessionId(sessionId),
         )
         // 复用聊天构建器的背景、Regex、图片和裁剪规则，末尾任务改为摘要。
+        var updated = snapshot.messages
         val built = mReplyPreparer.prepare(
+            onPreparedHistory = { prepared ->
+                updated = snapshot.messages.dropLast(prepared.size) + prepared
+            },
             sessionId = sessionId,
             templates = templates,
             historyOverride = history,
@@ -606,7 +630,8 @@ class ChatSummaryGenerator(
             request = built.request,
             coveredMessageId = boundary,
             summaryIdToUpdate = context.summaryToUpdate?.id,
-            inputSnapshot = snapshot.withDependency(context.draftBase?.inputSnapshot),
+            inputSnapshot = snapshot.copy(messages = updated)
+                .withDependency(context.draftBase?.inputSnapshot),
             sourceSummaries = context.draftBase?.sources.orEmpty(),
         )
     }

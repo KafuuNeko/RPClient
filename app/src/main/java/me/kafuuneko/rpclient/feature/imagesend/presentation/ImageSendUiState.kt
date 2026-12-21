@@ -3,12 +3,14 @@ package me.kafuuneko.rpclient.feature.imagesend.presentation
 import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.libs.media.ImageSendMode
 import me.kafuuneko.rpclient.libs.media.ImageSendSettings
+import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialogItem
 
 /** 图片发送设置页状态树；输入草稿与已保存配置分离，退出页面即销毁未保存输入。 */
 sealed class ImageSendUiState {
     data object None : ImageSendUiState()
 
     data class Normal(
+        val captions: ImageCaptionSettingsState = ImageCaptionSettingsState(),
         val mode: ImageSendMode = ImageSendMode.Auto,
         val maxFileKiB: String = "2048",
         val maxWidth: String = "1536",
@@ -40,3 +42,19 @@ sealed class ImageSendUiState {
         }
     }
 }
+
+/** 只向界面提供识图配置摘要，密钥与网络地址留在仓库。 */
+data class ImageCaptionSettingsState(
+    val enabled: Boolean = false,
+    val selectedProviderId: Long = 0L,
+    val globalProviderId: Long = 0L,
+    val providers: List<ProviderPickerDialogItem> = emptyList(),
+    val dialog: ImageCaptionDialog? = null,
+    val clearing: Boolean = false,
+) {
+    private val effectiveId get() = if (selectedProviderId == 0L) globalProviderId else selectedProviderId
+    val selected get() = providers.firstOrNull { it.id == effectiveId }
+}
+
+/** 同一时间只显示模型选择器或缓存清理确认。 */
+enum class ImageCaptionDialog { Provider, Clear }

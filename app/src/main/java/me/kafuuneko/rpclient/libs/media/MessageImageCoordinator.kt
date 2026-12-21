@@ -24,6 +24,7 @@ import java.util.UUID
 class MessageImageCoordinator(
     private val mRuntime: MessageImageRuntime,
     private val mFiles: FileRepository,
+    private val mCaptions: ImageCaptionEditor? = null,
     private val mChanged: (MessageImageState) -> Unit
 ) {
     /** 系统选择器的单次内存归属；新 ViewModel 不接纳旧页面的在途结果。 */
@@ -58,6 +59,8 @@ class MessageImageCoordinator(
     suspend fun releaseDrafts() {
         mPendingPick = null
         mPrepared.values.toList().forEach { mFiles.releasePrepared(it) }
+        mCaptions?.close()
+        mPrepared.keys.forEach { mCaptions?.release(it) }
         mPrepared.clear()
         mDisplayReferences.clear()
         mLoading.clear()
@@ -92,7 +95,7 @@ class MessageImageCoordinator(
      */
     fun draftInputs(): List<MessageImageInput.Prepared> {
         check(!state.loadState.isBusy) { "Images are still being processed" }
-        return state.draft.map { MessageImageInput.Prepared(requireNotNull(mPrepared[it])) }
+        return state.draft.map { preparedInput(requireNotNull(mPrepared[it])) }
     }
 
     /**
@@ -101,8 +104,14 @@ class MessageImageCoordinator(
      * @return 按编辑顺序排列的已有附件和新增暂存附件。
      */
     fun editingInputs(): List<MessageImageInput> = state.editing.map { text ->
-        mPrepared[text]?.let(MessageImageInput::Prepared) ?: MessageImageInput.Existing(text)
+        mPrepared[text]?.let(::preparedInput) ?: MessageImageInput.Existing(text)
     }
+
+    /** 按原始 UUID 固定说明，随后压缩换号也不丢失手填值。 */
+    private fun preparedInput(file: PreparedFile) = MessageImageInput.Prepared(
+        value = file,
+        caption = mCaptions?.draft(file.file.uuid).orEmpty(),
+    )
 
     /**
      * 冻结附件并提交最终图片；失败保持当前编辑或新消息草稿供重试。
@@ -136,7 +145,10 @@ class MessageImageCoordinator(
             return mRuntime.submitWithHashMap(inputs) { finalInputs, hashRewrites ->
                 val result = commit(finalInputs, hashRewrites)
                 // 回调处于不可取消的提交收尾中；清除原草稿缩略图，历史改用最终文件 UUID。
-                ids.forEach { text -> mPrepared.remove(text) }
+                ids.forEach { uuid ->
+                    mPrepared.remove(uuid)
+                    mCaptions?.release(uuid)
+                }
                 if (editing) {
                     mEditingActive = false
                     mEditingVersion++
@@ -186,6 +198,7 @@ class MessageImageCoordinator(
         mEditingVersion++
         if (mProcessingEditing) cancelProcessing()
         state.editing.filter { it !in state.draft }.forEach { uuid ->
+            mCaptions?.release(uuid)
             mPrepared.remove(uuid)?.let { preparedFile -> mFiles.releasePrepared(preparedFile) }
         }
         publish(state.copy(editing = emptyList()))
@@ -276,9 +289,17 @@ class MessageImageCoordinator(
 
                 is MessageImageAction.Remove -> remove(action)
                 is MessageImageAction.Move -> move(action)
-                is MessageImageAction.Preview -> preview(action)
-                is MessageImageAction.PreviewMarkdown -> previewMarkdown(action)
-                MessageImageAction.ClosePreview -> publish(state.copy(preview = null))
+                is MessageImageAction.Preview -> if (state.captionEditor == null) preview(action)
+                is MessageImageAction.PreviewMarkdown -> if (state.captionEditor == null) previewMarkdown(
+                    action
+                )
+
+                is CaptionAction -> handleCaption(action)
+                MessageImageAction.ClosePreview -> {
+                    mCaptions?.close()
+                    publish(state.copy(preview = null, captionEditor = null))
+                }
+
                 is MessageImageAction.SaveResult -> {
                     val target = mSaveTarget
                     mSaveTarget = null
@@ -304,6 +325,23 @@ class MessageImageCoordinator(
             currentCoroutineContext().ensureActive()
             // 失败只发布提示；选图和预览各自负责结束状态，不能解除其他任务的保护。
             publish(state.copy(errorResId = prepareErrorRes(error)))
+        }
+    }
+
+    /** 面板按当前附件锁定，切图或关闭后不再接受旧任务的变化。 */
+    private suspend fun handleCaption(action: CaptionAction) {
+        val preview = state.preview ?: return
+        val uuid = preview.ids.getOrNull(preview.index) ?: return
+        mCaptions?.handle(
+            action = action,
+            uuid = uuid,
+            draft = uuid in mPrepared,
+            state = state.captionEditor,
+        ) { editor ->
+            val current = state.preview ?: return@handle
+            if (current.ids.getOrNull(current.index) == uuid) {
+                publish(state.copy(captionEditor = editor))
+            }
         }
     }
 
@@ -480,6 +518,7 @@ class MessageImageCoordinator(
      * @param action 要移除的图片及其所属编辑区域。
      */
     private suspend fun remove(action: MessageImageAction.Remove) {
+        mCaptions?.release(action.uuid)
         mPrepared.remove(action.uuid)?.let { mFiles.releasePrepared(it) }
         publish(
             value = if (action.editing) state.copy(editing = state.editing - action.uuid)

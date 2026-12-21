@@ -90,6 +90,8 @@ internal fun GenerationFailure.toFailureAction(): GenerationFailureAction = when
 
     // 模型能力不足可更换配置，附件自身无法发送时需要用户先处理原消息。
     is GenerationFailure.Image -> when (kind) {
+        ImageRequestFailure.CaptionOutputLimit,
+        ImageRequestFailure.Caption,
         ImageRequestFailure.Unsupported,
         ImageRequestFailure.UnsupportedDetail -> GenerationFailureAction.ConfigureModel
 
@@ -181,8 +183,10 @@ private fun GenerationFailure.toGenerationFailureMessage(
     GenerationFailure.AgentToolExecutionFailed -> context.getString(R.string.agent_tool_execution_failed)
     GenerationFailure.ActiveTimeLimit -> context.getString(R.string.agent_active_time_limit)
     // 附件失败给出可处理的限制提示，避免引用文件路径或请求内容。
-    is GenerationFailure.Image -> context.getString(
-        when (kind) {
+    is GenerationFailure.Image -> {
+        val resource = when (kind) {
+            ImageRequestFailure.CaptionOutputLimit -> R.string.image_caption_output_limit
+            ImageRequestFailure.Caption -> R.string.image_caption_failure
             ImageRequestFailure.Unsupported -> R.string.image_error_unsupported
             ImageRequestFailure.UnsupportedDetail -> R.string.image_error_detail
             ImageRequestFailure.UnsupportedFormat -> R.string.image_error_provider_format
@@ -192,8 +196,11 @@ private fun GenerationFailure.toGenerationFailureMessage(
             ImageRequestFailure.OriginalTooLarge -> R.string.image_error_original_large
             ImageRequestFailure.TooLarge -> R.string.image_error_large
             ImageRequestFailure.TooMany -> R.string.image_error_count
-        },
-    )
+        }
+        if (kind == ImageRequestFailure.Caption) {
+            context.getString(resource, messageId ?: 0L, imageNumber ?: 0)
+        } else context.getString(resource)
+    }
 
     GenerationFailure.NoProvider -> context.getString(R.string.generation_error_no_provider)
     GenerationFailure.CharacterProviderUnavailable -> providerName?.let { text ->

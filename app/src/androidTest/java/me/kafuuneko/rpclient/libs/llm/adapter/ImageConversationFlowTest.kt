@@ -1,22 +1,14 @@
 package me.kafuuneko.rpclient.libs.llm.adapter
 
-import me.kafuuneko.rpclient.libs.regex.RegexPlacement
-import me.kafuuneko.rpclient.libs.regex.RegexScript
-import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
-import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
-import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
-import me.kafuuneko.rpclient.libs.room.entity.UserPersona
-import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
-import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
-import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
-import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
+import android.util.Base64
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
@@ -46,6 +38,12 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.chat.ChatReplyPreparer
+import me.kafuuneko.rpclient.libs.chat.ChatSummaryGenerator
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyPreparer
+import me.kafuuneko.rpclient.libs.llm.ImageRequestException
+import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_LLM_MAX_TOKENS
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
@@ -53,10 +51,21 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.media.CaptionAction
+import me.kafuuneko.rpclient.libs.media.CaptionEditorState
+import me.kafuuneko.rpclient.libs.media.ImageCaptionEditor
 import me.kafuuneko.rpclient.libs.media.ImageSendMode
 import me.kafuuneko.rpclient.libs.media.ImageSendSettings
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
+import me.kafuuneko.rpclient.libs.prompt.model.SummaryInjectionPosition
+import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.regex.RegexPlacement
+import me.kafuuneko.rpclient.libs.regex.RegexScript
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
+import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
+import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.CharacterLLMProviderAssociation
@@ -66,13 +75,17 @@ import me.kafuuneko.rpclient.libs.room.entity.GroupChatMember
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.entity.UserPersona
+import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.ImageCaptionRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.libs.room.repository.LLMRequestLogRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
-import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
+import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -94,6 +107,301 @@ import kotlin.concurrent.thread
 /** 在真实页面、MVI 和持久化链路上回归发送与失败重试，模型服务仅使用设备本机合成响应。 */
 @RunWith(AndroidJUnit4::class)
 class ImageConversationFlowTest {
+
+    /** 历史图可直发，新图先尝试识图。已确认的手填描述不触发网络。 */
+    @Test
+    fun newImageFailureFallsBackOnlyWhenSupported() = runBlocking {
+        withFixture { fixture ->
+            val koin = GlobalContext.get()
+            val chats = koin.get<ChatRepository>()
+            val runtime = koin.get<MessageImageRuntime>()
+            val preparer = koin.get<ChatReplyPreparer>()
+            val provider = requireNotNull(koin.get<LLMRepository>().getSelectedProvider())
+            val session = fixture.db.getChatSessionDao().insertOrReplace(
+                ChatSession(
+                    characterId = fixture.characters.first(),
+                    createTime = 1, latestTime = 1,
+                    lorebookEntrySet = "[]", title = "Fallback test", userNote = "",
+                )
+            )
+            try {
+                AppModel.imageCaptionEnabled = true
+                AppModel.imageCaptionLLMProvider = 0L
+                val file = runtime.prepareArchive("blue", fixture.image.inputStream())
+                val message = chats.createUserMessageWithImages(
+                    session,
+                    "",
+                    listOf(MessageImageInput.Prepared(file))
+                )
+                val id = message.key.messageId
+                // 同一个附件作为历史时直接发送，作为当前新图时先尝试识图。
+                val history = preparer.prepare(sessionId = session)
+                assertEquals(1, history.request.messages.sumOf { it.images.size })
+                assertTrue(fixture.server.requests.isEmpty())
+                fixture.server.failNext = true
+                val retry = preparer.prepare(sessionId = session, newUserMessageId = id)
+                assertEquals(1, retry.request.messages.sumOf { it.images.size })
+                assertEquals(1, fixture.server.requests.size)
+                // 已明确不支持图片时拒绝静默跳过，并在错误中定位消息和附件。
+                fixture.db.getLLMProviderDao()
+                    .update(provider.copy(imageInputSetting = ImageInputSetting.Unsupported))
+                val error = runCatching { preparer.prepare(sessionId = session) }.exceptionOrNull()
+                assertTrue(error is ImageRequestException)
+                error as ImageRequestException
+                assertEquals(ImageRequestFailure.Caption, error.failure)
+                assertEquals(id, error.messageId)
+                assertEquals(1, error.imageNumber)
+                assertEquals(1, fixture.server.requests.size)
+                verifyDraftDescription(fixture, session)
+            } finally {
+                chats.deleteSession(session)
+            }
+        }
+    }
+
+    /** 草稿说明只交给提交的附件，保存后不再依赖草稿状态。 */
+    private suspend fun verifyDraftDescription(fixture: Fixture, session: Long) {
+        val koin = GlobalContext.get()
+        val editor = koin.get<ImageCaptionEditor>()
+        val file =
+            koin.get<MessageImageRuntime>().prepareArchive("draft", fixture.image.inputStream())
+        val uuid = file.file.uuid
+        var state: CaptionEditorState? = null
+        suspend fun dispatch(action: CaptionAction) {
+            editor.handle(action, uuid, draft = true, state = state) { state = it }
+        }
+        dispatch(CaptionAction.Open)
+        assertEquals(null, state?.modelName)
+        dispatch(CaptionAction.Change("My draft"))
+        dispatch(CaptionAction.Save)
+        val input = MessageImageInput.Prepared(value = file, caption = editor.draft(uuid))
+        editor.release(uuid)
+        val row = koin.get<ChatRepository>().createUserMessageWithImages(session, "", listOf(input))
+        assertEquals("My draft", row.images.single().image.caption)
+        assertEquals("manual", row.images.single().image.captionSource)
+        assertTrue(editor.draft(uuid).isEmpty())
+        assertEquals(1, fixture.server.requests.size)
+    }
+
+    /** 纯文本追问必须补齐两种历史身份，端点按实际解码像素返回说明。 */
+    @Test
+    fun captionHistoryUsesVisionBytesAndPersistsResults() = runBlocking {
+        withFixture { fixture ->
+            val koin = GlobalContext.get()
+            val chats = koin.get<ChatRepository>()
+            val presets = koin.get<PromptPresetRepository>()
+            val models = koin.get<LLMRepository>()
+            val runtime = koin.get<MessageImageRuntime>()
+            val main = requireNotNull(models.getSelectedProvider())
+            val oldPreset = AppModel.activePromptPresetId
+            val preset = presets.create(name = "Caption fixture", description = "")
+            val session = fixture.db.getChatSessionDao().insertOrReplace(
+                ChatSession(
+                    characterId = fixture.characters.first(), createTime = 1, latestTime = 1,
+                    lorebookEntrySet = "[]", title = "Caption test", userNote = ""
+                )
+            )
+            val vision = LocalModelServer()
+            val visionId = models.saveProvider(
+                main.copy(
+                    id = 0L,
+                    name = "Vision",
+                    baseUrl = "http://127.0.0.1:${vision.port}",
+                    model = "vision",
+                    imageInputSetting = ImageInputSetting.Supported,
+                    systemPrompt = "HIDDEN",
+                    requestBodyPatchJson = """{"extra":"HIDDEN"}""",
+                )
+            )
+            try {
+                // 两个独立端点，识图配置不得污染聊天配置。
+                fixture.db.getLLMProviderDao()
+                    .update(main.copy(imageInputSetting = ImageInputSetting.Unsupported))
+                AppModel.currentLLMProvider = main.id
+                AppModel.imageCaptionLLMProvider = visionId
+                vision.answerImage = ::describeFixtureImage
+                presets.savePrompt(preset, 1, PromptType.ImageCaptionPrompt, "Describe fixture")
+                presets.savePrompt(
+                    preset,
+                    2,
+                    PromptType.ImageCaptionItem,
+                    "Photo {{index}} = {{caption}}"
+                )
+                presets.activate(preset)
+                val user = runtime.prepareArchive("blue", fixture.image.inputStream())
+                val reference = "![](rpclient://image/${user.file.hash})"
+                val first = chats.createUserMessageWithImages(
+                    session,
+                    "$reference and $reference",
+                    listOf(MessageImageInput.Prepared(user))
+                )
+                val second = chats.createMessage(session, ChatMessage.Source.Char, "original")
+                val red = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+                red.eraseColor(Color.RED)
+                val bytes = ByteArrayOutputStream()
+                red.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+                red.recycle()
+                val role = runtime.prepareArchive("red", bytes.toByteArray().inputStream())
+                chats.editMessageWithImages(
+                    session,
+                    second,
+                    "",
+                    listOf(MessageImageInput.Prepared(role))
+                )
+
+                // 旧附件没有任何描述。只提交纯文字，保留角色纯图和重复引用。
+                AppModel.imageCaptionEnabled = true
+                sendChatMessageAndAwaitReply(fixture, chats, session, "Compare the pictures")
+                assertEquals(2, vision.requests.size)
+                val payload = fixture.server.requests.single()
+                assertFalse(payload.contains("image_url"))
+                assertTrue(payload.contains("Photo 1 = Blue image"))
+                assertTrue(payload.contains("Photo 1 = Red image"))
+                assertTrue(payload.contains("[Image 1] and [Image 1]"))
+                assertFalse(payload.contains(user.file.hash))
+                val rows = chats.getMessagesWithImages(listOf(first.key.messageId, second))
+                assertEquals(
+                    listOf("Blue image", "Red image"),
+                    rows.map { it.images.single().image.caption })
+                verifyCaptionReuse(session, fixture, rows.first().images.single().image.imageUuid)
+                assertEquals(2, vision.requests.size)
+                verifyCaptionSummaries(session)
+                verifyPreviewCancellation(
+                    rows.first().images.single().image.imageUuid,
+                    vision,
+                    main.maxTokens
+                )
+                assertEquals(4, vision.requests.size)
+                verifyCacheLifetime(fixture, session, user.file.hash, first.key.messageId)
+            } finally {
+                vision.close()
+                presets.activate(oldPreset)
+                presets.delete(preset)
+                models.deleteProvider(visionId)
+                chats.deleteSession(session)
+            }
+        }
+    }
+
+    /** 缓存命中和手动覆盖必须保持不同消息的独立性。 */
+    private suspend fun verifyCaptionReuse(session: Long, fixture: Fixture, uuid: String) {
+        val koin = GlobalContext.get()
+        val captions = koin.get<ImageCaptionRepository>()
+        val attachment = requireNotNull(captions.find(uuid))
+        captions.save(original = attachment, text = "Manual", automatic = false)
+        val file =
+            koin.get<MessageImageRuntime>().prepareArchive("again", fixture.image.inputStream())
+        val chats = koin.get<ChatRepository>()
+        val repeated =
+            chats.createUserMessageWithImages(session, "", listOf(MessageImageInput.Prepared(file)))
+        val built = koin.get<ChatReplyPreparer>()
+            .prepare(sessionId = session, newUserMessageId = repeated.key.messageId)
+        val text = built.request.messages.joinToString { it.content }
+        assertTrue(text.contains("Photo 1 = Blue image"))
+        assertTrue(text.contains("Photo 1 = Manual"))
+        assertTrue(built.request.messages.all { it.images.isEmpty() })
+    }
+
+    /** 两种摘要复用已保存说明，摘要模型不具备图片输入能力。 */
+    private suspend fun verifyCaptionSummaries(session: Long) {
+        val koin = GlobalContext.get()
+        val generator = koin.get<ChatSummaryGenerator>()
+        val templates = koin.get<PromptPresetRepository>().getActiveSnapshot()
+        for (mode in listOf(SummaryMode.Raw, SummaryMode.Classic)) {
+            AppModel.summaryMode = mode.persistedValue
+            val candidate =
+                generator.generate(sessionId = session, manual = true, templates = templates)
+            assertTrue(candidate != null)
+        }
+    }
+
+    /** 手动识图返回后先预览，取消不会覆盖手写内容。 */
+    private suspend fun verifyPreviewCancellation(
+        uuid: String,
+        vision: LocalModelServer,
+        maxTokens: Int
+    ) {
+        val koin = GlobalContext.get()
+        val editor = koin.get<ImageCaptionEditor>()
+        var state: CaptionEditorState? = null
+        suspend fun dispatch(action: CaptionAction) {
+            editor.handle(action, uuid, draft = false, state = state) { state = it }
+        }
+        dispatch(CaptionAction.Open)
+        assertEquals("Manual", state?.text)
+        // 复现推理已用完输出预算的响应。失败不清空草稿，日志保留原因并移除图片载荷。
+        val previousDebug = AppModel.debugModeEnabled
+        val previousAnswer = vision.answerImage
+        try {
+            AppModel.debugModeEnabled = true
+            vision.answerImage = {
+                """{"choices":[{"message":{"content":"","reasoning_content":"thinking"},"finish_reason":"length"}]}"""
+            }
+            dispatch(CaptionAction.ConfirmRecognition(true))
+            dispatch(CaptionAction.Recognize)
+            assertEquals(R.string.image_caption_output_limit, state?.error)
+            assertEquals("Manual", state?.text)
+            val logs = koin.get<LLMRequestLogRepository>()
+            val latest = logs.getLogOverviews(previewLength = 128, limit = 1, offset = 0).single()
+            assertEquals("vision", latest.model)
+            val logged = requireNotNull(logs.getRequestJson(latest.id))
+            assertEquals(maxTokens, JSONObject(logged).getInt("max_tokens"))
+            assertFalse(logged.contains("iVBORw0KGgo"))
+            assertTrue(logs.getResponseJson(latest.id).orEmpty().contains("length"))
+        } finally {
+            AppModel.debugModeEnabled = previousDebug
+            vision.answerImage = previousAnswer
+        }
+        dispatch(CaptionAction.ConfirmRecognition(true))
+        dispatch(CaptionAction.Recognize)
+        assertEquals("Blue image", state?.text)
+        dispatch(CaptionAction.Close)
+        assertEquals("Manual", koin.get<ImageCaptionRepository>().find(uuid)?.image?.caption)
+    }
+
+    /** 首个附件删除后同内容的另一个文件仍可复用缓存，最后一个文件删除后同步清理。 */
+    private suspend fun verifyCacheLifetime(
+        fixture: Fixture,
+        session: Long,
+        hash: String,
+        first: Long
+    ) {
+        val chats = GlobalContext.get().get<ChatRepository>()
+        fun count(): Int = fixture.db.openHelper.readableDatabase.query(
+            "SELECT COUNT(*) FROM image_caption_cache WHERE fileHash = ?",
+            arrayOf(hash),
+        ).use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
+        chats.deleteMessage(first)
+        assertTrue(count() > 0)
+        chats.deleteMessagesBySessionId(session)
+        assertEquals(0, count())
+    }
+
+    /** 从视觉协议体解码真实字节，不按请求次序伪造识图结果。 */
+    private fun describeFixtureImage(payload: JSONObject): String {
+        val messages = payload.getJSONArray("messages")
+        require(messages.length() == 1 && !payload.toString().contains("HIDDEN"))
+        val user = messages.getJSONObject(0)
+        require(user.getString("role") == "user")
+        val content = user.getJSONArray("content")
+        require(
+            content.length() == 2 && content.getJSONObject(0)
+                .getString("text") == "Describe fixture"
+        )
+        val url = content.getJSONObject(1).getJSONObject("image_url").getString("url")
+        val bytes = Base64.decode(url.substringAfter(','), Base64.DEFAULT)
+        val image = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+        val color = when (image.getPixel(0, 0)) {
+            Color.BLUE -> "Blue"
+            Color.RED -> "Red"
+            else -> error("Unexpected pixel")
+        }
+        image.recycle()
+        return """{"choices":[{"message":{"content":"$color image"},"finish_reason":"stop"}]}"""
+    }
 
     /** 非流式兼容响应的空白推理字段应回退至其他有内容的字段。 */
     @Test
@@ -1917,12 +2225,12 @@ class ImageConversationFlowTest {
                     repository.getAllChatMessagesBySessionId(id)
                         .count { message -> message.source == ChatMessage.Source.Char } == 2
                 }
-                assertAssistantImage(fixture.server.requests.last())
+                assertAssistantPlaceholder(fixture.server.requests.last())
             }
         }
     }
 
-    /** 绕过界面入口验证群聊预留能力，保留发言者快照并向模拟服务端发送角色图片。 */
+    /** 绕过界面入口验证群聊预留能力，保留发言者快照并向模拟服务端发送角色图片占位。 */
     @Test
     fun groupCharacterImageEditingPreservesSpeakerAndFlowsIntoPrompt() = runBlocking {
         withFixture { fixture ->
@@ -1977,7 +2285,8 @@ class ImageConversationFlowTest {
                     vm.emit(GroupChatUiIntent.SendMessage)
                     await("group generated reply") { repository.getGroupChatData(id)!!.messages.count { message -> message.source == GroupChatMessage.Source.Character } >= 2 }
                     await("group idle") { (vm.uiStateFlow.value as? GroupChatUiState.Normal)?.conversationState?.generationState == GroupChatGenerationState.Idle }
-                    assertAssistantImage(fixture.server.requests.first())
+                    assertAssistantPlaceholder(fixture.server.requests.first())
+                    verifyGroupCaptionReuse(fixture, id)
                 }
             } finally {
                 repository.deleteSession(id)
@@ -1985,20 +2294,37 @@ class ImageConversationFlowTest {
         }
     }
 
+    /** 两位发言者接话时共用同一历史角色图，只识别一次。 */
+    private suspend fun verifyGroupCaptionReuse(fixture: Fixture, sessionId: Long) {
+        val koin = GlobalContext.get()
+        AppModel.imageCaptionEnabled = true
+        AppModel.imageCaptionLLMProvider = 0L
+        val preparer = koin.get<GroupChatReplyPreparer>()
+        val templates = koin.get<PromptPresetRepository>().getActiveSnapshot()
+        val before = fixture.server.requests.size
+        repeat(2) { index ->
+            val prepared = preparer.prepare(
+                sessionId = sessionId,
+                templates = templates,
+                generationMode = GroupChatGenerationMode.Normal,
+                contextMember = { members -> members[index] },
+            )
+            val messages = prepared.result.request.messages
+            assertTrue(messages.all { it.images.isEmpty() })
+            assertTrue(messages.any { it.content.contains("[Image 1: A blue square is visible.]") })
+        }
+        assertEquals(before + 1, fixture.server.requests.size)
+    }
+
     /** 核对最终 HTTP 请求中的角色与图片块，避免只验证数据库中有附件。 */
-    private fun assertAssistantImage(payload: String) {
+    private fun assertAssistantPlaceholder(payload: String) {
         val messages = JSONObject(payload).getJSONArray("messages")
-        assertTrue(
-            (0 until messages.length()).any { index ->
-                val message = messages.getJSONObject(index)
-                val blocks = message.optJSONArray("content")
-                message.optString("role") == "assistant" && blocks != null
-                    && (0 until blocks.length()).any { blockIndex ->
-                    blocks.getJSONObject(blockIndex).optJSONObject("image_url")
-                        ?.optString("url")?.startsWith("data:image/") == true
-                }
-            },
-        )
+        assertFalse(payload.contains("image_url"))
+        assertTrue((0 until messages.length()).any { index ->
+            val message = messages.getJSONObject(index)
+            message.getString("role") == "assistant" && message.optString("content")
+                .contains("No description available")
+        })
     }
 
     @Test
@@ -2128,6 +2454,9 @@ class ImageConversationFlowTest {
             }
         }
         instrumentation.addMonitor(pickerMonitor)
+        val oldCaptionEnabled = AppModel.imageCaptionEnabled
+        val oldVisionProvider = AppModel.imageCaptionLLMProvider
+        AppModel.imageCaptionEnabled = false
         val old = listOf(
             AppModel.currentLLMProvider,
             AppModel.summaryLLMProvider,
@@ -2192,6 +2521,8 @@ class ImageConversationFlowTest {
                 )
             )
         } finally {
+            AppModel.imageCaptionEnabled = oldCaptionEnabled
+            AppModel.imageCaptionLLMProvider = oldVisionProvider
             instrumentation.removeMonitor(pickerMonitor)
             AppModel.currentLLMProvider = old[0] as Long
             AppModel.summaryLLMProvider = old[1] as Long
@@ -2238,6 +2569,7 @@ class ImageConversationFlowTest {
         var chatCompletionResponse: String? = null
 
         val responseAtRequest = ConcurrentHashMap<Int, String>()
+        var answerImage: ((JSONObject) -> String)? = null
 
         @Volatile
         var stallAfterDelta: String? = null
@@ -2308,8 +2640,9 @@ class ImageConversationFlowTest {
                             route == "POST /responses HTTP/1.1" ->
                                 responsesReply(filtered = requests.size == filterResponsesAtRequest)
 
-                            else -> responseAtRequest[requests.size] ?: chatCompletionResponse
-                            ?: response
+                            else -> answerImage?.invoke(JSONObject(requests.last()))
+                                ?: responseAtRequest[requests.size] ?: chatCompletionResponse
+                                ?: response
                         }
                         val bytes = responseBody.toByteArray()
                         val mimeType =

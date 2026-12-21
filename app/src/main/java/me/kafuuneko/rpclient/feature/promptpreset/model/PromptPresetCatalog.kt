@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.feature.promptpreset.model
 
 import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.summary.requiredRawSummaryMacro
 
@@ -10,6 +11,7 @@ enum class PromptPresetCategory(@param:StringRes val titleRes: Int) {
     Basic(R.string.prompt_category_basic),
     Generation(R.string.prompt_category_generation),
     Memory(R.string.prompt_category_memory),
+    ImageCaption(R.string.image_caption_title),
     Agent(R.string.prompt_category_agent),
     Format(R.string.prompt_category_format),
 }
@@ -29,6 +31,8 @@ enum class PromptPresetSection(
     @param:StringRes val titleRes: Int? = null
 ) {
     Basic(PromptPresetCategory.Basic),
+    ImageRecognition(PromptPresetCategory.ImageCaption, R.string.image_caption_recognition),
+    ImageLayout(PromptPresetCategory.ImageCaption, R.string.image_caption_layout),
     Agent(PromptPresetCategory.Agent),
     CharacterContinuation(
         PromptPresetCategory.Generation,
@@ -59,6 +63,30 @@ private val storyScope = listOf(PromptPresetScope.Story)
 
 /** 每个字段只归属一个用途分区；适用场景按当前构建器的读取关系声明。 */
 val promptPresetFields = listOf(
+    PromptPresetField(
+        type = PromptType.ImageCaptionPrompt,
+        titleRes = R.string.image_caption_prompt,
+        section = PromptPresetSection.ImageRecognition,
+        scopes = chatScopes + PromptPresetScope.Agent,
+    ),
+    PromptPresetField(
+        type = PromptType.ImageCaptionInjection,
+        titleRes = R.string.image_caption_injection,
+        section = PromptPresetSection.ImageLayout,
+        scopes = chatScopes + PromptPresetScope.Agent,
+    ),
+    PromptPresetField(
+        type = PromptType.ImageCaptionItem,
+        titleRes = R.string.image_caption_item,
+        section = PromptPresetSection.ImageLayout,
+        scopes = chatScopes + PromptPresetScope.Agent,
+    ),
+    PromptPresetField(
+        type = PromptType.ImageReferenceFormat,
+        titleRes = R.string.image_caption_reference,
+        section = PromptPresetSection.ImageLayout,
+        scopes = chatScopes + PromptPresetScope.Agent,
+    ),
     PromptPresetField(
         PromptType.AgentInstruction,
         R.string.prompt_agent_instruction,
@@ -353,6 +381,11 @@ internal fun availableMacros(type: PromptType): List<String> {
         PromptType.Summarize,
         PromptType.GroupSummarize,
         PromptType.StorySummarize -> listOf("{{words}}", "{{char}}", "{{user}}")
+
+        PromptType.ImageCaptionPrompt,
+        PromptType.ImageCaptionInjection,
+        PromptType.ImageCaptionItem,
+        PromptType.ImageReferenceFormat -> ImageCaptionTemplates.macros(type)
 
         PromptType.RawSummaryImagePrompt -> emptyList()
 

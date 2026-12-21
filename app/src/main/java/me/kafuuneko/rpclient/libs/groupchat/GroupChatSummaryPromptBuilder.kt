@@ -8,6 +8,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.modelSystemMessage
 import me.kafuuneko.rpclient.libs.llm.withModelSystemMessage
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionLayout
 import me.kafuuneko.rpclient.libs.prompt.model.UnavailablePromptImage
 import me.kafuuneko.rpclient.libs.prompt.model.requireAvailable
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
@@ -58,6 +59,7 @@ class GroupChatSummaryPromptBuilder(
         existingSummary: String,
         messages: List<GroupChatMessage>,
         provider: LLMProvider,
+        imageCaptions: Map<Long, ImageCaptionLayout> = emptyMap(),
         messageImages: Map<Long, List<LLMImageReference>> = emptyMap(),
         unavailableImages: Map<Long, List<UnavailablePromptImage>> = emptyMap(),
         templates: PromptTemplateSnapshot = PromptTemplateSnapshot.defaults(),
@@ -73,7 +75,11 @@ class GroupChatSummaryPromptBuilder(
         )
         val safeExistingSummary = existingSummary.summarySafeContent()
         val sanitized = limited.map { message ->
-            message.copy(content = message.content.summarySafeContent())
+            val content = message.content.summarySafeContent()
+            val layout = imageCaptions[message.id]
+            message.copy(
+                content = layout?.render(content, message.speakerName(userName)) ?: content
+            )
         }
         val tokenizer = mRequestFinalizer.tokenizerFor(provider)
         val modelInstruction = provider.systemPrompt.modelSystemMessage()

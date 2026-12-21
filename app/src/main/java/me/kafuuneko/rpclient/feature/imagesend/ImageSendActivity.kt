@@ -31,6 +31,11 @@ class ImageSendActivity : CoreActivityWithEvent() {
         )
     }
 
+    override fun onResume() {
+        super.onResume()
+        mViewModel.emit(ImageSendUiIntent.RefreshCaptionModels)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mViewModel.emit(ImageSendUiIntent.Init)

@@ -2139,4 +2139,27 @@
     <string name="image_load_failed">Bild konnte nicht geladen werden</string>
     <string name="image_unsupported_source">Nicht unterstützte Bildquelle</string>
     <string name="image_insert_markdown_ref">Bildverweis einfügen</string>
+    <string name="image_caption_title">Bildbeschreibungen</string>
+    <string name="image_caption_recognition">Bilderkennung</string>
+    <string name="image_caption_layout">Nachrichtenformat</string>
+    <string name="image_caption_prompt">Prompt zur Bildbeschreibung</string>
+    <string name="image_caption_injection">Beschreibungsblock</string>
+    <string name="image_caption_item">Einzelbeschreibung</string>
+    <string name="image_caption_reference">Bildverweis</string>
+    <string name="image_caption_invalid">Prompt eingeben. Nur aufgeführte Platzhalter verwenden und jeden Pflichtplatzhalter genau einmal einsetzen.</string>
+    <string name="image_caption_failure">Nachricht %1$d, Bild %2$d konnte nicht beschrieben werden. Bildmodell prüfen oder Beschreibung bearbeiten.</string>
+    <string name="image_caption_model">Bildanalysemodell</string>
+    <string name="image_caption_clear">Beschreibungscache leeren</string>
+    <string name="image_caption_clear_hint">In Nachrichten gespeicherte Beschreibungen bleiben erhalten.</string>
+    <string name="image_caption_hint">Bilder ohne Beschreibung können kostenpflichtig an den Bilderkennungsdienst gesendet werden. Ältere Nutzerbilder oder nicht erkannte Nutzerbilder können direkt an kompatible Chat- oder Zusammenfassungsmodelle gehen. Änderungen am Chat-Anfragetext gelten nicht für die Bilderkennung.</string>
+    <string name="image_caption_description">Bildbeschreibung</string>
+    <string name="image_caption_retry">Erneut beschreiben</string>
+    <string name="image_caption_retry_hint">Dieses Bild an %1$s senden? Es können Kosten anfallen. Ergebnis vor dem Speichern prüfen.</string>
+    <string name="image_caption_limit">Maximal 4096 Zeichen.</string>
+    <string name="image_caption_error">Beschreibung konnte nicht aktualisiert werden. Bild und Modelleinstellungen prüfen.</string>
+    <string name="image_caption_manual">Manuell bearbeitet</string>
+    <string name="image_caption_auto">Vom Modell erstellt</string>
+    <string name="image_caption_empty">Beschreibung hinzufügen</string>
+    <string name="image_caption_processing">Bilder werden beschrieben…</string>
+    <string name="image_caption_output_limit">Das Bildmodell hat das Ausgabelimit erreicht. Auch die Denkschritte zählen dazu. Erhöhe die maximale Anzahl an Ausgabetokens und versuche es erneut.</string>
 </resources>

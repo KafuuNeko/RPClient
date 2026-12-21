@@ -8,6 +8,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,14 +25,23 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.imagesend.model.ImageSendField
+import me.kafuuneko.rpclient.feature.imagesend.presentation.ImageCaptionDialog
+import me.kafuuneko.rpclient.feature.imagesend.presentation.ImageCaptionSettingsState
 import me.kafuuneko.rpclient.feature.imagesend.presentation.ImageSendUiIntent
 import me.kafuuneko.rpclient.feature.imagesend.presentation.ImageSendUiState
 import me.kafuuneko.rpclient.libs.media.ImageSendMode
+import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
+import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialog
+import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
+import me.kafuuneko.rpclient.ui.theme.AccentSkyColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.PageButton
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsDivider
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsSwitchTile
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsTile
 import me.kafuuneko.rpclient.ui.widgets.SettingsDetailScaffold
 import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
 
@@ -62,7 +77,19 @@ fun ImageSendLayout(
                         emit = emit,
                     )
                 }
+                item(key = "image_captions") {
+                    CaptionOptions(state = uiState.captions, emit = emit)
+                }
+                item(key = "image_caption_hint") {
+                    Text(
+                        text = stringResource(R.string.image_caption_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
+            CaptionDialogSwitch(state = uiState.captions, emit = emit)
         }
     }
 }
@@ -179,6 +206,80 @@ private fun ImageSendMode.descriptionRes(): Int = when (this) {
     ImageSendMode.Auto -> R.string.image_send_auto_description
     ImageSendMode.Original -> R.string.image_send_original_description
     ImageSendMode.Custom -> R.string.image_send_custom_description
+}
+
+@Composable
+private fun CaptionOptions(state: ImageCaptionSettingsState, emit: ImageSendUiIntent.() -> Unit) {
+    val global = stringResource(R.string.follow_global_model)
+    val selected = state.selected
+    val subtitle = when {
+        selected == null && state.selectedProviderId == 0L -> global
+        selected == null -> stringResource(R.string.disabled)
+        state.selectedProviderId == 0L -> "$global · ${selected.name} · ${selected.model}"
+        else -> "${selected.name} · ${selected.model}"
+    }
+    // 允许关闭期间预先选好目标，启用后不会先把图片交给其他模型。
+    RpSettingsGroup {
+        RpSettingsSwitchTile(
+            title = stringResource(R.string.image_caption_title),
+            checked = state.enabled,
+            onCheckedChange = { ImageSendUiIntent.ToggleCaptions(it).emit() },
+            icon = Icons.Rounded.Image,
+            iconColor = AccentSkyColor,
+            iconContainerColor = AccentSkyColor.copy(alpha = 0.14f),
+        )
+        RpSettingsDivider()
+        RpSettingsTile(
+            title = stringResource(R.string.image_caption_model),
+            subtitle = subtitle,
+            icon = Icons.Rounded.Dns,
+            iconColor = AccentIndigoColor,
+            iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
+            onClick = { ImageSendUiIntent.ShowCaptionDialog(ImageCaptionDialog.Provider).emit() },
+            trailing = {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null
+                )
+            },
+        )
+        RpSettingsDivider()
+        RpSettingsTile(
+            title = stringResource(R.string.image_caption_clear),
+            subtitle = stringResource(R.string.image_caption_clear_hint),
+            icon = Icons.Rounded.CleaningServices,
+            onClick = { ImageSendUiIntent.ShowCaptionDialog(ImageCaptionDialog.Clear).emit() },
+        )
+    }
+}
+
+@Composable
+private fun CaptionDialogSwitch(
+    state: ImageCaptionSettingsState,
+    emit: ImageSendUiIntent.() -> Unit
+) {
+    val dismiss = { ImageSendUiIntent.ShowCaptionDialog(null).emit() }
+    when (state.dialog) {
+        null -> Unit
+        ImageCaptionDialog.Provider -> ProviderPickerDialog(
+            onDismissRequest = dismiss,
+            title = stringResource(R.string.image_caption_model),
+            providers = state.providers,
+            selectedProviderId = state.selectedProviderId,
+            onSelect = { ImageSendUiIntent.SelectCaptionProvider(it).emit() },
+            manageText = stringResource(R.string.follow_global_model),
+            onManage = { ImageSendUiIntent.SelectCaptionProvider(0L).emit() },
+        )
+        // 缓存清理保留消息中已经采用的文字。
+        ImageCaptionDialog.Clear -> AppConfirmDialog(
+            onDismissRequest = dismiss,
+            title = stringResource(R.string.image_caption_clear),
+            message = stringResource(R.string.image_caption_clear_hint),
+            badgeIcon = Icons.Rounded.CleaningServices,
+            isConfirmLoading = state.clearing,
+            onConfirm = { ImageSendUiIntent.ClearCaptionCache.emit() },
+        )
+    }
 }
 
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)

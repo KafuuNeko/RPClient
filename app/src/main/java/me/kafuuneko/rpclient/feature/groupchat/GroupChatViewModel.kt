@@ -3,8 +3,8 @@ package me.kafuuneko.rpclient.feature.groupchat
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.os.Bundle
-import androidx.annotation.StringRes
 import android.util.LruCache
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
-import me.kafuuneko.rpclient.libs.groupchat.GeneratedGroupSummaryCandidate
 import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
 import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
@@ -33,17 +32,9 @@ import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatMessageCursor
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatMessageItem
 import me.kafuuneko.rpclient.feature.groupchat.model.LoadedGroupChatMessagePage
 import me.kafuuneko.rpclient.feature.groupchat.model.PendingMemberOrder
-import me.kafuuneko.rpclient.libs.groupchat.PreparedGroupRequest
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyPreparer
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryGenerator
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyScheduler
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyCompletion
-import me.kafuuneko.rpclient.libs.groupchat.PreparedGroupSummaryRequest
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyBatch
 import me.kafuuneko.rpclient.feature.groupchat.model.filterForQuery
 import me.kafuuneko.rpclient.feature.groupchat.model.hasUnsavedChanges
 import me.kafuuneko.rpclient.feature.groupchat.model.toGroupChatMessageCursor
-import me.kafuuneko.rpclient.libs.groupchat.toSpeakerHistory
 import me.kafuuneko.rpclient.feature.groupchat.model.withCurrentAsSavedSnapshot
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatConversationState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatDialogState
@@ -54,7 +45,6 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatViewEvent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.toGroupChatDialogState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.withSettingsDraft
-import me.kafuuneko.rpclient.libs.groupchat.macroContext
 import me.kafuuneko.rpclient.feature.llmproviderlist.LLMProviderListActivity
 import me.kafuuneko.rpclient.feature.memoryedit.MemoryEditActivity
 import me.kafuuneko.rpclient.feature.summarysettings.SummarySettingsActivity
@@ -63,12 +53,11 @@ import me.kafuuneko.rpclient.feature.worldbooklist.WorldBookListActivity
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
-import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentBatchFailure
+import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.appearance.BackgroundPage
 import me.kafuuneko.rpclient.libs.appearance.PageBackgroundProvider
 import me.kafuuneko.rpclient.libs.chat.ImpersonationOutput
@@ -77,10 +66,20 @@ import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.core.ViewEventWrapper
+import me.kafuuneko.rpclient.libs.groupchat.GeneratedGroupSummaryCandidate
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatPromptBuilder
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyBatch
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyCompletion
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyPreparer
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyScheduler
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSpeakerSelector
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryGenerator
+import me.kafuuneko.rpclient.libs.groupchat.PreparedGroupRequest
+import me.kafuuneko.rpclient.libs.groupchat.PreparedGroupSummaryRequest
+import me.kafuuneko.rpclient.libs.groupchat.macroContext
 import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatActivationStrategy
 import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatLorebookEntryItem
 import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatLorebookGroupItem
@@ -89,6 +88,7 @@ import me.kafuuneko.rpclient.libs.groupchat.model.toEntity
 import me.kafuuneko.rpclient.libs.groupchat.model.toGroupChatActivationStrategy
 import me.kafuuneko.rpclient.libs.groupchat.model.toGroupChatCharacterCardMode
 import me.kafuuneko.rpclient.libs.groupchat.model.toGroupChatMessageSource
+import me.kafuuneko.rpclient.libs.groupchat.toSpeakerHistory
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
@@ -101,7 +101,9 @@ import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.UnsupportedToolCalling
 import me.kafuuneko.rpclient.libs.macro.MacroExpansionException
+import me.kafuuneko.rpclient.libs.media.CaptionAction
 import me.kafuuneko.rpclient.libs.media.CharacterAvatarLoader
+import me.kafuuneko.rpclient.libs.media.ImageCaptionEditor
 import me.kafuuneko.rpclient.libs.media.MarkdownImageUri
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageCoordinator
@@ -116,9 +118,9 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetNotice
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
-import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPreparationIssue
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputBudgetTooHighException
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryOutputTruncatedException
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPreparationIssue
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
 import me.kafuuneko.rpclient.libs.regex.RegexMessageSource
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
@@ -145,12 +147,12 @@ import me.kafuuneko.rpclient.model.GenerationFailureAction
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
 import me.kafuuneko.rpclient.model.ProviderBannerState
 import me.kafuuneko.rpclient.model.SummaryEditorState
+import me.kafuuneko.rpclient.model.noProviderModelSettingsGuide
 import me.kafuuneko.rpclient.model.resolveProviderBannerState
 import me.kafuuneko.rpclient.model.strategy
-import me.kafuuneko.rpclient.model.toUiState
-import me.kafuuneko.rpclient.model.noProviderModelSettingsGuide
 import me.kafuuneko.rpclient.model.toGenerationFailurePresentation
 import me.kafuuneko.rpclient.model.toMessageContentParts
+import me.kafuuneko.rpclient.model.toUiState
 import me.kafuuneko.rpclient.utils.MessageEditPolicy
 import me.kafuuneko.rpclient.utils.formatTimestamp
 import me.kafuuneko.rpclient.utils.matchesCharacterQuery
@@ -629,8 +631,9 @@ class GroupChatViewModel :
 
     private val mImageCapabilities by inject<ImageInputCapabilityResolver>()
     private val mImageRuntime by inject<MessageImageRuntime>()
+    private val mImageCaptions by inject<ImageCaptionEditor>()
     private val mImageCoordinator by lazy {
-        MessageImageCoordinator(mImageRuntime, mFileRepository) { state ->
+        MessageImageCoordinator(mImageRuntime, mFileRepository, mImageCaptions) { state ->
             getOrNull<GroupChatUiState.Normal>()?.copy(imageState = state)?.setup()
         }
     }
@@ -666,6 +669,9 @@ class GroupChatViewModel :
                 if (mImageCoordinator.state.loadState.isBusy) return
                 viewModelScope.launch { mImageCoordinator.handle(action) }
             }
+
+            // 识图等待不占用意图队列，用户仍可关闭面板取消请求。
+            CaptionAction.Recognize -> viewModelScope.launch { mImageCoordinator.handle(action) }
 
             MessageImageAction.CancelProcessing -> mImageCoordinator.cancelProcessing()
 
@@ -1866,7 +1872,7 @@ class GroupChatViewModel :
                 AppViewEvent.PopupToastMessageByResId(R.string.group_chat_select_speaker).tryEmit()
                 return
             }
-            if (images.isNotEmpty()) {
+            if (images.isNotEmpty() && !AppModel.imageCaptionEnabled) {
                 val unsupported = speakers.any { member ->
                     mImageCapabilities.resolve(
                         mProviderSelectionResolver.requireCharacterProvider(

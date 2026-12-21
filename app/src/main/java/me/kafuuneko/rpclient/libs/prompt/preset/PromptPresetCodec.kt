@@ -6,6 +6,7 @@ import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import java.io.StringReader
 
 /** 便携预设只交换元数据和覆盖项，不携带当前选择、会话引用或凭据。 */
@@ -110,7 +111,15 @@ object PromptPresetCodec {
         require(preset.name.isNotBlank()) { "Prompt preset name is empty" }
         require(preset.overrides.keys.all(String::isNotBlank)) { "Prompt preset key is empty" }
         PromptType.entries.forEach { type ->
-            preset.overrides[type.key]?.let { MemoryPromptRenderer.validate(type, it) }
+            preset.overrides[type.key]?.let { content ->
+                require(
+                    ImageCaptionTemplates.valid(
+                        type,
+                        content
+                    )
+                ) { "Invalid image caption template: ${type.key}" }
+                MemoryPromptRenderer.validate(type, content)
+            }
         }
     }
 }

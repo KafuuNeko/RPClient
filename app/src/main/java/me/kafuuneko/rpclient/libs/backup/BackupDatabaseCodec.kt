@@ -5,11 +5,11 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
 import android.util.Base64
 import androidx.sqlite.db.SupportSQLiteDatabase
-import java.io.File
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.BLOB_KEY
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.TABLE_ROWS_KEY
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /** 编解码业务结构与无损数据行，排除可重建的搜索数据并校验暂存库完整性。 */
 internal object BackupDatabaseCodec {
@@ -79,6 +79,7 @@ internal object BackupDatabaseCodec {
         "search_chunks",
         "search_progress",
         "search_chunks_fts",
+        "image_caption_cache",
         "agent_run_checkpoints"
     ) || table.startsWith("search_chunks_fts_")
 

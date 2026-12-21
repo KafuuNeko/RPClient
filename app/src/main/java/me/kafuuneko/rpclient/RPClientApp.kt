@@ -1,19 +1,16 @@
 package me.kafuuneko.rpclient
 
 import android.app.ActivityManager
-import android.content.Context
-import coil3.ImageLoader
-import coil3.PlatformContext
-import coil3.SingletonImageLoader
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import android.os.Process
 import androidx.room.Room
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
 import com.chibatching.kotpref.Kotpref
 import com.google.gson.Gson
-import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,6 +27,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigTransferRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigurationStatus
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
@@ -42,8 +40,8 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
-import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
 import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
+import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryWriteService
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.SceneStateService
@@ -60,18 +58,18 @@ import me.kafuuneko.rpclient.libs.backup.PortableBackupRepository
 import me.kafuuneko.rpclient.libs.character.CharacterCardRepository
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveCodec
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveImageStore
+import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
 import me.kafuuneko.rpclient.libs.chat.ChatReplyPreparer
 import me.kafuuneko.rpclient.libs.chat.ChatSummaryGenerator
-import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
 import me.kafuuneko.rpclient.libs.chat.UserWritingRuntime
 import me.kafuuneko.rpclient.libs.core.releaseObsoletePersistedUriPermissions
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGreetingPlanner
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatPromptBuilder
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyPreparer
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryGenerator
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyScheduler
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSpeakerSelector
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryGenerator
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatSummaryPromptBuilder
 import me.kafuuneko.rpclient.libs.httplog.HttpLogExportRepository
 import me.kafuuneko.rpclient.libs.httplog.HttpLogInterceptor
@@ -85,6 +83,9 @@ import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogClientFactory
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogRepository
 import me.kafuuneko.rpclient.libs.llm.embedding.EmbeddingClient
 import me.kafuuneko.rpclient.libs.llm.image.ImageTokenEstimatorRegistry
+import me.kafuuneko.rpclient.libs.media.ImageCaptionCoordinator
+import me.kafuuneko.rpclient.libs.media.ImageCaptionEditor
+import me.kafuuneko.rpclient.libs.media.ImageCaptionRecognizer
 import me.kafuuneko.rpclient.libs.media.ImageCropCodec
 import me.kafuuneko.rpclient.libs.media.MarkdownImageHttpClient
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
@@ -119,6 +120,7 @@ import me.kafuuneko.rpclient.libs.room.repository.ContentSearchRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.HttpRequestLogRepository
+import me.kafuuneko.rpclient.libs.room.repository.ImageCaptionRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRequestLogRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMTokenUsageRepository
@@ -155,6 +157,8 @@ import org.koin.core.context.startKoin
 import org.koin.core.module.dsl.singleOf
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 /** 应用进程入口，初始化偏好存储、全局 Koin 依赖图与应用级 Coil 图片加载器。 */
 class RPClientApp : Application(), SingletonImageLoader.Factory {
@@ -440,6 +444,10 @@ internal fun createAppModules() = module {
     singleOf(::LLMTokenUsageRepository)
     singleOf(::FileRepository)
     singleOf(::MessageImageRepository)
+    singleOf(::ImageCaptionRepository)
+    factory { ImageCaptionEditor(get(), get(), get()) }
+    singleOf(::ImageCaptionRecognizer)
+    singleOf(::ImageCaptionCoordinator)
     single { createMarkdownImageHttpClient() }
     single { MessageImageRuntime(get(), get(), get()) }
     singleOf(::CharacterCardRepository)

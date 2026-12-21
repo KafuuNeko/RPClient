@@ -17,4 +17,14 @@ sealed class ImageSendUiIntent {
     ) : ImageSendUiIntent()
 
     data object SaveLimits : ImageSendUiIntent()
+
+    data object RefreshCaptionModels : ImageSendUiIntent()
+
+    data class ToggleCaptions(val enabled: Boolean) : ImageSendUiIntent()
+
+    data class SelectCaptionProvider(val id: Long) : ImageSendUiIntent()
+
+    data class ShowCaptionDialog(val dialog: ImageCaptionDialog?) : ImageSendUiIntent()
+
+    data object ClearCaptionCache : ImageSendUiIntent()
 }

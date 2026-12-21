@@ -2,7 +2,6 @@ package me.kafuuneko.rpclient.libs.room.repository
 
 import androidx.room.withTransaction
 import com.google.gson.Gson
-import java.util.UUID
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOpeningMessage
@@ -29,6 +28,7 @@ import me.kafuuneko.rpclient.libs.room.model.SummaryInputSnapshot
 import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.toSummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.withDependency
+import java.util.UUID
 
 /** 群成员关系及其对应角色卡的聚合数据。 */
 data class GroupChatMemberData(
@@ -183,6 +183,12 @@ class GroupChatRepository(
             mImages.replaceInTransaction(this, key, sessionId, images)
             mImages.getMessages(listOf(key)).single()
         }
+    }
+
+    /** 手改描述和重新识别采用后，与编辑消息共用摘要、记忆和等待任务失效边界。 */
+    internal suspend fun invalidateCaptionEdit(id: Long) {
+        val message = requireNotNull(mMessageDao.getMessageById(id))
+        updateMessageContentInternal(id, message.content, imagesChanged = true)
     }
 
     /** 原子编辑普通消息的图文；附件移除和顺序变化与正文使用同一摘要失效边界。 */

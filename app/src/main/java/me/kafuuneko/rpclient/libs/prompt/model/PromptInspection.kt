@@ -305,5 +305,7 @@ data class PromptMessageDraft(
     val images: List<LLMImageReference> = emptyList(),
     val unavailableImages: List<UnavailablePromptImage> = emptyList(),
     /** 最终化前记录的历史插槽边界，不改变后处理或原保留优先级。 */
-    val beforeMemorySlot: Boolean = false
+    val beforeMemorySlot: Boolean = false,
+    /** 仅用于构建期识别宏所引用的历史图片，工具续跑不再请求识图。 */
+    @Transient val captionDependencies: Set<Long> = emptySet(),
 )

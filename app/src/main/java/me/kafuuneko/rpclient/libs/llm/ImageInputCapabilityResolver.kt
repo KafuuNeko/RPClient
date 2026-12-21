@@ -25,11 +25,19 @@ enum class ImageRequestFailure {
 
     TooLarge,
 
-    TooMany
+    TooMany,
+
+    Caption,
+
+    CaptionOutputLimit
 }
 
 /** 图片准备、能力和预算错误的结构化边界。 */
-class ImageRequestException(val failure: ImageRequestFailure) :
+class ImageRequestException(
+    val failure: ImageRequestFailure,
+    val messageId: Long? = null,
+    val imageNumber: Int? = null
+) :
     IllegalStateException("Image request: $failure")
 
 /**

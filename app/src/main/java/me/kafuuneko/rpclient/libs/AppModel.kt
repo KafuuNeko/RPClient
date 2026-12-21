@@ -95,6 +95,10 @@ object AppModel : KotprefModel() {
     // 摘要专用模型配置 ID；0 表示跟随当前全局模型配置。
     var summaryLLMProvider by longPref()
 
+    /** 图片描写独立于图片压缩，零值跟随当前全局模型。 */
+    var imageCaptionEnabled by booleanPref(default = false)
+    var imageCaptionLLMProvider by longPref()
+
     // 默认模型配置模板是否已完成首次初始化，防止用户删除全部配置后被自动重建。
     var llmDefaultProvidersInitialized by booleanPref(default = false)
 

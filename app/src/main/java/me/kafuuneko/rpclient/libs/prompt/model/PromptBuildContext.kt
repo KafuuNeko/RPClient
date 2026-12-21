@@ -1,7 +1,8 @@
 package me.kafuuneko.rpclient.libs.prompt.model
 
-import me.kafuuneko.rpclient.libs.memory.MemoryPromptInput
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
+import me.kafuuneko.rpclient.libs.memory.MemoryPromptInput
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionLayout
 import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
@@ -52,6 +53,7 @@ data class PromptBuildContext(
     val generationMode: PromptGenerationMode = PromptGenerationMode.Normal,
     /** 当前对象关联或允许执行的正则脚本列表。 */
     val regexScripts: List<ScopedRegexScript> = emptyList(),
+    val imageCaptions: Map<Long, ImageCaptionLayout> = emptyMap(),
     val messageImages: Map<Long, List<LLMImageReference>> = emptyMap(),
     val unavailableImages: Map<Long, List<UnavailablePromptImage>> = emptyMap(),
     /** 输入框续写起点；null 表示非代写请求，空字符串表示从头生成，不加入历史或推进世界书时序。 */

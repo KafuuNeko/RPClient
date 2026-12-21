@@ -4,7 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
-import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
+import me.kafuuneko.rpclient.libs.media.ImageCaptionCoordinator
+import me.kafuuneko.rpclient.libs.media.retainedHistoryIds
 import me.kafuuneko.rpclient.libs.memory.MemoryRetriever
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.prompt.ChatPromptBuilder
@@ -46,7 +47,7 @@ class ChatReplyPreparer(
     private val mLorebookRepository: LorebookRepository,
     private val mProviderSelectionResolver: LLMProviderSelectionResolver,
     private val mRegexRepository: RegexScriptRepository,
-    private val mImageRuntime: MessageImageRuntime,
+    private val mCaptions: ImageCaptionCoordinator,
     private val mMemoryRetriever: MemoryRetriever,
     private val mVectorRecall: VectorRecallService,
     private val mChatPromptBuilder: ChatPromptBuilder,
@@ -88,6 +89,8 @@ class ChatReplyPreparer(
         summaryOverride: SummaryVersion? = null,
         vectorTurn: VectorRecallTurn? = null,
         generationData: ChatGenerationData? = null,
+        newUserMessageId: Long? = null,
+        onPreparedHistory: ((List<MessageWithImages>) -> Unit)? = null,
     ): BuiltGenerationRequest {
         val promptTemplates = templates ?: mPromptPresets.getActiveSnapshot()
         // 候选摘要和原始请求复用同一份模型与身份，仅摘要和历史窗口随试算变化。
@@ -118,7 +121,6 @@ class ChatReplyPreparer(
         // 组装 PromptBuildContext 并调用 Prompt 构建器
         val creatorNotes = mChatRepository.getSessionCreatorNotes(session)
         val regexScripts = mRegexRepository.activeScripts(listOf(character))
-        val imageReferences = mImageRuntime.prepareCandidates(generationHistory.messages)
         val recallMemory = !session.agentEnabled && session.recallMemoryInNormalChat &&
             generationMode.usesCharacterReplyTask() && summaryInstruction == null && userWritingDraft == null
         val normalMemory = if (recallMemory) recall(
@@ -145,39 +147,50 @@ class ChatReplyPreparer(
                 }
             }
         }
-        val buildResult = withContext(Dispatchers.Default) {
-            mChatPromptBuilder.buildWithMetadata(
-                preferences = promptTemplates,
-                context = PromptBuildContext(
-                    normalMemory = normalMemory,
-                    vectorRecall = vectorRecall,
-                    userName = persona.name,
-                    userDescription = persona.description,
-                    character = character,
-                    session = session.copy(creatorNotes = creatorNotes),
-                    summary = generationHistory.summary,
-                    // Builder 的正文输入也由同一图文快照投影，不再持有另一份数据库消息列表。
-                    messages = generationHistory.messages.map { it.toPromptMessage(sessionId) },
-                    messageImages = imageReferences.references,
-                    unavailableImages = imageReferences.unavailable,
-                    currentUserMessage = null,
-                    totalMessageCount = generationHistory.totalMessageCount,
-                    candidateLorebookEntries = lorebookEntries,
-                    candidateLorebooks = activeLorebooks,
-                    recursiveScanningLorebookIds = recursiveLorebookIds,
-                    provider = provider,
-                    maxContextTokens = provider.contextTokens,
-                    maxResponseTokens = provider.maxTokens,
-                    generationMode = generationMode,
-                    userWritingDraft = userWritingDraft,
-                    summaryInstruction = summaryInstruction,
-                    regexScripts = regexScripts,
-                    isReplayingTurn = excludedMessageId != null ||
-                        generationMode == PromptGenerationMode.Regenerate,
-                ),
-            )
+        // 历史补齐只重新计量请求，不重复召回世界书、记忆或更换预设。
+        val prepared = mCaptions.prepare(
+            messages = generationHistory.messages,
+            provider = provider,
+            templates = promptTemplates,
+            newUserMessageId = newUserMessageId,
+            selected = { result: PromptBuildResult -> result.retainedDrafts.retainedHistoryIds() },
+        ) { imageReferences ->
+            withContext(Dispatchers.Default) {
+                mChatPromptBuilder.buildWithMetadata(
+                    preferences = promptTemplates,
+                    context = PromptBuildContext(
+                        normalMemory = normalMemory,
+                        vectorRecall = vectorRecall,
+                        userName = persona.name,
+                        userDescription = persona.description,
+                        character = character,
+                        session = session.copy(creatorNotes = creatorNotes),
+                        summary = generationHistory.summary,
+                        // Builder 的正文输入也由同一图文快照投影，不再持有另一份数据库消息列表。
+                        messages = generationHistory.messages.map { it.toPromptMessage(sessionId) },
+                        imageCaptions = imageReferences.captions,
+                        messageImages = imageReferences.references,
+                        unavailableImages = imageReferences.unavailable,
+                        currentUserMessage = null,
+                        totalMessageCount = generationHistory.totalMessageCount,
+                        candidateLorebookEntries = lorebookEntries,
+                        candidateLorebooks = activeLorebooks,
+                        recursiveScanningLorebookIds = recursiveLorebookIds,
+                        provider = provider,
+                        maxContextTokens = provider.contextTokens,
+                        maxResponseTokens = provider.maxTokens,
+                        generationMode = generationMode,
+                        userWritingDraft = userWritingDraft,
+                        summaryInstruction = summaryInstruction,
+                        regexScripts = regexScripts,
+                        isReplayingTurn = excludedMessageId != null ||
+                            generationMode == PromptGenerationMode.Regenerate,
+                    ),
+                )
+            }
         }
-        return buildResult.withReplyContext(
+        onPreparedHistory?.invoke(prepared.messages)
+        return prepared.result.withReplyContext(
             character,
             persona,
             provider,

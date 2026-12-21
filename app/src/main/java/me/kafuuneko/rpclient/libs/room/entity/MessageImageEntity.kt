@@ -44,8 +44,23 @@ data class MessageImageEntity(
     // 图片在消息内的显示顺序，非负整数；查询必须显式排序。
     val position: Int,
     // 原图文件索引 UUID，指向 files.uuid；不是哈希、URI 或远端 file ID。
-    val imageUuid: String
+    val imageUuid: String,
+    // 保存未包装的附件级说明，手填文字不会成为同图共享缓存。
+    @ColumnInfo(defaultValue = "''") val caption: String = "",
+    @ColumnInfo(defaultValue = "'none'") val captionSource: String = CAPTION_NONE,
+    // 仅用户编辑推进修订号，生成期自动补齐不使当前 Agent 授权失效。
+    @ColumnInfo(defaultValue = "0") val captionRevision: Long = 0,
+    @ColumnInfo(defaultValue = "'unknown'") val imageOrigin: String = ORIGIN_UNKNOWN,
 ) {
+    companion object {
+        const val CAPTION_NONE = "none"
+        const val CAPTION_MANUAL = "manual"
+        const val CAPTION_VISION = "vision"
+        const val ORIGIN_UNKNOWN = "unknown"
+        const val ORIGIN_UPLOAD = "upload"
+        const val ORIGIN_IMPORT = "import"
+    }
+
     init {
         require(position >= 0) { "Image position cannot be negative, was: $position" }
     }

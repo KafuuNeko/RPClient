@@ -1,29 +1,10 @@
 package me.kafuuneko.rpclient.libs.room
 
 import androidx.room.AutoMigration
-import me.kafuuneko.rpclient.libs.room.dao.MemoryDao
-import me.kafuuneko.rpclient.libs.room.entity.MemoryEntity
-import me.kafuuneko.rpclient.libs.room.entity.MemoryRevisionEntity
-import me.kafuuneko.rpclient.libs.room.entity.MemorySourceEntity
-import me.kafuuneko.rpclient.libs.room.dao.McpConnectionDao
-import me.kafuuneko.rpclient.libs.room.entity.McpConnection
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
-import me.kafuuneko.rpclient.libs.room.dao.ToolConfigDao
-import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
-import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
-import me.kafuuneko.rpclient.libs.room.entity.BuiltinToolOverride
 import me.kafuuneko.rpclient.libs.room.dao.AgentRunDao
-import me.kafuuneko.rpclient.libs.room.dao.SceneStateDao
-import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
-import me.kafuuneko.rpclient.libs.room.entity.AgentRun
-import me.kafuuneko.rpclient.libs.room.entity.AgentRunCheckpoint
-import me.kafuuneko.rpclient.libs.room.entity.AgentStep
-import me.kafuuneko.rpclient.libs.room.entity.ConversationAgentState
-import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
-import me.kafuuneko.rpclient.libs.room.entity.SceneState
-import me.kafuuneko.rpclient.libs.room.entity.SceneStateRevision
 import me.kafuuneko.rpclient.libs.room.dao.CharacterDao
 import me.kafuuneko.rpclient.libs.room.dao.CharacterLLMProviderAssociationDao
 import me.kafuuneko.rpclient.libs.room.dao.ChatMessageDao
@@ -38,36 +19,53 @@ import me.kafuuneko.rpclient.libs.room.dao.LLMProviderDao
 import me.kafuuneko.rpclient.libs.room.dao.LLMTokenUsageDao
 import me.kafuuneko.rpclient.libs.room.dao.LorebookDao
 import me.kafuuneko.rpclient.libs.room.dao.LorebookEntryDao
+import me.kafuuneko.rpclient.libs.room.dao.McpConnectionDao
+import me.kafuuneko.rpclient.libs.room.dao.MemoryDao
 import me.kafuuneko.rpclient.libs.room.dao.MessageImageDao
 import me.kafuuneko.rpclient.libs.room.dao.PageBackgroundDao
 import me.kafuuneko.rpclient.libs.room.dao.PromptPresetDao
 import me.kafuuneko.rpclient.libs.room.dao.RegexScriptDao
+import me.kafuuneko.rpclient.libs.room.dao.SceneStateDao
 import me.kafuuneko.rpclient.libs.room.dao.SearchSourceDao
 import me.kafuuneko.rpclient.libs.room.dao.StoryChapterDao
 import me.kafuuneko.rpclient.libs.room.dao.StoryCharacterDao
 import me.kafuuneko.rpclient.libs.room.dao.StoryDao
 import me.kafuuneko.rpclient.libs.room.dao.StoryLorebookEntryDao
 import me.kafuuneko.rpclient.libs.room.dao.StoryVolumeDao
+import me.kafuuneko.rpclient.libs.room.dao.ToolConfigDao
 import me.kafuuneko.rpclient.libs.room.dao.UserPersonaDao
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
+import me.kafuuneko.rpclient.libs.room.entity.AgentRun
+import me.kafuuneko.rpclient.libs.room.entity.AgentRunCheckpoint
+import me.kafuuneko.rpclient.libs.room.entity.AgentStep
+import me.kafuuneko.rpclient.libs.room.entity.BuiltinToolOverride
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.CharacterLLMProviderAssociation
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
+import me.kafuuneko.rpclient.libs.room.entity.ConversationAgentState
 import me.kafuuneko.rpclient.libs.room.entity.FileEntity
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMember
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSummary
+import me.kafuuneko.rpclient.libs.room.entity.ImageCaptionCache
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.LLMTokenUsageRecord
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
+import me.kafuuneko.rpclient.libs.room.entity.McpConnection
+import me.kafuuneko.rpclient.libs.room.entity.MemoryEntity
+import me.kafuuneko.rpclient.libs.room.entity.MemoryRevisionEntity
+import me.kafuuneko.rpclient.libs.room.entity.MemorySourceEntity
 import me.kafuuneko.rpclient.libs.room.entity.MessageImageEntity
 import me.kafuuneko.rpclient.libs.room.entity.PageBackgroundEntity
 import me.kafuuneko.rpclient.libs.room.entity.PromptPreset
 import me.kafuuneko.rpclient.libs.room.entity.PromptPresetEntry
 import me.kafuuneko.rpclient.libs.room.entity.RegexCharacterAuthorization
 import me.kafuuneko.rpclient.libs.room.entity.RegexScriptEntity
+import me.kafuuneko.rpclient.libs.room.entity.SceneState
+import me.kafuuneko.rpclient.libs.room.entity.SceneStateRevision
 import me.kafuuneko.rpclient.libs.room.entity.SearchChunk
 import me.kafuuneko.rpclient.libs.room.entity.SearchChunkFts
 import me.kafuuneko.rpclient.libs.room.entity.SearchProgress
@@ -77,6 +75,9 @@ import me.kafuuneko.rpclient.libs.room.entity.StoryChapter
 import me.kafuuneko.rpclient.libs.room.entity.StoryCharacter
 import me.kafuuneko.rpclient.libs.room.entity.StoryLorebookEntry
 import me.kafuuneko.rpclient.libs.room.entity.StoryVolume
+import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
+import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
+import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.room.entity.UserPersonaSettings
 import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration1To2Spec
@@ -131,6 +132,7 @@ import me.kafuuneko.rpclient.libs.room.migration.WorldBookVectorMigration
         StoryCharacter::class,
         StoryLorebookEntry::class,
         LLMTokenUsageRecord::class,
+        ImageCaptionCache::class,
         MessageImageEntity::class
     ],
     version = 7,

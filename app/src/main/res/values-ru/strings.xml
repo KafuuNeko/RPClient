@@ -2156,4 +2156,27 @@
     <string name="image_load_failed">Не удалось загрузить изображение</string>
     <string name="image_unsupported_source">Неподдерживаемый источник изображения</string>
     <string name="image_insert_markdown_ref">Вставить ссылку на изображение</string>
+    <string name="image_caption_title">Описания изображений</string>
+    <string name="image_caption_recognition">Распознавание</string>
+    <string name="image_caption_layout">Формат сообщения</string>
+    <string name="image_caption_prompt">Промпт для описания</string>
+    <string name="image_caption_injection">Блок описаний</string>
+    <string name="image_caption_item">Отдельное описание</string>
+    <string name="image_caption_reference">Ссылка на изображение</string>
+    <string name="image_caption_invalid">Введите промпт. Используйте только указанные макросы и каждый обязательный макрос ровно один раз.</string>
+    <string name="image_caption_failure">Сообщение %1$d, не удалось описать изображение %2$d. Проверьте модель или введите описание.</string>
+    <string name="image_caption_model">Модель распознавания</string>
+    <string name="image_caption_clear">Очистить кеш описаний</string>
+    <string name="image_caption_clear_hint">Описания в сообщениях сохранятся.</string>
+    <string name="image_caption_hint">Сервис распознавания может взимать плату за обработку изображений без описания. Старые или нераспознанные изображения пользователя могут отправляться напрямую совместимой модели чата или сводки. При распознавании правки тела запроса чата не применяются.</string>
+    <string name="image_caption_description">Описание изображения</string>
+    <string name="image_caption_retry">Распознать заново</string>
+    <string name="image_caption_retry_hint">Отправить изображение в %1$s? Возможна плата. Проверьте результат перед сохранением.</string>
+    <string name="image_caption_limit">Не более 4096 символов.</string>
+    <string name="image_caption_error">Не удалось обновить описание. Проверьте изображение и настройки модели.</string>
+    <string name="image_caption_manual">Изменено вручную</string>
+    <string name="image_caption_auto">Создано моделью</string>
+    <string name="image_caption_empty">Добавить описание</string>
+    <string name="image_caption_processing">Распознавание…</string>
+    <string name="image_caption_output_limit">Модель распознавания достигла лимита вывода. Рассуждения тоже учитываются. Увеличьте максимальное число выходных токенов модели и повторите попытку.</string>
 </resources>

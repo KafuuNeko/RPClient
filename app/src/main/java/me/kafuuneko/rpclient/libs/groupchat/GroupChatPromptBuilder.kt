@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.macro.MacroExpansion
 import me.kafuuneko.rpclient.libs.macro.MacroValue
 import me.kafuuneko.rpclient.libs.memory.MemoryPromptInput
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionLayout
 import me.kafuuneko.rpclient.libs.prompt.buildUserWritingPrompt
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
@@ -85,6 +86,7 @@ data class GroupChatPromptContext(
     val recursiveScanningLorebookIds: Set<Long> = emptySet(),
     val generationMode: GroupChatGenerationMode = GroupChatGenerationMode.Normal,
     val regexScripts: List<ScopedRegexScript> = emptyList(),
+    val imageCaptions: Map<Long, ImageCaptionLayout> = emptyMap(),
     val messageImages: Map<Long, List<LLMImageReference>> = emptyMap(),
     val unavailableImages: Map<Long, List<UnavailablePromptImage>> = emptyMap(),
     val protectedUserMessageId: Long? = null,
@@ -275,7 +277,8 @@ private class GroupChatPromptBuildSession(
         // 构建待按深度插入的 In-Chat 注入项
         val inChatPieces = buildInChatPieces(context, worldInfo)
         // 过滤推理块并对群聊历史消息执行 Regex 替换
-        val imageMessageIds = context.messageImages.keys + context.unavailableImages.keys
+        val imageMessageIds =
+            context.messageImages.keys + context.unavailableImages.keys + context.imageCaptions.keys
         val history =
             sanitizeHistory(context.messages, imageMessageIds).mapIndexed { index, message ->
                 val source = when (message.source) {
@@ -293,6 +296,14 @@ private class GroupChatPromptBuildSession(
                 regexHits += result.hits
                 regexErrors += result.errors
                 message.copy(content = result.text)
+            }.map { message ->
+                val layout = context.imageCaptions[message.id] ?: return@map message
+                message.copy(
+                    content = layout.render(
+                        message.content,
+                        message.speakerName(context.persona.name)
+                    )
+                )
             }
         // 仅有署名的行无法作为摘要素材。保留附件，交给原有的图片能力和可用性校验。
         val promptHistory = if (context.summaryInstruction != null) {
@@ -302,8 +313,7 @@ private class GroupChatPromptBuildSession(
         }
         // 将历史消息转换为带发言者前缀的 Prompt 草稿
         val historyMessages = promptHistory.mapIndexed { index, message ->
-            val hasImages = !context.messageImages[message.id].isNullOrEmpty()
-                || !context.unavailableImages[message.id].isNullOrEmpty()
+            val hasImages = message.id in imageMessageIds
             // 只保护明确触发本批次的用户图文，旧批次图片恢复普通历史裁剪规则。
             val protectedUserInput = message.source == GroupChatMessage.Source.User &&
                 ((hasImages && message.id == context.protectedUserMessageId) || message.id in context.publishedMessageIds)

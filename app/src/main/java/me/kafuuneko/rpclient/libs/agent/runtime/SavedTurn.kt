@@ -39,6 +39,7 @@ internal data class SavedTurn(
     val worldBookNames: Map<Long, String>? = null,
     val search: WebSearchPlan?,
     val memory: AgentMemoryBlock?,
+    val imageLayout: Map<String, String>? = null,
 )
 
 @Keep

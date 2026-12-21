@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatMacros
 import me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
@@ -83,6 +84,9 @@ class AgentCheckpointCodec(
                 input.worldBookNames,
                 plan.search?.takeIf { search -> contracts.any { it.name == search.name } },
                 plan.memory,
+                imageLayout = input.templates.takeIf { it.imageCaptionEnabled }?.let {
+                    ImageCaptionTemplates.layoutValues(it.values)
+                },
             )
         ).asJsonObject
     }
@@ -128,6 +132,9 @@ class AgentCheckpointCodec(
                 character.scenario
             )
         }
+        // 没有图片排版快照的旧检查点沿用占位符，不能因用户切换预设而改变工具输出。
+        val templates = mPresets.getActiveSnapshot()
+        val layout = saved.imageLayout.orEmpty()
         val input = AgentTurnInput(
             conversation,
             saved.characterId,
@@ -135,7 +142,10 @@ class AgentCheckpointCodec(
             provider,
             saved.request,
             saved.drafts,
-            mPresets.getActiveSnapshot(),
+            templates.copy(
+                imageCaptionEnabled = saved.imageLayout != null,
+                values = templates.values.mapValues { (type, text) -> layout[type.key] ?: text },
+            ),
             mRegex.activeScripts(if (group == null) listOf(character) else members.map { it.character }),
             macros,
             saved.world,

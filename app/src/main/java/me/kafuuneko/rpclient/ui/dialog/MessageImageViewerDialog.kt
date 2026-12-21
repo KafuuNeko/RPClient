@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.FileDownload
@@ -66,6 +67,7 @@ import coil3.request.ImageRequest
 import coil3.size.Scale
 import coil3.size.Size
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.media.CaptionAction
 import me.kafuuneko.rpclient.libs.media.ImagePreviewState
 import me.kafuuneko.rpclient.libs.media.MarkdownImageTarget
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
@@ -140,6 +142,9 @@ fun MessageImageViewerDialog(
                         null
                     },
                     onSave = { emit(MessageImageAction.Save) },
+                    onCaption = if (preview.remoteTarget == null) {
+                        { emit(CaptionAction.Open) }
+                    } else null,
                 )
             }
 
@@ -174,6 +179,9 @@ fun MessageImageViewerDialog(
                     }
                 }
             }
+        }
+        state.captionEditor?.let { editor ->
+            CaptionDialogSwitch(state = editor, emit = emit)
         }
     }
 }
@@ -250,6 +258,7 @@ private fun ImageViewerTopBar(
     onClose: () -> Unit,
     onCopyMarkdownRef: (() -> Unit)?,
     onSave: (() -> Unit)?,
+    onCaption: (() -> Unit)? = null,
 ) {
     // 适配状态栏安全边距并水平铺满
     Row(
@@ -298,6 +307,21 @@ private fun ImageViewerTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (onCaption != null) {
+                IconButton(
+                    onClick = onCaption,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Notes,
+                        contentDescription = stringResource(R.string.image_caption_description),
+                        tint = Color.White,
+                    )
+                }
+            }
             if (onCopyMarkdownRef != null) {
                 IconButton(
                     onClick = onCopyMarkdownRef,

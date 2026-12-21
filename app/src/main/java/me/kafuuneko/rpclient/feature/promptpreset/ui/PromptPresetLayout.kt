@@ -39,8 +39,9 @@ import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FilterListOff
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.Visibility
@@ -95,6 +96,8 @@ import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
+import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
@@ -106,8 +109,6 @@ import me.kafuuneko.rpclient.ui.widgets.RpSettingsTile
 import me.kafuuneko.rpclient.ui.widgets.RpTagPill
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
-import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
-import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
 
 /**
  * 按用途浏览预设，并通过场景切换与自定义筛选定位单聊、群聊和故事共用的字段。
@@ -736,6 +737,7 @@ private fun PromptLoadStatus(
 }
 
 private fun PromptPresetCategory.icon(): ImageVector = when (this) {
+    PromptPresetCategory.ImageCaption -> Icons.Rounded.Image
     PromptPresetCategory.Basic -> Icons.Rounded.Tune
     PromptPresetCategory.Generation -> Icons.Rounded.AutoAwesome
     PromptPresetCategory.Memory -> Icons.Rounded.Compress
@@ -744,6 +746,7 @@ private fun PromptPresetCategory.icon(): ImageVector = when (this) {
 }
 
 private fun PromptPresetCategory.accentColor(): Color = when (this) {
+    PromptPresetCategory.ImageCaption -> AccentSkyColor
     PromptPresetCategory.Basic -> AccentIndigoColor
     PromptPresetCategory.Generation -> AccentVioletColor
     PromptPresetCategory.Memory -> AccentEmeraldColor
@@ -804,7 +807,9 @@ private fun EditPromptDialog(
 ) {
     val field = promptPresetField(dialogState.type)
     val errorMessage =
-        if (dialogState.hasInvalidRequiredMacro && dialogState.requiredMacro != null) {
+        if (dialogState.hasInvalidRequiredMacro && dialogState.requiredMacro == null) {
+            stringResource(R.string.image_caption_invalid)
+        } else if (dialogState.hasInvalidRequiredMacro && dialogState.requiredMacro != null) {
             stringResource(
                 R.string.prompt_raw_summary_format_requires_macro,
                 dialogState.requiredMacro
@@ -824,6 +829,7 @@ private fun EditPromptDialog(
         defaultValue = dialogState.defaultText,
         availableMacros = dialogState.availableMacros,
         requiredMacro = dialogState.requiredMacro,
+        example = dialogState.example,
         errorMessage = errorMessage,
         readOnly = dialogState.readOnly,
         onCopyRequest = { onCopy() },

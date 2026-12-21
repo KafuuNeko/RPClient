@@ -7,9 +7,6 @@ import com.google.gson.TypeAdapter
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import com.google.gson.stream.JsonWriter
-import java.io.File
-import java.io.StringWriter
-import java.io.Writer
 import me.kafuuneko.rpclient.libs.character.CharacterBookImport
 import me.kafuuneko.rpclient.libs.character.CharacterCardMapper
 import me.kafuuneko.rpclient.libs.character.LorebookCodec
@@ -43,6 +40,9 @@ import me.kafuuneko.rpclient.libs.story.StoryLorebookHint
 import me.kafuuneko.rpclient.libs.story.storyTextHash
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.StringWriter
+import java.io.Writer
 
 /**
  * 可移植归档 v3 的共用约定。
@@ -1377,6 +1377,17 @@ internal class BackupV3Reader(
             mFilesByUuid.getValue(uuid).put("mimeType", restored.mimeType)
             val relation = JSONObject().put("messageType", "single")
                 .put("position", position).put("imageUuid", uuid)
+            // 仅同一消息、位置和文件匹配时继承原说明，归档重建的 UUID 可能已改变。
+            if (original != null) {
+                listOf(
+                    "caption",
+                    "captionSource",
+                    "captionRevision",
+                    "imageOrigin"
+                ).forEach { field ->
+                    if (original.has(field)) relation.put(field, original.get(field))
+                }
+            }
             link(relation, "messageId", row)
             add("message_images", relation)
         }

@@ -33,12 +33,14 @@ class ChatAgentRuntime(
         replacingMessageId: Long?,
         templates: PromptTemplateSnapshot?,
         persona: UserPersona?,
+        newUserMessageId: Long? = null,
     ): Deferred<BuiltGenerationRequest> {
         val conversation = ConversationRef.Single(sessionId)
         val streaming = AppModel.streamEnabled
         return mManager.startConversation(conversation) {
             // 构建与执行均由同一租约持有，离页只会取消调用方对结果的等待。
             val built = mSummaries.prepareReply(
+                newUserMessageId = newUserMessageId,
                 sessionId = sessionId,
                 generationMode = mode,
                 excludedMessageId = replacingMessageId,

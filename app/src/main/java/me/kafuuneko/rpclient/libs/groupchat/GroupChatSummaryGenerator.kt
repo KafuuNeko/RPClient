@@ -1,36 +1,37 @@
 package me.kafuuneko.rpclient.libs.groupchat
 
-import kotlinx.coroutines.NonCancellable
-import me.kafuuneko.rpclient.libs.llm.GenerationFailure
-import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
-import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
-import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetNotices
-import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
-import me.kafuuneko.rpclient.libs.prompt.summary.attemptPreReplySummary
-import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
-import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.llm.GenerationFailure
+import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
+import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
-import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
+import me.kafuuneko.rpclient.libs.media.ImageCaptionCoordinator
+import me.kafuuneko.rpclient.libs.media.retainedHistoryIds
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.INITIAL_SUMMARY_CANDIDATE_WINDOW_SIZE
+import me.kafuuneko.rpclient.libs.prompt.summary.PreReplySummaryCoordinator
+import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetNotices
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPreparationIssue
+import me.kafuuneko.rpclient.libs.prompt.summary.attemptPreReplySummary
 import me.kafuuneko.rpclient.libs.prompt.summary.classicSummaryInstruction
 import me.kafuuneko.rpclient.libs.prompt.summary.nextSummaryCandidateWindowSize
+import me.kafuuneko.rpclient.libs.prompt.summary.reachesSummaryContextThreshold
 import me.kafuuneko.rpclient.libs.prompt.summary.requireCompleteSummaryOutput
 import me.kafuuneko.rpclient.libs.prompt.summary.summaryCandidateMessageLimit
 import me.kafuuneko.rpclient.libs.prompt.summary.summarySafeContent
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftContext
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftVersion
 import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
@@ -49,7 +50,7 @@ class GroupChatSummaryGenerator(
     private val mGroupChatRepository: GroupChatRepository,
     private val mProviderSelectionResolver: LLMProviderSelectionResolver,
     private val mLLMRepository: LLMRepository,
-    private val mImageRuntime: MessageImageRuntime,
+    private val mCaptions: ImageCaptionCoordinator,
     private val mRegexRepository: RegexScriptRepository,
     private val mSummaryPromptBuilder: GroupChatSummaryPromptBuilder,
     private val mPromptBuilder: GroupChatPromptBuilder,
@@ -473,32 +474,48 @@ class GroupChatSummaryGenerator(
             ) {
                 "Summary input changed, retry"
             }
-            val summaryImages = mImageRuntime.prepareCandidates(inputSnapshot.messages)
-            // 群聊历史格式化和 BPE 统计不得阻塞 Compose 所在的主线程
-            val built = withContext(Dispatchers.Default) {
-                mSummaryPromptBuilder.buildWithSelection(
-                    userName = data.persona.name,
-                    templates = templates,
-                    session = data.session,
-                    memberNames = data.members.map { member -> member.character.name },
-                    existingSummary = data.summary?.content.orEmpty(),
-                    messages = data.messages,
-                    messageImages = summaryImages.references,
-                    unavailableImages = summaryImages.unavailable,
-                    provider = provider,
-                    includeLastMessage = true,
-                )
+            // 扩窗只试算，确认连续前缀后才允许为选中的图片请求描述。
+            fun shouldExpand(result: GroupChatSummaryBuildResult) =
+                result.selectedMessages.size == data.messages.size
+                    && generationData.hasMoreCandidateMessages && windowSize < maximumCandidates
+
+            val prepared = mCaptions.prepare(
+                messages = inputSnapshot.messages,
+                provider = provider,
+                templates = templates,
+                preferOldest = true,
+                selected = { result: GroupChatSummaryBuildResult ->
+                    if (shouldExpand(result)) emptySet() else result.selectedMessages.mapTo(
+                        mutableSetOf()
+                    ) { it.id }
+                },
+            ) { summaryImages ->
+                // 群聊历史格式化和 BPE 统计不得阻塞 Compose 所在的主线程
+                withContext(Dispatchers.Default) {
+                    mSummaryPromptBuilder.buildWithSelection(
+                        userName = data.persona.name,
+                        templates = templates,
+                        session = data.session,
+                        memberNames = data.members.map { member -> member.character.name },
+                        existingSummary = data.summary?.content.orEmpty(),
+                        messages = data.messages,
+                        imageCaptions = summaryImages.captions,
+                        messageImages = summaryImages.references,
+                        unavailableImages = summaryImages.unavailable,
+                        provider = provider,
+                        includeLastMessage = true,
+                    )
+                }
             }
-            val shouldExpand = built.selectedMessages.size == data.messages.size
-                && generationData.hasMoreCandidateMessages
-                && windowSize < maximumCandidates
-            if (!shouldExpand) {
+            val built = prepared.result
+            if (!shouldExpand(built)) {
                 val coveredMessageId = built.selectedMessages.lastOrNull()?.id ?: return null
                 return PreparedGroupSummaryRequest(
                     request = built.request,
                     coveredMessageId = coveredMessageId,
                     summaryIdToUpdate = initialData.summaryToUpdate?.id,
-                    inputSnapshot = inputSnapshot.withDependency(generationData.draftBase?.inputSnapshot),
+                    inputSnapshot = inputSnapshot.copy(messages = prepared.messages)
+                        .withDependency(generationData.draftBase?.inputSnapshot),
                     sourceSummaries = generationData.draftBase?.sources.orEmpty(),
                 )
             }
@@ -579,35 +596,44 @@ class GroupChatSummaryGenerator(
         val historyLimit = AppModel.maxPromptHistoryMessages.takeIf { it > 0 } ?: candidates.size
         val messages = candidates.takeLast(historyLimit)
         val lorebookContext = mReplyPreparer.loadLorebookContext(data, speaker)
-        val images = mImageRuntime.prepareCandidates(snapshot.messages.takeLast(historyLimit))
         val scripts = mRegexRepository.activeScripts(data.members.map { it.character })
         val totalMessageCount = mGroupChatRepository.getMessageCount(sessionId)
         // 普通构建器统一处理多角色背景和最终预算，不创建角色回复或推进世界书状态。
-        val built = withContext(Dispatchers.Default) {
-            mPromptBuilder.buildWithMetadata(
-                preferences = templates,
-                context = GroupChatPromptContext(
-                    persona = data.persona,
-                    session = data.session,
-                    members = data.members,
-                    speaker = speaker.character,
-                    messages = messages,
-                    provider = provider,
-                    totalMessageCount = totalMessageCount,
-                    summary = data.summary?.content.orEmpty(),
-                    candidateLorebookEntries = lorebookContext.entries,
-                    candidateLorebooks = lorebookContext.lorebooks,
-                    recursiveScanningLorebookIds = lorebookContext.recursiveLorebookIds,
-                    regexScripts = scripts,
-                    messageImages = images.references,
-                    unavailableImages = images.unavailable,
-                    summaryInstruction = classicSummaryInstruction(
-                        templates.groupSummarizePrompt,
-                        AppModel.summaryWordsLimit
+        val prepared = mCaptions.prepare(
+            messages = snapshot.messages.takeLast(historyLimit),
+            provider = provider,
+            templates = templates,
+            selected = { result: GroupChatPromptBuildResult -> result.retainedDrafts.retainedHistoryIds() },
+        ) { images ->
+            withContext(Dispatchers.Default) {
+                mPromptBuilder.buildWithMetadata(
+                    preferences = templates,
+                    context = GroupChatPromptContext(
+                        persona = data.persona,
+                        session = data.session,
+                        members = data.members,
+                        speaker = speaker.character,
+                        messages = messages,
+                        provider = provider,
+                        totalMessageCount = totalMessageCount,
+                        summary = data.summary?.content.orEmpty(),
+                        candidateLorebookEntries = lorebookContext.entries,
+                        candidateLorebooks = lorebookContext.lorebooks,
+                        recursiveScanningLorebookIds = lorebookContext.recursiveLorebookIds,
+                        regexScripts = scripts,
+                        imageCaptions = images.captions,
+                        messageImages = images.references,
+                        unavailableImages = images.unavailable,
+                        summaryInstruction = classicSummaryInstruction(
+                            templates.groupSummarizePrompt,
+                            AppModel.summaryWordsLimit
+                        ),
                     ),
-                ),
-            )
+                )
+            }
         }
+        val built = prepared.result
+        val updated = snapshot.messages.dropLast(prepared.messages.size) + prepared.messages
         // 正则或预算可能移除边界消息，提交摘要后该条原文将退出普通回复的历史窗口。
         val coversBoundary = built.inspection.items.any { item ->
             item.sources.any { source ->
@@ -622,7 +648,8 @@ class GroupChatSummaryGenerator(
             request = built.request,
             coveredMessageId = boundary,
             summaryIdToUpdate = generationData.summaryToUpdate?.id,
-            inputSnapshot = snapshot.withDependency(generationData.draftBase?.inputSnapshot),
+            inputSnapshot = snapshot.copy(messages = updated)
+                .withDependency(generationData.draftBase?.inputSnapshot),
             sourceSummaries = generationData.draftBase?.sources.orEmpty(),
         )
     }

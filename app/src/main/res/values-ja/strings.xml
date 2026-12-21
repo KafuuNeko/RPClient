@@ -2129,4 +2129,27 @@
     <string name="image_load_failed">画像を読み込めませんでした</string>
     <string name="image_unsupported_source">非対応の画像ソースです</string>
     <string name="image_insert_markdown_ref">画像参照を挿入</string>
+    <string name="image_caption_title">画像の説明</string>
+    <string name="image_caption_recognition">画像認識の指示</string>
+    <string name="image_caption_layout">メッセージの書式</string>
+    <string name="image_caption_prompt">説明生成プロンプト</string>
+    <string name="image_caption_injection">説明ブロックの書式</string>
+    <string name="image_caption_item">各画像の説明の書式</string>
+    <string name="image_caption_reference">画像参照の書式</string>
+    <string name="image_caption_invalid">プロンプトを入力してください。書式には一覧のマクロだけを使用し、必須マクロをそれぞれ一度だけ含めてください。</string>
+    <string name="image_caption_failure">メッセージ %1$d の画像 %2$d を説明できません。画像認識モデルを確認するか、説明を入力してください。</string>
+    <string name="image_caption_model">画像認識モデル</string>
+    <string name="image_caption_clear">説明のキャッシュを消去</string>
+    <string name="image_caption_clear_hint">メッセージに保存された説明は残ります。</string>
+    <string name="image_caption_hint">説明のない画像は画像認識サービスに送信され、料金が発生する場合があります。ユーザーの過去の画像や認識に失敗した画像は、対応するチャット・要約モデルに直接送信される場合があります。画像認識にはチャットのリクエスト本文のパッチを適用しません。</string>
+    <string name="image_caption_description">画像の説明</string>
+    <string name="image_caption_retry">再認識</string>
+    <string name="image_caption_retry_hint">この画像を %1$s に送信しますか？料金が発生する場合があります。保存前に結果を確認できます。</string>
+    <string name="image_caption_limit">4096 文字以内で入力してください。</string>
+    <string name="image_caption_error">説明を更新できません。画像とモデル設定を確認してください。</string>
+    <string name="image_caption_manual">手入力</string>
+    <string name="image_caption_auto">モデルが生成</string>
+    <string name="image_caption_empty">画像の説明を追加</string>
+    <string name="image_caption_processing">画像を認識中…</string>
+    <string name="image_caption_output_limit">画像認識モデルが出力上限に達しました。推論もこの上限に含まれます。モデルの最大出力トークン数を増やしてから再試行してください。</string>
 </resources>

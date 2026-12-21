@@ -4,10 +4,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
-import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
 import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
-import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
+import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
+import me.kafuuneko.rpclient.libs.media.ImageCaptionCoordinator
+import me.kafuuneko.rpclient.libs.media.retainedHistoryIds
 import me.kafuuneko.rpclient.libs.memory.MemoryRetriever
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
@@ -35,7 +36,7 @@ class GroupChatReplyPreparer(
     private val mImageCapabilities: ImageInputCapabilityResolver,
     private val mLorebookRepository: LorebookRepository,
     private val mRegexRepository: RegexScriptRepository,
-    private val mImageRuntime: MessageImageRuntime,
+    private val mCaptions: ImageCaptionCoordinator,
     private val mMemoryRetriever: MemoryRetriever,
     private val mVectorRecall: VectorRecallService,
     private val mPromptBuilder: GroupChatPromptBuilder,
@@ -46,6 +47,7 @@ class GroupChatReplyPreparer(
         speakers: List<GroupChatMemberData>,
         triggerUserMessageId: Long?,
     ) {
+        if (AppModel.imageCaptionEnabled) return
         val id = triggerUserMessageId ?: return
         val message = mGroupChatRepository.getMessageById(id)
         if (message?.sessionId != sessionId) throw ImageRequestException(ImageRequestFailure.Missing)
@@ -101,7 +103,6 @@ class GroupChatReplyPreparer(
         )
         val lorebookContext = loadLorebookContext(data, speaker)
         val scripts = mRegexRepository.activeScripts(data.members.map { it.character })
-        val imageReferences = mImageRuntime.prepareCandidates(promptData.messageImages)
         val normalMemory =
             if (!data.session.agentEnabled && data.session.recallMemoryInNormalChat &&
                 generationMode in setOf(
@@ -142,35 +143,46 @@ class GroupChatReplyPreparer(
             }
         }
         // 构建多角色群聊 Prompt 请求
-        val buildResult = withContext(Dispatchers.Default) {
-            mPromptBuilder.buildWithMetadata(
-                preferences = templates,
-                context = GroupChatPromptContext(
-                    normalMemory = normalMemory,
-                    vectorRecall = vectorRecall,
-                    persona = data.persona,
-                    session = data.session,
-                    members = data.members,
-                    speaker = speaker.character,
-                    messages = data.messages,
-                    messageImages = imageReferences.references,
-                    unavailableImages = imageReferences.unavailable,
-                    protectedUserMessageId = triggerUserMessageId,
-                    publishedMessageIds = publishedMessageIds,
-                    totalMessageCount = promptData.totalMessageCount,
-                    summary = data.summary?.content.orEmpty(),
-                    candidateLorebookEntries = lorebookContext.entries,
-                    candidateLorebooks = lorebookContext.lorebooks,
-                    recursiveScanningLorebookIds = lorebookContext.recursiveLorebookIds,
-                    provider = provider,
-                    generationMode = generationMode,
-                    regexScripts = scripts,
-                    userWritingDraft = userWritingDraft,
-                    isReplayingTurn = replacingReply != null ||
-                        generationMode == GroupChatGenerationMode.Regenerate,
-                ),
-            )
+        // 历史补齐只重新计量请求，不重复召回世界书、记忆或更换预设。
+        val prepared = mCaptions.prepare(
+            messages = promptData.messageImages,
+            provider = provider,
+            templates = templates,
+            newUserMessageId = triggerUserMessageId,
+            selected = { result: GroupChatPromptBuildResult -> result.retainedDrafts.retainedHistoryIds() },
+        ) { imageReferences ->
+            withContext(Dispatchers.Default) {
+                mPromptBuilder.buildWithMetadata(
+                    preferences = templates,
+                    context = GroupChatPromptContext(
+                        normalMemory = normalMemory,
+                        vectorRecall = vectorRecall,
+                        persona = data.persona,
+                        session = data.session,
+                        members = data.members,
+                        speaker = speaker.character,
+                        messages = data.messages,
+                        imageCaptions = imageReferences.captions,
+                        messageImages = imageReferences.references,
+                        unavailableImages = imageReferences.unavailable,
+                        protectedUserMessageId = triggerUserMessageId,
+                        publishedMessageIds = publishedMessageIds,
+                        totalMessageCount = promptData.totalMessageCount,
+                        summary = data.summary?.content.orEmpty(),
+                        candidateLorebookEntries = lorebookContext.entries,
+                        candidateLorebooks = lorebookContext.lorebooks,
+                        recursiveScanningLorebookIds = lorebookContext.recursiveLorebookIds,
+                        provider = provider,
+                        generationMode = generationMode,
+                        regexScripts = scripts,
+                        userWritingDraft = userWritingDraft,
+                        isReplayingTurn = replacingReply != null ||
+                            generationMode == GroupChatGenerationMode.Regenerate,
+                    ),
+                )
+            }
         }
+        val buildResult = prepared.result
         PreparedGroupRequest(
             data,
             provider,

@@ -3,11 +3,6 @@ package me.kafuuneko.rpclient.libs.chat
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import java.io.FilterInputStream
-import java.io.IOException
-import java.io.InputStream
-import java.io.Writer
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -16,7 +11,6 @@ import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.defaults.DefaultNames
 import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
-import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
@@ -24,6 +18,12 @@ import me.kafuuneko.rpclient.libs.room.entity.MessageImageEntity
 import me.kafuuneko.rpclient.libs.room.model.MessageType
 import me.kafuuneko.rpclient.libs.room.model.PreparedFile
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
+import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.Writer
+import java.util.UUID
 
 /**
  * 单聊归档文件的应用层协调器。
@@ -360,6 +360,7 @@ class ChatArchiveRepository(
                     val uuid = if (usedUuids.add(image.file.uuid)) image.file.uuid
                     else copyReference(image.file.uuid).uuid
                     MessageImageEntity(
+                        imageOrigin = MessageImageEntity.ORIGIN_IMPORT,
                         messageType = MessageType.Single,
                         messageId = id,
                         position = position,

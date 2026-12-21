@@ -1,13 +1,13 @@
 package me.kafuuneko.rpclient.libs.llm
 
-import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
-import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
-import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
-import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
-import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
 import kotlinx.coroutines.CancellationException
+import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
+import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import java.io.IOException
 
 /** 当前没有可用于生成的已启用模型配置。 */
@@ -55,7 +55,11 @@ class LLMProviderRequestException(
 
 /** 不依赖 Android 资源且只包含安全字段的生成失败分类。 */
 sealed class GenerationFailure {
-    data class Image(val kind: ImageRequestFailure) : GenerationFailure()
+    data class Image(
+        val kind: ImageRequestFailure,
+        val messageId: Long? = null,
+        val imageNumber: Int? = null
+    ) : GenerationFailure()
 
     data object NoProvider : GenerationFailure()
 
@@ -117,7 +121,12 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
         }
 
         is AgentActiveTimeLimit -> GenerationFailure.ActiveTimeLimit
-        is ImageRequestException -> GenerationFailure.Image(throwable.failure)
+        is ImageRequestException -> GenerationFailure.Image(
+            throwable.failure,
+            throwable.messageId,
+            throwable.imageNumber
+        )
+
         is NoEnabledLLMProviderException -> GenerationFailure.NoProvider
         is UnavailableLLMProviderSelectionException -> when (throwable.scope) {
             LLMProviderSelectionScope.Character -> GenerationFailure.CharacterProviderUnavailable

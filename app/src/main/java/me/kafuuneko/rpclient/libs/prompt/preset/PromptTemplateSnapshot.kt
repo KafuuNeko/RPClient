@@ -13,6 +13,7 @@ data class PromptTemplateSnapshot(
     override val worldInfoBudgetPercent: Int = 25,
     override val worldInfoBudgetCap: Int = 0,
     override val includeThinkInContext: Boolean = false,
+    val imageCaptionEnabled: Boolean = false,
 ) : PromptPreferences {
     override val mainPrompt: String get() = values.getValue(PromptType.Main)
     override val auxiliaryPrompt: String get() = values.getValue(PromptType.Auxiliary)

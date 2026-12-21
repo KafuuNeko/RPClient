@@ -10,11 +10,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.io.InputStream
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -34,6 +29,11 @@ import me.kafuuneko.rpclient.libs.room.model.PreparedFile
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.utils.withBlockingIoCancellation
 import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import kotlin.math.roundToInt
 
 /**
  * 气泡展示用图片的解码结果，同时携带已校正 EXIF 方向的原始像素尺寸与内容哈希。
@@ -170,7 +170,7 @@ class MessageImageRuntime(
         }
 
     /** 只归类明确资源 IO 错误；协程取消和未知程序错误继续传播。 */
-    private suspend fun prepareAttachment(
+    internal suspend fun prepareAttachment(
         attachment: MessageImageWithFile,
     ): LLMImageReference {
         val index = attachment.file ?: throw ImageRequestException(ImageRequestFailure.Missing)
@@ -283,7 +283,7 @@ class MessageImageRuntime(
                     if (processed.file.hash != input.value.file.hash) {
                         hashReplacements[input.value.file.hash] = processed.file.hash
                     }
-                    MessageImageInput.Prepared(processed)
+                    input.copy(value = processed)
                 }
             }
             currentCoroutineContext().ensureActive()

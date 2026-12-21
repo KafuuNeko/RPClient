@@ -60,12 +60,19 @@ class MessageImageRepository(
         mImages.deleteByMessage(key.messageType, key.messageId)
         mImages.insertAll(
             images = uuids.mapIndexed { position, uuid ->
-                MessageImageEntity(
-                    messageType = key.messageType,
-                    messageId = key.messageId,
-                    position = position,
-                    imageUuid = uuid,
-                )
+                val caption =
+                    (inputs[position] as? MessageImageInput.Prepared)?.caption.orEmpty().trim()
+                require(ImageCaptionRepository.isValidLength(caption))
+                old.firstOrNull { it.imageUuid == uuid }?.copy(position = position)
+                    ?: MessageImageEntity(
+                        caption = caption,
+                        captionSource = if (caption.isEmpty()) MessageImageEntity.CAPTION_NONE else MessageImageEntity.CAPTION_MANUAL,
+                        imageOrigin = MessageImageEntity.ORIGIN_UPLOAD,
+                        messageType = key.messageType,
+                        messageId = key.messageId,
+                        position = position,
+                        imageUuid = uuid,
+                    )
             },
         )
         mutation.removeFiles((oldUuids - uuids.toSet()).toList())

@@ -53,6 +53,7 @@ sealed class PromptPresetDialogState {
         val requiredMacro: String? = null,
         /** 当前草稿是否违反必填宏规则，用于内联报错并阻止无效保存。 */
         val hasInvalidRequiredMacro: Boolean = false,
+        val example: String? = null,
         val originalText: String = draftText,
     ) : PromptPresetDialogState() {
         /** 草稿是否相对打开时已发生变化，避免无改动提交产生无效事务。 */

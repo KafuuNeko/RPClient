@@ -41,7 +41,7 @@ class FormattedHistoryBuilder {
         )
     }
 
-    private fun speakerName(
+    internal fun speakerName(
         source: ChatMessage.Source,
         userName: String,
         characterName: String
