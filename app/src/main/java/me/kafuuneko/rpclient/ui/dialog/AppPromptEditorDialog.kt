@@ -89,9 +89,8 @@ fun AppPromptEditorDialog(
     badgeTone: DialogBadgeTone = DialogBadgeTone.Primary,
     defaultValue: String? = null,
     availableMacros: List<String> = emptyList(),
-    requiredMacro: String? = null,
+    requiredMacros: List<String> = emptyList(),
     errorMessage: String? = null,
-    example: String? = null,
     readOnly: Boolean = false,
     allowFullscreen: Boolean = true,
     editorHeightMin: Dp = 180.dp,
@@ -204,18 +203,10 @@ fun AppPromptEditorDialog(
             )
             if (!errorMessage.isNullOrBlank()) {
                 PromptEditorErrorBanner(message = errorMessage)
-            } else if (!example.isNullOrBlank()) {
-                Text(
-                    text = example,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 5,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
             PromptMacroChips(
                 macros = availableMacros,
-                requiredMacro = requiredMacro,
+                requiredMacros = requiredMacros,
                 readOnly = readOnly,
                 onInsert = { macro -> textFieldState.insertMacro(macro) },
             )
@@ -489,12 +480,13 @@ private fun PromptEditorErrorBanner(message: String) {
 @Composable
 private fun PromptMacroChips(
     macros: List<String>,
-    requiredMacro: String?,
+    requiredMacros: List<String>,
     readOnly: Boolean,
     onInsert: (String) -> Unit,
 ) {
     if (macros.isEmpty()) return
     val haptic = LocalHapticFeedback.current
+    val requiredSet = remember(requiredMacros) { requiredMacros.toSet() }
     // 必填宏使用高亮边框与星标提示；只读预览下仅展示宏集合，不执行插入。
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FlowRow(
@@ -508,11 +500,11 @@ private fun PromptMacroChips(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Medium,
             )
-            if (!requiredMacro.isNullOrBlank()) {
+            if (requiredMacros.isNotEmpty()) {
                 Text(
                     text = stringResource(
                         R.string.prompt_preset_required_macro_hint,
-                        requiredMacro
+                        requiredMacros.joinToString(separator = " · "),
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -525,7 +517,7 @@ private fun PromptMacroChips(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             macros.forEach { macro ->
-                val isRequired = macro == requiredMacro
+                val isRequired = macro in requiredSet
                 val chipModifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .let { base ->

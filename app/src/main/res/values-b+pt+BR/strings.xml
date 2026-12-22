@@ -2118,6 +2118,7 @@ Falhas: %2$d</string>
     <string name="settings_mcp_summary">%1$d / %2$d servidores ativados</string>
     <string name="settings_mcp_summary_pending">%1$d ativados · %2$d aguardando revisão</string>
     <string name="settings_image_send_custom_summary">Personalizado · %1$s KiB · %2$s×%3$s</string>
+    <string name="settings_image_send_with_captions">%1$s · Descrições de imagens ativadas</string>
     <string name="settings_world_info_cap_unlimited">Ilimitado</string>
     <string name="vector_empty_title">Nenhuma API de embeddings</string>
     <string name="vector_empty_desc">Adicione um endpoint compatível com OpenAI para habilitar a busca semântica de livros de mundo.</string>
@@ -2150,6 +2151,8 @@ Falhas: %2$d</string>
     <string name="image_load_failed">Falha ao carregar imagem</string>
     <string name="image_unsupported_source">Origem de imagem não suportada</string>
     <string name="image_insert_markdown_ref">Inserir referência da imagem</string>
+    <string name="image_send_mode_section">Modo de envio</string>
+    <string name="image_send_help_title">Ajuda do envio de imagens</string>
     <string name="image_caption_title">Descrições de imagens</string>
     <string name="image_caption_recognition">Reconhecimento</string>
     <string name="image_caption_layout">Formato da mensagem</string>
@@ -2157,7 +2160,8 @@ Falhas: %2$d</string>
     <string name="image_caption_injection">Bloco de descrições</string>
     <string name="image_caption_item">Descrição individual</string>
     <string name="image_caption_reference">Referência à imagem</string>
-    <string name="image_caption_invalid">Insira um prompt. Use apenas os marcadores listados e cada marcador obrigatório uma vez.</string>
+    <string name="image_caption_prompt_empty">Insira um prompt.</string>
+    <string name="image_caption_invalid">Use apenas os marcadores listados e cada marcador obrigatório uma vez.</string>
     <string name="image_caption_failure">Mensagem %1$d, imagem %2$d sem descrição. Verifique o modelo de visão ou edite a descrição.</string>
     <string name="image_caption_model">Modelo de visão</string>
     <string name="image_caption_clear">Limpar cache de descrições</string>
@@ -2168,8 +2172,6 @@ Falhas: %2$d</string>
     <string name="image_caption_retry_hint">Enviar esta imagem para %1$s? Pode haver custos. Revise antes de salvar.</string>
     <string name="image_caption_limit">Use até 4096 caracteres.</string>
     <string name="image_caption_error">Não foi possível atualizar a descrição. Verifique a imagem e o modelo.</string>
-    <string name="image_caption_manual">Edição manual</string>
-    <string name="image_caption_auto">Gerada pelo modelo</string>
     <string name="image_caption_empty">Adicionar descrição</string>
     <string name="image_caption_processing">Descrevendo imagens…</string>
     <string name="image_caption_output_limit">O modelo de visão atingiu o limite de saída, que inclui o raciocínio. Aumente o máximo de tokens de saída do modelo e tente novamente.</string>

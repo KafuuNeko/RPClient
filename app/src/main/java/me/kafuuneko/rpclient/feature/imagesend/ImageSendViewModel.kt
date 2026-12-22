@@ -173,15 +173,18 @@ class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUi
     private suspend fun onClearCaptionCache() {
         val state = getOrNull<ImageSendUiState.Normal>()?.captions ?: return
         if (state.clearing || state.dialog != ImageCaptionDialog.Clear) return
+        // 进入清理加载态，防止重复点击提交并发清空事务。
         updateCaptions(state.copy(clearing = true))
         val notice = try {
             mCaptions.clear()
             R.string.success
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            R.string.image_caption_error
+            R.string.error
         }
-        updateCaptions(state.copy(dialog = null))
+        // 读取最新子状态收起弹窗，避免覆盖清理期间后台同步的模型列表。
+        val latest = getOrNull<ImageSendUiState.Normal>()?.captions ?: return
+        updateCaptions(latest.copy(clearing = false, dialog = null))
         AppViewEvent.PopupToastMessageByResId(notice).tryEmit()
     }
 }

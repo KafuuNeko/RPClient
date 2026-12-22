@@ -8,16 +8,14 @@ import kotlinx.coroutines.ensureActive
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.room.entity.ImageCaptionCache
-import me.kafuuneko.rpclient.libs.room.entity.MessageImageEntity
 import me.kafuuneko.rpclient.libs.room.model.MessageImageWithFile
 import me.kafuuneko.rpclient.libs.room.repository.ImageCaptionRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 
-/** 查看器只持有可展示的文字、来源和操作状态，不向界面暴露原始配置。 */
+/** 查看器只持有可展示的文字、可用模型和操作状态，不向界面暴露原始配置。 */
 data class CaptionEditorState(
     val text: String,
     val original: String,
-    @param:StringRes val source: Int,
     val modelName: String? = null,
     val confirming: Boolean = false,
     val recognizing: Boolean = false,
@@ -71,6 +69,7 @@ class ImageCaptionEditor(
 
     /** 仅从本地读取描述和当前生效的模型名称。 */
     private suspend fun open(uuid: String, draft: Boolean): CaptionEditorState {
+        // 先终止可能遗留的在途识图任务，再锁定当前附件快照。
         close()
         mUuid = uuid
         if (!draft) {
@@ -80,16 +79,16 @@ class ImageCaptionEditor(
         }
         // 草稿没有持久化索引，打开编辑器时也不解析模型。
         val text = mOriginal?.image?.caption ?: draft(uuid)
-        val source = when {
-            text.isEmpty() -> R.string.image_caption_empty
-            mOriginal?.image?.captionSource == MessageImageEntity.CAPTION_VISION -> R.string.image_caption_auto
-            else -> R.string.image_caption_manual
+        val modelLabel = mRequest?.provider?.let { provider ->
+            listOf(provider.name, provider.model)
+                .filter(String::isNotBlank)
+                .joinToString(separator = " · ")
+                .ifBlank { null }
         }
         return CaptionEditorState(
             text = text,
             original = text,
-            source = source,
-            modelName = mRequest?.provider?.let { "${it.name} · ${it.model}" },
+            modelName = modelLabel,
         )
     }
 
@@ -113,8 +112,7 @@ class ImageCaptionEditor(
             publish(
                 busy.copy(
                     text = result.caption,
-                    source = R.string.image_caption_auto,
-                    recognizing = false
+                    recognizing = false,
                 )
             )
         } finally {

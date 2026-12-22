@@ -246,12 +246,13 @@ fun MarkdownImageViewerDialog(
 }
 
 /**
- * 图片查看器顶部导航栏，集成退出、计数指示与复制引用/保存快捷动作。
+ * 图片查看器顶部导航栏，集成退出、计数指示与描述/复制引用/保存快捷动作。
  *
  * @param preview 当前查看器的图片及加载状态。
  * @param onClose 点击关闭预览的回调。
  * @param onCopyMarkdownRef 点击复制 Markdown 图片引用语法的回调，为 null 时隐藏按钮。
  * @param onSave 点击保存图片的回调，为 null 时隐藏保存按钮。
+ * @param onCaption 点击查看或编辑图片描述的回调，为 null 时隐藏描述按钮。
  */
 @Composable
 private fun ImageViewerTopBar(
@@ -261,13 +262,12 @@ private fun ImageViewerTopBar(
     onSave: (() -> Unit)?,
     onCaption: (() -> Unit)? = null,
 ) {
-    // 适配状态栏安全边距并水平铺满
+    // 适配状态栏安全边距并水平铺满，中部占位区保证多图页码不会与右侧按钮重叠或挤压。
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // 布局左侧圆形半透明退出按钮
@@ -285,25 +285,32 @@ private fun ImageViewerTopBar(
             )
         }
 
-        // 多图或附件列表时展示当前序号指示胶囊
-        if (preview.ids.isNotEmpty()) {
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.45f),
-                border = BorderStroke(width = 1.dp, color = Color.White.copy(alpha = 0.12f)),
-            ) {
-                val imageNumber = preview.index + 1
-                Text(
-                    text = "$imageNumber / ${preview.ids.size}",
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                )
+        // 仅在多图预览时展示当前序号指示胶囊，避免单图冗余显示 1 / 1。
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (preview.ids.size > 1) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.45f),
+                    border = BorderStroke(width = 1.dp, color = Color.White.copy(alpha = 0.12f)),
+                ) {
+                    val imageNumber = preview.index + 1
+                    Text(
+                        text = "$imageNumber / ${preview.ids.size}",
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                }
             }
         }
 
-        // 布局右侧操作区（复制 Markdown 引用、保存原图）
+        // 布局右侧操作区（图片描述、复制 Markdown 引用、保存原图）
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,

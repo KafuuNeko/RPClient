@@ -90,9 +90,10 @@ data class MainExperienceSettingsState(
     val storyMarkdownRenderingEnabled: Boolean = false,
     val impersonationOutput: ImpersonationOutput = ImpersonationOutput.Message,
     val imageSendSettings: ImageSendSettings = ImageSendSettings(),
+    val imageCaptionEnabled: Boolean = false,
 )
 
-/** 全局设置概览页状态树，各子节点与设置页六大分区卡片一一对应。 */
+/** 全局设置概览页状态树，各子节点与设置页分区卡片一一对应。 */
 data class MainSettingsState(
     /** 用户身份紧凑卡状态。 */
     val identityState: MainUserIdentitySummaryState,

@@ -2107,6 +2107,7 @@
     <string name="settings_mcp_summary">%1$d / %2$d Server aktiv</string>
     <string name="settings_mcp_summary_pending">%1$d aktiv · %2$d Prüfung ausstehend</string>
     <string name="settings_image_send_custom_summary">Benutzerdefiniert · %1$s KiB · %2$s×%3$s</string>
+    <string name="settings_image_send_with_captions">%1$s · Bildbeschreibungen ein</string>
     <string name="settings_world_info_cap_unlimited">Unbegrenzt</string>
     <string name="vector_empty_title">Noch keine Embedding-APIs</string>
     <string name="vector_empty_desc">Fügen Sie einen OpenAI-kompatiblen Embedding-Endpunkt hinzu, um semantischen Weltbuch-Abruf zu nutzen.</string>
@@ -2139,6 +2140,8 @@
     <string name="image_load_failed">Bild konnte nicht geladen werden</string>
     <string name="image_unsupported_source">Nicht unterstützte Bildquelle</string>
     <string name="image_insert_markdown_ref">Bildverweis einfügen</string>
+    <string name="image_send_mode_section">Sendemodus</string>
+    <string name="image_send_help_title">Hilfe zum Bilderversand</string>
     <string name="image_caption_title">Bildbeschreibungen</string>
     <string name="image_caption_recognition">Bilderkennung</string>
     <string name="image_caption_layout">Nachrichtenformat</string>
@@ -2146,7 +2149,8 @@
     <string name="image_caption_injection">Beschreibungsblock</string>
     <string name="image_caption_item">Einzelbeschreibung</string>
     <string name="image_caption_reference">Bildverweis</string>
-    <string name="image_caption_invalid">Prompt eingeben. Nur aufgeführte Platzhalter verwenden und jeden Pflichtplatzhalter genau einmal einsetzen.</string>
+    <string name="image_caption_prompt_empty">Prompt eingeben.</string>
+    <string name="image_caption_invalid">Nur aufgeführte Platzhalter verwenden und jeden Pflichtplatzhalter genau einmal einsetzen.</string>
     <string name="image_caption_failure">Nachricht %1$d, Bild %2$d konnte nicht beschrieben werden. Bildmodell prüfen oder Beschreibung bearbeiten.</string>
     <string name="image_caption_model">Bildanalysemodell</string>
     <string name="image_caption_clear">Beschreibungscache leeren</string>
@@ -2157,8 +2161,6 @@
     <string name="image_caption_retry_hint">Dieses Bild an %1$s senden? Es können Kosten anfallen. Ergebnis vor dem Speichern prüfen.</string>
     <string name="image_caption_limit">Maximal 4096 Zeichen.</string>
     <string name="image_caption_error">Beschreibung konnte nicht aktualisiert werden. Bild und Modelleinstellungen prüfen.</string>
-    <string name="image_caption_manual">Manuell bearbeitet</string>
-    <string name="image_caption_auto">Vom Modell erstellt</string>
     <string name="image_caption_empty">Beschreibung hinzufügen</string>
     <string name="image_caption_processing">Bilder werden beschrieben…</string>
     <string name="image_caption_output_limit">Das Bildmodell hat das Ausgabelimit erreicht. Auch die Denkschritte zählen dazu. Erhöhe die maximale Anzahl an Ausgabetokens und versuche es erneut.</string>

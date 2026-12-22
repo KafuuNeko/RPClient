@@ -2093,6 +2093,7 @@ Non riusciti: %2$d</string>
     <string name="settings_mcp_summary">%1$d / %2$d server attivi</string>
     <string name="settings_mcp_summary_pending">%1$d attivi · %2$d in attesa di approvazione</string>
     <string name="settings_image_send_custom_summary">Personalizzato · %1$s KiB · %2$s×%3$s</string>
+    <string name="settings_image_send_with_captions">%1$s · Descrizioni attive</string>
     <string name="settings_world_info_cap_unlimited">Illimitato</string>
     <string name="vector_empty_title">Nessuna API di embedding</string>
     <string name="vector_empty_desc">Aggiungi un endpoint compatibile con OpenAI per abilitare il richiamo semantico dei libri del mondo.</string>
@@ -2125,6 +2126,8 @@ Non riusciti: %2$d</string>
     <string name="image_load_failed">Impossibile caricare l\'immagine</string>
     <string name="image_unsupported_source">Origine immagine non supportata</string>
     <string name="image_insert_markdown_ref">Inserisci riferimento immagine</string>
+    <string name="image_send_mode_section">Modalità di invio</string>
+    <string name="image_send_help_title">Guida all’invio delle immagini</string>
     <string name="image_caption_title">Descrizioni delle immagini</string>
     <string name="image_caption_recognition">Riconoscimento</string>
     <string name="image_caption_layout">Formato messaggio</string>
@@ -2132,7 +2135,8 @@ Non riusciti: %2$d</string>
     <string name="image_caption_injection">Blocco descrizioni</string>
     <string name="image_caption_item">Singola descrizione</string>
     <string name="image_caption_reference">Riferimento all’immagine</string>
-    <string name="image_caption_invalid">Inserisci un prompt. Usa solo i segnaposto elencati e ciascun segnaposto obbligatorio una sola volta.</string>
+    <string name="image_caption_prompt_empty">Inserisci un prompt.</string>
+    <string name="image_caption_invalid">Usa solo i segnaposto elencati e ciascun segnaposto obbligatorio una sola volta.</string>
     <string name="image_caption_failure">Messaggio %1$d, impossibile descrivere l’immagine %2$d. Verifica il modello di visione o modifica la descrizione.</string>
     <string name="image_caption_model">Modello di visione</string>
     <string name="image_caption_clear">Svuota cache delle descrizioni</string>
@@ -2143,8 +2147,6 @@ Non riusciti: %2$d</string>
     <string name="image_caption_retry_hint">Inviare l’immagine a %1$s? Potrebbero esserci costi. Verifica il risultato prima di salvare.</string>
     <string name="image_caption_limit">Massimo 4096 caratteri.</string>
     <string name="image_caption_error">Impossibile aggiornare la descrizione. Controlla immagine e impostazioni del modello.</string>
-    <string name="image_caption_manual">Modificata manualmente</string>
-    <string name="image_caption_auto">Generata dal modello</string>
     <string name="image_caption_empty">Aggiungi descrizione</string>
     <string name="image_caption_processing">Descrizione in corso…</string>
     <string name="image_caption_output_limit">Il modello di visione ha raggiunto il limite di output, che include il ragionamento. Aumenta il numero massimo di token di output del modello e riprova.</string>

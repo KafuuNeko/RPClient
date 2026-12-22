@@ -190,16 +190,26 @@ internal fun MainSettingsPage(
             ConversationExperienceGroup(state = state.experienceState, emit = emit)
         }
 
-        // 数据与系统：按数据管理与调试/关于收敛为两张标准分组卡片
+        // 数据与系统：数据管理与调试日志按各自卡片分组展示
         item(key = "header_system") {
             RpSectionHeader(title = stringResource(R.string.system_and_data_section))
         }
         item(key = "panel_data_management") {
             DataManagementGroup(state = state, emit = emit)
         }
-        item(key = "panel_debug_about") {
-            DebugAndAboutGroup(
+        item(key = "panel_debug") {
+            DebugGroup(
                 debugState = state.debugState,
+                emit = emit,
+            )
+        }
+
+        // 应用信息：将关于入口独立成区，与开发者调试选项明确隔离
+        item(key = "header_about") {
+            RpSectionHeader(title = stringResource(R.string.about_app_information))
+        }
+        item(key = "panel_about") {
+            AboutGroup(
                 appVersionName = state.appVersionName,
                 emit = emit,
             )
@@ -617,7 +627,10 @@ private fun ConversationExperienceGroup(
     state: MainExperienceSettingsState,
     emit: MainUiIntent.() -> Unit,
 ) {
-    val imageSendSubtitle = formatImageSendSummary(state.imageSendSettings)
+    val imageSendSubtitle = formatImageSendSummary(
+        settings = state.imageSendSettings,
+        imageCaptionEnabled = state.imageCaptionEnabled,
+    )
 
     RpSettingsGroup {
         // 将布尔开关集中排列在顶部，减少右侧控件类型交替带来的视觉割裂。
@@ -697,6 +710,8 @@ private fun DataManagementGroup(
         // 下方依次排列数据导入、完整备份与用量统计入口。
         RpSettingsTile(
             icon = Icons.Rounded.FileDownload,
+            iconColor = AccentVioletColor,
+            iconContainerColor = AccentVioletColor.copy(alpha = 0.14f),
             title = stringResource(R.string.import_chat),
             enabled = !isReading,
             onClick = { MainUiIntent.ImportChatClick.emit() },
@@ -733,14 +748,13 @@ private fun DataManagementGroup(
     }
 }
 
-/** 调试模式、日志自动淘汰、请求日志与关于入口合并分组卡片。 */
+/** 调试模式、日志自动淘汰与请求日志分组卡片。 */
 @Composable
-private fun DebugAndAboutGroup(
+private fun DebugGroup(
     debugState: MainDebugSettingsState,
-    appVersionName: String,
     emit: MainUiIntent.() -> Unit,
 ) {
-    // 关闭调试时隐藏依赖调试开关的选项，关于入口始终可用。
+    // 关闭调试时隐藏依赖调试开关的日志选项。
     RpSettingsGroup {
         RpSettingsSwitchTile(
             icon = Icons.Rounded.BugReport,
@@ -781,7 +795,16 @@ private fun DebugAndAboutGroup(
                 trailing = { SettingsChevron() },
             )
         }
-        RpSettingsDivider()
+    }
+}
+
+/** 独立的应用关于入口分组卡片，展示版本号并跳转关于页。 */
+@Composable
+private fun AboutGroup(
+    appVersionName: String,
+    emit: MainUiIntent.() -> Unit,
+) {
+    RpSettingsGroup {
         RpSettingsTile(
             icon = Icons.Rounded.Info,
             iconColor = MaterialTheme.colorScheme.primary,
@@ -884,15 +907,25 @@ private fun formatSummaryOverview(state: MainSummaryOverviewState): String {
 }
 
 @Composable
-private fun formatImageSendSummary(settings: ImageSendSettings): String = when (settings.mode) {
-    ImageSendMode.Auto -> stringResource(R.string.image_send_auto)
-    ImageSendMode.Original -> stringResource(R.string.image_send_original)
-    ImageSendMode.Custom -> stringResource(
-        R.string.settings_image_send_custom_summary,
-        settings.maxFileKiB.toString(),
-        settings.maxWidth.toString(),
-        settings.maxHeight.toString(),
-    )
+private fun formatImageSendSummary(
+    settings: ImageSendSettings,
+    imageCaptionEnabled: Boolean,
+): String {
+    val modeLabel = when (settings.mode) {
+        ImageSendMode.Auto -> stringResource(R.string.image_send_auto)
+        ImageSendMode.Original -> stringResource(R.string.image_send_original)
+        ImageSendMode.Custom -> stringResource(
+            R.string.settings_image_send_custom_summary,
+            settings.maxFileKiB.toString(),
+            settings.maxWidth.toString(),
+            settings.maxHeight.toString(),
+        )
+    }
+    return if (imageCaptionEnabled) {
+        stringResource(R.string.settings_image_send_with_captions, modeLabel)
+    } else {
+        modeLabel
+    }
 }
 
 /** 将整千的上下文预算格式化为紧凑缩写（如 64K），非整千则保留原数值。 */
@@ -988,6 +1021,7 @@ private fun MainSettingsLayoutPreview() {
                         storyMarkdownRenderingEnabled = false,
                         impersonationOutput = ImpersonationOutput.Message,
                         imageSendSettings = ImageSendSettings(),
+                        imageCaptionEnabled = true,
                     ),
                     debugState = MainDebugSettingsState(enabled = true),
                     appVersionName = "2026.4.6",

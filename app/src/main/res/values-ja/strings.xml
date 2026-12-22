@@ -2097,6 +2097,7 @@
     <string name="settings_mcp_summary">%1$d / %2$d サーバー有効</string>
     <string name="settings_mcp_summary_pending">%1$d 件有効 · %2$d 件承認待ち</string>
     <string name="settings_image_send_custom_summary">カスタム · %1$s KiB · %2$s×%3$s</string>
+    <string name="settings_image_send_with_captions">%1$s · 画像の説明オン</string>
     <string name="settings_world_info_cap_unlimited">無制限</string>
     <string name="vector_empty_title">埋め込み API がありません</string>
     <string name="vector_empty_desc">OpenAI 互換の埋め込みエンドポイントを追加して、ワールドブックの意味検索を有効にします。</string>
@@ -2129,6 +2130,8 @@
     <string name="image_load_failed">画像を読み込めませんでした</string>
     <string name="image_unsupported_source">非対応の画像ソースです</string>
     <string name="image_insert_markdown_ref">画像参照を挿入</string>
+    <string name="image_send_mode_section">送信方式</string>
+    <string name="image_send_help_title">画像送信設定の説明</string>
     <string name="image_caption_title">画像の説明</string>
     <string name="image_caption_recognition">画像認識の指示</string>
     <string name="image_caption_layout">メッセージの書式</string>
@@ -2136,7 +2139,8 @@
     <string name="image_caption_injection">説明ブロックの書式</string>
     <string name="image_caption_item">各画像の説明の書式</string>
     <string name="image_caption_reference">画像参照の書式</string>
-    <string name="image_caption_invalid">プロンプトを入力してください。書式には一覧のマクロだけを使用し、必須マクロをそれぞれ一度だけ含めてください。</string>
+    <string name="image_caption_prompt_empty">プロンプトを入力してください。</string>
+    <string name="image_caption_invalid">書式には一覧のマクロだけを使用し、必須マクロをそれぞれ一度だけ含めてください。</string>
     <string name="image_caption_failure">メッセージ %1$d の画像 %2$d を説明できません。画像認識モデルを確認するか、説明を入力してください。</string>
     <string name="image_caption_model">画像認識モデル</string>
     <string name="image_caption_clear">説明のキャッシュを消去</string>
@@ -2147,8 +2151,6 @@
     <string name="image_caption_retry_hint">この画像を %1$s に送信しますか？料金が発生する場合があります。保存前に結果を確認できます。</string>
     <string name="image_caption_limit">4096 文字以内で入力してください。</string>
     <string name="image_caption_error">説明を更新できません。画像とモデル設定を確認してください。</string>
-    <string name="image_caption_manual">手入力</string>
-    <string name="image_caption_auto">モデルが生成</string>
     <string name="image_caption_empty">画像の説明を追加</string>
     <string name="image_caption_processing">画像を認識中…</string>
     <string name="image_caption_output_limit">画像認識モデルが出力上限に達しました。推論もこの上限に含まれます。モデルの最大出力トークン数を増やしてから再試行してください。</string>

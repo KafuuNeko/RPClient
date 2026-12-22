@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -35,6 +36,7 @@ import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.ProviderBrandBadge
 import me.kafuuneko.rpclient.ui.widgets.ProviderStatusBadge
+import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 
 /**
  * 通用模型配置选择器弹窗中的候选项。
@@ -59,6 +61,7 @@ data class ProviderPickerDialogItem(
  * 通用模型配置单选切换弹窗。
  *
  * - 点选任一候选行后立即回调 [onSelect]，由调用方更新选中状态并决定关闭时机；
+ * - 可通过 [onSelectFollowGlobal] 在列表首位展示「跟随全局模型」单选行；
  * - 可通过 [manageText] 与 [onManage] 附带底部管理入口按钮，未提供时仅展示关闭按钮。
  *
  * @param onDismissRequest 关闭弹窗回调
@@ -70,6 +73,8 @@ data class ProviderPickerDialogItem(
  * @param subtitle 可选标题下方说明文本
  * @param badgeIcon 标题栏图标
  * @param badgeTone 标题栏图标色彩风格
+ * @param followGlobalSubtitle 跟随全局模型单选行的副标题摘要（如当前全局模型名）
+ * @param onSelectFollowGlobal 传入时在列表首位展示「跟随全局模型」单选项（当 [selectedProviderId] 为 0L 时高亮选中）
  * @param manageText 可选管理入口按钮文案，需与 [onManage] 同时传入
  * @param onManage 可选管理入口回调
  * @param dismissText 关闭按钮文案
@@ -85,6 +90,8 @@ fun ProviderPickerDialog(
     subtitle: String? = null,
     badgeIcon: ImageVector = Icons.Rounded.Dns,
     badgeTone: DialogBadgeTone = DialogBadgeTone.Primary,
+    followGlobalSubtitle: String? = null,
+    onSelectFollowGlobal: (() -> Unit)? = null,
     manageText: String? = null,
     onManage: (() -> Unit)? = null,
     dismissText: String = stringResource(R.string.close),
@@ -111,6 +118,13 @@ fun ProviderPickerDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (onSelectFollowGlobal != null) {
+                FollowGlobalProviderDialogRow(
+                    subtitle = followGlobalSubtitle,
+                    selected = selectedProviderId == 0L,
+                    onClick = onSelectFollowGlobal,
+                )
+            }
             providers.forEach { provider ->
                 ProviderPickerDialogRow(
                     provider = provider,
@@ -118,6 +132,81 @@ fun ProviderPickerDialog(
                     onClick = { onSelect(provider.id) },
                 )
             }
+        }
+    }
+}
+
+/** 弹窗首位的「跟随全局模型」单选行，清晰呈现当前全局模型与选中状态。 */
+@Composable
+private fun FollowGlobalProviderDialogRow(
+    subtitle: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+    }
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+    }
+
+    // 与下方具体模型卡片复用完全一致的圆角、描边与单选无障碍语义。
+    AppSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .semantics {
+                this.selected = selected
+                role = Role.RadioButton
+            }
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(
+            width = if (selected) 1.2.dp else 0.5.dp,
+            color = borderColor,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RpIconBubble(
+                icon = Icons.Rounded.AutoAwesome,
+                size = 38.dp,
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.follow_global_model),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            RadioButton(
+                selected = selected,
+                onClick = null,
+            )
         }
     }
 }

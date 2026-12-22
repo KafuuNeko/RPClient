@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -31,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
@@ -169,23 +171,33 @@ internal fun TestToolDialog(
                     }
                 }
             }
-            if (dialog.search) PageOutlinedTextField(
-                value = dialog.arguments,
-                onValueChange = { ToolSettingsUiIntent.ChangeTestArguments(it).emit() },
-                label = { Text(stringResource(R.string.tool_settings_search_query)) },
-                enabled = !dialog.running, singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            ) else RpScrollableOutlinedTextField(
-                value = dialog.arguments,
-                onValueChange = { value -> ToolSettingsUiIntent.ChangeTestArguments(value).emit() },
-                label = { Text(stringResource(R.string.tool_settings_arguments)) },
-                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                shape = RoundedCornerShape(12.dp),
-                enabled = !dialog.running,
-                minLines = 3,
-                maxLines = 7,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (dialog.search) {
+                PageOutlinedTextField(
+                    value = dialog.arguments,
+                    onValueChange = { value ->
+                        ToolSettingsUiIntent.ChangeTestArguments(value).emit()
+                    },
+                    label = { Text(text = stringResource(R.string.tool_settings_search_query)) },
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = !dialog.running,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                RpScrollableOutlinedTextField(
+                    value = dialog.arguments,
+                    onValueChange = { value ->
+                        ToolSettingsUiIntent.ChangeTestArguments(value).emit()
+                    },
+                    label = { Text(text = stringResource(R.string.tool_settings_arguments)) },
+                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = !dialog.running,
+                    minLines = 3,
+                    maxLines = 7,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             ToolTestResult(dialog = dialog)
 
@@ -264,13 +276,43 @@ private fun ToolTestResult(dialog: ToolSettingsDialogState.Test) {
             }
         }
     }
-    dialog.httpStatus?.let { Text(stringResource(R.string.tool_settings_http_status, it)) }
-    if (dialog.preview.isNotEmpty()) Text(dialog.preview)
-    dialog.resultBytes?.let { bytes ->
-        Text(
-            text = stringResource(R.string.tool_settings_test_result_size, bytes),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    if (dialog.httpStatus != null || dialog.resultBytes != null) {
+        // 状态码与结果体积以紧凑元信息胶囊并排呈现。
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            dialog.httpStatus?.let { status ->
+                RpMetaPill(text = stringResource(R.string.tool_settings_http_status, status))
+            }
+            dialog.resultBytes?.let { bytes ->
+                RpMetaPill(text = stringResource(R.string.tool_settings_test_result_size, bytes))
+            }
+        }
+    }
+    if (dialog.preview.isNotEmpty()) {
+        // 预览内容放入独立等宽代码容器并支持划词复制，避免裸文本与状态条混排。
+        AppSurface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+            border = BorderStroke(
+                width = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+            ),
+        ) {
+            SelectionContainer {
+                Text(
+                    text = dialog.preview,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
     }
 }

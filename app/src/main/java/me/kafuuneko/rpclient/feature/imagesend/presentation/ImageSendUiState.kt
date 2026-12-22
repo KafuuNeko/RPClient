@@ -59,7 +59,8 @@ data class ImageCaptionSettingsState(
 ) {
     private val mEffectiveId get() = if (selectedProviderId == 0L) globalProviderId else selectedProviderId
     val selected get() = providers.firstOrNull { it.id == mEffectiveId }
+    val globalProvider get() = providers.firstOrNull { it.id == globalProviderId }
 }
 
-/** 同一时间只显示模型选择器或缓存清理确认。 */
-enum class ImageCaptionDialog { Provider, Clear }
+/** 同一时间只显示帮助说明、模型选择器或缓存清理确认弹窗。 */
+enum class ImageCaptionDialog { Help, Provider, Clear }

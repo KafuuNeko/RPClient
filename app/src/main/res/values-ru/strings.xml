@@ -2124,6 +2124,7 @@
     <string name="settings_mcp_summary">Включено серверов: %1$d из %2$d</string>
     <string name="settings_mcp_summary_pending">Включено %1$d · Ожидают проверки: %2$d</string>
     <string name="settings_image_send_custom_summary">Свои · %1$s KiB · %2$s×%3$s</string>
+    <string name="settings_image_send_with_captions">%1$s · Описания вкл.</string>
     <string name="settings_world_info_cap_unlimited">Без лимита</string>
     <string name="vector_empty_title">Нет API эмбеддингов</string>
     <string name="vector_empty_desc">Добавьте OpenAI-совместимую конечную точку эмбеддингов для семантического поиска по книгам мира.</string>
@@ -2156,6 +2157,8 @@
     <string name="image_load_failed">Не удалось загрузить изображение</string>
     <string name="image_unsupported_source">Неподдерживаемый источник изображения</string>
     <string name="image_insert_markdown_ref">Вставить ссылку на изображение</string>
+    <string name="image_send_mode_section">Режим отправки</string>
+    <string name="image_send_help_title">Справка по отправке изображений</string>
     <string name="image_caption_title">Описания изображений</string>
     <string name="image_caption_recognition">Распознавание</string>
     <string name="image_caption_layout">Формат сообщения</string>
@@ -2163,7 +2166,8 @@
     <string name="image_caption_injection">Блок описаний</string>
     <string name="image_caption_item">Отдельное описание</string>
     <string name="image_caption_reference">Ссылка на изображение</string>
-    <string name="image_caption_invalid">Введите промпт. Используйте только указанные макросы и каждый обязательный макрос ровно один раз.</string>
+    <string name="image_caption_prompt_empty">Введите промпт.</string>
+    <string name="image_caption_invalid">Используйте только указанные макросы и каждый обязательный макрос ровно один раз.</string>
     <string name="image_caption_failure">Сообщение %1$d, не удалось описать изображение %2$d. Проверьте модель или введите описание.</string>
     <string name="image_caption_model">Модель распознавания</string>
     <string name="image_caption_clear">Очистить кеш описаний</string>
@@ -2174,8 +2178,6 @@
     <string name="image_caption_retry_hint">Отправить изображение в %1$s? Возможна плата. Проверьте результат перед сохранением.</string>
     <string name="image_caption_limit">Не более 4096 символов.</string>
     <string name="image_caption_error">Не удалось обновить описание. Проверьте изображение и настройки модели.</string>
-    <string name="image_caption_manual">Изменено вручную</string>
-    <string name="image_caption_auto">Создано моделью</string>
     <string name="image_caption_empty">Добавить описание</string>
     <string name="image_caption_processing">Распознавание…</string>
     <string name="image_caption_output_limit">Модель распознавания достигла лимита вывода. Рассуждения тоже учитываются. Увеличьте максимальное число выходных токенов модели и повторите попытку.</string>

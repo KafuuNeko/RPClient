@@ -94,6 +94,15 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
             required.keys.associate { it.key to (values[it] ?: it.defaultValue) }
 
         /**
+         * 返回该图片排版模板必须恰好出现一次的宏占位符列表。
+         *
+         * @param type 当前正在编辑的模板类型。
+         * @return 必填宏占位符列表；非排版模板返回空列表。
+         */
+        fun requiredMacros(type: PromptType): List<String> =
+            required[type].orEmpty().map { name -> "{{$name}}" }
+
+        /**
          * 预设编辑器和实际渲染共用作用域。
          *
          * @param type 当前正在编辑的模板类型。
@@ -123,28 +132,6 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
             val rest = token.replace(text, "")
             return "{{" !in rest && "}}" !in rest && keys.all { it in macros(type) } &&
                 names.all { name -> keys.count { it == "{{$name}}" } == 1 }
-        }
-
-        /**
-         * 编辑时只使用合成示例，不读取聊天记录。
-         *
-         * @param values 预设中各模板的当前值。
-         * @param type 正在编辑的模板类型。
-         * @param text 尚未保存的候选内容。
-         * @return 合成的排版示例，不支持预览时为空。
-         */
-        fun preview(values: Map<PromptType, String>, type: PromptType, text: String): String? {
-            if (type !in required || !valid(type, text)) return null
-            val hash = "a".repeat(64)
-            return ImageCaptionTemplates(values + (type to text)).render(
-                messageId = 381,
-                speaker = "Alex",
-                content = "Look at ![Beach](rpclient://image/$hash).",
-                images = listOf(
-                    CaptionSlot(hash = hash, caption = "A beach at sunset."),
-                    CaptionSlot(hash = null, caption = "A street at night."),
-                ),
-            )
         }
     }
 }

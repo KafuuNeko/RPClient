@@ -49,11 +49,10 @@ sealed class PromptPresetDialogState {
         val availableMacros: List<String>,
         /** 系统默认预设只读查看时为 true，允许浏览与复制原文但禁止保存。 */
         val readOnly: Boolean = false,
-        /** 必须恰好包含一次的宏占位符文本（如 `{{summary}}`），无要求时为 null。 */
-        val requiredMacro: String? = null,
-        /** 当前草稿是否违反必填宏规则，用于内联报错并阻止无效保存。 */
+        /** 必须恰好包含一次的宏占位符列表（如 `{{summary}}`、`{{index}}`、`{{caption}}`），无要求时为空。 */
+        val requiredMacros: List<String> = emptyList(),
+        /** 当前草稿是否违反必填宏或非空校验规则，用于内联报错并阻止无效保存。 */
         val hasInvalidRequiredMacro: Boolean = false,
-        val example: String? = null,
         val originalText: String = draftText,
     ) : PromptPresetDialogState() {
         /** 草稿是否相对打开时已发生变化，避免无改动提交产生无效事务。 */

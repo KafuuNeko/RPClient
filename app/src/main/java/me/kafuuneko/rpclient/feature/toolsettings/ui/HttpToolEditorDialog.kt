@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,9 +22,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,6 +58,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.ui.dialog.AppCodeEditorDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.theme.AppTheme
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpSegmentedTabs
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
@@ -334,10 +339,20 @@ private fun HttpToolResponseTab(
 ) {
     // 试运行显式打开确认弹窗，编辑和切换格式都不会发起请求。
     ResponseParsingCard(dialog = dialog, busy = busy, emit = emit)
-    OutlinedButton(
+    PageOutlinedButton(
         onClick = { ToolSettingsUiIntent.PreviewTool.emit() },
-        enabled = !busy, modifier = Modifier.fillMaxWidth()
-    ) { Text(stringResource(R.string.tool_settings_preview)) }
+        enabled = !busy,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(text = stringResource(R.string.tool_settings_preview))
+    }
     if (dialog.format == ResponseFormat.Html) {
         HtmlRulesEditor(draft = dialog.html, enabled = !busy, emit = emit)
         return
@@ -514,11 +529,16 @@ private fun ResponseParsingCard(
         if (dialog.format != ResponseFormat.Html) {
             PageOutlinedTextField(
                 value = dialog.responsePath,
-                onValueChange = { ToolSettingsUiIntent.ChangeToolResponsePath(it).emit() },
-                label = { Text(stringResource(R.string.tool_settings_response_path)) },
-                placeholder = { Text("/results") },
+                onValueChange = { value ->
+                    ToolSettingsUiIntent.ChangeToolResponsePath(value).emit()
+                },
+                label = { Text(text = stringResource(R.string.tool_settings_response_path)) },
+                placeholder = { Text(text = "/results") },
                 textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth()
+                singleLine = true,
+                enabled = !busy,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

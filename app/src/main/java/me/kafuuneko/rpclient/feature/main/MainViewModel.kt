@@ -1463,6 +1463,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
                 storyMarkdownRenderingEnabled = AppModel.storyMarkdownRenderingEnabled,
                 impersonationOutput = ImpersonationOutput.fromKey(AppModel.impersonationOutput),
                 imageSendSettings = ImageSendSettings.decode(AppModel.imageSendSettings),
+                imageCaptionEnabled = AppModel.imageCaptionEnabled,
             ),
             searchIndexState = mContentSearchRepository.indexState.value,
             debugState = MainDebugSettingsState(

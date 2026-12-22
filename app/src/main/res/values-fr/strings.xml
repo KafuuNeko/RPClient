@@ -2114,6 +2114,7 @@
     <string name="settings_mcp_summary">%1$d / %2$d serveurs activés</string>
     <string name="settings_mcp_summary_pending">%1$d activés · %2$d en attente de validation</string>
     <string name="settings_image_send_custom_summary">Personnalisé · %1$s KiB · %2$s×%3$s</string>
+    <string name="settings_image_send_with_captions">%1$s · Descriptions activées</string>
     <string name="settings_world_info_cap_unlimited">Illimité</string>
     <string name="vector_empty_title">Aucune API d\'embeddings</string>
     <string name="vector_empty_desc">Ajoutez un point de terminaison compatible OpenAI pour activer le rappel sémantique des livres de monde.</string>
@@ -2146,6 +2147,8 @@
     <string name="image_load_failed">Échec du chargement de l\'image</string>
     <string name="image_unsupported_source">Source d\'image non prise en charge</string>
     <string name="image_insert_markdown_ref">Insérer la référence de l\'image</string>
+    <string name="image_send_mode_section">Mode d’envoi</string>
+    <string name="image_send_help_title">Aide sur l’envoi d’images</string>
     <string name="image_caption_title">Descriptions d’images</string>
     <string name="image_caption_recognition">Reconnaissance</string>
     <string name="image_caption_layout">Format du message</string>
@@ -2153,7 +2156,8 @@
     <string name="image_caption_injection">Bloc de descriptions</string>
     <string name="image_caption_item">Description par image</string>
     <string name="image_caption_reference">Référence à l’image</string>
-    <string name="image_caption_invalid">Saisissez une consigne. Utilisez uniquement les variables indiquées et chaque variable obligatoire une seule fois.</string>
+    <string name="image_caption_prompt_empty">Saisissez une consigne.</string>
+    <string name="image_caption_invalid">Utilisez uniquement les variables indiquées et chaque variable obligatoire une seule fois.</string>
     <string name="image_caption_failure">Message %1$d, impossible de décrire l’image %2$d. Vérifiez le modèle de vision ou modifiez la description.</string>
     <string name="image_caption_model">Modèle de vision</string>
     <string name="image_caption_clear">Vider le cache des descriptions</string>
@@ -2164,8 +2168,6 @@
     <string name="image_caption_retry_hint">Envoyer cette image à %1$s ? Des frais peuvent s’appliquer. Vérifiez le résultat avant d’enregistrer.</string>
     <string name="image_caption_limit">Limite de 4096 caractères.</string>
     <string name="image_caption_error">Impossible de modifier la description. Vérifiez l’image et le modèle.</string>
-    <string name="image_caption_manual">Modification manuelle</string>
-    <string name="image_caption_auto">Générée par le modèle</string>
     <string name="image_caption_empty">Ajouter une description</string>
     <string name="image_caption_processing">Description en cours…</string>
     <string name="image_caption_output_limit">Le modèle de vision a atteint sa limite de sortie, raisonnement compris. Augmentez le nombre maximal de jetons de sortie et réessayez.</string>

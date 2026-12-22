@@ -177,15 +177,11 @@ class PromptPresetViewModel :
         val state = getOrNull<PromptPresetUiState.Normal>() ?: return
         val dialog = state.dialogState as? PromptPresetDialogState.EditPrompt ?: return
         if (state.busy || dialog.readOnly) return
+        // 实时校验必填宏与非空约束，禁止保存无效模板。
         val invalidRequiredMacro = isMissingRequiredMacro(dialog.type, intent.value)
         state.copy(
             dialogState = dialog.copy(
                 draftText = intent.value,
-                example = ImageCaptionTemplates.preview(
-                    state.promptValues,
-                    dialog.type,
-                    intent.value
-                ),
                 hasInvalidRequiredMacro = invalidRequiredMacro,
             ),
         ).setup()
@@ -361,17 +357,19 @@ class PromptPresetViewModel :
         state: PromptPresetUiState.Normal,
         type: PromptType,
     ): PromptPresetDialogState.EditPrompt {
-        // 打开瞬间即计算必填宏校验态，避免等到点击保存才发现格式缺宏。
+        // 打开瞬间即计算必填宏集合与校验态，避免等到点击保存才发现格式缺宏。
         val currentText = state.promptValues[type].orEmpty()
-        val requiredKey = type.requiredRawSummaryMacro()
+        val requiredMacros = buildList {
+            type.requiredRawSummaryMacro()?.let { key -> add("{{$key}}") }
+            addAll(ImageCaptionTemplates.requiredMacros(type))
+        }
         return PromptPresetDialogState.EditPrompt(
             type = type,
             draftText = currentText,
-            example = ImageCaptionTemplates.preview(state.promptValues, type, currentText),
             defaultText = type.defaultValue,
             availableMacros = availableMacros(type),
             readOnly = state.isBuiltin,
-            requiredMacro = requiredKey?.let { key -> "{{$key}}" },
+            requiredMacros = requiredMacros,
             hasInvalidRequiredMacro = !state.isBuiltin && isMissingRequiredMacro(type, currentText),
             originalText = currentText,
         )

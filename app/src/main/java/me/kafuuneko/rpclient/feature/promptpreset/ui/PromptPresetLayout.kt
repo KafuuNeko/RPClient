@@ -83,12 +83,14 @@ import me.kafuuneko.rpclient.feature.promptpreset.presentation.PromptPresetLoadS
 import me.kafuuneko.rpclient.feature.promptpreset.presentation.PromptPresetSectionState
 import me.kafuuneko.rpclient.feature.promptpreset.presentation.PromptPresetUiIntent
 import me.kafuuneko.rpclient.feature.promptpreset.presentation.PromptPresetUiState
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppInputDialog
 import me.kafuuneko.rpclient.ui.dialog.AppPromptEditorDialog
 import me.kafuuneko.rpclient.ui.dialog.DialogBadgeTone
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
+import me.kafuuneko.rpclient.ui.theme.AccentPinkColor
 import me.kafuuneko.rpclient.ui.theme.AccentSkyColor
 import me.kafuuneko.rpclient.ui.theme.AccentVioletColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
@@ -746,7 +748,7 @@ private fun PromptPresetCategory.icon(): ImageVector = when (this) {
 }
 
 private fun PromptPresetCategory.accentColor(): Color = when (this) {
-    PromptPresetCategory.ImageCaption -> AccentSkyColor
+    PromptPresetCategory.ImageCaption -> AccentPinkColor
     PromptPresetCategory.Basic -> AccentIndigoColor
     PromptPresetCategory.Generation -> AccentVioletColor
     PromptPresetCategory.Memory -> AccentEmeraldColor
@@ -806,17 +808,28 @@ private fun EditPromptDialog(
     onSave: () -> Unit,
 ) {
     val field = promptPresetField(dialogState.type)
-    val errorMessage =
-        if (dialogState.hasInvalidRequiredMacro && dialogState.requiredMacro == null) {
+    // 按字段类型映射精准校验提示，避免纯文本生成提示词误报排版宏规则错误。
+    val errorMessage = when {
+        !dialogState.hasInvalidRequiredMacro -> null
+        dialogState.type == PromptType.ImageCaptionPrompt -> {
+            stringResource(R.string.image_caption_prompt_empty)
+        }
+
+        dialogState.type == PromptType.ImageCaptionInjection ||
+            dialogState.type == PromptType.ImageCaptionItem ||
+            dialogState.type == PromptType.ImageReferenceFormat -> {
             stringResource(R.string.image_caption_invalid)
-        } else if (dialogState.hasInvalidRequiredMacro && dialogState.requiredMacro != null) {
+        }
+
+        dialogState.requiredMacros.isNotEmpty() -> {
             stringResource(
                 R.string.prompt_raw_summary_format_requires_macro,
-                dialogState.requiredMacro
+                dialogState.requiredMacros.first(),
             )
-        } else {
-            null
         }
+
+        else -> null
+    }
 
     // 字段只提供标题、只读态与必填校验，实时字数、全屏切换和撤销由共享编辑器承载。
     AppPromptEditorDialog(
@@ -828,8 +841,7 @@ private fun EditPromptDialog(
         onValueChange = onChange,
         defaultValue = dialogState.defaultText,
         availableMacros = dialogState.availableMacros,
-        requiredMacro = dialogState.requiredMacro,
-        example = dialogState.example,
+        requiredMacros = dialogState.requiredMacros,
         errorMessage = errorMessage,
         readOnly = dialogState.readOnly,
         onCopyRequest = { onCopy() },

@@ -2103,6 +2103,7 @@ Gagal: %2$d</string>
     <string name="settings_mcp_summary">%1$d / %2$d server aktif</string>
     <string name="settings_mcp_summary_pending">%1$d aktif · %2$d menunggu tinjauan</string>
     <string name="settings_image_send_custom_summary">Kustom · %1$s KiB · %2$s×%3$s</string>
+    <string name="settings_image_send_with_captions">%1$s · Deskripsi gambar aktif</string>
     <string name="settings_world_info_cap_unlimited">Tak terbatas</string>
     <string name="vector_empty_title">Belum ada API embedding</string>
     <string name="vector_empty_desc">Tambahkan endpoint embedding yang kompatibel dengan OpenAI untuk mengaktifkan pencarian semantik buku dunia.</string>
@@ -2135,6 +2136,8 @@ Gagal: %2$d</string>
     <string name="image_load_failed">Gagal memuat gambar</string>
     <string name="image_unsupported_source">Sumber gambar tidak didukung</string>
     <string name="image_insert_markdown_ref">Sisipkan referensi gambar</string>
+    <string name="image_send_mode_section">Mode pengiriman</string>
+    <string name="image_send_help_title">Bantuan pengiriman gambar</string>
     <string name="image_caption_title">Deskripsi gambar</string>
     <string name="image_caption_recognition">Pengenalan gambar</string>
     <string name="image_caption_layout">Tata letak pesan</string>
@@ -2142,7 +2145,8 @@ Gagal: %2$d</string>
     <string name="image_caption_injection">Blok deskripsi</string>
     <string name="image_caption_item">Entri deskripsi</string>
     <string name="image_caption_reference">Referensi gambar</string>
-    <string name="image_caption_invalid">Masukkan prompt. Gunakan hanya makro yang tercantum dan setiap makro wajib tepat sekali.</string>
+    <string name="image_caption_prompt_empty">Masukkan prompt.</string>
+    <string name="image_caption_invalid">Gunakan hanya makro yang tercantum dan setiap makro wajib tepat sekali.</string>
     <string name="image_caption_failure">Pesan %1$d, gambar %2$d tidak dapat dideskripsikan. Periksa model visual atau edit deskripsi.</string>
     <string name="image_caption_model">Model visual</string>
     <string name="image_caption_clear">Hapus cache deskripsi</string>
@@ -2153,8 +2157,6 @@ Gagal: %2$d</string>
     <string name="image_caption_retry_hint">Kirim gambar ini ke %1$s? Biaya mungkin berlaku. Tinjau hasilnya sebelum menyimpan.</string>
     <string name="image_caption_limit">Gunakan hingga 4096 karakter.</string>
     <string name="image_caption_error">Tidak dapat memperbarui deskripsi. Periksa gambar dan pengaturan model.</string>
-    <string name="image_caption_manual">Diedit manual</string>
-    <string name="image_caption_auto">Dibuat oleh model</string>
     <string name="image_caption_empty">Tambah deskripsi</string>
     <string name="image_caption_processing">Mendeskripsikan gambar…</string>
     <string name="image_caption_output_limit">Model visual mencapai batas keluaran. Penalaran juga memakai kuota ini. Naikkan batas token keluaran model lalu coba lagi.</string>

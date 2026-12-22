@@ -2103,6 +2103,7 @@ Thất bại: %2$d</string>
     <string name="settings_mcp_summary">Đã bật %1$d / %2$d máy chủ</string>
     <string name="settings_mcp_summary_pending">Đã bật %1$d máy chủ · %2$d chờ duyệt</string>
     <string name="settings_image_send_custom_summary">Tùy chỉnh · %1$s KiB · %2$s×%3$s</string>
+    <string name="settings_image_send_with_captions">%1$s · Đã bật mô tả ảnh</string>
     <string name="settings_world_info_cap_unlimited">Không giới hạn</string>
     <string name="vector_empty_title">Chưa có API nhúng</string>
     <string name="vector_empty_desc">Thêm điểm cuối nhúng tương thích OpenAI để bật truy xuất ngữ nghĩa cho sổ thế giới.</string>
@@ -2135,6 +2136,8 @@ Thất bại: %2$d</string>
     <string name="image_load_failed">Không thể tải hình ảnh</string>
     <string name="image_unsupported_source">Nguồn hình ảnh không được hỗ trợ</string>
     <string name="image_insert_markdown_ref">Chèn tham chiếu hình ảnh</string>
+    <string name="image_send_mode_section">Chế độ gửi</string>
+    <string name="image_send_help_title">Hướng dẫn gửi ảnh</string>
     <string name="image_caption_title">Mô tả ảnh</string>
     <string name="image_caption_recognition">Nhận dạng</string>
     <string name="image_caption_layout">Bố cục tin nhắn</string>
@@ -2142,7 +2145,8 @@ Thất bại: %2$d</string>
     <string name="image_caption_injection">Khối mô tả</string>
     <string name="image_caption_item">Mục mô tả</string>
     <string name="image_caption_reference">Tham chiếu ảnh</string>
-    <string name="image_caption_invalid">Nhập lời nhắc. Chỉ dùng các biến trong danh sách và dùng mỗi biến bắt buộc đúng một lần.</string>
+    <string name="image_caption_prompt_empty">Nhập lời nhắc.</string>
+    <string name="image_caption_invalid">Chỉ dùng các biến trong danh sách và dùng mỗi biến bắt buộc đúng một lần.</string>
     <string name="image_caption_failure">Tin nhắn %1$d, không thể mô tả ảnh %2$d. Kiểm tra mô hình thị giác hoặc sửa mô tả.</string>
     <string name="image_caption_model">Mô hình thị giác</string>
     <string name="image_caption_clear">Xóa bộ nhớ đệm mô tả</string>
@@ -2153,8 +2157,6 @@ Thất bại: %2$d</string>
     <string name="image_caption_retry_hint">Gửi ảnh này đến %1$s? Có thể phát sinh phí. Hãy xem lại trước khi lưu.</string>
     <string name="image_caption_limit">Tối đa 4096 ký tự.</string>
     <string name="image_caption_error">Không thể cập nhật mô tả. Kiểm tra ảnh và cài đặt mô hình.</string>
-    <string name="image_caption_manual">Sửa thủ công</string>
-    <string name="image_caption_auto">Do mô hình tạo</string>
     <string name="image_caption_empty">Thêm mô tả</string>
     <string name="image_caption_processing">Đang mô tả ảnh…</string>
     <string name="image_caption_output_limit">Mô hình thị giác đã đạt giới hạn đầu ra, bao gồm cả suy luận. Hãy tăng số token đầu ra tối đa của mô hình rồi thử lại.</string>
