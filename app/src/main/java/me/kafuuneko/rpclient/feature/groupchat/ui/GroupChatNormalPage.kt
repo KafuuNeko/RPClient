@@ -201,11 +201,16 @@ internal fun GroupChatNormalPage(
                 },
             )
             Column(modifier = Modifier.fillMaxWidth()) {
-                AgentPendingTasks(state.agentState) {
-                    emitIntent(
-                        GroupChatUiIntent.AgentAction(it)
-                    )
-                }
+                val suppressFailedAgentCard = generating
+                    || state.dialogState is GroupChatDialogState.GenerationFailure
+                    || state.dialogState is GroupChatDialogState.ModelSettingsGuide
+                AgentPendingTasks(
+                    state = state.agentState,
+                    suppressFailedCard = suppressFailedAgentCard,
+                    emit = { action ->
+                        emitIntent(GroupChatUiIntent.AgentAction(action))
+                    },
+                )
                 Composer(
                     draft = conversation.inputDraft,
                     generating = generating,

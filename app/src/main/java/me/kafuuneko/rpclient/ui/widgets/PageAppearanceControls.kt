@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
 import me.kafuuneko.rpclient.libs.appearance.surfaceOpacity
 import me.kafuuneko.rpclient.ui.theme.LocalAppDarkTheme
 import me.kafuuneko.rpclient.ui.theme.LocalDialogControlOpacity
@@ -55,7 +56,7 @@ fun PageFilterChip(
     border: BorderStroke? = FilterChipDefaults.filterChipBorder(enabled, selected),
     interactionSource: MutableInteractionSource? = null,
 ) {
-    val opacity = generalOpacity(LocalGeneralSurfaceKind.current)
+    val opacity = controlSurfaceOpacity()
     val color = (border?.brush as? SolidColor)?.value
     val outline = if (opacity < 1f && color != null) BorderStroke(
         width = border.width,
@@ -99,7 +100,7 @@ fun pageFilterChipColors(
     selectedLeadingIconColor: Color = Color.Unspecified,
     selectedTrailingIconColor: Color = Color.Unspecified,
 ): SelectableChipColors {
-    val opacity = generalOpacity(LocalGeneralSurfaceKind.current)
+    val opacity = controlSurfaceOpacity()
     // 完全透明时通过强调文字保留选中反馈；不对整个控件使用 alpha。
     return FilterChipDefaults.filterChipColors(
         containerColor = containerColor.copy(alpha = containerColor.alpha * opacity),
@@ -181,10 +182,7 @@ fun pageSliderColors(colors: SliderColors = SliderDefaults.colors()): SliderColo
 /** 输入框底板和描边继承所属栏位；弹窗优先使用独立控件参数，文字与标签保持原色。 */
 @Composable
 fun pageOutlinedTextFieldColors(colors: TextFieldColors = OutlinedTextFieldDefaults.colors()): TextFieldColors {
-    // 会话及故事编辑页自行绘制底板，未启用通用容器装饰时仍需读取页面区域参数。
-    val opacity = (LocalDialogControlOpacity.current
-        ?: LocalPageBackground.current?.settings?.surfaceOpacity(LocalGeneralSurfaceKind.current)
-        ?: 1f).coerceAtLeast(MIN_INTERACTIVE_SURFACE_OPACITY)
+    val opacity = controlSurfaceOpacity().coerceAtLeast(MIN_INTERACTIVE_SURFACE_OPACITY)
     return colors.copy(
         focusedContainerColor = colors.focusedContainerColor.copy(alpha = colors.focusedContainerColor.alpha * opacity),
         unfocusedContainerColor = colors.unfocusedContainerColor.copy(alpha = colors.unfocusedContainerColor.alpha * opacity),
@@ -340,6 +338,17 @@ internal fun pageTranslucentSecondaryTextColor(opacity: Float): Color {
         fraction = variantRatio,
     )
 }
+
+/**
+ * 读取交互控件所属栏位的不透明度，弹窗优先使用独立控件参数。
+ * - 会话及故事编辑页自行绘制底板且未启用通用容器装饰，仍需直接读取页面区域参数，避免高透明下按钮与筛选项保持实色。
+ */
+@Composable
+internal fun controlSurfaceOpacity(
+    kind: PageSurfaceKind = LocalGeneralSurfaceKind.current,
+): Float = LocalDialogControlOpacity.current
+    ?: LocalPageBackground.current?.settings?.surfaceOpacity(kind)
+    ?: 1f
 
 /** 交互轨道和输入边框最多衰减 90%，避免内容区完全透明时失去操作边界。 */
 @Composable

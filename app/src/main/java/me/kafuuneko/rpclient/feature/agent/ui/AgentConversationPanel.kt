@@ -8,6 +8,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -45,9 +48,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -59,6 +64,7 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionKind
 import me.kafuuneko.rpclient.feature.agent.model.AgentStepItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentStepKind
+import me.kafuuneko.rpclient.feature.agent.model.AgentStepStatus
 import me.kafuuneko.rpclient.feature.agent.model.AgentTaskItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallStatus
@@ -160,20 +166,24 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
 /**
  * 筛选需要展示在输入栏上方的待处理任务。
  * - 优先展示等待用户输入或确认的活动任务，不与历史错误卡混排。
- * - 无等待任务时仅当最近一次运行是未绑定正文的异常终态且未被关闭时展示该单条记录，避免历史旧错误反复堆叠。
+ * - 无等待任务时仅检查最近一次运行，避免历史旧错误反复堆叠。
+ * - 无工具调用的手动取消不再弹出独立卡片，生成中及前台失败弹窗展示期间暂不浮现失败卡。
  *
  * @param state 按创建时间倒序排列的 Agent 面板状态。
+ * @param suppressFailedCard 是否暂时抑制未绑定的失败卡片。
  * @return 待在输入栏上方展示的任务列表。
  */
-internal fun selectPendingAgentTasks(state: AgentUiState): List<AgentTaskItem> {
+internal fun selectPendingAgentTasks(
+    state: AgentUiState,
+    suppressFailedCard: Boolean = false,
+): List<AgentTaskItem> {
     val waitingTasks = state.tasks.filter { task -> task.messageId == null && task.waiting }
     if (waitingTasks.isNotEmpty()) return waitingTasks
     val latest = state.tasks.firstOrNull() ?: return emptyList()
-    return if (latest.canDismiss && latest.id !in state.dismissedRunIds) {
-        listOf(latest)
-    } else {
-        emptyList()
-    }
+    if (!latest.canDismiss || latest.id in state.dismissedRunIds) return emptyList()
+    if (latest.runState == AgentRunState.Cancelled && latest.toolCalls == 0) return emptyList()
+    if (suppressFailedCard && latest.runState == AgentRunState.Failed) return emptyList()
+    return listOf(latest)
 }
 
 /**
@@ -181,15 +191,20 @@ internal fun selectPendingAgentTasks(state: AgentUiState): List<AgentTaskItem> {
  * - 生成中的正文与已绑定消息的任务由对应聊天气泡承载。
  *
  * @param state 当前页面持有的展示状态。
+ * @param suppressFailedCard 生成中或前台失败弹窗展示期间抑制重复的失败卡片。
  * @param emit 将用户操作交回页面处理的回调。
  */
 @Composable
 fun AgentPendingTasks(
     state: AgentUiState,
-    emit: (AgentUiAction) -> Unit
+    suppressFailedCard: Boolean = false,
+    emit: (AgentUiAction) -> Unit,
 ) {
     // 同一轮可能有多个待处理调用，面板保留各自的任务身份。
-    val tasks = selectPendingAgentTasks(state)
+    val tasks = selectPendingAgentTasks(
+        state = state,
+        suppressFailedCard = suppressFailedCard,
+    )
     if (tasks.isEmpty()) return
     Column(
         modifier = Modifier
@@ -261,6 +276,11 @@ fun AgentTaskCard(
                 task = task,
                 expanded = expanded,
                 onToggle = { emit(AgentUiAction.ToggleTask(task.id)) },
+                onDismiss = if (!embeddedInBubble && task.canDismiss) {
+                    { emit(AgentUiAction.DismissTask(task.id)) }
+                } else {
+                    null
+                },
             )
             task.reasonRes?.let { reasonRes ->
                 Text(
@@ -285,12 +305,11 @@ fun AgentTaskCard(
                     emit = emit,
                 )
             } else if (task.waiting) {
-                PageOutlinedButton(onClick = { emit(AgentUiAction.Cancel) }) {
+                PageOutlinedButton(
+                    onClick = { emit(AgentUiAction.Cancel) },
+                    shape = RoundedCornerShape(12.dp),
+                ) {
                     Text(stringResource(R.string.agent_clear_waiting))
-                }
-            } else if (!embeddedInBubble && task.canDismiss) {
-                PageOutlinedButton(onClick = { emit(AgentUiAction.DismissTask(task.id)) }) {
-                    Text(stringResource(R.string.close))
                 }
             }
         }
@@ -335,12 +354,13 @@ private fun AgentTaskSurface(
     }
 }
 
-/** 渲染单行折叠头，实时反映当前活跃工具或已完成调用数。 */
+/** 渲染单行折叠头，实时反映当前活跃工具或已完成调用数，可关闭卡片在右侧提供紧凑关闭入口。 */
 @Composable
 private fun AgentTaskCardHeader(
     task: AgentTaskItem,
     expanded: Boolean,
     onToggle: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
 ) {
     // 先确定当前运行状态及摘要，折叠卡仍需传达等待或失败。
     val summary = agentTaskHeaderSummary(task)
@@ -352,59 +372,89 @@ private fun AgentTaskCardHeader(
     }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        when {
-            isRunning -> CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.primary,
-            )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onToggle)
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when {
+                isRunning -> CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
 
-            task.waiting -> Icon(
-                imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
-                contentDescription = null,
+                task.waiting -> Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+
+                task.runState == AgentRunState.Completed -> Icon(
+                    imageVector = if (task.toolCalls > 0) Icons.Rounded.Build else Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                    modifier = Modifier.size(15.dp),
+                )
+
+                else -> Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = if (task.runState == AgentRunState.Failed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Text(
+                text = summary,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                contentDescription = stringResource(if (expanded) R.string.agent_collapse else R.string.agent_expand),
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-
-            task.runState == AgentRunState.Completed -> Icon(
-                imageVector = if (task.toolCalls > 0) Icons.Rounded.Build else Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                modifier = Modifier.size(15.dp),
-            )
-
-            else -> Icon(
-                imageVector = Icons.Rounded.ErrorOutline,
-                contentDescription = null,
-                tint = if (task.runState == AgentRunState.Failed) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
-        Text(
-            text = summary,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = titleColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Icon(
-            imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-            contentDescription = stringResource(if (expanded) R.string.agent_collapse else R.string.agent_expand),
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
+        // 关闭按钮独立于折叠点击区域，避免折叠态单行卡片增加额外底栏高度和描边视觉负担。
+        if (onDismiss != null) {
+            val closeLabel = stringResource(R.string.close)
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = closeLabel,
+                        onClick = onDismiss,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = closeLabel,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 }
 
@@ -514,23 +564,59 @@ private fun AgentStepTimelineRows(step: AgentStepItem) {
         }
         return
     }
+    val terminalStatusLabel = when (step.status) {
+        AgentStepStatus.Failed -> R.string.agent_state_failed to MaterialTheme.colorScheme.error.copy(
+            alpha = 0.85f,
+        )
+
+        AgentStepStatus.Cancelled -> R.string.agent_state_cancelled to MaterialTheme.colorScheme.onSurfaceVariant.copy(
+            alpha = 0.65f,
+        )
+
+        AgentStepStatus.Interrupted -> R.string.agent_state_interrupted to MaterialTheme.colorScheme.onSurfaceVariant.copy(
+            alpha = 0.65f,
+        )
+
+        AgentStepStatus.Running, AgentStepStatus.Completed -> null
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        if (step.completed) {
-            Icon(
+        when (step.status) {
+            AgentStepStatus.Running -> CircularProgressIndicator(
+                modifier = Modifier.size(12.dp),
+                strokeWidth = 1.6.dp,
+                color = MaterialTheme.colorScheme.primary,
+            )
+
+            AgentStepStatus.Completed -> Icon(
                 imageVector = Icons.Rounded.CheckCircleOutline,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
                 modifier = Modifier.size(14.dp),
             )
-        } else {
-            CircularProgressIndicator(
-                modifier = Modifier.size(12.dp),
-                strokeWidth = 1.6.dp,
-                color = MaterialTheme.colorScheme.primary,
+
+            AgentStepStatus.Failed -> Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(14.dp),
+            )
+
+            AgentStepStatus.Cancelled -> Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
+                modifier = Modifier.size(14.dp),
+            )
+
+            AgentStepStatus.Interrupted -> Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
+                modifier = Modifier.size(14.dp),
             )
         }
         Text(
@@ -541,11 +627,18 @@ private fun AgentStepTimelineRows(step: AgentStepItem) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        step.tokens?.takeIf { it > 0L }?.let { tokens ->
+        val tokens = step.tokens?.takeIf { it > 0L }
+        if (tokens != null) {
             Text(
                 text = formatCompactTokens(tokens),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            )
+        } else if (terminalStatusLabel != null) {
+            Text(
+                text = stringResource(terminalStatusLabel.first),
+                style = MaterialTheme.typography.labelSmall,
+                color = terminalStatusLabel.second,
             )
         }
     }
@@ -560,6 +653,8 @@ private fun AgentToolCallRow(call: AgentToolCallItem) {
         AgentToolCallStatus.Failed -> R.string.agent_tool_status_failed to MaterialTheme.colorScheme.error
         AgentToolCallStatus.WaitingForUser -> R.string.agent_tool_status_waiting to MaterialTheme.colorScheme.tertiary
         AgentToolCallStatus.Unknown -> R.string.agent_tool_status_unknown to MaterialTheme.colorScheme.onSurfaceVariant
+        AgentToolCallStatus.Cancelled -> R.string.agent_state_cancelled to MaterialTheme.colorScheme.onSurfaceVariant
+        AgentToolCallStatus.Expired -> R.string.agent_state_expired to MaterialTheme.colorScheme.onSurfaceVariant
         AgentToolCallStatus.Completed -> when (call.writeDisposition) {
             AgentWriteDisposition.Committed -> R.string.agent_tool_write_committed to MaterialTheme.colorScheme.primary
             AgentWriteDisposition.EvidenceRejected -> R.string.agent_proposal_evidence to MaterialTheme.colorScheme.onSurfaceVariant
@@ -589,14 +684,28 @@ private fun AgentToolCallRow(call: AgentToolCallItem) {
                 modifier = Modifier.size(14.dp),
             )
 
-            AgentToolCallStatus.WaitingForUser -> Icon(
+            AgentToolCallStatus.WaitingForUser, AgentToolCallStatus.Expired -> Icon(
                 imageVector = Icons.Rounded.Schedule,
                 contentDescription = null,
                 tint = statusColor,
                 modifier = Modifier.size(14.dp),
             )
 
-            else -> Icon(
+            AgentToolCallStatus.Unknown -> Icon(
+                imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                contentDescription = null,
+                tint = statusColor,
+                modifier = Modifier.size(14.dp),
+            )
+
+            AgentToolCallStatus.Cancelled -> Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = null,
+                tint = statusColor,
+                modifier = Modifier.size(14.dp),
+            )
+
+            AgentToolCallStatus.Completed -> Icon(
                 imageVector = Icons.Rounded.CheckCircleOutline,
                 contentDescription = null,
                 tint = statusColor,
@@ -727,7 +836,10 @@ private fun AgentConfirmationControls(question: AgentQuestionItem, emit: (AgentU
             )
         }
     }
-    PageOutlinedButton(onClick = { emit(AgentUiAction.Cancel) }) {
+    PageOutlinedButton(
+        onClick = { emit(AgentUiAction.Cancel) },
+        shape = RoundedCornerShape(12.dp),
+    ) {
         Text(stringResource(R.string.agent_cancel_task))
     }
 }
@@ -1016,13 +1128,13 @@ private fun AgentTaskCardExpandedPreview() {
             steps = listOf(
                 AgentStepItem(
                     kindRes = R.string.agent_step_model,
-                    completed = true,
+                    status = AgentStepStatus.Completed,
                     kind = AgentStepKind.Model,
                     tokens = 7200L,
                 ),
                 AgentStepItem(
                     kindRes = R.string.agent_step_tools,
-                    completed = true,
+                    status = AgentStepStatus.Completed,
                     kind = AgentStepKind.Tools,
                     toolCalls = listOf(
                         AgentToolCallItem(
@@ -1041,7 +1153,7 @@ private fun AgentTaskCardExpandedPreview() {
                 ),
                 AgentStepItem(
                     kindRes = R.string.agent_step_model,
-                    completed = true,
+                    status = AgentStepStatus.Completed,
                     kind = AgentStepKind.Model,
                     tokens = 7600L,
                 ),

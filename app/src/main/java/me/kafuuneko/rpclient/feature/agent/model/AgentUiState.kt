@@ -97,14 +97,30 @@ enum class AgentStepKind {
     Compaction,
 }
 
+/** 运行步骤的可视化执行状态，确保终态运行中的未完成步骤不再显示为加载中。 */
+enum class AgentStepStatus {
+    Running,
+
+    Completed,
+
+    Failed,
+
+    Cancelled,
+
+    Interrupted,
+}
+
 /** 运行中的单个步骤摘要及该步内的工具调用明细。 */
 data class AgentStepItem(
     @param:StringRes val kindRes: Int,
-    val completed: Boolean,
+    val status: AgentStepStatus = AgentStepStatus.Completed,
     val kind: AgentStepKind = AgentStepKind.Model,
     val tokens: Long? = null,
     val toolCalls: List<AgentToolCallItem> = emptyList(),
-)
+) {
+    val completed: Boolean
+        get() = status == AgentStepStatus.Completed
+}
 
 /** 单次工具调用的脱敏展示状态，不包含参数或原始返回。 */
 data class AgentToolCallItem(
@@ -129,6 +145,10 @@ enum class AgentToolCallStatus {
     WaitingForUser,
 
     Unknown,
+
+    Cancelled,
+
+    Expired,
 }
 
 /** 本地写入工具的提案或提交状态。 */

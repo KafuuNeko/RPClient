@@ -262,7 +262,14 @@ internal fun ChatNormalPage(
             state = state.imageState,
             emit = { action -> ChatUiIntent.ImageAction(action).emit() },
         )
-        AgentPendingTasks(state.agentState) { ChatUiIntent.AgentAction(it).emit() }
+        val suppressFailedAgentCard = generationState.isGenerating()
+            || state.dialogState is ChatDialogState.GenerationFailure
+            || state.dialogState is ChatDialogState.ModelSettingsGuide
+        AgentPendingTasks(
+            state = state.agentState,
+            suppressFailedCard = suppressFailedAgentCard,
+            emit = { action -> ChatUiIntent.AgentAction(action).emit() },
+        )
         ChatInputBar(
             draft = conversation.inputDraft,
             writingState = conversation.writingState,

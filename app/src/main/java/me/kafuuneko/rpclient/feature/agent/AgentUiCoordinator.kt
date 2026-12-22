@@ -18,14 +18,17 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
 import me.kafuuneko.rpclient.libs.regex.RegexMessageSource
 import me.kafuuneko.rpclient.libs.room.entity.AgentRun
+import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
@@ -261,8 +264,14 @@ class AgentUiCoordinator(
         action: AgentUiAction,
     ): AgentUiState = when (action) {
         AgentUiAction.Cancel -> {
+            val waitingRunId = state.tasks.firstOrNull { it.waiting && it.messageId == null }?.id
             mManager().stop(conversation)
-            load(conversation, state)
+            val cancelled = dismissCleanCancelledWaiting(
+                conversation = conversation,
+                state = state,
+                runId = waitingRunId,
+            )
+            load(conversation, cancelled)
         }
 
         is AgentUiAction.DismissTask -> {
@@ -319,6 +328,70 @@ class AgentUiCoordinator(
      */
     suspend fun stopActive(conversation: ConversationRef): Boolean =
         hasActiveRun(conversation) && mManager().stop(conversation)
+
+    /**
+     * 在内存中同步标记最近一次未绑定正文且无工具调用的失败任务为已关闭，避免关闭前台错误弹窗时闪出重复卡片。
+     *
+     * @param state 当前页面持有的 Agent 展示状态。
+     * @return 若最新任务满足收起条件则返回追加关闭标记后的状态，否则返回原状态。
+     */
+    fun markZeroToolFailureDismissedLocally(state: AgentUiState): AgentUiState {
+        val latest = state.tasks.firstOrNull() ?: return state
+        val shouldDismiss = latest.messageId == null
+            && latest.runState == AgentRunState.Failed
+            && latest.toolCalls == 0
+        if (!shouldDismiss) return state
+        return state.copy(
+            dismissedRunIds = state.dismissedRunIds + latest.id,
+            expandedRunIds = state.expandedRunIds - latest.id,
+        )
+    }
+
+    /**
+     * 持久化清理已被前台失败弹窗承接且无工具调用的孤儿失败运行，避免用户重进页面后再次看到重复卡片。
+     * - 仅当最新运行未绑定正文、处于失败态且未调用任何工具时清理；含工具调用的失败记录保留供回溯。
+     *
+     * @param conversation 当前单聊或群聊的唯一标识。
+     */
+    suspend fun dismissHandledZeroToolFailure(conversation: ConversationRef) {
+        val latest = mRuns.observe(conversation).first().firstOrNull() ?: return
+        val shouldDismiss = latest.messageId == null
+            && latest.state == AgentRunState.Failed
+            && latest.toolCalls == 0
+        if (!shouldDismiss) return
+        mRuns.dismissOrphanRuns(conversation)
+    }
+
+    /**
+     * 用户在等待卡主动取消时，若未产生已提交写入或未知结果的外部调用，则一键清理孤儿运行。
+     *
+     * @param conversation 当前单聊或群聊身份引用。
+     * @param state 取消操作触发时的面板状态。
+     * @param runId 取消前处于等待态的运行标识。
+     * @return 若已清理则更新内存关闭标记后的状态，否则返回原状态。
+     */
+    private suspend fun dismissCleanCancelledWaiting(
+        conversation: ConversationRef,
+        state: AgentUiState,
+        runId: String?,
+    ): AgentUiState {
+        if (runId == null) return state
+        val run = mRuns.get(runId) ?: return state
+        if (run.messageId != null || run.state != AgentRunState.Cancelled) return state
+        // 核对持久化调用记录，存在外部不确定结果或已提交写入时保留卡片供用户确认。
+        val invocations = mRuns.invocations(runId)
+        val hasImportantSideEffect = invocations.any { invocation ->
+            invocation.state == ToolInvocationState.UnknownOutcome
+                || invocation.writeDisposition == ToolWriteDisposition.Committed.name
+                || invocation.proposalOutcome == ProposalOutcome.Applied.name
+        }
+        if (hasImportantSideEffect) return state
+        mRuns.dismissOrphanRuns(conversation)
+        return state.copy(
+            dismissedRunIds = state.dismissedRunIds + runId,
+            expandedRunIds = state.expandedRunIds - runId,
+        )
+    }
 
     /** 发送新消息可以舍弃等待中的问题，正在执行的任务保持会话独占。 */
     internal suspend fun replaceWaiting(conversation: ConversationRef) {

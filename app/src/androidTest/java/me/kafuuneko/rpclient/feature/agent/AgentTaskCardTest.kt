@@ -22,6 +22,7 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionKind
 import me.kafuuneko.rpclient.feature.agent.model.AgentStepItem
+import me.kafuuneko.rpclient.feature.agent.model.AgentStepStatus
 import me.kafuuneko.rpclient.feature.agent.model.AgentTaskItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallStatus
@@ -106,8 +107,8 @@ class AgentTaskCardTest {
                 active = false, waiting = false, runState = AgentRunState.Completed,
                 steps = listOf(
                     AgentStepItem(
-                        R.string.agent_step_tools,
-                        true,
+                        kindRes = R.string.agent_step_tools,
+                        status = AgentStepStatus.Completed,
                         toolCalls = listOf(roll)
                     )
                 )

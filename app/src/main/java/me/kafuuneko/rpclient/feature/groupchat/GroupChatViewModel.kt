@@ -192,6 +192,7 @@ class GroupChatViewModel :
     private val mAgentManager by inject<AgentRunManager>()
     private val mAgentRuntime by inject<GroupChatAgentRuntime>()
     private var mAgentBatchEnabled = false
+    private var mHasForegroundAgentFailureDialog = false
     private var mAgentPanelState = AgentUiState()
     private var mAgentObservation: Job? = null
 
@@ -353,6 +354,7 @@ class GroupChatViewModel :
             val waitingSpeakerId = ui.agentState.tasks.firstOrNull { it.waiting }?.characterId
             val speakerName = ui.members.firstOrNull { it.id == waitingSpeakerId }?.name ?: ui.title
             mAgentBatchEnabled = true
+            mHasForegroundAgentFailureDialog = false
             val submittedRunId = ui.agentState.question?.runId
             // 提交确认或回答后立即收起等待卡并进入生成态，避免短暂闪现清除等待按钮并同步跟底。
             mAgentPanelState = mAgentPanelState.copy(
@@ -507,6 +509,7 @@ class GroupChatViewModel :
             return
         }
         // 立即关闭失败弹窗并切入生成态，避免点击重试后弹窗停留一帧。
+        mHasForegroundAgentFailureDialog = false
         uiState.copy(
             dialogState = GroupChatDialogState.None,
             conversationState = uiState.conversationState.copy(
@@ -605,6 +608,7 @@ class GroupChatViewModel :
                 showModelSettings = guide != null,
             )
         }
+        mHasForegroundAgentFailureDialog = mAgentBatchEnabled
         refreshState(
             generationState = GroupChatGenerationState.Failed(
                 message = failure.message,
@@ -1617,8 +1621,15 @@ class GroupChatViewModel :
         // 从网络故障弹窗前往授权时，保留原弹窗和重试目标，返回后可继续本轮。
         val failureDialog = uiState.dialogState as? GroupChatDialogState.GenerationFailure
         if (failureDialog?.showModelSettings != true) {
+            val dismissingFailureDialog = failureDialog != null
+                || uiState.dialogState is GroupChatDialogState.ModelSettingsGuide
             mReplyRetryContext = null
             mAgentResumeRetry = null
+            val nextAgentState = if (dismissingFailureDialog) {
+                consumeForegroundAgentFailure(sessionId = mSessionId)
+            } else {
+                uiState.agentState
+            }
             val conversation = uiState.conversationState
             val nextGenerationState =
                 if (conversation.generationState is GroupChatGenerationState.Failed) {
@@ -1627,6 +1638,7 @@ class GroupChatViewModel :
                     conversation.generationState
                 }
             uiState.copy(
+                agentState = nextAgentState,
                 dialogState = GroupChatDialogState.None,
                 conversationState = conversation.copy(generationState = nextGenerationState),
             ).setup()
@@ -2153,6 +2165,7 @@ class GroupChatViewModel :
     @UiIntentObserver(GroupChatUiIntent.StopGeneration::class)
     private suspend fun onStopGeneration() {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
+        mHasForegroundAgentFailureDialog = false
         val stopped =
             mSessionId?.let { mAgentCoordinator.stopActive(ConversationRef.Group(it)) } == true
         val generation = uiState.conversationState.generationState
@@ -3297,9 +3310,12 @@ class GroupChatViewModel :
         // 用户退出失败引导时才清除待恢复的发言批次，普通弹窗保留生成状态。
         val shouldResetFailure = uiState.dialogState is GroupChatDialogState.GenerationFailure
             || uiState.dialogState is GroupChatDialogState.ModelSettingsGuide
-        if (shouldResetFailure) {
+        val nextAgentState = if (shouldResetFailure) {
             mReplyRetryContext = null
             mAgentResumeRetry = null
+            consumeForegroundAgentFailure(sessionId = mSessionId)
+        } else {
+            uiState.agentState
         }
         val nextGenerationState = if (shouldResetFailure
             && uiState.conversationState.generationState is GroupChatGenerationState.Failed
@@ -3309,11 +3325,32 @@ class GroupChatViewModel :
             uiState.conversationState.generationState
         }
         uiState.copy(
+            agentState = nextAgentState,
             dialogState = GroupChatDialogState.None,
             conversationState = uiState.conversationState.copy(
                 generationState = nextGenerationState,
             ),
         ).setup()
+    }
+
+    /**
+     * 在用户关闭或放弃前台 Agent 失败弹窗时，收起并异步清理无工具调用的孤儿失败运行。
+     * - 弹窗打开期间不删除记录，避免破坏群聊重试的批次配额累计；含工具调用的失败记录保留供回溯。
+     *
+     * @param sessionId 当前群聊会话 ID。
+     * @return 同步更新内存关闭标记后的 Agent 状态。
+     */
+    private fun consumeForegroundAgentFailure(sessionId: Long?): AgentUiState {
+        if (!mHasForegroundAgentFailureDialog) return mAgentPanelState
+        mHasForegroundAgentFailureDialog = false
+        val updated = mAgentCoordinator.markZeroToolFailureDismissedLocally(mAgentPanelState)
+        mAgentPanelState = updated
+        if (sessionId != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                mAgentCoordinator.dismissHandledZeroToolFailure(ConversationRef.Group(sessionId))
+            }
+        }
+        return updated
     }
 
     /**
@@ -3336,6 +3373,7 @@ class GroupChatViewModel :
         truncateFingerprint: String? = null,
         resumeRetry: GroupReplyRetry? = null,
     ) {
+        mHasForegroundAgentFailureDialog = false
         clearReplyRetry()
         // 在串行意图内完成准入。页面 Job 只等待已登记的 Agent 批次或执行普通批次。
         val batch: GroupChatReplyBatch

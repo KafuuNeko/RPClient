@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionKind
 import me.kafuuneko.rpclient.feature.agent.model.AgentStepItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentStepKind
+import me.kafuuneko.rpclient.feature.agent.model.AgentStepStatus
 import me.kafuuneko.rpclient.feature.agent.model.AgentTaskItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallStatus
@@ -64,7 +65,10 @@ class AgentTaskPresenter(
                 }
                 AgentStepItem(
                     kindRes = kindRes,
-                    completed = step.completedAt != null,
+                    status = resolveAgentStepStatus(
+                        completedAt = step.completedAt,
+                        runState = run.state,
+                    ),
                     kind = kind,
                     tokens = step.actualTokens,
                     toolCalls = stepTools,
@@ -162,14 +166,11 @@ class AgentTaskPresenter(
                 R.string.tool_settings_deleted_external_tool
             } else R.string.agent_step_tools
         val label = customLabels[invocation.toolId]
-        // 映射调用状态与写入处置标记，不暴露任何参数或原始返回。
-        val status = when (invocation.state) {
-            ToolInvocationState.Prepared, ToolInvocationState.Dispatching -> AgentToolCallStatus.Running
-            ToolInvocationState.Completed -> AgentToolCallStatus.Completed
-            ToolInvocationState.Failed -> AgentToolCallStatus.Failed
-            ToolInvocationState.AwaitingUser -> AgentToolCallStatus.WaitingForUser
-            ToolInvocationState.UnknownOutcome -> AgentToolCallStatus.Unknown
-        }
+        // 映射调用状态与写入处置标记，终态下不再将未派发或等待态展示为活跃状态。
+        val status = resolveAgentToolCallStatus(
+            invocationState = invocation.state,
+            runState = runState,
+        )
         val disposition = when (invocation.writeDisposition) {
             ToolWriteDisposition.Committed.name -> AgentWriteDisposition.Committed
             ToolWriteDisposition.Proposed.name -> when (invocation.proposalOutcome) {
@@ -207,4 +208,63 @@ class AgentTaskPresenter(
         else -> R.string.agent_state_running
     }
 
+}
+
+/**
+ * 结合运行状态推导步骤的可视化执行状态，确保终态运行中的未完成步骤不再显示为加载中。
+ *
+ * @param completedAt 步骤完成时间戳，为空表示步骤未正常结束。
+ * @param runState 所属运行的当前状态。
+ * @return 可直接用于渲染的步骤状态。
+ */
+internal fun resolveAgentStepStatus(
+    completedAt: Long?,
+    runState: AgentRunState,
+): AgentStepStatus {
+    if (completedAt != null) return AgentStepStatus.Completed
+    if (!runState.isTerminal && runState != AgentRunState.WaitingForUser) {
+        return AgentStepStatus.Running
+    }
+    return when (runState) {
+        AgentRunState.Failed -> AgentStepStatus.Failed
+        AgentRunState.Cancelled -> AgentStepStatus.Cancelled
+        else -> AgentStepStatus.Interrupted
+    }
+}
+
+/**
+ * 结合运行状态推导工具调用的展示状态，防止终态运行中残余的未派发或等待态继续呈现活跃状态。
+ *
+ * @param invocationState 持久化的工具调用状态。
+ * @param runState 所属运行的当前状态。
+ * @return 可直接用于渲染的工具调用状态。
+ */
+internal fun resolveAgentToolCallStatus(
+    invocationState: ToolInvocationState,
+    runState: AgentRunState,
+): AgentToolCallStatus = when (invocationState) {
+    ToolInvocationState.Completed -> AgentToolCallStatus.Completed
+    ToolInvocationState.Failed -> AgentToolCallStatus.Failed
+    ToolInvocationState.UnknownOutcome -> AgentToolCallStatus.Unknown
+    ToolInvocationState.Prepared -> if (!runState.isTerminal) {
+        AgentToolCallStatus.Running
+    } else if (runState == AgentRunState.Failed) {
+        AgentToolCallStatus.Failed
+    } else {
+        AgentToolCallStatus.Cancelled
+    }
+
+    ToolInvocationState.Dispatching -> if (runState.isTerminal) {
+        AgentToolCallStatus.Unknown
+    } else {
+        AgentToolCallStatus.Running
+    }
+
+    ToolInvocationState.AwaitingUser -> if (!runState.isTerminal) {
+        AgentToolCallStatus.WaitingForUser
+    } else if (runState == AgentRunState.Expired) {
+        AgentToolCallStatus.Expired
+    } else {
+        AgentToolCallStatus.Cancelled
+    }
 }

@@ -178,6 +178,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private val mAgentRuntime by inject<ChatAgentRuntime>()
     private val mToolCapabilities by inject<ToolCallingCapabilityResolver>()
     private var mLastGenerationUsedAgent = false
+    private var mHasForegroundAgentFailureDialog = false
     private var mAgentPanelState = AgentUiState()
     private var mAgentObservation: Job? = null
 
@@ -340,6 +341,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 )
             }
             mLastGenerationUsedAgent = true
+            mHasForegroundAgentFailureDialog = false
             val submittedRunId = ui.agentState.question?.runId
             // 提交确认或回答后立即收起等待卡并进入请求态，避免短暂闪现清除等待按钮并同步跟底。
             mAgentPanelState = mAgentPanelState.copy(
@@ -489,6 +491,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             startAgentReply(target, templates)
         }
         val current = getOrNull<ChatUiState.Normal>() ?: return
+        mHasForegroundAgentFailureDialog = false
         current.copy(
             page = page, dialogState = ChatDialogState.None,
             conversationState = current.conversationState.copy(generationState = ChatGenerationState.Requesting),
@@ -672,6 +675,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         val currentDraft =
             inputDraft ?: getOrNull<ChatUiState.Normal>()?.conversationState?.inputDraft.orEmpty()
+        mHasForegroundAgentFailureDialog = mLastGenerationUsedAgent
         refreshUiState(
             sessionId = sessionId,
             inputDraft = currentDraft,
@@ -1239,6 +1243,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
 
         // 发送流程不使用 CoreViewModel 的状态回滚式任务队列，因为流式停止时需要保留 partial 内容。
+        mHasForegroundAgentFailureDialog = false
         clearReplyRetry()
         mGenerationJob = viewModelScope.launch {
             var committed = false
@@ -1330,6 +1335,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private suspend fun onStopGeneration() {
         if (!isStateOf<ChatUiState.Normal>()) return
         val sessionId = mSessionId ?: return
+        mHasForegroundAgentFailureDialog = false
         if (!cancelActiveGeneration()) return
         refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
     }
@@ -1421,6 +1427,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val token = Any()
         mActiveWritingToken = token
         val current = getOrNull<ChatUiState.Normal>() ?: return
+        mHasForegroundAgentFailureDialog = false
         current.copy(
             page = ChatPage.Conversation,
             dialogState = ChatDialogState.None,
@@ -2350,8 +2357,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         // 用户退出失败引导时才放弃重试目标，普通设置弹窗不改变生成状态。
         val shouldResetFailure = uiState.dialogState is ChatDialogState.GenerationFailure
             || uiState.dialogState is ChatDialogState.ModelSettingsGuide
-        if (shouldResetFailure) {
+        val nextAgentState = if (shouldResetFailure) {
             mRetryTarget = null
+            consumeForegroundAgentFailure(sessionId = mSessionId)
+        } else {
+            uiState.agentState
         }
         val nextGenerationState = if (shouldResetFailure
             && uiState.conversationState.generationState is ChatGenerationState.Failed
@@ -2361,11 +2371,32 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             uiState.conversationState.generationState
         }
         uiState.copy(
+            agentState = nextAgentState,
             dialogState = ChatDialogState.None,
             conversationState = uiState.conversationState.copy(
                 generationState = nextGenerationState,
             ),
         ).setup()
+    }
+
+    /**
+     * 在用户关闭或放弃前台 Agent 失败弹窗时，收起并异步清理无工具调用的孤儿失败运行。
+     * - 弹窗打开期间不删除记录，仅在用户确认放弃重试后清理；含工具调用的失败记录保留供回溯。
+     *
+     * @param sessionId 当前单聊会话 ID。
+     * @return 同步更新内存关闭标记后的 Agent 状态。
+     */
+    private fun consumeForegroundAgentFailure(sessionId: Long?): AgentUiState {
+        if (!mHasForegroundAgentFailureDialog) return mAgentPanelState
+        mHasForegroundAgentFailureDialog = false
+        val updated = mAgentCoordinator.markZeroToolFailureDismissedLocally(mAgentPanelState)
+        mAgentPanelState = updated
+        if (sessionId != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                mAgentCoordinator.dismissHandledZeroToolFailure(ConversationRef.Single(sessionId))
+            }
+        }
+        return updated
     }
 
     /**
@@ -2583,7 +2614,14 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         // 从网络故障弹窗前往授权时，保留原弹窗和重试目标，返回后可继续本轮。
         val failureDialog = uiState.dialogState as? ChatDialogState.GenerationFailure
         if (failureDialog?.showModelSettings != true) {
+            val dismissingFailureDialog = failureDialog != null
+                || uiState.dialogState is ChatDialogState.ModelSettingsGuide
             mRetryTarget = null
+            val nextAgentState = if (dismissingFailureDialog) {
+                consumeForegroundAgentFailure(sessionId = mSessionId)
+            } else {
+                uiState.agentState
+            }
             val conversation = uiState.conversationState
             val nextGenerationState =
                 if (conversation.generationState is ChatGenerationState.Failed) {
@@ -2592,6 +2630,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     conversation.generationState
                 }
             uiState.copy(
+                agentState = nextAgentState,
                 dialogState = ChatDialogState.None,
                 conversationState = conversation.copy(generationState = nextGenerationState),
             ).setup()

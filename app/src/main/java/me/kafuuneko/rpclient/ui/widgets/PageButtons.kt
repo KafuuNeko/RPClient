@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 
-/** 描边按钮沿用所在区域的透明度，边框至少保留一成，文字与触摸语义不变。 */
+/** 描边按钮沿用所在区域的透明度，半透明模式下柔化边框并保留最低可见轮廓，文字与触摸语义不变。 */
 @Composable
 fun PageOutlinedButton(
     onClick: () -> Unit,
@@ -31,13 +31,19 @@ fun PageOutlinedButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val opacity = generalOpacity(LocalGeneralSurfaceKind.current)
+    val opacity = controlSurfaceOpacity()
     val borderColor = (border?.brush as? SolidColor)?.value
-    // 只淡化底板与描边，避免把标签、禁用状态和点击反馈一起变透明。
+    // 只淡化底板与描边，半透明模式下收敛默认线宽与强度，避免高透明背景出现生硬硬框。
     val outline = if (borderColor != null) {
+        val resolvedWidth = if (opacity < 1f) border.width.coerceAtMost(0.75.dp) else border.width
+        val resolvedAlpha = if (opacity < 1f) {
+            borderColor.alpha * (opacity * 0.65f).coerceAtLeast(MIN_INTERACTIVE_PILL_BORDER_ALPHA)
+        } else {
+            borderColor.alpha
+        }
         BorderStroke(
-            width = border.width,
-            color = borderColor.copy(alpha = borderColor.alpha * opacity.coerceAtLeast(0.1f)),
+            width = resolvedWidth,
+            color = borderColor.copy(alpha = resolvedAlpha),
         )
     } else border
     OutlinedButton(
@@ -66,7 +72,7 @@ fun PageButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val opacity = generalOpacity(LocalGeneralSurfaceKind.current)
+    val opacity = controlSurfaceOpacity()
     // 主色填充淡出后改用页面前景，防止 onPrimary 文字落在壁纸上失去对比。
     val fill = colors.withSurfaceOpacity(opacity).copy(
         contentColor = if (opacity < 0.5f) MaterialTheme.colorScheme.onSurface else colors.contentColor,

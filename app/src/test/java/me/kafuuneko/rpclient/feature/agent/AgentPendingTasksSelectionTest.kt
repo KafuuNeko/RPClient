@@ -1,10 +1,14 @@
 package me.kafuuneko.rpclient.feature.agent
 
+import me.kafuuneko.rpclient.feature.agent.model.AgentStepStatus
 import me.kafuuneko.rpclient.feature.agent.model.AgentTaskItem
+import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallStatus
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.agent.ui.selectPendingAgentTasks
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
+import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,12 +74,166 @@ class AgentPendingTasksSelectionTest {
         assertEquals(listOf("run-wait"), visible.map { it.id })
     }
 
+    @Test
+    fun hidesZeroToolCancelledRunWithoutSurfacingOlderFailures() {
+        val cancelledNoTools = task(
+            id = "run-cancel-empty",
+            messageId = null,
+            runState = AgentRunState.Cancelled,
+            toolCalls = 0,
+        )
+        val oldFail = task(
+            id = "run-fail-old",
+            messageId = null,
+            runState = AgentRunState.Failed,
+            toolCalls = 1,
+        )
+
+        val visible = selectPendingAgentTasks(
+            AgentUiState(tasks = listOf(cancelledNoTools, oldFail)),
+        )
+        assertTrue(visible.isEmpty())
+    }
+
+    @Test
+    fun keepsToolBearingCancelledRunVisible() {
+        val cancelledWithTools = task(
+            id = "run-cancel-tools",
+            messageId = null,
+            runState = AgentRunState.Cancelled,
+            toolCalls = 2,
+        )
+
+        val visible = selectPendingAgentTasks(
+            AgentUiState(tasks = listOf(cancelledWithTools)),
+        )
+        assertEquals(listOf("run-cancel-tools"), visible.map { it.id })
+    }
+
+    @Test
+    fun suppressFailedCardOnlyHidesFailedAndKeepsWaitingOrInterrupted() {
+        val failed = task(id = "run-fail", messageId = null, runState = AgentRunState.Failed)
+        assertTrue(
+            selectPendingAgentTasks(
+                state = AgentUiState(tasks = listOf(failed)),
+                suppressFailedCard = true,
+            ).isEmpty(),
+        )
+        assertEquals(
+            listOf("run-fail"),
+            selectPendingAgentTasks(
+                state = AgentUiState(tasks = listOf(failed)),
+                suppressFailedCard = false,
+            ).map { it.id },
+        )
+
+        val interrupted =
+            task(id = "run-interrupted", messageId = null, runState = AgentRunState.Interrupted)
+        assertEquals(
+            listOf("run-interrupted"),
+            selectPendingAgentTasks(
+                state = AgentUiState(tasks = listOf(interrupted)),
+                suppressFailedCard = true,
+            ).map { it.id },
+        )
+
+        val waiting = task(
+            id = "run-wait",
+            messageId = null,
+            runState = AgentRunState.WaitingForUser,
+            active = true,
+            waiting = true,
+        )
+        assertEquals(
+            listOf("run-wait"),
+            selectPendingAgentTasks(
+                state = AgentUiState(tasks = listOf(waiting)),
+                suppressFailedCard = true,
+            ).map { it.id },
+        )
+    }
+
+    @Test
+    fun terminalRunsNeverResolveUnfinishedStepsOrToolsAsActive() {
+        assertEquals(
+            AgentStepStatus.Running,
+            resolveAgentStepStatus(completedAt = null, runState = AgentRunState.RequestingModel),
+        )
+        assertEquals(
+            AgentStepStatus.Completed,
+            resolveAgentStepStatus(completedAt = 123L, runState = AgentRunState.Cancelled),
+        )
+        assertEquals(
+            AgentStepStatus.Cancelled,
+            resolveAgentStepStatus(completedAt = null, runState = AgentRunState.Cancelled),
+        )
+        assertEquals(
+            AgentStepStatus.Failed,
+            resolveAgentStepStatus(completedAt = null, runState = AgentRunState.Failed),
+        )
+        assertEquals(
+            AgentStepStatus.Interrupted,
+            resolveAgentStepStatus(completedAt = null, runState = AgentRunState.Interrupted),
+        )
+        assertEquals(
+            AgentStepStatus.Interrupted,
+            resolveAgentStepStatus(completedAt = null, runState = AgentRunState.Expired),
+        )
+
+        val terminalStates = listOf(
+            AgentRunState.Completed,
+            AgentRunState.Failed,
+            AgentRunState.Cancelled,
+            AgentRunState.Interrupted,
+            AgentRunState.Expired,
+        )
+        terminalStates.forEach { state ->
+            assertNotEquals(
+                AgentStepStatus.Running,
+                resolveAgentStepStatus(completedAt = null, runState = state),
+            )
+            assertNotEquals(
+                AgentToolCallStatus.Running,
+                resolveAgentToolCallStatus(ToolInvocationState.Prepared, state),
+            )
+            assertNotEquals(
+                AgentToolCallStatus.Running,
+                resolveAgentToolCallStatus(ToolInvocationState.Dispatching, state),
+            )
+            assertNotEquals(
+                AgentToolCallStatus.WaitingForUser,
+                resolveAgentToolCallStatus(ToolInvocationState.AwaitingUser, state),
+            )
+        }
+        assertEquals(
+            AgentToolCallStatus.Failed,
+            resolveAgentToolCallStatus(ToolInvocationState.Prepared, AgentRunState.Failed),
+        )
+        assertEquals(
+            AgentToolCallStatus.Cancelled,
+            resolveAgentToolCallStatus(ToolInvocationState.Prepared, AgentRunState.Cancelled),
+        )
+        assertEquals(
+            AgentToolCallStatus.Unknown,
+            resolveAgentToolCallStatus(ToolInvocationState.Dispatching, AgentRunState.Cancelled),
+        )
+        assertEquals(
+            AgentToolCallStatus.Expired,
+            resolveAgentToolCallStatus(ToolInvocationState.AwaitingUser, AgentRunState.Expired),
+        )
+        assertEquals(
+            AgentToolCallStatus.Cancelled,
+            resolveAgentToolCallStatus(ToolInvocationState.AwaitingUser, AgentRunState.Cancelled),
+        )
+    }
+
     private fun task(
         id: String,
         messageId: Long?,
         runState: AgentRunState,
         active: Boolean = false,
         waiting: Boolean = false,
+        toolCalls: Int = 1,
     ): AgentTaskItem = AgentTaskItem(
         id = id,
         messageId = messageId,
@@ -83,7 +241,7 @@ class AgentPendingTasksSelectionTest {
         active = active,
         waiting = waiting,
         modelRequests = 1,
-        toolCalls = 1,
+        toolCalls = toolCalls,
         tokens = 100L,
         steps = emptyList(),
         runState = runState,
