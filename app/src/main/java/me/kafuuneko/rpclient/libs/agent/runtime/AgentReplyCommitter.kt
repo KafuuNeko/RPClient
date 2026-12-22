@@ -81,24 +81,33 @@ class AgentReplyCommitter(
     }
 
     /**
+     * 在旧运行清理检查点前冻结尚未落库的本地提案，不重新派发工具。
+     * @param runId 持有提案的原始运行。
+     * @return 含原调用身份、证据和确认状态的待核验提案。
+     */
+    internal suspend fun pendingWrites(runId: String) = mData.proposedWrites(runId)
+
+    /**
      * 在同一授权事务提交最终正文及核验成功的提案。
      *
      * @param token 本次生成的授权令牌。
      * @param plan 本次生成使用的冻结计划。
      * @param content 模型生成的原始正文。
      * @param reasoning 独立返回的模型推理。
+     * @param retry 仅补全正文时沿用的待核验提案，仍受当前策略与最终证据约束。
      */
-    suspend fun commit(
+    internal suspend fun commit(
         token: AgentExecutionToken,
         plan: AgentTurnPlan,
         content: String,
         reasoning: String = "",
+        retry: GroupReplyRetry? = null,
     ) {
         val accepted = clean(plan, content, reasoning)
         if (accepted.stripThinkBlocks()
                 .isBlank()
         ) throw AgentRuntimeException("empty_final_content")
-        val proposals = mData.proposedWrites(token.runId)
+        val proposals = retry?.proposals ?: pendingWrites(token.runId)
         val input = plan.input
         val fingerprint = input.groupSchedule.truncateFingerprint
         if (input.conversation is ConversationRef.Group && fingerprint != null) {
@@ -120,7 +129,14 @@ class AgentReplyCommitter(
         }
     }
 
-    /** 授权通过后才允许截断历史，提案始终与最终消息共同提交。 */
+    /**
+     * 授权通过后才允许截断历史，提案始终与最终消息共同提交。
+     * @param token 本次提交的执行授权。
+     * @param input 本轮冻结的发言者和会话。
+     * @param accepted 已清洗并通过非空校验的正文。
+     * @param proposals 按原工具顺序等待核验的本地提案。
+     * @param truncate 仅在替换历史气泡时执行的截断操作。
+     */
     private suspend fun commitAuthorized(
         token: AgentExecutionToken,
         input: AgentTurnInput,
@@ -132,11 +148,11 @@ class AgentReplyCommitter(
             truncate()
             val id = persistBody(input, accepted)
             val context = ToolExecutionContext(
-                token,
-                0,
-                "final/${token.runId}",
-                input.characterId,
-                input.personaId
+                token = token,
+                stepId = 0,
+                invocationId = "final/${token.runId}",
+                characterId = input.characterId,
+                personaId = input.personaId,
             )
             // 提案可能来自挂起前的工具调用，写入时应用同一份当前全局策略。
             val policy = mRuns.policy()
@@ -168,7 +184,8 @@ class AgentReplyCommitter(
                         ) ProposalOutcome.Applied else ProposalOutcome.Conflict
                     }
                 }
-                mRuns.resolveProposals(token.runId, proposal.invocationIds, outcome)
+                // 人工重试只新建模型请求，审核结果仍归入首次执行工具的记录。
+                mRuns.resolveProposals(proposal.runId, proposal.invocationIds, outcome)
             }
             id
         }

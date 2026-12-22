@@ -44,6 +44,11 @@ class MessageImageCoordinator(
     private var mPendingPick: PendingPick? = null
     private var mSaveTarget: PendingSaveTarget? = null
     private var mPreparingSave: Job? = null
+
+    /** 仅在系统选择器尚未接手时保留，供页面重建后重新发送事件。 */
+    internal var pendingSaveLaunch: ImageExportMetadata? = null
+        private set
+
     private var mEditingActive = false
 
     // 每次退出或切换编辑都使旧选择器结果失效，不能只判断是否仍处于编辑态。
@@ -59,10 +64,7 @@ class MessageImageCoordinator(
     /** 页面销毁时释放仍未提交的暂存；已提交的 UUID 已从所有权集合移除。 */
     suspend fun releaseDrafts() {
         mPreparingSave?.cancel()
-        (mSaveTarget as? PendingSaveTarget.RemoteMarkdown)?.let {
-            mRuntime.finishRemoteExport(it.export, destination = null)
-        }
-        mSaveTarget = null
+        discardSave()
         mPendingPick = null
         mPrepared.values.toList().forEach { mFiles.releasePrepared(it) }
         mCaptions?.close()
@@ -230,11 +232,13 @@ class MessageImageCoordinator(
                     return null
                 }
                 mSaveTarget = PendingSaveTarget.RemoteMarkdown(export)
+                pendingSaveLaunch = export.metadata
                 export.metadata
             } else {
                 val uuid = preview.ids.getOrNull(preview.index) ?: return null
                 val metadata = mRuntime.exportMetadata(uuid, mPrepared[uuid])
                 mSaveTarget = PendingSaveTarget.Attachment(uuid)
+                pendingSaveLaunch = metadata
                 metadata
             }
         } catch (error: Exception) {
@@ -243,6 +247,27 @@ class MessageImageCoordinator(
             null
         } finally {
             mPreparingSave = null
+        }
+    }
+
+    /**
+     * 由收到保存事件的宿主在启动选择器前领取一次，防止重建时重复弹出。
+     * @param metadata 此次准备返回的实例，不同图片可能具有相同的文件名和格式。
+     * @return 本次事件是否仍待处理。
+     */
+    internal fun claimSave(metadata: ImageExportMetadata): Boolean {
+        if (pendingSaveLaunch !== metadata) return false
+        pendingSaveLaunch = null
+        return true
+    }
+
+    /** 关闭未交付的保存请求，先解除归属再等待临时文件回收。 */
+    private suspend fun discardSave() {
+        val target = mSaveTarget
+        pendingSaveLaunch = null
+        mSaveTarget = null
+        if (target is PendingSaveTarget.RemoteMarkdown) {
+            mRuntime.finishRemoteExport(target.export, destination = null)
         }
     }
 
@@ -305,12 +330,14 @@ class MessageImageCoordinator(
                 is CaptionAction -> handleCaption(action)
                 MessageImageAction.ClosePreview -> {
                     mPreparingSave?.cancel()
+                    if (pendingSaveLaunch != null) discardSave()
                     mCaptions?.close()
                     publish(state.copy(preview = null, captionEditor = null))
                 }
 
                 is MessageImageAction.SaveResult -> {
                     val target = mSaveTarget
+                    pendingSaveLaunch = null
                     mSaveTarget = null
                     when (target) {
                         is PendingSaveTarget.Attachment -> mRuntime.save(

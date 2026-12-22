@@ -113,14 +113,14 @@ class AgentRuntime(
      *
      * @param token 本次运行的授权令牌。
      * @param initial 执行起点的检查点。
-     * @param retryReplyOnly 重试已完成工具交换的群聊回复时禁止重新派发工具。
+     * @param retry 已结算的交换只用于补全正文，不允许再次派发工具。
      * @return 正文提交时使用的运行计划。
      * @throws AgentWaitingForUser 等待玩家操作，外层须暂停调度。
      */
-    suspend fun execute(
+    internal suspend fun execute(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint,
-        retryReplyOnly: Boolean = false,
+        retry: GroupReplyRetry? = null,
     ): AgentTurnPlan {
         // 网页和图片缓存都绑定到本轮协程，运行结束时释放临时图片。
         val tokenizer = mTokenizers.resolve(initial.plan.input.provider)
@@ -138,7 +138,7 @@ class AgentRuntime(
                     token = token,
                     initial = initial,
                     images = images,
-                    retryReplyOnly = retryReplyOnly
+                    retry = retry
                 )
             }
         }
@@ -149,7 +149,7 @@ class AgentRuntime(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint,
         images: ToolImageSession,
-        retryReplyOnly: Boolean,
+        retry: GroupReplyRetry?,
     ): AgentTurnPlan {
         val planner =
             AgentRequestPlanner(mComposer, mTokenizers.resolve(initial.plan.input.provider))
@@ -164,7 +164,7 @@ class AgentRuntime(
             val policy = mRuns.policy()
             val budget = requestBudget(token, policy)
             val local =
-                planner.plan(checkpoint, budget, policy, repeated, retryReplyOnly = retryReplyOnly)
+                planner.plan(checkpoint, budget, policy, repeated, retryReplyOnly = retry != null)
             val projection = compactOnce(token, checkpoint, policy, planner, budget, local)
             checkpoint = projection.checkpoint
             val plan = checkpoint.plan
@@ -200,15 +200,23 @@ class AgentRuntime(
                 // 只在工具已全部结算、重新请求模型时交出快照。待确认调用不能进入重试路径。
                 val resumedGroup =
                     token.conversation is ConversationRef.Group && initial.pending != null
-                if (resumedGroup || retryReplyOnly) {
-                    throw AgentResumeFailure(checkpoint, error)
+                if (resumedGroup || retry != null) {
+                    // 失败清理会删除原运行的工具检查点，多次重试均沿用首次冻结的提案。
+                    val proposals = retry?.proposals ?: mCommitter.pendingWrites(token.runId)
+                    throw AgentResumeFailure(checkpoint, error, proposals)
                 }
                 throw error
             }
             // 正文完成即提交消息及提案；工具调用只在非收尾轮进入待办检查点。
             if (turn.calls.isEmpty()) {
                 mRuns.transition(token, AgentRunState.Committing)
-                mCommitter.commit(token, plan, turn.content, turn.reasoning)
+                mCommitter.commit(
+                    token = token,
+                    plan = plan,
+                    content = turn.content,
+                    reasoning = turn.reasoning,
+                    retry = retry,
+                )
                 return plan
             }
             if (request.choice == LLMToolChoice.None) throw AgentRuntimeException("tools_returned_after_finalize")

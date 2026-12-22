@@ -869,25 +869,25 @@ class AgentConversationFlowTest {
             )
             mRuns.setEnabled(ConversationRef.Group(mGroup), true)
             mGroups.createMessage(
-                mGroup,
-                GroupChatMessage.Source.User,
-                "Earlier input",
-                null,
-                "User"
+                sessionId = mGroup,
+                source = GroupChatMessage.Source.User,
+                content = "Earlier input",
+                speakerCharacterId = null,
+                speakerNameSnapshot = "User",
             )
             val original = mGroups.createMessage(
-                mGroup,
-                GroupChatMessage.Source.Character,
-                "Old response",
-                mCharacter,
-                "Guide"
+                sessionId = mGroup,
+                source = GroupChatMessage.Source.Character,
+                content = "Old response",
+                speakerCharacterId = mCharacter,
+                speakerNameSnapshot = "Guide",
             )
             val later = mGroups.createMessage(
-                mGroup,
-                GroupChatMessage.Source.User,
-                "Future input",
-                null,
-                "User"
+                sessionId = mGroup,
+                source = GroupChatMessage.Source.User,
+                content = "Future input",
+                speakerCharacterId = null,
+                speakerNameSnapshot = "User",
             )
             withModel(::GroupChatViewModel) { vm ->
                 val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()

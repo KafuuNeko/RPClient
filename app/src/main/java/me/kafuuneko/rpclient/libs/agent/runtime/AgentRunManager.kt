@@ -196,7 +196,7 @@ class AgentRunManager(
         }
         try {
             mRuntime.beginPreview(token, input)
-            return mRuntime.execute(token, checkpoint, retryReplyOnly = true)
+            return mRuntime.execute(token, checkpoint, retry = retry)
         } catch (error: Exception) {
             throw failureAfterCleanup(token, error)
         } finally {
@@ -453,7 +453,7 @@ class AgentRunManager(
                 val checkpoint = failure.checkpoint
                 AgentGroupReplyFailure(
                     input = checkpoint.plan.input,
-                    retry = GroupReplyRetry(token, mCodec.encode(checkpoint)),
+                    retry = GroupReplyRetry(token, mCodec.encode(checkpoint), failure.proposals),
                     failure = error,
                 )
             } else error
@@ -461,11 +461,18 @@ class AgentRunManager(
 }
 
 /** 待重试的是已完成工具交换后的模型请求，不能再确认或执行同一工具。 */
-internal class AgentResumeFailure(val checkpoint: AgentRuntimeCheckpoint, val failure: Exception) :
-    IllegalStateException("Group model request failed after resume", failure)
+internal class AgentResumeFailure(
+    val checkpoint: AgentRuntimeCheckpoint,
+    val failure: Exception,
+    val proposals: List<AgentLocalDataRepository.ProposedWrite>,
+) : IllegalStateException("Group model request failed after resume", failure)
 
 /** 仅由失败弹窗持有，关闭后释放；编码快照不包含模型密钥。 */
-internal class GroupReplyRetry(val token: AgentExecutionToken, val payload: JsonObject)
+internal class GroupReplyRetry(
+    val token: AgentExecutionToken,
+    val payload: JsonObject,
+    val proposals: List<AgentLocalDataRepository.ProposedWrite>,
+)
 
 /** 清理旧运行后将冻结队列和可恢复的回答交给群聊调度器。 */
 internal class AgentGroupReplyFailure(

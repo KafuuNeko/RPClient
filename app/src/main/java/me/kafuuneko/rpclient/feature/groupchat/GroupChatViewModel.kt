@@ -106,6 +106,7 @@ import me.kafuuneko.rpclient.libs.media.CaptionAction
 import me.kafuuneko.rpclient.libs.media.CharacterAvatarLoader
 import me.kafuuneko.rpclient.libs.media.ImageCaptionEditor
 import me.kafuuneko.rpclient.libs.media.MarkdownImageUri
+import me.kafuuneko.rpclient.libs.media.ImageExportMetadata
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageCoordinator
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
@@ -648,6 +649,14 @@ class GroupChatViewModel :
     }
 
     /**
+     * 核对宿主要打开的保存器是否仍属于当前图片。
+     * @param metadata 图片准备完成时产生的元数据。
+     * @return 当前宿主是否可以启动此请求。
+     */
+    internal fun claimImageSave(metadata: ImageExportMetadata): Boolean =
+        mImageCoordinator.claimSave(metadata)
+
+    /**
      * 图片选择、编辑与查看共用一套状态；生成过程中禁止修改待发送附件。
      *
      * @param intent 包含用户图片操作的页面意图。
@@ -745,7 +754,7 @@ class GroupChatViewModel :
     /** 当前流式生成在数据库中创建的占位消息 ID。 */
     private var mStreamingMessageId: Long? = null
 
-    /** 设置页重生成的目标快照，取消或失败时保留原正文。 */
+    /** 重生成的目标快照，取消或失败时保留原正文及后续历史。 */
     private var mStreamingOriginalReply: GroupChatMessage? = null
 
     /** 当前流式生成已累计接收到的原始文本内容。 */
@@ -878,6 +887,8 @@ class GroupChatViewModel :
      */
     @UiIntentObserver(GroupChatUiIntent.Resume::class)
     private suspend fun onResume() {
+        // 下载可能恰好在 Activity 重建期间完成，只补发尚未被系统选择器接手的事件。
+        mImageCoordinator.pendingSaveLaunch?.let { GroupChatViewEvent.SaveImage(it).emit() }
         val panelSessionId = mSessionId
         if (panelSessionId != null && mAgentPanelState.settingsLoaded && mAgentPanelState.enabled) {
             val refreshedPanel = withContext(Dispatchers.IO) {

@@ -59,11 +59,22 @@ interface GroupChatMessageDao : MutableDao<GroupChatMessage> {
     )
     suspend fun countAfter(sessionId: Long, time: Long, id: Long): Int
 
-    /** 按与历史截断一致的主键边界读取原回复之前的窗口。 */
+    /**
+     * 按与历史截断一致的主键边界读取原回复之前的窗口。
+     * @param sessionId 群聊主键。
+     * @param boundary 待替换消息的主键，不包含该条。
+     * @param limit 最多保留的历史条数。
+     * @return 按时间倒序排列的可见发言。
+     */
     @Query("SELECT * FROM group_chat_messages WHERE sessionId = :sessionId AND id < :boundary ORDER BY createTime DESC, id DESC LIMIT :limit")
     suspend fun historyBefore(sessionId: Long, boundary: Long, limit: Int): List<GroupChatMessage>
 
-    /** 世界书延迟触发和工具读取共用截断之前的完整楼层数。 */
+    /**
+     * 统计世界书延迟触发和工具读取共用的有效楼层数。
+     * @param sessionId 群聊主键。
+     * @param boundary 待替换消息的主键，不包含该条。
+     * @return 截断前的完整发言数，不受历史窗口限制。
+     */
     @Query("SELECT COUNT(*) FROM group_chat_messages WHERE sessionId = :sessionId AND id < :boundary")
     suspend fun countBefore(sessionId: Long, boundary: Long): Int
 

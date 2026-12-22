@@ -3,7 +3,6 @@ package me.kafuuneko.rpclient.feature.groupchat
 import android.content.ActivityNotFoundException
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -21,6 +20,7 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatViewEvent
 import me.kafuuneko.rpclient.feature.groupchat.ui.GroupChatLayout
+import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
 import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
@@ -135,10 +135,12 @@ class GroupChatActivity : CoreActivityWithEvent() {
             )
 
             is GroupChatViewEvent.SaveImage -> try {
-                mImageSaver.launch(viewEvent.metadata)
+                if (mViewModel.claimImageSave(viewEvent.metadata)) {
+                    mImageSaver.launch(viewEvent.metadata)
+                }
             } catch (_: ActivityNotFoundException) {
                 mViewModel.emit(GroupChatUiIntent.ImageAction(MessageImageAction.SaveResult(null)))
-                Toast.makeText(this, R.string.image_prepare_failed, Toast.LENGTH_SHORT).show()
+                super.onReceivedViewEvent(AppViewEvent.PopupToastMessageByResId(R.string.image_prepare_failed))
             }
 
             is GroupChatViewEvent.CopyText -> copyTextToClipboard(viewEvent.text, R.string.message)

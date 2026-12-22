@@ -81,7 +81,12 @@ class GroupChatAgentRuntime(
             }
         }
 
-    /** 已落库片段沿用原位重试；首片前失败则携带已完成的回答和原始成员队列。 */
+    /**
+     * 已落库片段沿用原位重试，首片前失败则携带已完成的回答和原始成员队列。
+     * @param groupId 当前群聊主键。
+     * @param resume 恢复当前成员的发言，成功后继续剩余队列。
+     * @return 批次完成时使用的预设和限额状态。
+     */
     private suspend fun resumeQueue(
         groupId: Long,
         resume: suspend () -> AgentTurnPlan,

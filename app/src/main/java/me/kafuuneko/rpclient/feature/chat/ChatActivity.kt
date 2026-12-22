@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -21,6 +20,7 @@ import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiIntent
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatViewEvent
 import me.kafuuneko.rpclient.feature.chat.ui.ChatLayout
+import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
 import me.kafuuneko.rpclient.libs.utils.copyTextToClipboard
@@ -141,10 +141,12 @@ class ChatActivity : CoreActivityWithEvent() {
             )
 
             is ChatViewEvent.SaveImage -> try {
-                mImageSaver.launch(viewEvent.metadata)
+                if (mViewModel.claimImageSave(viewEvent.metadata)) {
+                    mImageSaver.launch(viewEvent.metadata)
+                }
             } catch (_: ActivityNotFoundException) {
                 mViewModel.emit(ChatUiIntent.ImageAction(MessageImageAction.SaveResult(null)))
-                Toast.makeText(this, R.string.image_prepare_failed, Toast.LENGTH_SHORT).show()
+                super.onReceivedViewEvent(AppViewEvent.PopupToastMessageByResId(R.string.image_prepare_failed))
             }
 
             is ChatViewEvent.CopyText -> copyTextToClipboard(viewEvent.text, R.string.message)

@@ -409,6 +409,7 @@ class AgentLocalDataRepository(
                     ?: error("Proposal checkpoint missing")
                 val proposal = payload.getAsJsonObject("proposal").deepCopy()
                 ProposedWrite(
+                    runId = runId,
                     invocationIds = listOf(invocation.id),
                     toolId = invocation.toolId,
                     writesMemory = payload["writesMemory"].asBoolean,
@@ -423,6 +424,7 @@ class AgentLocalDataRepository(
 
     /** 已完成调用暂存的写入，只有正文提交时才会生效。 */
     internal data class ProposedWrite(
+        val runId: String,
         val invocationIds: List<String>,
         val toolId: String,
         val writesMemory: Boolean,

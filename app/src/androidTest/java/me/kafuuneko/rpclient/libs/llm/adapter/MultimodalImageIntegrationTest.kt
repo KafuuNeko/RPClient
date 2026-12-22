@@ -345,9 +345,17 @@ class MultimodalImageIntegrationTest {
         coordinator.handle(MessageImageAction.PreviewMarkdown(target))
 
         // 首次取消后重新保存，写出必须复用已经确认的同一份字节。
-        assertEquals("image.jpg", coordinator.beginSave()?.fileName)
+        val first = requireNotNull(coordinator.beginSave())
+        assertEquals("image.jpg", first.fileName)
+        assertTrue(coordinator.claimSave(first))
         coordinator.handle(MessageImageAction.SaveResult(null))
-        assertEquals("image/jpeg", coordinator.beginSave()?.mimeType)
+
+        // 重建期间错过首次通知，恢复时只能领取一次，同名的旧事件也不能领取新快照。
+        val next = requireNotNull(coordinator.beginSave())
+        assertEquals("image/jpeg", next.mimeType)
+        assertFalse(coordinator.claimSave(first))
+        assertTrue(coordinator.claimSave(requireNotNull(coordinator.pendingSaveLaunch)))
+        assertFalse(coordinator.claimSave(next))
         val output = File(directory, "download.jpg")
         coordinator.handle(MessageImageAction.SaveResult(Uri.fromFile(output)))
         assertTrue(output.readBytes().contentEquals(bytes))

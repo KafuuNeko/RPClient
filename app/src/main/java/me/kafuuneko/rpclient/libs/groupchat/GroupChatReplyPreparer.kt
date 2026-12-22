@@ -62,6 +62,8 @@ class GroupChatReplyPreparer(
     /**
      * 在同一份历史和预设上构建群聊请求，角色回复及用户代写共用预算、世界书和图片处理。
      * @param contextMember 选取提供角色卡及模型配置的成员，和最终消息作者相互独立。
+     * @param replacingReply 重生成或原位重试时从请求中排除的原回复。
+     * @param truncateFingerprint 气泡重生成的历史版本，存在时还须排除后续发言。
      * @param userWritingDraft 仅输入框模式携带未发送原文。
      * @param providerOverride 对同一成员试算候选摘要时复用的回复模型。
      * @param summaryOverride 回复前候选摘要的临时正文与覆盖边界。

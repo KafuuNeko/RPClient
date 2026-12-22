@@ -61,6 +61,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeCheckpoint
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupReplyFailure
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnPlan
@@ -1580,6 +1581,62 @@ class AgentRuntimeIntegrationTest {
                 .filter { it.asJsonObject["role"].asString == "tool" }
             assertEquals(2, results.size)
             assertTrue(results.all { it.asJsonObject["content"].asString.contains("[$id Old guide]") })
+        }
+    }
+
+    /** 首片前失败不能丢掉已完成的本地提案，也不能在正文通过证据校验前提交。 */
+    @Test
+    fun groupReplyRetryKeepsStagedSceneUntilAccepted(): Unit = runBlocking {
+        val group = createAgentGroup()
+        val scenes = get<SceneStateRepository>()
+        val evidence = "The party reaches the gate."
+        val location = jsonObject(
+            "path" to JsonArray().apply { add("location") },
+            "value_json" to "\"gate\"",
+        )
+        val proposal = jsonObject(
+            "expectedRevision" to 0,
+            "sourceMessageId" to 0,
+            "evidence" to evidence,
+            "changes" to jsonArray(listOf(location)),
+        )
+        AgentHttpServer { index, _ ->
+            when (index) {
+                1 -> AgentHttpServer.Reply(call("update_scene_state", proposal))
+                2 -> AgentHttpServer.Reply(
+                    call(
+                        "ask_user",
+                        jsonObject("question" to "Which road?")
+                    )
+                )
+
+                3, 4 -> AgentHttpServer.Reply(body = "busy", status = 503)
+                else -> AgentHttpServer.Reply(text(evidence))
+            }
+        }.use { server ->
+            // 提案已暂存，等待用户回答后模型连续两次不可用。
+            val turn = input(provider(server)).copy(conversation = group, speakerName = "Alice")
+            assertTrue(runCatching { mManager.run(turn) }.exceptionOrNull() is AgentWaitingForUser)
+            val runId = requireNotNull(mManager.waiting(group)).runId
+            val first = runCatching {
+                mManager.resume(group, answer = "North", confirmed = false)
+            }.exceptionOrNull() as AgentGroupReplyFailure
+            val second = runCatching {
+                mManager.startConversation(group) { mManager.retryGroupReply(first.retry) }.await()
+            }.exceptionOrNull() as AgentGroupReplyFailure
+            assertEquals(0L, scenes.get(group).revision)
+            assertNull(mGroups.getLatestMessage(group.id))
+
+            // 仅最终正文可以提交原提案，不能重发工具调用或重复推进剧情版本。
+            mManager.startConversation(group) { mManager.retryGroupReply(second.retry) }.await()
+            assertEquals(evidence, mGroups.getLatestMessage(group.id)?.content)
+            assertEquals(1L, scenes.get(group).revision)
+            assertEquals(
+                "Applied",
+                mRuns.invocations(runId)
+                    .single { it.writeDisposition == "Proposed" }.proposalOutcome
+            )
+            assertEquals(5, server.requests.size)
         }
     }
 
