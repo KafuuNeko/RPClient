@@ -100,7 +100,36 @@ class AgentReplyCommitter(
         ) throw AgentRuntimeException("empty_final_content")
         val proposals = mData.proposedWrites(token.runId)
         val input = plan.input
+        val fingerprint = input.groupSchedule.truncateFingerprint
+        if (input.conversation is ConversationRef.Group && fingerprint != null) {
+            val original =
+                requireNotNull(mGroups.getMessageById(requireNotNull(input.replacingMessageId)))
+            check(original.sessionId == input.conversation.id && original.speakerCharacterId == input.characterId)
+            // 文件锁在外，授权复核和派生数据变更都在同一个提交事务内。
+            mGroups.commitRegeneration(original, fingerprint) { truncate ->
+                commitAuthorized(
+                    token,
+                    input.copy(replacingMessageId = null),
+                    accepted,
+                    proposals,
+                    truncate
+                )
+            }
+        } else {
+            commitAuthorized(token, input, accepted, proposals)
+        }
+    }
+
+    /** 授权通过后才允许截断历史，提案始终与最终消息共同提交。 */
+    private suspend fun commitAuthorized(
+        token: AgentExecutionToken,
+        input: AgentTurnInput,
+        accepted: String,
+        proposals: List<AgentLocalDataRepository.ProposedWrite>,
+        truncate: suspend () -> Unit = {},
+    ) {
         mRuns.completeReply(token) {
+            truncate()
             val id = persistBody(input, accepted)
             val context = ToolExecutionContext(
                 token,

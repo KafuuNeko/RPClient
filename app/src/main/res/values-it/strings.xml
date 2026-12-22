@@ -843,6 +843,7 @@ Non riusciti: %2$d</string>
     <string name="prompt_source_character_card">Scheda del Personaggio</string>
     <string name="prompt_source_group_nudge">Suggerimento di Gruppo</string>
     <string name="prompt_source_post_processing">Post-Elaborazione</string>
+    <string name="prompt_source_tool_exchange">Interazione con lo strumento</string>
     <string name="prompt_source_other">Altro</string>
     <string name="regex_script_title">Script Regex</string>
     <string name="regex_script_entry_subtitle">Gestisci script globali e autorizzati dei personaggi</string>

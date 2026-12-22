@@ -43,7 +43,7 @@ interface GroupChatMessageDao : MutableDao<GroupChatMessage> {
      * @param limit 允许返回的最大条数。
      * @return 边界之前按时间倒序排列的消息。
      */
-    @Query("SELECT * FROM group_chat_messages WHERE sessionId = :sessionId AND (:before IS NULL OR (createTime, id) < (SELECT createTime, id FROM group_chat_messages WHERE sessionId = :sessionId AND id = :before)) AND id != :excluded AND (trim(content) != '' OR EXISTS(SELECT 1 FROM message_images i WHERE i.messageId = group_chat_messages.id AND i.messageType = 'group')) ORDER BY createTime DESC, id DESC LIMIT :limit")
+    @Query("SELECT * FROM group_chat_messages WHERE sessionId = :sessionId AND (:before IS NULL OR (createTime, id) < (SELECT createTime, id FROM group_chat_messages WHERE sessionId = :sessionId AND id = :before)) AND (:excluded = 0 OR id < :excluded) AND (trim(content) != '' OR EXISTS(SELECT 1 FROM message_images i WHERE i.messageId = group_chat_messages.id AND i.messageType = 'group')) ORDER BY createTime DESC, id DESC LIMIT :limit")
     suspend fun agentRecent(
         sessionId: Long,
         before: Long?,
@@ -58,6 +58,14 @@ interface GroupChatMessageDao : MutableDao<GroupChatMessage> {
         AND (createTime > :time OR (createTime = :time AND id > :id))"""
     )
     suspend fun countAfter(sessionId: Long, time: Long, id: Long): Int
+
+    /** 按与历史截断一致的主键边界读取原回复之前的窗口。 */
+    @Query("SELECT * FROM group_chat_messages WHERE sessionId = :sessionId AND id < :boundary ORDER BY createTime DESC, id DESC LIMIT :limit")
+    suspend fun historyBefore(sessionId: Long, boundary: Long, limit: Int): List<GroupChatMessage>
+
+    /** 世界书延迟触发和工具读取共用截断之前的完整楼层数。 */
+    @Query("SELECT COUNT(*) FROM group_chat_messages WHERE sessionId = :sessionId AND id < :boundary")
+    suspend fun countBefore(sessionId: Long, boundary: Long): Int
 
     /** 清理附件时只读取父消息 ID，避免将整个会话正文加载到内存。 */
     @Query("SELECT id FROM group_chat_messages WHERE sessionId = :sessionId AND id >= :fromId")

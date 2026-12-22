@@ -885,6 +885,7 @@
     <string name="prompt_source_character_card">Character Card</string>
     <string name="prompt_source_group_nudge">Group Nudge</string>
     <string name="prompt_source_post_processing">Post-Processing</string>
+    <string name="prompt_source_tool_exchange">Tool exchange</string>
     <string name="prompt_source_other">Other</string>
     <string name="regex_script_title">Regex Scripts</string>
     <string name="regex_script_entry_subtitle">Manage global and authorized character scripts</string>

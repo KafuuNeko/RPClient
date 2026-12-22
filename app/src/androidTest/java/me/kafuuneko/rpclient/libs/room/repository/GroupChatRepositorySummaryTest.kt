@@ -300,6 +300,47 @@ class GroupChatRepositorySummaryTest {
         assertEquals("External", repository.getGroupChatData(sessionId)?.summary?.content)
     }
 
+    /** 历史重生成不能覆盖等待期间的追加发言，写入失败时摘要也应一起回滚。 */
+    @Test
+    fun historicalRegenerationRejectsStaleTailAndRollsBackFailedWrites(): Unit = runBlocking {
+        val id = repository.createMessage(
+            sessionId = sessionId,
+            source = GroupChatMessage.Source.Character,
+            content = "original",
+            speakerCharacterId = 1L,
+            speakerNameSnapshot = "Alice",
+        )
+        val original = requireNotNull(repository.getMessageById(id))
+        val version = requireNotNull(repository.regenerationVersion(original))
+        // 即使目标气泡没有变化，也必须识别请求开始后新增的消息。
+        val later = repository.createMessage(
+            sessionId = sessionId,
+            source = GroupChatMessage.Source.User,
+            content = "new",
+            speakerCharacterId = null,
+            speakerNameSnapshot = "User",
+        )
+        val stale = runCatching {
+            repository.commitRegeneration(original, version) { truncate -> truncate() }
+        }
+        assertTrue(stale.exceptionOrNull() is IllegalStateException)
+        assertEquals("new", repository.getMessageById(later)?.content)
+
+        // 模拟已执行截断、新回复尚未写入时失败，验证事务回滚整段历史和覆盖它的摘要。
+        repository.saveSummary(sessionId, "saved", later)
+        val current = requireNotNull(repository.regenerationVersion(original))
+        val failed = runCatching {
+            repository.commitRegeneration(original, current) { truncate ->
+                truncate()
+                error("Aborted write")
+            }
+        }
+        assertEquals("Aborted write", failed.exceptionOrNull()?.message)
+        assertEquals(original, repository.getMessageById(id))
+        assertEquals("new", repository.getMessageById(later)?.content)
+        assertEquals("saved", repository.getGroupChatData(sessionId)?.summary?.content)
+    }
+
     /** 重生成使用替换前的历史，失败或旧请求迟到时不能覆盖用户已编辑的回复。 */
     @Test
     fun regenerateLatestKeepsOriginalUntilCommitAndRejectsStaleResults() = runBlocking {

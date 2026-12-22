@@ -75,6 +75,8 @@ enum class PromptSourceKind {
 
     PostProcessing,
 
+    ToolExchange,
+
     Other
 }
 

@@ -34,7 +34,7 @@ class MessageImageCoordinator(
     private sealed interface PendingSaveTarget {
         data class Attachment(val uuid: String) : PendingSaveTarget
 
-        data class RemoteMarkdown(val target: MarkdownImageTarget.RemoteUrl) : PendingSaveTarget
+        data class RemoteMarkdown(val export: RemoteImageExport) : PendingSaveTarget
     }
 
     private val mOwner = UUID.randomUUID().toString()
@@ -43,6 +43,7 @@ class MessageImageCoordinator(
     private val mLoading = mutableSetOf<String>()
     private var mPendingPick: PendingPick? = null
     private var mSaveTarget: PendingSaveTarget? = null
+    private var mPreparingSave: Job? = null
     private var mEditingActive = false
 
     // 每次退出或切换编辑都使旧选择器结果失效，不能只判断是否仍处于编辑态。
@@ -57,6 +58,11 @@ class MessageImageCoordinator(
 
     /** 页面销毁时释放仍未提交的暂存；已提交的 UUID 已从所有权集合移除。 */
     suspend fun releaseDrafts() {
+        mPreparingSave?.cancel()
+        (mSaveTarget as? PendingSaveTarget.RemoteMarkdown)?.let {
+            mRuntime.finishRemoteExport(it.export, destination = null)
+        }
+        mSaveTarget = null
         mPendingPick = null
         mPrepared.values.toList().forEach { mFiles.releasePrepared(it) }
         mCaptions?.close()
@@ -210,31 +216,33 @@ class MessageImageCoordinator(
      * @return 创建文档所需的元数据；没有可保存图片或准备失败时为 null。
      */
     suspend fun beginSave(): ImageExportMetadata? {
-        mSaveTarget = null
+        if (mSaveTarget != null || mPreparingSave != null) return null
         val preview = state.preview ?: return null
-        val remoteTarget = preview.remoteTarget
-        if (remoteTarget != null) {
-            return try {
-                // 元数据就绪后才登记在线图片保存目标，防止预览切换窜改导出对象。
-                val metadata = mRuntime.exportRemoteMarkdownMetadata(remoteTarget)
-                mSaveTarget = PendingSaveTarget.RemoteMarkdown(remoteTarget)
-                metadata
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                publish(state.copy(errorResId = R.string.image_prepare_failed))
-                null
-            }
-        }
-        val uuid = preview.ids.getOrNull(preview.index) ?: return null
+        // 本地附件与在线图片共用一次选择器，准备期间不能并发覆盖保存目标。
+        mPreparingSave = currentCoroutineContext()[Job]
         return try {
-            // 元数据就绪后才登记保存目标，预览切换不会改变此次选择的图片。
-            val metadata = mRuntime.exportMetadata(uuid, mPrepared[uuid])
-            mSaveTarget = PendingSaveTarget.Attachment(uuid)
-            metadata
+            val remoteTarget = preview.remoteTarget
+            if (remoteTarget != null) {
+                val export = mRuntime.prepareRemoteExport(remoteTarget)
+                // 下载期间允许切图或关闭预览，不能在新图片上弹出旧文件的保存器。
+                if (state.preview?.remoteTarget != remoteTarget) {
+                    mRuntime.finishRemoteExport(export, destination = null)
+                    return null
+                }
+                mSaveTarget = PendingSaveTarget.RemoteMarkdown(export)
+                export.metadata
+            } else {
+                val uuid = preview.ids.getOrNull(preview.index) ?: return null
+                val metadata = mRuntime.exportMetadata(uuid, mPrepared[uuid])
+                mSaveTarget = PendingSaveTarget.Attachment(uuid)
+                metadata
+            }
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             publish(state.copy(errorResId = R.string.image_prepare_failed))
             null
+        } finally {
+            mPreparingSave = null
         }
     }
 
@@ -296,6 +304,7 @@ class MessageImageCoordinator(
 
                 is CaptionAction -> handleCaption(action)
                 MessageImageAction.ClosePreview -> {
+                    mPreparingSave?.cancel()
                     mCaptions?.close()
                     publish(state.copy(preview = null, captionEditor = null))
                 }
@@ -306,12 +315,12 @@ class MessageImageCoordinator(
                     when (target) {
                         is PendingSaveTarget.Attachment -> mRuntime.save(
                             uuid = target.uuid,
-                            destination = action.uri,
+                            destination = action.uri ?: return,
                             prepared = mPrepared[target.uuid],
                         )
 
-                        is PendingSaveTarget.RemoteMarkdown -> mRuntime.saveRemoteMarkdownImage(
-                            target = target.target,
+                        is PendingSaveTarget.RemoteMarkdown -> mRuntime.finishRemoteExport(
+                            export = target.export,
                             destination = action.uri,
                         )
 

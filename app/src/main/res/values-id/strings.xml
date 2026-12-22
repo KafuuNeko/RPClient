@@ -866,6 +866,7 @@ Gagal: %2$d</string>
     <string name="prompt_source_character_card">Kartu Karakter</string>
     <string name="prompt_source_group_nudge">Dorongan Grup</string>
     <string name="prompt_source_post_processing">Pascapemrosesan</string>
+    <string name="prompt_source_tool_exchange">Interaksi alat</string>
     <string name="prompt_source_other">Lainnya</string>
     <string name="regex_script_title">Skrip Regex</string>
     <string name="regex_script_entry_subtitle">Kelola skrip karakter global dan terotorisasi</string>

@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
 import com.google.gson.JsonObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.AppModel
@@ -112,12 +113,14 @@ class AgentRuntime(
      *
      * @param token 本次运行的授权令牌。
      * @param initial 执行起点的检查点。
+     * @param retryReplyOnly 重试已完成工具交换的群聊回复时禁止重新派发工具。
      * @return 正文提交时使用的运行计划。
      * @throws AgentWaitingForUser 等待玩家操作，外层须暂停调度。
      */
     suspend fun execute(
         token: AgentExecutionToken,
-        initial: AgentRuntimeCheckpoint
+        initial: AgentRuntimeCheckpoint,
+        retryReplyOnly: Boolean = false,
     ): AgentTurnPlan {
         // 网页和图片缓存都绑定到本轮协程，运行结束时释放临时图片。
         val tokenizer = mTokenizers.resolve(initial.plan.input.provider)
@@ -131,7 +134,12 @@ class AgentRuntime(
         val vision = mCapabilities.resolve(provider) != ImageInputSetting.Unsupported
         return ToolImageSession(mRuntime = mImages, enabled = vision).use { images ->
             withContext(web + images) {
-                executeLoop(token = token, initial = initial, images = images)
+                executeLoop(
+                    token = token,
+                    initial = initial,
+                    images = images,
+                    retryReplyOnly = retryReplyOnly
+                )
             }
         }
     }
@@ -141,6 +149,7 @@ class AgentRuntime(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint,
         images: ToolImageSession,
+        retryReplyOnly: Boolean,
     ): AgentTurnPlan {
         val planner =
             AgentRequestPlanner(mComposer, mTokenizers.resolve(initial.plan.input.provider))
@@ -154,7 +163,8 @@ class AgentRuntime(
             if (repeated) mRuns.noteOutcome(token, "repeated_reads")
             val policy = mRuns.policy()
             val budget = requestBudget(token, policy)
-            val local = planner.plan(checkpoint, budget, policy, repeated)
+            val local =
+                planner.plan(checkpoint, budget, policy, repeated, retryReplyOnly = retryReplyOnly)
             val projection = compactOnce(token, checkpoint, policy, planner, budget, local)
             checkpoint = projection.checkpoint
             val plan = checkpoint.plan
@@ -184,6 +194,16 @@ class AgentRuntime(
                     batch.copy(exchange = batch.exchange.copy(resultImages = null))
                 })
                 continue
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // 只在工具已全部结算、重新请求模型时交出快照。待确认调用不能进入重试路径。
+                val resumedGroup =
+                    token.conversation is ConversationRef.Group && initial.pending != null
+                if (resumedGroup || retryReplyOnly) {
+                    throw AgentResumeFailure(checkpoint, error)
+                }
+                throw error
             }
             // 正文完成即提交消息及提案；工具调用只在非收尾轮进入待办检查点。
             if (turn.calls.isEmpty()) {
@@ -310,6 +330,7 @@ class AgentRuntime(
      * @param conversation 当前单聊或群聊的唯一标识。
      */
     fun release(conversation: ConversationRef) {
+        mProgress.release(conversation)
         mComposer.release(conversation)
         mPartials.remove(conversation.key)
     }

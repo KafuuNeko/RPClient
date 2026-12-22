@@ -853,6 +853,7 @@
     <string name="prompt_source_character_card">角色卡</string>
     <string name="prompt_source_group_nudge">群聊约束指令</string>
     <string name="prompt_source_post_processing">Prompt 后处理</string>
+    <string name="prompt_source_tool_exchange">工具交互</string>
     <string name="prompt_source_other">其他</string>
     <string name="regex_script_title">Regex 脚本</string>
     <string name="regex_script_entry_subtitle">管理全局和已授权的角色卡脚本</string>

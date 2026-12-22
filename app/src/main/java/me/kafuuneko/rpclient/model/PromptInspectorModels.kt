@@ -392,6 +392,7 @@ internal fun PromptSourceKind.baseLabel(): String {
         PromptSourceKind.StoryContinuationGuidance -> R.string.prompt_source_story_continuation_guidance
         PromptSourceKind.StoryTask -> R.string.prompt_source_story_task
         PromptSourceKind.PostProcessing -> R.string.prompt_source_post_processing
+        PromptSourceKind.ToolExchange -> R.string.prompt_source_tool_exchange
         PromptSourceKind.Other -> R.string.prompt_source_other
     }
     return stringResource(id = sourceLabelResId)

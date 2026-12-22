@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -83,6 +84,7 @@ class AgentRunManager(
      * 返回独立工具请求的同源预算检查信息，不影响普通生成的检查器快照。
      *
      * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 最近一次发送的检查快照，未生成或缓存已淘汰时为空。
      */
     fun inspection(conversation: ConversationRef) = mComposer.inspection(conversation)
 
@@ -166,6 +168,41 @@ class AgentRunManager(
     ): AgentTurnPlan = startConversation(conversation) {
         resumeTurn(conversation, answer, confirmed, publishToGroup, expectedInvocationId)
     }.await()
+
+    /**
+     * 在原群聊队列中重试模型回复。已完成的交换只作为上下文使用。
+     * - 重新核对模型、人设、历史版本和运行世代，不接管其他任务。
+     * - 用新运行核算人工重试，保留原批次累计额度。
+     * @param retry 原运行的令牌和已完成的工具交换。
+     * @return 供后续成员继续本批发言的运行计划。
+     */
+    internal suspend fun retryGroupReply(retry: GroupReplyRetry): AgentTurnPlan {
+        val previous = retry.token
+        val conversation = previous.conversation
+        val checkpoint = decodeCheckpoint(conversation, retry.payload)
+        check(conversation is ConversationRef.Group && checkpoint.pending == null && checkpoint.batches.isNotEmpty())
+        val input = checkpoint.plan.input
+        mCapabilities.requireSupported(input.provider.toConfig())
+        // 失败任务已经清理，只有原会话未再推进时才能使用冻结的回答。
+        val token = mCommands.withLock {
+            currentCoroutineContext().ensureActive()
+            mRuns.start(
+                conversation = conversation,
+                characterId = input.characterId,
+                personaId = input.personaId,
+                batchId = input.batchId,
+                retryOf = previous,
+            ).copy(replacingMessageId = input.replacingMessageId)
+        }
+        try {
+            mRuntime.beginPreview(token, input)
+            return mRuntime.execute(token, checkpoint, retryReplyOnly = true)
+        } catch (error: Exception) {
+            throw failureAfterCleanup(token, error)
+        } finally {
+            mRuntime.release(conversation)
+        }
+    }
 
     /** 在现有会话租约内恢复等待角色，群聊随后可继续原批次。 */
     internal suspend fun resumeTurn(
@@ -365,6 +402,14 @@ class AgentRunManager(
         val run = mRuns.active(conversation) ?: throw AgentRuntimeException("run_missing")
         val payload =
             mRuns.readCheckpoint(run.id) ?: throw AgentRuntimeException("checkpoint_missing")
+        return decodeCheckpoint(conversation, payload)
+    }
+
+    /** 从等待卡或一次性重试快照恢复当前可用的模型与工具配置。 */
+    private suspend fun decodeCheckpoint(
+        conversation: ConversationRef,
+        payload: JsonObject
+    ): AgentRuntimeCheckpoint {
         val provider =
             mProviders.getProviderById(payload["providerId"].asLong) ?: throw AgentRuntimeException(
                 "provider_missing"
@@ -375,12 +420,13 @@ class AgentRunManager(
         return checkpoint
     }
 
-    /** 停止和异常共用撤权规则，只有成功保存部分正文才附加重试目标。 */
+    /** 停止和异常共用撤权规则。优先重试已落库的片段，首片前失败则保留已完成的回答。 */
     private suspend fun failureAfterCleanup(
         token: AgentExecutionToken,
-        error: Exception
+        failure: Exception
     ): Exception =
         withContext(NonCancellable + Dispatchers.IO) {
+            val error = (failure as? AgentResumeFailure)?.failure ?: failure
             if (error is AgentWaitingForUser) return@withContext error
             val cancelled = error is CancellationException
             val terminal = if (cancelled) AgentRunState.Cancelled else AgentRunState.Failed
@@ -403,6 +449,27 @@ class AgentRunManager(
                 messageId,
                 partial.plan.input,
                 error
-            ) else error
+            ) else if (failure is AgentResumeFailure && !cancelled) {
+                val checkpoint = failure.checkpoint
+                AgentGroupReplyFailure(
+                    input = checkpoint.plan.input,
+                    retry = GroupReplyRetry(token, mCodec.encode(checkpoint)),
+                    failure = error,
+                )
+            } else error
         }
 }
+
+/** 待重试的是已完成工具交换后的模型请求，不能再确认或执行同一工具。 */
+internal class AgentResumeFailure(val checkpoint: AgentRuntimeCheckpoint, val failure: Exception) :
+    IllegalStateException("Group model request failed after resume", failure)
+
+/** 仅由失败弹窗持有，关闭后释放；编码快照不包含模型密钥。 */
+internal class GroupReplyRetry(val token: AgentExecutionToken, val payload: JsonObject)
+
+/** 清理旧运行后将冻结队列和可恢复的回答交给群聊调度器。 */
+internal class AgentGroupReplyFailure(
+    val input: AgentTurnInput,
+    val retry: GroupReplyRetry,
+    val failure: Exception,
+) : IllegalStateException("Group reply unavailable", failure)

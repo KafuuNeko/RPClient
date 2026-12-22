@@ -782,8 +782,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     ChatViewEvent.CopyText(reference).tryEmit()
                 }
 
-            MessageImageAction.Save -> mImageCoordinator.beginSave()?.let { metadata ->
-                ChatViewEvent.SaveImage(metadata).tryEmit()
+            // 在线图先下载再唤起保存器，等待期间不能阻塞停止生成和关闭预览。
+            MessageImageAction.Save -> viewModelScope.launch {
+                val metadata = mImageCoordinator.beginSave() ?: return@launch
+                ChatViewEvent.SaveImage(metadata).emit()
             }
 
             else -> mImageCoordinator.handle(action)

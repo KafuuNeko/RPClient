@@ -18,7 +18,11 @@ import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.vector.VectorRecall
 
-/** 从检查点恢复请求、交换及原始来源，人物、预设与脚本使用仓库的实时值。 */
+/**
+ * Agent 等待与重试的检查点编解码器。
+ * - 保留实际发送的消息、来源与已完成的工具交换。
+ * - 恢复时核对服务目标并从仓库读取当前人设、预设与脚本。
+ */
 class AgentCheckpointCodec(
     private val mPresets: PromptPresetRepository,
     private val mRegex: RegexScriptRepository,
@@ -58,32 +62,33 @@ class AgentCheckpointCodec(
             }
         return mJson.toJsonTree(
             SavedTurn(
-                input.provider.id,
-                destination(input.provider),
-                input.conversation.key,
-                input.characterId,
-                input.personaId,
-                input.replacingMessageId,
-                input.request,
-                input.drafts,
-                input.worldInfoStateJson,
-                input.batchId,
-                input.remainingSpeakers,
-                input.streaming,
-                input.groupSchedule,
-                plan.prefixMessageCount,
-                plan.omittedItems,
-                contracts,
-                checkpoint.batches,
-                checkpoint.pending,
-                checkpoint.pendingStepId,
-                checkpoint.pendingInstruction,
-                plan.externalCandidates.orEmpty(),
-                input.vectorRecall,
-                input.worldBookMatches,
-                input.worldBookNames,
-                plan.search?.takeIf { search -> contracts.any { it.name == search.name } },
-                plan.memory,
+                providerId = input.provider.id,
+                destination = destination(input.provider),
+                conversation = input.conversation.key,
+                characterId = input.characterId,
+                personaId = input.personaId,
+                replacingId = input.replacingMessageId,
+                request = input.request,
+                drafts = input.drafts,
+                world = input.worldInfoStateJson,
+                batchId = input.batchId,
+                remaining = input.remainingSpeakers,
+                streaming = input.streaming,
+                schedule = input.groupSchedule,
+                prefixCount = plan.prefixMessageCount,
+                omissions = plan.omittedItems,
+                contracts = contracts,
+                batches = checkpoint.batches,
+                pending = checkpoint.pending,
+                pendingStep = checkpoint.pendingStepId,
+                pendingInstruction = checkpoint.pendingInstruction,
+                externalCandidates = plan.externalCandidates.orEmpty(),
+                vectorRecall = input.vectorRecall,
+                worldBookMatches = input.worldBookMatches,
+                worldBookNames = input.worldBookNames,
+                search = plan.search?.takeIf { search -> contracts.any { it.name == search.name } },
+                memory = plan.memory,
+                messageSources = input.messageSources,
                 imageLayout = input.templates.takeIf { it.imageCaptionEnabled }?.let {
                     ImageCaptionTemplates.layoutValues(it.values)
                 },
@@ -136,31 +141,33 @@ class AgentCheckpointCodec(
         val templates = mPresets.getActiveSnapshot()
         val layout = saved.imageLayout.orEmpty()
         val input = AgentTurnInput(
-            conversation,
-            saved.characterId,
-            saved.personaId,
-            provider,
-            saved.request,
-            saved.drafts,
-            templates.copy(
+            conversation = conversation,
+            characterId = saved.characterId,
+            personaId = saved.personaId,
+            provider = provider,
+            request = saved.request,
+            drafts = saved.drafts,
+            templates = templates.copy(
                 imageCaptionEnabled = saved.imageLayout != null,
                 values = templates.values.mapValues { (type, text) -> layout[type.key] ?: text },
             ),
-            mRegex.activeScripts(if (group == null) listOf(character) else members.map { it.character }),
-            macros,
-            saved.world,
-            saved.replacingId,
-            character.name,
-            members.map { it.character.name }.filterNot { it == character.name },
-            group?.trimOtherSpeakers ?: true,
-            saved.batchId,
-            saved.remaining,
-            saved.streaming,
-            saved.schedule,
-            saved.omissions,
-            saved.vectorRecall ?: VectorRecall(),
-            saved.worldBookMatches.orEmpty(),
-            saved.worldBookNames.orEmpty(),
+            scripts = mRegex.activeScripts(if (group == null) listOf(character) else members.map { it.character }),
+            macros = macros,
+            worldInfoStateJson = saved.world,
+            replacingMessageId = saved.replacingId,
+            speakerName = character.name,
+            otherSpeakerNames = members.map { it.character.name }
+                .filterNot { it == character.name },
+            trimOtherSpeakers = group?.trimOtherSpeakers ?: true,
+            batchId = saved.batchId,
+            remainingSpeakers = saved.remaining,
+            streaming = saved.streaming,
+            groupSchedule = saved.schedule,
+            omittedItems = saved.omissions,
+            vectorRecall = saved.vectorRecall ?: VectorRecall(),
+            worldBookMatches = saved.worldBookMatches.orEmpty(),
+            worldBookNames = saved.worldBookNames.orEmpty(),
+            messageSources = saved.messageSources.orEmpty(),
         ).withEffectiveModel()
         val plan = input.turnPlan(saved.prefixCount).copy(
             toolDigests = saved.contracts.associate { it.id to it.digest },

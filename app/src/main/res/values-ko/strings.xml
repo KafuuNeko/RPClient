@@ -774,6 +774,7 @@
     <string name="prompt_source_character_card">캐릭터 카드</string>
     <string name="prompt_source_group_nudge">그룹 지시</string>
     <string name="prompt_source_post_processing">프롬프트 후처리</string>
+    <string name="prompt_source_tool_exchange">도구 상호작용</string>
     <string name="prompt_source_other">기타</string>
     <string name="regex_script_title">Regex 스크립트</string>
     <string name="regex_script_entry_subtitle">전역 및 승인된 캐릭터 스크립트를 관리합니다</string>

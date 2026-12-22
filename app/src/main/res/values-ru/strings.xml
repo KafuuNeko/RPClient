@@ -777,6 +777,7 @@
     <string name="prompt_source_character_card">Карточка персонажа</string>
     <string name="prompt_source_group_nudge">Групповая инструкция</string>
     <string name="prompt_source_post_processing">Постобработка промпта</string>
+    <string name="prompt_source_tool_exchange">Взаимодействие с инструментом</string>
     <string name="prompt_source_other">Другое</string>
     <string name="regex_script_title">Regex-скрипты</string>
     <string name="regex_script_entry_subtitle">Управление глобальными и авторизованными скриптами персонажей</string>

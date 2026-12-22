@@ -776,6 +776,7 @@
     <string name="prompt_source_character_card">Charakterkarte</string>
     <string name="prompt_source_group_nudge">Gruppenanweisung</string>
     <string name="prompt_source_post_processing">Prompt-Nachbearbeitung</string>
+    <string name="prompt_source_tool_exchange">Werkzeuginteraktion</string>
     <string name="prompt_source_other">Sonstiges</string>
     <string name="regex_script_title">Regex-Skripte</string>
     <string name="regex_script_entry_subtitle">Globale und autorisierte Charakterskripte verwalten</string>

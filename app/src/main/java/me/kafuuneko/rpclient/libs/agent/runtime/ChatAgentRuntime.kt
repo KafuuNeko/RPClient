@@ -59,6 +59,9 @@ class ChatAgentRuntime(
                     vectorRecall = built.inspection.vectorRecall,
                     worldBookMatches = built.inspection.worldBookMatches,
                     worldBookNames = built.inspection.worldBookNames,
+                    // 模型级提示词由 Agent 单独注入，基础检查器可能比请求多一条前缀。
+                    messageSources = built.inspection.items.takeLast(built.request.messages.size)
+                        .map { it.sources },
                     templates = built.templates,
                     scripts = built.regex.scripts,
                     macros = built.regex.macros,

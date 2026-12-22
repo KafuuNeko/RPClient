@@ -76,14 +76,14 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
 
     /** 识图结果或手写说明里的本地 URI 不能在最终组装时重新绑定其他原图。 */
     private fun expand(type: PromptType, fields: Map<String, String>): String {
-        val text = token.replace(value(type)) { fields.getValue(it.groupValues[1]) }
-        return localImageUri.replace(text, "[Image unavailable]")
+        val text = mToken.replace(value(type)) { fields.getValue(it.groupValues[1]) }
+        return mLocalImageUri.replace(text, "[Image unavailable]")
     }
 
     companion object {
-        private val localImageUri = Regex("rpclient://image/[0-9a-f]{64}", RegexOption.IGNORE_CASE)
-        private val token = Regex("""\{\{([^{}]+)\}\}""")
-        private val required = mapOf(
+        private val mLocalImageUri = Regex("rpclient://image/[0-9a-f]{64}", RegexOption.IGNORE_CASE)
+        private val mToken = Regex("""\{\{([^{}]+)\}\}""")
+        private val mRequired = mapOf(
             PromptType.ImageCaptionInjection to listOf("items"),
             PromptType.ImageCaptionItem to listOf("index", "caption"),
             PromptType.ImageReferenceFormat to listOf("index")
@@ -91,7 +91,7 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
 
         /** 续跑只冻结排版，不向工具传递视觉模型配置和识图指令。 */
         internal fun layoutValues(values: Map<PromptType, String>): Map<String, String> =
-            required.keys.associate { it.key to (values[it] ?: it.defaultValue) }
+            mRequired.keys.associate { it.key to (values[it] ?: it.defaultValue) }
 
         /**
          * 返回该图片排版模板必须恰好出现一次的宏占位符列表。
@@ -100,7 +100,7 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
          * @return 必填宏占位符列表；非排版模板返回空列表。
          */
         fun requiredMacros(type: PromptType): List<String> =
-            required[type].orEmpty().map { name -> "{{$name}}" }
+            mRequired[type].orEmpty().map { name -> "{{$name}}" }
 
         /**
          * 预设编辑器和实际渲染共用作用域。
@@ -109,7 +109,7 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
          * @return 该模板可用的宏占位符。
          */
         fun macros(type: PromptType): List<String> {
-            val names = required[type] ?: return emptyList()
+            val names = mRequired[type] ?: return emptyList()
             val extras = when (type) {
                 PromptType.ImageCaptionInjection -> listOf("message_id")
                 PromptType.ImageReferenceFormat -> listOf("alt")
@@ -127,9 +127,9 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
          */
         fun valid(type: PromptType, text: String): Boolean {
             if (type == PromptType.ImageCaptionPrompt) return text.isNotBlank()
-            val names = required[type] ?: return true
-            val keys = token.findAll(text).map { it.value }.toList()
-            val rest = token.replace(text, "")
+            val names = mRequired[type] ?: return true
+            val keys = mToken.findAll(text).map { it.value }.toList()
+            val rest = mToken.replace(text, "")
             return "{{" !in rest && "}}" !in rest && keys.all { it in macros(type) } &&
                 names.all { name -> keys.count { it == "{{$name}}" } == 1 }
         }

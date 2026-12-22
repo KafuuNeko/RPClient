@@ -867,6 +867,7 @@ Falhas: %2$d</string>
     <string name="prompt_source_character_card">Cartão de Personagem</string>
     <string name="prompt_source_group_nudge">Estímulo de Grupo</string>
     <string name="prompt_source_post_processing">Pós-processamento</string>
+    <string name="prompt_source_tool_exchange">Interação com a ferramenta</string>
     <string name="prompt_source_other">Outro</string>
     <string name="regex_script_title">Scripts Regex</string>
     <string name="regex_script_entry_subtitle">Gerencie scripts globais e autorizados para personagens</string>

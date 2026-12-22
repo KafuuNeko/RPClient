@@ -789,6 +789,7 @@
     <string name="prompt_source_character_card">角色卡</string>
     <string name="prompt_source_group_nudge">群聊提示</string>
     <string name="prompt_source_post_processing">Prompt 後處理</string>
+    <string name="prompt_source_tool_exchange">工具互動</string>
     <string name="prompt_source_other">其他</string>
     <string name="regex_script_title">Regex 腳本</string>
     <string name="regex_script_entry_subtitle">管理全域與已授權角色腳本</string>

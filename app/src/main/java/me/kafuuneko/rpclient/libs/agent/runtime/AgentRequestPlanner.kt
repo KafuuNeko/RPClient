@@ -38,6 +38,7 @@ internal class AgentRequestPlanner(
      * @param budget 运行与批次剩余配额。
      * @param policy 当前授权策略。
      * @param mustFinalize 重复读取等原因要求结束工具循环。
+     * @param retryReplyOnly 已完成工具交换的人工重试仅补正文。
      * @return 满足上下文窗口和运行配额的请求投影。
      */
     suspend fun plan(
@@ -45,6 +46,7 @@ internal class AgentRequestPlanner(
         budget: AgentRequestBudget,
         policy: AgentPolicy,
         mustFinalize: Boolean,
+        retryReplyOnly: Boolean = false,
     ): AgentProjection {
         val plan = initial.plan
         fun reply(reason: AgentRequestDecision): AgentProjection {
@@ -53,6 +55,7 @@ internal class AgentRequestPlanner(
             return projected
         }
         // 在准备外部目录前先判断是否还有工具机会，避免最后一轮无用的连接。
+        if (retryReplyOnly) return reply(AgentRequestDecision.NoTools)
         if (mustFinalize) return reply(AgentRequestDecision.RepeatedReads)
         budget.stopReason?.let { return reply(it) }
         val finalTokens = if (budget.remaining >= 2L * plan.input.provider.contextTokens) 0L

@@ -44,14 +44,17 @@ class GroupChatAgentRuntime(
      * 接受已选好的首批成员，在应用作用域继续执行。
      * @param batch 已确定的成员顺序与身份。
      * @param schedule 自动发言与触发消息的边界。
+     * @param retry 已回答问题后失败的请求，仅恢复正文及后续发言。
      * @return 已登记的批次任务。
      */
     internal suspend fun start(
         batch: GroupChatReplyBatch,
         schedule: GroupChatReplySchedule,
+        retry: GroupReplyRetry? = null,
     ): Deferred<GroupChatReplyCompletion> =
         mManager.startConversation(ConversationRef.Group(batch.sessionId)) {
-            drive(batch, schedule)
+            if (retry == null) drive(batch, schedule)
+            else resumeQueue(batch.sessionId) { mManager.retryGroupReply(retry) }
         }
 
     /**
@@ -71,30 +74,46 @@ class GroupChatAgentRuntime(
         invocationId: String,
     ): Deferred<GroupChatReplyCompletion> =
         mManager.startConversation(ConversationRef.Group(groupId)) {
-            // 先完成挂起回合，再为原队列解析当前有效成员及人设。
-            val resumed = try {
+            resumeQueue(groupId) {
                 mManager.resumeTurn(
                     ConversationRef.Group(groupId), answer, confirmed, publishToGroup, invocationId
-                ).input
-            } catch (error: AgentPartialFailure) {
-                val batch = restoredBatch(groupId, error.input, error.messageId)
-                throw GroupChatAgentBatchFailure(batch, error.failure)
+                )
             }
-            val batch = restoredBatch(groupId, resumed)
-            drive(batch, resumed.groupSchedule, resumed.batchId, resumed.templates)
         }
+
+    /** 已落库片段沿用原位重试；首片前失败则携带已完成的回答和原始成员队列。 */
+    private suspend fun resumeQueue(
+        groupId: Long,
+        resume: suspend () -> AgentTurnPlan,
+    ): GroupChatReplyCompletion {
+        // 区分已落库片段与尚未收到任何正文的请求。
+        val resumed = try {
+            resume().input
+        } catch (error: AgentGroupReplyFailure) {
+            val batch = restoredBatch(groupId, error.input, retryCurrent = true)
+            throw GroupChatAgentBatchFailure(batch, error.failure, error.retry)
+        } catch (error: AgentPartialFailure) {
+            val batch = restoredBatch(groupId, error.input, error.messageId)
+            throw GroupChatAgentBatchFailure(batch, error.failure)
+        }
+        val batch = restoredBatch(groupId, resumed)
+        // 当前成员已成功提交，按等待恢复时的实际成员继续原队列。
+        return drive(batch, resumed.groupSchedule, resumed.batchId, resumed.templates)
+    }
 
     /**
      * 重建可继续执行的队列。已提交的成员跳过，残缺回复的作者仍是重试队首。
      * @param groupId 当前群聊。
      * @param input 已回答问题所对应的冻结发言。
      * @param partialId 断流时落库的残缺正文，成功完成时为空。
+     * @param retryCurrent 首段前失败时仍应保留当前成员。
      * @return 按原顺序恢复的批次。
      */
     private suspend fun restoredBatch(
         groupId: Long,
         input: AgentTurnInput,
-        partialId: Long? = null
+        partialId: Long? = null,
+        retryCurrent: Boolean = false,
     ): GroupChatReplyBatch {
         // 按保存的成员顺序恢复队列，不能使用当前列表顺序替换待发言者。
         val session = requireNotNull(mGroups.getSessionById(groupId)) { "Group no longer exists" }
@@ -103,19 +122,23 @@ class GroupChatAgentRuntime(
         val members = mGroups.getMembers(groupId).associateBy { it.character.id }
         // 残缺回复只能由原作者原位重试。排队成员按恢复时的禁言状态筛选，不重新抽取顺序。
         val speakers = buildList {
-            if (partialId != null) add(requireNotNull(members[input.characterId]) { "Group member removed" })
+            if (retryCurrent || partialId != null) add(requireNotNull(members[input.characterId]) { "Group member removed" })
             for (id in input.remainingSpeakers) {
                 val member = requireNotNull(members[id]) { "Group member removed" }
                 if (!member.relation.muted) add(member)
             }
         }
+        val targetId = partialId ?: input.replacingMessageId.takeIf { retryCurrent }
         return GroupChatReplyBatch(
             sessionId = groupId,
             speakers = speakers,
             persona = persona,
             generationMode = GroupChatGenerationMode.Normal,
             triggerUserMessageId = input.groupSchedule.triggerUserMessageId,
-            replacingReply = partialId?.let { requireNotNull(mGroups.getMessageById(it)) { "Partial reply no longer exists" } },
+            truncateFingerprint = input.groupSchedule.truncateFingerprint.takeIf { retryCurrent },
+            replacingReply = targetId?.let {
+                requireNotNull(mGroups.getMessageById(it)) { "Original reply no longer exists" }
+            },
             isPartialReplacement = partialId != null,
         )
     }
@@ -210,6 +233,9 @@ class GroupChatAgentRuntime(
             vectorRecall = prepared.result.inspection.vectorRecall,
             worldBookMatches = prepared.result.inspection.worldBookMatches,
             worldBookNames = prepared.result.inspection.worldBookNames,
+            // 模型级提示词由 Agent 单独注入，基础检查器可能比请求多一条前缀。
+            messageSources = prepared.result.inspection.items.takeLast(prepared.result.request.messages.size)
+                .map { it.sources },
             templates = templates,
             scripts = prepared.scripts,
             macros = prepared.macros,
@@ -231,4 +257,5 @@ class GroupChatAgentRuntime(
 internal class GroupChatAgentBatchFailure(
     val remaining: GroupChatReplyBatch,
     val failure: Exception,
+    val retry: GroupReplyRetry? = null,
 ) : IllegalStateException("Group agent batch failed", failure)

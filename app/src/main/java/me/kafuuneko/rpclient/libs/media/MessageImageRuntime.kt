@@ -49,6 +49,9 @@ data class LoadedDisplayImage(
     val hash: String? = null,
 )
 
+/** 在线图片校验通过后交给文档选择器的临时快照。 */
+internal data class RemoteImageExport(val file: File, val metadata: ImageExportMetadata)
+
 /**
  * 共享图片处理服务。
  * - 选图只校验暂存，提交时处理新增图片，最终字节统一交给文件仓库持有。
@@ -402,32 +405,45 @@ class MessageImageRuntime(
     }
 
     /**
-     * 为在线 Markdown 图片解析保存元数据。
-     *
-     * @param target 当前预览的在线图片目标。
-     * @return 用于系统文档创建器的 MIME 类型和默认文件名。
-     * @throws ImageRequestException 格式不受支持时抛出。
+     * 用一次下载冻结在线图片，文件名和 MIME 均以实际容器为准。
+     * - 文档选择器打开前完成限流和格式检查，保留在线 GIF 动画。
+     * - 取消发生在调度器交接时也要回收临时文件。
+     * @param target 当前预览的图片。
+     * @return 待保存的快照，调用方负责释放。
      */
-    suspend fun exportRemoteMarkdownMetadata(
-        target: MarkdownImageTarget.RemoteUrl,
-    ): ImageExportMetadata = withContext(Dispatchers.IO) {
-        val mimeType = probeRemoteImageMimeType(target.url)
-        val extension = extensionForMimeType(mimeType)
-            ?: throw ImageRequestException(ImageRequestFailure.InvalidImage)
-        ImageExportMetadata(mimeType = mimeType, fileName = "image.$extension")
+    internal suspend fun prepareRemoteExport(target: MarkdownImageTarget.RemoteUrl): RemoteImageExport {
+        var staged: File? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                val file = temporaryFile(".image")
+                staged = file
+                downloadRemoteImage(target.url, file)
+                // 只探测图像边界，拒绝失效链接返回的 HTML 和空响应。
+                val bounds = bounds(file)
+                requireValidImage(bounds.outWidth > 0 && bounds.outHeight > 0)
+                val mime = bounds.outMimeType
+                val extension = extensionForMimeType(mime)
+                    ?: throw ImageRequestException(ImageRequestFailure.InvalidImage)
+                RemoteImageExport(file, ImageExportMetadata(mime, "image.$extension"))
+            }
+        } catch (error: Exception) {
+            withContext(NonCancellable + Dispatchers.IO) { staged?.delete() }
+            throw error
+        }
     }
 
-    /**
-     * 将当前预览的在线 Markdown 图片保存至用户选择的文档 URI。
-     *
-     * @param target 当前预览的在线图片目标。
-     * @param destination 用户确认的目标文档 URI。
-     */
-    suspend fun saveRemoteMarkdownImage(
-        target: MarkdownImageTarget.RemoteUrl,
-        destination: Uri,
-    ) = withContext(Dispatchers.IO) {
-        downloadRemoteImageToUri(url = target.url, destination = destination)
+    /** 选择器取消、写出失败和页面释放均回收暂存文件。 */
+    internal suspend fun finishRemoteExport(export: RemoteImageExport, destination: Uri?) {
+        try {
+            if (destination == null) return
+            withContext(Dispatchers.IO) {
+                val output = mContext.contentResolver.openOutputStream(destination, "wt")
+                    ?: error("Could not save the image")
+                output.use { target -> export.file.inputStream().use { it.copyTo(target) } }
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { export.file.delete() }
+        }
     }
 
     /**
@@ -579,57 +595,26 @@ class MessageImageRuntime(
         else -> null
     }
 
-    /** 通过 HEAD/GET 嗅探远程图片的保存 MIME，优先参考服务端声明并在缺失时按扩展名兜底。 */
-    private suspend fun probeRemoteImageMimeType(url: String): String {
-        val call = mMarkdownHttpClient.client.newCall(
-            Request.Builder().url(url).head().build(),
-        )
-        val headerMime = try {
-            withBlockingIoCancellation({ call.cancel() }) {
-                call.execute().use { response ->
-                    if (!response.isSuccessful) return@use null
-                    response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
-                }
-            }
-        } catch (_: Exception) {
-            currentCoroutineContext().ensureActive()
-            null
-        }
-        if (extensionForMimeType(headerMime) != null) return requireNotNull(headerMime)
-        // 某些图床拒绝 HEAD 或返回泛用类型，按路径扩展名推断兜底，未识别时默认 PNG。
-        val lowerPath = url.substringBefore('?').substringBefore('#').lowercase()
-        return when {
-            lowerPath.endsWith(".jpg") || lowerPath.endsWith(".jpeg") -> "image/jpeg"
-            lowerPath.endsWith(".webp") -> "image/webp"
-            lowerPath.endsWith(".gif") -> "image/gif"
-            lowerPath.endsWith(".heic") -> "image/heic"
-            lowerPath.endsWith(".heif") -> "image/heif"
-            else -> "image/png"
-        }
-    }
-
-    /** 流式下载在线图片至目标文档 URI，限制最大体积并在协程取消时立即中止网络调用。 */
-    private suspend fun downloadRemoteImageToUri(url: String, destination: Uri) {
-        // 将协程取消传给在途请求，流式写出时仍需检查实际下载量。
+    /** 未知长度和分块响应也按实际读取量限制，失败时只影响私有暂存文件。 */
+    private suspend fun downloadRemoteImage(url: String, file: File) {
         val call = mMarkdownHttpClient.client.newCall(Request.Builder().url(url).get().build())
         withBlockingIoCancellation({ call.cancel() }) {
             call.execute().use { response ->
                 if (!response.isSuccessful) throw ImageRequestException(ImageRequestFailure.Missing)
                 val body = response.body ?: throw ImageRequestException(ImageRequestFailure.Missing)
-                val output = mContext.contentResolver.openOutputStream(destination)
-                    ?: error("Could not save the image")
-                output.use { target ->
-                    body.byteStream().use { input ->
-                        val buffer = ByteArray(8192)
-                        var copied = 0L
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            copied += count
-                            requireValidImage(copied <= MessageImagePolicy.MAX_ORIGINAL_BYTES)
-                            target.write(buffer, 0, count)
-                        }
+                requireValidImage(body.contentLength() <= MessageImagePolicy.MAX_ORIGINAL_BYTES)
+                // 部分图床没有返回长度，不能仅依据响应头决定是否接收。
+                val input = body.byteStream()
+                file.outputStream().use { target ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var copied = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        copied += count
+                        requireValidImage(copied <= MessageImagePolicy.MAX_ORIGINAL_BYTES)
+                        target.write(buffer, 0, count)
                     }
                 }
             }

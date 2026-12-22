@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch
 import me.kafuuneko.rpclient.libs.vector.VectorRecall
 
@@ -37,6 +38,8 @@ internal data class SavedTurn(
     val vectorRecall: VectorRecall? = null,
     val worldBookMatches: Map<Long, WorldBookMatch>? = null,
     val worldBookNames: Map<Long, String>? = null,
+    /** 与请求消息同序的来源，避免从短句或重复正文反推身份。 */
+    val messageSources: List<List<PromptSource>> = emptyList(),
     val search: WebSearchPlan?,
     val memory: AgentMemoryBlock?,
     val imageLayout: Map<String, String>? = null,

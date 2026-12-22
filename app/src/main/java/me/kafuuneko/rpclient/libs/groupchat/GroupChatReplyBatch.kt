@@ -15,6 +15,8 @@ internal data class GroupChatReplyBatch(
     val replacingReply: GroupChatMessage? = null,
     /** 标记 [replacingReply] 来自上次流式中断产生的残缺回复，与设置页重生成区分自动续聊规则。 */
     val isPartialReplacement: Boolean = false,
+    /** 气泡重生成时冻结的历史，成功提交前禁止删除原回复和后续消息。 */
+    val truncateFingerprint: String? = null,
 ) {
     /**
      * 当前发言提交后推进队列，仅首位角色使用指定的生成模式和替换目标。
@@ -26,5 +28,6 @@ internal data class GroupChatReplyBatch(
         generationMode = GroupChatGenerationMode.Normal,
         replacingReply = null,
         isPartialReplacement = false,
+        truncateFingerprint = null,
     )
 }

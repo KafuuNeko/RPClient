@@ -56,6 +56,7 @@ class HttpLogViewModel : CoreViewModelWithEvent<HttpLogUiIntent, HttpLogUiState>
     private var mExportJob: Job? = null
     private var mPreparedExport: PreparedHttpLogExport? = null
     private var mExportGeneration = 0L
+    private var mLoadGeneration = 0L
 
     /**
      * 系统保存选择器启动前确认事件仍属于当前导出任务，忽略已取消的排队事件。
@@ -80,6 +81,7 @@ class HttpLogViewModel : CoreViewModelWithEvent<HttpLogUiIntent, HttpLogUiState>
     private fun onBack() {
         if (isStateOf<HttpLogUiState.Finished>()) return
         val state = getOrNull<HttpLogUiState.Normal>() ?: return
+        mLoadGeneration++
         if (state.detail == null) {
             cancelExport()
             HttpLogUiState.Finished(previous = state).setup()
@@ -558,22 +560,26 @@ class HttpLogViewModel : CoreViewModelWithEvent<HttpLogUiIntent, HttpLogUiState>
         )
     }
 
-    /** 同一时刻只提交一次读写，状态变化后丢弃旧任务的页面结果。 */
+    /** 只有离开当前页面才使加载失效，独立导出的阶段变化不影响读写结果。 */
     private fun load(block: (HttpLogUiState.Normal) -> HttpLogUiState.Normal) {
         val state = getOrNull<HttpLogUiState.Normal>() ?: return
         if (state.busy) return
-        val loading = state.copy(busy = true)
-        loading.setup()
+        val generation = ++mLoadGeneration
+        state.copy(busy = true).setup()
         viewModelScope.launch {
             // 在调试页以外不得展示数据库异常或请求内容。
             try {
                 val result = withContext(Dispatchers.IO) { block(state) }
-                if (uiStateFlow.value === loading) result.setup()
+                // 导出期间允许继续浏览；只合并当前任务的列表和详情。
+                if (generation != mLoadGeneration) return@launch
+                val current = getOrNull<HttpLogUiState.Normal>() ?: return@launch
+                result.copy(busy = false, exportState = current.exportState).setup()
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                if (uiStateFlow.value !== loading) return@launch
-                state.copy(dialogState = HttpLogDialogState.None).setup()
+                if (generation != mLoadGeneration) return@launch
+                val current = getOrNull<HttpLogUiState.Normal>() ?: return@launch
+                current.copy(busy = false, dialogState = HttpLogDialogState.None).setup()
                 AppViewEvent.PopupToastMessageByResId(R.string.http_log_failed).emit()
             }
         }

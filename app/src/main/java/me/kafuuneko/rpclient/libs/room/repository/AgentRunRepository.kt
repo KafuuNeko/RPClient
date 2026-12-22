@@ -218,6 +218,7 @@ class AgentRunRepository(
      * @param characterId 当前角色的主键。
      * @param personaId 实际使用的用户人设主键。
      * @param batchId 关联同一批群聊发言的标识。
+     * @param retryOf 续跑失败时冻结的令牌，只允许未发生变化的会话重试。
      * @return 绑定新运行和会话版本的执行令牌。
      */
     suspend fun start(
@@ -225,16 +226,22 @@ class AgentRunRepository(
         characterId: Long,
         personaId: Long,
         batchId: String? = null,
+        retryOf: AgentExecutionToken? = null,
     ): AgentExecutionToken = mDatabase.withTransaction {
         val settings = settings(conversation)
         if (!settings.enabled || mDao.activeRun(conversation.key) != null) throw AgentAuthorizationException()
         validateIdentity(conversation, settings, characterId, personaId)
         val state = ensureConversationState(conversation)
-        // 创建运行时推进世代，使同一会话的旧回调失效。
+        val fingerprint = fingerprint(conversation)
+        // 重试只能接续失败时的会话，校验通过后才推进世代。
+        if (retryOf != null) {
+            val sameRun =
+                retryOf.conversation == conversation && retryOf.executionEpoch == state.executionEpoch
+            if (!sameRun || retryOf.historyFingerprint != fingerprint) throw AgentAuthorizationException()
+        }
         val epoch = state.executionEpoch + 1
         mDao.updateConversationState(state.copy(executionEpoch = epoch))
         val now = System.currentTimeMillis()
-        val fingerprint = fingerprint(conversation)
         val run = AgentRun(
             id = UUID.randomUUID().toString(),
             batchId = batchId,

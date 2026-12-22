@@ -866,6 +866,7 @@ Thất bại: %2$d</string>
     <string name="prompt_source_character_card">Thẻ nhân vật</string>
     <string name="prompt_source_group_nudge">Ràng buộc nhóm</string>
     <string name="prompt_source_post_processing">Hậu xử lý Prompt</string>
+    <string name="prompt_source_tool_exchange">Trao đổi với công cụ</string>
     <string name="prompt_source_other">Khác</string>
     <string name="regex_script_title">Tập lệnh Regex</string>
     <string name="regex_script_entry_subtitle">Quản lý tập lệnh toàn cục và tập lệnh nhân vật đã ủy quyền</string>

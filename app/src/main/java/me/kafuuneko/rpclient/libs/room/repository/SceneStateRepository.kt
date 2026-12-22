@@ -133,7 +133,10 @@ class SceneStateRepository(
             val current = get(conversation)
             if (replacingId == null) return@withTransaction current
             val history = revisions(conversation)
-            if (history.lastOrNull()?.effectiveAfterMessageId != replacingId) return@withTransaction current
+            val affected = if (conversation is ConversationRef.Group) {
+                history.any { it.effectiveAfterMessageId >= replacingId }
+            } else history.lastOrNull()?.effectiveAfterMessageId == replacingId
+            if (!affected) return@withTransaction current
             val retained = history.lastOrNull { it.effectiveAfterMessageId < replacingId }
             current.copy(revision = current.revision + 1, stateJson = retained?.stateJson ?: "{}")
         }
@@ -192,14 +195,23 @@ class SceneStateRepository(
      */
     suspend fun rollbackFrom(conversation: ConversationRef, boundary: Long) =
         mDatabase.withTransaction {
-            require(boundary > 0) { "Invalid scene rollback boundary" }
-            val current = mDao.get(conversation.key) ?: return@withTransaction
-            val history = revisions(conversation)
-            if (history.none { it.effectiveAfterMessageId >= boundary }) return@withTransaction
-            mRuns.revoke(conversation)
-            mDao.deleteFrom(conversation.key, boundary)
-            restoreSnapshot(current, history.lastOrNull { it.effectiveAfterMessageId < boundary })
+            truncateHistory(conversation, boundary, revokeActive = true)
         }
+
+    /** 已授权的回复提交不能撤销自身，独立历史删除仍须撤销当前运行。 */
+    internal suspend fun truncateHistory(
+        conversation: ConversationRef,
+        boundary: Long,
+        revokeActive: Boolean,
+    ) {
+        require(boundary > 0) { "Invalid scene rollback boundary" }
+        val current = mDao.get(conversation.key) ?: return
+        val history = revisions(conversation)
+        if (history.none { it.effectiveAfterMessageId >= boundary }) return
+        if (revokeActive) mRuns.revoke(conversation)
+        mDao.deleteFrom(conversation.key, boundary)
+        restoreSnapshot(current, history.lastOrNull { it.effectiveAfterMessageId < boundary })
+    }
 
     private suspend fun restoreSnapshot(current: SceneState, retained: SceneStateRevision?) {
         append(

@@ -40,6 +40,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
@@ -109,6 +110,8 @@ class AgentConversationFlowTest {
         mOldSummaryByContext = AppModel.summaryByContextEnabled
         mOldSummaryContextPercent = AppModel.summaryTriggerContextPercent
         mOldSummaryResponseTokens = AppModel.summaryResponseTokens
+        // 摘要用例依赖早期发言可见，单条历史窗口只由验证该限制的用例显式开启。
+        AppModel.maxPromptHistoryMessages = AppModel.DEFAULT_MAX_PROMPT_HISTORY_MESSAGES
         AppModel.summaryByContextEnabled = false
         AppModel.streamEnabled = false
         AppModel.autoSummaryEnabled = false
@@ -162,7 +165,7 @@ class AgentConversationFlowTest {
             check(release.await(20, TimeUnit.SECONDS)) { "Reply was not released" }
             AgentHttpServer.Reply(groupReply(reply))
         }.use { server ->
-            configure(server)
+            configure(server, systemPrompt = "We will say yes.")
             val id = mChats.createSession(
                 characterId = mCharacter,
                 title = "Live preview",
@@ -178,7 +181,7 @@ class AgentConversationFlowTest {
                     withTimeout(15_000) { states.first { it.agentState.enabled } }
 
                     // 等任务进入预览后再放行响应，防止直接禁用预览也能通过测试。
-                    vm.emit(ChatUiIntent.ChangeInputDraft("Input"))
+                    vm.emit(ChatUiIntent.ChangeInputDraft("yes"))
                     vm.emit(ChatUiIntent.SendMessage)
                     val preview = withTimeout(30_000) {
                         states.first { it.agentState.liveTask != null }
@@ -203,6 +206,13 @@ class AgentConversationFlowTest {
                 val saved = mKoin.get<AppDatabase>().getChatMessageDao().getMessagesBySessionId(id)
                 assertEquals(1, saved.count { it.source == ChatMessage.Source.Char })
                 assertEquals(1, server.requests.size)
+                // 用户短句同时出现在系统指令中，不能把该指令归为聊天历史。
+                val inspection = requireNotNull(
+                    mKoin.get<AgentRunManager>().inspection(ConversationRef.Single(id))
+                )
+                val header = inspection.items.first { it.content.startsWith("We will say yes.") }
+                assertTrue(header.sources.any { it.kind == PromptSourceKind.ModelSystemPrompt })
+                assertFalse(header.sources.any { it.kind == PromptSourceKind.ChatHistory })
             } finally {
                 release.countDown()
                 mChats.deleteSession(id)
@@ -835,13 +845,104 @@ class AgentConversationFlowTest {
         }
     }
 
+    /** 气泡重生成只在完整回复提交时截断，模型和工具均不可读取后续消息。 */
+    @Test
+    fun failedHistoricalRegenerationKeepsTimelineUntilCommit(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            if (index == 1) AgentHttpServer.Reply(body = "busy", status = 503)
+            else AgentHttpServer.Reply(groupReply("Replacement"))
+        }.use { server ->
+            configure(server)
+            val characters = mKoin.get<AppDatabase>().getCharacterDao()
+            mOtherCharacter = characters.insertOrReplace(
+                requireNotNull(characters.getCharacterById(mCharacter)).copy(
+                    id = 0,
+                    name = "Other guide"
+                )
+            )
+            mGroup = mGroups.createSession(
+                title = "Regenerate",
+                characterIds = listOf(mCharacter, mOtherCharacter),
+                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                allowSelfResponses = false,
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            mRuns.setEnabled(ConversationRef.Group(mGroup), true)
+            mGroups.createMessage(
+                mGroup,
+                GroupChatMessage.Source.User,
+                "Earlier input",
+                null,
+                "User"
+            )
+            val original = mGroups.createMessage(
+                mGroup,
+                GroupChatMessage.Source.Character,
+                "Old response",
+                mCharacter,
+                "Guide"
+            )
+            val later = mGroups.createMessage(
+                mGroup,
+                GroupChatMessage.Source.User,
+                "Future input",
+                null,
+                "User"
+            )
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                withTimeout(15_000) { states.first { it.agentState.enabled } }
+                // 能力校验失败时历史不动，且服务器没有收到请求。
+                val models = mKoin.get<LLMRepository>()
+                val provider = requireNotNull(models.getProviderById(mProvider))
+                models.saveProvider(provider.copy(toolCallingSetting = ToolCallingSetting.Disabled))
+                val notice =
+                    async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { vm.viewEventFlow.first() } }
+                vm.emit(GroupChatUiIntent.RegenerateMessage(original))
+                notice.await()
+                assertEquals(3, mGroups.getMessageCount(mGroup))
+                assertTrue(server.requests.isEmpty())
+                // 服务暂时失败也不能提前删除原回复或之后的提问。
+                models.saveProvider(provider)
+                vm.emit(GroupChatUiIntent.RegenerateMessage(original))
+                withTimeout(15_000) { states.first { it.conversationState.generationState is GroupChatGenerationState.Failed } }
+                assertEquals("Old response", mGroups.getMessageById(original)?.content)
+                assertEquals("Future input", mGroups.getMessageById(later)?.content)
+                vm.emit(GroupChatUiIntent.RetryGeneration)
+                withTimeout(15_000) { states.first { it.conversationState.messages.any { msg -> msg.content == "Replacement" } } }
+                assertEquals(2, mGroups.getMessageCount(mGroup))
+                assertEquals(2, server.requests.size)
+                server.requests.forEach { request ->
+                    val messages = request["messages"].toString()
+                    assertTrue("Earlier input" in messages)
+                    assertFalse("Old response" in messages || "Future input" in messages)
+                }
+            }
+        }
+    }
+
     /** 重进群聊回答问题后断流，重试在原位置补全当前角色，再推进冻结队列。 */
     @Test
-    fun restoredGroupPartialRetriesItsSpeakerAndRemainingQueue(): Unit = runBlocking {
+    fun restoredGroupPartialRetriesItsSpeakerAndRemainingQueue() =
+        verifyResumedGroup(partial = true)
+
+    /** 首片前遇到服务错误也应能补全当前发言，已回答的问题无需再次派发。 */
+    @Test
+    fun answeredGroupRetriesServerFailureWithoutRepeatingQuestion() =
+        verifyResumedGroup(partial = false)
+
+    private fun verifyResumedGroup(partial: Boolean): Unit = runBlocking {
         AppModel.streamEnabled = true
         mPolicy = mRuns.savePolicy(AgentPolicy(name = "Two requests", maxModelRequests = 2))
         mRuns.activatePolicy(mPolicy)
         AgentHttpServer { index, _ ->
+            if (!partial && index == 2) {
+                return@AgentHttpServer AgentHttpServer.Reply(
+                    body = """{"error":{"message":"busy"}}""",
+                    status = 503
+                )
+            }
             val question = jsonObject(
                 "id" to "question", "type" to "function",
                 "function" to jsonObject(
@@ -902,12 +1003,19 @@ class AgentConversationFlowTest {
                 val failed =
                     withTimeout(15_000) { states.first { it.conversationState.generationState is GroupChatGenerationState.Failed } }
                 assertTrue((failed.conversationState.generationState as GroupChatGenerationState.Failed).canRetryReply)
-                val partial = requireNotNull(mGroups.getLatestMessage(mGroup))
-                assertEquals("Partial path", partial.content)
-                // 第二次运行应覆盖原消息，成功后仍要完成另一位成员的发言。
+                val last = requireNotNull(mGroups.getLatestMessage(mGroup))
+                if (partial) assertEquals("Partial path", last.content)
+                else assertEquals(GroupChatMessage.Source.User, last.source)
+                // 片段原位覆盖，首片前失败则沿用已回答的工具交换，随后继续剩余队列。
                 vm.emit(GroupChatUiIntent.RetryGeneration)
                 withTimeout(15_000) { states.first { it.conversationState.messages.any { msg -> msg.content == "Finished 4" } } }
-                assertEquals("Finished 3", mGroups.getMessageById(partial.id)?.content)
+                if (partial) assertEquals("Finished 3", mGroups.getMessageById(last.id)?.content)
+                else {
+                    val retry = server.requests[2]
+                    assertTrue(retry["messages"].toString().contains("North"))
+                    assertFalse(retry.has("tools"))
+                    assertEquals(4, server.requests.size)
+                }
                 assertEquals(3, mGroups.getMessageCount(mGroup))
             }
         }
@@ -1212,10 +1320,11 @@ class AgentConversationFlowTest {
         mPresets.activate(mPreset)
     }
 
-    private suspend fun configure(server: AgentHttpServer) {
+    private suspend fun configure(server: AgentHttpServer, systemPrompt: String = "") {
         mProvider = mKoin.get<LLMRepository>().saveProvider(
             LLMProvider(
                 name = "Agent fixture",
+                systemPrompt = systemPrompt,
                 providerType = LLMProviderType.Custom,
                 protocol = LLMProviderProtocol.OpenAICompatible,
                 baseUrl = server.baseUrl,

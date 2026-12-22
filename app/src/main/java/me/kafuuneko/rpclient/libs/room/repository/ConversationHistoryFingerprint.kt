@@ -6,7 +6,7 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /**
- * 仅在 Agent 的授权边界散列已提交的消息、群摘要和图片引用。
+ * 在 Agent 授权或群聊重生成时校验已提交的消息、群摘要和图片引用。
  * @param conversation 需要校验历史版本的单聊或群聊。
  * @return 按消息和附件顺序计算的 SHA-256 指纹。
  */

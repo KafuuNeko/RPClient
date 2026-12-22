@@ -402,7 +402,8 @@ class GroupChatRepository(
      * @param maxHistoryMessages 最多读取的最近历史消息数；0 表示不限制。
      * @param protectedUserMessageId 当前批次不可裁剪的触发用户消息 ID。
      * @param batchPersona 当前生成批次固定使用的用户人设；为空时解析会话人设。
-     * @param replacingReply 设置页请求替换的末尾角色回复，生成时排除它及覆盖它的摘要。
+     * @param replacingReply 原角色回复，生成时排除它及覆盖它的摘要。
+     * @param truncateFingerprint 气泡重生成时的历史指纹，空值仅允许原位替换末条回复。
      * @param keepLatestMessage 续写或无新输入接话时保留已被摘要覆盖的末条原文；替换回复时自动保留前一条。
      * @param summaryOverride 回复前校验候选摘要时使用的临时记忆与覆盖边界；为空时读取数据库最新摘要。
      * @return 群聊生成快照；会话不存在时返回 null。
@@ -416,13 +417,19 @@ class GroupChatRepository(
         keepLatestMessage: Boolean = false,
         summaryOverride: SummaryVersion? = null,
         publishedMessageIds: List<Long> = emptyList(),
+        truncateFingerprint: String? = null,
     ): GroupChatPromptData? {
         require(maxHistoryMessages >= 0) { "maxHistoryMessages must not be negative" }
         return mAppDatabase.withTransaction {
             // 在事务快照中读取会话及配置允许的最近消息
             val session = mSessionDao.getSessionById(sessionId) ?: return@withTransaction null
             // 重生成只向模型提供原回复之前的历史和摘要，原消息在生成成功前仍保留。
-            if (replacingReply != null && mMessageDao.getLatestMessage(sessionId) != replacingReply) {
+            if (truncateFingerprint != null) {
+                if (replacingReply == null || replacingReply.sessionId != sessionId ||
+                    mMessageDao.getMessageById(replacingReply.id) != replacingReply ||
+                    historyVersion(sessionId) != truncateFingerprint
+                ) return@withTransaction null
+            } else if (replacingReply != null && mMessageDao.getLatestMessage(sessionId) != replacingReply) {
                 return@withTransaction null
             }
             val summary = if (summaryOverride != null) {
@@ -438,7 +445,13 @@ class GroupChatRepository(
             } else {
                 mSummaryDao.getPrevious(sessionId, replacingReply.id)
             }
-            val messages = if (maxHistoryMessages == 0) {
+            val messages = if (truncateFingerprint != null && replacingReply != null) {
+                mMessageDao.historyBefore(
+                    sessionId = sessionId,
+                    boundary = replacingReply.id,
+                    limit = maxHistoryMessages.takeIf { it > 0 } ?: Int.MAX_VALUE,
+                ).asReversed()
+            } else if (maxHistoryMessages == 0) {
                 mMessageDao.getMessages(sessionId).filterNot { it.id == replacingReply?.id }
             } else if (replacingReply != null) {
                 mMessageDao.getMessagePageBefore(
@@ -489,7 +502,11 @@ class GroupChatRepository(
                     messages = retained,
                     summary = summary,
                 ),
-                totalMessageCount = mMessageDao.getMessageCount(sessionId) - if (replacingReply == null) 0 else 1,
+                totalMessageCount = if (replacingReply == null) {
+                    mMessageDao.getMessageCount(sessionId)
+                } else {
+                    mMessageDao.countBefore(sessionId = sessionId, boundary = replacingReply.id)
+                },
                 messageImages = getMessagesWithImages(retained.map { message -> message.id }),
             )
         }
@@ -998,32 +1015,81 @@ class GroupChatRepository(
             true
         }
 
-    /** 从指定消息起删除后续历史，用于重新生成。 */
+    /** 在事务内固定原历史，拒绝等待生成期间发生的编辑和新增。 */
+    private fun historyVersion(sessionId: Long) =
+        mAppDatabase.openHelper.writableDatabase.historyFingerprint(ConversationRef.Group(sessionId))
+
+    /**
+     * 锁定气泡重生成的原始历史。
+     * @param original 操作指向的角色回复。
+     * @return 当前消息仍存在且未变化时的历史指纹。
+     */
+    internal suspend fun regenerationVersion(original: GroupChatMessage): String? =
+        mAppDatabase.withTransaction {
+            if (mMessageDao.getMessageById(original.id) == original) historyVersion(original.sessionId) else null
+        }
+
+    /**
+     * 完整回复就绪后才截断原历史，并在同一事务写入新回复。
+     * - 文件锁先于数据库事务，附件回收只在最终提交后执行。
+     * - Agent 在删除前校验授权，写入后仍在本事务内提交提案。
+     * @param original 原回复。
+     * @param fingerprint 用户发起请求时的历史版本。
+     * @param commit 接受截断动作的普通或已授权回复提交器。
+     */
+    internal suspend fun commitRegeneration(
+        original: GroupChatMessage,
+        fingerprint: String,
+        commit: suspend (truncate: suspend () -> Unit) -> Unit,
+    ) {
+        mImages.mutate {
+            check(
+                original.source == GroupChatMessage.Source.Character &&
+                    mMessageDao.getMessageById(original.id) == original &&
+                    historyVersion(original.sessionId) == fingerprint
+            ) { "Group history changed before regeneration" }
+            commit { truncateMessages(this, original, revokeActive = false) }
+        }
+    }
+
+    /**
+     * 从指定消息起删除后续历史。
+     * @param id 截断起点，含当前消息。
+     */
     suspend fun deleteMessagesFrom(id: Long) {
         mImages.mutate {
             val message = mMessageDao.getMessageById(id) ?: return@mutate
-            mAppDatabase.getAgentRunDao()
-                .removeMessageRuns(ConversationRef.Group(message.sessionId).key, id, Long.MAX_VALUE)
-            mMemory.rollbackFloor(
-                MemoryTarget.Group(message.sessionId),
-                message.id,
-                truncate = true
-            )
-            mScenes.rollbackFrom(ConversationRef.Group(message.sessionId), message.id)
-            mMemory.invalidateSources(
-                groupIds = mMessageDao.getMessageIdsBySessionId(
-                    message.sessionId,
-                    id
-                ), summaryIds = mSummaryDao.memorySummaryIds(message.sessionId, id)
-            )
-            mSummaryDao.deleteCovering(message.sessionId, message.id)
-            mImages.deleteInTransaction(
-                mutation = this,
-                type = MessageType.Group,
-                ids = mMessageDao.getMessageIdsBySessionId(message.sessionId, id),
-            )
-            mMessageDao.deleteFrom(message.sessionId, message.id)
+            truncateMessages(this, message, revokeActive = true)
         }
+    }
+
+    /** 调用方已取得文件锁和数据库事务，所有派生记录使用相同边界。 */
+    private suspend fun truncateMessages(
+        mutation: FileRepository.Mutation,
+        message: GroupChatMessage,
+        revokeActive: Boolean,
+    ) {
+        val id = message.id
+        // 使用删除前的附件和来源集合回滚派生状态。
+        val ids = mMessageDao.getMessageIdsBySessionId(message.sessionId, id)
+        mAppDatabase.getAgentRunDao()
+            .removeMessageRuns(ConversationRef.Group(message.sessionId).key, id, Long.MAX_VALUE)
+        mMemory.rollbackFloor(
+            MemoryTarget.Group(message.sessionId),
+            message.id,
+            truncate = true
+        )
+        mScenes.truncateHistory(ConversationRef.Group(message.sessionId), message.id, revokeActive)
+        mMemory.invalidateSources(
+            groupIds = ids, summaryIds = mSummaryDao.memorySummaryIds(message.sessionId, id)
+        )
+        mSummaryDao.deleteCovering(message.sessionId, message.id)
+        mImages.deleteInTransaction(
+            mutation = mutation,
+            type = MessageType.Group,
+            ids = ids,
+        )
+        mMessageDao.deleteFrom(message.sessionId, message.id)
     }
 
     /**

@@ -135,6 +135,7 @@ class GroupChatSummaryGenerator(
                     persona = batch.persona,
                     triggerUserMessageId = batch.triggerUserMessageId,
                     replacingReply = batch.replacingReply,
+                    truncateFingerprint = batch.truncateFingerprint,
                     publishedMessageIds = schedule.publishedMessageIds,
                     providerOverride = provider,
                     summaryOverride = candidate?.toSummaryVersion(),

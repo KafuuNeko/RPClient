@@ -65,6 +65,8 @@ import me.kafuuneko.rpclient.libs.media.ImageSendMode
 import me.kafuuneko.rpclient.libs.media.ImageSendSettings
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
 import me.kafuuneko.rpclient.libs.media.MessageImageCoordinator
+import me.kafuuneko.rpclient.libs.media.MarkdownImageHttpClient
+import me.kafuuneko.rpclient.libs.media.MarkdownImageTarget
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
 import me.kafuuneko.rpclient.libs.prompt.FormattedHistoryBuilder
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
@@ -323,6 +325,37 @@ class MultimodalImageIntegrationTest {
             }
             bitmap.recycle()
         }
+    }
+
+    /** 无扩展名图床按下载内容确定格式，取消和失效链接均不得留下暂存。 */
+    @Test
+    fun remoteSaveUsesOneVerifiedDownloadAndCleansCancelledSnapshots(): Unit = runBlocking {
+        val bytes = fixture(jpeg = true).readBytes()
+        var requests = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            assertEquals("GET", chain.request().method)
+            requests++
+            val body = if (requests <= 2) bytes else "<html>expired</html>".toByteArray()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body.toResponseBody()).build()
+        }.build()
+        val runtime = MessageImageRuntime(context, files, MarkdownImageHttpClient(client))
+        val coordinator = MessageImageCoordinator(runtime, files) {}
+        val target = MarkdownImageTarget.RemoteUrl("https://example.org/preview")
+        coordinator.handle(MessageImageAction.PreviewMarkdown(target))
+
+        // 首次取消后重新保存，写出必须复用已经确认的同一份字节。
+        assertEquals("image.jpg", coordinator.beginSave()?.fileName)
+        coordinator.handle(MessageImageAction.SaveResult(null))
+        assertEquals("image/jpeg", coordinator.beginSave()?.mimeType)
+        val output = File(directory, "download.jpg")
+        coordinator.handle(MessageImageAction.SaveResult(Uri.fromFile(output)))
+        assertTrue(output.readBytes().contentEquals(bytes))
+        assertEquals(2, requests)
+
+        // HTTP 成功但正文是错误页时不应打开系统选择器。
+        assertNull(coordinator.beginSave())
+        assertTrue(context.cacheDir.resolve("image-requests").listFiles().orEmpty().isEmpty())
     }
 
     /** 新图片只在提交时处理；修改设置不能改变历史字节，删除最后引用后没有发送副本残留。 */

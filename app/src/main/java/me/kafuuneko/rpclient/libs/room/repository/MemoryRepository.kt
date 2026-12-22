@@ -766,18 +766,21 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         ).map { it.entry() }
 
         val local = if (excludedMessageId > 0) {
-            val affected = mDao.atFloor(target.ownerKey, excludedMessageId, false)
+            val affected =
+                mDao.atFloor(target.ownerKey, excludedMessageId, target is MemoryTarget.Group)
             val replaced = affected.mapTo(mutableSetOf()) { it.id }
             val projected = affected.mapNotNull { row ->
                 val entry = row.entry()
                 if (entry.fields.personaId?.let { it != personaId } == true ||
                     entry.privateCharacterId?.let { it != speakerId } == true) return@mapNotNull null
                 val previous =
-                    mDao.beforeRollback(row.id, excludedMessageId, false) ?: return@mapNotNull null
+                    mDao.beforeRollback(row.id, excludedMessageId, target is MemoryTarget.Group)
+                        ?: return@mapNotNull null
                 if (previous.fields.content.status != MemoryStatus.Active.name || mDao.sources(
                         previous.id
                     ).none {
-                        it.fields.valid && (if (target is MemoryTarget.Chat) it.fields.chatMessageId else it.fields.groupMessageId) != excludedMessageId
+                        it.fields.valid && if (target is MemoryTarget.Chat) it.fields.chatMessageId != excludedMessageId
+                        else (it.fields.groupMessageId ?: 0) < excludedMessageId
                     }
                 ) return@mapNotNull null
                 val version =
@@ -794,7 +797,13 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         if (!info.inherit) return@withTransaction local
         // 提升或覆盖可能使同一事实同时出现在两个范围，保留本地版本。
         val overridden =
-            mDao.overridden(target.ownerKey, personaId, speakerId, excludedMessageId).toSet()
+            mDao.overridden(
+                target.ownerKey,
+                personaId,
+                speakerId,
+                excludedMessageId,
+                truncate = target is MemoryTarget.Group
+            ).toSet()
         val facts = local.map { it.fields.subjectKey to it.fields.factKey }.toSet()
         local + eligible(MemoryTarget.Character(speakerId)).filterNot {
             it.ref.id in overridden || (it.fields.subjectKey to it.fields.factKey) in facts

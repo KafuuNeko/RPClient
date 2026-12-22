@@ -57,6 +57,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentBatchFailure
+import me.kafuuneko.rpclient.libs.agent.runtime.GroupReplyRetry
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.appearance.BackgroundPage
 import me.kafuuneko.rpclient.libs.appearance.PageBackgroundProvider
@@ -445,6 +446,7 @@ class GroupChatViewModel :
     }
 
     private var mReplyRetryContext: GroupChatReplyBatch? = null
+    private var mAgentResumeRetry: GroupReplyRetry? = null
 
     /** 打开独立范围编辑器，父页面未保存的表单继续由当前 ViewModel 持有。 */
     @UiIntentObserver(GroupChatUiIntent.OpenMemory::class)
@@ -484,12 +486,14 @@ class GroupChatViewModel :
         }
         // 用户编辑目标或追加新消息后，旧的原位替换请求不再适用。
         val original = retry.replacingReply
-        val latest = if (original != null) {
-            withContext(Dispatchers.IO) { mGroupChatRepository.getLatestMessage(retry.sessionId) }
-        } else {
-            null
+        val changed = when {
+            original == null -> false
+            retry.truncateFingerprint != null ->
+                mGroupChatRepository.regenerationVersion(original) != retry.truncateFingerprint
+
+            else -> mGroupChatRepository.getLatestMessage(retry.sessionId) != original
         }
-        if (original != null && latest != original) {
+        if (changed) {
             clearReplyRetry()
             refreshState(
                 generationState = GroupChatGenerationState.Idle,
@@ -520,6 +524,8 @@ class GroupChatViewModel :
             initialPersona = retry.persona,
             replacingReply = retry.replacingReply,
             isPartialReplacement = retry.isPartialReplacement,
+            truncateFingerprint = retry.truncateFingerprint,
+            resumeRetry = mAgentResumeRetry,
         )
     }
 
@@ -541,6 +547,7 @@ class GroupChatViewModel :
     ) {
         val cause = if (throwable is GroupChatAgentBatchFailure) {
             mReplyRetryContext = throwable.remaining
+            mAgentResumeRetry = throwable.retry
             throwable.failure
         } else throwable
         if (cause is AgentWaitingForUser) {
@@ -567,6 +574,7 @@ class GroupChatViewModel :
         val canRetry = retry != null
         if (!canRetry) {
             mReplyRetryContext = null
+            mAgentResumeRetry = null
         }
         val dialogTitle = if (retry != null) {
             val speakerName = retry.speakers.first().character.name
@@ -608,6 +616,7 @@ class GroupChatViewModel :
     /** 丢弃旧恢复目标，同时撤下仍显示在失败状态中的重试标记。 */
     private fun clearReplyRetry() {
         mReplyRetryContext = null
+        mAgentResumeRetry = null
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         val failed =
             uiState.conversationState.generationState as? GroupChatGenerationState.Failed ?: return
@@ -685,8 +694,10 @@ class GroupChatViewModel :
                     GroupChatViewEvent.CopyText(reference).tryEmit()
                 }
 
-            MessageImageAction.Save -> mImageCoordinator.beginSave()?.let { metadata ->
-                GroupChatViewEvent.SaveImage(metadata).tryEmit()
+            // 在线图先下载再唤起保存器，等待期间不能阻塞停止生成和关闭预览。
+            MessageImageAction.Save -> viewModelScope.launch {
+                val metadata = mImageCoordinator.beginSave() ?: return@launch
+                GroupChatViewEvent.SaveImage(metadata).emit()
             }
 
             else -> mImageCoordinator.handle(action)
@@ -1596,6 +1607,7 @@ class GroupChatViewModel :
         val failureDialog = uiState.dialogState as? GroupChatDialogState.GenerationFailure
         if (failureDialog?.showModelSettings != true) {
             mReplyRetryContext = null
+            mAgentResumeRetry = null
             val conversation = uiState.conversationState
             val nextGenerationState =
                 if (conversation.generationState is GroupChatGenerationState.Failed) {
@@ -3052,7 +3064,7 @@ class GroupChatViewModel :
     /**
      * 从指定角色消息处重生成。
      *
-     * 删除从该消息开始的所有后续消息，并由该消息的原发言角色重新生成一条回复。
+     * 生成时排除原回复及其后续历史，只有完整回复落库时才截断。
      *
      * @param intent 包含待重生成消息 ID 的意图
      */
@@ -3070,9 +3082,16 @@ class GroupChatViewModel :
         }
         val speaker =
             members.firstOrNull { it.character.id == message.speakerCharacterId } ?: return
-        // 从数据库中截断删除从该消息开始的所有后续历史记录
-        withContext(Dispatchers.IO) {
-            mGroupChatRepository.deleteMessagesFrom(message.id)
+        // 能力不足不能消费等待中的任务，也不能破坏已有消息和附件。
+        val fingerprint = try {
+            val session = mGroupChatRepository.getSessionById(uiState.sessionId) ?: return
+            if (session.agentEnabled) mAgentRuntime.requireToolSpeakers(listOf(speaker))
+            mGroupChatRepository.regenerationVersion(message) ?: return
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            presentGenerationFailure(uiState.sessionId, error, R.string.regenerate_failed)
+            return
         }
         // 切换 UI 为生成中状态
         refreshState(
@@ -3089,6 +3108,8 @@ class GroupChatViewModel :
             sessionId = uiState.sessionId,
             speakers = listOf(speaker),
             generationMode = GroupChatGenerationMode.Regenerate,
+            replacingReply = message,
+            truncateFingerprint = fingerprint,
         )
     }
 
@@ -3267,6 +3288,7 @@ class GroupChatViewModel :
             || uiState.dialogState is GroupChatDialogState.ModelSettingsGuide
         if (shouldResetFailure) {
             mReplyRetryContext = null
+            mAgentResumeRetry = null
         }
         val nextGenerationState = if (shouldResetFailure
             && uiState.conversationState.generationState is GroupChatGenerationState.Failed
@@ -3287,6 +3309,8 @@ class GroupChatViewModel :
      * 生成首批角色回复并按会话设置推进自动批次。
      * @param speakers 按发言顺序选出的成员。
      * @param replacingReply 首位成员拟原位替换的完整或残缺回复。
+     * @param truncateFingerprint 从历史气泡重新生成时的版本，提交前复核。
+     * @param resumeRetry 续跑失败后只用于补全正文的工具交换快照。
      * @param fromSend 本次操作已消费发送草稿，需要在本页展示新消息。
      */
     private suspend fun launchGeneration(
@@ -3298,17 +3322,24 @@ class GroupChatViewModel :
         replacingReply: GroupChatMessage? = null,
         isPartialReplacement: Boolean = false,
         fromSend: Boolean = false,
+        truncateFingerprint: String? = null,
+        resumeRetry: GroupReplyRetry? = null,
     ) {
         clearReplyRetry()
         // 在串行意图内完成准入。页面 Job 只等待已登记的 Agent 批次或执行普通批次。
         val batch: GroupChatReplyBatch
+        val isSettingsRetry =
+            replacingReply != null && !isPartialReplacement && truncateFingerprint == null
         val schedule = GroupChatReplySchedule(
             triggerUserMessageId = triggerUserMessageId,
-            allowAuto = (replacingReply == null || isPartialReplacement) && generationMode != GroupChatGenerationMode.Continue,
+            truncateFingerprint = truncateFingerprint,
+            allowAuto = !isSettingsRetry && generationMode != GroupChatGenerationMode.Continue,
         )
         val agent = try {
             // 发送已在消费草稿前处理旧等待，重生成等入口在此处理。
-            if (!fromSend) mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
+            if (!fromSend && resumeRetry == null) {
+                mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
+            }
             val session =
                 requireNotNull(mGroupChatRepository.getSessionById(sessionId)) { "Group no longer exists" }
             mAgentBatchEnabled =
@@ -3321,8 +3352,10 @@ class GroupChatViewModel :
                 triggerUserMessageId = triggerUserMessageId,
                 replacingReply = replacingReply,
                 isPartialReplacement = isPartialReplacement,
+                truncateFingerprint = truncateFingerprint,
             )
-            if (mAgentBatchEnabled) mAgentRuntime.start(batch, schedule) else null
+            check(resumeRetry == null || mAgentBatchEnabled) { "Agent disabled before retry" }
+            if (mAgentBatchEnabled) mAgentRuntime.start(batch, schedule, resumeRetry) else null
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -3514,15 +3547,7 @@ class GroupChatViewModel :
             mStreamingContent = regexedPart
             mStreamingRegexApplied = true
             // 持久化最终内容并更新世界书激活快照
-            val persisted = persistOrDeleteStreamingMessage(completed = true) != null
-            if (persisted && regexedPart.isNotBlank()) {
-                withContext(Dispatchers.IO) {
-                    mGroupChatRepository.updateWorldInfoState(
-                        sessionId = sessionId,
-                        stateJson = prepared.result.worldInfoStateJson,
-                    )
-                }
-            }
+            persistCompletedReply(batch, batchId, prepared.result.worldInfoStateJson)
             // 刷新 UI
             refreshState(
                 generationState = GroupChatGenerationState.Generating(
@@ -3532,6 +3557,49 @@ class GroupChatViewModel :
                 ),
             )
         }
+    }
+
+    /**
+     * 气泡重生成必须原子替换整段历史，普通回复和末条重试沿用原位写入。
+     * @param batch 当前成员及历史替换目标。
+     * @param batchId 本轮发言批次。
+     * @param worldInfoStateJson 与完整正文对应的世界书快照。
+     */
+    private suspend fun persistCompletedReply(
+        batch: GroupChatReplyBatch,
+        batchId: String,
+        worldInfoStateJson: String,
+    ) {
+        val content = mStreamingContent
+        val fingerprint = batch.truncateFingerprint
+        // 普通生成只在实际落库后推进世界书状态。
+        if (fingerprint == null) {
+            val persisted = persistOrDeleteStreamingMessage(completed = true) ?: return
+            if (content.isNotBlank()) {
+                mGroupChatRepository.updateWorldInfoState(persisted.sessionId, worldInfoStateJson)
+            }
+            return
+        }
+
+        // 截断前必须拿到完整的非空正文，避免清洗掉全部输出后丢失原始历史。
+        check(content.isNotBlank()) { "Empty regenerated reply" }
+        val speaker = batch.speakers.first().character
+        mGroupChatRepository.commitRegeneration(
+            requireNotNull(batch.replacingReply),
+            fingerprint
+        ) { truncate ->
+            truncate()
+            mGroupChatRepository.createMessage(
+                sessionId = batch.sessionId,
+                source = GroupChatMessage.Source.Character,
+                content = content,
+                speakerCharacterId = speaker.id,
+                speakerNameSnapshot = speaker.name,
+                generationBatchId = batchId,
+                worldInfoStateJson = worldInfoStateJson,
+            )
+        }
+        resetStreamingReply()
     }
 
     /**
@@ -3641,17 +3709,20 @@ class GroupChatViewModel :
                 }
             }
         }
-        // 重置流式状态字段
+        resetStreamingReply()
+        check(original == null || !completed || persistedMessage != null) {
+            "Could not replace the latest group reply"
+        }
+        return persistedMessage
+    }
+
+    private fun resetStreamingReply() {
         mStreamingOriginalReply = null
         mStreamingMessageId = null
         mStreamingContent = ""
         mStreamingRegexScripts = emptyList()
         mStreamingRegexMacros = emptyMap()
         mStreamingRegexApplied = false
-        check(original == null || !completed || persistedMessage != null) {
-            "Could not replace the latest group reply"
-        }
-        return persistedMessage
     }
 
     /**

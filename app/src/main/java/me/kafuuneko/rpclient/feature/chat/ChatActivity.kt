@@ -1,8 +1,10 @@
 package me.kafuuneko.rpclient.feature.chat
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -47,7 +49,7 @@ class ChatActivity : CoreActivityWithEvent() {
     private val mImageSaver = registerForActivityResult(
         contract = CreateImageDocumentContract(),
     ) { uri ->
-        uri?.let { uri -> mViewModel.emit(ChatUiIntent.ImageAction(MessageImageAction.SaveResult(uri))) }
+        mViewModel.emit(ChatUiIntent.ImageAction(MessageImageAction.SaveResult(uri)))
     }
 
 
@@ -138,7 +140,13 @@ class ChatActivity : CoreActivityWithEvent() {
                 input = PickVisualMediaRequest(mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly),
             )
 
-            is ChatViewEvent.SaveImage -> mImageSaver.launch(viewEvent.metadata)
+            is ChatViewEvent.SaveImage -> try {
+                mImageSaver.launch(viewEvent.metadata)
+            } catch (_: ActivityNotFoundException) {
+                mViewModel.emit(ChatUiIntent.ImageAction(MessageImageAction.SaveResult(null)))
+                Toast.makeText(this, R.string.image_prepare_failed, Toast.LENGTH_SHORT).show()
+            }
+
             is ChatViewEvent.CopyText -> copyTextToClipboard(viewEvent.text, R.string.message)
             is ChatViewEvent.OpenSession -> openSession(viewEvent.sessionId)
             is ChatViewEvent.OpenChatExporter -> {

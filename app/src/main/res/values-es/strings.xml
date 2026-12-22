@@ -866,6 +866,7 @@
     <string name="prompt_source_character_card">Tarjeta de personaje</string>
     <string name="prompt_source_group_nudge">Empuje de grupo</string>
     <string name="prompt_source_post_processing">Postprocesamiento</string>
+    <string name="prompt_source_tool_exchange">Interacción con la herramienta</string>
     <string name="prompt_source_other">Otro</string>
     <string name="regex_script_title">Scripts Regex</string>
     <string name="regex_script_entry_subtitle">Administre scripts globales y autorizados para personajes</string>

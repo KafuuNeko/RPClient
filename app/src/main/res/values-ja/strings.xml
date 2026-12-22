@@ -775,6 +775,7 @@
     <string name="prompt_source_character_card">キャラクターカード</string>
     <string name="prompt_source_group_nudge">グループ指示</string>
     <string name="prompt_source_post_processing">プロンプト後処理</string>
+    <string name="prompt_source_tool_exchange">ツールとのやり取り</string>
     <string name="prompt_source_other">その他</string>
     <string name="regex_script_title">Regex スクリプト</string>
     <string name="regex_script_entry_subtitle">グローバルおよび許可済みキャラクタースクリプトを管理</string>

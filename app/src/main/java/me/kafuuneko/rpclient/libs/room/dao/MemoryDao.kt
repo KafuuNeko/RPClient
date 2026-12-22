@@ -363,6 +363,7 @@ interface MemoryDao {
      * @param persona 当前有效的用户人设主键。
      * @param speaker 当前发言角色的主键。
      * @param excludedFloor 重生成时排除的楼层，零表示不排除。
+     * @param truncate 群聊回退还要排除边界后的覆盖。
      * @return 已被本地记忆覆盖的角色记忆主键。
      */
     @Query(
@@ -371,13 +372,14 @@ interface MemoryDao {
         AND (m.personaId IS NULL OR m.personaId = :persona)
         AND (m.privateCharacterId IS NULL OR m.privateCharacterId = :speaker)
         AND (:excludedFloor = 0 OR EXISTS(SELECT 1 FROM memory_revisions r WHERE r.entryId = m.id
-            AND (r.origin != 'AgentTool' OR r.effectiveAfterMessageId != :excludedFloor)))"""
+            AND (r.origin != 'AgentTool' OR r.effectiveAfterMessageId < :excludedFloor OR (:truncate = 0 AND r.effectiveAfterMessageId != :excludedFloor))))"""
     )
     suspend fun overridden(
         owner: String,
         persona: Long,
         speaker: Long,
-        excludedFloor: Long
+        excludedFloor: Long,
+        truncate: Boolean = false,
     ): List<Long>
 
     /**
@@ -445,7 +447,7 @@ interface MemoryDao {
      * @param excludedGroupId 重生成时排除的群聊消息 ID
      * @return 具备有效资格的记忆列表
      */
-    @Query("SELECT m.* FROM memories m WHERE m.ownerKey = :ownerKey AND (m.personaId IS NULL OR m.personaId = :personaId) AND m.status = 'Active' AND (m.privateCharacterId IS NULL OR m.privateCharacterId = :speakerId) AND EXISTS(SELECT 1 FROM memory_revisions r JOIN memory_sources s ON s.revisionId = r.id WHERE r.entryId = m.id AND r.revision = m.currentRevision AND s.valid = 1 AND (s.chatMessageId IS NULL OR s.chatMessageId != :excludedChatId) AND (s.groupMessageId IS NULL OR s.groupMessageId != :excludedGroupId)) ORDER BY m.pinned DESC, m.importance DESC, m.updatedAt DESC, m.id DESC")
+    @Query("SELECT m.* FROM memories m WHERE m.ownerKey = :ownerKey AND (m.personaId IS NULL OR m.personaId = :personaId) AND m.status = 'Active' AND (m.privateCharacterId IS NULL OR m.privateCharacterId = :speakerId) AND EXISTS(SELECT 1 FROM memory_revisions r JOIN memory_sources s ON s.revisionId = r.id WHERE r.entryId = m.id AND r.revision = m.currentRevision AND s.valid = 1 AND (s.chatMessageId IS NULL OR s.chatMessageId != :excludedChatId) AND (s.groupMessageId IS NULL OR :excludedGroupId = 0 OR s.groupMessageId < :excludedGroupId)) ORDER BY m.pinned DESC, m.importance DESC, m.updatedAt DESC, m.id DESC")
     suspend fun eligible(
         ownerKey: String,
         personaId: Long,

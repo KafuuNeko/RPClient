@@ -1893,7 +1893,7 @@ class ImageConversationFlowTest {
                 await { fixture.server.requests.size >= 5 }
                 await { (vm.uiStateFlow.value as? GroupChatUiState.Normal)?.conversationState?.generationState == GroupChatGenerationState.Idle }
                 assertTrue(fixture.server.requests.drop(3).all { text -> imageMarker !in text })
-                // Continue / Regenerate 失败恢复保留各自模式；重生成的删除只在原入口执行一次。
+                // 续写和重生成重试时保留各自模式，重生成在成功前必须保留原历史。
                 for (regenerate in listOf(false, true)) {
                     val before = repository.getGroupChatData(id)!!.messages
                     val replies =
@@ -1902,6 +1902,7 @@ class ImageConversationFlowTest {
                     if (regenerate) vm.emit(GroupChatUiIntent.RegenerateMessage(before.last().id))
                     else vm.emit(GroupChatUiIntent.ContinueLast)
                     await { (vm.uiStateFlow.value as? GroupChatUiState.Normal)?.conversationState?.generationState is GroupChatGenerationState.Failed }
+                    if (regenerate) assertEquals(before, repository.getGroupChatData(id)!!.messages)
                     val failedRequest =
                         JSONObject(fixture.server.requests.last()).getJSONArray(historyField)
                             .toString()

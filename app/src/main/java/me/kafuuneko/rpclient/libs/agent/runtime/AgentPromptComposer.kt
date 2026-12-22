@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import android.util.LruCache
 import com.google.gson.JsonParser
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -83,7 +84,13 @@ class AgentPromptComposer(
         mProjectionCosts.remove(conversation.key)
     }
 
-    private val mInspections = ConcurrentHashMap<String, PromptInspection>()
+    // 按正文估算字节数并设置最小权重，短会话也最多保留最近三十二份。
+    private val mInspections = object : LruCache<String, PromptInspection>(8 * 1024 * 1024) {
+        /** 正文按每字符两字节估算，另为来源、附件和遗漏记录预留空间。 */
+        override fun sizeOf(key: String, value: PromptInspection): Int =
+            (value.items.sumOf { it.content.length * 2 + it.sources.size * 64 + 256 } +
+                value.omittedItems.size * 128).coerceAtLeast(256 * 1024)
+    }
 
     /**
      * 删除会话时丢弃最后一次请求的检查器快照。
@@ -95,7 +102,7 @@ class AgentPromptComposer(
 
     /** 整库替换后丢弃旧前缀，检查器不能跨库复用会话 ID。 */
     fun clearInspections() {
-        mInspections.clear()
+        mInspections.evictAll()
     }
 
     /** 等待恢复及新运行开始前重新读取配置，用冻结指纹定位对应版本。 */
@@ -144,7 +151,7 @@ class AgentPromptComposer(
         val beforeTrimming = projection.beforeTrimming
         val tokenizer = mTokenizers.resolve(plan.input.provider)
         // 缓存与真实发送同源的 Token 统计结果，不暴露原始工具交换链。
-        mInspections[plan.input.conversation.key] = PromptInspection(
+        val inspection = PromptInspection(
             plan.input.provider.model,
             tokenizer.name,
             tokenizer.strategy,
@@ -166,6 +173,7 @@ class AgentPromptComposer(
             worldBookNames = plan.input.worldBookNames,
             agentBudget = projection.inspection,
         )
+        mInspections.put(plan.input.conversation.key, inspection)
     }
 
     /** 只组装本轮实际发送的可读内容，保留来源和分项估算。 */
@@ -174,19 +182,15 @@ class AgentPromptComposer(
         request: LLMToolGenerationRequest,
         tokenizer: PromptTokenizer,
     ): List<PromptInspectionItem> {
-        val memoryContent = plan.memory?.content
-        // 按消息粒度计量基础前缀，标注剧情状态来源供检查器区分。
+        // 基础请求已经完成协议后处理，发送投影只会继续合并头部连续消息。
+        val input = plan.input
+        val mergedCount = input.request.messages.size - request.base.messages.size + 1
         val items = request.base.messages.mapIndexed { index, message ->
-            val hasScene =
-                message.content.startsWith("[Scene state") || message.content.contains("\n\n[Scene state (revision=")
-            val sources = plan.input.drafts.filter {
-                it.content.isNotEmpty() && message.content.contains(it.content) || it.images.any { image -> image in message.images }
-            }.flatMap { it.sources }.distinct().toMutableList()
-            if (memoryContent != null && message.content.contains(memoryContent)) {
-                sources.add(PromptSource(PromptSourceKind.Memory))
-            }
-            if (hasScene) sources.add(PromptSource(PromptSourceKind.SceneState))
-            if (sources.isEmpty()) sources.add(PromptSource(PromptSourceKind.Other))
+            val sources = if (index == 0 && mergedCount > 1) {
+                input.messageSources.take(mergedCount).flatten().distinct()
+            } else {
+                input.messageSources.getOrNull(index + mergedCount - 1).orEmpty()
+            }.ifEmpty { listOf(PromptSource(PromptSourceKind.Other)) }
             PromptInspectionItem(
                 index,
                 message.role,
@@ -221,10 +225,7 @@ class AgentPromptComposer(
                     index = items.size,
                     role = LLMMessageRole.Assistant,
                     sources = listOf(
-                        PromptSource(
-                            kind = PromptSourceKind.Other,
-                            detail = "Tool exchange"
-                        )
+                        PromptSource(PromptSourceKind.ToolExchange)
                     ),
                     tokenCount = (tokenizer.countText(content) + tokenizer.countImages(exchange.images)).coerceAtMost(
                         Int.MAX_VALUE.toLong()
@@ -269,20 +270,24 @@ class AgentPromptComposer(
         ).map(render).filter(String::isNotBlank).joinToString("\n\n")
         // 组装固定系统前缀、当前剧情状态与去重后的可见记忆上下文。
         val scene = mScenes.forGeneration(input.conversation, input.replacingMessageId)
-        val prefix = listOfNotNull(
-            input.provider.systemPrompt.takeIf(String::isNotBlank)
-                ?.let { LLMMessage(LLMMessageRole.System, it) },
-            instruction.takeIf(String::isNotBlank)?.let { LLMMessage(LLMMessageRole.System, it) },
-            scene.stateJson.takeIf { it != "{}" || "update_scene_state" in mRuns.enabledTools(mRuns.policy()) }
-                ?.let {
-                    LLMMessage(
-                        LLMMessageRole.System,
-                        if (it == "{}") "[Scene state (revision=${scene.revision}, empty)]" else "[Scene state (revision=${scene.revision})]\n$it"
-                    )
-                })
         val memory = recallMemory(input, token, scope)
-        val fixedPrefix = prefix + listOfNotNull(
-            memory?.content?.let { LLMMessage(LLMMessageRole.System, it) })
+        val prefixSources = mutableListOf<List<PromptSource>>()
+        val fixedPrefix = buildList {
+            fun appendSystem(content: String?, kind: PromptSourceKind) {
+                if (content.isNullOrBlank()) return
+                add(LLMMessage(LLMMessageRole.System, content))
+                prefixSources.add(listOf(PromptSource(kind)))
+            }
+            appendSystem(input.provider.systemPrompt, PromptSourceKind.ModelSystemPrompt)
+            appendSystem(instruction, PromptSourceKind.AuxiliaryPrompt)
+            if (scene.stateJson != "{}" || "update_scene_state" in mRuns.enabledTools(mRuns.policy())) {
+                val state =
+                    if (scene.stateJson == "{}") "[Scene state (revision=${scene.revision}, empty)]"
+                    else "[Scene state (revision=${scene.revision})]\n${scene.stateJson}"
+                appendSystem(state, PromptSourceKind.SceneState)
+            }
+            appendSystem(memory?.content, PromptSourceKind.Memory)
+        }
         // 工具历史只使用已关联正文的审计数据，作为可独立裁剪的额外历史草稿。
         val history = mRuns.recentReplyInvocations(
             token, input.characterId, input.personaId, AgentToolHistory.visibleReplyIds(input)
@@ -293,7 +298,10 @@ class AgentPromptComposer(
             routingSessionId = RoutingSessionId.forConversation(if (input.conversation is ConversationRef.Single) "chat:${input.conversation.id}" else "group:${input.conversation.id}"),
             isPromptFinalized = true
         )
-        val plan = input.copy(request = request).turnPlan(fixedPrefix.size).copy(memory = memory)
+        val plan = input.copy(
+            request = request,
+            messageSources = prefixSources + input.messageSources,
+        ).turnPlan(fixedPrefix.size).copy(memory = memory)
         if (recap == null || input.drafts.isEmpty()) return plan
         val finalized = finalizeDrafts(plan, listOf(recap) + input.drafts)
         return plan.withFinalizedDrafts(finalized)
@@ -596,7 +604,12 @@ class AgentPromptComposer(
             PromptOmissionReason.ContextBudget
         )
         return copy(
-            input = input.copy(request = input.request.copy(messages = prefix + after)),
+            input = input.copy(
+                request = input.request.copy(messages = prefix + after),
+                messageSources = input.messageSources.take(prefix.size) + input.messageSources.drop(
+                    prefixMessageCount
+                ),
+            ),
             memory = reduced,
             prefixMessageCount = prefix.size,
             omittedItems = omittedItems + omission
@@ -661,6 +674,7 @@ class AgentPromptComposer(
         return copy(
             input = input.copy(
                 request = input.request.copy(messages = prefix + finalized.request.messages),
+                messageSources = input.messageSources.take(prefixMessageCount) + finalized.inspection.items.map { it.sources },
                 worldInfoStateJson = input.retainedWorldInfo(finalized.retainedDrafts),
                 drafts = finalized.retainedDrafts,
             ),

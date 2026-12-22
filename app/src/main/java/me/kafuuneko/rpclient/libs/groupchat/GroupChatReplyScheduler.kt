@@ -15,6 +15,8 @@ data class GroupChatReplySchedule(
     val previousActiveMillis: Long = 0,
     val allowAuto: Boolean = false,
     val publishedMessageIds: List<Long> = emptyList(),
+    /** 仅气泡重生成的首轮携带，等待玩家回答期间仍需复核。 */
+    val truncateFingerprint: String? = null,
 )
 
 /** 批次完成后供调用方衔接会话摘要，并报告自动发言是否达到限额。 */
@@ -78,6 +80,7 @@ class GroupChatReplyScheduler(
                 triggerUserMessageId = null,
                 batchNumber = schedule.batchNumber + 1,
                 publishedMessageIds = emptyList(),
+                truncateFingerprint = null,
                 previousActiveMillis = activeMillis,
             )
             batch = GroupChatReplyBatch(

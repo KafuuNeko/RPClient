@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import android.util.LruCache
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -26,6 +27,13 @@ data class AgentProgress(
  */
 class AgentProgressStore {
     private val mValues = ConcurrentHashMap<String, AgentProgress>()
+
+    // 活动任务独立保存。已完成预览只保留近期结果，不再持有正则和宏配置。
+    private val mRecent = object : LruCache<String, AgentProgress>(2 * 1024 * 1024) {
+        /** 按正文和推理长度估算字节数，短预览最多保留三十二份。 */
+        override fun sizeOf(key: String, value: AgentProgress): Int =
+            ((value.text.length + value.reasoning.length) * 2).coerceAtLeast(64 * 1024)
+    }
     private val mPublishedAt = ConcurrentHashMap<String, Long>()
     private val mSignals = MutableStateFlow(0L)
 
@@ -33,9 +41,11 @@ class AgentProgressStore {
      * 订阅当前会话的低成本刷新信号，正文仍在读取时按运行 ID 过滤。
      *
      * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 仅当前会话进度变化时发布的预览流。
      */
     fun observe(conversation: ConversationRef) =
-        mSignals.map { mValues[conversation.key] }.distinctUntilChanged()
+        mSignals.map { mValues[conversation.key] ?: mRecent[conversation.key] }
+            .distinctUntilChanged()
 
     /**
      * 返回当前运行的可展示预览。
@@ -45,7 +55,7 @@ class AgentProgressStore {
      * @return 对应运行的进度快照，未命中时为空。
      */
     fun get(conversation: ConversationRef, runId: String): AgentProgress? =
-        mValues[conversation.key]?.takeIf { it.runId == runId }
+        (mValues[conversation.key] ?: mRecent[conversation.key])?.takeIf { it.runId == runId }
 
     /**
      * 同轮首片清空旧请求预览，不把过程说明误拼为最终正文。
@@ -63,6 +73,7 @@ class AgentProgressStore {
         scripts: List<ScopedRegexScript>,
         macros: Map<String, String>
     ) {
+        mRecent.remove(conversation.key)
         mValues[conversation.key] = AgentProgress(
             runId,
             replacingMessageId = replacingMessageId,
@@ -112,18 +123,30 @@ class AgentProgressStore {
         )
     }
 
+    /** 任务退出或挂起时转移最后一帧，活动预览始终不受缓存淘汰影响。 */
+    internal fun release(conversation: ConversationRef) {
+        val key = conversation.key
+        mPublishedAt.remove(key)
+        val value = mValues[key] ?: return
+        mRecent.put(key, value.copy(scripts = emptyList(), macros = emptyMap()))
+        mValues.remove(key, value)
+        mSignals.update { it + 1 }
+    }
+
     /**
      * 会话删除后释放预览与节流记录，并通知仍在订阅的页面。
      * @param conversation 已删除的单聊或群聊。
      */
     internal fun clear(conversation: ConversationRef) {
         mPublishedAt.remove(conversation.key)
-        if (mValues.remove(conversation.key) != null) mSignals.update { it + 1 }
+        val cached = mRecent.remove(conversation.key)
+        if (mValues.remove(conversation.key) != null || cached != null) mSignals.update { it + 1 }
     }
 
     /** 整库替换时清空本机预览，避免相同会话 ID 关联旧库正文。 */
     fun clear() {
         mValues.clear()
+        mRecent.evictAll()
         mPublishedAt.clear()
         mSignals.update { it + 1 }
     }

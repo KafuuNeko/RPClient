@@ -1,7 +1,9 @@
 package me.kafuuneko.rpclient.feature.groupchat
 
+import android.content.ActivityNotFoundException
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -45,15 +47,7 @@ class GroupChatActivity : CoreActivityWithEvent() {
     private val mImageSaver = registerForActivityResult(
         contract = CreateImageDocumentContract(),
     ) { uri ->
-        uri?.let { uri ->
-            mViewModel.emit(
-                GroupChatUiIntent.ImageAction(
-                    MessageImageAction.SaveResult(
-                        uri
-                    )
-                )
-            )
-        }
+        mViewModel.emit(GroupChatUiIntent.ImageAction(MessageImageAction.SaveResult(uri)))
     }
     private val mLocalNetworkPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -140,7 +134,13 @@ class GroupChatActivity : CoreActivityWithEvent() {
                 input = PickVisualMediaRequest(mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly),
             )
 
-            is GroupChatViewEvent.SaveImage -> mImageSaver.launch(viewEvent.metadata)
+            is GroupChatViewEvent.SaveImage -> try {
+                mImageSaver.launch(viewEvent.metadata)
+            } catch (_: ActivityNotFoundException) {
+                mViewModel.emit(GroupChatUiIntent.ImageAction(MessageImageAction.SaveResult(null)))
+                Toast.makeText(this, R.string.image_prepare_failed, Toast.LENGTH_SHORT).show()
+            }
+
             is GroupChatViewEvent.CopyText -> copyTextToClipboard(viewEvent.text, R.string.message)
             is GroupChatViewEvent.RequestLocalNetworkAccess -> launchLocalNetworkAccessRequest(
                 openSettings = viewEvent.openSettings,

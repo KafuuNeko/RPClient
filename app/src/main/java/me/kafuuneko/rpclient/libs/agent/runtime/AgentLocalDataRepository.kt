@@ -97,13 +97,21 @@ class AgentLocalDataRepository(
             .flatMap { mDatabase.getLorebookEntryDao().getEntriesByIds(it) }
         val cards =
             characterBooks.filter { it > 0 }.flatMap { mLorebooks.getEntriesByLorebookId(it) }
+        // 单聊仅替换一条回复，群聊还要排除重生成目标之后的发言。
+        val boundary = context.token.replacingMessageId
         val count = when (conversation) {
-            is ConversationRef.Single -> mDatabase.getChatMessageDao()
-                .getMessageCountAfterId(conversation.id, 0)
+            is ConversationRef.Single -> {
+                val total = mDatabase.getChatMessageDao()
+                    .getMessageCountAfterId(sessionId = conversation.id, coveredMessageId = 0)
+                if (boundary == null) total else total - 1
+            }
 
-            is ConversationRef.Group -> mDatabase.getGroupChatMessageDao()
-                .getMessageCount(conversation.id)
-        } - if (context.token.replacingMessageId != null) 1 else 0
+            is ConversationRef.Group -> {
+                val dao = mDatabase.getGroupChatMessageDao()
+                if (boundary == null) dao.getMessageCount(conversation.id)
+                else dao.countBefore(sessionId = conversation.id, boundary = boundary)
+            }
+        }
         val macros = macros(context)
         fun expand(text: String): String = renderGroupMacros(text, macros)
         return (selected + cards).distinctBy { it.id }
@@ -259,7 +267,12 @@ class AgentLocalDataRepository(
         return ToolResult.Success(
             jsonObject(
                 "items" to jsonArray(
-                    page.hits.filterNot { it.sourceId == context.token.replacingMessageId }.take(20)
+                    page.hits.filterNot {
+                        conversation.excludes(
+                            it.sourceId,
+                            context.token.replacingMessageId
+                        )
+                    }.take(20)
                         .map {
                             jsonObject(
                                 "messageId" to it.sourceId,
@@ -306,7 +319,9 @@ class AgentLocalDataRepository(
     ): List<AgentMessage> {
         require(context in 0..5) { "Invalid message context" }
         // 先验证锚点消息归属当前会话，再按窗口范围拉取邻近消息主键。
-        if (id == excludedMessageId) throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
+        if (conversation.excludes(id, excludedMessageId)) throw ToolPreparationException(
+            ToolErrorCode.MESSAGE_NOT_VISIBLE
+        )
         val anchor = message(conversation, id)
         if (context == 0) return listOf(anchor)
         val ids = when (conversation) {
@@ -316,14 +331,15 @@ class AgentLocalDataRepository(
             is ConversationRef.Group -> mDatabase.getGroupChatMessageDao()
                 .agentWindow(conversation.id, id, context)
         }
-        return ids.filterNot { it == excludedMessageId }.mapNotNull { messageId ->
-            runCatching {
-                message(
-                    conversation,
-                    messageId
-                )
-            }.getOrNull()
-        }
+        return ids.filterNot { conversation.excludes(it, excludedMessageId) }
+            .mapNotNull { messageId ->
+                runCatching {
+                    message(
+                        conversation,
+                        messageId
+                    )
+                }.getOrNull()
+            }
     }
 
     /**
@@ -343,7 +359,11 @@ class AgentLocalDataRepository(
         val excluded = context.token.replacingMessageId ?: 0L
         // 先核实翻页锚点归属，避免其他会话或被替换消息影响当前窗口。
         if (before != null) {
-            if (before == excluded) throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
+            if (conversation.excludes(
+                    before,
+                    context.token.replacingMessageId
+                )
+            ) throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
             message(conversation, before)
         }
         return when (conversation) {
@@ -523,6 +543,9 @@ data class AgentMessage(
     val speaker: String? = null,
     val speakerCharacterId: Long? = null,
 )
+
+private fun ConversationRef.excludes(id: Long, boundary: Long?): Boolean =
+    boundary != null && (id == boundary || this is ConversationRef.Group && id > boundary)
 
 private fun GroupChatMessage.toAgentMessage(): AgentMessage {
     val user = source == GroupChatMessage.Source.User

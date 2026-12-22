@@ -311,6 +311,22 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 已结束预览服从容量限制，正在生成的会话必须一直可读。 */
+    @Test
+    fun progressEvictionPreservesLiveReplies() {
+        val progress = AgentProgressStore()
+        progress.complete(mConversation, runId = "live", text = "writing", reasoning = "")
+        // 用短回复填满近期缓存，触发按最小权重淘汰。
+        for (id in 1L..33L) {
+            val group = ConversationRef.Group(id)
+            progress.complete(group, runId = "done", text = "reply", reasoning = "")
+            progress.release(group)
+        }
+        assertNull(progress.get(ConversationRef.Group(1), "done"))
+        assertEquals("reply", progress.get(ConversationRef.Group(33), "done")?.text)
+        assertEquals("writing", progress.get(mConversation, "live")?.text)
+    }
+
     /** 角色级联删除只清除已删除单聊，群聊在单独删除前仍可查看最近的请求。 */
     @Test
     fun deletionReleasesOnlyRemovedConversationSnapshots(): Unit = runBlocking {

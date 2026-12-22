@@ -8,7 +8,11 @@ import me.kafuuneko.rpclient.libs.room.model.MessageImageWithFile
 import me.kafuuneko.rpclient.libs.room.model.MessageType
 import java.util.concurrent.atomic.AtomicLong
 
-/** 描述始终归属于附件，独立缓存只存可跨会话复用的视觉结果。 */
+/**
+ * 消息附件描述与识图缓存仓库。
+ * - 单聊和群聊按原附件快照写回说明，独立缓存仅复用视觉模型输出。
+ * - 清理时推进缓存版本，避免迟到的识图结果重新填充缓存。
+ */
 class ImageCaptionRepository(
     private val mDatabase: AppDatabase,
     private val mChats: ChatRepository,

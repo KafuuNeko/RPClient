@@ -73,6 +73,7 @@ class GroupChatReplyPreparer(
         persona: UserPersona? = null,
         triggerUserMessageId: Long? = null,
         replacingReply: GroupChatMessage? = null,
+        truncateFingerprint: String? = null,
         userWritingDraft: String? = null,
         publishedMessageIds: List<Long> = emptyList(),
         providerOverride: LLMProvider? = null,
@@ -89,6 +90,7 @@ class GroupChatReplyPreparer(
         val promptData = mGroupChatRepository.getGroupChatPromptData(
             batchPersona = persona,
             replacingReply = replacingReply,
+            truncateFingerprint = truncateFingerprint,
             sessionId = sessionId,
             maxHistoryMessages = AppModel.maxPromptHistoryMessages.coerceAtLeast(0),
             protectedUserMessageId = triggerUserMessageId,

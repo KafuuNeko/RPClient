@@ -100,5 +100,5 @@ sealed interface MessageImageAction {
 
     data object Save : MessageImageAction
 
-    data class SaveResult(val uri: Uri) : MessageImageAction
+    data class SaveResult(val uri: Uri?) : MessageImageAction
 }
