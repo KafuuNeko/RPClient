@@ -33,6 +33,7 @@ internal fun MemoryCenterDialogSwitch(
     settings: MemoryCenterSettingsState,
     emit: MemoryCenterUiIntent.() -> Unit,
 ) {
+    // 同一时刻只允许一个弹窗接收确认，避免同时更新多项额度。
     when (dialog) {
         MemoryCenterDialogState.None -> Unit
         MemoryCenterDialogState.RecallLimits -> RecallLimitsDialog(

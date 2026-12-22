@@ -19,9 +19,11 @@ import me.kafuuneko.rpclient.libs.search.SearchDatabaseCallback
 internal object BackupDatabaseValidator {
     /**
      * 校验、迁移暂存主库，并为恢复后的手动搜索加速构建准备空状态。
+     *
      * @param context 用于创建独立 Room 实例。
      * @param file 尚未替换当前数据的暂存文件。
      * @param preferences 备份自己的偏好目录，旧提示词迁入不能读取在线偏好。
+     * @param report 可选的恢复进度与诊断记录。
      */
     fun preparePrimaryForRestore(
         context: Context,

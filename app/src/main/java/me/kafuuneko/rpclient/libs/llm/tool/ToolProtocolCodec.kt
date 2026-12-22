@@ -25,17 +25,33 @@ import me.kafuuneko.rpclient.utils.jsonObject
 
 /** 五协议只负责线格式，工具处理器与运行状态机不依赖协议名称。 */
 internal interface ToolProtocolCodec {
-    /** 将工具与交换链追加到已编码的基础请求，不改变冻结消息前缀。 */
+    /**
+     * 将工具与交换链追加到已编码的基础请求，不改变冻结消息前缀。
+     *
+     * @param payload 待补充协议字段的请求对象。
+     * @param request 冻结工具目录与历史交换的请求。
+     * @param image 按当前协议生成图片节点的编码函数。
+     */
     fun extend(
         payload: JsonObject,
         request: LLMToolGenerationRequest,
         image: (LLMImageReference) -> JsonObject
     )
 
-    /** 提取完整轮次，同时保留下一次发送必需的有序原生块。 */
+    /**
+     * 提取完整轮次，同时保留下一次发送必需的有序原生块。
+     *
+     * @param response 服务端返回的完整响应对象。
+     * @param model 请求使用的模型标识。
+     * @return 保留原生续接信息的工具回合。
+     */
     fun decode(response: JsonObject, model: String): LLMToolTurn
 
-    /** 为每次 HTTP 响应创建独立流聚合器，禁止跨请求复用可变缓冲。 */
+    /**
+     * 为每次 HTTP 响应创建独立流聚合器，禁止跨请求复用可变缓冲。
+     *
+     * @return 仅供当前响应使用的事件聚合器。
+     */
     fun stream(): ToolStreamAccumulator
 }
 
@@ -44,7 +60,12 @@ internal interface ToolStreamAccumulator {
     /** true 时传输层可以释放连接，仍有可选尾部用量的协议等候其结束标记。 */
     val isTerminal: Boolean get() = false
 
-    /** 消费已完整解码的 SSE 帧；预览与最终可执行调用分离。 */
+    /**
+     * 消费已完整解码的 SSE 帧；预览与最终可执行调用分离。
+     *
+     * @param type 协议声明的事件类型。
+     * @param data 当前帧的结构化数据。
+     */
     fun accept(type: String, data: JsonObject)
 
     /**
@@ -55,7 +76,12 @@ internal interface ToolStreamAccumulator {
      */
     fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent>
 
-    /** EOF 时校验终态及各调用完整性。 */
+    /**
+     * EOF 时校验终态及各调用完整性。
+     *
+     * @param model 本次请求的模型标识。
+     * @return 按协议终态还原的完整工具回合。
+     */
     fun finish(model: String): LLMToolTurn
 }
 

@@ -50,7 +50,11 @@ class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUi
         ImageSendUiState.finished(uiStateFlow.value).setup()
     }
 
-    /** 切换后续请求的发送模式，同时保留既有自定义上限数值。 */
+    /**
+     * 切换后续请求的发送模式，同时保留既有自定义上限数值。
+     *
+     * @param intent 后续请求使用的图片发送方式。
+     */
     @UiIntentObserver(ImageSendUiIntent.SelectMode::class)
     private fun onSelectMode(intent: ImageSendUiIntent.SelectMode) {
         val uiState = getOrNull<ImageSendUiState.Normal>() ?: return
@@ -60,7 +64,11 @@ class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUi
         ImageSendUiState.from(settings).copy(captions = uiState.captions).setup()
     }
 
-    /** 记录自定义限制字段的编辑草稿，校验失败前不写入持久偏好。 */
+    /**
+     * 记录自定义限制字段的编辑草稿，校验失败前不写入持久偏好。
+     *
+     * @param intent 待校验的图片限制值。
+     */
     @UiIntentObserver(ImageSendUiIntent.ChangeLimit::class)
     private fun onChangeLimit(intent: ImageSendUiIntent.ChangeLimit) {
         val uiState = getOrNull<ImageSendUiState.Normal>() ?: return
@@ -124,7 +132,11 @@ class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUi
         getOrNull<ImageSendUiState.Normal>()?.copy(captions = captions)?.setup()
     }
 
-    /** 开关仅影响后续请求，不回填历史。 */
+    /**
+     * 开关仅影响后续请求，不回填历史。
+     *
+     * @param intent 图片描述功能开关。
+     */
     @UiIntentObserver(ImageSendUiIntent.ToggleCaptions::class)
     private fun onToggleCaptions(intent: ImageSendUiIntent.ToggleCaptions) {
         val state = getOrNull<ImageSendUiState.Normal>()?.captions ?: return
@@ -132,7 +144,11 @@ class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUi
         updateCaptions(state.copy(enabled = intent.enabled))
     }
 
-    /** 仅接受可见模型或跟随全局。 */
+    /**
+     * 仅接受可见模型或跟随全局。
+     *
+     * @param intent 所选识图模型或跟随全局的选项。
+     */
     @UiIntentObserver(ImageSendUiIntent.SelectCaptionProvider::class)
     private fun onSelectCaptionProvider(intent: ImageSendUiIntent.SelectCaptionProvider) {
         val state = getOrNull<ImageSendUiState.Normal>()?.captions ?: return
@@ -141,7 +157,11 @@ class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUi
         updateCaptions(state.copy(selectedProviderId = intent.id, dialog = null))
     }
 
-    /** 清理提交期间保持确认框可见。 */
+    /**
+     * 清理提交期间保持确认框可见。
+     *
+     * @param intent 需要显示的图片描述对话框。
+     */
     @UiIntentObserver(ImageSendUiIntent.ShowCaptionDialog::class)
     private fun onShowCaptionDialog(intent: ImageSendUiIntent.ShowCaptionDialog) {
         val state = getOrNull<ImageSendUiState.Normal>()?.captions ?: return

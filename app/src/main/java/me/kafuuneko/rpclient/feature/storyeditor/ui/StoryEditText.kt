@@ -385,7 +385,11 @@ internal class StoryEditText(
         mSearchRange = search
     }
 
-    /** 读取顶端文本偏移和选择，用于自适应布局替换与 Markdown 切换。 */
+    /**
+     * 读取顶端文本偏移和选择，用于自适应布局替换与 Markdown 切换。
+     *
+     * @return 当前视口位置与选区快照。
+     */
     fun viewport(): StoryNativeViewport {
         val layout = layout
         val line = layout?.getLineForVertical(scrollY) ?: 0
@@ -398,7 +402,12 @@ internal class StoryEditText(
         )
     }
 
-    /** 等待 Android 布局完成后，以原文字符偏移定位。 */
+    /**
+     * 等待 Android 布局完成后，以原文字符偏移定位。
+     *
+     * @param offset 目标字符在原文中的位置。
+     * @param offsetInLine 目标行内需要恢复的偏移量。
+     */
     fun scrollToOffset(offset: Int, offsetInLine: Int = 0) {
         afterLayout {
             val currentLayout = layout ?: return@afterLayout
@@ -517,30 +526,72 @@ internal class StoryEditText(
         postDelayed(mStopScrolling, SCROLL_IDLE_DELAY_MILLIS)
     }
 
-    /** 同步 IME 组合操作，覆盖文本未变化时也需要结束组合保存的场景。 */
+    /**
+     * 同步 IME 组合操作，覆盖文本未变化时也需要结束组合保存的场景。
+     *
+     * @param outAttrs 提供给输入法的编辑器信息。
+     * @return 同步组合状态的输入连接，无法编辑时为空。
+     */
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!mEditable) return null
         val connection = super.onCreateInputConnection(outAttrs) ?: return null
         // Android 可能只改组合跨度，不会触发 TextWatcher。
         return object : InputConnectionWrapper(connection, false) {
+            /**
+             * 跟踪输入法尚未提交的组合文字。
+             *
+             * @param text 本次组合文本。
+             * @param newCursorPosition 替换后的相对光标位置。
+             * @return 底层编辑器是否接受组合更新。
+             */
             override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean =
                 super.setComposingText(text, newCursorPosition).also { reportComposition() }
 
+            /**
+             * 同步输入法选定的组合区间。
+             *
+             * @param start 组合区间起点。
+             * @param end 组合区间的排他终点。
+             * @return 底层编辑器是否接受该区间。
+             */
             override fun setComposingRegion(start: Int, end: Int): Boolean =
                 super.setComposingRegion(start, end).also { reportComposition() }
 
+            /**
+             * 结束组合并通知编辑器恢复正常保存。
+             *
+             * @return 底层编辑器是否结束组合。
+             */
             override fun finishComposingText(): Boolean =
                 super.finishComposingText().also { reportComposition() }
 
+            /**
+             * 在输入法提交文字后重新核对组合状态。
+             *
+             * @param text 输入法确认的文字。
+             * @param newCursorPosition 提交后的相对光标位置。
+             * @return 底层编辑器是否接受提交。
+             */
             override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean =
                 super.commitText(text, newCursorPosition).also { reportComposition() }
 
+            /**
+             * 批量输入结束时同步最终组合状态。
+             *
+             * @return 底层编辑器报告的批量编辑状态。
+             */
             override fun endBatchEdit(): Boolean =
                 super.endBatchEdit().also { reportComposition() }
         }
     }
 
-    /** 让物理键盘的撤销和重做沿用故事的版本历史。 */
+    /**
+     * 让物理键盘的撤销和重做沿用故事的版本历史。
+     *
+     * @param keyCode 快捷键键码。
+     * @param event 含修饰键状态的键盘事件。
+     * @return 当前操作是否已被处理。
+     */
     override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
         if (mEditable && event.isCtrlPressed) {
             if (keyCode == KeyEvent.KEYCODE_Z) {
@@ -555,7 +606,12 @@ internal class StoryEditText(
         return super.onKeyShortcut(keyCode, event)
     }
 
-    /** 将系统文本编辑动作接到故事撤销记录与剪贴板保护。 */
+    /**
+     * 将系统文本编辑动作接到故事撤销记录与剪贴板保护。
+     *
+     * @param id 系统文本菜单项标识。
+     * @return 该菜单操作是否已处理。
+     */
     override fun onTextContextMenuItem(id: Int): Boolean {
         when (id) {
             android.R.id.undo -> {
@@ -589,10 +645,26 @@ internal class StoryEditText(
     }
 
     private fun createTextWatcher(): TextWatcher = object : TextWatcher {
+        /**
+         * 在用户修改前记录被替换的原文，供撤销历史使用。
+         *
+         * @param s 变更前的编辑内容。
+         * @param start 替换起点。
+         * @param count 被替换的字符数。
+         * @param after 即将插入的字符数。
+         */
         override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
             if (!mApplying) mRemovedText = s.subSequence(start, start + count).toString()
         }
 
+        /**
+         * 区分用户输入与程序回填，跟踪本次编辑范围。
+         *
+         * @param s 变更后的编辑内容。
+         * @param start 替换起点。
+         * @param before 原区间长度。
+         * @param count 新插入的字符数。
+         */
         override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
             if (mApplying || mDraftAccess == null) return
             val insertedText = s.subSequence(start, start + count).toString()
@@ -620,6 +692,11 @@ internal class StoryEditText(
             }
         }
 
+        /**
+         * 在文本稳定后同步编辑与组合状态。
+         *
+         * @param s 编辑器最终内容。
+         */
         override fun afterTextChanged(s: Editable) {
             if (mApplying) return
             mRemovedText = ""

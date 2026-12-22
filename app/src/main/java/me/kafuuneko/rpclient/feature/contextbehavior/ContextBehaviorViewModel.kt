@@ -40,7 +40,11 @@ class ContextBehaviorViewModel :
         ContextBehaviorUiState.finished(uiStateFlow.value).setup()
     }
 
-    /** 更新示例对话进入 Prompt 时的处理行为。 */
+    /**
+     * 更新示例对话进入 Prompt 时的处理行为。
+     *
+     * @param intent 选定的示例对话处理策略。
+     */
     @UiIntentObserver(ContextBehaviorUiIntent.SelectExampleDialogueBehavior::class)
     private fun onSelectExampleDialogueBehavior(
         intent: ContextBehaviorUiIntent.SelectExampleDialogueBehavior,
@@ -50,7 +54,11 @@ class ContextBehaviorViewModel :
         uiState.copy(exampleDialogueBehavior = intent.behavior).setup()
     }
 
-    /** 更新普通生成读取的最近历史消息条数上限，非正数回退为 0 表示不限制。 */
+    /**
+     * 更新普通生成读取的最近历史消息条数上限，非正数回退为 0 表示不限制。
+     *
+     * @param intent 新的历史消息条数上限。
+     */
     @UiIntentObserver(ContextBehaviorUiIntent.ChangeMaxHistoryMessages::class)
     private fun onChangeMaxHistoryMessages(
         intent: ContextBehaviorUiIntent.ChangeMaxHistoryMessages,
@@ -61,7 +69,11 @@ class ContextBehaviorViewModel :
         uiState.copy(maxHistoryMessages = value).setup()
     }
 
-    /** 切换历史消息中的思考过程是否回传给模型作为上下文。 */
+    /**
+     * 切换历史消息中的思考过程是否回传给模型作为上下文。
+     *
+     * @param intent 推理内容回传开关。
+     */
     @UiIntentObserver(ContextBehaviorUiIntent.ToggleIncludeThinkInContext::class)
     private fun onToggleIncludeThinkInContext(
         intent: ContextBehaviorUiIntent.ToggleIncludeThinkInContext,
@@ -71,7 +83,11 @@ class ContextBehaviorViewModel :
         uiState.copy(includeThinkInContext = intent.enabled).setup()
     }
 
-    /** 切换历史消息因超出预算被裁剪时是否提示用户。 */
+    /**
+     * 切换历史消息因超出预算被裁剪时是否提示用户。
+     *
+     * @param intent 历史裁剪提示开关。
+     */
     @UiIntentObserver(ContextBehaviorUiIntent.ToggleContextTrimmingAlert::class)
     private fun onToggleContextTrimmingAlert(
         intent: ContextBehaviorUiIntent.ToggleContextTrimmingAlert,

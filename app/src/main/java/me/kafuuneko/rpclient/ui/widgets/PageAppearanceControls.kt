@@ -199,6 +199,11 @@ fun pageOutlinedTextFieldColors(colors: TextFieldColors = OutlinedTextFieldDefau
 
 /**
  * 不定进度线性进度条：前景与轨道均跟随所属区域透明度并保留最低可见度，避免高透明页面出现生硬实色条或完全消失。
+ *
+ * @param modifier 进度条布局修饰符。
+ * @param color 前景基础色。
+ * @param trackColor 轨道基础色。
+ * @param strokeCap 线段端点样式。
  */
 @Composable
 fun PageLinearProgressIndicator(
@@ -217,6 +222,12 @@ fun PageLinearProgressIndicator(
 
 /**
  * 确定进度线性进度条：沿用与不定进度条一致的区域透明度与最低可见度下限。
+ *
+ * @param progress 当前进度的读取函数。
+ * @param modifier 进度条布局修饰符。
+ * @param color 前景基础色。
+ * @param trackColor 轨道基础色。
+ * @param strokeCap 线段端点样式。
  */
 @Composable
 fun PageLinearProgressIndicator(
@@ -239,6 +250,11 @@ fun PageLinearProgressIndicator(
  * 进度轨道与占比底槽底色跟随所属区域透明度，并保留最低可见度以避免完全透明时失去边界。
  * - 亮色半透明卡片内自动复用 [nestedSurfaceColor] 拉开轨道与父底板色差。
  * - [minAlpha] 可为自带基础 alpha 的轨道提供最终透明度下限，同时不超过原色自身的 alpha。
+ *
+ * @param color 轨道基础色。
+ * @param minOpacity 区域透明度下限。
+ * @param minAlpha 合成后颜色的最低不透明度。
+ * @return 当前区域可用的轨道颜色。
  */
 @Composable
 fun pageInteractiveTrackColor(
@@ -257,6 +273,7 @@ fun pageInteractiveTrackColor(
  * @param color 控件在完全不透明时的原始底色（可包含基础 alpha）。
  * @param opacity 当前所属区域不透明度，默认自动读取页面或弹窗上下文；会话顶栏等独立透明度场景可显式传入。
  * @param minAlpha 最低有效底色 alpha，不会超过原色自身的 alpha。
+ * @return 保留最低可见度的徽章底色。
  */
 @Composable
 fun pageInteractivePillColor(
@@ -277,6 +294,7 @@ fun pageInteractivePillColor(
  * @param width 描边宽度，默认 `0.5.dp`。
  * @param opacity 当前所属区域不透明度，默认自动读取页面或弹窗上下文。
  * @param minAlpha 描边最低有效 alpha，不会超过原色自身的 alpha。
+ * @return 适配当前区域透明度的细描边。
  */
 @Composable
 fun pageInteractivePillBorder(
@@ -293,6 +311,10 @@ fun pageInteractivePillBorder(
 
 /**
  * 进度条与占比条前景随区域透明度柔和过渡，但保留更高的可见度下限，确保加载和占比信号在壁纸上仍清晰可辨。
+ *
+ * @param color 指示条基础色。
+ * @param minOpacity 前景不透明度下限。
+ * @return 当前区域的进度前景色。
  */
 @Composable
 fun pageProgressIndicatorColor(

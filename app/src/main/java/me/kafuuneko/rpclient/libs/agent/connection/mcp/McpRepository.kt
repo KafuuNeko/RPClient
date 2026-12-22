@@ -68,15 +68,31 @@ private data class CompiledCatalog(
     val skipped: Int,
     val approvedDigests: Set<String>,
 ) {
+    /**
+     * 将目录核准状态附加到运行时工具定义。
+     *
+     * @param contract 当前服务器的已编译契约。
+     * @return 带本次核准状态的工具定义。
+     */
     fun definition(contract: McpToolContract): AgentToolDefinition =
         contract.definition.copy(
             mcpCatalogApproved = contract.definition.configurationDigest in approvedDigests,
         )
 
+    /**
+     * 按当前核准摘要构造工具列表。
+     *
+     * @return 保留不兼容项的展示目录。
+     */
     fun catalogTools(): List<McpToolCatalogItem> = toolItems.map { entry ->
         entry.item.copy(approved = entry.digest != null && entry.digest in approvedDigests)
     }
 
+    /**
+     * 统计仍需用户核准的可用工具。
+     *
+     * @return 当前契约尚未核准的数量。
+     */
     fun unapprovedCount(): Int =
         contracts.count { it.definition.configurationDigest !in approvedDigests }
 }
@@ -754,17 +770,29 @@ class McpRepository(
         }
     }
 
+    /**
+     * 从服务端或本地快照编译工具与详情目录。
+     * - 工具原名同时标识执行契约和界面条目，不能把脱敏标记注册为工具。
+     * - 提示词和资源只用于展示，在脱敏后按各自的稳定标识去重。
+     *
+     * @param row 当前连接的权威配置。
+     * @param raw 已完成传输层脱敏的目录。
+     * @return 共享同一组工具标识与核准信息的目录快照。
+     */
     private fun compile(row: McpConnection, raw: JsonObject): CompiledCatalog {
         val version = raw.stringOrNull("version")
             ?: throw McpException(McpErrorCode.ProtocolError)
         val entries = raw.arrayOrNull("tools") ?: JsonArray()
         val contracts = mutableListOf<McpToolContract>()
         val toolItems = mutableListOf<CompiledToolItem>()
+        val seenNames = mutableSetOf<String>()
 
         // 逐条编译工具契约：可用工具加入 Agent 注册列表，不兼容工具仍保留展示元数据供用户排查。
         for (element in entries) {
             if (!element.isJsonObject) continue
             val toolObj = element.asJsonObject
+            val name = toolObj.stringOrNull("name") ?: continue
+            if (name.isBlank() || name == "[redacted]" || !seenNames.add(name)) continue
             val compiled = runCatching {
                 McpToolContract(
                     row = row,
@@ -789,22 +817,19 @@ class McpRepository(
                     )
                 )
             } else {
-                val fallbackName = toolObj.stringOrNull("name").orEmpty()
-                if (fallbackName.isNotBlank()) {
-                    toolItems.add(
-                        CompiledToolItem(
-                            item = McpToolCatalogItem(
-                                name = fallbackName,
-                                title = toolObj.stringOrNull("title"),
-                                description = toolObj.stringOrNull("description").orEmpty(),
-                                compatible = false,
-                                parameters = McpToolContract.extractParameters(inputSchema),
-                                inputSchemaJson = McpToolContract.formatSchemaPreview(inputSchema),
-                            ),
-                            digest = null,
-                        )
+                toolItems.add(
+                    CompiledToolItem(
+                        item = McpToolCatalogItem(
+                            name = name,
+                            title = toolObj.stringOrNull("title"),
+                            description = toolObj.stringOrNull("description").orEmpty(),
+                            compatible = false,
+                            parameters = McpToolContract.extractParameters(inputSchema),
+                            inputSchemaJson = McpToolContract.formatSchemaPreview(inputSchema),
+                        ),
+                        digest = null,
                     )
-                }
+                )
             }
         }
 
@@ -825,7 +850,7 @@ class McpRepository(
                 description = obj.stringOrNull("description").orEmpty(),
                 arguments = args,
             )
-        }
+        }.distinctBy { it.name }
         val resources = raw.arrayOrNull("resources").orEmptyObjects().mapNotNull { obj ->
             val uri = obj.stringOrNull("uri") ?: return@mapNotNull null
             McpResourceCatalogItem(
@@ -835,7 +860,7 @@ class McpRepository(
                 description = obj.stringOrNull("description").orEmpty(),
                 mimeType = obj.stringOrNull("mimeType"),
             )
-        }
+        }.distinctBy { it.uri }
         val capsObj = raw.objectOrNull("capabilities")
         val capabilities = McpCapabilities(
             tools = capsObj?.booleanOrNull("tools") ?: contracts.isNotEmpty(),
@@ -855,7 +880,7 @@ class McpRepository(
             toolItems = toolItems,
             prompts = prompts,
             resources = resources,
-            skipped = entries.size() - contracts.size,
+            skipped = entries.size() - contracts.size + (raw.intOrNull("skippedTools") ?: 0),
             approvedDigests = raw.arrayOrNull(APPROVED_TOOL_DIGESTS)?.mapNotNull {
                 it.takeIf { value -> value.isJsonPrimitive && value.asJsonPrimitive.isString }?.asString
             }?.toSet().orEmpty(),
@@ -908,8 +933,20 @@ internal class McpAgentTool(
 ) : AgentTool {
     override val discoveryTerms: List<String> get() = listOf(row.name)
 
+    /**
+     * 在使用前复核连接与工具契约。
+     *
+     * @return 当前工具是否仍可用。
+     */
     override suspend fun isEnabled(): Boolean = mRepository.enabled(row, contract)
 
+    /**
+     * 在派发前复核远端契约及参数映射。
+     *
+     * @param context 本次工具运行环境。
+     * @param arguments 已经过输入校验的参数。
+     * @return 通过复核后待执行的操作。
+     */
     override suspend fun prepare(
         context: ToolExecutionContext,
         arguments: JsonObject,

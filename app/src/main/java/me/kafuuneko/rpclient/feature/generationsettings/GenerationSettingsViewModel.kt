@@ -58,6 +58,7 @@ class GenerationSettingsViewModel :
             return
         }
         val refreshed = getOrNull<GenerationSettingsUiState.Normal>() ?: return
+        // 刷新模型后再核对弹窗归属，不能把旧模型的输入套到新模型上。
         val retainedDialog = if (refreshed.provider.id == selectedProvider.id) {
             refreshed.dialogState
         } else {
@@ -88,7 +89,11 @@ class GenerationSettingsViewModel :
         ).tryEmit()
     }
 
-    /** 弹出指定生成参数的快捷编辑弹窗，从数据库读取最新值作为初始草稿。 */
+    /**
+     * 弹出指定生成参数的快捷编辑弹窗，从数据库读取最新值作为初始草稿。
+     *
+     * @param intent 待编辑的生成参数。
+     */
     @UiIntentObserver(GenerationSettingsUiIntent.ShowParameterDialog::class)
     private suspend fun onShowParameterDialog(intent: GenerationSettingsUiIntent.ShowParameterDialog) {
         val uiState = getOrNull<GenerationSettingsUiState.Normal>() ?: return
@@ -109,7 +114,11 @@ class GenerationSettingsViewModel :
         ).setup()
     }
 
-    /** 更新参数编辑弹窗中的草稿文本。 */
+    /**
+     * 更新参数编辑弹窗中的草稿文本。
+     *
+     * @param intent 尚未提交的参数文本。
+     */
     @UiIntentObserver(GenerationSettingsUiIntent.ChangeParameterDraft::class)
     private fun onChangeParameterDraft(intent: GenerationSettingsUiIntent.ChangeParameterDraft) {
         val uiState = getOrNull<GenerationSettingsUiState.Normal>() ?: return
@@ -148,7 +157,11 @@ class GenerationSettingsViewModel :
         ).setup()
     }
 
-    /** 更新当前模型绑定的 Prompt 后处理模式并落库。 */
+    /**
+     * 更新当前模型绑定的 Prompt 后处理模式并落库。
+     *
+     * @param intent 当前模型要使用的后处理策略。
+     */
     @UiIntentObserver(GenerationSettingsUiIntent.SelectPostProcessingMode::class)
     private suspend fun onSelectPostProcessingMode(
         intent: GenerationSettingsUiIntent.SelectPostProcessingMode,

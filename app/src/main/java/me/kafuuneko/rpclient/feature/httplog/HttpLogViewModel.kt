@@ -57,7 +57,12 @@ class HttpLogViewModel : CoreViewModelWithEvent<HttpLogUiIntent, HttpLogUiState>
     private var mPreparedExport: PreparedHttpLogExport? = null
     private var mExportGeneration = 0L
 
-    /** 系统保存选择器启动前确认事件仍属于当前导出任务，忽略已取消的排队事件。 */
+    /**
+     * 系统保存选择器启动前确认事件仍属于当前导出任务，忽略已取消的排队事件。
+     *
+     * @param token 保存器事件携带的任务标识。
+     * @return 该任务是否仍在等待选择文件。
+     */
     fun isExportPending(token: String): Boolean =
         mPreparedExport?.token == token &&
             getOrNull<HttpLogUiState.Normal>()?.exportState == HttpLogExportState.Selecting
@@ -115,7 +120,11 @@ class HttpLogViewModel : CoreViewModelWithEvent<HttpLogUiIntent, HttpLogUiState>
         }
     }
 
-    /** 切换列表状态筛选条件并从首屏重新加载。 */
+    /**
+     * 切换列表状态筛选条件并从首屏重新加载。
+     *
+     * @param intent 所选请求状态。
+     */
     @UiIntentObserver(HttpLogUiIntent.SelectFilter::class)
     private fun onSelectFilter(intent: HttpLogUiIntent.SelectFilter) {
         val state = getOrNull<HttpLogUiState.Normal>() ?: return
@@ -131,7 +140,11 @@ class HttpLogViewModel : CoreViewModelWithEvent<HttpLogUiIntent, HttpLogUiState>
         }
     }
 
-    /** 在用户主动选择的调试详情视图中加载原始头部与首屏连续正文预览。 */
+    /**
+     * 在用户主动选择的调试详情视图中加载原始头部与首屏连续正文预览。
+     *
+     * @param intent 要查看的日志标识。
+     */
     @UiIntentObserver(HttpLogUiIntent.Open::class)
     private fun onOpen(intent: HttpLogUiIntent.Open) {
         openDetail(
@@ -189,7 +202,11 @@ class HttpLogViewModel : CoreViewModelWithEvent<HttpLogUiIntent, HttpLogUiState>
         }
     }
 
-    /** 将短小的 URL 或头部交由宿主写入剪贴板，超过安全阈值时拒绝写入以防 Binder 异常。 */
+    /**
+     * 将短小的 URL 或头部交由宿主写入剪贴板，超过安全阈值时拒绝写入以防 Binder 异常。
+     *
+     * @param intent 需要复制的日志区段。
+     */
     @UiIntentObserver(HttpLogUiIntent.CopySection::class)
     private suspend fun onCopySection(intent: HttpLogUiIntent.CopySection) {
         val detail = getOrNull<HttpLogUiState.Normal>()?.detail ?: return
@@ -230,7 +247,11 @@ class HttpLogViewModel : CoreViewModelWithEvent<HttpLogUiIntent, HttpLogUiState>
         }
     }
 
-    /** 校验系统保存器返回结果，取消时释放临时快照，确认后在 IO 线程流式写出。 */
+    /**
+     * 校验系统保存器返回结果，取消时释放临时快照，确认后在 IO 线程流式写出。
+     *
+     * @param intent 导出任务标识及用户选择的目标。
+     */
     @UiIntentObserver(HttpLogUiIntent.ExportResult::class)
     private fun onExportResult(intent: HttpLogUiIntent.ExportResult) {
         val prepared = mPreparedExport

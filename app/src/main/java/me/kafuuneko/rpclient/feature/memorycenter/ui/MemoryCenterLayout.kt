@@ -319,6 +319,7 @@ private fun LazyListScope.characterTabItems(
     avatars: Map<Long, ImageBitmap>,
     emit: MemoryCenterUiIntent.() -> Unit,
 ) {
+    // 首次使用与筛选无匹配项提供不同的恢复入口。
     if (totalCount == 0) {
         item(key = "empty_characters") {
             EmptyTabPanel(
@@ -424,6 +425,7 @@ private fun LazyListScope.groupChatTabItems(
     hasActiveFilters: Boolean,
     emit: MemoryCenterUiIntent.() -> Unit,
 ) {
+    // 只有筛选导致的空列表才提供清除条件操作。
     if (totalCount == 0) {
         item(key = "empty_group_chats") {
             EmptyTabPanel(
@@ -461,6 +463,7 @@ private fun MemorySearchField(
     tab: MemoryCenterTab,
     onQueryChange: (String) -> Unit,
 ) {
+    // 搜索范围随页签变化，提示文字需要和当前可检索字段一致。
     val placeholderRes = when (tab) {
         MemoryCenterTab.Characters -> R.string.search_characters
         MemoryCenterTab.SingleChats -> R.string.memory_search_single_chats
@@ -566,6 +569,7 @@ private fun conversationItemKey(target: MemoryTarget): String = "conv-${target.o
 @Preview(widthDp = 390, heightDp = 844, showBackground = true, locale = "zh")
 @Composable
 private fun MemoryCenterCharactersPreview() {
+    // 用不同记忆状态的角色检查列表中的数量与操作入口。
     val previewState = MemoryCenterUiState.Normal(
         selectedTab = MemoryCenterTab.Characters,
         tabCounts = MemoryCenterTabCounts(characters = 2, singleChats = 5, groupChats = 1),
@@ -599,6 +603,7 @@ private fun MemoryCenterCharactersPreview() {
 @Preview(widthDp = 390, heightDp = 844, showBackground = true, locale = "zh")
 @Composable
 private fun MemoryCenterSingleChatsPreview() {
+    // 用不同角色的单聊对照记忆计数与召回开关状态。
     val previewState = MemoryCenterUiState.Normal(
         selectedTab = MemoryCenterTab.SingleChats,
         tabCounts = MemoryCenterTabCounts(characters = 2, singleChats = 2, groupChats = 1),

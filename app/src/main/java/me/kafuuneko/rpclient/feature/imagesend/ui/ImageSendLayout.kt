@@ -56,6 +56,7 @@ fun ImageSendLayout(
     uiState: ImageSendUiState,
     emit: ImageSendUiIntent.() -> Unit,
 ) {
+    // 只有正常页面接管返回，退出过渡继续渲染上一帧。
     BackHandler(enabled = uiState is ImageSendUiState.Normal) {
         ImageSendUiIntent.Back.emit()
     }
@@ -177,6 +178,7 @@ private fun ImageLimitField(
     @StringRes label: Int,
     onChange: (String) -> Unit,
 ) {
+    // 保留未完成的数字输入，让用户能在原位置修正。
     val shape = MaterialTheme.shapes.medium
     PageOutlinedTextField(
         value = value,

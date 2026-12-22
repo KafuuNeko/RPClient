@@ -133,7 +133,12 @@ internal object BackupDatabaseCodec {
         return result
     }
 
-    /** 收集功能文档携带的无损行；不把私有附件中的 JSON 当作业务记录。 */
+    /**
+     * 收集功能文档携带的无损行；不把私有附件中的 JSON 当作业务记录。
+     *
+     * @param root 解包后的业务文档根目录。
+     * @return 按表名分组的原始记录。
+     */
     fun collectTableRows(root: File): Map<String, List<JSONObject>> {
         val result = linkedMapOf<String, MutableList<JSONObject>>()
         fun collect(document: JSONObject) {

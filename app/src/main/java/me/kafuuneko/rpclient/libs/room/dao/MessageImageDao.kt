@@ -20,11 +20,23 @@ import me.kafuuneko.rpclient.libs.room.model.MessageType
  */
 @Dao
 interface MessageImageDao {
-    /** 更新已核对归属和修订号的附件。 */
+    /**
+     * 更新已核对归属和修订号的附件。
+     *
+     * @param image 已通过归属和版本检查的附件。
+     * @return 实际更新的记录数。
+     */
     @Update
     suspend fun updateImage(image: MessageImageEntity): Int
 
-    /** 同一内容只复用识图配置与有效指令均一致的文字。 */
+    /**
+     * 同一内容只复用识图配置与有效指令均一致的文字。
+     *
+     * @param hashes 候选图片的内容哈希。
+     * @param config 识图配置指纹。
+     * @param instruction 实际识图指令的哈希。
+     * @return 满足三项复用条件的识图缓存。
+     */
     @Query(
         """SELECT * FROM image_caption_cache
            WHERE fileHash IN (:hashes)
@@ -37,11 +49,19 @@ interface MessageImageDao {
         instruction: String
     ): List<ImageCaptionCache>
 
-    /** 写入或刷新自动识图缓存。 */
+    /**
+     * 写入或刷新自动识图缓存。
+     *
+     * @param entry 附带来源指纹的识图结果。
+     */
     @Upsert
     suspend fun putCaption(entry: ImageCaptionCache)
 
-    /** 仅当所有业务引用都已释放才清除此文件的全部版本。 */
+    /**
+     * 仅当所有业务引用都已释放才清除此文件的全部版本。
+     *
+     * @param hashes 可能已失去引用的文件哈希。
+     */
     @Query(
         """DELETE FROM image_caption_cache
            WHERE fileHash IN (:hashes)

@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.prompt
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.prompt.model.PromptImagePreparation
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
@@ -37,6 +38,44 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatPromptBuilderTest {
+    /** 同一请求重新计量时保留互斥组赢家，下一次发言必须独立扫描。 */
+    @Test
+    fun captionRebuildKeepsWorldBookChoicesWithinOneRequest() {
+        val choices = listOf("RED_GATE", "BLUE_GATE").mapIndexed { index, text ->
+            lorebookEntry(index.toLong() + 1, 100, 0, text, LorebookEntry.POSITION_BEFORE)
+                .copy(group = "gate")
+        }
+        val base = context(
+            entries = choices,
+            messages = listOf(chatMessage(10, ChatMessage.Source.User, "Look")),
+        )
+        val build = builder.prepareImageBuild(base)
+        fun images(caption: String) = PromptImagePreparation(
+            references = emptyMap(),
+            unavailable = emptyMap(),
+            captions = mapOf(
+                10L to ImageCaptionLayout(
+                    ImageCaptionTemplates(emptyMap()), 10, listOf(CaptionSlot(null, caption))
+                )
+            ),
+        )
+
+        val first = build(images("…"))
+        val repeated = build(images("Sunset"))
+        // 即使随机抽到了同一条目，也能通过扫描记录区分是否重新激活。
+        assertTrue(first.inspection.worldBookMatches === repeated.inspection.worldBookMatches)
+        val content = repeated.request.messages.joinToString { it.content }
+        assertTrue(("RED_GATE" in content) xor ("BLUE_GATE" in content))
+        assertTrue("Sunset" in content)
+        assertEquals(
+            first.request.messages.joinToString { it.content }.replace("…", "Sunset"),
+            content
+        )
+        val next =
+            builder.prepareImageBuild(base.copy(candidateLorebookEntries = emptyList()))(images("Sunset"))
+        assertFalse(next.request.messages.any { "RED_GATE" in it.content || "BLUE_GATE" in it.content })
+    }
+
     @Test
     fun classicSummaryKeepsRecentContextMemoryAndSummaryTaskWithinBudget() {
         val preferences = TestPromptPreferences(

@@ -129,19 +129,39 @@ internal class AgentToolPermissions(
     private val mOverrides = AgentPolicyValidator.toolOverrides(policy.toolOverridesJson)
     private val mMcpGrants = AgentPolicyValidator.mcpGrants(policy)
 
-    /** @return 工具在当前策略中的开关状态。 */
+    /**
+     * 检查策略内工具的有效开关。
+     *
+     * @param id 工具稳定标识。
+     * @return 工具在当前策略中的开关状态。
+     */
     fun isEnabled(id: String): Boolean =
         mOverrides[id] ?: AgentPolicyValidator.defaultToolEnabled(id, mDefaultToolIds)
 
-    /** @return 用户在这套策略中显式启用过该工具。 */
+    /**
+     * 区分显式启用与继承默认状态。
+     *
+     * @param id 工具稳定标识。
+     * @return 用户在这套策略中显式启用过该工具。
+     */
     fun isExplicitlyEnabled(id: String): Boolean =
         mOverrides[id] == true || (mOverrides[id] != false && id in mMcpGrants)
 
-    /** @return 当前定义已有服务器启用时的核准，或有匹配的策略级核准。 */
+    /**
+     * 按当前契约摘要复核用户核准。
+     *
+     * @param tool 待核对的工具授权信息。
+     * @return 当前定义已有服务器启用时的核准，或有匹配的策略级核准。
+     */
     fun isReviewed(tool: ToolAuthorization): Boolean =
         !tool.isMcp || tool.mcpCatalogApproved ||
             mMcpGrants[tool.toolId] == tool.configurationDigest
 
-    /** @return 既有策略权限，也有当前契约的核准。 */
+    /**
+     * 合并策略开关与工具核准要求。
+     *
+     * @param tool 本次调用的工具授权信息。
+     * @return 既有策略权限，也有当前契约的核准。
+     */
     fun allows(tool: ToolAuthorization): Boolean = isEnabled(tool.toolId) && isReviewed(tool)
 }

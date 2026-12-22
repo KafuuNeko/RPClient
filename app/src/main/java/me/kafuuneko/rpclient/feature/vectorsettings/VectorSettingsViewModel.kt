@@ -56,7 +56,11 @@ class VectorSettingsViewModel :
     private var mAppliedPresetName: String? = null
     private var mRoot = VectorPage.Recall
 
-    /** 两个入口共享数据加载与草稿生命周期，首次打开不发送网络请求。 */
+    /**
+     * 两个入口共享数据加载与草稿生命周期，首次打开不发送网络请求。
+     *
+     * @param intent 确定设置入口的初始化参数。
+     */
     @UiIntentObserver(VectorSettingsUiIntent.Init::class)
     private fun onInit(intent: VectorSettingsUiIntent.Init) {
         if (!isStateOf<VectorSettingsUiState.None>()) return
@@ -96,7 +100,11 @@ class VectorSettingsViewModel :
         screen(VectorPage.Profiles).setup()
     }
 
-    /** 新增、编辑和复制共用端点表单，凭据只保留存在性提示。 */
+    /**
+     * 新增、编辑和复制共用端点表单，凭据只保留存在性提示。
+     *
+     * @param intent 目标连接及新增、编辑或复制方式。
+     */
     @UiIntentObserver(VectorSettingsUiIntent.OpenEditor::class)
     private fun onOpenEditor(intent: VectorSettingsUiIntent.OpenEditor) {
         val state = idle()?.takeIf { it.page == VectorPage.Profiles } ?: return
@@ -195,7 +203,11 @@ class VectorSettingsViewModel :
 
     private fun profile(id: String) = mCatalog.profiles.firstOrNull { it.profileId == id }
 
-    /** 切换前根据目标空间统计仍需建索引的书，确认期间固定同一份服务快照。 */
+    /**
+     * 切换前根据目标空间统计仍需建索引的书，确认期间固定同一份服务快照。
+     *
+     * @param intent 准备设为默认的向量服务。
+     */
     @UiIntentObserver(VectorSettingsUiIntent.SelectDefault::class)
     private fun onSelectDefault(intent: VectorSettingsUiIntent.SelectDefault) {
         val state = idle()?.takeIf { it.page == VectorPage.Profiles } ?: return
@@ -222,7 +234,11 @@ class VectorSettingsViewModel :
         }
     }
 
-    /** 删除前明确显示所选连接，删除默认项不会隐式切换。 */
+    /**
+     * 删除前明确显示所选连接，删除默认项不会隐式切换。
+     *
+     * @param intent 请求删除的连接标识。
+     */
     @UiIntentObserver(VectorSettingsUiIntent.Delete::class)
     private fun onDelete(intent: VectorSettingsUiIntent.Delete) {
         val state = idle()?.takeIf { it.page == VectorPage.Profiles } ?: return
@@ -233,7 +249,11 @@ class VectorSettingsViewModel :
 
     private fun idle() = getOrNull<Normal>()?.takeUnless { it.busy || !::mCatalog.isInitialized }
 
-    /** 编辑端点字段并同步规范化后的实际请求地址，地址变更立即清空未保存凭据。 */
+    /**
+     * 编辑端点字段并同步规范化后的实际请求地址，地址变更立即清空未保存凭据。
+     *
+     * @param intent 本次修改的端点字段与新值。
+     */
     @UiIntentObserver(VectorSettingsUiIntent.Edit::class)
     private fun onEdit(intent: VectorSettingsUiIntent.Edit) {
         val state = idle()?.takeIf { it.page == VectorPage.Editor } ?: return
@@ -270,7 +290,11 @@ class VectorSettingsViewModel :
             ?.setup()
     }
 
-    /** 用一组新认证替换全部旧认证，空输入表示明确清空。 */
+    /**
+     * 用一组新认证替换全部旧认证，空输入表示明确清空。
+     *
+     * @param intent 用户提交的认证配置。
+     */
     @UiIntentObserver(VectorSettingsUiIntent.Bind::class)
     private fun onBind(intent: VectorSettingsUiIntent.Bind) {
         val state = idle()?.takeIf { it.dialog == VectorDialog.Credentials } ?: return
@@ -348,7 +372,11 @@ class VectorSettingsViewModel :
         }
     }
 
-    /** 更新世界书占输入上下文预算的百分比并持久化。 */
+    /**
+     * 更新世界书占输入上下文预算的百分比并持久化。
+     *
+     * @param intent 允许世界书占用的预算比例。
+     */
     @UiIntentObserver(VectorSettingsUiIntent.ChangeBudgetPercent::class)
     private fun onChangeBudgetPercent(intent: VectorSettingsUiIntent.ChangeBudgetPercent) {
         val state = getOrNull<Normal>()?.takeIf { it.page == VectorPage.Recall } ?: return
@@ -357,7 +385,11 @@ class VectorSettingsViewModel :
         state.copy(budget = state.budget.copy(budgetPercent = percent)).setup()
     }
 
-    /** 切换世界书条目超出独立预算时是否提示用户。 */
+    /**
+     * 切换世界书条目超出独立预算时是否提示用户。
+     *
+     * @param intent 世界书预算溢出提示开关。
+     */
     @UiIntentObserver(VectorSettingsUiIntent.ToggleBudgetOverflowAlert::class)
     private fun onToggleBudgetOverflowAlert(
         intent: VectorSettingsUiIntent.ToggleBudgetOverflowAlert,
@@ -375,7 +407,11 @@ class VectorSettingsViewModel :
         state.copy(dialog = VectorDialog.Help).setup()
     }
 
-    /** 打开世界书预算上限或语义召回参数的数值编辑弹窗。 */
+    /**
+     * 打开世界书预算上限或语义召回参数的数值编辑弹窗。
+     *
+     * @param intent 待编辑的数值配置项。
+     */
     @UiIntentObserver(VectorSettingsUiIntent.ShowNumericDialog::class)
     private fun onShowNumericDialog(intent: VectorSettingsUiIntent.ShowNumericDialog) {
         val state = getOrNull<Normal>()?.takeIf { it.page == VectorPage.Recall && !it.busy }
@@ -394,7 +430,11 @@ class VectorSettingsViewModel :
         ).setup()
     }
 
-    /** 更新数值编辑弹窗中的草稿文本。 */
+    /**
+     * 更新数值编辑弹窗中的草稿文本。
+     *
+     * @param intent 当前数值输入文本。
+     */
     @UiIntentObserver(VectorSettingsUiIntent.ChangeNumericDraft::class)
     private fun onChangeNumericDraft(intent: VectorSettingsUiIntent.ChangeNumericDraft) {
         val state = getOrNull<Normal>() ?: return

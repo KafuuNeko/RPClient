@@ -148,46 +148,42 @@ class ChatReplyPreparer(
             }
         }
         // 历史补齐只重新计量请求，不重复召回世界书、记忆或更换预设。
+        val build = mChatPromptBuilder.prepareImageBuild(
+            preferences = promptTemplates,
+            context = PromptBuildContext(
+                normalMemory = normalMemory,
+                vectorRecall = vectorRecall,
+                userName = persona.name,
+                userDescription = persona.description,
+                character = character,
+                session = session.copy(creatorNotes = creatorNotes),
+                summary = generationHistory.summary,
+                // Builder 的正文输入也由同一图文快照投影，不再持有另一份数据库消息列表。
+                messages = generationHistory.messages.map { it.toPromptMessage(sessionId) },
+                currentUserMessage = null,
+                totalMessageCount = generationHistory.totalMessageCount,
+                candidateLorebookEntries = lorebookEntries,
+                candidateLorebooks = activeLorebooks,
+                recursiveScanningLorebookIds = recursiveLorebookIds,
+                provider = provider,
+                maxContextTokens = provider.contextTokens,
+                maxResponseTokens = provider.maxTokens,
+                generationMode = generationMode,
+                userWritingDraft = userWritingDraft,
+                summaryInstruction = summaryInstruction,
+                regexScripts = regexScripts,
+                isReplayingTurn = excludedMessageId != null ||
+                    generationMode == PromptGenerationMode.Regenerate,
+            ),
+        )
         val prepared = mCaptions.prepare(
             messages = generationHistory.messages,
             provider = provider,
             templates = promptTemplates,
             newUserMessageId = newUserMessageId,
             selected = { result: PromptBuildResult -> result.retainedDrafts.retainedHistoryIds() },
-        ) { imageReferences ->
-            withContext(Dispatchers.Default) {
-                mChatPromptBuilder.buildWithMetadata(
-                    preferences = promptTemplates,
-                    context = PromptBuildContext(
-                        normalMemory = normalMemory,
-                        vectorRecall = vectorRecall,
-                        userName = persona.name,
-                        userDescription = persona.description,
-                        character = character,
-                        session = session.copy(creatorNotes = creatorNotes),
-                        summary = generationHistory.summary,
-                        // Builder 的正文输入也由同一图文快照投影，不再持有另一份数据库消息列表。
-                        messages = generationHistory.messages.map { it.toPromptMessage(sessionId) },
-                        imageCaptions = imageReferences.captions,
-                        messageImages = imageReferences.references,
-                        unavailableImages = imageReferences.unavailable,
-                        currentUserMessage = null,
-                        totalMessageCount = generationHistory.totalMessageCount,
-                        candidateLorebookEntries = lorebookEntries,
-                        candidateLorebooks = activeLorebooks,
-                        recursiveScanningLorebookIds = recursiveLorebookIds,
-                        provider = provider,
-                        maxContextTokens = provider.contextTokens,
-                        maxResponseTokens = provider.maxTokens,
-                        generationMode = generationMode,
-                        userWritingDraft = userWritingDraft,
-                        summaryInstruction = summaryInstruction,
-                        regexScripts = regexScripts,
-                        isReplayingTurn = excludedMessageId != null ||
-                            generationMode == PromptGenerationMode.Regenerate,
-                    ),
-                )
-            }
+        ) { images ->
+            withContext(Dispatchers.Default) { build(images) }
         }
         onPreparedHistory?.invoke(prepared.messages)
         return prepared.result.withReplyContext(

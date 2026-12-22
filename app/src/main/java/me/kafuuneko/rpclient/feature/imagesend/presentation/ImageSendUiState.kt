@@ -35,7 +35,12 @@ sealed class ImageSendUiState {
             maxHeight = settings.maxHeight.toString(),
         )
 
-        /** 构造页面结束状态，避免重复包裹 [Finished] 造成递归渲染。 */
+        /**
+         * 构造页面结束状态，避免重复包裹 [Finished] 造成递归渲染。
+         *
+         * @param previous 退出前最后一次可渲染的状态。
+         * @return 保留原画面的结束状态。
+         */
         fun finished(previous: ImageSendUiState): ImageSendUiState {
             if (previous is Finished) return previous
             return Finished(previous)
@@ -52,8 +57,8 @@ data class ImageCaptionSettingsState(
     val dialog: ImageCaptionDialog? = null,
     val clearing: Boolean = false,
 ) {
-    private val effectiveId get() = if (selectedProviderId == 0L) globalProviderId else selectedProviderId
-    val selected get() = providers.firstOrNull { it.id == effectiveId }
+    private val mEffectiveId get() = if (selectedProviderId == 0L) globalProviderId else selectedProviderId
+    val selected get() = providers.firstOrNull { it.id == mEffectiveId }
 }
 
 /** 同一时间只显示模型选择器或缓存清理确认。 */

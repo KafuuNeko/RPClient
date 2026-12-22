@@ -27,6 +27,7 @@ class HttpAgentTools(
      * @return 冻结外部工具集合，配置目录负责与本地工具合成及冲突检查。
      */
     fun create(tools: List<ToolDefinition>, connections: List<ToolConnection>): List<AgentTool> {
+        // 在同一版本内匹配工具与连接，随后按工具类型选择执行器。
         val indexed = connections.associateBy { it.id }
         return tools.filter { it.enabled }.map { tool ->
             val connection = tool.connectionId?.let(indexed::get)
@@ -76,7 +77,15 @@ class HttpAgentTools(
         return executeTest(tool, connection, arguments, allowPrivateNetworkAccess, draft = false)
     }
 
-    /** 用已确认的连接试运行尚未保存的 HTTP 工具，不注册工具或开启自动搜索。 */
+    /**
+     * 用已确认的连接试运行尚未保存的 HTTP 工具，不注册工具或开启自动搜索。
+     *
+     * @param draft 待验证的工具草稿。
+     * @param connectionDigest 用户确认时的连接摘要。
+     * @param arguments 预览调用的实际参数。
+     * @param allowPrivateNetworkAccess 用户是否允许访问本地网络。
+     * @return 按正式提取规则生成的预览结果。
+     */
     suspend fun preview(
         draft: ToolDefinition,
         connectionDigest: String,

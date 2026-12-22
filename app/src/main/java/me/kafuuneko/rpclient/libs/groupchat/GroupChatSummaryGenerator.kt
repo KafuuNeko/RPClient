@@ -599,38 +599,34 @@ class GroupChatSummaryGenerator(
         val scripts = mRegexRepository.activeScripts(data.members.map { it.character })
         val totalMessageCount = mGroupChatRepository.getMessageCount(sessionId)
         // 普通构建器统一处理多角色背景和最终预算，不创建角色回复或推进世界书状态。
+        val build = mPromptBuilder.prepareImageBuild(
+            preferences = templates,
+            context = GroupChatPromptContext(
+                persona = data.persona,
+                session = data.session,
+                members = data.members,
+                speaker = speaker.character,
+                messages = messages,
+                provider = provider,
+                totalMessageCount = totalMessageCount,
+                summary = data.summary?.content.orEmpty(),
+                candidateLorebookEntries = lorebookContext.entries,
+                candidateLorebooks = lorebookContext.lorebooks,
+                recursiveScanningLorebookIds = lorebookContext.recursiveLorebookIds,
+                regexScripts = scripts,
+                summaryInstruction = classicSummaryInstruction(
+                    templates.groupSummarizePrompt,
+                    AppModel.summaryWordsLimit
+                ),
+            ),
+        )
         val prepared = mCaptions.prepare(
             messages = snapshot.messages.takeLast(historyLimit),
             provider = provider,
             templates = templates,
             selected = { result: GroupChatPromptBuildResult -> result.retainedDrafts.retainedHistoryIds() },
         ) { images ->
-            withContext(Dispatchers.Default) {
-                mPromptBuilder.buildWithMetadata(
-                    preferences = templates,
-                    context = GroupChatPromptContext(
-                        persona = data.persona,
-                        session = data.session,
-                        members = data.members,
-                        speaker = speaker.character,
-                        messages = messages,
-                        provider = provider,
-                        totalMessageCount = totalMessageCount,
-                        summary = data.summary?.content.orEmpty(),
-                        candidateLorebookEntries = lorebookContext.entries,
-                        candidateLorebooks = lorebookContext.lorebooks,
-                        recursiveScanningLorebookIds = lorebookContext.recursiveLorebookIds,
-                        regexScripts = scripts,
-                        imageCaptions = images.captions,
-                        messageImages = images.references,
-                        unavailableImages = images.unavailable,
-                        summaryInstruction = classicSummaryInstruction(
-                            templates.groupSummarizePrompt,
-                            AppModel.summaryWordsLimit
-                        ),
-                    ),
-                )
-            }
+            withContext(Dispatchers.Default) { build(images) }
         }
         val built = prepared.result
         val updated = snapshot.messages.dropLast(prepared.messages.size) + prepared.messages

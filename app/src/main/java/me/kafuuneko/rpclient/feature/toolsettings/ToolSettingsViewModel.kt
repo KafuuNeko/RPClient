@@ -535,7 +535,11 @@ class ToolSettingsViewModel :
         state.copy(dialog = editor).setup()
     }
 
-    /** 从原始预置创建手动搜索草稿，不覆盖用户已编辑的工具，也不重建已删除的连接。 */
+    /**
+     * 从原始预置创建手动搜索草稿，不覆盖用户已编辑的工具，也不重建已删除的连接。
+     *
+     * @param intent 选作草稿来源的搜索预置。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.CreateSearchPreset::class)
     private fun onCreateSearchPreset(intent: ToolSettingsUiIntent.CreateSearchPreset) {
         val state = ready() ?: return
@@ -653,19 +657,31 @@ class ToolSettingsViewModel :
         }
     }
 
-    /** 设置是否向统一搜索入口开放当前工具。 */
+    /**
+     * 设置是否向统一搜索入口开放当前工具。
+     *
+     * @param intent 当前工具的搜索参与方式。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.SelectSearchMode::class)
     private fun onSelectSearchMode(intent: ToolSettingsUiIntent.SelectSearchMode) {
         updateToolDraft { it.copy(searchMode = intent.mode, errorRes = null) }
     }
 
-    /** 切换格式只改变当前使用的草稿。 */
+    /**
+     * 切换格式只改变当前使用的草稿。
+     *
+     * @param intent 需要切换到的响应格式。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.SelectResponseFormat::class)
     private fun onSelectResponseFormat(intent: ToolSettingsUiIntent.SelectResponseFormat) {
         updateToolDraft { it.copy(format = intent.format, errorRes = null) }
     }
 
-    /** 编辑列表与页面状态标志。 */
+    /**
+     * 编辑列表与页面状态标志。
+     *
+     * @param intent 列表、空状态与验证页的选择器。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.ChangeHtmlSelectors::class)
     private fun onChangeHtmlSelectors(intent: ToolSettingsUiIntent.ChangeHtmlSelectors) {
         updateToolDraft {
@@ -681,13 +697,21 @@ class ToolSettingsViewModel :
         updateHtmlFields { if (size < 32) add(HtmlFieldDraft()) }
     }
 
-    /** 替换指定位置的字段及其有序转换。 */
+    /**
+     * 替换指定位置的字段及其有序转换。
+     *
+     * @param intent 字段位置和编辑后的提取规则。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.UpdateHtmlField::class)
     private fun onUpdateHtmlField(intent: ToolSettingsUiIntent.UpdateHtmlField) {
         updateHtmlFields { if (intent.index in indices) set(intent.index, intent.field) }
     }
 
-    /** 删除字段及所属转换链。 */
+    /**
+     * 删除字段及所属转换链。
+     *
+     * @param intent 要移除的字段位置。
+     */
     @UiIntentObserver(ToolSettingsUiIntent.RemoveHtmlField::class)
     private fun onRemoveHtmlField(intent: ToolSettingsUiIntent.RemoveHtmlField) {
         updateHtmlFields { if (intent.index in indices) removeAt(intent.index) }

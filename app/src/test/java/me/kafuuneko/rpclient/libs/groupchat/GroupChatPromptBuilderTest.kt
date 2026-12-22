@@ -4,6 +4,10 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.prompt.CaptionSlot
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionLayout
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
+import me.kafuuneko.rpclient.libs.prompt.model.PromptImagePreparation
 import me.kafuuneko.rpclient.libs.prompt.TestPromptPreferences
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
@@ -33,6 +37,53 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GroupChatPromptBuilderTest {
+    /** 同一请求重新计量时保留互斥组赢家，下一次发言必须独立扫描。 */
+    @Test
+    fun captionRebuildKeepsWorldBookChoicesWithinOneRequest() {
+        val alice = character(1, "Alice")
+        val builder = GroupChatPromptBuilder(TestPromptPreferences())
+        val choices = listOf("RED_GATE", "BLUE_GATE").mapIndexed { index, text ->
+            worldEntry(
+                index.toLong() + 1,
+                100,
+                text,
+                LorebookEntry.POSITION_BEFORE
+            ).copy(group = "gate")
+        }
+        val base = GroupChatPromptContext(
+            session = GroupChatSession(title = "Crew", createTime = 1, latestTime = 1),
+            members = listOf(member(alice, 0)), speaker = alice,
+            messages = listOf(message(GroupChatMessage.Source.User, "Alex", "Look").copy(id = 10)),
+            totalMessageCount = 20, provider = provider(),
+            candidateLorebookEntries = choices,
+        )
+        val build = builder.prepareImageBuild(base)
+        fun images(caption: String) = PromptImagePreparation(
+            references = emptyMap(),
+            unavailable = emptyMap(),
+            captions = mapOf(
+                10L to ImageCaptionLayout(
+                    ImageCaptionTemplates(emptyMap()), 10, listOf(CaptionSlot(null, caption))
+                )
+            ),
+        )
+
+        val first = build(images("…"))
+        val repeated = build(images("Sunset"))
+        // 即使随机抽到了同一条目，也能通过扫描记录区分是否重新激活。
+        assertTrue(first.inspection.worldBookMatches === repeated.inspection.worldBookMatches)
+        val content = repeated.request.messages.joinToString { it.content }
+        assertTrue(("RED_GATE" in content) xor ("BLUE_GATE" in content))
+        assertTrue("Sunset" in content)
+        assertEquals(
+            first.request.messages.joinToString { it.content }.replace("…", "Sunset"),
+            content
+        )
+        val next =
+            builder.prepareImageBuild(base.copy(candidateLorebookEntries = emptyList()))(images("Sunset"))
+        assertFalse(next.request.messages.any { "RED_GATE" in it.content || "BLUE_GATE" in it.content })
+    }
+
     @Test
     fun classicGroupSummaryTrimsOldHistoryAndReplacesSpeakerTask() {
         val lyra = character(1, "Lyra")

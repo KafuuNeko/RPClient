@@ -605,6 +605,7 @@ private fun VectorIndexCountPill(
     text: String,
     color: Color,
 ) {
+    // 状态圆点与数字共用语义色，避免不同索引计数之间混淆。
     AppSurface(
         shape = RoundedCornerShape(8.dp),
         color = color.copy(alpha = 0.12f),

@@ -39,12 +39,23 @@ internal class VectorRepository(
 
     // 热读复用少量已提交的 BLOB。每次查询仍须先从 Room 验证空间和候选键。
     private val mHot = object : LruCache<Pair<String, String>, CachedEmbedding>(4 * 1024 * 1024) {
+        /**
+         * 按向量载荷和每项附加开销核算内存缓存。
+         *
+         * @param key 向量空间和内容组成的缓存键。
+         * @param value 待计量的缓存记录。
+         * @return 该记录计入缓存预算的字节数。
+         */
         override fun sizeOf(key: Pair<String, String>, value: CachedEmbedding) =
             value.vectorBlob.size + 256
     }
     val changes: Flow<VectorSettings?> = mDao.observeSettings()
 
-    /** 返回当前设置，首次使用保持关闭。 */
+    /**
+     * 返回当前设置，首次使用保持关闭。
+     *
+     * @return 当前向量服务及其授权设置。
+     */
     suspend fun settings(): VectorSettings = mDao.settings() ?: VectorSettings()
 
     /** 在同一事务读取默认连接及列表，避免编辑期间默认标识错位。 */
@@ -52,7 +63,9 @@ internal class VectorRepository(
 
     /**
      * 使用固定文本验证草稿，通过后才替换连接。失败保留原配置。
+     *
      * @param source 编辑或复制时选中的原始连接，新增时为空。
+     * @param options 待验证的端点和模型选项。
      * @param duplicate 复制时创建独立空间，绝不继承授权。
      * @param headers 未编辑凭据时为 null，显式清空时为空集合。
      * @return 已提交的连接。
@@ -113,7 +126,12 @@ internal class VectorRepository(
         if (source != null && mDao.profile(source.profileId)?.version != source.version) changed()
     }
 
-    /** 选择默认连接仅切换读取空间，切回时已有内容仍然可用。 */
+    /**
+     * 选择默认连接仅切换读取空间，切回时已有内容仍然可用。
+     *
+     * @param revision 用户确认时的配置版本。
+     * @param target 要启用的连接。
+     */
     suspend fun select(revision: String, target: VectorProfile) = mDb.withTransaction {
         val current = requireRevision(revision)
         verifySource(target)
@@ -123,7 +141,12 @@ internal class VectorRepository(
         }
     }
 
-    /** 删除默认项后保持未选择，禁止自动将请求转到其他服务。 */
+    /**
+     * 删除默认项后保持未选择，禁止自动将请求转到其他服务。
+     *
+     * @param revision 用户确认时的配置版本。
+     * @param target 待移除的连接。
+     */
     suspend fun delete(revision: String, target: VectorProfile) = mDb.withTransaction {
         val current = requireRevision(revision)
         verifySource(target)
@@ -134,7 +157,12 @@ internal class VectorRepository(
         mDao.deleteProfile(target.profileId)
     }
 
-    /** 保存查询范围与独立授权。旧批次不得跨越关闭、重新开启或切换服务的边界。 */
+    /**
+     * 保存查询范围与独立授权。旧批次不得跨越关闭、重新开启或切换服务的边界。
+     *
+     * @param preferences 用户选择的查询配置与授权。
+     * @return 保存后生效的配置快照。
+     */
     suspend fun configure(preferences: VectorPreferences): VectorSettings = mDb.withTransaction {
         val current = requireRevision(preferences.revision)
         if (preferences.defaultId != current.preferences.defaultId ||
@@ -147,7 +175,12 @@ internal class VectorRepository(
         settings()
     }
 
-    /** 仅重置默认服务的索引，不影响其他模型。 */
+    /**
+     * 仅重置默认服务的索引，不影响其他模型。
+     *
+     * @param revision 用户确认重置时的配置版本。
+     * @return 重置完成后的向量配置。
+     */
     suspend fun reset(revision: String): VectorSettings = mDb.withTransaction {
         val current = requireRevision(revision)
         val profile = current.profile ?: changed()
@@ -175,7 +208,12 @@ internal class VectorRepository(
         mHot.evictAll()
     }
 
-    /** 手动构建由调用方逐次确认，聊天和自动构建还须校验对应的设备授权。 */
+    /**
+     * 手动构建由调用方逐次确认，聊天和自动构建还须校验对应的设备授权。
+     *
+     * @param snapshot 操作开始时冻结的服务与授权。
+     * @param query 是否用于聊天查询。
+     */
     suspend fun checkCurrent(snapshot: VectorSettings, query: Boolean) {
         val current = requireRevision(snapshot.revision)
         if (!current.ready || current.spaceId != snapshot.spaceId ||
@@ -183,7 +221,14 @@ internal class VectorRepository(
         ) changed()
     }
 
-    /** 请求前后复核默认连接，实测维度漂移时撤销该空间的使用资格。 */
+    /**
+     * 请求前后复核默认连接，实测维度漂移时撤销该空间的使用资格。
+     *
+     * @param snapshot 请求开始时的配置快照。
+     * @param texts 按输入顺序提交的正文。
+     * @param query 是否用于查询向量。
+     * @return 与输入逐项对应的向量。
+     */
     suspend fun embed(
         snapshot: VectorSettings, texts: List<String>, query: Boolean
     ): List<FloatArray> {
@@ -212,17 +257,34 @@ internal class VectorRepository(
         mDao.save(current.preferences.forDestination(profile.profileId))
     }
 
-    /** 对本次候选做轻量存在性检查，未命中时不上传聊天内容。 */
+    /**
+     * 对本次候选做轻量存在性检查，未命中时不上传聊天内容。
+     *
+     * @param snapshot 本轮向量空间与维度。
+     * @param keys 候选正文的内容键。
+     * @return 已有可用向量的内容键。
+     */
     suspend fun available(snapshot: VectorSettings, keys: Collection<String>): Set<String> {
         val dimension = snapshot.actualDimension ?: return emptySet()
         return keys.chunked(800).flatMap { mDao.available(snapshot.spaceId, dimension, it) }.toSet()
     }
 
-    /** 观察本空间有效的内容键，列表无需读取向量本身。 */
+    /**
+     * 观察本空间有效的内容键，列表无需读取向量本身。
+     *
+     * @param snapshot 需要观察的空间与维度。
+     * @return 随索引提交而变化的内容键列表。
+     */
     fun observeKeys(snapshot: VectorSettings) =
         mDao.observeKeys(snapshot.spaceId, snapshot.actualDimension ?: 0)
 
-    /** 扫描按块释放 BLOB，超大世界书也不持有全库向量。 */
+    /**
+     * 扫描按块释放 BLOB，超大世界书也不持有全库向量。
+     *
+     * @param snapshot 当前有效的空间快照。
+     * @param keys 限定本轮扫描范围的内容键。
+     * @param visit 逐条消费缓存的处理函数。
+     */
     suspend fun scan(
         snapshot: VectorSettings,
         keys: Collection<String>,
@@ -257,8 +319,14 @@ internal class VectorRepository(
         }
     }
 
-    /** 每个合法批次独立发布，先淘汰旧空间，再限制有效载荷为 64 MiB。 */
+    /**
+     * 每个合法批次独立发布，先淘汰旧空间，再限制有效载荷为 64 MiB。
+     *
+     * @param snapshot 构建任务开始时的配置。
+     * @param rows 已完成校验的同一批向量。
+     */
     suspend fun publish(snapshot: VectorSettings, rows: List<CachedEmbedding>) {
+        // 先发布同一批结果，仅在超限后读取逐项大小并确定淘汰顺序。
         if (rows.isEmpty()) return
         mDb.withTransaction {
             checkCurrent(snapshot, query = false)
@@ -276,7 +344,12 @@ internal class VectorRepository(
         }
     }
 
-    /** 用户主动构建时回收已经没有任何条目引用的正文。 */
+    /**
+     * 用户主动构建时回收已经没有任何条目引用的正文。
+     *
+     * @param snapshot 当前向量空间快照。
+     * @param live 仍有条目引用的内容键。
+     */
     suspend fun prune(snapshot: VectorSettings, live: Set<String>) {
         mDb.withTransaction {
             checkCurrent(snapshot, query = false)

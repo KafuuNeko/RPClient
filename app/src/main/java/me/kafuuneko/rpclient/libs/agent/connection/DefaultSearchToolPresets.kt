@@ -84,7 +84,7 @@ internal object DefaultSearchToolPresets {
         )
     )
 
-    private val yahooJapan = Preset(
+    private val mYahooJapan = Preset(
         connectionId = "3d7a8532-7223-41ff-9827-515d837e0005",
         name = "Yahoo! JAPAN",
         config = HttpToolConnection("https://search.yahoo.co.jp/search"),
@@ -94,7 +94,7 @@ internal object DefaultSearchToolPresets {
         html = resultList(item = "#web ol > li", anchor = "a", summary = "div")
     )
 
-    private val wikipedia = Preset(
+    private val mWikipedia = Preset(
         connectionId = "3d7a8532-7223-41ff-9827-515d837e0003",
         name = "Wikipedia (EN)",
         // 强制显示全文搜索列表，精确命中词条时也不要跳转到文章正文。
@@ -112,7 +112,7 @@ internal object DefaultSearchToolPresets {
         )
     )
 
-    private val wiby = Preset(
+    private val mWiby = Preset(
         connectionId = "3d7a8532-7223-41ff-9827-515d837e0006",
         name = "Wiby",
         config = HttpToolConnection("https://wiby.me/"),
@@ -122,7 +122,7 @@ internal object DefaultSearchToolPresets {
         html = resultList(item = "blockquote", anchor = "a.tlink", summary = "p:not(.url)")
     )
 
-    val all = listOf(duckDuckGo, yahooJapan, wikipedia, wiby)
+    val all = listOf(duckDuckGo, mYahooJapan, mWikipedia, mWiby)
 
     /** 标题与目标取自同一个带链接的元素，相对网址按实际响应地址补全。 */
     private fun resultList(item: String, anchor: String, summary: String) = HtmlExtraction(

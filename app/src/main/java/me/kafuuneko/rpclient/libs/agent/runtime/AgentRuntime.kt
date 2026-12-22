@@ -119,6 +119,7 @@ class AgentRuntime(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint
     ): AgentTurnPlan {
+        // 网页和图片缓存都绑定到本轮协程，运行结束时释放临时图片。
         val tokenizer = mTokenizers.resolve(initial.plan.input.provider)
         val input = initial.plan.input
         val provider =
@@ -264,6 +265,7 @@ class AgentRuntime(
     ): Map<Int, List<LLMImageReference>>? {
         if (results.none { it is ToolResult.Success && it.images.isNotEmpty() }) return null
         val plan = checkpoint.plan
+        // 用户附件与此前的工具图片已占用额度，剩余资源按工具返回顺序选取。
         val existing =
             plan.input.request.messages.flatMap { it.images } + checkpoint.exchanges.flatMap { it.images }
         val seen = existing.toMutableSet()
@@ -579,6 +581,7 @@ class AgentRuntime(
     private fun summaryRequest(
         token: AgentExecutionToken, plan: AgentTurnPlan, history: String, output: Int,
     ): LLMToolGenerationRequest {
+        // 临时摘要只读取待压缩的历史，防止摘要请求再次发起工具调用。
         val provider = plan.input.provider
         val messages = listOfNotNull(
             provider.systemPrompt.takeIf(String::isNotBlank)

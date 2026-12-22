@@ -87,7 +87,11 @@ class WorldBookEntryEditViewModel :
     private fun onSetSecondaryKeywords(intent: WorldBookEntryEditUiIntent.SetSecondaryKeywords) =
         updateForm { copy(secondaryKeywords = intent.secondaryKeywords.orSingleBlank()) }
 
-    /** 切换激活方式时保留已填写的关键词与扫描范围。 */
+    /**
+     * 切换激活方式时保留已填写的关键词与扫描范围。
+     *
+     * @param intent 条目采用的激活策略。
+     */
     @UiIntentObserver(WorldBookEntryEditUiIntent.SelectStrategy::class)
     private fun onSelectStrategy(intent: WorldBookEntryEditUiIntent.SelectStrategy) =
         updateForm { copy(strategy = intent.strategy) }

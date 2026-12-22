@@ -159,6 +159,52 @@ class ImageConversationFlowTest {
         }
     }
 
+    /** 从真实附件记录到最终请求，描述和原图都应使用原消息里的位置。 */
+    @Test
+    fun mixedDescriptionAndRawHistoryKeepOriginalPositions() = runBlocking {
+        withFixture { fixture ->
+            val koin = GlobalContext.get()
+            val chats = koin.get<ChatRepository>()
+            val runtime = koin.get<MessageImageRuntime>()
+            val session = fixture.db.getChatSessionDao().insertOrReplace(
+                ChatSession(
+                    characterId = fixture.characters.first(),
+                    createTime = 1, latestTime = 1,
+                    lorebookEntrySet = "[]", title = "Mixed history", userNote = "",
+                )
+            )
+            try {
+                // 第一张保存手写描述，第二张作为历史原图直接发送。
+                AppModel.imageCaptionEnabled = true
+                val red = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+                red.eraseColor(Color.RED)
+                val bytes = ByteArrayOutputStream()
+                red.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+                red.recycle()
+                val first = runtime.prepareArchive("red", bytes.toByteArray().inputStream())
+                val second = runtime.prepareArchive("blue", fixture.image.inputStream())
+                val link = "![sea](rpclient://image/${second.file.hash})"
+                chats.createUserMessageWithImages(
+                    session,
+                    "![](rpclient://image/${first.file.hash}) and $link then $link",
+                    listOf(
+                        MessageImageInput.Prepared(first, caption = "Red image"),
+                        MessageImageInput.Prepared(second),
+                    ),
+                )
+                // 同一原图只发送一次，重复引用保留原序号且无需额外识图。
+                val built = koin.get<ChatReplyPreparer>().prepare(sessionId = session)
+                val message = built.request.messages.single { it.images.isNotEmpty() }
+                assertEquals(second.file.uuid, message.images.single().uuid)
+                assertTrue(message.content.contains("[Image 1: Red image]"))
+                assertEquals(2, message.content.split("[Image 2: sea]").size - 1)
+                assertTrue(fixture.server.requests.isEmpty())
+            } finally {
+                chats.deleteSession(session)
+            }
+        }
+    }
+
     /** 草稿说明只交给提交的附件，保存后不再依赖草稿状态。 */
     private suspend fun verifyDraftDescription(fixture: Fixture, session: Long) {
         val koin = GlobalContext.get()

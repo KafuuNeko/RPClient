@@ -293,6 +293,7 @@ private fun ActiveProviderQuickCard(
     state: MainProviderSettingsState,
     emit: MainUiIntent.() -> Unit,
 ) {
+    // 未配置模型时直接提供配置入口，避免出现空的切换按钮。
     when (state) {
         MainProviderSettingsState.Empty -> RpSettingsGroup {
             RpSettingsTile(
@@ -395,6 +396,7 @@ private fun ModelServicesGroup(
     state: MainSettingsState,
     emit: MainUiIntent.() -> Unit,
 ) {
+    // 分别显示可用对话模型和向量服务，未选择默认项时仍可进入管理页。
     val chatModelsSubtitle = if (state.totalProviderCount == 0) {
         stringResource(R.string.settings_chat_models_empty)
     } else {
@@ -738,6 +740,7 @@ private fun DebugAndAboutGroup(
     appVersionName: String,
     emit: MainUiIntent.() -> Unit,
 ) {
+    // 关闭调试时隐藏依赖调试开关的选项，关于入口始终可用。
     RpSettingsGroup {
         RpSettingsSwitchTile(
             icon = Icons.Rounded.BugReport,
@@ -803,6 +806,7 @@ private fun SettingsChevron() {
 
 @Composable
 private fun formatGenerationSummary(state: MainProviderSettingsState): String {
+    // 当前模型不可用时不展示上次模型遗留的参数。
     val available = state as? MainProviderSettingsState.Available
         ?: return stringResource(R.string.no_enabled_model)
     val params = available.generationSummary
@@ -825,6 +829,7 @@ private fun formatGenerationSummary(state: MainProviderSettingsState): String {
 
 @Composable
 private fun formatVectorSummary(state: MainVectorSummaryState): String = when (state) {
+    // 已保存连接但尚未选定默认项时，保留用户的选择状态。
     MainVectorSummaryState.Empty -> stringResource(R.string.credential_not_set)
     is MainVectorSummaryState.ConfiguredWithoutDefault -> stringResource(
         R.string.settings_vector_summary_no_default,
@@ -846,6 +851,7 @@ private fun formatVectorSummary(state: MainVectorSummaryState): String = when (s
 
 @Composable
 private fun formatSummaryOverview(state: MainSummaryOverviewState): String {
+    // 跟随全局与指定模型停用是两种不同的摘要状态。
     val selected = state.selectedProvider
     val providerLabel = if (selected == null) {
         stringResource(R.string.follow_global_model)

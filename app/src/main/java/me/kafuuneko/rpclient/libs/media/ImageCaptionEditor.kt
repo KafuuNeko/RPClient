@@ -105,6 +105,7 @@ class ImageCaptionEditor(
         mJob = job
         publish(busy)
         try {
+            // 识图期间可能切换附件，只有仍属于当前面板的结果才能更新草稿。
             val result = mRecognizer.recognize(request, original)
             currentCoroutineContext().ensureActive()
             if (mJob != job) return
@@ -129,6 +130,7 @@ class ImageCaptionEditor(
             mDrafts[uuid] = text
             return
         }
+        // 只有原样采纳识图结果时才沿用自动识图来源。
         val adopted = mCandidate?.takeIf { it.caption == text }
         mCaptions.save(
             original = original,

@@ -27,6 +27,12 @@ import me.kafuuneko.rpclient.libs.room.entity.LLMRequestLog
 @TypeConverters(Converters::class)
 abstract class RequestLogDatabase : RoomDatabase() {
     abstract fun getLLMRequestLogDao(): LLMRequestLogDao
+
+    /**
+     * 提供独立调试库的 HTTP 日志访问入口。
+     *
+     * @return 请求交换及其正文分块的访问接口。
+     */
     abstract fun getHttpRequestLogDao(): HttpRequestLogDao
 }
 

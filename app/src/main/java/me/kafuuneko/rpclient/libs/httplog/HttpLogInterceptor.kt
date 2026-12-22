@@ -32,7 +32,12 @@ class HttpLogInterceptor(private val mLogs: HttpRequestLogRepository) : Intercep
         var reachedNetwork = false
     }
 
-    /** 为一次调用建立计时起点，未进入网络拦截器的 DNS、连接和 TLS 异常也能被记录。 */
+    /**
+     * 为一次调用建立计时起点，未进入网络拦截器的 DNS、连接和 TLS 异常也能被记录。
+     *
+     * @param chain 当前 HTTP 请求的拦截链。
+     * @return 保留原有读取方式的响应。
+     */
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         if (!AppModel.debugModeEnabled) return chain.proceed(request)
@@ -108,15 +113,55 @@ class HttpLogInterceptor(private val mLogs: HttpRequestLogRepository) : Intercep
         private var mLastFlush = 0L
         private var mClosed = false
 
-        /** 将原始请求体的写操作转发给网络，保持内容长度和重试约束。 */
+        /**
+         * 将原始请求体的写操作转发给网络，保持内容长度和重试约束。
+         *
+         * @param body 待记录的原始请求体。
+         * @return 向网络写入时同步记录内容的请求体。
+         */
         fun wrap(body: RequestBody): RequestBody = object : RequestBody() {
+            /**
+             * 向网络层保留原请求的媒体类型。
+             *
+             * @return 原请求体声明的类型。
+             */
+            // 保留原请求的传输属性，记录过程不预读一次性请求体。
             override fun contentType() = body.contentType()
+
+            /**
+             * 沿用原请求体的长度声明。
+             *
+             * @return 已知的字节数或未知长度标记。
+             */
             override fun contentLength() = body.contentLength()
+
+            /**
+             * 沿用原请求体的重发约束。
+             *
+             * @return 请求体是否只能发送一次。
+             */
             override fun isOneShot() = body.isOneShot()
+
+            /**
+             * 保持原请求的双工传输约定。
+             *
+             * @return 是否采用双工写入。
+             */
             override fun isDuplex() = body.isDuplex()
 
+            /**
+             * 在真实写出时旁路记录请求字节。
+             *
+             * @param sink 网络请求的输出通道。
+             */
             override fun writeTo(sink: BufferedSink) {
                 val copying = object : ForwardingSink(sink) {
+                    /**
+                     * 在下游消费缓冲区前复制实际写出的区段。
+                     *
+                     * @param source 原始请求字节所在缓冲区。
+                     * @param byteCount 本次写出长度。
+                     */
                     override fun write(source: Buffer, byteCount: Long) {
                         copy(source, 0L, byteCount)
                         super.write(source, byteCount)
@@ -127,7 +172,13 @@ class HttpLogInterceptor(private val mLogs: HttpRequestLogRepository) : Intercep
             }
         }
 
-        /** 响应头到达后立即可查，正文交由调用方按原有节奏拉取。 */
+        /**
+         * 响应头到达后立即可查，正文交由调用方按原有节奏拉取。
+         *
+         * @param response 网络层返回的响应。
+         * @param cancelled 查询原请求是否已被取消。
+         * @return 附带按需记录能力的响应。
+         */
         fun receive(response: Response, cancelled: () -> Boolean): Response {
             persist {
                 flush()
@@ -153,7 +204,11 @@ class HttpLogInterceptor(private val mLogs: HttpRequestLogRepository) : Intercep
             ).build()
         }
 
-        /** 正常结束、取消或异常时只收尾一次。 */
+        /**
+         * 正常结束、取消或异常时只收尾一次。
+         *
+         * @param error 可选的传输失败信息。
+         */
         fun finish(error: String? = null) {
             persist {
                 flush()
@@ -206,6 +261,13 @@ class HttpLogInterceptor(private val mLogs: HttpRequestLogRepository) : Intercep
         ) : ForwardingSource(source) {
             private var mRead = false
 
+            /**
+             * 仅记录调用方实际读取的响应字节。
+             *
+             * @param sink 接收响应的目标缓冲区。
+             * @param byteCount 本次允许读取的最大字节数。
+             * @return 实际读取长度，结束时为负一。
+             */
             override fun read(sink: Buffer, byteCount: Long): Long {
                 val offset = sink.size
                 val size = try {
@@ -221,6 +283,7 @@ class HttpLogInterceptor(private val mLogs: HttpRequestLogRepository) : Intercep
                 return size
             }
 
+            /** 关闭响应源并结束尚未收尾的记录。 */
             override fun close() {
                 try {
                     // 部分客户端只查状态码。对未读的普通错误正文做限时收尾，不等待事件流或已取消的请求。

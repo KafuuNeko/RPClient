@@ -73,6 +73,7 @@ fun GenerationSettingsLayout(
     uiState: GenerationSettingsUiState,
     emit: GenerationSettingsUiIntent.() -> Unit,
 ) {
+    // 退出过渡保留最后一帧，避免再次响应系统返回。
     BackHandler(enabled = uiState is GenerationSettingsUiState.Normal) {
         GenerationSettingsUiIntent.Back.emit()
     }
@@ -314,6 +315,7 @@ private fun DialogSwitch(
     dialogState: GenerationSettingsDialogState,
     emit: GenerationSettingsUiIntent.() -> Unit,
 ) {
+    // 滑块范围和快捷选项都由正在编辑的参数决定。
     when (dialogState) {
         GenerationSettingsDialogState.None -> Unit
         is GenerationSettingsDialogState.EditParameter -> NumericEditDialog(
@@ -353,6 +355,7 @@ private fun GenerationParameter.isDecimalInput(): Boolean = when (this) {
 
 @Composable
 private fun GenerationParameter.sliderConfig(): SliderConfig? = when (this) {
+    // 只有取值区间适合连续调整的参数才提供滑块。
     GenerationParameter.Temperature -> SliderConfig(
         range = 0.00f..2.00f,
         step = 0.05f,
@@ -372,6 +375,7 @@ private fun GenerationParameter.sliderConfig(): SliderConfig? = when (this) {
 
 @Composable
 private fun GenerationParameter.quickOptions(): List<NumericEditQuickOption> = when (this) {
+    // 快捷值只填入编辑草稿，是否提交仍由用户确认。
     GenerationParameter.Temperature -> listOf(
         NumericEditQuickOption(stringResource(R.string.parameter_preset_precise), "0.20"),
         NumericEditQuickOption(stringResource(R.string.parameter_preset_balanced), "0.70"),
@@ -416,6 +420,7 @@ private fun PromptPostProcessingMode.descriptionRes(): Int = when (this) {
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun GenerationSettingsLayoutPreview() {
+    // 用同一模型的完整参数检查长文案与数值能否同时显示。
     AppTheme(dynamicColor = false) {
         GenerationSettingsLayout(
             uiState = GenerationSettingsUiState.Normal(

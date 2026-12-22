@@ -8,7 +8,17 @@ import me.kafuuneko.rpclient.libs.agent.model.requireConfig
 
 /** 配置边界的严格字段类型校验，不接受 Gson 的字符串、数字或布尔隐式转换。 */
 internal object ToolConfigValues {
-    /** 校验已出现字段的 JSON 类型，缺失字段仍由各自业务规则处理。 */
+    /**
+     * 校验已出现字段的 JSON 类型，缺失字段仍由各自业务规则处理。
+     *
+     * @param value 待检查的配置对象。
+     * @param strings 字符串字段名。
+     * @param nullableStrings 可为空的字符串字段名。
+     * @param integers 整数字段名。
+     * @param booleans 布尔字段名。
+     * @param objects 对象字段名。
+     * @param arrays 数组字段名。
+     */
     fun validate(
         value: JsonObject,
         strings: Set<String> = emptySet(),

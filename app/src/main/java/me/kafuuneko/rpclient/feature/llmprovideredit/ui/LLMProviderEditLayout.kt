@@ -2297,6 +2297,7 @@ private fun ModernRequestBodyPatchControl(
 @Preview(name = "Parameter panel context states", widthDp = 390, showBackground = true)
 @Composable
 private fun ParameterPanelContextStatesPreview() {
+    // 对照低于上限与刚好达到上限时的提示，检查两种状态的预留空间。
     AppTheme(dynamicColor = false) {
         Column(
             modifier = Modifier

@@ -58,6 +58,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentPartialFailure
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeCheckpoint
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
@@ -1618,6 +1619,68 @@ class AgentRuntimeIntegrationTest {
                 "Alice has finished.",
                 mDatabase.getGroupChatMessageDao().getMessages(group.id).single().content
             )
+        }
+    }
+
+    /** 等待期间静音后续成员只影响队列，静音提问者则撤回该角色的等待。 */
+    @Test
+    fun mutingWhileWaitingRespectsTheSpeakerAndRemainingQueue(): Unit = runBlocking {
+        val group = ConversationRef.Group(
+            mGroups.createSession(
+                title = "Group",
+                characterIds = listOf(mCharacterId, mOtherId),
+                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
+                allowSelfResponses = false,
+                userPersonaId = 1
+            )
+        )
+        mRuns.setEnabled(conversation = group, enabled = true)
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                when (index) {
+                    1, 3 -> call("ask_user", jsonObject("question" to "Continue?"))
+                    2 -> text("Alice has finished.")
+                    else -> text("Bob follows Alice.")
+                }
+            )
+        }.use { server ->
+            val turn = input(provider(server)).copy(
+                conversation = group,
+                speakerName = "Alice",
+                otherSpeakerNames = listOf("Bob"),
+                batchId = "muted-queue",
+                groupSchedule = GroupChatReplySchedule(),
+                remainingSpeakers = listOf(mOtherId),
+            )
+            // 通过实际群聊调度器恢复，确保静音成员不会再发出请求。
+            val failure = runCatching { mManager.run(turn) }.exceptionOrNull()
+            assertTrue(failure is AgentWaitingForUser)
+            val waiting = requireNotNull(mRuns.active(group))
+            mGroups.updateMemberMuted(group.id, mOtherId, muted = true)
+            get<GroupChatAgentRuntime>().startResume(
+                groupId = group.id,
+                answer = "Yes",
+                confirmed = false,
+                publishToGroup = false,
+                invocationId = mRuns.invocations(waiting.id).single().id,
+            ).await()
+            assertEquals(2, server.requests.size)
+            assertEquals(
+                "Alice has finished.",
+                mDatabase.getGroupChatMessageDao().getMessages(group.id).single().content
+            )
+
+            // 新一轮静音提问者，旧答案不能再恢复已失效的检查点。
+            mGroups.updateMemberMuted(group.id, mOtherId, muted = false)
+            val next =
+                runCatching { mManager.run(turn.copy(batchId = "muted-speaker")) }.exceptionOrNull()
+            assertTrue(next is AgentWaitingForUser)
+            val current = requireNotNull(mRuns.active(group))
+            mGroups.updateMemberMuted(group.id, mCharacterId, muted = true)
+            assertNull(mRuns.active(group))
+            assertNull(mRuns.readCheckpoint(current.id))
+            assertEquals(AgentRunState.Cancelled, mRuns.get(current.id)?.state)
+            assertEquals(3, server.requests.size)
         }
     }
 

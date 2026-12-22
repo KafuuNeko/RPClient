@@ -23,11 +23,21 @@ internal class LLMSystemPromptClient(
 ) : LLMClient {
     private val mInstruction = systemPrompt.modelSystemMessage()
 
-    /** Agent 在预算之前已经注入时不重复追加系统指令。 */
+    /**
+     * Agent 在预算之前已经注入时不重复追加系统指令。
+     *
+     * @param request 带工具定义和已完成交换的生成请求。
+     * @return 通过协议终态校验的完整工具回合。
+     */
     override suspend fun generateToolTurn(request: LLMToolGenerationRequest): LLMToolTurn =
         mDelegate.generateToolTurn(request.withToolSystemPrompt())
 
-    /** 流式工具请求使用相同的系统指令标记。 */
+    /**
+     * 流式工具请求使用相同的系统指令标记。
+     *
+     * @param request 带工具定义和已完成交换的生成请求。
+     * @return 本轮的增量预览与最终结果事件流。
+     */
     override fun streamToolTurn(request: LLMToolGenerationRequest): Flow<LLMToolStreamEvent> =
         mDelegate.streamToolTurn(request.withToolSystemPrompt())
 

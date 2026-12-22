@@ -17,7 +17,13 @@ import me.kafuuneko.rpclient.utils.jsonObject
 
 /** GenerateContent 保存 Part 的位置和 thoughtSignature，无 ID 调用按出现次序回传。 */
 internal class GeminiToolCodec : ToolProtocolCodec {
-    /** 将冻结工具和已完成交换按协议原序编码。 */
+    /**
+     * 将冻结工具和已完成交换按协议原序编码。
+     *
+     * @param payload 待补充协议字段的请求对象。
+     * @param request 冻结工具目录与历史交换的请求。
+     * @param image 按当前协议生成图片节点的编码函数。
+     */
     override fun extend(
         payload: JsonObject,
         request: LLMToolGenerationRequest,
@@ -84,7 +90,13 @@ internal class GeminiToolCodec : ToolProtocolCodec {
         else contents.add(jsonObject("role" to "user", "parts" to jsonArray(listOf(part))))
     }
 
-    /** 解析完整响应并保留原生续接载荷，终态由公共校验器复核。 */
+    /**
+     * 解析完整响应并保留原生续接载荷，终态由公共校验器复核。
+     *
+     * @param response 服务端返回的完整响应对象。
+     * @param model 请求使用的模型标识。
+     * @return 保留原生续接信息的工具回合。
+     */
     override fun decode(response: JsonObject, model: String): LLMToolTurn {
         // 续接保留原生块，不能从可展示文本反向重建签名或函数调用。
         response.checkError()
@@ -118,14 +130,24 @@ internal class GeminiToolCodec : ToolProtocolCodec {
         )
     }
 
-    /** 未启用参数增量模式，每个完整函数 Part 独立保留，文本可分片。 */
+    /**
+     * 未启用参数增量模式，每个完整函数 Part 独立保留，文本可分片。
+     *
+     * @return 仅供当前响应使用的事件聚合器。
+     */
     override fun stream(): ToolStreamAccumulator = object : ToolStreamAccumulator {
         // GenerateContent 的各分片共同构成一个候选内容，按到达顺序保留全部 Part。
         private val mParts = mutableListOf<JsonObject>()
         private val mRoot = JsonObject()
         private var mReason = ""
 
-        /** 消费一帧协议事件，未完成字段只保存在当前缓冲。 */
+        /**
+         * 消费一帧协议事件，未完成字段只保存在当前缓冲。
+         *
+         * @param type 协议声明的事件类型。
+         * @param data 当前帧的结构化数据。
+         * @return 本帧可展示的增量事件。
+         */
         override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
             val parts =
                 data.objects("candidates").firstOrNull()?.objectOrNull("content")?.objects("parts")
@@ -137,6 +159,12 @@ internal class GeminiToolCodec : ToolProtocolCodec {
                 parts.any { it.has("functionCall") })
         }
 
+        /**
+         * 将当前协议帧并入本轮累积结果。
+         *
+         * @param type 协议声明的事件类型。
+         * @param data 当前帧的结构化数据。
+         */
         override fun accept(type: String, data: JsonObject) {
             data.checkError()
             data.get("usageMetadata")?.let { mRoot.add("usageMetadata", it) }

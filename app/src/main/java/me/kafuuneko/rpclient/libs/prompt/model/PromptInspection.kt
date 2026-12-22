@@ -222,7 +222,11 @@ data class PromptInspection(
     val worldBookNames: Map<Long, String> = emptyMap(),
     val agentBudget: AgentBudgetInspection? = null,
 ) {
-    /** 同一条目可能有多个来源，任一最终消息保留该来源都视为已发送，并优先展示可读条目名。 */
+    /**
+     * 同一条目可能有多个来源，任一最终消息保留该来源都视为已发送，并优先展示可读条目名。
+     *
+     * @return 包含召回与实际发送状态的检查行。
+     */
     fun vectorRows(): List<VectorInspectionRow> {
         val sourceNames = mutableMapOf<Long, String>()
         val included = buildSet {

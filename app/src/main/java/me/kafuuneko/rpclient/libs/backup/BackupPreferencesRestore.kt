@@ -22,7 +22,14 @@ internal object BackupPreferencesRestore {
     private const val PROMPT_ID_KEY = "activePromptPresetId"
     private const val AGENT_ID_KEY = "activeAgentPolicyId"
 
-    /** 数据库与偏好都准备成功后，外层才将它们一起替换到在线目录。 */
+    /**
+     * 数据库与偏好都准备成功后，外层才将它们一起替换到在线目录。
+     *
+     * @param context 读取预设资源所需的应用环境。
+     * @param db 已完成结构迁移的暂存主库。
+     * @param sourceVersion 备份中的原始数据库版本。
+     * @param preferences 待一起恢复的偏好文件。
+     */
     fun preparePromptPresets(
         context: Context,
         db: SupportSQLiteDatabase,
@@ -74,7 +81,12 @@ internal object BackupPreferencesRestore {
         }
     }
 
-    /** 在可编辑备份中，将指向已删除自定义策略的选择恢复为内置默认。 */
+    /**
+     * 在可编辑备份中，将指向已删除自定义策略的选择恢复为内置默认。
+     *
+     * @param db 暂存主库。
+     * @param preferences 包含当前策略选择的偏好文件。
+     */
     fun prepareAgentPolicy(db: SupportSQLiteDatabase, preferences: File?) {
         val file = preferences?.let { File(it, AppModel.kotprefName + ".xml") } ?: return
         val value = readPreferences(file)[AGENT_ID_KEY] ?: return

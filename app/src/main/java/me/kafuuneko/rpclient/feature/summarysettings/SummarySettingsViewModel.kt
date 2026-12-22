@@ -58,7 +58,11 @@ class SummarySettingsViewModel :
         SummarySettingsUiState.finished(uiStateFlow.value).setup()
     }
 
-    /** 切换通用摘要与对话摘要两个分段标签。 */
+    /**
+     * 切换通用摘要与对话摘要两个分段标签。
+     *
+     * @param intent 选中的摘要设置页签。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.SelectTab::class)
     private fun onSelectTab(intent: SummarySettingsUiIntent.SelectTab) {
         val uiState = getOrNull<SummarySettingsUiState.Normal>() ?: return
@@ -66,7 +70,11 @@ class SummarySettingsViewModel :
         uiState.copy(selectedTab = intent.tab).setup()
     }
 
-    /** 选择摘要专用模型配置，ID 为 0 时跟随当前全局对话模型。 */
+    /**
+     * 选择摘要专用模型配置，ID 为 0 时跟随当前全局对话模型。
+     *
+     * @param intent 要使用的摘要模型标识。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.SelectProvider::class)
     private fun onSelectProvider(intent: SummarySettingsUiIntent.SelectProvider) {
         val uiState = getOrNull<SummarySettingsUiState.Normal>() ?: return
@@ -87,7 +95,11 @@ class SummarySettingsViewModel :
         ).setup()
     }
 
-    /** 修改摘要期望控制的目标字数上限。 */
+    /**
+     * 修改摘要期望控制的目标字数上限。
+     *
+     * @param intent 新的摘要目标字数。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.ChangeWordsLimit::class)
     private fun onChangeWordsLimit(intent: SummarySettingsUiIntent.ChangeWordsLimit) {
         val uiState = getOrNull<SummarySettingsUiState.Normal>() ?: return
@@ -96,7 +108,11 @@ class SummarySettingsViewModel :
         uiState.copy(generalState = uiState.generalState.copy(wordsLimit = value)).setup()
     }
 
-    /** 修改摘要请求预留的最大回复 Token 数。 */
+    /**
+     * 修改摘要请求预留的最大回复 Token 数。
+     *
+     * @param intent 要为摘要响应预留的 Token 数。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.ChangeResponseTokens::class)
     private fun onChangeResponseTokens(intent: SummarySettingsUiIntent.ChangeResponseTokens) {
         val uiState = getOrNull<SummarySettingsUiState.Normal>() ?: return
@@ -105,7 +121,11 @@ class SummarySettingsViewModel :
         uiState.copy(generalState = uiState.generalState.copy(responseTokens = value)).setup()
     }
 
-    /** 切换是否开启长对话自动摘要。 */
+    /**
+     * 切换是否开启长对话自动摘要。
+     *
+     * @param intent 自动摘要开关。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.ToggleAutoSummary::class)
     private fun onToggleAutoSummary(intent: SummarySettingsUiIntent.ToggleAutoSummary) {
         val uiState = getOrNull<SummarySettingsUiState.Normal>() ?: return
@@ -115,7 +135,11 @@ class SummarySettingsViewModel :
         ).setup()
     }
 
-    /** 切换自动摘要的触发依据（按输入预算占比 / 按消息条数）。 */
+    /**
+     * 切换自动摘要的触发依据（按输入预算占比 / 按消息条数）。
+     *
+     * @param intent 按上下文占比或消息数触发的选择。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.ToggleSummaryByContext::class)
     private fun onToggleSummaryByContext(intent: SummarySettingsUiIntent.ToggleSummaryByContext) {
         val uiState = getOrNull<SummarySettingsUiState.Normal>() ?: return
@@ -127,7 +151,11 @@ class SummarySettingsViewModel :
         ).setup()
     }
 
-    /** 更新按输入预算占比触发自动摘要的百分比阈值。 */
+    /**
+     * 更新按输入预算占比触发自动摘要的百分比阈值。
+     *
+     * @param intent 新的上下文占比阈值。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.ChangeTriggerContextPercent::class)
     private fun onChangeTriggerContextPercent(
         intent: SummarySettingsUiIntent.ChangeTriggerContextPercent,
@@ -140,7 +168,11 @@ class SummarySettingsViewModel :
         ).setup()
     }
 
-    /** 修改按新增消息数触发自动摘要的条数阈值。 */
+    /**
+     * 修改按新增消息数触发自动摘要的条数阈值。
+     *
+     * @param intent 触发摘要的新增消息数。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.ChangeTriggerMessageCount::class)
     private fun onChangeTriggerMessageCount(
         intent: SummarySettingsUiIntent.ChangeTriggerMessageCount,
@@ -153,7 +185,11 @@ class SummarySettingsViewModel :
         ).setup()
     }
 
-    /** 选择单聊与群聊生成摘要时使用的历史素材模式。 */
+    /**
+     * 选择单聊与群聊生成摘要时使用的历史素材模式。
+     *
+     * @param intent 待采用的摘要素材模式。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.SelectMode::class)
     private fun onSelectMode(intent: SummarySettingsUiIntent.SelectMode) {
         val uiState = getOrNull<SummarySettingsUiState.Normal>() ?: return
@@ -163,7 +199,11 @@ class SummarySettingsViewModel :
         ).setup()
     }
 
-    /** 修改 Raw 模式下单次摘要请求包含的最大历史消息条数。 */
+    /**
+     * 修改 Raw 模式下单次摘要请求包含的最大历史消息条数。
+     *
+     * @param intent 单次摘要读取的历史条数上限。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.ChangeMaxMessagesPerRequest::class)
     private fun onChangeMaxMessagesPerRequest(
         intent: SummarySettingsUiIntent.ChangeMaxMessagesPerRequest,
@@ -176,7 +216,11 @@ class SummarySettingsViewModel :
         ).setup()
     }
 
-    /** 选择摘要内容注入到 Prompt 上下文的位置。 */
+    /**
+     * 选择摘要内容注入到 Prompt 上下文的位置。
+     *
+     * @param intent 摘要在上下文中的目标位置。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.SelectInjectionPosition::class)
     private fun onSelectInjectionPosition(intent: SummarySettingsUiIntent.SelectInjectionPosition) {
         val uiState = getOrNull<SummarySettingsUiState.Normal>() ?: return
@@ -188,7 +232,11 @@ class SummarySettingsViewModel :
         ).setup()
     }
 
-    /** 修改摘要注入聊天历史内部时的倒数深度。 */
+    /**
+     * 修改摘要注入聊天历史内部时的倒数深度。
+     *
+     * @param intent 从最近消息倒数的注入深度。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.ChangeInjectionDepth::class)
     private fun onChangeInjectionDepth(intent: SummarySettingsUiIntent.ChangeInjectionDepth) {
         val uiState = getOrNull<SummarySettingsUiState.Normal>() ?: return
@@ -204,7 +252,11 @@ class SummarySettingsViewModel :
         ).setup()
     }
 
-    /** 选择摘要注入为历史消息时使用的消息角色。 */
+    /**
+     * 选择摘要注入为历史消息时使用的消息角色。
+     *
+     * @param intent 摘要使用的消息角色。
+     */
     @UiIntentObserver(SummarySettingsUiIntent.SelectInjectionRole::class)
     private fun onSelectInjectionRole(intent: SummarySettingsUiIntent.SelectInjectionRole) {
         val uiState = getOrNull<SummarySettingsUiState.Normal>() ?: return

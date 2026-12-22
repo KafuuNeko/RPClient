@@ -10,10 +10,12 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
 
     /**
      * 按原附件位置编号，只解释排版模板中的宏。
+     *
      * @param messageId 原始消息 ID，供注入模板按需展示。
      * @param speaker 本条消息的发言人。
      * @param content 完成正则处理的正文。
      * @param images 按附件位置排列，直接发送原图的位置不生成描述条目。
+     * @return 包含描述区与正文引用的消息文本。
      */
     fun render(
         messageId: Long,
@@ -58,6 +60,7 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
         images: List<CaptionSlot>,
         spans: List<PromptLocalImageResolver.LocalImageSpan>,
     ): String = buildString {
+        // 仅消费有文字描述的引用，其余原文范围留给多模态组装。
         var cursor = 0
         for (span in spans) {
             val index = images.indexOfFirst { it.hash == span.sha256 }
@@ -90,7 +93,12 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
         internal fun layoutValues(values: Map<PromptType, String>): Map<String, String> =
             required.keys.associate { it.key to (values[it] ?: it.defaultValue) }
 
-        /** 预设编辑器和实际渲染共用作用域。 */
+        /**
+         * 预设编辑器和实际渲染共用作用域。
+         *
+         * @param type 当前正在编辑的模板类型。
+         * @return 该模板可用的宏占位符。
+         */
         fun macros(type: PromptType): List<String> {
             val names = required[type] ?: return emptyList()
             val extras = when (type) {
@@ -101,7 +109,13 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
             return (names + extras + "speaker").map { "{{$it}}" }
         }
 
-        /** 对生成指令只校验非空，对排版模板拒绝越界、未闭合及缺失或重复的必填宏。 */
+        /**
+         * 对生成指令只校验非空，对排版模板拒绝越界、未闭合及缺失或重复的必填宏。
+         *
+         * @param type 要校验的模板类型。
+         * @param text 候选模板内容。
+         * @return 是否满足当前模板的宏约束。
+         */
         fun valid(type: PromptType, text: String): Boolean {
             if (type == PromptType.ImageCaptionPrompt) return text.isNotBlank()
             val names = required[type] ?: return true
@@ -111,7 +125,14 @@ class ImageCaptionTemplates(private val mValues: Map<PromptType, String>) {
                 names.all { name -> keys.count { it == "{{$name}}" } == 1 }
         }
 
-        /** 编辑时只使用合成示例，不读取聊天记录。 */
+        /**
+         * 编辑时只使用合成示例，不读取聊天记录。
+         *
+         * @param values 预设中各模板的当前值。
+         * @param type 正在编辑的模板类型。
+         * @param text 尚未保存的候选内容。
+         * @return 合成的排版示例，不支持预览时为空。
+         */
         fun preview(values: Map<PromptType, String>, type: PromptType, text: String): String? {
             if (type !in required || !valid(type, text)) return null
             val hash = "a".repeat(64)
@@ -137,7 +158,13 @@ class ImageCaptionLayout(
     private val mMessageId: Long,
     private val mSlots: List<CaptionSlot>
 ) {
-    /** 在正文正则处理后注入，避免把描述当成输入指令。 */
+    /**
+     * 在正文正则处理后注入，避免把描述当成输入指令。
+     *
+     * @param content 完成正则处理的消息正文。
+     * @param speaker 当前消息的发言者。
+     * @return 按原附件顺序注入描述后的文本。
+     */
     fun render(content: String, speaker: String) = mTemplates.render(
         messageId = mMessageId,
         speaker = speaker,

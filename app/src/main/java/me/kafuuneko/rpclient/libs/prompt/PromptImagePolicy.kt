@@ -18,7 +18,14 @@ internal class PromptImagePolicy(
     private val mNewUserMessageId: Long?,
     private val mTemplates: ImageCaptionTemplates,
 ) {
-    /** 构造可反复计量的候选，保留每张图在原消息中的位置。 */
+    /**
+     * 构造可反复计量的候选，保留每张图在原消息中的位置。
+     *
+     * @param messages 携带有序附件的历史快照。
+     * @param cached 当前识图配置可复用的描述。
+     * @param fallback 允许回退原图的附件标识。
+     * @return 供预算试算的原图、描述布局与待补齐附件。
+     */
     fun project(
         messages: List<MessageWithImages>,
         cached: Map<String, ImageCaptionCache>,

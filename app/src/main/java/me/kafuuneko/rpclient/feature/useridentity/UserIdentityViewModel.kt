@@ -61,7 +61,11 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
         UserIdentityUiState.finished(uiStateFlow.value).setup()
     }
 
-    /** 切换当前默认人设并刷新展示资料。 */
+    /**
+     * 切换当前默认人设并刷新展示资料。
+     *
+     * @param intent 选中的默认人设标识。
+     */
     @UiIntentObserver(UserIdentityUiIntent.SelectPersona::class)
     private suspend fun onSelectPersona(intent: UserIdentityUiIntent.SelectPersona) {
         if (!isStateOf<UserIdentityUiState.Normal>()) return
@@ -77,7 +81,11 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
         uiState.copy(dialogState = UserIdentityDialogState.CreatePersona()).setup()
     }
 
-    /** 更新新建人设弹窗中的名称草稿。 */
+    /**
+     * 更新新建人设弹窗中的名称草稿。
+     *
+     * @param intent 待创建的人设名称。
+     */
     @UiIntentObserver(UserIdentityUiIntent.ChangeCreatePersonaDraft::class)
     private fun onChangeCreatePersonaDraft(intent: UserIdentityUiIntent.ChangeCreatePersonaDraft) {
         val uiState = getOrNull<UserIdentityUiState.Normal>() ?: return
@@ -154,7 +162,11 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
         }
     }
 
-    /** 保存用户人设描述文本并同步界面状态。 */
+    /**
+     * 保存用户人设描述文本并同步界面状态。
+     *
+     * @param intent 当前人设的新描述。
+     */
     @UiIntentObserver(UserIdentityUiIntent.ChangeUserDescription::class)
     private suspend fun onChangeUserDescription(intent: UserIdentityUiIntent.ChangeUserDescription) {
         val uiState = getOrNull<UserIdentityUiState.Normal>() ?: return
@@ -179,7 +191,11 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
         ).setup()
     }
 
-    /** 更新全屏人设描述编辑器中的未提交草稿。 */
+    /**
+     * 更新全屏人设描述编辑器中的未提交草稿。
+     *
+     * @param intent 全屏编辑器中的描述内容。
+     */
     @UiIntentObserver(UserIdentityUiIntent.ChangeDescriptionEditorDraft::class)
     private fun onChangeDescriptionEditorDraft(
         intent: UserIdentityUiIntent.ChangeDescriptionEditorDraft,
@@ -214,7 +230,11 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
         UserIdentityViewEvent.OpenAvatarPicker(uiState.identityState.persona.selectedId).tryEmit()
     }
 
-    /** 保存裁剪页产出的方形头像文件并刷新展示。 */
+    /**
+     * 保存裁剪页产出的方形头像文件并刷新展示。
+     *
+     * @param intent 裁剪结果与目标人设信息。
+     */
     @UiIntentObserver(UserIdentityUiIntent.AvatarCropped::class)
     private suspend fun onAvatarCropped(intent: UserIdentityUiIntent.AvatarCropped) {
         mPersonas.setAvatar(intent.personaId, intent.fileUuid)

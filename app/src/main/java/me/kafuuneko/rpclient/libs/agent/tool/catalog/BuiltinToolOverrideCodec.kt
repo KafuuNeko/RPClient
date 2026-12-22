@@ -9,10 +9,6 @@ import me.kafuuneko.rpclient.libs.agent.model.parseToolConfig
 import me.kafuuneko.rpclient.libs.agent.model.requireConfig
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
-import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
-import me.kafuuneko.rpclient.libs.agent.tool.catalog.EditableDefaultSpec
-import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
-import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolSpecification
 
 /** 内置工具稀疏覆写的结构化读写模型，供表单编辑器与序列化逻辑复用。 */
 data class BuiltinToolOverrideData(

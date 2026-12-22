@@ -322,6 +322,7 @@ private fun StatusAccentPill(
     text: String,
     accent: Color,
 ) {
+    // 状态图标与文案共用强调色，使不同记忆状态在紧凑卡片中仍可区分。
     AppSurface(
         shape = RoundedCornerShape(9.dp),
         color = accent.copy(alpha = 0.12f),
@@ -364,6 +365,7 @@ internal fun SingleChatGroupHeader(
     expanded: Boolean,
     onClick: () -> Unit,
 ) {
+    // 角色名缺失时仍提供可识别的分组入口。
     val displayName = group.characterName.ifBlank { stringResource(R.string.unknown_character) }
     Row(
         modifier = Modifier
@@ -487,6 +489,7 @@ internal fun EmptyTabPanel(
     title: String,
     subtitle: String,
 ) {
+    // 空态在列表内占用整行，与筛选无结果的操作区分开。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),

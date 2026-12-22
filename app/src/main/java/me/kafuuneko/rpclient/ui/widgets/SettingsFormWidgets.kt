@@ -374,7 +374,11 @@ fun UserAvatarView(
     }
 }
 
-/** 将示例对话行为枚举映射为本地化显示名称资源。 */
+/**
+ * 将示例对话行为枚举映射为本地化显示名称资源。
+ *
+ * @return 对应行为的字符串资源标识。
+ */
 @StringRes
 fun ExampleDialogueBehavior.titleRes(): Int = when (this) {
     ExampleDialogueBehavior.Normal -> R.string.prompt_example_behavior_normal

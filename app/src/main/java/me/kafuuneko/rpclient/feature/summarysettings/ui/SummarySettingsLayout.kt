@@ -132,6 +132,7 @@ private fun GeneralSummarySettings(
     state: SummaryGeneralState,
     emit: SummarySettingsUiIntent.() -> Unit,
 ) {
+    // 模型选择和输出限制由单聊与群聊共享，切换摘要模式不会清空。
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SummaryProviderSelector(
             selectedProviderId = state.selectedProviderId,
@@ -361,6 +362,7 @@ private fun SummaryInjectionRole.titleRes(): Int = when (this) {
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun SummarySettingsLayoutPreview() {
+    // 展示自动摘要开启后的附加设置，检查长列表中的触发条件。
     AppTheme(dynamicColor = false) {
         SummarySettingsLayout(
             uiState = SummarySettingsUiState.Normal(

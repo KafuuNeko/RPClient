@@ -205,6 +205,7 @@ private fun ProviderPickerDialogRow(
 @Preview(showBackground = true, widthDp = 390)
 @Composable
 private fun ProviderPickerDialogPreview() {
+    // 用多个服务检查选中项、模型信息与切换入口的相对位置。
     AppTheme(dynamicColor = false) {
         ProviderPickerDialog(
             onDismissRequest = {},

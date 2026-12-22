@@ -290,13 +290,27 @@ private class ChunkSource(private val mChunk: (Int) -> ByteArray?) : Source {
     private val mPending = Buffer()
     private var mPosition = 0
 
+    /**
+     * 按需从日志分块读取正文，避免一次装入整个载荷。
+     *
+     * @param sink 接收正文的缓冲区。
+     * @param byteCount 本次最多读取的字节数。
+     * @return 实际读取长度，结束时为负一。
+     */
     override fun read(sink: Buffer, byteCount: Long): Long {
         if (byteCount == 0L) return 0L
         if (mPending.exhausted()) mPending.write(mChunk(mPosition++) ?: return -1L)
         return mPending.read(sink, byteCount)
     }
 
+    /**
+     * 声明本地分块读取不使用网络超时。
+     *
+     * @return 本地读取的超时策略。
+     */
     override fun timeout() = Timeout.NONE
+
+    /** 释放尚未消费的正文缓冲。 */
     override fun close() = mPending.clear()
 }
 

@@ -45,6 +45,7 @@ class ConfiguredHttpTool(
             arguments = arguments,
             allowPrivateNetworkAccess = allowPrivateNetworkAccess
         )
+        // 确认与执行之间可能修改连接，实际派发前再次检查授权。
         return plan.copy(execute = {
             when (mAvailability.state()) {
                 ToolAvailabilityState.Revoked -> throw ToolAuthorizationRevokedException()

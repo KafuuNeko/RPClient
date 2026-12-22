@@ -28,7 +28,12 @@ internal class ToolImageSession(
     private val mImages = mutableMapOf<String, LLMImageReference>()
     private val mFiles = mutableMapOf<LLMImageReference, File>()
 
-    /** 无效或超限的图片只保留原工具结果，不影响同批文本。 */
+    /**
+     * 无效或超限的图片只保留原工具结果，不影响同批文本。
+     *
+     * @param bytes 工具返回的原始图片字节。
+     * @return 本轮可用的图片引用，无法接收时为空。
+     */
     suspend fun prepare(bytes: ByteArray): LLMImageReference? = withContext(Dispatchers.IO) {
         if (!enabled || bytes.isEmpty() || bytes.size > MessageImagePolicy.MAX_ORIGINAL_BYTES) return@withContext null
         mLock.withLock {
@@ -49,7 +54,12 @@ internal class ToolImageSession(
         }
     }
 
-    /** 请求编码阶段只读取本轮已经登记的临时文件。 */
+    /**
+     * 请求编码阶段只读取本轮已经登记的临时文件。
+     *
+     * @param reference 编码器请求的图片引用。
+     * @return 本轮登记的临时文件，未登记时为空。
+     */
     fun file(reference: LLMImageReference): File? = mFiles[reference]
 
     /** 释放本轮临时图片。 */

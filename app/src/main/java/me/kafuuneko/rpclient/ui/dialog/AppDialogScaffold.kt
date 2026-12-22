@@ -633,6 +633,7 @@ private fun AppDialogScaffoldStackedPreview() {
 @Preview(name = "AppDialogScaffold - Three Actions", showBackground = true)
 @Composable
 private fun AppDialogScaffoldThreeActionsPreview() {
+    // 同时放置三个操作，检查长标签下的按钮换行与主操作位置。
     AppTheme(dynamicColor = false) {
         Box(modifier = Modifier.fillMaxSize()) {
             AppDialogScaffold(

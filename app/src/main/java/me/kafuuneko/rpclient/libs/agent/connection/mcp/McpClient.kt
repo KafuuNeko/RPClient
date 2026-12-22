@@ -74,7 +74,7 @@ internal class McpClient(
     /**
      * 完整分页枚举远端工具目录，受页数、工具数和总字节数上限保护。
      *
-     * @return 包含 version、expires 与规范化 tools 数组的目录 JSON 对象。
+     * @return 包含协议版本、过期时间、可用定义与因回显凭据而跳过的工具数的目录快照。
      */
     suspend fun listTools(): JsonObject {
         val tools = JsonArray()
@@ -104,7 +104,7 @@ internal class McpClient(
                 val item = itemElement.asJsonObject
                 val name = item.stringOrNull("name")
                     ?: throw McpException(McpErrorCode.ProtocolError)
-                if (tools.size() >= MAX_TOOL_COUNT || !seenNames.add(name)) {
+                if (seenNames.size >= MAX_TOOL_COUNT || !seenNames.add(name)) {
                     throw McpException(McpErrorCode.CatalogLimitExceeded)
                 }
                 // 缓存仅保留构建契约与详情展示所需字段，不保存服务端私有调试信息。
@@ -113,12 +113,8 @@ internal class McpClient(
                         item[field]?.takeUnless { it.isJsonNull }?.let { add(field, it) }
                     }
                 }
-                if (mEndpoint.redact(definition, mSession) != definition) {
-                    // 目录回显凭据时整项脱敏占位，避免改写参数名或权限语义。
-                    tools.add(jsonObject("name" to "[redacted]"))
-                } else {
-                    tools.add(definition)
-                }
+                // 回显凭据的契约无法保留原有语义，只计入跳过数，避免占位名成为可调用工具。
+                if (mEndpoint.redact(definition, mSession) == definition) tools.add(definition)
             }
 
             val nextCursor = page.stringOrNull("nextCursor")?.takeIf(String::isNotEmpty)
@@ -126,6 +122,7 @@ internal class McpClient(
                     "version" to version,
                     "expires" to expires,
                     "tools" to tools,
+                    "skippedTools" to seenNames.size - tools.size(),
                 )
             if (!seenCursors.add(nextCursor)) {
                 throw McpException(McpErrorCode.CatalogLimitExceeded)

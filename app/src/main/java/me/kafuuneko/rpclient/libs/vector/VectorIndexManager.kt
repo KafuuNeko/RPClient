@@ -69,7 +69,11 @@ class VectorIndexManager internal constructor(
     private val mQueued = MutableStateFlow<Set<Long>>(emptySet())
     private var mRestoring = false
 
-    /** 按当前空间、条目与提交状态计算计数，同文的多条记录分别计数。 */
+    /**
+     * 按当前空间、条目与提交状态计算计数，同文的多条记录分别计数。
+     *
+     * @return 按世界书标识归集的索引状态流。
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun statuses(): Flow<Map<Long, VectorIndexStatus>> {
         val books = mBooks.observeVectorEntries().map { rows ->
@@ -178,7 +182,11 @@ class VectorIndexManager internal constructor(
         }
     }
 
-    /** 停止当前书的在途 HTTP 调用，保留已提交批次。 */
+    /**
+     * 停止当前书的在途 HTTP 调用，保留已提交批次。
+     *
+     * @param book 要停止构建的世界书标识。
+     */
     @Synchronized
     fun cancel(book: Long) {
         mJobs.filterValues { it == book }.keys.forEach { it.cancel() }

@@ -33,13 +33,23 @@ import me.kafuuneko.rpclient.utils.jsonObject
 
 /** Agent 请求投影与真实发送共用编码器，预算包含工具、系统指令及原生续接。 */
 internal object ToolWireRequest {
-    /** 补丁中存在待验证的托管工具时，模型可能在本轮调用工具。 */
+    /**
+     * 补丁中存在待验证的托管工具时，模型可能在本轮调用工具。
+     *
+     * @param provider 包含请求扩展的模型配置。
+     * @return 本次请求是否可能使用服务端托管工具。
+     */
     fun hasHostedTools(provider: LLMProviderConfig): Boolean {
         val tools = parseProtocolObject(provider.requestBodyPatchJson.ifBlank { "{}" }).get("tools")
         return tools != null && (!tools.isJsonArray || !tools.asJsonArray.isEmpty)
     }
 
-    /** 返回托管工具占用的名称，为客户端生成的统一搜索入口避让。 */
+    /**
+     * 返回托管工具占用的名称，为客户端生成的统一搜索入口避让。
+     *
+     * @param provider 包含请求扩展的模型配置。
+     * @return 客户端注册工具时需要避让的名称。
+     */
     fun hostedToolNames(provider: LLMProviderConfig): Set<String> {
         if (provider.requestBodyPatchJson.isBlank()) return emptySet()
         val tools = parseProtocolObject(provider.requestBodyPatchJson).get("tools")
@@ -52,7 +62,12 @@ internal object ToolWireRequest {
     private fun hostedName(tool: JsonObject): String =
         tool.cleanString("name").ifEmpty { tool.cleanString("type") }
 
-    /** 按协议选择无状态工具编解码器。 */
+    /**
+     * 按协议选择无状态工具编解码器。
+     *
+     * @param protocol 当前供应商的请求协议。
+     * @return 对应协议的工具编解码器。
+     */
     fun codec(protocol: LLMProviderProtocol): ToolProtocolCodec = when (protocol) {
         LLMProviderProtocol.OpenAICompatible -> OpenAICompatibleToolCodec()
         LLMProviderProtocol.OpenAIResponses -> OpenAIResponsesToolCodec()

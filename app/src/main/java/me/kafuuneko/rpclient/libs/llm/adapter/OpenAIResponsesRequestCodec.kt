@@ -71,7 +71,13 @@ internal object OpenAIResponsesRequestCodec {
         return merged.toString()
     }
 
-    /** 合并调用方的所有扩展后统一清洗推理模型采样参数。 */
+    /**
+     * 合并调用方的所有扩展后统一清洗推理模型采样参数。
+     *
+     * @param merged 已合并扩展的请求对象。
+     * @param model 本次请求的模型名。
+     * @param toolTurn 是否处在工具回合。
+     */
     fun applyReasoningOptions(merged: JsonObject, model: String, toolTurn: Boolean = false) {
         // 已知推理模型仅在显式关闭推理时发送采样参数；未知模型遵从用户设置。
         val effort = merged.objectOrNull("reasoning")?.cleanString("effort").orEmpty()

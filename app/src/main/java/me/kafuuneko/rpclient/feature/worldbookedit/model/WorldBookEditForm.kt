@@ -45,10 +45,10 @@ data class WorldBookEditForm(
                 ?.takeIf { it > 0 }
         }
 
-    private val threshold
+    private val mThreshold
         get() = vectorThreshold.replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..1.0 }
-    private val limit get() = vectorLimit.toIntOrNull()?.takeIf { it in 1..20 }
-    val vectorValid get() = vectorEnabled != true || (threshold != null && limit != null)
+    private val mLimit get() = vectorLimit.toIntOrNull()?.takeIf { it in 1..20 }
+    val vectorValid get() = vectorEnabled != true || (mThreshold != null && mLimit != null)
 
     companion object {
         /** 从世界书实体及其条目构造可编辑表单。 */
@@ -93,8 +93,8 @@ data class WorldBookEditForm(
             tokenBudget = tokenBudget,
             recursiveScanning = recursiveScanning,
             vectorEnabled = vectorEnabled,
-            vectorThreshold = threshold.takeIf { vectorEnabled == true },
-            vectorLimit = limit.takeIf { vectorEnabled == true },
+            vectorThreshold = mThreshold.takeIf { vectorEnabled == true },
+            vectorLimit = mLimit.takeIf { vectorEnabled == true },
             extensionsJson = extensionsJson,
         )
     }

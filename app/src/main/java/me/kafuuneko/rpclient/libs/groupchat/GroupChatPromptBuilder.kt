@@ -10,6 +10,7 @@ import me.kafuuneko.rpclient.libs.memory.MemoryPromptInput
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionLayout
 import me.kafuuneko.rpclient.libs.prompt.buildUserWritingPrompt
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
+import me.kafuuneko.rpclient.libs.prompt.model.PromptImagePreparation
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
@@ -173,7 +174,32 @@ class GroupChatPromptBuilder(
     fun buildWithMetadata(
         context: GroupChatPromptContext,
         preferences: PromptPreferences = mPreferences
-    ): GroupChatPromptBuildResult {
+    ): GroupChatPromptBuildResult = createSession(context, preferences).buildWithMetadata()
+
+    /**
+     * 固定一次请求的历史与世界书抽选，供识图协调器逐次更新图片并重新计量预算。
+     *
+     * @param context 本轮发言者和历史快照。
+     * @param preferences 本轮预设与偏好。
+     * @return 仅供当前请求顺序调用的构建函数。
+     */
+    internal fun prepareImageBuild(
+        context: GroupChatPromptContext,
+        preferences: PromptPreferences = mPreferences,
+    ): (PromptImagePreparation) -> GroupChatPromptBuildResult =
+        createSession(context, preferences)::buildWithMetadata
+
+    /**
+     * 在摘要清理后冻结扫描输入，每个发言者单独创建会话。
+     *
+     * @param context 当前请求的原始上下文。
+     * @param preferences 已捕获的预设与偏好。
+     * @return 本轮专用的构建会话。
+     */
+    private fun createSession(
+        context: GroupChatPromptContext,
+        preferences: PromptPreferences,
+    ): GroupChatPromptBuildSession {
         // 清洗发生在世界书扫描之前，防止推理内容重新进入摘要背景。
         val safeContext = if (context.summaryInstruction == null) context else context.copy(
             summary = context.summary.summarySafeContent(),
@@ -181,6 +207,7 @@ class GroupChatPromptBuilder(
         )
         // 单次构建不回写任何消息或世界书状态。
         return GroupChatPromptBuildSession(
+            mContext = safeContext,
             mMacros = GroupChatMacros(
                 context.session,
                 context.members,
@@ -193,12 +220,13 @@ class GroupChatPromptBuilder(
             mRequestFinalizer = mRequestFinalizer,
             mExampleDialogueBehaviorProvider = mExampleDialogueBehaviorProvider,
             mRegexProcessor = mRegexProcessor,
-        ).buildWithMetadata(safeContext)
+        )
     }
 }
 
 /** 一次构建的只读依赖与提示词快照，不跨请求复用。 */
 private class GroupChatPromptBuildSession(
+    private val mContext: GroupChatPromptContext,
     private val mMacros: GroupChatMacros,
     private val mPreferences: PromptPreferences,
     private val mWorldBookActivator: WorldBookActivator = WorldBookActivator(),
@@ -211,32 +239,21 @@ private class GroupChatPromptBuildSession(
     private val mSpeakerMacros = mMacros.forCharacter()
     private lateinit var mOutlets: GroupChatOutlets
 
-    /**
-     * 构建可直接发送给模型的群聊生成请求。
-     *
-     * @param context 群聊 Prompt 构建上下文
-     * @return 组装完成的生成请求体
-     */
-    fun build(context: GroupChatPromptContext): LLMGenerationRequest {
-        return buildWithMetadata(context).request
-    }
+    // 扫描只依赖固定的正文和角色。仅缓存原始激活，预算和时序仍由本次实际保留项决定。
+    private val mRawWorldInfo by lazy { activateWorldInfo(mContext) }
 
     /**
-     * 构建生成请求，并携带世界书激活后的下一状态与 Inspector 调试信息。
+     * 在同一份世界书激活结果上重建宏、历史和预算，逐次更新检查信息。
      *
-     * 处理步骤：
-     * - 计算可用 Prompt Token 预算
-     * - 扫描多成员与历史消息，激活匹配的世界书条目并按预算裁剪
-     * - 构建历史前后的固定系统消息（主提示词、多角色卡合并、用户画像等）
-     * - 过滤历史消息中的思考块并执行 Prompt 阶段 Regex 替换
-     * - 将群聊历史与 At Depth 深度片段合并
-     * - 注入群聊任务提示（Group Nudge）与末尾触发轮次
-     * - 调用 Finalizer 执行协议后处理与 Token 预算裁剪
-     *
-     * @param context 群聊 Prompt 构建上下文
-     * @return 包含生成请求、世界书下一状态与 Inspector 明细的构建结果
+     * @param images 本轮候选图片与描述，直接构建时沿用原上下文。
+     * @return 最终请求、检查信息与尚未提交的世界书时序。
      */
-    fun buildWithMetadata(context: GroupChatPromptContext): GroupChatPromptBuildResult {
+    fun buildWithMetadata(images: PromptImagePreparation? = null): GroupChatPromptBuildResult {
+        val context = if (images == null) mContext else mContext.copy(
+            imageCaptions = images.captions,
+            messageImages = images.references,
+            unavailableImages = images.unavailable,
+        )
         val exampleBehavior = mExampleDialogueBehaviorProvider.current()
         val tokenizer = mRequestFinalizer.tokenizerFor(context.provider)
         // 扣除回复预留，再由统一预算函数归一化并应用世界书上限
@@ -247,8 +264,7 @@ private class GroupChatPromptBuildSession(
         )
         val regexHits = mutableListOf<RegexExecutionHit>()
         val regexErrors = mutableListOf<RegexExecutionError>()
-        // 扫描群聊多成员与历史消息激活世界书条目
-        val rawWorldInfo = activateWorldInfo(context)
+        val rawWorldInfo = mRawWorldInfo
         // 执行世界书 Prompt 阶段 Regex 替换
         val activatedWorldInfo = rawWorldInfo
             .mapEntryContent { entry ->

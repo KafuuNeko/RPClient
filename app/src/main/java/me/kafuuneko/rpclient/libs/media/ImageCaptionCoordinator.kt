@@ -85,8 +85,8 @@ class ImageCaptionCoordinator(
         while (true) {
             currentCoroutineContext().ensureActive()
             val projection = policy.project(snapshot, cached, fallback)
-            val images = mImages.prepareCandidates(projection.originals)
-            val result = build(images.copy(captions = projection.layouts))
+            val images = mImages.prepareCandidates(projection.originals, projection.layouts)
+            val result = build(images)
             val kept = selected(result)
             val missing = projection.pending.filter { it.image.messageId in kept }
             if (missing.isEmpty()) return CaptionedRequest(result, snapshot)

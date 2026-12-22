@@ -29,7 +29,13 @@ internal data class MarkdownSourceSpan(val sourceStart: Int, val textStart: Int,
 }
 
 internal data class MarkdownSourceText(val text: String, val spans: List<MarkdownSourceSpan>) {
-    /** 仅取显示片段覆盖的原文映射，并将文本下标重置为片段局部坐标。 */
+    /**
+     * 仅取显示片段覆盖的原文映射，并将文本下标重置为片段局部坐标。
+     *
+     * @param start 显示区间起点。
+     * @param end 显示区间的排他终点。
+     * @return 保留原文偏移映射的子片段。
+     */
     fun slice(start: Int, end: Int): MarkdownSourceText {
         if (start == 0 && end == text.length) return this
         val mapped = ArrayList<MarkdownSourceSpan>()
@@ -143,7 +149,12 @@ internal object MarkdownParser {
     private val mUnorderedListRegex = Regex("""^\s*[-*+]\s+(.+)$""")
     private val mOrderedListRegex = Regex("""^\s*(\d+)[.)]\s+(.+)$""")
 
-    /** 顺序切分消息支持的块级 Markdown。 */
+    /**
+     * 顺序切分消息支持的块级 Markdown。
+     *
+     * @param source 待显示的 Markdown 原文。
+     * @return 按原文顺序排列的块级节点。
+     */
     fun parseBlocks(source: String): List<MarkdownBlock> =
         parseLocatedBlocks(source).map { it.block }
 
@@ -264,6 +275,7 @@ internal object MarkdownParser {
      * @param source 待解析的全文或后缀。
      * @param sourceOffset 后缀在整章中的起点。
      * @param checkCancelled 长文解析期间的协作式取消检查。
+     * @return 带原文范围的块级节点。
      */
     fun parseLocatedBlocks(
         source: String,
@@ -349,7 +361,12 @@ internal object MarkdownParser {
         )
     }
 
-    /** 从左到右解析受支持的行内 Markdown，并保留可嵌套的样式结构。 */
+    /**
+     * 从左到右解析受支持的行内 Markdown，并保留可嵌套的样式结构。
+     *
+     * @param source 待解析的行内文本。
+     * @return 带嵌套样式的行内节点。
+     */
     fun parseInline(source: String): List<MarkdownInline> = parseInline(source, 0, null)
 
     /**
@@ -378,7 +395,13 @@ internal object MarkdownParser {
         return parts to visibleRanges
     }
 
-    /** 在生成行内树时报告各个可见片段对应的原文范围。 */
+    /**
+     * 在生成行内树时报告各个可见片段对应的原文范围。
+     *
+     * @param source 保留原文偏移的输入片段。
+     * @param onVisibleText 接收可见文本与原文位置的回调。
+     * @return 解析后的行内节点。
+     */
     fun parseInlineWithSource(
         source: String,
         onVisibleText: (start: Int, end: Int) -> Unit,
@@ -706,6 +729,7 @@ internal object MarkdownParser {
 
     /** 解析标准 Markdown 图片语法 `![alt](destination "optional title")`，流式未闭合时返回 null。 */
     private fun parseImage(source: String, startIndex: Int): ParsedInline? {
+        // 只有标题和目标地址都闭合时才消费原文，残缺标记按普通文本保留。
         if (!source.startsWith("![", startIndex)) return null
         val (labelEnd, urlEnd) = findBracketAndParenBounds(
             source,
@@ -847,6 +871,7 @@ internal object MarkdownParser {
 
     /** 展开文本中被反斜杠转义的可转义 Markdown 字符。 */
     private fun unescapeMarkdownText(text: String): String {
+        // 仅展开 Markdown 允许的转义组合，其他反斜杠继续作为正文。
         if ('\\' !in text) return text
         return buildString(text.length) {
             var index = 0
@@ -900,6 +925,13 @@ internal object MarkdownParser {
     }
 
     private data class SourceLine(val text: String, val start: Int, val end: Int) {
+        /**
+         * 截取源行的有效内容并保留原文位置。
+         *
+         * @param from 片段起点。
+         * @param to 片段的排他终点。
+         * @return 可用于定位的文本片段。
+         */
         fun content(from: Int, to: Int): MarkdownSourceText {
             val value = text.substring(from, to)
             val spans = if (value.isEmpty()) emptyList() else listOf(
@@ -918,6 +950,13 @@ internal object MarkdownParser {
         private val mSpans = mutableListOf<MarkdownSourceSpan>()
         private var mPreviousLineEnd: Int? = null
 
+        /**
+         * 在拼接源行时保留跨行的原文映射。
+         *
+         * @param line 带原文位置的源行。
+         * @param start 行内起点。
+         * @param end 行内排他终点。
+         */
         fun appendLine(line: SourceLine, start: Int = 0, end: Int = line.text.length) {
             mPreviousLineEnd?.let {
                 mSpans += MarkdownSourceSpan(it, mText.length, 1)
@@ -930,6 +969,12 @@ internal object MarkdownParser {
             mPreviousLineEnd = line.end
         }
 
+        /**
+         * 合并已收集的文本和位置映射。
+         *
+         * @param trim 是否去除首尾空白。
+         * @return 保留原文范围的合并结果。
+         */
         fun build(trim: Boolean = false): MarkdownSourceText {
             val result = MarkdownSourceText(mText.toString(), mSpans)
             if (!trim) return result

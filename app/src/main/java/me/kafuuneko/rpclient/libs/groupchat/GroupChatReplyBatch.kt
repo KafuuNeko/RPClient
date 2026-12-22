@@ -16,7 +16,11 @@ internal data class GroupChatReplyBatch(
     /** 标记 [replacingReply] 来自上次流式中断产生的残缺回复，与设置页重生成区分自动续聊规则。 */
     val isPartialReplacement: Boolean = false,
 ) {
-    /** 当前发言提交后推进队列，仅首位角色使用指定的生成模式和替换目标。 */
+    /**
+     * 当前发言提交后推进队列，仅首位角色使用指定的生成模式和替换目标。
+     *
+     * @return 移除当前发言者并重置替换目标的剩余批次。
+     */
     fun afterSpeaker(): GroupChatReplyBatch = copy(
         speakers = speakers.drop(1),
         generationMode = GroupChatGenerationMode.Normal,

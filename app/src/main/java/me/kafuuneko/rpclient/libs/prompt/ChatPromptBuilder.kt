@@ -8,6 +8,7 @@ import me.kafuuneko.rpclient.libs.macro.MacroScope
 import me.kafuuneko.rpclient.libs.macro.MacroValue
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
+import me.kafuuneko.rpclient.libs.prompt.model.PromptImagePreparation
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
 import me.kafuuneko.rpclient.libs.prompt.model.PromptBuildContext
@@ -94,7 +95,32 @@ class ChatPromptBuilder(
     fun buildWithMetadata(
         context: PromptBuildContext,
         preferences: PromptPreferences = mPreferences
-    ): PromptBuildResult {
+    ): PromptBuildResult = createSession(context, preferences).buildWithMetadata()
+
+    /**
+     * 固定一次请求的历史与世界书抽选，供识图协调器逐次更新图片并重新计量预算。
+     *
+     * @param context 本轮发言者和历史快照。
+     * @param preferences 本轮预设与偏好。
+     * @return 仅供当前请求顺序调用的构建函数。
+     */
+    internal fun prepareImageBuild(
+        context: PromptBuildContext,
+        preferences: PromptPreferences = mPreferences,
+    ): (PromptImagePreparation) -> PromptBuildResult =
+        createSession(context, preferences)::buildWithMetadata
+
+    /**
+     * 在摘要清理后冻结扫描输入，每个发言者单独创建会话。
+     *
+     * @param context 当前请求的原始上下文。
+     * @param preferences 已捕获的预设与偏好。
+     * @return 本轮专用的构建会话。
+     */
+    private fun createSession(
+        context: PromptBuildContext,
+        preferences: PromptPreferences,
+    ): ChatPromptBuildSession {
         // 摘要的历史和扫描素材统一去除推理，不能受普通聊天的思考链开关影响。
         val safeContext = if (context.summaryInstruction == null) context else context.copy(
             summary = context.summary.summarySafeContent(),
@@ -102,6 +128,7 @@ class ChatPromptBuilder(
         )
         // 构建会话不跨请求共享状态，摘要调用方不提交计算出的世界书时序。
         return ChatPromptBuildSession(
+            mContext = safeContext,
             mPreferences = preferences,
             mMacroResolver = mMacroResolver,
             mHistoryBuilder = mHistoryBuilder,
@@ -110,12 +137,13 @@ class ChatPromptBuilder(
             mRequestFinalizer = mRequestFinalizer,
             mExampleDialogueBehaviorProvider = mExampleDialogueBehaviorProvider,
             mRegexProcessor = mRegexProcessor,
-        ).buildWithMetadata(safeContext)
+        )
     }
 }
 
 /** 一次构建的只读依赖与提示词快照，不跨请求复用。 */
 private class ChatPromptBuildSession(
+    private val mContext: PromptBuildContext,
     private val mPreferences: PromptPreferences,
     private val mMacroResolver: PromptMacroResolver,
     private val mHistoryBuilder: FormattedHistoryBuilder,
@@ -132,30 +160,21 @@ private class ChatPromptBuildSession(
     private val mHasWorldInfoSlot = promptMacroExpander.references(mPreferences.worldInfoFormat)
         .any { it.name == "0" }
 
-    /**
-     * 构建最终提交给模型的请求。
-     *
-     * 入口保留纯请求返回值，供旧调用方使用；需要保存世界书 sticky/cooldown 状态的调用方
-     * 应使用 [buildWithMetadata]。
-     *
-     * @param context 聊天 Prompt 构建上下文
-     * @return 组装完成的大模型生成请求体
-     */
-    fun build(context: PromptBuildContext): LLMGenerationRequest {
-        return buildWithMetadata(context).request
-    }
+    // 扫描只依赖固定的正文和角色。仅缓存原始激活，预算和时序仍由本次实际保留项决定。
+    private val mRawWorldInfo by lazy { mWorldBookActivator.activateStructured(mContext) }
 
     /**
-     * 按 SillyTavern 的 Prompt 分区思想组装真实上下文并生成元数据：
-     * - 固定 system 区：主提示词、角色定义、世界书 before/after character 条目；
-     * - 示例对话区：按 `<START>` 切块，作为可裁剪的示例消息块；
-     * - 聊天历史区：保留最近消息，并按 depth 插入 userNote、Character's Note、世界书条目；
-     * - 尾部指令区：包含 post-history instructions 与角色回复触发引导词。
+     * 在同一份世界书激活结果上重建宏、历史和预算，逐次更新检查信息。
      *
-     * @param context 聊天 Prompt 构建上下文
-     * @return 包含生成请求、世界书下阶段状态与调试元数据的构建结果
+     * @param images 本轮候选图片与描述，直接构建时沿用原上下文。
+     * @return 最终请求、检查信息与尚未提交的世界书时序。
      */
-    fun buildWithMetadata(context: PromptBuildContext): PromptBuildResult {
+    fun buildWithMetadata(images: PromptImagePreparation? = null): PromptBuildResult {
+        val context = if (images == null) mContext else mContext.copy(
+            imageCaptions = images.captions,
+            messageImages = images.references,
+            unavailableImages = images.unavailable,
+        )
         val exampleBehavior = mExampleDialogueBehaviorProvider.current()
         // 扣除回复预留，再由统一预算函数归一化并应用世界书上限
         val worldBudget = resolveWorldInfoBudget(
@@ -173,8 +192,7 @@ private class ChatPromptBuildSession(
             userDescription = context.userDescription,
             scenario = context.character.scenario,
         )
-        // 扫描上下文并激活匹配的世界书条目
-        val rawWorldInfo = mWorldBookActivator.activateStructured(context)
+        val rawWorldInfo = mRawWorldInfo
         // 对激活的世界书条目内容执行 Prompt 阶段 Regex 替换
         val activatedWorldInfo = rawWorldInfo
             .mapEntryContent { entry ->
@@ -257,10 +275,11 @@ private class ChatPromptBuildSession(
                 context.messageImages[id].orEmpty().size + context.unavailableImages[id].orEmpty().size
             },
             messageImageHashes = context.messageImages.mapValues { (_, references) ->
-                references.map { reference -> reference.hash }
+                PromptLocalImageResolver.hashesByPosition(references)
             },
         )
         // 历史原消息被裁剪后，保留的宏仍可能引用它。只替换带描述的消息，其他宏沿用原文。
+        mCaptionDependencies = emptyMap()
         val macroContext = if (context.imageCaptions.isEmpty()) context else {
             val rendered =
                 historyMessages.filter { it.id in context.imageCaptions }.associateBy { it.id }

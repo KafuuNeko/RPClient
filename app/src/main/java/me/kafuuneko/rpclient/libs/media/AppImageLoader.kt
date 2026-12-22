@@ -58,10 +58,20 @@ data class ScopedLocalImageRequest(
 internal object MarkdownImageSizeCache {
     private val mCache = LruCache<String, MessageImageSize>(MAX_ENTRIES)
 
-    /** 读取指定目标键对应的已知自然尺寸。 */
+    /**
+     * 读取指定目标键对应的已知自然尺寸。
+     *
+     * @param key 图片目标的缓存键。
+     * @return 已知像素尺寸，未命中时为空。
+     */
     fun get(key: String): MessageImageSize? = mCache.get(key)
 
-    /** 写入或更新已加载图片的自然像素尺寸。 */
+    /**
+     * 写入或更新已加载图片的自然像素尺寸。
+     *
+     * @param key 图片目标的缓存键。
+     * @param size 加载后得到的自然像素尺寸。
+     */
     fun put(key: String, size: MessageImageSize) {
         if (size.width <= 0 || size.height <= 0) return
         mCache.put(key, size)
@@ -139,11 +149,25 @@ internal fun createAppImageLoader(
 
 /** 将 [MarkdownImageTarget.RemoteUrl] 映射为标准 URL 字符串供 Coil 网络层处理与缓存。 */
 private class RemoteUrlImageMapper : Mapper<MarkdownImageTarget.RemoteUrl, String> {
+    /**
+     * 将已解析的远程图片目标交给网络加载器。
+     *
+     * @param data 远程图片目标。
+     * @param options 当前图片请求选项。
+     * @return 加载器可识别的远程地址。
+     */
     override fun map(data: MarkdownImageTarget.RemoteUrl, options: Options): String = data.url
 }
 
 /** 为单条消息内的本地图片请求生成稳定的内存缓存键。 */
 private class ScopedLocalImageKeyer : Keyer<ScopedLocalImageRequest> {
+    /**
+     * 按本地图片的访问范围区分缓存。
+     *
+     * @param data 带作用域的本地图片请求。
+     * @param options 当前图片请求选项。
+     * @return 用于图片加载的缓存键。
+     */
     override fun key(data: ScopedLocalImageRequest, options: Options): String =
         "rpclient_message_image:${data.uuid}:${data.sha256}"
 }
@@ -159,6 +183,11 @@ private class ScopedLocalImageFetcher(
     private val mOptions: Options,
     private val mFileRepositoryProvider: () -> FileRepository?,
 ) : Fetcher {
+    /**
+     * 在允许的访问范围内读取并校验本地图片。
+     *
+     * @return 可交给图片解码器的资源。
+     */
     override suspend fun fetch(): FetchResult {
         val repository = mFileRepositoryProvider()
             ?: throw IOException("Local file repository is unavailable")
@@ -178,6 +207,7 @@ private class ScopedLocalImageFetcher(
 
     /** 校验物理文件大小与真实图像头后按块复制至 Okio Buffer。 */
     private suspend fun readValidatedImageBytes(file: File): ValidatedLocalImage? {
+        // 在读取像素前检查文件长度与图像头，避免为无效资源分配大块内存。
         val length = file.length()
         if (length <= 0L || length > MessageImagePolicy.MAX_ORIGINAL_BYTES) return null
         val bounds = BitmapFactory.Options().apply {
@@ -215,6 +245,14 @@ private class ScopedLocalImageFetcher(
     class Factory(
         private val mFileRepositoryProvider: () -> FileRepository?,
     ) : Fetcher.Factory<ScopedLocalImageRequest> {
+        /**
+         * 为当前作用域创建本地图片读取器。
+         *
+         * @param data 已确定访问范围的图片请求。
+         * @param options 本次加载选项。
+         * @param imageLoader 发起请求的图片加载器。
+         * @return 绑定本地资源的读取器。
+         */
         override fun create(
             data: ScopedLocalImageRequest,
             options: Options,

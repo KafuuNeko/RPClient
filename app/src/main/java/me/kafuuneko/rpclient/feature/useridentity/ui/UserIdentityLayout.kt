@@ -303,6 +303,7 @@ private fun DialogSwitch(
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun UserIdentityLayoutPreview() {
+    // 用尚未设置头像的多个人设检查切换入口与默认头像占位。
     AppTheme(dynamicColor = false) {
         UserIdentityLayout(
             uiState = UserIdentityUiState.Normal(

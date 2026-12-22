@@ -8,7 +8,12 @@ import org.xmlpull.v1.XmlPullParser
 
 /** 将 RSS 条目转换为 HTTP 工具现有的 JSON Pointer 映射输入。 */
 internal object RssToolResponseCodec {
-    /** @return 直属频道条目组成的对象，非 RSS 文档返回空值。 */
+    /**
+     * 解析订阅源中的频道和条目。
+     *
+     * @param text 远端返回的订阅源文本。
+     * @return 直属频道条目组成的对象，非 RSS 文档返回空值。
+     */
     fun decode(text: String): JsonObject? {
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)

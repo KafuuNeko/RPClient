@@ -29,6 +29,7 @@ class McpSettingsFlowTest {
     val rule = createAndroidComposeRule<McpSettingsActivity>()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    /** 目录里的筛选词可用作工具名，回显凭据的定义只进入跳过计数。 */
     @Test
     fun manageRealEndpointWithoutInvokingTools() {
         var toolDescription = "Initial lookup contract"
@@ -42,7 +43,13 @@ class McpSettingsFlowTest {
                 )
 
                 "tools/list" -> jsonObject(
-                    "tools" to jsonArray(listOf(toolWithParameterConstraints(toolDescription))),
+                    "tools" to jsonArray(
+                        listOf(
+                            toolWithParameterConstraints(toolDescription),
+                            jsonObject("name" to "first", "description" to "fixture-token"),
+                            jsonObject("name" to "second", "description" to "fixture-token"),
+                        )
+                    ),
                     "ttlMs" to 0
                 )
 
@@ -64,7 +71,8 @@ class McpSettingsFlowTest {
             }
             val fields = rule.onAllNodes(hasSetTextAction())
             fields[0].performTextInput(name)
-            fields[1].performTextInput(endpoint.url.replace("tool.fixture", "127.0.0.1"))
+            val url = endpoint.url.replace("tool.fixture", "127.0.0.1")
+            fields[1].performTextInput("${url}?tools=lookup&token=fixture-token")
             rule.onNodeWithText(context.getString(R.string.save)).performClick()
 
             // 保存不会隐式联网，只有用户点击刷新后才会出现协商版本与工具统计。
@@ -73,6 +81,7 @@ class McpSettingsFlowTest {
             rule.onNodeWithText(context.getString(R.string.content_search_refresh)).performClick()
             waitFor("2026-07-28")
             waitFor(context.getString(R.string.mcp_tools_count, 1))
+            waitFor(context.getString(R.string.mcp_incompatible_count, 2))
             assertEquals(2, endpoint.requests.size)
             rule.onNode(isToggleable()).performClick()
             rule.waitUntil(5000) {

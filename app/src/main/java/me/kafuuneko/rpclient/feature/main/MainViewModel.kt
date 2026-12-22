@@ -1265,7 +1265,11 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         ).setup()
     }
 
-    /** 切换是否开启全局 Debug 调试模式（影响日志捕获与详细错误输出）。 */
+    /**
+     * 切换是否开启全局 Debug 调试模式（影响日志捕获与详细错误输出）。
+     *
+     * @param intent 调试记录开关。
+     */
     @UiIntentObserver(MainUiIntent.ToggleDebugModeEnabled::class)
     private fun onToggleDebugModeEnabled(intent: MainUiIntent.ToggleDebugModeEnabled) {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
@@ -1277,7 +1281,11 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         ).setup()
     }
 
-    /** 切换是否开启调试请求日志自动淘汰；开启时异步裁剪超出上限的历史旧日志，关闭时不执行淘汰。 */
+    /**
+     * 切换是否开启调试请求日志自动淘汰；开启时异步裁剪超出上限的历史旧日志，关闭时不执行淘汰。
+     *
+     * @param intent 历史日志自动淘汰开关。
+     */
     @UiIntentObserver(MainUiIntent.ToggleDebugLogAutoPruneEnabled::class)
     private fun onToggleDebugLogAutoPruneEnabled(intent: MainUiIntent.ToggleDebugLogAutoPruneEnabled) {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
@@ -1546,6 +1554,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
 
     /** 使用同一人设 ID 加载设置概览卡片的头像与首行设定摘要。 */
     private suspend fun buildIdentityState(): MainUserIdentitySummaryState {
+        // 先固定所选人设，头像与简介必须来自同一份资料。
         val selection = mPersonas.selection()
         val persona = mPersonas.get(selection.selectedId)
         val avatar = persona.avatarFileUuid?.let { fileUuid ->

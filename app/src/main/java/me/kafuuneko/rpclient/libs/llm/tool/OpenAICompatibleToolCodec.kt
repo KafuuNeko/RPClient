@@ -19,7 +19,13 @@ import me.kafuuneko.rpclient.utils.jsonObject
 
 /** Chat Completions 原生函数轮次，保留 reasoning_content 供推理模型续接。 */
 internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
-    /** 将冻结工具及已完成交换按协议原序编码，assistant 后紧随对应 tool 结果。 */
+    /**
+     * 将冻结工具及已完成交换按协议原序编码，assistant 后紧随对应 tool 结果。
+     *
+     * @param payload 待补充协议字段的请求对象。
+     * @param request 冻结工具目录与历史交换的请求。
+     * @param image 按当前协议生成图片节点的编码函数。
+     */
     override fun extend(
         payload: JsonObject,
         request: LLMToolGenerationRequest,
@@ -87,7 +93,13 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
         )
     }
 
-    /** 完整消息作为续接快照，拒绝多候选和未知客户端工具类型。 */
+    /**
+     * 完整消息作为续接快照，拒绝多候选和未知客户端工具类型。
+     *
+     * @param response 服务端返回的完整响应对象。
+     * @param model 请求使用的模型标识。
+     * @return 保留原生续接信息的工具回合。
+     */
     override fun decode(response: JsonObject, model: String): LLMToolTurn {
         // 先检查协议级错误、唯一候选与拒答字段。
         response.checkError()
@@ -117,7 +129,11 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             message.cleanString("reasoning_content").ifEmpty { message.cleanString("reasoning") })
     }
 
-    /** 分片按 index 优先、远程 ID 次之关联，缺少两者且歧义时拒绝。 */
+    /**
+     * 分片按 index 优先、远程 ID 次之关联，缺少两者且歧义时拒绝。
+     *
+     * @return 仅供当前响应使用的事件聚合器。
+     */
     override fun stream(): ToolStreamAccumulator = Stream(this)
 
     private class Stream(private val mCodec: OpenAICompatibleToolCodec) : ToolStreamAccumulator {
@@ -127,7 +143,13 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
         private var mReason = ""
         private var mTerminal = false
 
-        /** 消费一帧协议事件，未完成字段只保存在当前缓冲。 */
+        /**
+         * 消费一帧协议事件，未完成字段只保存在当前缓冲。
+         *
+         * @param type 协议声明的事件类型。
+         * @param data 当前帧的结构化数据。
+         * @return 本帧可展示的增量事件。
+         */
         override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
             val delta =
                 data.objects("choices").firstOrNull()?.objectOrNull("delta") ?: return emptyList()
@@ -138,6 +160,12 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             )
         }
 
+        /**
+         * 将当前协议帧并入本轮累积结果。
+         *
+         * @param type 协议声明的事件类型。
+         * @param data 当前帧的结构化数据。
+         */
         override fun accept(type: String, data: JsonObject) {
             data.checkError()
             data.get("model")?.let { mRoot.add("model", it) }
@@ -198,7 +226,12 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             }
         }
 
-        /** 校验终态及未闭合块后生成可执行轮次。 */
+        /**
+         * 校验终态及未闭合块后生成可执行轮次。
+         *
+         * @param model 本次请求的模型标识。
+         * @return 按协议终态还原的完整工具回合。
+         */
         override fun finish(model: String): LLMToolTurn {
             if (!mTerminal) throw LLMToolProtocolException("stream_interrupted")
             if (mCalls.isNotEmpty()) mMessage.add("tool_calls", jsonArray(mCalls.values))

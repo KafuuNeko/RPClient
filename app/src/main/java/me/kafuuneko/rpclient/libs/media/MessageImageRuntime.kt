@@ -19,6 +19,7 @@ import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
+import me.kafuuneko.rpclient.libs.prompt.ImageCaptionLayout
 import me.kafuuneko.rpclient.libs.prompt.model.PromptImagePreparation
 import me.kafuuneko.rpclient.libs.prompt.model.UnavailablePromptImage
 import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
@@ -132,10 +133,14 @@ class MessageImageRuntime(
     /**
      * 为候选历史收集资源与受控失败，错误是否阻断发送由最终选择决定。
      *
-     * @param messages 包含有序附件的候选消息列表。
+     * @param messages 包含有序原图附件的候选消息列表。
+     * @param captions 同一轮已经投影的描述布局，混发时原图与描述共用附件序号。
      * @return 按消息 ID 组织的就绪资源和不可用原因。
      */
-    suspend fun prepareCandidates(messages: List<MessageWithImages>): PromptImagePreparation =
+    suspend fun prepareCandidates(
+        messages: List<MessageWithImages>,
+        captions: Map<Long, ImageCaptionLayout> = emptyMap(),
+    ): PromptImagePreparation =
         withContext(Dispatchers.IO) {
             val ready = mutableMapOf<Long, List<LLMImageReference>>()
             val unavailable = mutableMapOf<Long, List<UnavailablePromptImage>>()
@@ -145,7 +150,11 @@ class MessageImageRuntime(
                 val failures = mutableListOf<UnavailablePromptImage>()
                 for (attachment in message.images) {
                     try {
-                        images += prepareAttachment(attachment)
+                        val reference = prepareAttachment(attachment)
+                        // 描述占用的序号不能分给过滤后的第一张原图。
+                        images += if (message.key.messageId in captions) {
+                            reference.copy(originalOrdinal = attachment.image.position + 1)
+                        } else reference
                     } catch (error: ImageRequestException) {
                         // 超限或原图格式错误同样延迟至最终保留，旧历史被裁剪后不阻断发送。
                         if (error.failure !in setOf(
@@ -166,7 +175,11 @@ class MessageImageRuntime(
                 if (images.isNotEmpty()) ready[message.key.messageId] = images
                 if (failures.isNotEmpty()) unavailable[message.key.messageId] = failures
             }
-            PromptImagePreparation(ready, unavailable)
+            PromptImagePreparation(
+                references = ready,
+                unavailable = unavailable,
+                captions = captions
+            )
         }
 
     /** 只归类明确资源 IO 错误；协程取消和未知程序错误继续传播。 */
@@ -336,6 +349,7 @@ class MessageImageRuntime(
         uuid: String,
         prepared: PreparedFile? = null,
     ): LoadedDisplayImage? = withContext(Dispatchers.IO) {
+        // 未提交的草稿优先读取临时文件，历史图片则在文件租约内解码。
         try {
             if (prepared != null) {
                 mFiles.withPreparedFile(prepared) { file ->
@@ -465,6 +479,7 @@ class MessageImageRuntime(
 
     /** 读取已入库图片的实际元数据，历史请求不再依赖发送设置。 */
     private fun describe(uuid: String, file: File, hash: String? = null): LLMImageReference {
+        // 以文件实际尺寸计量请求，避免沿用预览缩放后的尺寸。
         val bounds = bounds(file)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw ImageRequestException(ImageRequestFailure.InvalidImage)
@@ -595,6 +610,7 @@ class MessageImageRuntime(
 
     /** 流式下载在线图片至目标文档 URI，限制最大体积并在协程取消时立即中止网络调用。 */
     private suspend fun downloadRemoteImageToUri(url: String, destination: Uri) {
+        // 将协程取消传给在途请求，流式写出时仍需检查实际下载量。
         val call = mMarkdownHttpClient.client.newCall(Request.Builder().url(url).get().build())
         withBlockingIoCancellation({ call.cancel() }) {
             call.execute().use { response ->

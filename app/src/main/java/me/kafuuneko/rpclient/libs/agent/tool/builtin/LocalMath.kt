@@ -146,7 +146,11 @@ object RestrictedCalculator {
         private var mSteps = 0
         private var mDepth = 0
 
-        /** 完整消费表达式，拒绝尾随代码、非有限结果和超限输入。 */
+        /**
+         * 完整消费表达式，拒绝尾随代码、非有限结果和超限输入。
+         *
+         * @return 完整解析表达式得到的有限数值。
+         */
         fun calculate(): Double {
             require(mInput.length in 1..1024) { "Invalid expression length" }
             val result = expression()

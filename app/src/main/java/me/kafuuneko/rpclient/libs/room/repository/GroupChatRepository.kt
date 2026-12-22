@@ -1026,9 +1026,20 @@ class GroupChatRepository(
         }
     }
 
-    /** 更新成员静音状态；静音成员仍保留在会话中。 */
+    /**
+     * 更新成员静音状态，静音当前提问者时同步撤回未完成的提问或授权。
+     *
+     * @param sessionId 目标群聊。
+     * @param characterId 被调整的成员。
+     * @param muted 是否禁止该成员继续发言。
+     */
     suspend fun updateMemberMuted(sessionId: Long, characterId: Long, muted: Boolean) {
-        mMemberDao.updateMuted(sessionId, characterId, muted)
+        mAppDatabase.withTransaction {
+            mMemberDao.updateMuted(sessionId, characterId, muted)
+            // 只取消本人的等待，其他成员的提问仍可回答，后续队列在恢复时重新筛选。
+            if (muted) mAppDatabase.getAgentRunDao()
+                .cancelWaitingForMutedSpeaker(sessionId, characterId)
+        }
     }
 
     /** 将角色追加到群聊成员列表末尾。 */

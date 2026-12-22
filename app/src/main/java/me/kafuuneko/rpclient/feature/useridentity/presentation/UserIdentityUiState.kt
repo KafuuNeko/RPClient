@@ -17,7 +17,12 @@ sealed class UserIdentityUiState {
     data class Finished(val previous: UserIdentityUiState) : UserIdentityUiState()
 
     companion object {
-        /** 构造页面结束状态，避免重复包裹 [Finished] 造成递归渲染。 */
+        /**
+         * 构造页面结束状态，避免重复包裹 [Finished] 造成递归渲染。
+         *
+         * @param previous 退出前最后一次可渲染的状态。
+         * @return 保留原画面的结束状态。
+         */
         fun finished(previous: UserIdentityUiState): UserIdentityUiState {
             if (previous is Finished) return previous
             return Finished(previous)

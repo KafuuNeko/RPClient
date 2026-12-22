@@ -18,7 +18,13 @@ import me.kafuuneko.rpclient.utils.jsonObject
 
 /** Messages 保留思考签名，工具结果位于后继 user 内容数组首部。 */
 internal class AnthropicToolCodec : ToolProtocolCodec {
-    /** 将冻结工具和已完成交换按协议原序编码。 */
+    /**
+     * 将冻结工具和已完成交换按协议原序编码。
+     *
+     * @param payload 待补充协议字段的请求对象。
+     * @param request 冻结工具目录与历史交换的请求。
+     * @param image 按当前协议生成图片节点的编码函数。
+     */
     override fun extend(
         payload: JsonObject,
         request: LLMToolGenerationRequest,
@@ -89,7 +95,13 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
         blocks.add(jsonObject("type" to "text", "text" to text))
     }
 
-    /** 解析完整响应并保留原生续接载荷，终态由公共校验器复核。 */
+    /**
+     * 解析完整响应并保留原生续接载荷，终态由公共校验器复核。
+     *
+     * @param response 服务端返回的完整响应对象。
+     * @param model 请求使用的模型标识。
+     * @return 保留原生续接信息的工具回合。
+     */
     override fun decode(response: JsonObject, model: String): LLMToolTurn {
         response.checkError()
         val blocks = response.objects("content")
@@ -115,7 +127,11 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
         )
     }
 
-    /** 为本次响应创建隔离的增量聚合器。 */
+    /**
+     * 为本次响应创建隔离的增量聚合器。
+     *
+     * @return 仅供当前响应使用的事件聚合器。
+     */
     override fun stream(): ToolStreamAccumulator = Stream(this)
 
     private class Stream(private val mCodec: AnthropicToolCodec) : ToolStreamAccumulator {
@@ -126,7 +142,13 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
         private var mTerminal = false
         override val isTerminal: Boolean get() = mTerminal
 
-        /** 消费一帧协议事件，未完成字段只保存在当前缓冲。 */
+        /**
+         * 消费一帧协议事件，未完成字段只保存在当前缓冲。
+         *
+         * @param type 协议声明的事件类型。
+         * @param data 当前帧的结构化数据。
+         * @return 本帧可展示的增量事件。
+         */
         override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
             val delta = data.objectOrNull("delta")
             return previews(
@@ -139,6 +161,12 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
             )
         }
 
+        /**
+         * 将当前协议帧并入本轮累积结果。
+         *
+         * @param type 协议声明的事件类型。
+         * @param data 当前帧的结构化数据。
+         */
         override fun accept(type: String, data: JsonObject) {
             // 保留内容块索引及开闭顺序，未闭合的参数不能提交给执行器。
             data.checkError()
@@ -210,7 +238,12 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
             }
         }
 
-        /** 校验终态及未闭合块后生成可执行轮次。 */
+        /**
+         * 校验终态及未闭合块后生成可执行轮次。
+         *
+         * @param model 本次请求的模型标识。
+         * @return 按协议终态还原的完整工具回合。
+         */
         override fun finish(model: String): LLMToolTurn {
             if (!mTerminal || mOpen.isNotEmpty()) throw LLMToolProtocolException("stream_interrupted")
             mResponse.add("content", jsonArray(mBlocks.values))

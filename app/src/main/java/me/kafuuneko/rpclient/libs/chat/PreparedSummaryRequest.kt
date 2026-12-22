@@ -20,7 +20,11 @@ internal data class GeneratedSummaryCandidate(
     val prepared: PreparedSummaryRequest,
     val content: String,
 ) {
-    /** 转换为可供历史查询试算的摘要正文与覆盖边界。 */
+    /**
+     * 转换为可供历史查询试算的摘要正文与覆盖边界。
+     *
+     * @return 供历史预算试算的摘要版本。
+     */
     fun toSummaryVersion(): SummaryVersion = SummaryVersion(
         content = content,
         coveredMessageId = prepared.coveredMessageId,

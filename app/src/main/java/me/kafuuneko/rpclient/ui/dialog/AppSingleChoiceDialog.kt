@@ -189,6 +189,7 @@ private fun <T> SingleChoiceOptionRow(
 @Preview(widthDp = 360, showBackground = true)
 @Composable
 private fun AppSingleChoiceDialogPreview() {
+    // 用当前代写输出方式检查列表能否明确区分已选项。
     AppTheme(dynamicColor = false) {
         AppSingleChoiceDialog(
             onDismissRequest = {},

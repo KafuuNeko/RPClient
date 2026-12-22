@@ -578,6 +578,7 @@ class AgentPromptComposer(
 
     /** 记忆位于系统前缀末尾，冻结条目从低到高淘汰，不能影响其他前缀的边界。 */
     private fun AgentTurnPlan.withMemoryCount(count: Int): AgentTurnPlan {
+        // 替换记忆所在的前缀区间，保留其后的角色指令和历史。
         val original = memory ?: return this
         val reduced = if (count == 0) null else original.copy(items = original.items.take(count))
         val before = input.request.messages.take(prefixMessageCount - 1)

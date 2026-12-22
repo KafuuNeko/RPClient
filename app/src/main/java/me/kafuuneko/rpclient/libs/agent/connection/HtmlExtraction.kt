@@ -42,7 +42,12 @@ data class FieldTransform(val op: FieldOperation, val argument: String = "")
 internal object HtmlExtractionCodec {
     private val mParam = Regex("""[\w.-]{1,64}""")
 
-    /** 对所有嵌套节点拒绝未知字段和类型转换。 */
+    /**
+     * 对所有嵌套节点拒绝未知字段和类型转换。
+     *
+     * @param value 待解析的 HTML 提取配置。
+     * @return 校验后的列表与字段提取规则。
+     */
     fun decode(value: JsonObject): HtmlExtraction {
         // 每个字段独立限制转换链长度，避免导入配置造成无界的重复解析。
         val selectors = setOf("item", "empty", "challenge")
@@ -110,7 +115,12 @@ internal object HtmlExtractionCodec {
         return FieldTransform(op, argument)
     }
 
-    /** 导出有序的转换步骤，省略未声明的可选规则。 */
+    /**
+     * 导出有序的转换步骤，省略未声明的可选规则。
+     *
+     * @param rules 已验证的 HTML 提取规则。
+     * @return 可导出的结构化配置。
+     */
     fun encode(rules: HtmlExtraction): JsonObject = JsonObject().apply {
         addProperty("item", rules.item)
         if (rules.empty.isNotEmpty()) addProperty("empty", rules.empty)
@@ -134,7 +144,14 @@ internal object HtmlExtractionCodec {
         add("fields", fields)
     }
 
-    /** @return 只包含声明字段的列表，供通用分页器按完整记录切片。 */
+    /**
+     * 按声明的 HTML 规则提取完整记录。
+     *
+     * @param payload 远端返回的网页内容。
+     * @param rules 列表定位与字段转换规则。
+     * @param search 是否按搜索结果处理页面状态。
+     * @return 只包含声明字段的列表，供通用分页器按完整记录切片。
+     */
     fun extract(payload: ToolHttpPayload, rules: HtmlExtraction, search: Boolean): JsonArray {
         val document = Jsoup.parse(payload.text)
         if (rules.challenge.isNotEmpty() && document.selectFirst(rules.challenge) != null) {

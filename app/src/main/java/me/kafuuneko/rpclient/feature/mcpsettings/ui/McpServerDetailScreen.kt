@@ -158,7 +158,7 @@ internal fun McpServerDetailScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (localNetworkBanner is LocalNetworkBannerState.Visible) {
-                item(key = "tool-local-network") {
+                item(key = "detail-local-network") {
                     LocalNetworkAccessBanner(
                         bannerState = localNetworkBanner,
                         onClick = { McpSettingsUiIntent.AllowLocalNetwork().emit() },

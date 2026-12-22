@@ -36,6 +36,8 @@ internal class McpEndpoint(
             add(url.toString())
             url.query?.let(::add)
             url.queryParameterNames.forEach { name ->
+                // 目录筛选词本来就会出现在工具名中。完整地址和查询串仍按原规则处理。
+                if (name.lowercase() in CATALOG_FILTERS) return@forEach
                 url.queryParameterValues(name)
                     .filterNotNull()
                     .filter { it.length >= MIN_QUERY_SECRET_LENGTH }
@@ -54,7 +56,11 @@ internal class McpEndpoint(
         }
     }.filter(String::isNotEmpty).sortedByDescending(String::length)
 
-    /** 对字面地址和实际 DNS 结果执行相同的明文传输限制。 */
+    /**
+     * 对字面地址和实际 DNS 结果执行相同的明文传输限制。
+     *
+     * @param address 即将连接的实际网络地址。
+     */
     fun checkTransport(address: InetAddress) {
         if (!url.isHttps && !isLocalAddress(address)) throw McpException(McpErrorCode.HttpsRequired)
     }
@@ -107,6 +113,7 @@ internal class McpEndpoint(
 
     companion object {
         private const val REDACTED_MARKER = "[redacted]"
+        private val CATALOG_FILTERS = setOf("tools", "toolsets", "features")
         private const val MIN_QUERY_SECRET_LENGTH = 3
         private const val MIN_HEADER_SECRET_LENGTH = 8
         private const val MAX_CUSTOM_HEADERS_BYTES = 4096

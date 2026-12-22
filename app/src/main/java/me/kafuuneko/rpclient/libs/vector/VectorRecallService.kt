@@ -25,7 +25,14 @@ internal class VectorRecallTurn {
     private var mKey: Pair<String, String>? = null
     private var mResult: Result<FloatArray>? = null
 
-    /** 试算历史变化时不重发，也不能把旧快照命中结果带到新边界。 */
+    /**
+     * 试算历史变化时不重发，也不能把旧快照命中结果带到新边界。
+     *
+     * @param space 当前模型的向量空间。
+     * @param text 本轮查询正文。
+     * @param request 尚无相同查询时的向量获取操作。
+     * @return 与本次空间和正文匹配的查询向量。
+     */
     suspend fun once(space: String, text: String, request: suspend () -> FloatArray): FloatArray {
         val key = space to vectorHash(text)
         if (mKey == null) {

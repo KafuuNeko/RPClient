@@ -309,6 +309,7 @@ private fun HttpToolRequestTab(
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
+    // 按输入参数到请求正文的顺序展示，方便核对绑定的来源。
     SchemaPreviewCard(dialog = dialog, busy = busy, emit = emit)
     BindingsSection(
         bindings = dialog.bindings,
@@ -583,6 +584,7 @@ private fun previewSampleConnections(): List<ToolConnectionListItem> = listOf(
 
 private fun previewSampleHttpTool(): ToolSettingsDialogState.ToolEditor =
     ToolSettingsDialogState.ToolEditor(
+        // 使用固定的搜索参数示例展示模型入参与查询串的映射。
         id = "ddg-tool",
         mode = ToolSettingsEditorMode.Edit,
         kind = HttpToolKind.Http,
@@ -694,6 +696,7 @@ private fun HttpToolEditorResponseLightPreview() {
 @Preview(name = "URL Reader Editor - Light", showBackground = true, widthDp = 390, heightDp = 640)
 @Composable
 private fun UrlReaderEditorLightPreview() {
+    // 以只读链接工具检查浅色主题下的参数摘要。
     AppTheme(darkTheme = false, dynamicColor = false) {
         Box(modifier = Modifier.fillMaxSize()) {
             ToolEditorDialogScaffold(

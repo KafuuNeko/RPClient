@@ -25,15 +25,32 @@ internal class WebToolSession(
     private val mPages = linkedMapOf<Triple<String, String, Boolean>, ToolHttpPayload>()
     private val mCooling = mutableSetOf<String>()
 
-    /** 若已在本轮触发限流，后续自动搜索优先使用其他来源。 */
+    /**
+     * 若已在本轮触发限流，后续自动搜索优先使用其他来源。
+     *
+     * @param id 搜索来源标识。
+     * @return 本轮是否应暂时避开该来源。
+     */
     fun isCooling(id: String): Boolean = id in mCooling
 
-    /** 仅在本轮记录来源标识，不缓存查询内容。 */
+    /**
+     * 仅在本轮记录来源标识，不缓存查询内容。
+     *
+     * @param id 触发限流的搜索来源标识。
+     */
     fun cool(id: String) {
         mCooling.add(id)
     }
 
-    /** 按原始地址重用分页快照，已授权的调用方才能访问。 */
+    /**
+     * 按原始地址重用分页快照，已授权的调用方才能访问。
+     *
+     * @param toolKey 隔离不同工具响应的标识。
+     * @param url 调用方请求的原始地址。
+     * @param allowPrivateNetworkAccess 当前调用的局域网授权。
+     * @param load 缓存未命中时的获取操作。
+     * @return 与地址和授权范围匹配的响应快照。
+     */
     suspend fun read(
         toolKey: String,
         url: String,
@@ -64,7 +81,18 @@ internal class WebToolSession(
         return mCount(raw) <= PAGE_TOKENS
     }
 
-    /** 在完整条目之间分页，长地址不切成不可用的片段。 */
+    /**
+     * 在完整条目之间分页，长地址不切成不可用的片段。
+     *
+     * @param metadata 当前页沿用的响应元数据。
+     * @param rows 按原始顺序产生的候选记录。
+     * @param offset 当前页起始位置。
+     * @param limit 最多保留的记录数。
+     * @param more 上游是否仍有后续记录。
+     * @param canPage 是否允许模型继续翻页。
+     * @param nextOffset 由实际返回条数计算下一页起点。
+     * @return 保留完整记录并标记截断情况的结果。
+     */
     fun rows(
         metadata: JsonObject,
         rows: Sequence<JsonElement>,
@@ -96,7 +124,14 @@ internal class WebToolSession(
         return if (fits(page)) page else ToolResult.RecoverableError(ToolErrorCode.HTTP_ITEM_TOO_LARGE)
     }
 
-    /** 用真实结果信封复核正文页长，偏移始终指向尚未返回的首字符。 */
+    /**
+     * 用真实结果信封复核正文页长，偏移始终指向尚未返回的首字符。
+     *
+     * @param metadata 当前页的响应元数据。
+     * @param text 待分页的可见正文。
+     * @param offset 本页起始字符位置。
+     * @return 符合工具结果预算的正文片段与续读位置。
+     */
     fun text(metadata: JsonObject, text: String, offset: Int): ToolResult {
         if (offset !in 0..text.length || text.getOrNull(offset)?.isLowSurrogate() == true) {
             return ToolResult.RecoverableError(ToolErrorCode.HTTP_INVALID_CURSOR)
@@ -123,7 +158,12 @@ internal class WebToolSession(
         return ToolResult.RecoverableError(ToolErrorCode.HTTP_ITEM_TOO_LARGE)
     }
 
-    /** 仅检查响应元数据时保留状态和类型，异常长的最终地址整体省略。 */
+    /**
+     * 仅检查响应元数据时保留状态和类型，异常长的最终地址整体省略。
+     *
+     * @param data 要返回的资源元数据。
+     * @return 不附带正文的工具结果。
+     */
     fun metadata(data: JsonObject): ToolResult {
         val result = ToolResult.Success(data)
         if (fits(result)) return result

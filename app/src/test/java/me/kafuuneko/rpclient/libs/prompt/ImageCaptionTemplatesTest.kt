@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.prompt
 
+import me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
+import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.room.entity.FileEntity
 import me.kafuuneko.rpclient.libs.room.entity.MessageImageEntity
@@ -35,6 +37,28 @@ class ImageCaptionTemplatesTest {
         val ref = "![](rpclient://image/${second.hash})"
         val text = mTemplates.render(10, "Alex", "$ref $mLink", listOf(raw, second))
         assertEquals("[Message ID: 10]\n[Image 2: Moon]\n\n[Image 2] $mLink", text)
+    }
+
+    /** 首图使用描述时，后续原图即使被反复引用或进入历史宏也不占用首图序号。 */
+    @Test
+    fun mixedReferencesKeepAttachmentNumbersInBlocksAndHistory() {
+        val moon = CaptionSlot("b".repeat(64), "Moon")
+        val content = "![](rpclient://image/${moon.hash}) $mLink and $mLink"
+        val rendered =
+            mTemplates.render(10, "Alex", content, listOf(moon, CaptionSlot(mHash, null)))
+        val raw = LLMImageReference("sea", "image/png", 32, 32, 256, mHash, originalOrdinal = 2)
+
+        // 原图只发送一次，两个引用均应指向第二个位置。
+        val resolved = PromptLocalImageResolver.resolve(rendered, listOf(raw))
+        val image = resolved.blocks.filterIsInstance<LLMContentBlock.Image>().single()
+        assertEquals(raw.copy(originalOrdinal = null), image.reference)
+        assertTrue(resolved.text.contains("[Image 1: Moon]"))
+        assertEquals(2, resolved.text.split("[Image 2: sea]").size - 1)
+        val history = PromptLocalImageResolver.replaceLocalImagesWithPlaceholders(
+            content = rendered,
+            imageHashes = PromptLocalImageResolver.hashesByPosition(listOf(raw)),
+        )
+        assertTrue(history.endsWith("[Image 1] [Image 2: sea] and [Image 2: sea]"))
     }
 
     @Test

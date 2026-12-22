@@ -18,7 +18,12 @@ internal data class StoryMarkdownItem(
     val showCodeHeader: Boolean = true,
     val inlineContent: List<MarkdownInline>? = null,
 ) {
-    /** 将整章的高亮范围裁剪为本项的局部原文范围。 */
+    /**
+     * 将整章的高亮范围裁剪为本项的局部原文范围。
+     *
+     * @param range 整章原文上的高亮区间。
+     * @return 当前展示项内可见的高亮片段。
+     */
     fun localHighlight(range: StoryEditedTextRange): List<IntRange> {
         return textSource?.spans.orEmpty().mapNotNull { span ->
             val from = maxOf(range.start, span.sourceStart)
@@ -42,7 +47,12 @@ internal class StoryMarkdownContent(
 ) {
     val items = mBlocks.flatMap { it.items }
 
-    /** 以 UTF-16 偏移定位展示项，分隔空行定位到下一项。 */
+    /**
+     * 以 UTF-16 偏移定位展示项，分隔空行定位到下一项。
+     *
+     * @param offset 整章原文的字符偏移。
+     * @return 包含该位置的展示项下标。
+     */
     fun indexAt(offset: Int): Int {
         if (items.isEmpty()) return 0
         val result = items.binarySearchBy(offset) { it.sourceStart }
@@ -284,6 +294,13 @@ private data class StoryInlineLeaf(
 ) {
     val end: Int get() = start + text.length
 
+    /**
+     * 按当前片段的可见范围截取叶节点，保留包裹样式。
+     *
+     * @param from 片段起点。
+     * @param to 片段结束位置，不包含该字符。
+     * @return 保留图片或文字样式的行内节点。
+     */
     fun slice(from: Int, to: Int): MarkdownInline {
         val leaf: MarkdownInline = image ?: run {
             val value = text.substring(maxOf(from, start) - start, minOf(to, end) - start)
@@ -305,8 +322,15 @@ private class StoryInlineProjection(
     val source: MarkdownSourceText,
     private val mLeaves: List<StoryInlineLeaf>,
 ) {
-    /** 从已解析的行内节点中截取展示范围，保留跨项样式与行内图片。 */
+    /**
+     * 从已解析的行内节点中截取展示范围，保留跨项样式与行内图片。
+     *
+     * @param start 可见区间起点。
+     * @param end 可见区间的排他终点。
+     * @return 裁剪后的行内节点。
+     */
     fun slice(start: Int, end: Int): List<MarkdownInline> {
+        // 图片不占可见文本长度，最后一个片段还要包含落在全文末尾的图片。
         val totalLength = source.text.length
         return buildList {
             for (leaf in mLeaves) {

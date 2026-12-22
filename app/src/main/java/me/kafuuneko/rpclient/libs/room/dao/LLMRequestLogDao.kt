@@ -39,7 +39,12 @@ interface LLMRequestLogDao : MutableDao<LLMRequestLog> {
     @Query("SELECT SUBSTR(CAST(responseJson AS BLOB), :start, :length) FROM llm_request_logs WHERE id = :id")
     suspend fun getResponseJsonChunk(id: Long, start: Int, length: Int): ByteArray?
 
-    /** 仅保留按时间倒序排列的最新 [maxCount] 条日志，淘汰其余更早记录。 */
+    /**
+     * 仅保留按时间倒序排列的最新 [maxCount] 条日志，淘汰其余更早记录。
+     *
+     * @param maxCount 自动淘汰后最多保留的记录数。
+     * @return 本次实际淘汰的日志数。
+     */
     @Query(
         """
         DELETE FROM llm_request_logs

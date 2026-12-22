@@ -46,7 +46,13 @@ internal class WebPageReader private constructor(
         private val mMetaUrl =
             Regex("""(?i)(og:(image|video|audio|url)(:url|:secure_url)?|twitter:(image|player)(:src)?)""")
 
-        /** 校验可移植的 CSS 子集，同时拒绝隐藏表单值和事件属性。 */
+        /**
+         * 校验可移植的 CSS 子集，同时拒绝隐藏表单值和事件属性。
+         *
+         * @param arguments 模型提供的读取选项。
+         * @param allowPrivateNetworkAccess 当前工具是否获准访问局域网。
+         * @return 通过校验的页面读取计划。
+         */
         fun parse(
             arguments: JsonObject,
             allowPrivateNetworkAccess: Boolean = false
@@ -82,7 +88,14 @@ internal class WebPageReader private constructor(
         }
     }
 
-    /** 优先返回资源元数据，正文与元素投影共享同一份响应。 */
+    /**
+     * 优先返回资源元数据，正文与元素投影共享同一份响应。
+     *
+     * @param payload 已获取的资源内容。
+     * @param session 当前回合共享的网页请求会话。
+     * @param html 用于提取网页内容的解析器。
+     * @return 符合当前读取方式和分页预算的结果。
+     */
     fun render(
         payload: ToolHttpPayload,
         session: WebToolSession,

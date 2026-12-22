@@ -37,12 +37,24 @@ data class PreparedHttpLogExport(
 
 /** 按冻结导出快照的 MIME 类型与建议文件名启动系统保存选择器。 */
 class CreateHttpLogDocumentContract : ActivityResultContract<PreparedHttpLogExport, Uri?>() {
-    /** 使用冻结快照的文件名与具体 MIME 打开系统文档保存器。 */
+    /**
+     * 使用冻结快照的文件名与具体 MIME 打开系统文档保存器。
+     *
+     * @param context 创建系统选择器的宿主环境。
+     * @param input 已固定文件名与类型的导出快照。
+     * @return 创建目标文档的系统请求。
+     */
     override fun createIntent(context: Context, input: PreparedHttpLogExport): Intent =
         ActivityResultContracts.CreateDocument(input.mimeType)
             .createIntent(context, input.fileName)
 
-    /** 仅在用户确认保存时返回目标 URI，取消返回 null。 */
+    /**
+     * 仅在用户确认保存时返回目标 URI，取消返回 null。
+     *
+     * @param resultCode 系统文档选择器的结果码。
+     * @param intent 选择器返回的数据。
+     * @return 用户确认的文档地址，取消时为空。
+     */
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
         if (resultCode == Activity.RESULT_OK) intent?.data else null
 }
@@ -192,7 +204,11 @@ class HttpLogExportRepository(
         }
     }
 
-    /** 清理取消或已失效的私有导出快照。 */
+    /**
+     * 清理取消或已失效的私有导出快照。
+     *
+     * @param token 待清理快照的任务标识。
+     */
     fun discard(token: String) {
         exportFile(token).delete()
     }
@@ -396,6 +412,7 @@ class HttpLogExportRepository(
         mediaType: MediaType?,
         encoding: String?,
     ): Pair<String, String> {
+        // 未解压时按传输编码选择后缀，不能让调用方误认成已解码的原文件。
         if (encoding == "gzip") return "gz" to "application/gzip"
         val type = mediaType?.type?.lowercase(Locale.US)
         val subtype = mediaType?.subtype?.lowercase(Locale.US)

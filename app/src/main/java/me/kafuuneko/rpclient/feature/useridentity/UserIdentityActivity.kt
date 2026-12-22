@@ -43,8 +43,14 @@ class UserIdentityActivity : CoreActivityWithEvent() {
         }
     }
 
+    /**
+     * 将页面的一次性事件交给宿主处理。
+     *
+     * @return 页面事件流。
+     */
     override fun getViewEventFlow() = mViewModel.viewEventFlow
 
+    /** 订阅页面状态，在退出状态下结束宿主。 */
     @Composable
     override fun ViewContent() {
         val uiState by mViewModel.uiStateFlow.collectAsState()
@@ -59,7 +65,11 @@ class UserIdentityActivity : CoreActivityWithEvent() {
         )
     }
 
-    /** 恢复待绑定头像的目标人设 ID，并触发页面状态初始化。 */
+    /**
+     * 恢复待绑定头像的目标人设 ID，并触发页面状态初始化。
+     *
+     * @param savedInstanceState 系统保留的宿主状态。
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mAvatarPersonaId =
@@ -68,18 +78,27 @@ class UserIdentityActivity : CoreActivityWithEvent() {
         mViewModel.emit(UserIdentityUiIntent.Init)
     }
 
-    /** 宿主重建时保留本次头像裁剪的目标人设归属。 */
+    /**
+     * 宿主重建时保留本次头像裁剪的目标人设归属。
+     *
+     * @param outState 用于恢复头像归属的状态容器。
+     */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putLong(KEY_AVATAR_PERSONA_ID, mAvatarPersonaId)
     }
 
+    /** 返回前台时重新同步其他页面可能修改的配置。 */
     override fun onResume() {
         super.onResume()
         mViewModel.emit(UserIdentityUiIntent.Resume)
     }
 
-    /** 处理打开系统图片选择器事件，其余公共事件交由基类分发。 */
+    /**
+     * 处理打开系统图片选择器事件，其余公共事件交由基类分发。
+     *
+     * @param viewEvent 人设页发出的宿主操作。
+     */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
         when (viewEvent) {
             is UserIdentityViewEvent.OpenAvatarPicker -> {

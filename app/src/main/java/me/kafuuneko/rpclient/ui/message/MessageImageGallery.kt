@@ -138,6 +138,7 @@ private fun SingleMessageImage(
     onInsertImageRef: ((String) -> Unit)?,
     emit: (MessageImageAction) -> Unit,
 ) {
+    // 按实际可用宽度计算展示比例，超长图保留顶部内容。
     val size = resolveImageSize(uuid = uuid, state = state)
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val layout = AdaptiveImageLayout.calculateSingle(
@@ -177,6 +178,7 @@ private fun TwoMessageImages(
     onInsertImageRef: ((String) -> Unit)?,
     emit: (MessageImageAction) -> Unit,
 ) {
+    // 两张图都为竖图时才切换双拼比例，避免横图被过度裁切。
     val sizes = ids.map { uuid -> resolveImageSize(uuid = uuid, state = state) }
     val allPortrait = sizes.all { size -> size != null && size.aspectRatio < 0.85f }
     val aspectRatio = if (allPortrait) 0.8f else 1f

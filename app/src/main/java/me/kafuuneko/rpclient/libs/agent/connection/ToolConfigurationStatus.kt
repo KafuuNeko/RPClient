@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailability
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailabilityState
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection

@@ -33,7 +33,12 @@ internal class LLMTokenUsageTrackingClient(
     private val mRepository: LLMTokenUsageRepository,
     private val mTokenizerRegistry: PromptTokenizerRegistry
 ) : LLMClient {
-    /** 工具用量包含 Schema、原生续接和系统指令，并关联本地运行。 */
+    /**
+     * 工具用量包含 Schema、原生续接和系统指令，并关联本地运行。
+     *
+     * @param request 带工具定义和已完成交换的生成请求。
+     * @return 通过协议终态校验的完整工具回合。
+     */
     override suspend fun generateToolTurn(request: LLMToolGenerationRequest): LLMToolTurn {
         val start = System.nanoTime()
         val turn = mDelegate.generateToolTurn(request)
@@ -41,7 +46,12 @@ internal class LLMTokenUsageTrackingClient(
         return turn
     }
 
-    /** 只有正常消费完整流后才保存用量，取消不制造成功记录。 */
+    /**
+     * 只有正常消费完整流后才保存用量，取消不制造成功记录。
+     *
+     * @param request 带工具定义和已完成交换的生成请求。
+     * @return 本轮的增量预览与最终结果事件流。
+     */
     override fun streamToolTurn(request: LLMToolGenerationRequest): Flow<LLMToolStreamEvent> =
         flow {
             val start = System.nanoTime()

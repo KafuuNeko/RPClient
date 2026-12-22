@@ -215,6 +215,7 @@ class MemoryCenterViewModel :
     /** 清空当前分页生效的全部检索与筛选条件。 */
     @UiIntentObserver(MemoryCenterUiIntent.ClearFilters::class)
     private fun onClearFilters() {
+        // 只清除当前页签的筛选条件，切换回其他页签仍保留原选择。
         val state = getOrNull<MemoryCenterUiState.Normal>() ?: return
         val updatedFilter = when (state.selectedTab) {
             MemoryCenterTab.Characters -> state.filter.copy(
@@ -426,6 +427,7 @@ class MemoryCenterViewModel :
         query: String,
         filter: MemoryCenterFilterState,
     ): List<MemoryCharacterItem> {
+        // 先按查询条件收窄角色范围，避免为不可见记录构造卡片。
         return mCharacters.asSequence()
             .filter { row ->
                 val matchesQuery = query.isEmpty() || row.name.contains(query, ignoreCase = true)
@@ -453,6 +455,7 @@ class MemoryCenterViewModel :
         query: String,
         filter: MemoryCenterFilterState,
     ): List<MemoryConversationItem> {
+        // 单聊的角色范围与记忆筛选同时生效，分组只包含命中项。
         return source.asSequence()
             .filter { row ->
                 val matchesCharacter = filter.filterCharacterId == null ||
@@ -473,6 +476,7 @@ class MemoryCenterViewModel :
     private fun buildSingleChatGroups(
         sessions: List<MemoryConversationItem>,
     ): List<MemorySingleChatGroup> {
+        // 先聚合筛选后的会话，分组计数必须与展开后的列表一致。
         return sessions.groupBy { session -> session.characterId }
             .map { (characterId, groupSessions) ->
                 MemorySingleChatGroup(
@@ -498,6 +502,7 @@ class MemoryCenterViewModel :
         query: String,
         filter: MemoryCenterFilterState,
     ): List<MemoryConversationItem> {
+        // 群聊独立判断记忆与召回状态，不套用单聊的角色条件。
         return source.asSequence()
             .filter { row ->
                 val matchesQuery = query.isEmpty() ||

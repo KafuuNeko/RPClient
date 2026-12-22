@@ -130,17 +130,29 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
     private fun onChangeName(intent: WorldBookEditUiIntent.ChangeName) =
         updateForm { copy(name = intent.value) }
 
-    /** 仅更新本书的覆盖策略，不改变设备授权。 */
+    /**
+     * 仅更新本书的覆盖策略，不改变设备授权。
+     *
+     * @param intent 当前世界书的向量召回策略。
+     */
     @UiIntentObserver(WorldBookEditUiIntent.SelectVectorMode::class)
     private fun onSelectVectorMode(intent: WorldBookEditUiIntent.SelectVectorMode) =
         updateForm { copy(vectorEnabled = intent.enabled) }
 
-    /** 保留输入中的小数，保存前再核对范围。 */
+    /**
+     * 保留输入中的小数，保存前再核对范围。
+     *
+     * @param intent 待校验的相似度阈值。
+     */
     @UiIntentObserver(WorldBookEditUiIntent.ChangeVectorThreshold::class)
     private fun onChangeVectorThreshold(intent: WorldBookEditUiIntent.ChangeVectorThreshold) =
         updateForm { copy(vectorThreshold = intent.value) }
 
-    /** 更新本书参与全局排名的候选上限。 */
+    /**
+     * 更新本书参与全局排名的候选上限。
+     *
+     * @param intent 当前世界书的候选数量上限。
+     */
     @UiIntentObserver(WorldBookEditUiIntent.ChangeVectorLimit::class)
     private fun onChangeVectorLimit(intent: WorldBookEditUiIntent.ChangeVectorLimit) =
         updateForm { copy(vectorLimit = intent.value) }

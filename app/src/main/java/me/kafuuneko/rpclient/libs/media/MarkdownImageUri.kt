@@ -95,7 +95,12 @@ object MarkdownImageUri {
         return "![$safeAlt]($destination)"
     }
 
-    /** 校验字符串是否为合法的 64 位小写 SHA-256 十六进制哈希。 */
+    /**
+     * 校验字符串是否为合法的 64 位小写 SHA-256 十六进制哈希。
+     *
+     * @param hash 待校验的图片内容哈希。
+     * @return 是否为支持的哈希格式。
+     */
     fun isValidSha256(hash: String): Boolean = mSha256Regex.matches(hash)
 
     /**

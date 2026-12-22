@@ -510,6 +510,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         persona: UserPersona? = null,
         enabled: Boolean? = null,
     ): Deferred<BuiltGenerationRequest>? {
+        // 仅对允许 Agent 接管的生成模式查询会话开关，普通续写沿用页面任务。
         mLastGenerationUsedAgent = target.generationMode.usesCharacterReplyTask() &&
             (enabled ?: (mChatRepository.getSessionById(target.sessionId)?.agentEnabled == true))
         if (!mLastGenerationUsedAgent) return null

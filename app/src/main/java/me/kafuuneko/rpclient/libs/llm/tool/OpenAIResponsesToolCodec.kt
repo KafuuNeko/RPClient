@@ -19,7 +19,13 @@ import me.kafuuneko.rpclient.utils.jsonObject
 
 /** Responses 使用完整本地历史，reasoning 与 encrypted_content 原样续接。 */
 internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
-    /** 将冻结工具和已完成交换按协议原序编码。 */
+    /**
+     * 将冻结工具和已完成交换按协议原序编码。
+     *
+     * @param payload 待补充协议字段的请求对象。
+     * @param request 冻结工具目录与历史交换的请求。
+     * @param image 按当前协议生成图片节点的编码函数。
+     */
     override fun extend(
         payload: JsonObject,
         request: LLMToolGenerationRequest,
@@ -77,7 +83,13 @@ internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
 
     }
 
-    /** 解析完整响应并保留原生续接载荷，终态由公共校验器复核。 */
+    /**
+     * 解析完整响应并保留原生续接载荷，终态由公共校验器复核。
+     *
+     * @param response 服务端返回的完整响应对象。
+     * @param model 请求使用的模型标识。
+     * @return 保留原生续接信息的工具回合。
+     */
     override fun decode(response: JsonObject, model: String): LLMToolTurn {
         response.checkError()
         val output = response.objects("output")
@@ -116,11 +128,23 @@ internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
         )
     }
 
-    /** 终态完整快照含全部原生 Item；中途增量不能自行拼造缺失签名。 */
+    /**
+     * 终态完整快照含全部原生 Item；中途增量不能自行拼造缺失签名。
+     *
+     * @return 仅供当前响应使用的事件聚合器。
+     */
     override fun stream(): ToolStreamAccumulator = object : ToolStreamAccumulator {
         private val mCommentary = mutableSetOf<Int>()
         private var mResult: JsonObject? = null
         override val isTerminal: Boolean get() = mResult != null
+
+        /**
+         * 从响应事件中提取可展示的增量信息。
+         *
+         * @param type 协议声明的事件类型。
+         * @param data 当前帧的结构化数据。
+         * @return 本帧可展示的增量事件。
+         */
         override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
             // 预览只提取可展示片段，最终调用参数仍以完成事件为准。
             val item = data.objectOrNull("item")
@@ -140,6 +164,12 @@ internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
             )
         }
 
+        /**
+         * 将当前协议帧并入本轮累积结果。
+         *
+         * @param type 协议声明的事件类型。
+         * @param data 当前帧的结构化数据。
+         */
         override fun accept(type: String, data: JsonObject) {
             data.checkError()
             if (type in setOf(
@@ -151,7 +181,12 @@ internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
                 data.objectOrNull("response") ?: throw LLMToolProtocolException("missing_response")
         }
 
-        /** 校验终态及未闭合块后生成可执行轮次。 */
+        /**
+         * 校验终态及未闭合块后生成可执行轮次。
+         *
+         * @param model 本次请求的模型标识。
+         * @return 按协议终态还原的完整工具回合。
+         */
         override fun finish(model: String): LLMToolTurn =
             decode(mResult ?: throw LLMToolProtocolException("stream_interrupted"), model)
     }

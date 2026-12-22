@@ -160,8 +160,20 @@ class WorldBookVectorTest {
             )
         }
 
-    private suspend fun awaitIdle(book: Long): VectorIndexStatus = withTimeout(8000) {
-        mIndex.statuses().first { it[book]?.running == false }.getValue(book)
+    /**
+     * 队列结束与 Room 发布新索引分别到达，等待两者同时满足断言。
+     *
+     * @param book 被观察的世界书。
+     * @param ready 已完成索引的条目数。
+     * @param pending 仍待索引的条目数。
+     */
+    private suspend fun awaitIndex(book: Long, ready: Int, pending: Int = 0) {
+        withTimeout(8000) {
+            mIndex.statuses().first { statuses ->
+                val status = statuses[book] ?: return@first false
+                !status.running && status.ready == ready && status.pending == pending && status.failed == 0
+            }
+        }
     }
 
     /** 同地址不同模型分别持有缓存；切换、删除和旧确认都不能静默改发正文。 */
@@ -172,7 +184,7 @@ class WorldBookVectorTest {
         val book = mBooks.createLorebook("port")
         val item = entry(book, "harbor")
         start(book)
-        assertEquals(1, awaitIdle(book).ready)
+        awaitIndex(book, ready = 1)
         val stale = mIndex.prepare(setOf(book), rebuild = true)
         val other = mRepository.saveProfile(
             source = original, options = mOptions.copy(name = "B", model = "alternate"),
@@ -185,16 +197,16 @@ class WorldBookVectorTest {
         // 创建新连接不改变默认项；切换后旧确认和新查询都不得提交。
         mRepository.select(first.revision, other)
         mIndex.start(stale)
-        assertEquals(1, awaitIdle(book).pending)
+        awaitIndex(book, ready = 0, pending = 1)
         assertFalse(mRepository.settings().preferences.enabled)
         assertFalse(recall(listOf(item)).queried)
         val second = mRepository.settings()
         mRepository.select(second.revision, original)
-        assertEquals(1, awaitIdle(book).ready)
+        awaitIndex(book, ready = 1)
         assertEquals(count, mRequests.size)
         // 手动重建会重送正文，删除默认连接后保留其他配置但不自动选中。
         mIndex.start(mIndex.prepare(setOf(book), rebuild = true))
-        assertEquals(1, awaitIdle(book).ready)
+        awaitIndex(book, ready = 1)
         assertEquals(count + 1, mRequests.size)
         mRepository.delete(mRepository.settings().revision, original)
         val catalog = mRepository.catalog()
@@ -215,16 +227,16 @@ class WorldBookVectorTest {
         val prefs = first.preferences.copy(enabled = false, autoIndex = true)
         mRepository.configure(prefs)
         mIndex.afterSave(book, a.id)
-        assertEquals(1, awaitIdle(book).ready)
+        awaitIndex(book, ready = 1, pending = 1)
         assertEquals(listOf("harbor"), mRequests.last())
         assertFalse(recall(listOf(a)).queried)
         // 同文复用，不补建未明确保存的条目。
         mIndex.afterSave(book, a.id)
-        assertEquals(1, awaitIdle(book).pending)
+        awaitIndex(book, ready = 1, pending = 1)
         val pending = mIndex.prepare(setOf(book), rebuild = false)
         mBooks.updateEntryContent(b.id, "changed")
         mIndex.start(pending)
-        assertEquals(1, awaitIdle(book).pending)
+        awaitIndex(book, ready = 1, pending = 1)
         assertEquals(2, mRequests.size)
         // 单本禁用既不发自动索引也不参与发言时的候选收集。
         val disabled = Lorebook(id = book, name = "port", vectorEnabled = false)
@@ -251,8 +263,8 @@ class WorldBookVectorTest {
         entry(first, "shared")
         entry(second, "shared")
         mIndex.start(mIndex.prepare(setOf(first, second), rebuild = false))
-        assertEquals(1, awaitIdle(first).ready)
-        assertEquals(1, awaitIdle(second).ready)
+        awaitIndex(first, ready = 1)
+        awaitIndex(second, ready = 1)
         assertEquals(2, mRequests.size)
         // 故障不能将未经验证的新服务发布成默认连接。
         mCode = 401

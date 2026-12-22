@@ -96,7 +96,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** 将 Compose 文本的网页点击交给当前页面的意图入口，拒绝非网页协议。 */
 internal class MarkdownUriHandler(private val mOnOpen: (String) -> Unit) : UriHandler {
-    /** 只转发经过校验的 HTTP(S) 地址。 */
+    /**
+     * 只转发经过校验的 HTTP(S) 地址。
+     *
+     * @param uri 用户点击的链接地址。
+     */
     override fun openUri(uri: String) {
         val url = uri.toHttpUrlOrNull() ?: return
         mOnOpen(url.toString())
@@ -716,6 +720,7 @@ private fun MarkdownImageErrorCard(
     onRetry: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    // 失败占位保留当前图片的操作入口，无法重试时不预留按钮空间。
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
@@ -785,6 +790,7 @@ private fun containsInlineImage(parts: List<MarkdownInline>): Boolean = parts.an
 
 /** 将混排的行内节点按出现顺序切分为文本段与独立图片段，保留外层文字样式。 */
 private fun splitInlineSegments(parts: List<MarkdownInline>): List<InlineRenderSegment> {
+    // 没有图片时直接保留原节点，含图片的嵌套样式才需要递归拆分。
     if (!containsInlineImage(parts)) return listOf(InlineRenderSegment.Text(parts))
     val result = mutableListOf<InlineRenderSegment>()
     val pendingText = mutableListOf<MarkdownInline>()

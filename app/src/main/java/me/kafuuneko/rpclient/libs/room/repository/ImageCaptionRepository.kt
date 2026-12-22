@@ -95,7 +95,12 @@ class ImageCaptionRepository(
     companion object {
         private const val MAX_LENGTH = 4096
 
-        /** 按 Unicode 码点计数，表情符号不拆成两个 UTF-16 代理项。 */
+        /**
+         * 按 Unicode 码点计数，表情符号不拆成两个 UTF-16 代理项。
+         *
+         * @param text 待保存的图片描述。
+         * @return 描述是否在允许的码点数内。
+         */
         fun isValidLength(text: String): Boolean = text.codePointCount(0, text.length) <= MAX_LENGTH
     }
 }

@@ -33,10 +33,12 @@ internal class AgentRequestPlanner(
 ) {
     /**
      * 检查策略、窗口和累计配额，决定当前发送版本。
+     *
      * @param initial 尚未过滤本批发现结果的检查点。
      * @param budget 运行与批次剩余配额。
      * @param policy 当前授权策略。
      * @param mustFinalize 重复读取等原因要求结束工具循环。
+     * @return 满足上下文窗口和运行配额的请求投影。
      */
     suspend fun plan(
         initial: AgentRuntimeCheckpoint,
@@ -71,7 +73,12 @@ internal class AgentRequestPlanner(
         return if (attempt.tokens <= limit) attempt else reply(reason)
     }
 
-    /** 用实际原生调用、最小配对结果和必留草稿核对外部派发后的正文成本。 */
+    /**
+     * 用实际原生调用、最小配对结果和必留草稿核对外部派发后的正文成本。
+     *
+     * @param checkpoint 包含待派发调用的运行检查点。
+     * @return 为最终回复至少需要保留的 Token 数。
+     */
     fun minimumReplyTokens(checkpoint: AgentRuntimeCheckpoint): Long {
         val plan = mComposer.requiredPlan(checkpoint.plan)
         val request = mComposer.request(plan, LLMToolChoice.None).copy(

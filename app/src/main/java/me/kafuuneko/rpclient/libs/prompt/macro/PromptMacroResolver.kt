@@ -36,7 +36,7 @@ class PromptMacroResolver(
             userName = context.userName,
             characterName = context.character.name,
             messageImageHashes = context.messageImages.mapValues { (_, references) ->
-                references.map { reference -> reference.hash }
+                PromptLocalImageResolver.hashesByPosition(references)
             },
         ),
         original: String = template,
@@ -76,7 +76,7 @@ class PromptMacroResolver(
             if (message == null) return ""
             return PromptLocalImageResolver.replaceLocalImagesWithPlaceholders(
                 content = message.content,
-                imageHashes = context.messageImages[message.id].orEmpty().map { it.hash },
+                imageHashes = PromptLocalImageResolver.hashesByPosition(context.messageImages[message.id].orEmpty()),
             )
         }
         // 装配基础环境与上下文变量字典

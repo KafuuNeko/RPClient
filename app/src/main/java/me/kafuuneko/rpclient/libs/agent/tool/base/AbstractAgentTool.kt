@@ -29,7 +29,11 @@ abstract class AbstractAgentTool(
     final override suspend fun isEnabled(): Boolean =
         mAvailability.state() != ToolAvailabilityState.Revoked
 
-    /** 缺少凭据等可恢复状态不会占用可调用工具的目录位置。 */
+    /**
+     * 缺少凭据等可恢复状态不会占用可调用工具的目录位置。
+     *
+     * @return 工具是否具备加入本次目录的条件。
+     */
     final override suspend fun isReady(): Boolean =
         mAvailability.state() == ToolAvailabilityState.Ready
 

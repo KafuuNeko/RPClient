@@ -1209,6 +1209,19 @@ internal suspend fun AgentRunDao.invalidateWaitingForHistoryChange(conversation:
 }
 
 /**
+ * 在静音事务内释放当前提问者的检查点，迟到的回答不能再派发工具。
+ *
+ * @param groupId 发生静音操作的群聊。
+ * @param characterId 被静音的角色。
+ */
+internal suspend fun AgentRunDao.cancelWaitingForMutedSpeaker(groupId: Long, characterId: Long) {
+    val run = activeRun(ConversationRef.Group(groupId).key) ?: return
+    if (run.state == AgentRunState.WaitingForUser && run.characterId == characterId) cancelActiveRun(
+        run
+    )
+}
+
+/**
  * 递增世代使迟到的回答失效，再释放当前运行占用。
  * @param run 事务内读取的活动运行。
  */

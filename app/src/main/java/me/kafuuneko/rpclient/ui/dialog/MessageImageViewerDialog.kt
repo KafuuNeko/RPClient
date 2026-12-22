@@ -199,6 +199,7 @@ fun MarkdownImageViewerDialog(
     alt: String = "",
     onDismiss: () -> Unit,
 ) {
+    // 预览身份跟随图片目标变化，切换图片时重新生成查看状态。
     val preview = remember(target, alt) {
         ImagePreviewState(
             ids = emptyList(),
@@ -463,6 +464,7 @@ private fun ImageViewerCanvas(
 /** 全屏查看器加载中占位。 */
 @Composable
 private fun ImageViewerLoadingState() {
+    // 加载期间维持全屏查看位置，避免底层消息重新参与布局。
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -483,6 +485,7 @@ private fun ImageViewerLoadingState() {
 /** 全屏查看器缺图或加载失败占位。 */
 @Composable
 private fun ImageViewerErrorState() {
+    // 资源不可用时仍保留全屏容器，用户可沿原路径退出查看。
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),

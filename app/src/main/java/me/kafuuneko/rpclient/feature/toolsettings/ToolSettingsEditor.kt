@@ -191,7 +191,12 @@ class ToolSettingsEditor(
         mConfigurations.save(toolDraft(draft))
     }
 
-    /** 预览与保存使用相同的请求和映射，未选中的格式不参与验证。 */
+    /**
+     * 预览与保存使用相同的请求和映射，未选中的格式不参与验证。
+     *
+     * @param draft 编辑器当前的请求与响应映射草稿。
+     * @return 可供预览和保存的工具定义。
+     */
     fun toolDraft(draft: ToolSettingsDialogState.ToolEditor): ToolDefinition {
         val mappingJson = if (draft.kind == HttpToolKind.ReadUrl) "{}" else {
             HttpToolConfigCodec.encode(responseMapping(draft))
@@ -255,6 +260,7 @@ class ToolSettingsEditor(
 
     /** 避免重名输出字段在构造映射时被静默覆盖。 */
     private fun HtmlDraft.toExtraction(): HtmlExtraction {
+        // 先规范化输出字段名，再根据数量变化识别被映射覆盖的重名项。
         val output = fields.associate { (name, rule) ->
             name.trim() to rule.copy(
                 selector = rule.selector.trim(),

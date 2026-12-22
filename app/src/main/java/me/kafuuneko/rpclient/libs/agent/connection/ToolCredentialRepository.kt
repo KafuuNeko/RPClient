@@ -17,7 +17,7 @@ import me.kafuuneko.rpclient.libs.security.DeviceKey
 /**
  * HTTP 工具凭据的本机存储边界。
  * - Keystore 生成随机 IV 的 AES-GCM 密钥，引用作为 AAD 防止密文调包。
- * - 密文仅写 noBackupFilesDir；配置、导出和运行快照只保存不可重用的引用。
+ * - 密文保存在应用本机目录，完整恢复后可通过原引用继续使用同一安装中的凭据。
  */
 class ToolCredentialRepository private constructor(private val mDirectory: File) {
     constructor(context: Context) : this(File(context.noBackupFilesDir, "tool_credentials"))
@@ -73,7 +73,7 @@ class ToolCredentialRepository private constructor(private val mDirectory: File)
                 require(target.baseFile.length() <= 16_384) { "Invalid credential size" }
                 val bytes = target.readFully()
                 require(bytes.size >= 30 && bytes[0].toInt() == 1 && bytes[1].toInt() == 12) { "Invalid credential envelope" }
-                // 读取不生成替代密钥，重装或整库恢复后必须由用户重新绑定。
+                // 同设备恢复沿用现有密钥和密文。重装或换机后若缺失密钥，读取时不生成替代密钥。
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(
                     Cipher.DECRYPT_MODE,

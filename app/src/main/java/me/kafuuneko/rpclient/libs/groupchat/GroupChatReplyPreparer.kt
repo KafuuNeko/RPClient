@@ -144,43 +144,39 @@ class GroupChatReplyPreparer(
         }
         // 构建多角色群聊 Prompt 请求
         // 历史补齐只重新计量请求，不重复召回世界书、记忆或更换预设。
+        val build = mPromptBuilder.prepareImageBuild(
+            preferences = templates,
+            context = GroupChatPromptContext(
+                normalMemory = normalMemory,
+                vectorRecall = vectorRecall,
+                persona = data.persona,
+                session = data.session,
+                members = data.members,
+                speaker = speaker.character,
+                messages = data.messages,
+                protectedUserMessageId = triggerUserMessageId,
+                publishedMessageIds = publishedMessageIds,
+                totalMessageCount = promptData.totalMessageCount,
+                summary = data.summary?.content.orEmpty(),
+                candidateLorebookEntries = lorebookContext.entries,
+                candidateLorebooks = lorebookContext.lorebooks,
+                recursiveScanningLorebookIds = lorebookContext.recursiveLorebookIds,
+                provider = provider,
+                generationMode = generationMode,
+                regexScripts = scripts,
+                userWritingDraft = userWritingDraft,
+                isReplayingTurn = replacingReply != null ||
+                    generationMode == GroupChatGenerationMode.Regenerate,
+            ),
+        )
         val prepared = mCaptions.prepare(
             messages = promptData.messageImages,
             provider = provider,
             templates = templates,
             newUserMessageId = triggerUserMessageId,
             selected = { result: GroupChatPromptBuildResult -> result.retainedDrafts.retainedHistoryIds() },
-        ) { imageReferences ->
-            withContext(Dispatchers.Default) {
-                mPromptBuilder.buildWithMetadata(
-                    preferences = templates,
-                    context = GroupChatPromptContext(
-                        normalMemory = normalMemory,
-                        vectorRecall = vectorRecall,
-                        persona = data.persona,
-                        session = data.session,
-                        members = data.members,
-                        speaker = speaker.character,
-                        messages = data.messages,
-                        imageCaptions = imageReferences.captions,
-                        messageImages = imageReferences.references,
-                        unavailableImages = imageReferences.unavailable,
-                        protectedUserMessageId = triggerUserMessageId,
-                        publishedMessageIds = publishedMessageIds,
-                        totalMessageCount = promptData.totalMessageCount,
-                        summary = data.summary?.content.orEmpty(),
-                        candidateLorebookEntries = lorebookContext.entries,
-                        candidateLorebooks = lorebookContext.lorebooks,
-                        recursiveScanningLorebookIds = lorebookContext.recursiveLorebookIds,
-                        provider = provider,
-                        generationMode = generationMode,
-                        regexScripts = scripts,
-                        userWritingDraft = userWritingDraft,
-                        isReplayingTurn = replacingReply != null ||
-                            generationMode == GroupChatGenerationMode.Regenerate,
-                    ),
-                )
-            }
+        ) { images ->
+            withContext(Dispatchers.Default) { build(images) }
         }
         val buildResult = prepared.result
         PreparedGroupRequest(

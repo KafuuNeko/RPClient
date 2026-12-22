@@ -66,6 +66,12 @@ internal class McpTransport(
     private val mLogs: HttpLogInterceptor? = null,
 ) {
     private val mLocalHttpDns = object : Dns {
+        /**
+         * 在建立连接前对每个解析结果检查传输限制。
+         *
+         * @param hostname 目标服务域名。
+         * @return 通过地址校验的解析结果。
+         */
         override fun lookup(hostname: String): List<InetAddress> =
             Dns.SYSTEM.lookup(hostname).also { addresses ->
                 addresses.forEach(mEndpoint::checkTransport)
@@ -199,13 +205,26 @@ internal class McpTransport(
         val call = client.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
+            /**
+             * 仅向仍在等待的调用方报告传输失败。
+             *
+             * @param call 失败的请求。
+             * @param e 网络层报告的异常。
+             */
             override fun onFailure(call: Call, e: IOException) {
                 if (!continuation.isCancelled) {
                     continuation.resumeWithException(e)
                 }
             }
 
+            /**
+             * 处理服务端响应并协调取消与资源释放。
+             *
+             * @param call 对应的 MCP 请求。
+             * @param response 服务端返回的传输响应。
+             */
             override fun onResponse(call: Call, response: Response) {
+                // 由回调负责消费并释放响应，协程取消时也不会遗留打开的连接。
                 try {
                     val result = response.use {
                         read(
@@ -339,6 +358,7 @@ internal class McpTransport(
          *
          * @param message 待发送的 JSON-RPC 消息。
          * @param headers 可选的附加协议请求头。
+         * @param maxResponseBytes 本次调用允许消费的最大响应字节数。
          * @return 匹配的 JSON-RPC 响应，通知消息返回空载荷。
          */
         suspend fun send(
@@ -485,12 +505,24 @@ internal class McpTransport(
             val call = mPostClient.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
+                /**
+                 * 仅向仍在等待的调用方报告传输失败。
+                 *
+                 * @param call 失败的请求。
+                 * @param e 网络层报告的异常。
+                 */
                 override fun onFailure(call: Call, e: IOException) {
                     if (!continuation.isCancelled) {
                         continuation.resumeWithException(e)
                     }
                 }
 
+                /**
+                 * 在回调内处理旧版流式传输的响应，避免取消时泄漏连接。
+                 *
+                 * @param call 当前传输请求。
+                 * @param response 服务端返回的响应。
+                 */
                 override fun onResponse(call: Call, response: Response) {
                     // 响应体的所有权留在回调内，取消与正常完成竞争时也要及时关闭。
                     try {
@@ -578,9 +610,32 @@ internal class McpTransport(
             // 请求体与当前会话绑定，发送过程中不能重新读取已变更的配置。
             val bytes = message.toString().toByteArray(Charsets.UTF_8)
             val body = object : RequestBody() {
+                /**
+                 * 声明协议消息使用的媒体类型。
+                 *
+                 * @return 请求的 JSON 媒体类型。
+                 */
                 override fun contentType() = JSON_MEDIA_TYPE
+
+                /**
+                 * 按编码后的内容计算传输长度。
+                 *
+                 * @return 请求体的实际字节数。
+                 */
                 override fun contentLength() = bytes.size.toLong()
+
+                /**
+                 * 禁止网络层自动重放带副作用的调用。
+                 *
+                 * @return 请求体是否只允许派发一次。
+                 */
                 override fun isOneShot() = true
+
+                /**
+                 * 原样写出已经编码的协议消息。
+                 *
+                 * @param sink 当前请求的输出缓冲区。
+                 */
                 override fun writeTo(sink: BufferedSink) {
                     sink.write(bytes)
                 }

@@ -41,20 +41,33 @@ internal class AgentRequestBudget(
     val tokenLimitReason =
         if (mBatchTokens < mRunTokens) AgentRequestDecision.GroupLimit else AgentRequestDecision.RunLimit
 
-    /** 本次正文必须同时满足两个账本以及单请求窗口。 */
+    /**
+     * 本次正文必须同时满足两个账本以及单请求窗口。
+     *
+     * @param plan 当前运行的请求计划。
+     * @return 此轮正文请求可用的 Token 上限。
+     */
     fun replyLimit(plan: AgentTurnPlan): Int =
         minOf(plan.window.toLong(), remaining - plan.outputLimit).toInt()
 
     /**
      * 为工具轮和下一次最小正文分别保留输出，并为新增的配对交换留出输入空间。
+     *
+     * @param plan 当前运行的请求计划。
      * @param finalInput 已有交换和必留内容在收尾协议中的成本。
+     * @return 预留收尾成本后的工具请求上限。
      */
     fun toolLimit(plan: AgentTurnPlan, finalInput: Long): Int {
         val available = remaining - plan.outputLimit * 2L - finalInput
         return minOf(plan.window.toLong(), available).toInt() - EXCHANGE_RESERVE
     }
 
-    /** 窗口不足和累计配额不足需要不同的恢复操作。 */
+    /**
+     * 窗口不足和累计配额不足需要不同的恢复操作。
+     *
+     * @param plan 本轮请求计划。
+     * @param input 实际输入的 Token 成本。
+     */
     fun requireReply(plan: AgentTurnPlan, input: Long) {
         if (input > plan.window) throw PromptBudgetExceededException(
             requiredTokens = input.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),

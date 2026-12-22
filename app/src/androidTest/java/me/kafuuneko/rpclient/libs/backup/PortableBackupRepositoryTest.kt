@@ -373,9 +373,9 @@ class PortableBackupRepositoryTest {
         )
     }
 
-    /** 完整恢复撤销活动运行并清空旧检查点，保留配置、策略和剧情但不恢复凭据。 */
+    /** 同一安装内完整恢复保留 HTTP 凭据与业务配置，撤销活动运行并清空旧检查点。 */
     @Test
-    fun httpConfigurationRestoreStopsRunsAndExcludesLocalCredentials() = runBlocking {
+    fun sameDeviceRestoreStopsRunsAndRetainsHttpCredentials() = runBlocking {
         val application = koinApplication {
             androidContext(context)
             modules(createAppModules(), module {
@@ -457,23 +457,26 @@ class PortableBackupRepositoryTest {
                     expiresAt = System.currentTimeMillis() + 60_000
                 )
             )
-            // 等待回答的运行可备份其摘要，原始检查点与本机凭据不可移植。
+            // 完整备份保留连接引用，恢复时仍可读取同一安装中的密文。
             val archive = File(root, "http-agent.zip")
             val backup = koin.get<PortableBackupRepository>()
             backup.exportArchive(Uri.fromFile(archive))
             ZipFile(archive).use { zip ->
                 zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
-                    assertFalse(entry.name.contains("tool_credentials") || entry.name.contains("agent_checkpoints"))
+                    assertFalse(entry.name.contains("agent_checkpoints"))
                     val text = zip.getInputStream(entry).bufferedReader().use { it.readText() }
-                    assertFalse(text.contains("private-http-fixture-key") || text.contains("private-checkpoint-fixture"))
+                    assertFalse(text.contains("private-checkpoint-fixture"))
                 }
             }
-            credentials.delete(reference)
             backup.restoreArchive(Uri.fromFile(archive))
             openPrimaryDatabase()
             assertEquals(connection, primary.getToolConfigDao().connection(connection.id))
             assertEquals(tool.id, primary.getToolConfigDao().tools().single().id)
-            assertNull(credentials.read(reference))
+            val restoredCredentials = ToolCredentialRepository(context)
+            assertEquals("private-http-fixture-key", restoredCredentials.read(reference))
+            // 引用本身不能重建已经删除的本机密文。
+            credentials.delete(reference)
+            assertNull(restoredCredentials.read(reference))
             val restored = requireNotNull(primary.getAgentRunDao().run(token.runId))
             assertEquals(AgentRunState.Interrupted, restored.state)
             assertNull(restored.activeConversationKey)

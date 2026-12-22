@@ -1400,6 +1400,7 @@ private fun VectorInspectionPill(
     color: Color,
     showDot: Boolean,
 ) {
+    // 状态文字与圆点同时保留，避免仅靠颜色区分召回结果。
     Surface(
         shape = RoundedCornerShape(7.dp),
         color = color.copy(alpha = 0.12f),

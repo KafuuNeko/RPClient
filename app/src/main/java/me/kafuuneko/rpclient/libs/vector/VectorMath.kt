@@ -99,7 +99,12 @@ internal class VectorRanking(
     private val mBookHeaps = mutableMapOf<Long, PriorityQueue<Hit>>()
     private val mValues = FloatArray(mQuery.size)
 
-    /** 拒绝损坏的长度、维度、非有限数和非单位向量。 */
+    /**
+     * 拒绝损坏的长度、维度、非有限数和非单位向量。
+     *
+     * @param row 当前内容的向量缓存。
+     * @param ids 共享该正文的候选条目标识。
+     */
     fun accept(row: CachedEmbedding, ids: List<Long>) {
         if (row.dimension !in 1..MAX_DIMENSION || row.dimension != mQuery.size ||
             row.vectorBlob.size != row.dimension * 4
@@ -134,7 +139,11 @@ internal class VectorRanking(
         if (heap.size > limit) heap.poll()
     }
 
-    /** 返回相似度降序、ID 升序的稳定快照。 */
+    /**
+     * 返回相似度降序、ID 升序的稳定快照。
+     *
+     * @return 按相似度排序的条目得分。
+     */
     fun result(): Map<Long, Double> =
         (mHeap + mBookHeaps.values.flatten()).sortedWith(mOrder.reversed())
             .take(mLimit).associate { it.id to it.score }

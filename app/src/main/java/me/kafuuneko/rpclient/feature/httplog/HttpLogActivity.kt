@@ -37,14 +37,22 @@ class HttpLogActivity : CoreActivityWithEvent() {
     /** 收集页面的一次性复制、导出、跳转与错误提示事件。 */
     override fun getViewEventFlow() = mViewModel.viewEventFlow
 
-    /** 初始化历史列表并恢复未完成的导出任务标识。 */
+    /**
+     * 初始化历史列表并恢复未完成的导出任务标识。
+     *
+     * @param savedInstanceState 系统保留的宿主状态。
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         mPendingExportToken = savedInstanceState?.getString(EXPORT_TOKEN)
         super.onCreate(savedInstanceState)
         mViewModel.emit(HttpLogUiIntent.Init)
     }
 
-    /** 仅保存随机导出任务标识用于承接系统回调，不保存任何原始日志内容。 */
+    /**
+     * 仅保存随机导出任务标识用于承接系统回调，不保存任何原始日志内容。
+     *
+     * @param outState 用于恢复导出任务标识的状态容器。
+     */
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(EXPORT_TOKEN, mPendingExportToken)
         super.onSaveInstanceState(outState)
@@ -63,7 +71,11 @@ class HttpLogActivity : CoreActivityWithEvent() {
         )
     }
 
-    /** 处理剪贴板复制、系统文件导出与 JSON 分层查看器导航，不把原始数据写入系统状态。 */
+    /**
+     * 处理剪贴板复制、系统文件导出与 JSON 分层查看器导航，不把原始数据写入系统状态。
+     *
+     * @param viewEvent 详情页发出的系统操作请求。
+     */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
         // 系统保存器异常无法拉起时立即通知 ViewModel 清理冻结快照并恢复状态。
         when (viewEvent) {

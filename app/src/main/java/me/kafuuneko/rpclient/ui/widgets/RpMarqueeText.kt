@@ -103,6 +103,7 @@ fun RpMarqueeText(
 @Preview(name = "Marquee text", showBackground = true, widthDp = 220)
 @Composable
 private fun RpMarqueeTextPreview() {
+    // 用超出单行宽度的文本检查滚动和裁剪效果。
     AppTheme(dynamicColor = false) {
         Column(
             modifier = Modifier.padding(16.dp),

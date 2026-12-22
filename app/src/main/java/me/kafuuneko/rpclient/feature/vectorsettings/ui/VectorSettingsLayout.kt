@@ -130,12 +130,18 @@ import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 
-/** 向量化 API 管理与统一世界书设置主入口，遵循项目卡片与壁纸透明画布规范。 */
+/**
+ * 向量化 API 管理与统一世界书设置主入口，遵循项目卡片与壁纸透明画布规范。
+ *
+ * @param uiState 端点、召回、预算与弹窗状态。
+ * @param emit 把配置操作转交页面处理。
+ */
 @Composable
 fun VectorSettingsLayout(
     uiState: VectorSettingsUiState,
     emit: Intent.() -> Unit,
 ) {
+    // 退出过渡继续显示最后的页面快照，不再接收编辑操作。
     BackHandler(enabled = uiState is Normal) { Intent.Back.emit() }
     when (uiState) {
         VectorSettingsUiState.None -> Unit
@@ -156,6 +162,7 @@ private fun SettingsContent(
     state: Normal,
     emit: Intent.() -> Unit,
 ) {
+    // 概览、服务管理和端点编辑复用宿主，标题与操作必须跟随当前页面。
     val titleRes = when (state.page) {
         VectorPage.Recall -> R.string.settings_world_book_title
         VectorPage.Profiles -> R.string.vector_manager
@@ -247,6 +254,7 @@ private fun LazyListScope.profileItems(
     state: Normal,
     emit: Intent.() -> Unit,
 ) {
+    // 加载过程中暂不展示空态，避免把尚未返回的列表误认为未配置。
     if (state.profiles.isEmpty() && !state.busy) {
         item(key = "vector_profiles_empty") {
             EmptyVectorProfilesCard(
@@ -274,6 +282,7 @@ private fun EmptyVectorProfilesCard(
     enabled: Boolean,
     onCreate: () -> Unit,
 ) {
+    // 空列表保留添加入口，首次配置无需先选择默认服务。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -585,6 +594,7 @@ private fun WorldBookBudgetCard(
     budget: VectorWorldBookBudgetState,
     emit: Intent.() -> Unit,
 ) {
+    // 上限为零时仅使用比例预算，避免将零显示成完全禁用。
     val capLabel = if (budget.budgetCap == 0) {
         stringResource(R.string.settings_world_info_cap_unlimited)
     } else {
@@ -860,6 +870,7 @@ private fun EndpointField(
     busy: Boolean,
     emit: Intent.() -> Unit,
 ) {
+    // 地址字段沿用 URI 输入方式，其他字段根据内容选择键盘。
     val keyboardType = when (field) {
         VectorField.Url -> KeyboardType.Uri
         VectorField.Dimensions -> KeyboardType.Number
@@ -882,6 +893,7 @@ private fun EndpointField(
 
 @Composable
 private fun VectorFailureCard(message: String) {
+    // 错误信息保留在设置区域，便于对照当前连接修改参数。
     AppSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -905,6 +917,7 @@ private fun VectorStatusPill(
     text: String,
     color: Color,
 ) {
+    // 状态色同时用于圆点和底色，文字保留可读的状态说明。
     AppSurface(
         shape = RoundedCornerShape(8.dp),
         color = color.copy(alpha = 0.12f),
@@ -940,6 +953,7 @@ private fun VectorActionPill(
     emphasized: Boolean,
     onClick: () -> Unit,
 ) {
+    // 区分主要操作与次要操作，禁用时仍保留按钮的布局位置。
     val containerColor = if (emphasized) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
     } else {
@@ -1193,6 +1207,7 @@ private fun WorldBookHelpEntry(
     title: String,
     description: String,
 ) {
+    // 解释文字独占一行，长说明不会挤压配置名称。
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = title,
@@ -1213,6 +1228,7 @@ private fun VectorNumericDialog(
     dialog: VectorDialog.EditNumeric,
     emit: Intent.() -> Unit,
 ) {
+    // 预算上限与召回参数共用编辑器，取值范围由当前参数决定。
     val parameter = dialog.parameter
     val titleRes = when (parameter) {
         VectorRecallParameter.BudgetCap -> R.string.world_info_budget_cap
@@ -1323,6 +1339,7 @@ private fun CredentialsDialog(emit: Intent.() -> Unit) {
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun VectorSettingsRecallPreview() {
+    // 预览同时显示预算和召回设置，检查同一页面内两组参数的层级。
     AppTheme(dynamicColor = false) {
         VectorSettingsLayout(
             uiState = Normal(

@@ -15,7 +15,11 @@ import me.kafuuneko.rpclient.libs.character.vectorStrategy
 class WorldBookVectorMigration : AutoMigrationSpec {
     private val mJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
 
-    /** 在结构迁移的同一事务内恢复旧条目的策略，不访问任何设备端点。 */
+    /**
+     * 在结构迁移的同一事务内恢复旧条目的策略，不访问任何设备端点。
+     *
+     * @param db 执行本次迁移的数据库连接。
+     */
     override fun onPostMigrate(db: SupportSQLiteDatabase) {
         var last = Long.MIN_VALUE
         while (true) {

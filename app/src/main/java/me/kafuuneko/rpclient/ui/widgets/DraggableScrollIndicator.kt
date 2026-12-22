@@ -49,6 +49,12 @@ fun Modifier.draggableScrollIndicator(
             override val maxValue get() = state.maxValue
             override val viewportSize get() = state.viewportSize
             override val isScrolling get() = state.isScrollInProgress
+
+            /**
+             * 把拖动位置同步到当前滚动容器。
+             *
+             * @param offset 目标滚动偏移量。
+             */
             override suspend fun scrollTo(offset: Int) {
                 state.scrollTo(offset)
             }
@@ -63,6 +69,12 @@ internal interface PixelScrollIndicatorState {
     val maxValue: Int
     val viewportSize: Int
     val isScrolling: Boolean
+
+    /**
+     * 将滚动指示器定位到对应的内容位置。
+     *
+     * @param offset 目标滚动偏移量。
+     */
     suspend fun scrollTo(offset: Int)
 }
 

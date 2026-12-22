@@ -32,7 +32,12 @@ internal class NativeToolTurnClient(
     private val mImages: MessageImageRuntime?,
     private val mCapabilities: ImageInputCapabilityResolver,
 ) {
-    /** 非流式工具响应必须完整通过协议终态校验。 */
+    /**
+     * 非流式工具响应必须完整通过协议终态校验。
+     *
+     * @param request 带工具定义和已完成交换的生成请求。
+     * @return 通过协议终态校验的完整工具回合。
+     */
     suspend fun generate(request: LLMToolGenerationRequest): LLMToolTurn {
         val model = request.base.model ?: mProvider.model
         val http = prepare(request, false)
@@ -67,7 +72,12 @@ internal class NativeToolTurnClient(
         }
     }
 
-    /** 分片只用于预览，整轮 Finished 在协议终态确认后唯一发送。 */
+    /**
+     * 分片只用于预览，整轮 Finished 在协议终态确认后唯一发送。
+     *
+     * @param request 带工具定义和已完成交换的生成请求。
+     * @return 本轮的增量预览与最终结果事件流。
+     */
     fun stream(request: LLMToolGenerationRequest): Flow<LLMToolStreamEvent> = flow {
         val model = request.base.model ?: mProvider.model
         val http = prepare(request, true)

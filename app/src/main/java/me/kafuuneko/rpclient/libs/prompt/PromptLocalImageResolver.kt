@@ -67,14 +67,14 @@ internal object PromptLocalImageResolver {
             refCountByAttachment[attachmentIndex] = (refCountByAttachment[attachmentIndex] ?: 0) + 1
         }
 
-        // 先前置未被正文引用的附件，并分配与最终发送序列一致的 1-based 图片序号。
+        // 全原图消息按发送顺序编号，混发时保留描述区已占用的附件位置。
         val blocks = mutableListOf<LLMContentBlock>()
         val sentOrdinalByAttachment = mutableMapOf<Int, Int>()
         var nextOrdinal = 1
         images.forEachIndexed { index, reference ->
             if (index !in refCountByAttachment) {
-                blocks += LLMContentBlock.Image(reference)
-                sentOrdinalByAttachment[index] = nextOrdinal
+                blocks += reference.asImageBlock()
+                sentOrdinalByAttachment[index] = reference.originalOrdinal ?: nextOrdinal
                 nextOrdinal += 1
             }
         }
@@ -118,16 +118,16 @@ internal object PromptLocalImageResolver {
                 trimLeadingAfterImage = false
                 return@forEach
             }
-            val ordinal = nextOrdinal
+            val ordinal = images[attachmentIndex].originalOrdinal ?: nextOrdinal
             nextOrdinal += 1
             sentOrdinalByAttachment[attachmentIndex] = ordinal
             val cleanAlt = sanitizeAlt(span.alt)
             val isReferencedMultipleTimes = (refCountByAttachment[attachmentIndex] ?: 0) > 1
-            if (cleanAlt.isNotEmpty() || isReferencedMultipleTimes) {
+            if (cleanAlt.isNotEmpty() || isReferencedMultipleTimes || images[attachmentIndex].originalOrdinal != null) {
                 textBuffer.append(formatImagePlaceholder(ordinal = ordinal, alt = cleanAlt))
             }
             flushTextBeforeImage()
-            blocks += LLMContentBlock.Image(images[attachmentIndex])
+            blocks += images[attachmentIndex].asImageBlock()
             hasInlineImages = true
             trimLeadingAfterImage = true
         }
@@ -146,6 +146,26 @@ internal object PromptLocalImageResolver {
             text = projectedText,
             hasInlineImages = hasInlineImages,
         )
+    }
+
+    /** 序号只用于当前正文排版，不能改变 Agent 后续按资源去重的结果。 */
+    private fun LLMImageReference.asImageBlock(): LLMContentBlock.Image =
+        LLMContentBlock.Image(if (originalOrdinal == null) this else copy(originalOrdinal = null))
+
+    /**
+     * 为纯文本宏保留与多模态请求一致的附件位置，描述占用的位置不再匹配原图。
+     *
+     * @param images 当前消息待发送的原图。
+     * @return 按附件序号排列的哈希，描述位置留空。
+     */
+    internal fun hashesByPosition(images: List<LLMImageReference>): List<String?> {
+        if (images.isEmpty()) return emptyList()
+        val size = images.last().originalOrdinal ?: images.size
+        val hashes = MutableList<String?>(size) { null }
+        images.forEachIndexed { index, image ->
+            hashes[(image.originalOrdinal ?: (index + 1)) - 1] = image.hash
+        }
+        return hashes
     }
 
     /**
@@ -193,11 +213,12 @@ internal object PromptLocalImageResolver {
         content: String,
         images: List<LLMImageReference>,
     ): ResolvedPromptImageContent {
+        // 没有行内引用时附件统一前置，纯图消息不额外生成空文本块。
         val blocks: List<LLMContentBlock> = if (images.isEmpty()) {
             listOf(LLMContentBlock.Text(content))
         } else {
             buildList(images.size + 1) {
-                images.forEach { reference -> add(LLMContentBlock.Image(reference)) }
+                images.forEach { reference -> add(reference.asImageBlock()) }
                 if (content.isNotBlank()) {
                     add(LLMContentBlock.Text(content))
                 }

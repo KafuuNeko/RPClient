@@ -86,6 +86,7 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
 
     /** 按实际授权来源生成短枚举，避免将每家服务的说明、映射和连接重复发给模型。 */
     internal fun definition(base: AgentToolDefinition): AgentToolDefinition {
+        // 仅列出本轮可用的来源标识，避免模型选择未授权的搜索服务。
         val parameters = ToolSchema(
             type = ToolSchema.Type.Object,
             properties = mapOf(

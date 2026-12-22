@@ -15,8 +15,14 @@ import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 class ImageSendActivity : CoreActivityWithEvent() {
     private val mViewModel by viewModels<ImageSendViewModel>()
 
+    /**
+     * 将页面的一次性事件交给宿主处理。
+     *
+     * @return 页面事件流。
+     */
     override fun getViewEventFlow() = mViewModel.viewEventFlow
 
+    /** 订阅页面状态，在退出状态下结束宿主。 */
     @Composable
     override fun ViewContent() {
         val uiState by mViewModel.uiStateFlow.collectAsState()
@@ -31,11 +37,17 @@ class ImageSendActivity : CoreActivityWithEvent() {
         )
     }
 
+    /** 返回前台时重新同步其他页面可能修改的配置。 */
     override fun onResume() {
         super.onResume()
         mViewModel.emit(ImageSendUiIntent.RefreshCaptionModels)
     }
 
+    /**
+     * 通知页面初始化已有设置。
+     *
+     * @param savedInstanceState 系统保留的宿主状态。
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mViewModel.emit(ImageSendUiIntent.Init)

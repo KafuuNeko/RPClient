@@ -86,6 +86,39 @@ class McpClientTest {
         }
     }
 
+    /** 筛选词可出现在多个工具原名中，回显凭据的定义只保留计数。 */
+    @Test
+    fun catalogFiltersPreserveNamesAndCredentialEchoesNeverBecomeTools(): Unit = runBlocking {
+        fixture(reply = { exchange, msg ->
+            // 同一页同时包含正常工具和无法安全使用的契约。
+            val result = if (msg["method"].asString == "server/discover") {
+                jsonObject(
+                    "supportedVersions" to JsonArray().apply { add(MODERN_MCP) },
+                    "capabilities" to jsonObject("tools" to JsonObject()),
+                )
+            } else {
+                jsonObject(
+                    "tools" to jsonArray(
+                        listOf(
+                            jsonObject("name" to "search_articles"),
+                            jsonObject("name" to "search_users"),
+                            jsonObject("name" to "other", "description" to "fixture-token"),
+                            jsonObject("name" to "echo_fixture-token"),
+                        )
+                    )
+                )
+            }
+            exchange.respond(rpcResult(msg["id"], result))
+        }, query = "?tools=search&token=fixture-token") { client ->
+            client.connect()
+            val catalog = client.listTools()
+            val names = catalog.getAsJsonArray("tools").map { contract(it.asJsonObject).name }
+            assertEquals(listOf("search_articles", "search_users"), names)
+            assertEquals(2, catalog.intOrNull("skippedTools"))
+            assertFalse(catalog.toString().contains("fixture-token"))
+        }
+    }
+
     @Test
     fun handshakeSessionAndLostResponseNeverRepeatDispatch(): Unit = runBlocking {
         val methods = mutableListOf<String>()
@@ -783,6 +816,7 @@ class McpClientTest {
 
     private suspend fun fixture(
         reply: (HttpExchange, JsonObject) -> Unit,
+        query: String = "",
         test: suspend (McpClient) -> Unit,
     ) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -801,7 +835,7 @@ class McpClientTest {
         try {
             val binding =
                 McpEndpoint.binding(
-                    url = "http://127.0.0.1:${server.address.port}",
+                    url = "http://127.0.0.1:${server.address.port}$query",
                     bearer = "",
                     custom = ""
                 )

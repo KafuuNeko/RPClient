@@ -12,7 +12,12 @@ import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 internal object AgentToolHistory {
     private const val HEADER = "[Recent tool outcomes]"
 
-    /** 只召回本轮可见的消息，重生成时不能把要替换的回复当成前情。 */
+    /**
+     * 只召回本轮可见的消息，重生成时不能把要替换的回复当成前情。
+     *
+     * @param input 本轮已冻结的历史和替换目标。
+     * @return 允许回填工具历史的回复标识。
+     */
     fun visibleReplyIds(input: AgentTurnInput): List<Long> =
         input.drafts.asReversed().asSequence()
             .filter { it.role == LLMMessageRole.Assistant }
@@ -22,7 +27,13 @@ internal object AgentToolHistory {
             .filter { it != input.replacingMessageId }
             .distinct().take(4).toList()
 
-    /** 在固定预算内保留最近的可读结果，骰点和计算只回填经过校验的数值。 */
+    /**
+     * 在固定预算内保留最近的可读结果，骰点和计算只回填经过校验的数值。
+     *
+     * @param invocations 候选消息关联的工具调用记录。
+     * @param countTokens 按当前模型估算文本成本的函数。
+     * @return 预算内的历史草稿，没有可用记录时为空。
+     */
     fun draft(
         invocations: List<ToolInvocation>,
         countTokens: (String) -> Int,

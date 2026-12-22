@@ -264,6 +264,12 @@ class ToolHttpEngine(
         continuation.invokeOnCancellation { call.cancel() }
         // 回调线程负责完整读取与关闭；异常不携带服务端文本或 URL。
         call.enqueue(object : Callback {
+            /**
+             * 仅向仍在等待的调用方报告传输失败。
+             *
+             * @param call 失败的请求。
+             * @param e 网络层报告的异常。
+             */
             override fun onFailure(call: Call, e: IOException) {
                 if (continuation.isCancelled) return
                 val error = when (e) {
@@ -274,7 +280,14 @@ class ToolHttpEngine(
                 continuation.resumeWithException(error)
             }
 
+            /**
+             * 在回调内消费响应并将解析结果交还挂起的请求。
+             *
+             * @param call 已完成的请求。
+             * @param response 由回调负责关闭的响应。
+             */
             override fun onResponse(call: Call, response: Response) {
+                // 在回调内消费并关闭响应，取消后不再恢复调用者。
                 val result = runCatching {
                     response.use {
                         consume(

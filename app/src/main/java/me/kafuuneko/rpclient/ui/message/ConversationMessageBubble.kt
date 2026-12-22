@@ -548,6 +548,7 @@ private fun rememberCompactBubbleMaxWidth(
  * - 仅允许单个不含换行与行内图片的普通段落；含代码块、引用、列表、标题或行内图片时返回 null 表示不收窄。
  */
 private fun extractSingleShortParagraph(blocks: List<MarkdownBlock>): String? {
+    // 只对能够还原为单段可见文本的内容收窄气泡，复杂排版保留原宽度。
     if (blocks.isEmpty()) return ""
     if (blocks.size != 1) return null
     val paragraph = blocks.single() as? MarkdownBlock.Paragraph ?: return null

@@ -113,7 +113,11 @@ interface AgentTool {
     /** 供本地工具发现使用的额外关键词，不直接发给模型。 */
     val discoveryTerms: List<String> get() = emptyList()
 
-    /** 目录只展示已就绪工具，回放仍使用独立的撤权检查。 */
+    /**
+     * 目录只展示已就绪工具，回放仍使用独立的撤权检查。
+     *
+     * @return 工具是否具备加入本次目录的条件。
+     */
     suspend fun isReady(): Boolean = isEnabled()
 
     /**

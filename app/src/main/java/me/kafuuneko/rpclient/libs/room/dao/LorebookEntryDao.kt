@@ -10,15 +10,29 @@ import me.kafuuneko.rpclient.libs.room.model.LorebookEntryCount
 /** 世界书条目的基础访问接口，不负责触发扫描、预算裁剪或导入兼容转换。 */
 @Dao
 interface LorebookEntryDao : MutableDao<LorebookEntry> {
-    /** 只投影可索引正文，避免列表读取大段归档 JSON。 */
+    /**
+     * 只投影可索引正文，避免列表读取大段归档 JSON。
+     *
+     * @return 随条目变化更新的索引素材。
+     */
     @Query("SELECT id, lorebookId, content FROM lorebook_entries WHERE vectorized=1 AND constant=0 AND disabled=0")
     fun observeVectorEntries(): Flow<List<VectorEntry>>
 
-    /** 按本书固定构建快照。 */
+    /**
+     * 按本书固定构建快照。
+     *
+     * @param book 目标世界书标识。
+     * @return 当前版本的索引素材。
+     */
     @Query("SELECT id, lorebookId, content FROM lorebook_entries WHERE lorebookId=:book AND vectorized=1 AND constant=0 AND disabled=0 ORDER BY id")
     suspend fun vectorEntries(book: Long): List<VectorEntry>
 
-    /** 批次发布前按条目主键复核正文与启用状态。 */
+    /**
+     * 批次发布前按条目主键复核正文与启用状态。
+     *
+     * @param ids 待复核的条目标识集合。
+     * @return 仍存在的条目及其最新正文。
+     */
     @Query("SELECT id, lorebookId, content FROM lorebook_entries WHERE id IN (:ids) AND vectorized=1 AND constant=0 AND disabled=0")
     suspend fun vectorEntries(ids: List<Long>): List<VectorEntry>
 

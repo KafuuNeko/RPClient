@@ -80,7 +80,12 @@ import me.kafuuneko.rpclient.ui.widgets.RpInfoCard
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 
-/** HTTP 调试日志列表及结构化详情查看页入口。 */
+/**
+ * HTTP 调试日志列表及结构化详情查看页入口。
+ *
+ * @param state 当前列表、详情与弹窗状态。
+ * @param emit 将日志操作交给页面处理。
+ */
 @Composable
 fun HttpLogLayout(
     state: HttpLogUiState,

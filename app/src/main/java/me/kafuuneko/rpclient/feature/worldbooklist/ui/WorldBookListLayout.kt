@@ -448,6 +448,7 @@ private fun WorldBookCard(
 /** 列表项同行展示的轻量向量索引状态胶囊，保持与条目计数胶囊一致的高度与圆角。 */
 @Composable
 private fun WorldBookVectorBadge(index: VectorIndexStatus) {
+    // 构建与失败优先于待处理数量，避免把正在重试的索引展示为已完成。
     val accent: Color
     val label: String
     when {
