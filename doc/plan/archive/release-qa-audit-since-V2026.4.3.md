@@ -30,9 +30,9 @@
 
 ## 规范核查
 
-- **页面分层**　新建的 `UserPersonaPicker` 直接导入 Room Entity，以 `UserPersona.NONE` 判断并发送选择。项目要求 Compose 只依赖 UI 或领域投影；可由 `PersonaSelection` 暴露这一选择的语义。[选择器](https://github.com/KafuuNeko/RPClient/blob/851f96d4c506c3f6e8cf39c27c4a01178900b329/app/src/main/java/me/kafuuneko/rpclient/ui/widgets/UserPersonaPicker.kt#L68) · [Room 依赖规范](../guides/room-data-layer.md)
+- **页面分层**　新建的 `UserPersonaPicker` 直接导入 Room Entity，以 `UserPersona.NONE` 判断并发送选择。项目要求 Compose 只依赖 UI 或领域投影；可由 `PersonaSelection` 暴露这一选择的语义。[选择器](https://github.com/KafuuNeko/RPClient/blob/851f96d4c506c3f6e8cf39c27c4a01178900b329/app/src/main/java/me/kafuuneko/rpclient/ui/widgets/UserPersonaPicker.kt#L68) · [Room 依赖规范](../../guides/room-data-layer.md)
 - **公开接口文档**　例如新增的 `PromptPresetRepository.create` 有功能说明，但缺少项目要求的参数和返回值说明。当前编译器还对预设迁移的两处异构 `arrayOf` 报告隐式交集类型警告。[预设创建](https://github.com/KafuuNeko/RPClient/blob/851f96d4c506c3f6e8cf39c27c4a01178900b329/app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/PromptPresetRepository.kt#L55) · [迁移绑定参数](https://github.com/KafuuNeko/RPClient/blob/851f96d4c506c3f6e8cf39c27c4a01178900b329/app/src/main/java/me/kafuuneko/rpclient/libs/upgrade/PromptPresetMigration.kt#L37)
-- **文档可达性**　中英文 README 的 Responses 接入说明，以及 V2026.4.3 更新说明的备份恢复指南，仍指向移动前的位置。备份指南关系到用户能否在升级前找到恢复步骤。[中文 README](https://github.com/KafuuNeko/RPClient/blob/851f96d4c506c3f6e8cf39c27c4a01178900b329/README_ZH.md#L80) · [英文 README](https://github.com/KafuuNeko/RPClient/blob/851f96d4c506c3f6e8cf39c27c4a01178900b329/README.md#L80) · [更新说明](../updates/V2026.4.3.md#L64)
+- **文档可达性**　中英文 README 的 Responses 接入说明，以及 V2026.4.3 更新说明的备份恢复指南，仍指向移动前的位置。备份指南关系到用户能否在升级前找到恢复步骤。[中文 README](https://github.com/KafuuNeko/RPClient/blob/851f96d4c506c3f6e8cf39c27c4a01178900b329/README_ZH.md#L80) · [英文 README](https://github.com/KafuuNeko/RPClient/blob/851f96d4c506c3f6e8cf39c27c4a01178900b329/README.md#L80) · [更新说明](../../updates/V2026.4.3.md#L64)
 - **设备元数据**　已跟踪的 Android Studio 部署目标记录了开发真机的 ADB 序列号。共享配置应移除本机标识。[部署目标配置](https://github.com/KafuuNeko/RPClient/blob/851f96d4c506c3f6e8cf39c27c4a01178900b329/.idea/deploymentTargetSelector.xml#L10)
 
 ## 验证记录
@@ -48,7 +48,7 @@
 | 本地化 | 12 个译文目录均含默认资源的 1,455 个可翻译字符串键。此次新增或修改的 120 个英文字符串，已核对各译文的格式占位符 |
 | Release Lint | 标签和候选均为零错误。警告从 230 条增至 326 条，净增 96 条，其中未使用资源从 120 条增至 196 条，复数候选从 41 条增至 46 条 |
 
-以上验证使用隔离的 API 36 arm64 模拟器、合成数据及本地模拟模型服务。尚未实测最低支持版本 API 26、真实模型端点和正式分发签名。候选仍使用开发版版本名；仓库发布工作流还会检查正式标签与版本名一致，并检查标签提交属于 `master`。[版本配置](../../app/build.gradle.kts#L39) · [发布流程](../../.github/workflows/release.yml)
+以上验证使用隔离的 API 36 arm64 模拟器、合成数据及本地模拟模型服务。尚未实测最低支持版本 API 26、真实模型端点和正式分发签名。候选仍使用开发版版本名；仓库发布工作流还会检查正式标签与版本名一致，并检查标签提交属于 `master`。[版本配置](../../../app/build.gradle.kts#L39) · [发布流程](../../../.github/workflows/release.yml)
 
 首次审计建议从混淆 Release 的系统文件选择器复测两种世界书样本，比较画质切换前后的实际请求体，再在候选原始代码上跑通全部 237 项设备用例。
 

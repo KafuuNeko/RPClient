@@ -14,7 +14,7 @@
 
 ## 文档与代码优先级
 
-先读 [coding-guidelines.md](../coding-guidelines.md)，再按改造范围阅读其中要求的专题。需要重点遵循 MVI、Room、Koin／Kotpref、注释与本地化规范。
+先读 [coding-guidelines.md](../../coding-guidelines.md)，再按改造范围阅读其中要求的专题。需要重点遵循 MVI、Room、Koin／Kotpref、注释与本地化规范。
 
 本文描述用户最新的产品方向。旧文档中的“应用启动即自动为所有用户补建索引”“准备期间允许继续使用并展示部分 FTS 结果”等描述属于当前实现背景，需要按本文调整；不能把这些旧行为继续当作目标需求。
 
@@ -142,19 +142,19 @@ FTS 已成功开启且索引可用时才选择 FTS 实现；关闭时选择普�
 
 | 入口 | 路径 | 需要处理的内容 |
 | --- | --- | --- |
-| Application／Koin | `app/src/main/java/me/kafuuneko/rpclient/RPClientApp.kt` | 移除无条件启动；接入开关管理和实现选择 |
-| 索引工作器 | `app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ContentSearchRepository.kt` | 复用构建和增量逻辑，调整生命周期、完整清理与进度发布 |
+| Application／Koin | `../../../app/src/main/java/me/kafuuneko/rpclient/RPClientApp.kt` | 移除无条件启动；接入开关管理和实现选择 |
+| 索引工作器 | `../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ContentSearchRepository.kt` | 复用构建和增量逻辑，调整生命周期、完整清理与进度发布 |
 | 查询仓库 | `app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ContentSearchQueryRepository.kt` | 拆分两种实现，解除扫描分支的进度依赖 |
-| 搜索 DAO | `app/src/main/java/me/kafuuneko/rpclient/libs/room/dao/ContentSearchDao.kt` | 提供有明确顺序、可重复执行的完整派生数据清理 |
-| 打开回调／业务触发器 | `app/src/main/java/me/kafuuneko/rpclient/libs/search/SearchDatabaseCallback.kt` | 当前每次打开都初始化进度并安装触发器，需要按有效模式管理 |
-| 索引 Entity | `app/src/main/java/me/kafuuneko/rpclient/libs/room/entity/SearchIndex.kt` | 三张普通表与一张 FTS4 外部内容虚拟表 |
-| 数据库声明／schema | `app/src/main/java/me/kafuuneko/rpclient/libs/room/AppDatabase.kt`、`app/schemas/me.kafuuneko.rpclient.libs.room.AppDatabase/5.json` | 保持 Room 结构、FTS 同步触发器与实际清理一致 |
-| 搜索请求与状态 | `app/src/main/java/me/kafuuneko/rpclient/libs/search/ContentSearchModels.kt` | 调整 directScan、游标和模式状态契约 |
-| 文字处理 | `app/src/main/java/me/kafuuneko/rpclient/libs/search/SearchTextCodec.kt` | 共用投影、规范化和片段，保留匹配语义 |
+| 搜索 DAO | `../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/dao/ContentSearchDao.kt` | 提供有明确顺序、可重复执行的完整派生数据清理 |
+| 打开回调／业务触发器 | `../../../app/src/main/java/me/kafuuneko/rpclient/libs/search/SearchDatabaseCallback.kt` | 当前每次打开都初始化进度并安装触发器，需要按有效模式管理 |
+| 索引 Entity | `../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/entity/SearchIndex.kt` | 三张普通表与一张 FTS4 外部内容虚拟表 |
+| 数据库声明／schema | `../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/AppDatabase.kt`、`app/schemas/me.kafuuneko.rpclient.libs.room.AppDatabase/5.json` | 保持 Room 结构、FTS 同步触发器与实际清理一致 |
+| 搜索请求与状态 | `../../../app/src/main/java/me/kafuuneko/rpclient/libs/search/ContentSearchModels.kt` | 调整 directScan、游标和模式状态契约 |
+| 文字处理 | `../../../app/src/main/java/me/kafuuneko/rpclient/libs/search/SearchTextCodec.kt` | 共用投影、规范化和片段，保留匹配语义 |
 | 原文分段读取 | `app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/SearchSourceReader.kt` | 复用分段读取，避免 CursorWindow 单行限制 |
-| 搜索 ViewModel | `app/src/main/java/me/kafuuneko/rpclient/feature/contentsearch/ContentSearchViewModel.kt` | 移除初始化自动 start；调整 SearchDirectly／RetryIndex 与模式观察 |
-| 搜索布局 | `app/src/main/java/me/kafuuneko/rpclient/feature/contentsearch/ui/ContentSearchLayout.kt` | 新模式文案、加载与取消，复用已有透明／模糊组件 |
-| 偏好及设置候选入口 | `app/src/main/java/me/kafuuneko/rpclient/libs/AppModel.kt`、`app/src/main/java/me/kafuuneko/rpclient/feature/main/ui/MainSettingsPage.kt` | 保存轻量模式；开关的具体页面位置尚未确定 |
+| 搜索 ViewModel | `../../../app/src/main/java/me/kafuuneko/rpclient/feature/contentsearch/ContentSearchViewModel.kt` | 移除初始化自动 start；调整 SearchDirectly／RetryIndex 与模式观察 |
+| 搜索布局 | `../../../app/src/main/java/me/kafuuneko/rpclient/feature/contentsearch/ui/ContentSearchLayout.kt` | 新模式文案、加载与取消，复用已有透明／模糊组件 |
+| 偏好及设置候选入口 | `../../../app/src/main/java/me/kafuuneko/rpclient/libs/AppModel.kt`、`app/src/main/java/me/kafuuneko/rpclient/feature/main/ui/MainSettingsPage.kt` | 保存轻量模式；开关的具体页面位置尚未确定 |
 
 用户没有指定开关必须放在哪个页面，优先结合现有设置布局选择自然位置，不要求新增一整套设置框架。新增可见提示、确认和 Loading 文案必须同步英文源及现有全部十二个翻译目录。
 
@@ -217,12 +217,12 @@ FTS 已成功开启且索引可用时才选择 FTS 实现；关闭时选择普�
 
 | 入口 | 路径 |
 | --- | --- |
-| 编码与匹配 | `app/src/test/java/me/kafuuneko/rpclient/libs/search/SearchTextCodecTest.kt` |
-| 索引仓库 | `app/src/androidTest/java/me/kafuuneko/rpclient/libs/search/ContentSearchRepositoryTest.kt` |
-| 页面导航与末尾按钮 | `app/src/androidTest/java/me/kafuuneko/rpclient/feature/contentsearch/ContentSearchFlowTest.kt` |
-| 会话窗口 | `app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/repository/ConversationPageRepositoryTest.kt` |
-| 概览与迁移 | `app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/repository/SessionOverviewRepositoryTest.kt`、`app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/AppDatabaseMigrationTest.kt` |
-| 显式大库基准 | `app/src/androidTest/java/me/kafuuneko/rpclient/libs/search/ContentSearchBenchmarkTest.kt` |
+| 编码与匹配 | `../../../app/src/test/java/me/kafuuneko/rpclient/libs/search/SearchTextCodecTest.kt` |
+| 索引仓库 | `../../../app/src/androidTest/java/me/kafuuneko/rpclient/libs/search/ContentSearchRepositoryTest.kt` |
+| 页面导航与末尾按钮 | `../../../app/src/androidTest/java/me/kafuuneko/rpclient/feature/contentsearch/ContentSearchFlowTest.kt` |
+| 会话窗口 | `../../../app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/repository/ConversationPageRepositoryTest.kt` |
+| 概览与迁移 | `../../../app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/repository/SessionOverviewRepositoryTest.kt`、`app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/AppDatabaseMigrationTest.kt` |
+| 显式大库基准 | `../../../app/src/androidTest/java/me/kafuuneko/rpclient/libs/search/ContentSearchBenchmarkTest.kt` |
 
 原有测试可能直接启动工作器或假设回调已初始化进度，需要随产品契约调整。涉及启用的测试应显式准备或执行启用流程，不能靠修改生产默认值让旧测试继续通过；隔离全局偏好，避免用例之间泄漏模式。
 

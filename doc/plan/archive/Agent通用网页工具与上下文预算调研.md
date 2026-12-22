@@ -51,10 +51,10 @@
 
 基于提交 `632e9a45` 的源码检查。
 
-- [搜索预置](../app/src/main/java/me/kafuuneko/rpclient/libs/agent/connection/DefaultSearchToolPresets.kt)把结果投影为标题、地址和可选摘要。[网页模板](../app/src/main/java/me/kafuuneko/rpclient/libs/agent/connection/ToolConfigRepository.kt#L433)需要手动添加。[读取分支](../app/src/main/java/me/kafuuneko/rpclient/libs/agent/connection/HttpToolInvoker.kt#L60)把 HTML 转成纯文本，原始标签里的地址随之丢失。按偏移续读时会重新发起请求。
-- [工具发现](../app/src/main/java/me/kafuuneko/rpclient/libs/agent/tool/ToolDiscovery.kt)启用时，外部工具超过 4 个或快照合计超过 4096 字符就延后加载，最多激活 4 个外部工具。增加一个预置也可能改变首轮行为。授权的普通本地工具不受这个阈值约束。
-- [HTTP 结果分页](../app/src/main/java/me/kafuuneko/rpclient/libs/agent/connection/HttpToolResultCodec.kt)的正文页上限为 7600 个 UTF-16 代码单元，列表最多 20 项。[请求预算](../app/src/main/java/me/kafuuneko/rpclient/libs/agent/runtime/AgentPromptComposer.kt#L381)会复核协议开销，必要时缩短正文，过大的结构化结果可能变成错误。字符上限不能替代 Token 预算。
-- [运行循环](../app/src/main/java/me/kafuuneko/rpclient/libs/agent/runtime/AgentRuntime.kt#L159)保留同一任务已经回传的工具交换，后续请求继续携带。[默认策略](../app/src/main/java/me/kafuuneko/rpclient/libs/agent/model/AgentPolicyLimits.kt)允许 5 轮工具、20 次调用、8 次模型请求。截图里的约 3 万 Token 是多次请求的累计量，无法据此推算单次上下文或某个工具的开销。
+- [搜索预置](../../../app/src/main/java/me/kafuuneko/rpclient/libs/agent/connection/DefaultSearchToolPresets.kt)把结果投影为标题、地址和可选摘要。[网页模板](../../../app/src/main/java/me/kafuuneko/rpclient/libs/agent/connection/ToolConfigRepository.kt#L433)需要手动添加。[读取分支](../../../app/src/main/java/me/kafuuneko/rpclient/libs/agent/connection/HttpToolInvoker.kt#L60)把 HTML 转成纯文本，原始标签里的地址随之丢失。按偏移续读时会重新发起请求。
+- [工具发现](../../../app/src/main/java/me/kafuuneko/rpclient/libs/agent/tool/ToolDiscovery.kt)启用时，外部工具超过 4 个或快照合计超过 4096 字符就延后加载，最多激活 4 个外部工具。增加一个预置也可能改变首轮行为。授权的普通本地工具不受这个阈值约束。
+- [HTTP 结果分页](../../../app/src/main/java/me/kafuuneko/rpclient/libs/agent/connection/HttpToolResultCodec.kt)的正文页上限为 7600 个 UTF-16 代码单元，列表最多 20 项。[请求预算](../../../app/src/main/java/me/kafuuneko/rpclient/libs/agent/runtime/AgentPromptComposer.kt#L381)会复核协议开销，必要时缩短正文，过大的结构化结果可能变成错误。字符上限不能替代 Token 预算。
+- [运行循环](../../../app/src/main/java/me/kafuuneko/rpclient/libs/agent/runtime/AgentRuntime.kt#L159)保留同一任务已经回传的工具交换，后续请求继续携带。[默认策略](../../../app/src/main/java/me/kafuuneko/rpclient/libs/agent/model/AgentPolicyLimits.kt)允许 5 轮工具、20 次调用、8 次模型请求。截图里的约 3 万 Token 是多次请求的累计量，无法据此推算单次上下文或某个工具的开销。
 
 ## 最小接口
 
@@ -86,7 +86,7 @@
 
 ## 本地实验
 
-用仓库内 [中文 README](../README_ZH.md) 和 [英文 README](../README.md) 中的 HTML 标签模拟图集，目标是找出两张聊天截图。使用已缓存的项目依赖 jsoup 1.24.1、Gson 2.11.0 和 JTokkit 1.1.0，未联网请求这些图片。表中每格依次为 O200K_BASE 和 CL100K_BASE 的 Token 数。
+用仓库内 [中文 README](../../../README_ZH.md) 和 [英文 README](../../../README.md) 中的 HTML 标签模拟图集，目标是找出两张聊天截图。使用已缓存的项目依赖 jsoup 1.24.1、Gson 2.11.0 和 JTokkit 1.1.0，未联网请求这些图片。表中每格依次为 O200K_BASE 和 CL100K_BASE 的 Token 数。
 
 | 返回给模型的数据 | 中文样本 | 英文样本 |
 | --- | ---: | ---: |
@@ -104,7 +104,7 @@
 
 ## 实施顺序与验收
 
-- 首先扩展现有读取模板和执行分支，复用项目 [jsoup 依赖](../app/build.gradle.kts#L140)的[元素查询](https://jsoup.org/cookbook/extracting-data/selector-syntax)与[绝对地址解析](https://jsoup.org/cookbook/extracting-data/working-with-urls)。限制选择器长度、复杂度、可读属性和返回行数，禁用正则伪类、脚本和表单值。沿用[公网网络策略](../app/src/main/java/me/kafuuneko/rpclient/libs/agent/connection/ToolNetworkPolicy.kt)及每次跳转校验。所有外部内容均标为不可信。检查已有同名模板，保留用户的配置和停用选择。
+- 首先扩展现有读取模板和执行分支，复用项目 [jsoup 依赖](../../../app/build.gradle.kts#L140)的[元素查询](https://jsoup.org/cookbook/extracting-data/selector-syntax)与[绝对地址解析](https://jsoup.org/cookbook/extracting-data/working-with-urls)。限制选择器长度、复杂度、可读属性和返回行数，禁用正则伪类、脚本和表单值。沿用[公网网络策略](../../../app/src/main/java/me/kafuuneko/rpclient/libs/agent/connection/ToolNetworkPolicy.kt)及每次跳转校验。所有外部内容均标为不可信。检查已有同名模板，保留用户的配置和停用选择。
 - 在结果进入工具历史前按当前模型计量。可用 512 Token 作为首屏实验值，保留现有协议预算校验。列表按完整行分页，长 URL 不截断。用同一网页的多次查询验证是否值得引入运行期缓存。若引入，按任务和授权隔离，设置总量及过期上限，停止或撤权时清理。缓存丢失后明确提示，避免在已变化的页面上静默续读。
-- 搜索来源多到需要经常换引擎时，再评估统一搜索入口。现有模板已使用 `web_search` 名称。自动切换仅限已授权且用途相同的来源，每个真实目标均须符合现有[外发计划](../app/src/main/java/me/kafuuneko/rpclient/libs/agent/tool/base/AbstractExternalTool.kt)的确认和审计要求。不能在确认某个主机后静默转发到另一家服务。
+- 搜索来源多到需要经常换引擎时，再评估统一搜索入口。现有模板已使用 `web_search` 名称。自动切换仅限已授权且用途相同的来源，每个真实目标均须符合现有[外发计划](../../../app/src/main/java/me/kafuuneko/rpclient/libs/agent/tool/base/AbstractExternalTool.kt)的确认和审计要求。不能在确认某个主机后静默转发到另一家服务。
 - 验收同一套配置能否完成正文查证、找插图、找下载链接、查表和识别伪图片。覆盖相对地址、重定向、懒加载、空页面、限流和断点续读。记录任务成功率、工具声明 Token、返回 Token、最高单次输入、累计输入、模型请求次数和真实网络请求次数。用相同模型、历史和策略对照，尤其关注新增模板是否触发额外工具发现轮次。

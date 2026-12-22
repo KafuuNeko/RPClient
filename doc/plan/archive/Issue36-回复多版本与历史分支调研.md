@@ -36,18 +36,18 @@ Issue 当前为 Open，没有评论，也没有说明版本号、所在页面、
 
 | 能力或问题 | 代码位置 | 已确认行为 |
 | --- | --- | --- |
-| 单聊历史分页 | [ChatViewModel.onLoadOlderMessages](../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L478)、[ChatMessageDao](../app/src/main/java/me/kafuuneko/rpclient/libs/room/dao/ChatMessageDao.kt#L37) | 使用创建时间与消息 ID 游标读取更早普通消息，不以摘要边界过滤展示历史 |
-| 顶部滚动触发加载 | [ChatNormalPage](../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ui/ChatNormalPage.kt#L192) | 首次定位后接近窗口顶部会发送 LoadOlderMessages |
-| 摘要持久化 | [ChatRepository.saveSummary](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepository.kt#L1167) | 写入或更新 Summary 快照，不删除被覆盖的普通消息 |
-| 单聊重新生成限制 | [ChatViewModel.regenerateLastAssistantMessage](../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L1791) | 只允许会话末尾是角色回复时重新生成，只有开场白时拒绝；使用 GenerationOutput.Update |
-| 单聊实际覆盖点 | [ChatRepository.commitGenerationResult](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepository.kt#L1017) | 直接 updateMessageContent，失效覆盖该消息的摘要，并提交世界书时序与活跃时间 |
-| 单聊流式收尾 | [ChatViewModel.generateStreaming](../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L2088) | finally 中提交已收到的非空正文；重生成也可能以部分正文覆盖旧回复；空结果保留旧正文 |
-| 单聊分支 | [ChatViewModel.onBranchFromMessage](../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L960)、[ChatRepository.createBranchSession](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepository.kt#L318) | 复制截至目标消息的前缀、图片引用和有效摘要，创建独立会话，并将世界书时序重置为 `{}`；UI 不向首条消息提供分支按钮 |
-| 群聊消息菜单重新生成 | [GroupChatViewModel.onRegenerateMessage](../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/GroupChatViewModel.kt#L1816) | 生成前调用 deleteMessagesFrom，删除目标及后续消息，再由原发言角色生成 |
-| 群聊删除落点 | [GroupChatRepository.deleteMessagesFrom](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L711) | 删除覆盖摘要、关联图片和目标起的消息；后续请求失败也没有恢复这些消息的逻辑 |
-| 群聊设置页重新生成 | [GroupChatViewModel.onRegenerateLast](../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/GroupChatViewModel.kt#L1853)、[GroupChatRepository.replaceLatestReply](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L702) | 完整结果生成成功且原回复仍是未变更的末条时才覆盖；失败或取消保留原回复，但成功后仍无旧版本 |
-| 数据模型 | [ChatMessage](../app/src/main/java/me/kafuuneko/rpclient/libs/room/entity/ChatMessage.kt)、[GroupChatMessage](../app/src/main/java/me/kafuuneko/rpclient/libs/room/entity/GroupChatMessage.kt) | 每条消息只有一个 content，没有回复版本集合或当前版本标识 |
-| JSONL 兼容 | [ChatArchiveMessage](../app/src/main/java/me/kafuuneko/rpclient/libs/chat/ChatArchiveModels.kt)、[ChatArchiveCodec.decodeMessage](../app/src/main/java/me/kafuuneko/rpclient/libs/chat/ChatArchiveCodec.kt#L423) | 仅表达和读取当前 mes；没有文本 swipes、swipe_id、swipe_info 的解析和导出 |
+| 单聊历史分页 | [ChatViewModel.onLoadOlderMessages](../../../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L478)、[ChatMessageDao](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/dao/ChatMessageDao.kt#L37) | 使用创建时间与消息 ID 游标读取更早普通消息，不以摘要边界过滤展示历史 |
+| 顶部滚动触发加载 | [ChatNormalPage](../../../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ui/ChatNormalPage.kt#L192) | 首次定位后接近窗口顶部会发送 LoadOlderMessages |
+| 摘要持久化 | [ChatRepository.saveSummary](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepository.kt#L1167) | 写入或更新 Summary 快照，不删除被覆盖的普通消息 |
+| 单聊重新生成限制 | [ChatViewModel.regenerateLastAssistantMessage](../../../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L1791) | 只允许会话末尾是角色回复时重新生成，只有开场白时拒绝；使用 GenerationOutput.Update |
+| 单聊实际覆盖点 | [ChatRepository.commitGenerationResult](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepository.kt#L1017) | 直接 updateMessageContent，失效覆盖该消息的摘要，并提交世界书时序与活跃时间 |
+| 单聊流式收尾 | [ChatViewModel.generateStreaming](../../../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L2088) | finally 中提交已收到的非空正文；重生成也可能以部分正文覆盖旧回复；空结果保留旧正文 |
+| 单聊分支 | [ChatViewModel.onBranchFromMessage](../../../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L960)、[ChatRepository.createBranchSession](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepository.kt#L318) | 复制截至目标消息的前缀、图片引用和有效摘要，创建独立会话，并将世界书时序重置为 `{}`；UI 不向首条消息提供分支按钮 |
+| 群聊消息菜单重新生成 | [GroupChatViewModel.onRegenerateMessage](../../../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/GroupChatViewModel.kt#L1816) | 生成前调用 deleteMessagesFrom，删除目标及后续消息，再由原发言角色生成 |
+| 群聊删除落点 | [GroupChatRepository.deleteMessagesFrom](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L711) | 删除覆盖摘要、关联图片和目标起的消息；后续请求失败也没有恢复这些消息的逻辑 |
+| 群聊设置页重新生成 | [GroupChatViewModel.onRegenerateLast](../../../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/GroupChatViewModel.kt#L1853)、[GroupChatRepository.replaceLatestReply](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L702) | 完整结果生成成功且原回复仍是未变更的末条时才覆盖；失败或取消保留原回复，但成功后仍无旧版本 |
+| 数据模型 | [ChatMessage](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/entity/ChatMessage.kt)、[GroupChatMessage](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/entity/GroupChatMessage.kt) | 每条消息只有一个 content，没有回复版本集合或当前版本标识 |
+| JSONL 兼容 | [ChatArchiveMessage](../../../app/src/main/java/me/kafuuneko/rpclient/libs/chat/ChatArchiveModels.kt)、[ChatArchiveCodec.decodeMessage](../../../app/src/main/java/me/kafuuneko/rpclient/libs/chat/ChatArchiveCodec.kt#L423) | 仅表达和读取当前 mes；没有文本 swipes、swipe_id、swipe_info 的解析和导出 |
 
 以上是静态代码确认；尚未在 Android 设备上复现原作者操作，不能据此宣称普通历史翻页没有任何运行时故障。
 
@@ -136,9 +136,9 @@ SillyTavern 的官方文档将替代回复切换与从消息建立分支分别�
 
 现有测试可作为后续回归基础：
 
-- [ChatRepositoryGenerationCommitTest](../app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepositoryGenerationCommitTest.kt)：接受部分正文时，正文、摘要失效与会话状态一起提交。
-- [ChatRepositorySummaryTest](../app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepositorySummaryTest.kt)：重新生成排除旧正文时的历史窗口与摘要回退。
-- [GroupChatRepositorySummaryTest](../app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepositorySummaryTest.kt)：末条替换时保留原文直至成功，并拒绝迟到或失配的结果。
-- [ChatArchiveCodecTest](../app/src/test/java/me/kafuuneko/rpclient/libs/chat/ChatArchiveCodecTest.kt) 与 [ChatArchiveRepositoryTest](../app/src/androidTest/java/me/kafuuneko/rpclient/libs/chat/ChatArchiveRepositoryTest.kt)：JSONL、摘要和图片分支兼容。
+- [ChatRepositoryGenerationCommitTest](../../../app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepositoryGenerationCommitTest.kt)：接受部分正文时，正文、摘要失效与会话状态一起提交。
+- [ChatRepositorySummaryTest](../../../app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepositorySummaryTest.kt)：重新生成排除旧正文时的历史窗口与摘要回退。
+- [GroupChatRepositorySummaryTest](../../../app/src/androidTest/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepositorySummaryTest.kt)：末条替换时保留原文直至成功，并拒绝迟到或失配的结果。
+- [ChatArchiveCodecTest](../../../app/src/test/java/me/kafuuneko/rpclient/libs/chat/ChatArchiveCodecTest.kt) 与 [ChatArchiveRepositoryTest](../../../app/src/androidTest/java/me/kafuuneko/rpclient/libs/chat/ChatArchiveRepositoryTest.kt)：JSONL、摘要和图片分支兼容。
 
 本次仅完成线上 Issue 与官方参考资料查阅、代码及现有测试阅读，并产出本调研文档；未修改业务代码，未运行构建、单元测试或设备测试，也未向 GitHub 发布评论。

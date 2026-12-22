@@ -25,7 +25,7 @@
 | `libs/room/repository/MessageImageRepository.kt:41` | 共享附件替换事务再次执行相同限制 |
 | `feature/chat/ChatViewModel.kt:1294` | 非摘要消息统一进入图文编辑仓库，因此覆盖角色和旁白 |
 
-以上路径相对 `app/src/main/java/me/kafuuneko/rpclient/`。群聊共享仓库也有相同数量约束，但本轮实际归档探针与五图界面复现针对单聊，没有把群聊归档导入作为已测流程。
+以上路径相对 `../../../app/src/main/java/me/kafuuneko/rpclient`。群聊共享仓库也有相同数量约束，但本轮实际归档探针与五图界面复现针对单聊，没有把群聊归档导入作为已测流程。
 
 复现方式：
 
@@ -146,9 +146,9 @@
 | 构建方式 | 本地 Gradle Wrapper，离线构建；Debug 与开启 R8、资源压缩的 Release |
 | 设备 | 已启动的 Pixel_10a 模拟器，Android 17 / API 37，arm64，16 KB 内存页 |
 | 测试数据与服务 | 合成数据、临时本地 HTTP 服务；未使用真实对话、账号或外部付费模型 |
-| 工作区保护 | 保留审计前已有的 `.idea/deploymentTargetSelector.xml` 修改 |
+| 工作区保护 | 保留审计前已有的 `../../../.idea/deploymentTargetSelector.xml` 修改 |
 
-审计依据为 [编码规范](../coding-guidelines.md) 及其分层、MVI、Intent、ViewModel/Compose、注释、Room、Koin/Kotpref、领域规范。方法包括增量清单与提交核对、通用静态扫描、重点链路代码审查、现有测试、补充回归探针，以及实际旧包升级和 Release 操作验证。没有将全部 370 个文件逐行人工复核或全功能穷举作为已经完成的工作。
+审计依据为 [编码规范](../../coding-guidelines.md) 及其分层、MVI、Intent、ViewModel/Compose、注释、Room、Koin/Kotpref、领域规范。方法包括增量清单与提交核对、通用静态扫描、重点链路代码审查、现有测试、补充回归探针，以及实际旧包升级和 Release 操作验证。没有将全部 370 个文件逐行人工复核或全功能穷举作为已经完成的工作。
 
 重点审查了数据库与偏好迁移、R8 反射入口、图片文件事务与引用回收、选图及编辑取消竞态、三种 LLM 协议、Prompt 与摘要预算、分页状态、单聊归档、分支、故事批量查询、统计与本地化。
 
@@ -201,7 +201,7 @@ java.lang.IllegalArgumentException: An image can only belong to a user message o
 
 **状态：已处理，详见上方 P2 整改跟进。以下保留初审发现及当时行号。**
 
-`app/src/main/java/me/kafuuneko/rpclient/feature/tokenusage/ui/TokenUsageLayout.kt` 中的典型位置：
+`../../../app/src/main/java/me/kafuuneko/rpclient/feature/tokenusage/ui/TokenUsageLayout.kt` 中的典型位置：
 
 | 函数 | 初审行号 | 初审时含声明的行数 |
 | --- | --- | --- |
@@ -232,7 +232,7 @@ java.lang.IllegalArgumentException: An image can only belong to a user message o
 - `libs/room/model/LLMTokenUsageModels.kt:68`：文件末尾新增空行。
 - `libs/room/repository/LLMTokenUsageRepository.kt:52`：文件末尾新增空行。
 
-以上路径均相对 `app/src/main/java/me/kafuuneko/rpclient/`。它们不造成已知运行时故障，但应在规范收尾时清理。
+以上路径均相对 `../../../app/src/main/java/me/kafuuneko/rpclient`。它们不造成已知运行时故障，但应在规范收尾时清理。
 
 ## 已执行的验证
 

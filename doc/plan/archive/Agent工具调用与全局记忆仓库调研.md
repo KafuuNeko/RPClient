@@ -4,16 +4,16 @@
 
 本文面向执行 AI 直接实施，聚焦**本版本的核心 Agent 工具链调用能力**：五协议原生工具调用、单聊与群聊运行循环、全套本地内置工具（世界书、聊天历史、记忆读写/提升、掷骰、计算、剧情状态、`ask_user`）、80% 水位上下文压缩，以及配置化 HTTP 工具（含 `web_search` 与 `read_url`）与安全围栏。
 
-已落地能力（Room `v7` 独立记忆仓库与普通回复召回、提示词预设记忆字段与 JSON 交换、Gemini Interactions 普通客户端）和本版本暂不处理的扩展功能（生图、MCP、Android 前台服务、DAG 工作流、记忆自动查漏维护）均已从实施规格中移除。执行 AI 动工前须先阅读 [编码规范主入口](coding-guidelines.md)，新增 Kotlin 源码交付前按 [自动代码格式化](guides/code-formatting.md) 执行范围格式化与检查。
+已落地能力（Room `v7` 独立记忆仓库与普通回复召回、提示词预设记忆字段与 JSON 交换、Gemini Interactions 普通客户端）和本版本暂不处理的扩展功能（生图、MCP、Android 前台服务、DAG 工作流、记忆自动查漏维护）均已从实施规格中移除。执行 AI 动工前须先阅读 [编码规范主入口](../../coding-guidelines.md)，新增 Kotlin 源码交付前按 [自动代码格式化](../../guides/code-formatting.md) 执行范围格式化与检查。
 
 ## 当前基线与本版本边界
 
 ### 已落地能力基线（直接复用）
 
 - **独立记忆仓库（Room `v7`）**：`character_memories`、`chat_memories`、`group_chat_memories` 及修订/来源子表、触发器约束、`MemoryRepository`、`MemoryRetriever`、`NormalMemoryPromptComposer`、`MemoryPackageCodec`、`MemoryRestoreValidator`，以及 `feature/memorycenter`、`feature/memoryedit` 四个管理入口。
-- **普通聊天只读召回与分支**：单聊/群聊表已含 `inheritCharacterMemory` 与 `recallMemoryInNormalChat`，已接入剩余预算召回、消息变更失效、分支复制与普通构建基线夹具 [NormalPromptBaselineTest](../app/src/test/java/me/kafuuneko/rpclient/libs/prompt/NormalPromptBaselineTest.kt)。
+- **普通聊天只读召回与分支**：单聊/群聊表已含 `inheritCharacterMemory` 与 `recallMemoryInNormalChat`，已接入剩余预算召回、消息变更失效、分支复制与普通构建基线夹具 [NormalPromptBaselineTest](../../../app/src/test/java/me/kafuuneko/rpclient/libs/prompt/NormalPromptBaselineTest.kt)。
 - **提示词预设扩展与导入导出**：`PromptType` 已含 `character_memory_context`、`character_memory_item`、`memory_extract`；`PromptPresetCodec` 与 `PromptTemplateListViewModel` 已支持预设 JSON 导入导出。
-- **五种协议普通客户端**：[LLMClientFactory](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMClientFactory.kt#L36) 已装配 OpenAI Compatible、OpenAI Responses、Anthropic Messages、Gemini GenerateContent 与 Gemini Interactions 五种客户端及模型目录适配器。
+- **五种协议普通客户端**：[LLMClientFactory](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMClientFactory.kt#L36) 已装配 OpenAI Compatible、OpenAI Responses、Anthropic Messages、Gemini GenerateContent 与 Gemini Interactions 五种客户端及模型目录适配器。
 
 ### 本版本交付范围
 
@@ -57,16 +57,16 @@
 
 | 模块 | 现有代码入口 | 待接入改动 |
 | --- | --- | --- |
-| 协议工厂与装饰器 | [LLMClientFactory](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMClientFactory.kt#L36)、[LLMSystemPromptClient](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMSystemPromptClient.kt#L17)、[LLMTokenUsageTrackingClient](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMTokenUsageTrackingClient.kt#L26) | 在 `LLMClient` 增加独立工具轮次方法；系统指令装饰器防重复注入；用量统计增加按 `runId` 关联与估算补全 |
-| 通用模型与校验 | [LLMModels](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/model/LLMModels.kt#L148)、[LLMContentBlock](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/model/LLMContentBlock.kt#L4)、[LLMResponseValidator](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMResponseValidator.kt#L24) | 新增独立工具轮次请求/响应/流事件模型；原有文本校验继续拒绝空正文，新校验接受合法工具响应 |
-| 协议补丁与响应边界 | [RequestBodyPatch](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/adapter/RequestBodyPatch.kt#L144)、[OpenAIResponsesResponseCodec](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/adapter/OpenAIResponsesResponseCodec.kt#L83) | 补齐 Agent 模式保护路径（含 Interactions 的 `tools`、`generation_config.tool_choice` 等）；函数调用接入执行器，未支持类型继续显式报错 |
-| 提示词预设与目录 | [PromptType](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/preset/PromptType.kt#L223)、[PromptTemplateSnapshot](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/preset/PromptTemplateSnapshot.kt#L6)、[PromptPresetCatalog](../app/src/main/java/me/kafuuneko/rpclient/feature/promptpreset/model/PromptPresetCatalog.kt#L9) | 补齐 Agent 分类与 6 个新键，生成时冻结全局活动预设快照 |
-| Prompt 最终化与记忆 | [PromptRequestFinalizer](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/request/PromptRequestFinalizer.kt#L54)、[NormalMemoryPromptComposer](../app/src/main/java/me/kafuuneko/rpclient/libs/memory/NormalMemoryPromptComposer.kt#L21)、[MemoryRetriever](../app/src/main/java/me/kafuuneko/rpclient/libs/memory/MemoryRetriever.kt#L40) | 为 Agent 新增只读草稿输出入口与 `AgentPromptComposer`，复用已有记忆召回与检查器机制 |
-| 单聊生成与提交 | [ChatViewModel](../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L880)（流式 `#L2628`、返回 `#L741`、摘要 `#L2828`）、[ChatRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepository.kt#L1208) | 入口分流与繁忙注册；接入 `ChatAgentRuntime`、`AgentRunRepository` 原子提交与会话开关 |
-| 群聊调度与提交 | [GroupChatViewModel](../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/GroupChatViewModel.kt#L2848)（批次 `#L2945`、成员 `#L3020`、摘要 `#L3351`）、[GroupChatRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L887) | 保留外层成员调度，成员内部接入工具循环；处理 `deleteMessagesFrom` 的剧情状态回滚 |
-| 公共消息气泡 | [ConversationMessageBubble](../app/src/main/java/me/kafuuneko/rpclient/ui/message/ConversationMessageBubble.kt#L141)（思考区 `#L496`） | 在公共消息气泡思考区接入无状态默认折叠任务卡组件，保留普通回复原思考块 |
-| 内容检索与正则 | [ContentSearchRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ContentSearchRepository.kt#L91)、[JavaScriptRegexCompiler](../app/src/main/java/me/kafuuneko/rpclient/libs/regex/JavaScriptRegexCompiler.kt) | 为工具封装限定范围与分页短结果；Regex 继续仅处理聊天正文，不改写工具参数与结果 |
-| 数据库、备份与混淆 | [AppDatabase](../app/src/main/java/me/kafuuneko/rpclient/libs/room/AppDatabase.kt#L80)、[PortableBackupRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/backup/PortableBackupRepository.kt#L39)、[proguard-rules.pro](../app/proguard-rules.pro) | 保持 Room `v7`（直接演进未发布的 `v7` schema 并维护从正式版 `v6 → v7` 的非破坏性迁移）；恢复前停止活动运行与搜索索引并清理检查点；为新增 Gson DTO 配置 `@SerializedName` 与 R8 保护 |
+| 协议工厂与装饰器 | [LLMClientFactory](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMClientFactory.kt#L36)、[LLMSystemPromptClient](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMSystemPromptClient.kt#L17)、[LLMTokenUsageTrackingClient](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMTokenUsageTrackingClient.kt#L26) | 在 `LLMClient` 增加独立工具轮次方法；系统指令装饰器防重复注入；用量统计增加按 `runId` 关联与估算补全 |
+| 通用模型与校验 | [LLMModels](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/model/LLMModels.kt#L148)、[LLMContentBlock](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/model/LLMContentBlock.kt#L4)、[LLMResponseValidator](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMResponseValidator.kt#L24) | 新增独立工具轮次请求/响应/流事件模型；原有文本校验继续拒绝空正文，新校验接受合法工具响应 |
+| 协议补丁与响应边界 | [RequestBodyPatch](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/adapter/RequestBodyPatch.kt#L144)、[OpenAIResponsesResponseCodec](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/adapter/OpenAIResponsesResponseCodec.kt#L83) | 补齐 Agent 模式保护路径（含 Interactions 的 `tools`、`generation_config.tool_choice` 等）；函数调用接入执行器，未支持类型继续显式报错 |
+| 提示词预设与目录 | [PromptType](../../../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/preset/PromptType.kt#L223)、[PromptTemplateSnapshot](../../../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/preset/PromptTemplateSnapshot.kt#L6)、[PromptPresetCatalog](../../../app/src/main/java/me/kafuuneko/rpclient/feature/promptpreset/model/PromptPresetCatalog.kt#L9) | 补齐 Agent 分类与 6 个新键，生成时冻结全局活动预设快照 |
+| Prompt 最终化与记忆 | [PromptRequestFinalizer](../../../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/request/PromptRequestFinalizer.kt#L54)、[NormalMemoryPromptComposer](../../../app/src/main/java/me/kafuuneko/rpclient/libs/memory/NormalMemoryPromptComposer.kt#L21)、[MemoryRetriever](../../../app/src/main/java/me/kafuuneko/rpclient/libs/memory/MemoryRetriever.kt#L40) | 为 Agent 新增只读草稿输出入口与 `AgentPromptComposer`，复用已有记忆召回与检查器机制 |
+| 单聊生成与提交 | [ChatViewModel](../../../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ChatViewModel.kt#L880)（流式 `#L2628`、返回 `#L741`、摘要 `#L2828`）、[ChatRepository](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ChatRepository.kt#L1208) | 入口分流与繁忙注册；接入 `ChatAgentRuntime`、`AgentRunRepository` 原子提交与会话开关 |
+| 群聊调度与提交 | [GroupChatViewModel](../../../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/GroupChatViewModel.kt#L2848)（批次 `#L2945`、成员 `#L3020`、摘要 `#L3351`）、[GroupChatRepository](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L887) | 保留外层成员调度，成员内部接入工具循环；处理 `deleteMessagesFrom` 的剧情状态回滚 |
+| 公共消息气泡 | [ConversationMessageBubble](../../../app/src/main/java/me/kafuuneko/rpclient/ui/message/ConversationMessageBubble.kt#L141)（思考区 `#L496`） | 在公共消息气泡思考区接入无状态默认折叠任务卡组件，保留普通回复原思考块 |
+| 内容检索与正则 | [ContentSearchRepository](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ContentSearchRepository.kt#L91)、[JavaScriptRegexCompiler](../../../app/src/main/java/me/kafuuneko/rpclient/libs/regex/JavaScriptRegexCompiler.kt) | 为工具封装限定范围与分页短结果；Regex 继续仅处理聊天正文，不改写工具参数与结果 |
+| 数据库、备份与混淆 | [AppDatabase](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/AppDatabase.kt#L80)、[PortableBackupRepository](../../../app/src/main/java/me/kafuuneko/rpclient/libs/backup/PortableBackupRepository.kt#L39)、[proguard-rules.pro](../../../app/proguard-rules.pro) | 保持 Room `v7`（直接演进未发布的 `v7` schema 并维护从正式版 `v6 → v7` 的非破坏性迁移）；恢复前停止活动运行与搜索索引并清理检查点；为新增 Gson DTO 配置 `@SerializedName` 与 R8 保护 |
 
 ## 实现架构与模块边界
 
@@ -128,7 +128,7 @@ feature/toolsettings → ToolConfigRepository / ToolCredentialRepository
 
 ### 新增可编辑 Agent 提示词键
 
-沿用现有提示词预设列表、编辑器及 `prompt_preset_entries(presetId, promptKey, content)` 稀疏覆盖机制。在 [PromptPresetCatalog](../app/src/main/java/me/kafuuneko/rpclient/feature/promptpreset/model/PromptPresetCatalog.kt) 中新增 Agent 分类及场景筛选，本地预览复用统一渲染函数。新增 6 个稳定键（既有记忆键保持复用）：
+沿用现有提示词预设列表、编辑器及 `prompt_preset_entries(presetId, promptKey, content)` 稀疏覆盖机制。在 [PromptPresetCatalog](../../../app/src/main/java/me/kafuuneko/rpclient/feature/promptpreset/model/PromptPresetCatalog.kt) 中新增 Agent 分类及场景筛选，本地预览复用统一渲染函数。新增 6 个稳定键（既有记忆键保持复用）：
 
 | 稳定键 | 作用与默认语义 | 渲染时机与位置 |
 | --- | --- | --- |
@@ -172,8 +172,8 @@ feature/toolsettings → ToolConfigRepository / ToolCredentialRepository
 
 ### 通用传输契约
 
-- 保留 [LLMClient](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMClient.kt) 现有 `generate` / `streamGenerate` 及 `LLMGenerationRequest` / `LLMGenerationResponse` / `LLMStreamEvent` 供普通路径使用，不改动其行为与序列化。
-- 在 `LLMClient` 与 `LLMRepository` 新增 `generateToolTurn` / `streamToolTurn`，配套独立的 `LLMToolGenerationRequest`、`LLMToolTurn` 与 `LLMToolStreamEvent`。五个协议客户端、[LLMSystemPromptClient](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMSystemPromptClient.kt#L17) 与 [LLMTokenUsageTrackingClient](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMTokenUsageTrackingClient.kt#L26) 全部实现新方法，缺失实现显式抛出 `UnsupportedToolCalling`。
+- 保留 [LLMClient](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMClient.kt) 现有 `generate` / `streamGenerate` 及 `LLMGenerationRequest` / `LLMGenerationResponse` / `LLMStreamEvent` 供普通路径使用，不改动其行为与序列化。
+- 在 `LLMClient` 与 `LLMRepository` 新增 `generateToolTurn` / `streamToolTurn`，配套独立的 `LLMToolGenerationRequest`、`LLMToolTurn` 与 `LLMToolStreamEvent`。五个协议客户端、[LLMSystemPromptClient](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMSystemPromptClient.kt#L17) 与 [LLMTokenUsageTrackingClient](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/LLMTokenUsageTrackingClient.kt#L26) 全部实现新方法，缺失实现显式抛出 `UnsupportedToolCalling`。
 - `LLMToolGenerationRequest` 携带基础消息上下文、有效工具定义、工具选择模式（`Auto` / `None` / 指定模式）、有序工具交换段（保留原序正文、调用、结果、停止原因与协议续接引用）以及 `systemPromptApplied` 标记（避免 `LLMSystemPromptClient` 重复注入并确保计入预算）。
 - 原 `ChatMessage` / `GroupChatMessage` / `LLMMessageRole` 不新增工具角色。
 - 流式聚合以**协议轮次正常终态**为准：调用参数、关联 ID、必需签名完整且未被截断/拒绝、并通过 JSON 与 Schema 校验后才派发工具。参数因 `length` / `max_tokens` 截断时丢弃不完整调用并记录诊断，不执行半截参数。
@@ -190,7 +190,7 @@ feature/toolsettings → ToolConfigRepository / ToolCredentialRepository
 
 高级请求 JSON 合并规则：
 
-- 仅在 Agent 工具请求中生效；普通请求维持原有 [RequestBodyPatch](../app/src/main/java/me/kafuuneko/rpclient/libs/llm/adapter/RequestBodyPatch.kt) 路径。
+- 仅在 Agent 工具请求中生效；普通请求维持原有 [RequestBodyPatch](../../../app/src/main/java/me/kafuuneko/rpclient/libs/llm/adapter/RequestBodyPatch.kt) 路径。
 - Agent 请求先解析补丁中的服务端托管工具配置，再与 `ToolRegistry` 的客户端函数工具合并并校验重名；补齐各协议 Agent 保护路径（含 Interactions 的 `tools`、`generation_config.tool_choice`、`stream_function_call_arguments` 等），禁止补丁覆盖收尾禁工具策略、历史或授权。服务端托管工具结果独立标识，不交由本地 `ToolExecutor` 二次执行。
 
 ### 模型能力设置与验收矩阵
@@ -276,12 +276,12 @@ flowchart TD
 
 ### Prompt 构建、前缀缓存与 80% 水位压缩
 
-- 为 [ChatPromptBuilder](../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/ChatPromptBuilder.kt) 与 [GroupChatPromptBuilder](../app/src/main/java/me/kafuuneko/rpclient/libs/groupchat/GroupChatPromptBuilder.kt) 增加只读草稿输出方法，复用同一套宏、世界书激活与 Prompt Regex，原 `build`/`buildWithMetadata` 行为不变。
+- 为 [ChatPromptBuilder](../../../app/src/main/java/me/kafuuneko/rpclient/libs/prompt/ChatPromptBuilder.kt) 与 [GroupChatPromptBuilder](../../../app/src/main/java/me/kafuuneko/rpclient/libs/groupchat/GroupChatPromptBuilder.kt) 增加只读草稿输出方法，复用同一套宏、世界书激活与 Prompt Regex，原 `build`/`buildWithMetadata` 行为不变。
 - `AgentPromptComposer` 复用当次准备的草稿与世界书候选状态，工具循环内**不重复激活世界书或推进时序**，世界书下一状态只在最终正文接受提交时落库一次。
 - 内置工具和小型外部目录直接声明。外部工具多于四项或契约快照合计超过 4096 字符时，模型先通过 `tool_search` 查找已授权工具，下一轮加入相应契约，每轮最多加入四项。按命中顺序核算下一次协议请求的剩余预算，过大的契约会让位给可用的后续候选，搜索结果同步反映实际声明。派发时仍复核当前策略、连接与用户确认。
 - 下一次回复可召回本轮可见历史中同会话、同角色、同人设的成功调用。摘要复用现有审计账本，最多四条回复、十二项调用和 384 Token。只提供完成状态、提案结果和可核验数值，预算不足时优先裁剪。回复被编辑或原位替换时，在同一消息事务内解除旧运行与正文的绑定，保留本地运行记录。
 - **前缀缓存友好（Prefix Caching）**：同一次角色运行的工具循环内，系统指令、角色卡、世界书、初始召回记忆、初始剧情状态与历史前缀保持**字节级冻结不变**；后续轮次在尾部追加不可被后处理合并/拆散的工具调用与结果交换段。每次模型请求按当前全局策略选取工具并绑定本次定义指纹。`agent_tool_error_guidance` 与 `agent_finalize` 仅追加在尾部，避免修改前缀击穿 OpenAI / Anthropic / Gemini 的前缀缓存。
-- **同源发送投影与双层预算**：预算涵盖 Provider 系统指令、基础消息、剧情状态块、工具 Schema、已发生交换段与协议续接估算；Prompt Inspector 与实际编码共享同一投影。单次输入满足 `contextTokens - maxResponseTokens`；运行累计账本按唯一 `requestId` 预占并在成功后按实际用量核销关联至 [LLMTokenUsageRecord](../app/src/main/java/me/kafuuneko/rpclient/libs/room/entity/LLMTokenUsageRecord.kt)（不重复计数），失败/取消保守保留估算占用。接近上限时预留 1 次禁用工具的收尾请求。
+- **同源发送投影与双层预算**：预算涵盖 Provider 系统指令、基础消息、剧情状态块、工具 Schema、已发生交换段与协议续接估算；Prompt Inspector 与实际编码共享同一投影。单次输入满足 `contextTokens - maxResponseTokens`；运行累计账本按唯一 `requestId` 预占并在成功后按实际用量核销关联至 [LLMTokenUsageRecord](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/entity/LLMTokenUsageRecord.kt)（不重复计数），失败/取消保守保留估算占用。接近上限时预留 1 次禁用工具的收尾请求。
 - **80% 水位上下文压缩**：
     - 关闭 Agent 的会话继续使用原消息数自动摘要；开启 Agent 的会话改用基于可用输入预算 **80%**（可配置）的触发水位，在既有 `summarize`/`group_summarize` 模板后追加 `agent_compaction_guidance`，保留手动摘要及 Raw/Classic 历史选择语义。
     - 80% 为提前压缩水位而非硬拒上限：同一历史快照最多尝试压缩 1 次；无可压缩历史或压缩后仍高于 80% 但未超输入上限时继续请求，防止死循环；仅实际必需内容超限时报告预算不足。
@@ -297,7 +297,7 @@ flowchart TD
 | --- | --- | --- |
 | `search_lore` | `ReadOnly` | 搜索当前角色与会话获准启用的世界书，返回条目 ID 与短摘要分页 |
 | `read_lore_entry` | `ReadOnly` | 按 ID 读取条目正文，执行前复核可见性并限制返回体积 |
-| `search_chat` | `ReadOnly` | 复用 [ContentSearchRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ContentSearchRepository.kt#L91) 搜索当前会话已提交历史，排除当前流式占位 |
+| `search_chat` | `ReadOnly` | 复用 [ContentSearchRepository](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/ContentSearchRepository.kt#L91) 搜索当前会话已提交历史，排除当前流式占位 |
 | `read_messages` | `ReadOnly` | 读取当前会话指定消息及有限上下文窗口，校验消息归属 |
 | `search_memory` / `read_memory` | `ReadOnly` | 复用 `MemoryRepository` 按作用域（通用继承 + 会话共享 + 当前发言者私有）先 SQL 过滤再检索与读取 |
 | `upsert_memory` | `LocalWrite` | 新增或合并事实，校验来源、作用域、版本与重复写入 |
@@ -331,7 +331,7 @@ flowchart TD
 
 ### 反 SSRF、防外泄与凭据隔离
 
-因 [AndroidManifest.xml](../app/src/main/AndroidManifest.xml#L25) 与 [network_security_config.xml](../app/src/main/res/xml/network_security_config.xml) 为兼容本地模型允许明文流量并信任用户 CA，工具层的 HTTP 客户端必须建立独立安全围栏：
+因 [AndroidManifest.xml](../../../app/src/main/AndroidManifest.xml#L25) 与 [network_security_config.xml](../../../app/src/main/res/xml/network_security_config.xml) 为兼容本地模型允许明文流量并信任用户 CA，工具层的 HTTP 客户端必须建立独立安全围栏：
 
 - **工具网络访问**。用户配置或预置的 HTTP 与 MCP 连接直接访问固定地址。MCP 公网服务要求 HTTPS，本机和局域网服务可使用 HTTP。Android 系统局域网权限独立申请。
 - **动态地址**。`read_url` 和 HTTP 跨源跳转默认仅允许公网目标，逐跳校验数字地址和实际 DNS 结果。可在「Agent 策略 → 权限与工具」开启「允许动态网址访问本机与局域网」。搜索结果和网页链接使用相同的地址过滤规则，网页缓存按权限隔离。重定向最多五次，跨源读取清除自定义请求头，写入禁止跨源跳转。
@@ -351,10 +351,10 @@ flowchart TD
 - **数据库版本与迁移（保持 `v7`，维护 `v6 → v7`）**：当前开发分支对应的正式发行版处于 `v6`（`2026.4.5`），同一待发布软件版本内无需升级到 `v8`，允许对开发期 `v7` 结构直接演进（同版本内开发库允许破坏性更新/重装覆盖 `7.json`）。所有新增 Agent 表、`LLMProvider.toolCallingSetting` 与两张会话表的 3 个 Agent 列直接合入 `v7` schema，并同步维护从正式版 `v6 → v7` 的非破坏性迁移；从 `v6` 升级后既有会话 `agentEnabled = false`，历史消息与摘要保持不变。
 - **分支与中间消息删除回滚**：
     - 单聊与群聊创建分支时，在同一事务内复制 `agentEnabled`、`ConversationToolPolicy` 及分支点 `effectiveAfterMessageId` 有效的 `SceneState` 快照。
-    - 群聊消息菜单执行 [GroupChatRepository.deleteMessagesFrom](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L896) 删除截断点及后续消息时，在同一事务内将 `SceneState` 回滚至截断点前最近有效修订（无更早修订则归位初始状态）。
-- **删除 `UserPersona` 联动**：[UserPersonaRepository.delete](../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/UserPersonaRepository.kt#L119) 同步取消受影响人设（含被替换默认人设的 `FOLLOW_DEFAULT` 会话）上的活动 Agent 运行。
-- **全量备份与恢复协同**。[PortableBackupRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/backup/PortableBackupRepository.kt#L39) 与 [BackupArchiveRepository](../app/src/main/java/me/kafuuneko/rpclient/libs/backup/BackupArchiveRepository.kt) 替换数据库前终止活动任务和搜索工作器。暂存库清理本机检查点并校验外键与不变量，恢复完成后清理旧预览和工具目录。全量备份保存权威配置、策略、`SceneState` 与运行摘要元数据。
-- **Release R8 混淆保护**：[app/build.gradle.kts](../app/build.gradle.kts#L70) 的 `release` / `demo` 构建开启代码混淆。所有新增 Gson 序列化 DTO（检查点载荷、Schema 树、HTTP 映射与工具导出模型）均须加 `@SerializedName` 或在 [proguard-rules.pro](../app/proguard-rules.pro) 补充 keep 规则，并以 `:app:assembleDemo` 核验。
+    - 群聊消息菜单执行 [GroupChatRepository.deleteMessagesFrom](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/GroupChatRepository.kt#L896) 删除截断点及后续消息时，在同一事务内将 `SceneState` 回滚至截断点前最近有效修订（无更早修订则归位初始状态）。
+- **删除 `UserPersona` 联动**：[UserPersonaRepository.delete](../../../app/src/main/java/me/kafuuneko/rpclient/libs/room/repository/UserPersonaRepository.kt#L119) 同步取消受影响人设（含被替换默认人设的 `FOLLOW_DEFAULT` 会话）上的活动 Agent 运行。
+- **全量备份与恢复协同**。[PortableBackupRepository](../../../app/src/main/java/me/kafuuneko/rpclient/libs/backup/PortableBackupRepository.kt#L39) 与 [BackupArchiveRepository](../../../app/src/main/java/me/kafuuneko/rpclient/libs/backup/BackupArchiveRepository.kt) 替换数据库前终止活动任务和搜索工作器。暂存库清理本机检查点并校验外键与不变量，恢复完成后清理旧预览和工具目录。全量备份保存权威配置、策略、`SceneState` 与运行摘要元数据。
+- **Release R8 混淆保护**：[app/build.gradle.kts](../../../app/build.gradle.kts#L70) 的 `release` / `demo` 构建开启代码混淆。所有新增 Gson 序列化 DTO（检查点载荷、Schema 树、HTTP 映射与工具导出模型）均须加 `@SerializedName` 或在 [proguard-rules.pro](../../../app/proguard-rules.pro) 补充 keep 规则，并以 `:app:assembleDemo` 核验。
 
 ## 页面交互与样式落地
 
@@ -362,9 +362,9 @@ flowchart TD
 
 | 界面落点 | 参考组件 | 交互要点 |
 | --- | --- | --- |
-| 单聊/群聊任务卡 | [ConversationMessageBubble](../app/src/main/java/me/kafuuneko/rpclient/ui/message/ConversationMessageBubble.kt#L141) | 复用公共气泡思考区，置于正文之前，默认折叠为单行摘要（状态、步骤进度、展开箭头及等待态快捷“回答/确认”）；模型可展示思考内容并入同卡详情；展开后展示步骤摘要、累计估算 Token 与请求数；展开态按运行 ID 由页面持有，不随流式更新重置 |
-| 单聊/群聊 Agent 设置 | [ChatSettingsPage](../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ui/ChatSettingsPage.kt)、[GroupChatSettingsPage](../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/ui/GroupChatSettingsPage.kt) | 展示持久化开关、切换收尾态、模型工具能力提示及 `SceneState` 查看撤销入口 |
-| 工具配置页（`feature/toolsettings`） | [PromptPresetLayout](../app/src/main/java/me/kafuuneko/rpclient/feature/promptpreset/ui/PromptPresetLayout.kt)、[RpJsonCodeEditorField](../app/src/main/java/me/kafuuneko/rpclient/ui/widgets/RpJsonCodeEditorField.kt) | 管理全局工具授权、记忆权限与运行限额，以及内置工具覆写、HTTP 连接、自定义工具和模板 |
+| 单聊/群聊任务卡 | [ConversationMessageBubble](../../../app/src/main/java/me/kafuuneko/rpclient/ui/message/ConversationMessageBubble.kt#L141) | 复用公共气泡思考区，置于正文之前，默认折叠为单行摘要（状态、步骤进度、展开箭头及等待态快捷“回答/确认”）；模型可展示思考内容并入同卡详情；展开后展示步骤摘要、累计估算 Token 与请求数；展开态按运行 ID 由页面持有，不随流式更新重置 |
+| 单聊/群聊 Agent 设置 | [ChatSettingsPage](../../../app/src/main/java/me/kafuuneko/rpclient/feature/chat/ui/ChatSettingsPage.kt)、[GroupChatSettingsPage](../../../app/src/main/java/me/kafuuneko/rpclient/feature/groupchat/ui/GroupChatSettingsPage.kt) | 展示持久化开关、切换收尾态、模型工具能力提示及 `SceneState` 查看撤销入口 |
+| 工具配置页（`feature/toolsettings`） | [PromptPresetLayout](../../../app/src/main/java/me/kafuuneko/rpclient/feature/promptpreset/ui/PromptPresetLayout.kt)、[RpJsonCodeEditorField](../../../app/src/main/java/me/kafuuneko/rpclient/ui/widgets/RpJsonCodeEditorField.kt) | 管理全局工具授权、记忆权限与运行限额，以及内置工具覆写、HTTP 连接、自定义工具和模板 |
 
 请求日志页保持原职责；关闭或清空调试日志不影响任务卡展示、等待恢复与运行历史查看。
 
@@ -395,7 +395,7 @@ flowchart TD
 
 里程碑 A 验收判据：
 
-- [x] 普通路径差异回归矩阵（关闭 Agent 下单聊/群聊的请求树、历史选择、partial、原位重生成、代写、续写、消息数摘要与世界书状态）对照 [NormalPromptBaselineTest](../app/src/test/java/me/kafuuneko/rpclient/libs/prompt/NormalPromptBaselineTest.kt) 及真实 Room 集成测试零语义回归。
+- [x] 普通路径差异回归矩阵（关闭 Agent 下单聊/群聊的请求树、历史选择、partial、原位重生成、代写、续写、消息数摘要与世界书状态）对照 [NormalPromptBaselineTest](../../../app/src/test/java/me/kafuuneko/rpclient/libs/prompt/NormalPromptBaselineTest.kt) 及真实 Room 集成测试零语义回归。
 - [x] 五协议工具调用矩阵（Schema 编码、非流式、流式分片与多调用、签名/推理续接、截断取消、仅工具调用无正文）全部通过本地合成服务验收。
 - [x] 同角色不同单聊/群聊开关独立持久化；普通生成中开启不中途升级；运行或等待中关闭先撤权再有界收尾，迟到回调零提交。
 - [x] 工具循环内前缀字节冻结且同源投影计量准确；80% 水位压缩保护活动工具链且不混用旧摘要边界；`SceneState` 支持分支快照与群聊 `deleteMessagesFrom` 回滚。
