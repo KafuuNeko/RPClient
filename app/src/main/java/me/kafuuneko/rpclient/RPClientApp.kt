@@ -101,6 +101,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptPreferences
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptPresetTransferRepository
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernPresetCodec
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryPromptBuilder
@@ -363,6 +364,7 @@ internal fun createAppModules() = module {
     singleOf(::ToolExecutor)
     singleOf(::MemoryRetriever)
     singleOf(::MemoryTransferRepository)
+    singleOf(::SillyTavernPresetCodec)
     singleOf(::PromptPresetTransferRepository)
     singleOf(::ChatReplyPreparer)
     singleOf(::ChatSummaryGenerator)

@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,9 +36,11 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -73,6 +78,7 @@ import me.kafuuneko.rpclient.feature.prompttemplatelist.presentation.PromptTempl
 import me.kafuuneko.rpclient.feature.prompttemplatelist.presentation.PromptTemplateListUiIntent
 import me.kafuuneko.rpclient.feature.prompttemplatelist.presentation.PromptTemplateListUiState
 import me.kafuuneko.rpclient.feature.prompttemplatelist.presentation.PromptTemplateMetadataMode
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportStrategy
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppInputDialog
 import me.kafuuneko.rpclient.ui.theme.AccentVioletColor
@@ -728,6 +734,12 @@ private fun DialogSwitch(
     // 删除确认区分当前模板，提前说明原子切回默认配置的结果。
     when (val dialog = state.dialogState) {
         PromptTemplateDialogState.None -> Unit
+        is PromptTemplateDialogState.SillyTavernImport -> ImportDialog(
+            dialog = dialog,
+            busy = state.busy,
+            emit = emit
+        )
+
         is PromptTemplateDialogState.Metadata -> MetadataDialog(
             dialog = dialog,
             state = state,
@@ -750,6 +762,176 @@ private fun DialogSwitch(
             onConfirm = { PromptTemplateListUiIntent.ConfirmDelete.emit() },
         )
     }
+}
+
+/** SillyTavern 预设导入预览弹窗，支持名称调整、模块策略选择与配套正则开关。 */
+@Composable
+private fun ImportDialog(
+    dialog: PromptTemplateDialogState.SillyTavernImport,
+    busy: Boolean,
+    emit: PromptTemplateListUiIntent.() -> Unit,
+) {
+    // 复用名称草稿和确认按钮，开启内容滚动以避免小屏或长译文裁切。
+    AppInputDialog(
+        onDismissRequest = { PromptTemplateListUiIntent.DismissDialog.emit() },
+        title = stringResource(R.string.prompt_st_title),
+        value = dialog.name,
+        label = stringResource(R.string.prompt_template_name),
+        onValueChange = { PromptTemplateListUiIntent.ChangeName(it).emit() },
+        enabled = !busy,
+        autoFocus = false,
+        badgeIcon = Icons.Rounded.FileDownload,
+        scrollableContent = true,
+        confirmEnabled = !busy && dialog.name.isNotBlank(),
+        isConfirmLoading = busy,
+        confirmText = stringResource(R.string.prompt_template_import),
+        onConfirm = { PromptTemplateListUiIntent.ConfirmImport.emit() },
+        extraContent = {
+            // 统计信息使用柔和信息条展示，与下方操作选项区分视觉层级。
+            AppSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(
+                    width = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                ),
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.prompt_st_preview,
+                        dialog.slotCount,
+                        dialog.enabledCount,
+                        dialog.moduleCount,
+                    ),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // 没有扩展模块时不提供创建空世界书的选项。
+            if (dialog.moduleCount > 0) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SillyTavernImportStrategy.entries.forEach { strategy ->
+                        val selected = dialog.strategy == strategy
+                        val label = when (strategy) {
+                            SillyTavernImportStrategy.MergeIntoPreset -> R.string.prompt_st_merge
+                            SillyTavernImportStrategy.ExtractToWorldBook -> R.string.prompt_st_extract
+                        }
+                        val optionShape = RoundedCornerShape(12.dp)
+                        AppSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = optionShape,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+                            },
+                            border = BorderStroke(
+                                width = if (selected) 1.dp else 0.5.dp,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                },
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(optionShape)
+                                    .selectable(
+                                        selected = selected,
+                                        enabled = !busy,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            PromptTemplateListUiIntent.SelectImportStrategy(strategy)
+                                                .emit()
+                                        },
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                RadioButton(selected = selected, onClick = null, enabled = !busy)
+                                Text(
+                                    text = stringResource(label),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (dialog.strategy == SillyTavernImportStrategy.ExtractToWorldBook) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(15.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.prompt_st_book_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            // 脚本与模块策略独立，展示实际可导入的数量。
+            if (dialog.regexCount > 0) {
+                val regexShape = RoundedCornerShape(12.dp)
+                AppSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = regexShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
+                    border = BorderStroke(
+                        width = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(regexShape)
+                            .toggleable(
+                                value = dialog.importRegex,
+                                enabled = !busy,
+                                role = Role.Checkbox,
+                                onValueChange = {
+                                    PromptTemplateListUiIntent.ToggleImportRegex(it).emit()
+                                },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Checkbox(
+                            checked = dialog.importRegex,
+                            onCheckedChange = null,
+                            enabled = !busy
+                        )
+                        Text(
+                            text = stringResource(R.string.prompt_st_regex, dialog.regexCount),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        },
+    )
 }
 
 @Composable

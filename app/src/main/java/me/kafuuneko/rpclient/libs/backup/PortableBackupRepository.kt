@@ -108,7 +108,7 @@ class PortableBackupRepository(
             .put(
                 "notes",
                 "Edit files in place: characters/ (Character Card V2), worldbooks/ (SillyTavern lorebook), " +
-                    "regex/, stories/ (.rpstory.json), chats/ (SillyTavern JSONL). Each file can also be " +
+                    "regex/global-scripts.json, regex/presets/ (name-ID.json), stories/ (.rpstory.json), chats/ (SillyTavern JSONL). Each file can also be " +
                     "imported by the matching menu. The rpclient_backup key keeps local database ids. " +
                     "Unencrypted backup. May contain API keys. Request logs stay on the device."
             )
@@ -231,6 +231,11 @@ class PortableBackupRepository(
         val primaryRows = reader.readPrimary()
         // 先写归档自己的表结构，旧库随后从保留的原始 JSON 恢复策略。
         if (primarySchema.getInt("userVersion") < 7) {
+            // 旧表尚无预设外键，不能把额外放入旧归档的预设脚本误写为全局。
+            primaryRows["regex_scripts"]?.forEach { row ->
+                require(row.isNull("presetId")) { "Preset regex requires database version 7" }
+                row.remove("presetId")
+            }
             primaryRows["lorebook_entries"]?.forEach { it.remove("vectorized") }
             primaryRows["lorebooks"]?.forEach {
                 it.remove("vectorEnabled")

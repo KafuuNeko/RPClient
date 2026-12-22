@@ -110,4 +110,18 @@ class StoryMarkdownContentTest {
         assertEquals(expected.items, appended.items)
     }
 
+
+    /** 流式空行不能冻结尚未闭合的折叠块。 */
+    @Test
+    fun appendingAcrossBlankLineReopensDetails() {
+        val token = Any()
+        val base = StoryMarkdownContent.parse(StoryDraftSnapshot(1L, "")) {}
+        val start = "<details><summary>T</summary>first\n\n"
+        val partial = base.append(StoryStreamingTail(token, 0, start)) {}
+        val full = partial.append(StoryStreamingTail(token, 0, start + "last</details>\nnext")) {}
+        assertEquals(2, full.items.size)
+        val details = full.items.first().block as MarkdownBlock.Details
+        assertEquals("first\n\nlast", details.content)
+        assertEquals(MarkdownBlock.Paragraph("next"), full.items.last().block)
+    }
 }

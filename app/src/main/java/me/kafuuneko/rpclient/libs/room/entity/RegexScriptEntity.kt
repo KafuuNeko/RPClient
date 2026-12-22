@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.room.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -8,7 +9,7 @@ import androidx.room.PrimaryKey
 /**
  * Regex 脚本的 Room 持久化实体。
  *
- * [characterId] 为空时表示全局脚本，非空时表示对应角色的脚本。SillyTavern 脚本 ID
+ * 两个外键均为空时表示全局脚本。SillyTavern 脚本 ID
  * 不是数据库主键，因为第三方角色卡可能携带空白或重复 ID；数据库使用独立行 ID 保证导入不丢数据。
  */
 @Entity(
@@ -19,21 +20,29 @@ import androidx.room.PrimaryKey
             parentColumns = ["id"],
             childColumns = ["characterId"],
             onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = PromptPreset::class,
+            parentColumns = ["id"],
+            childColumns = ["presetId"],
+            onDelete = ForeignKey.CASCADE,
         )
     ],
     indices = [
-        Index(value = ["characterId", "sortOrder"])
+        Index(value = ["characterId", "sortOrder"]),
+        Index(value = ["presetId", "sortOrder"])
     ]
 )
 data class RegexScriptEntity(
     // Room 内部行 ID；不参与 SillyTavern 脚本导入导出。
     @PrimaryKey(autoGenerate = true)
     val rowId: Long = 0L,
-    // 所属角色 ID；为空表示 Global，非空表示对应 Character，角色删除时脚本级联删除。
+    // 所属角色 ID，与预设 ID 互斥。
     val characterId: Long? = null,
+    @ColumnInfo(defaultValue = "NULL") val presetId: Long? = null,
     // SillyTavern RegexScriptData 的外部脚本 ID，用于编辑、复制和导入导出。
     val scriptId: String,
-    // 脚本在同一 Global 或 Character 作用域内的执行顺序，数值越小越先执行。
+    // 脚本在同一作用域内的执行顺序，数值越小越先执行。
     val sortOrder: Int,
     // 脚本显示名称。
     val scriptName: String,

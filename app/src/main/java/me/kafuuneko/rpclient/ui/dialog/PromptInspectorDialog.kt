@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
 import java.util.Locale
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
@@ -906,7 +907,12 @@ private fun RegexExecutionCard(hit: RegexExecutionHit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                RpMetaPill(text = hit.scope.name)
+                val scopeLabel = when (hit.scope) {
+                    RegexScriptScope.Global -> R.string.regex_scope_global
+                    RegexScriptScope.Preset -> R.string.preset
+                    RegexScriptScope.Character -> R.string.regex_scope_character
+                }
+                RpMetaPill(text = stringResource(scopeLabel))
                 RpMetaPill(text = hit.placement.name)
                 RpMetaPill(text = hit.mode.name)
                 RpMetaPill(text = persistenceText)

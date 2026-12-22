@@ -1,11 +1,18 @@
 package me.kafuuneko.rpclient.libs.regex
 
-/** 脚本持久化目标；角色作用域必须携带稳定角色 ID。 */
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+
+/** 两个外键互斥，内置预设没有可关联的数据库行。 */
 data class RegexScriptTarget(
     val scope: RegexScriptScope,
-    val characterId: Long? = null
+    val characterId: Long? = null,
+    val presetId: Long? = null
 ) {
     init {
+        require(
+            (scope == RegexScriptScope.Preset) == (presetId != null) &&
+                presetId != PromptTemplateSnapshot.BUILTIN_ID
+        ) { "Invalid regex preset target" }
         require((scope == RegexScriptScope.Character) == (characterId != null)) {
             "Character scope requires exactly one character id"
         }

@@ -82,7 +82,7 @@ internal class StoryMarkdownContent(
         // 空行或已结束的围栏使之前的块稳定。仍在写入的最后一行可能改为分隔符或列表。
         val last = mBlocks.lastOrNull()?.source
         val separateBlock = hasBlankLineAtAppend(beforeNew, next.text, previousLength) ||
-            last?.block is MarkdownBlock.Code && !last.hasOpenFence && beforeNew.isLineBreak()
+            (last?.block is MarkdownBlock.Code || last?.block is MarkdownBlock.Details) && !last.hasOpenFence && beforeNew.isLineBreak()
         val reusableCount = when {
             last == null -> 0
             !last.hasOpenFence && separateBlock -> mBlocks.size
@@ -161,6 +161,10 @@ private fun Char?.isLineBreak(): Boolean = this == '\n' || this == '\r'
  */
 private fun LocatedMarkdownBlock.toStoryItems(checkCancelled: () -> Unit): List<StoryMarkdownItem> {
     val currentBlock = block
+    // 折叠状态和子树共享同一个展示项，不能按正文长度拆开。
+    if (currentBlock is MarkdownBlock.Details) {
+        return listOf(StoryMarkdownItem(currentBlock, sourceStart, sourceEnd))
+    }
     // 列表项分别切分，保留各项原文位置，标记只显示在首段。
     if (currentBlock is MarkdownBlock.ListBlock) {
         return currentBlock.items.zip(listSources).flatMap { (item, source) ->

@@ -53,6 +53,7 @@ data class PromptPresetField(
     @param:StringRes val titleRes: Int,
     val section: PromptPresetSection,
     val scopes: List<PromptPresetScope>,
+    @param:StringRes val hintRes: Int? = null,
 )
 
 private val chatScopes = listOf(PromptPresetScope.Chat, PromptPresetScope.Group)
@@ -143,18 +144,21 @@ val promptPresetFields = listOf(
     ),
     PromptPresetField(
         type = PromptType.Main,
+        hintRes = R.string.prompt_hint_main,
         titleRes = R.string.prompt_main_title,
         section = PromptPresetSection.Basic,
         scopes = chatScopes,
     ),
     PromptPresetField(
         type = PromptType.Auxiliary,
+        hintRes = R.string.prompt_hint_auxiliary,
         titleRes = R.string.prompt_auxiliary_title,
         section = PromptPresetSection.Basic,
         scopes = chatScopes,
     ),
     PromptPresetField(
         type = PromptType.PostHistory,
+        hintRes = R.string.prompt_hint_post_history,
         titleRes = R.string.prompt_post_history_title,
         section = PromptPresetSection.Basic,
         scopes = chatScopes,

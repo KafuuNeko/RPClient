@@ -1,16 +1,23 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
 import androidx.room.withTransaction
+import com.google.gson.Gson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
+import me.kafuuneko.rpclient.libs.prompt.preset.ParsedSillyTavernPreset
 import me.kafuuneko.rpclient.libs.prompt.preset.PortablePromptPreset
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptPresetCodec
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportOptions
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportResult
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportStrategy
+import me.kafuuneko.rpclient.libs.regex.replacePresetScriptsInTransaction
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.PromptPreset
 import me.kafuuneko.rpclient.libs.room.entity.PromptPresetEntry
 
@@ -19,7 +26,7 @@ import me.kafuuneko.rpclient.libs.room.entity.PromptPresetEntry
  * - Room 仅保存自定义预设与相对默认值的覆盖项。
  * - 当前选择存入 AppModel，生成时解析为独立快照。
  */
-class PromptPresetRepository(private val mDatabase: AppDatabase) {
+class PromptPresetRepository(private val mDatabase: AppDatabase, private val mGson: Gson = Gson()) {
     private val mDao = mDatabase.getPromptPresetDao()
     private val mActiveId = MutableStateFlow(AppModel.activePromptPresetId)
 
@@ -117,6 +124,12 @@ class PromptPresetRepository(private val mDatabase: AppDatabase) {
         )
         // 复制保留未知键，避免旧应用编辑时抹掉未来新增的内容。
         mDao.insertEntries(entries.map { it.copy(presetId = id) })
+        // 复制时只重建行主键和归属，保留外部 ID、原始扩展和非连续排序值。
+        if (sourceId != PromptTemplateSnapshot.BUILTIN_ID) {
+            val regex = mDatabase.getRegexScriptDao()
+            regex.insertScripts(
+                regex.getPresetScripts(sourceId).map { it.copy(rowId = 0L, presetId = id) })
+        }
         id
     }
 
@@ -199,28 +212,68 @@ class PromptPresetRepository(private val mDatabase: AppDatabase) {
      * @param json 用户选定文件的正文。
      * @return 新副本 ID，是否启用仍由用户单独选择。
      */
-    suspend fun importPreset(json: String): Long {
-        val portable = PromptPresetCodec.decode(json)
-        // 解析和校验先于写入；元数据与全部覆盖项共享同一短事务。
-        return mDatabase.withTransaction {
-            val now = System.currentTimeMillis()
-            val id = mDao.insertPreset(
-                PromptPreset(
-                    name = portable.name,
-                    description = portable.description,
-                    createdAt = now,
-                    updatedAt = now
-                )
-            )
-            mDao.insertEntries(portable.overrides.map { (key, content) ->
-                PromptPresetEntry(
-                    id,
-                    key,
-                    content
-                )
-            })
-            id
+    suspend fun importPreset(json: String): Long = importPreset(PromptPresetCodec.decode(json))
+
+    /** 已完成严格校验的原生预设直接写入，不重新读取外部文件。 */
+    internal suspend fun importPreset(portable: PortablePromptPreset): Long =
+        mDatabase.withTransaction {
+            insertPreset(portable)
         }
+
+    /** 两种外部格式共用新建逻辑，调用方持有事务。 */
+    private suspend fun insertPreset(portable: PortablePromptPreset): Long {
+        // 新建本地标识，不继承文件来源的活动状态或时间戳。
+        val now = System.currentTimeMillis()
+        val id = mDao.insertPreset(
+            PromptPreset(
+                name = portable.name,
+                description = portable.description,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        // 原生格式的未知键和显式空值也必须原样落库。
+        mDao.insertEntries(portable.overrides.map { (key, content) ->
+            PromptPresetEntry(
+                id,
+                key,
+                content
+            )
+        })
+        return id
+    }
+
+    /**
+     * 原子创建预设、可选配套世界书及专属脚本，失败时一并回滚。
+     * @param parsed 预览时捕获的文件内容。
+     * @param options 用户确认的名称、模块策略与脚本开关。
+     * @return 新建记录标识和实际写入的脚本数，不改变活动预设。
+     */
+    suspend fun importSillyTavernPreset(
+        parsed: ParsedSillyTavernPreset,
+        options: SillyTavernImportOptions,
+    ): SillyTavernImportResult = mDatabase.withTransaction {
+        // 仅保存相对默认模板的差异。
+        require(options.name.isNotBlank()) { "Prompt preset name is empty" }
+        val values = parsed.overrides(options.strategy).mapKeys { it.key.key }
+        val id = insertPreset(PortablePromptPreset(options.name.trim(), "", values))
+
+        // 未生成模块时不留下空世界书。
+        val extract = options.strategy == SillyTavernImportStrategy.ExtractToWorldBook
+        val bookId = if (extract && parsed.modules.isNotEmpty()) {
+            val book =
+                Lorebook(name = options.worldBookName, recursiveScanning = false, tokenBudget = 0)
+            val bookId = mDatabase.getLorebookDao().insertOrReplace(book)
+            mDatabase.getLorebookEntryDao().insertOrReplaceAll(parsed.worldBookEntries(bookId))
+            bookId
+        } else null
+
+        // 新预设在事务提交前尚不可见，直接写入同一数据库的脚本表。
+        val scripts = if (options.importRegex) parsed.regexScripts else emptyList()
+        if (scripts.isNotEmpty()) {
+            mDatabase.getRegexScriptDao().replacePresetScriptsInTransaction(id, scripts, mGson)
+        }
+        SillyTavernImportResult(id, bookId, scripts.size)
     }
 
     /**

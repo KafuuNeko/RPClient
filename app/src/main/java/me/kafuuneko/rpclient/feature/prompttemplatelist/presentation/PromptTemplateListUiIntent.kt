@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.prompttemplatelist.presentation
 
 import android.net.Uri
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportStrategy
 
 /** 用户操作只表达业务意图，持久化交给 Repository。 */
 sealed class PromptTemplateListUiIntent {
@@ -19,6 +20,11 @@ sealed class PromptTemplateListUiIntent {
     data class Delete(val id: Long) : PromptTemplateListUiIntent()
     data class ChangeName(val value: String) : PromptTemplateListUiIntent()
     data class ChangeDescription(val value: String) : PromptTemplateListUiIntent()
+    data class SelectImportStrategy(val strategy: SillyTavernImportStrategy) :
+        PromptTemplateListUiIntent()
+
+    data class ToggleImportRegex(val enabled: Boolean) : PromptTemplateListUiIntent()
+    data object ConfirmImport : PromptTemplateListUiIntent()
     data object SaveMetadata : PromptTemplateListUiIntent()
     data object ConfirmDelete : PromptTemplateListUiIntent()
     data object DismissDialog : PromptTemplateListUiIntent()

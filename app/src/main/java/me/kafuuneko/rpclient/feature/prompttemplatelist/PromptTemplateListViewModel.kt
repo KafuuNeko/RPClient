@@ -3,6 +3,9 @@ package me.kafuuneko.rpclient.feature.prompttemplatelist
 import android.content.Context
 import android.os.Bundle
 import androidx.lifecycle.viewModelScope
+import me.kafuuneko.rpclient.libs.prompt.preset.ParsedSillyTavernPreset
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptPresetImportInspection
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportOptions
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.CancellationException
@@ -44,6 +47,7 @@ class PromptTemplateListViewModel :
     private val mContext by inject<Context>()
     private var mSubscription: Job? = null
     private var mItems: List<PromptTemplateItem> = emptyList()
+    private var mPendingImport: ParsedSillyTavernPreset? = null
     private var mPendingExport: String? = null
 
     /** 用户选择文件后才读取内容，导入不会自动启用预设。 */
@@ -84,7 +88,95 @@ class PromptTemplateListViewModel :
         val state = getOrNull<PromptTemplateListUiState.Normal>() ?: return
         state.copy(choosingDocument = false).setup()
         val uri = intent.uri ?: return
-        perform { openDetail(mTransfer.importPreset(uri)) }
+        // 原生便携包保持直接导入；第三方内容只生成待确认快照。
+        perform {
+            when (val inspection = mTransfer.inspectImport(uri)) {
+                is PromptPresetImportInspection.RpClientPreset -> openDetail(
+                    mRepository.importPreset(
+                        inspection.portable
+                    )
+                )
+
+                is PromptPresetImportInspection.SillyTavernPreset -> {
+                    val parsed = inspection.parsed
+                    mPendingImport = parsed
+                    val preview = PromptTemplateDialogState.SillyTavernImport(
+                        name = parsed.name,
+                        slotCount = parsed.standard.size,
+                        moduleCount = parsed.modules.size,
+                        enabledCount = parsed.modules.count { it.enabled },
+                        regexCount = parsed.regexScripts.size,
+                    )
+                    // 保留文件读取期间数据库订阅更新的列表。
+                    getOrNull<PromptTemplateListUiState.Normal>()?.copy(dialogState = preview)
+                        ?.setup()
+                }
+
+                PromptPresetImportInspection.RegexScriptsFile ->
+                    AppViewEvent.PopupToastMessageByResId(R.string.prompt_regex_detected).tryEmit()
+
+                PromptPresetImportInspection.UnsupportedFormat ->
+                    AppViewEvent.PopupToastMessageByResId(R.string.prompt_template_failed).tryEmit()
+            }
+        }
+    }
+
+    /** 只有确认后才执行跨表导入，失败时保留预览供重试。 */
+    @UiIntentObserver(PromptTemplateListUiIntent.ConfirmImport::class)
+    private fun onConfirmImport() {
+        val state = getOrNull<PromptTemplateListUiState.Normal>() ?: return
+        val draft = state.dialogState as? PromptTemplateDialogState.SillyTavernImport ?: return
+        val parsed = mPendingImport ?: return
+        if (draft.name.isBlank()) return
+        // 配套世界书使用最终确认的名称与当前语言。
+        val options = SillyTavernImportOptions(
+            name = draft.name.trim(),
+            strategy = draft.strategy,
+            importRegex = draft.importRegex,
+            worldBookName = mContext.getString(R.string.prompt_modules_name, draft.name.trim()),
+        )
+        perform {
+            val result = mRepository.importSillyTavernPreset(parsed, options)
+            // 提交成功才释放文件快照并按实际附加项提示导入结果。
+            closeDialog()
+            val hasBook = result.lorebookId != null
+            val message = when {
+                hasBook && result.regexCount > 0 -> mContext.getString(
+                    R.string.prompt_st_imported_with_book_and_regex,
+                    result.regexCount,
+                )
+
+                hasBook -> mContext.getString(R.string.prompt_st_imported_with_book)
+                result.regexCount > 0 -> mContext.getString(
+                    R.string.prompt_st_imported_with_regex,
+                    result.regexCount,
+                )
+
+                else -> mContext.getString(R.string.prompt_st_imported)
+            }
+            AppViewEvent.PopupToastMessage(message).tryEmit()
+            openDetail(result.presetId)
+        }
+    }
+
+    /** 切换模块保存方式，不在预览阶段创建世界书。 */
+    @UiIntentObserver(PromptTemplateListUiIntent.SelectImportStrategy::class)
+    private fun onSelectImportStrategy(intent: PromptTemplateListUiIntent.SelectImportStrategy) {
+        updateImport { copy(strategy = intent.strategy) }
+    }
+
+    /** 明确记录用户对内嵌脚本的选择。 */
+    @UiIntentObserver(PromptTemplateListUiIntent.ToggleImportRegex::class)
+    private fun onToggleImportRegex(intent: PromptTemplateListUiIntent.ToggleImportRegex) {
+        updateImport { copy(importRegex = intent.enabled) }
+    }
+
+    private fun updateImport(
+        update: PromptTemplateDialogState.SillyTavernImport.() -> PromptTemplateDialogState.SillyTavernImport,
+    ) {
+        val state = getOrNull<PromptTemplateListUiState.Normal>() ?: return
+        val draft = state.dialogState as? PromptTemplateDialogState.SillyTavernImport ?: return
+        if (!state.busy) state.copy(dialogState = draft.update()).setup()
     }
 
     /**
@@ -203,6 +295,7 @@ class PromptTemplateListViewModel :
     /** 更新名称草稿。 */
     @UiIntentObserver(PromptTemplateListUiIntent.ChangeName::class)
     private fun onChangeName(intent: PromptTemplateListUiIntent.ChangeName) {
+        updateImport { copy(name = intent.value) }
         updateMetadata { copy(name = intent.value) }
     }
 
@@ -354,6 +447,7 @@ class PromptTemplateListViewModel :
     }
 
     private fun closeDialog() {
+        mPendingImport = null
         getOrNull<PromptTemplateListUiState.Normal>()
             ?.copy(dialogState = PromptTemplateDialogState.None)
             ?.setup()

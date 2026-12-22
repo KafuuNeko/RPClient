@@ -8,7 +8,8 @@ internal data class MarkdownHighlightRange(
     val blockIndex: Int,
     val listItemIndex: Int?,
     val start: Int,
-    val endExclusive: Int
+    val endExclusive: Int,
+    val childPath: List<Int> = emptyList(),
 )
 
 /**
@@ -61,6 +62,7 @@ internal object MarkdownHighlightMapper {
                 listItemIndex = start.listItemIndex,
                 start = start.start,
                 endExclusive = activeEnd,
+                childPath = start.childPath,
             )
             active = null
             activeEnd = -1
@@ -75,6 +77,7 @@ internal object MarkdownHighlightMapper {
             val current = active
             val continuesActiveRange = current != null
                 && current.blockIndex == location.blockIndex
+                && current.childPath == location.childPath
                 && current.listItemIndex == location.listItemIndex
                 && location.start == activeEnd
             if (continuesActiveRange) {
@@ -113,14 +116,16 @@ internal object MarkdownHighlightMapper {
     private data class VisibleChunk(
         val blockIndex: Int,
         val listItemIndex: Int?,
-        val text: String
+        val text: String,
+        val childPath: List<Int>,
     )
 
     private data class SourceLocation(
         val blockIndex: Int,
         val listItemIndex: Int?,
         val start: Int,
-        val endExclusive: Int
+        val endExclusive: Int,
+        val childPath: List<Int>,
     )
 
     private data class VisibleDocument(
@@ -128,58 +133,42 @@ internal object MarkdownHighlightMapper {
         val locations: List<SourceLocation?>
     )
 
-    /** 保留归一化字符到原渲染节点的映射，连续空白折叠但不丢失来源范围。 */
-    private fun buildVisibleDocument(blocks: List<MarkdownBlock>): VisibleDocument {
-        val chunks = buildList {
-            blocks.forEachIndexed { blockIndex, block ->
-                when (block) {
-                    is MarkdownBlock.Paragraph -> add(
-                        element = VisibleChunk(
-                            blockIndex = blockIndex,
-                            listItemIndex = null,
-                            text = visibleInlineText(block.content),
-                        ),
-                    )
+    /** 按实际渲染顺序展开标题和子块，保留顶层块坐标用于滚动。 */
+    private fun collectChunks(
+        block: MarkdownBlock,
+        root: Int,
+        path: List<Int>,
+        target: MutableList<VisibleChunk>,
+    ) {
+        fun addText(text: String, item: Int? = null) {
+            target += VisibleChunk(root, item, text, path)
+        }
+        // 代码按字面值匹配，其他正文先去除行内标记。
+        when (block) {
+            is MarkdownBlock.Paragraph -> addText(visibleInlineText(block.content))
+            is MarkdownBlock.Heading -> addText(visibleInlineText(block.content))
+            is MarkdownBlock.Quote -> addText(visibleInlineText(block.content))
+            is MarkdownBlock.Code -> addText(block.content)
+            is MarkdownBlock.ListBlock -> block.items.forEachIndexed { index, item ->
+                addText(visibleInlineText(item.content), index)
+            }
 
-                    is MarkdownBlock.Heading -> add(
-                        element = VisibleChunk(
-                            blockIndex = blockIndex,
-                            listItemIndex = null,
-                            text = visibleInlineText(block.content),
-                        ),
-                    )
-
-                    is MarkdownBlock.Code -> add(
-                        element = VisibleChunk(
-                            blockIndex = blockIndex,
-                            listItemIndex = null,
-                            text = block.content
-                        ),
-                    )
-
-                    is MarkdownBlock.Quote -> add(
-                        element = VisibleChunk(
-                            blockIndex = blockIndex,
-                            listItemIndex = null,
-                            text = visibleInlineText(block.content),
-                        ),
-                    )
-
-                    is MarkdownBlock.ListBlock -> block.items.forEachIndexed { itemIndex, item ->
-                        add(
-                            element = VisibleChunk(
-                                blockIndex = blockIndex,
-                                listItemIndex = itemIndex,
-                                text = visibleInlineText(item.content),
-                            ),
-                        )
-                    }
-
-                    is MarkdownBlock.Image -> Unit
-                    MarkdownBlock.Divider -> Unit
+            is MarkdownBlock.Details -> {
+                addText(visibleInlineText(block.summary))
+                block.children.forEachIndexed { index, child ->
+                    collectChunks(child, root, path + index, target)
                 }
             }
+
+            is MarkdownBlock.Image, MarkdownBlock.Divider -> Unit
         }
+    }
+
+    /** 保留归一化字符到原渲染节点的映射，连续空白折叠但不丢失来源范围。 */
+    private fun buildVisibleDocument(blocks: List<MarkdownBlock>): VisibleDocument {
+        val chunks = mutableListOf<VisibleChunk>()
+        // 路径为空表示顶层正文或折叠标题，子节点保留各自的列表项坐标。
+        blocks.forEachIndexed { index, block -> collectChunks(block, index, emptyList(), chunks) }
 
         // 块边界以无来源空格连接，字符空白则保留所属节点与原始跨度。
         val visible = StringBuilder()
@@ -209,6 +198,7 @@ internal object MarkdownHighlightMapper {
                     appendNormalizedSpace(
                         location = SourceLocation(
                             blockIndex = chunk.blockIndex,
+                            childPath = chunk.childPath,
                             listItemIndex = chunk.listItemIndex,
                             start = index,
                             endExclusive = end,
@@ -219,6 +209,7 @@ internal object MarkdownHighlightMapper {
                     visible.append(character)
                     locations += SourceLocation(
                         blockIndex = chunk.blockIndex,
+                        childPath = chunk.childPath,
                         listItemIndex = chunk.listItemIndex,
                         start = index,
                         endExclusive = index + 1,

@@ -1,5 +1,11 @@
 package me.kafuuneko.rpclient.ui.widgets
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +35,7 @@ import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -90,6 +99,7 @@ import me.kafuuneko.rpclient.ui.message.LongImageBadge
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.utils.MarkdownBlock
 import me.kafuuneko.rpclient.utils.MarkdownHighlightMapper
+import me.kafuuneko.rpclient.utils.MarkdownHighlightRange
 import me.kafuuneko.rpclient.utils.MarkdownInline
 import me.kafuuneko.rpclient.utils.MarkdownParser
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -179,8 +189,6 @@ fun MarkdownMessageText(
                 }
                 blocks.forEachIndexed { blockIndex, block ->
                     val blockRanges = rangesByBlock[blockIndex].orEmpty()
-                        .filter { markdownHighlightRange -> markdownHighlightRange.listItemIndex == null }
-                        .map { markdownHighlightRange -> markdownHighlightRange.start until markdownHighlightRange.endExclusive }
                     // 高亮内容或范围变化时重建该块，使布局回调对应最新生成结果。
                     key(
                         blockIndex,
@@ -198,14 +206,10 @@ fun MarkdownMessageText(
                                     },
                                 ),
                         ) {
-                            MarkdownBlockContent(
+                            HighlightedBlock(
                                 block = block,
                                 isUser = isUser,
-                                highlightedRanges = blockRanges,
-                                highlightedRangesByItem = rangesByBlock[blockIndex].orEmpty()
-                                    .filter { it.listItemIndex != null }
-                                    .groupBy { requireNotNull(it.listItemIndex) }
-                                    .mapValues { (_, ranges) -> ranges.map { it.start until it.endExclusive } },
+                                ranges = blockRanges,
                                 onCopyCodeBlock = onCopyCodeBlock,
                                 localImageUuidsByHash = localImageUuidsByHash,
                                 onLocalImageClick = onLocalImageClick,
@@ -243,6 +247,7 @@ internal fun MarkdownBlockContent(
     highlightedRanges: List<IntRange> = emptyList(),
     highlightedRangesByItem: Map<Int, List<IntRange>> = emptyMap(),
     highlightedSourceRanges: List<IntRange> = emptyList(),
+    nestedRanges: List<MarkdownHighlightRange> = emptyList(),
     inlineContent: List<MarkdownInline>? = null,
     fullCodeText: String? = null,
     showCodeHeader: Boolean = true,
@@ -267,6 +272,44 @@ internal fun MarkdownBlockContent(
     }
     // 按块类型保留排版；长块分片沿用传入的行内节点、原文高亮和完整复制内容。
     when (block) {
+        is MarkdownBlock.Details -> MarkdownDetailsBlock(
+            block = block,
+            color = textColor,
+            background = blockColor,
+            hasHighlight = highlightedRanges.isNotEmpty() || nestedRanges.isNotEmpty(),
+            title = { title ->
+                MarkdownInlineText(
+                    content = title,
+                    color = textColor,
+                    narrationColor = narrationColor,
+                    linkColor = linkColor,
+                    strongColor = strongColor,
+                    highlightedRanges = highlightedRanges,
+                    style = MaterialTheme.typography.titleSmall,
+                    localImageUuidsByHash = localImageUuidsByHash,
+                    onLocalImageClick = onLocalImageClick,
+                    onRemoteImageClick = onRemoteImageClick,
+                    onImageMeasured = onImageMeasured,
+                )
+            },
+            content = {
+                val children = nestedRanges.groupBy { it.childPath.first() }
+                block.children.forEachIndexed { index, child ->
+                    HighlightedBlock(
+                        block = child,
+                        isUser = isUser,
+                        ranges = children[index].orEmpty()
+                            .map { it.copy(childPath = it.childPath.drop(1)) },
+                        onCopyCodeBlock = onCopyCodeBlock,
+                        localImageUuidsByHash = localImageUuidsByHash,
+                        onLocalImageClick = onLocalImageClick,
+                        onRemoteImageClick = onRemoteImageClick,
+                        onImageMeasured = onImageMeasured,
+                    )
+                }
+            },
+        )
+
         is MarkdownBlock.Paragraph -> MarkdownInlineText(
             content = block.content,
             color = textColor,
@@ -361,6 +404,113 @@ internal fun MarkdownBlockContent(
                 .height(1.dp)
                 .background(subtleColor.copy(alpha = 0.25f)),
         )
+    }
+}
+
+/** 只在路径耗尽时将范围应用到本层标题、正文或列表项。 */
+@Composable
+private fun HighlightedBlock(
+    block: MarkdownBlock,
+    isUser: Boolean,
+    ranges: List<MarkdownHighlightRange>,
+    onCopyCodeBlock: ((String) -> Unit)?,
+    localImageUuidsByHash: Map<String, String>,
+    onLocalImageClick: ((String) -> Unit)?,
+    onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)?,
+    onImageMeasured: ((String, MessageImageSize) -> Unit)?,
+) {
+    // 同一处命中可能横跨标题、子块和多个列表项。
+    val (local, nested) = ranges.partition { it.childPath.isEmpty() }
+    MarkdownBlockContent(
+        block = block,
+        isUser = isUser,
+        highlightedRanges = local.filter { it.listItemIndex == null }
+            .map { it.start until it.endExclusive },
+        highlightedRangesByItem = local.filter { it.listItemIndex != null }
+            .groupBy { requireNotNull(it.listItemIndex) }
+            .mapValues { (_, items) -> items.map { it.start until it.endExclusive } },
+        nestedRanges = nested,
+        onCopyCodeBlock = onCopyCodeBlock,
+        localImageUuidsByHash = localImageUuidsByHash,
+        onLocalImageClick = onLocalImageClick,
+        onRemoteImageClick = onRemoteImageClick,
+        onImageMeasured = onImageMeasured,
+    )
+}
+
+/** 原生折叠容器只渲染已解析的 Markdown，不加载 HTML 或执行样式。 */
+@Composable
+private fun MarkdownDetailsBlock(
+    block: MarkdownBlock.Details,
+    color: Color,
+    background: Color,
+    hasHighlight: Boolean,
+    title: @Composable (String) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    // 保留用户手动展开状态，命中搜索高亮时只单向自动展开，清除高亮时不强行合起。
+    var expanded by remember(block.defaultOpen) { mutableStateOf(block.defaultOpen || hasHighlight) }
+    LaunchedEffect(hasHighlight) {
+        if (hasHighlight) expanded = true
+    }
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "detailsArrowRotation",
+    )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = background,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.14f)),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    title(block.summary.ifBlank { stringResource(R.string.markdown_details_default_title) })
+                }
+                DisableSelection {
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = stringResource(
+                            if (expanded) R.string.collapse else R.string.expand,
+                        ),
+                        tint = color,
+                        modifier = Modifier.rotate(rotation),
+                    )
+                }
+            }
+            // 收起时不保留正文的图片与代码组件，空正文不额外绘制分割线和留白。
+            if (block.children.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            color = color.copy(alpha = 0.08f),
+                            thickness = 0.5.dp,
+                        )
+                        Column(
+                            modifier = Modifier.padding(
+                                start = 12.dp,
+                                top = 10.dp,
+                                end = 12.dp,
+                                bottom = 12.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) { content() }
+                    }
+                }
+            }
+        }
     }
 }
 

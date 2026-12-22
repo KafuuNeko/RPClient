@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.regex
 
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import me.kafuuneko.rpclient.libs.room.dao.RegexScriptDao
 import me.kafuuneko.rpclient.libs.room.entity.RegexScriptEntity
 import java.util.UUID
 
@@ -10,8 +11,12 @@ internal fun RegexScript.toEntity(
     characterId: Long?,
     sortOrder: Int,
     gson: Gson,
+    presetId: Long? = null,
 ): RegexScriptEntity {
+    // 在入库边界拒绝所有权不明确的脚本。
+    require(characterId == null || presetId == null) { "Conflicting regex owners" }
     return RegexScriptEntity(
+        presetId = presetId,
         characterId = characterId,
         scriptId = id,
         sortOrder = sortOrder,
@@ -87,4 +92,16 @@ private fun String.parseIntList(): List<Int> {
             runCatching { element.takeIf { element -> !element.isJsonNull }?.asInt }.getOrNull()
         }
     }.getOrDefault(emptyList())
+}
+
+/** 由调用仓库持有事务，预设导入与管理页共用同一套写入规则。 */
+internal suspend fun RegexScriptDao.replacePresetScriptsInTransaction(
+    presetId: Long,
+    scripts: List<RegexScript>,
+    gson: Gson,
+) {
+    deletePresetScripts(presetId)
+    insertScripts(scripts.normalizeRegexScriptIds().mapIndexed { index, script ->
+        script.toEntity(characterId = null, sortOrder = index, gson = gson, presetId = presetId)
+    })
 }

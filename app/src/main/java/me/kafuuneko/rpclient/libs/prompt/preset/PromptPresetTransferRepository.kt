@@ -2,9 +2,9 @@ package me.kafuuneko.rpclient.libs.prompt.preset
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -17,21 +17,46 @@ import java.nio.charset.CodingErrorAction
  */
 class PromptPresetTransferRepository(
     private val mContext: Context,
-    private val mPresets: PromptPresetRepository,
+    private val mCodec: SillyTavernPresetCodec,
 ) {
     /**
-     * 导入系统选择的文件，不随导入切换活动预设。
+     * 检查系统文档，仅解析预览，不写数据库。
      * @param uri 获得读取授权的文档 URI。
-     * @return 新预设 ID。
+     * @return 文件类型及已校验的领域快照。
      */
-    suspend fun importPreset(uri: Uri): Long = withContext(Dispatchers.IO) {
-        val source =
-            requireNotNull(mContext.contentResolver.openInputStream(uri)) { "Cannot read prompt preset" }
-        val bytes = source.use(::readBounded)
-        val decoder = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-        mPresets.importPreset(decoder.decode(ByteBuffer.wrap(bytes)).toString())
+    suspend fun inspectImport(uri: Uri): PromptPresetImportInspection =
+        withContext(Dispatchers.IO) {
+            // 先检查实际字节数与编码，不信任文档元数据。
+            val source =
+                requireNotNull(mContext.contentResolver.openInputStream(uri)) { "Cannot read prompt preset" }
+            val bytes = source.use(::readBounded)
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            val json = decoder.decode(ByteBuffer.wrap(bytes)).toString()
+            // 原生格式保留重复键和版本检查，不能通过中间 JSON 树重新编码。
+            when (mCodec.detectFormat(json)) {
+                ImportedPresetFormat.RpClient -> PromptPresetImportInspection.RpClientPreset(
+                    PromptPresetCodec.decode(json)
+                )
+
+                ImportedPresetFormat.SillyTavern -> PromptPresetImportInspection.SillyTavernPreset(
+                    mCodec.parse(json, displayName(uri))
+                )
+
+                ImportedPresetFormat.RegexScript -> PromptPresetImportInspection.RegexScriptsFile
+                ImportedPresetFormat.Unknown -> PromptPresetImportInspection.UnsupportedFormat
+            }
+        }
+
+    /** 名称查询失败时允许用户手填，绝不使用 URI 路径作为名称。 */
+    private fun displayName(uri: Uri): String {
+        val column = OpenableColumns.DISPLAY_NAME
+        return runCatching {
+            mContext.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(column)) else null
+            }
+        }.getOrNull().orEmpty().substringAfterLast('/').substringAfterLast('\\').trim()
     }
 
     /**
@@ -61,4 +86,12 @@ class PromptPresetTransferRepository(
             output.write(buffer, 0, count)
         }
     }
+}
+
+/** 文档选择结果，只有第三方预设需要进一步确认。 */
+sealed interface PromptPresetImportInspection {
+    data class RpClientPreset(val portable: PortablePromptPreset) : PromptPresetImportInspection
+    data class SillyTavernPreset(val parsed: ParsedSillyTavernPreset) : PromptPresetImportInspection
+    data object RegexScriptsFile : PromptPresetImportInspection
+    data object UnsupportedFormat : PromptPresetImportInspection
 }

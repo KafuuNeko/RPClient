@@ -24,7 +24,7 @@ class RegexScriptEngine {
         val hits = mutableListOf<RegexExecutionHit>()
         val errors = mutableListOf<RegexExecutionError>()
 
-        // 按作用域优先级（全局优先、角色次之）及自定义序号排序
+        // 按作用域优先级（全局、预设、角色）及自定义序号排序
         scripts.sortedWith(
             comparator = compareBy<ScopedRegexScript> { it.scope.priority() }
                 .thenBy { it.order },
@@ -280,7 +280,8 @@ class RegexScriptEngine {
 
     private fun RegexScriptScope.priority(): Int = when (this) {
         RegexScriptScope.Global -> 0
-        RegexScriptScope.Character -> 1
+        RegexScriptScope.Preset -> 1
+        RegexScriptScope.Character -> 2
     }
 
     private data class ParsedRegex(

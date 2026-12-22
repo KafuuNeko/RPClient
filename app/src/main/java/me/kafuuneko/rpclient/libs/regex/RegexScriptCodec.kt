@@ -2,8 +2,13 @@ package me.kafuuneko.rpclient.libs.regex
 
 import com.google.gson.Gson
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import java.io.StringReader
 
 /**
  * SillyTavern Regex 脚本 JSON 编解码器。
@@ -53,20 +58,45 @@ class RegexScriptCodec(
         return mGson.toJson(extensions)
     }
 
-    /** 解析脚本数组；为兼容手工文件，也接受单个脚本对象。 */
+    /** 外部文件必须有有效查找式，包装数组优先于同级脚本字段。 */
+    fun parseImport(json: String): RegexImportResult {
+        val root = strictJson(json) ?: return RegexImportResult.InvalidFormat
+        val obj = root.takeIf { it.isJsonObject }?.asJsonObject
+        // 优先选择含有效条目的外层数组，避免空包装遮住扩展里的真实脚本。
+        val scripts = root.takeIf { it.isJsonArray }?.asJsonArray?.let(::validScripts)
+            ?: obj?.array(REGEX_SCRIPTS_KEY)?.let(::validScripts)?.takeIf { it.isNotEmpty() }
+            ?: obj?.get("extensions")?.takeIf { it.isJsonObject }?.asJsonObject
+                ?.array(REGEX_SCRIPTS_KEY)?.let(::validScripts)?.takeIf { it.isNotEmpty() }
+            ?: listOfNotNull(parseExternalScript(root))
+
+        // 仅在没有可用脚本时引导到预设页。
+        return when {
+            scripts.isNotEmpty() -> RegexImportResult.Success(scripts)
+            obj?.isSillyTavernPreset() == true -> RegexImportResult.SillyTavernPresetDetected
+            else -> RegexImportResult.InvalidFormat
+        }
+    }
+
+    /** 预设内的坏条目不应阻塞其余脚本。 */
+    internal fun validScripts(array: JsonArray): List<RegexScript> =
+        array.mapNotNull(::parseExternalScript)
+
+    private fun parseExternalScript(element: JsonElement): RegexScript? {
+        val obj = element.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        val find = obj["findRegex"] ?: return null
+        if (!find.isJsonPrimitive || !find.asJsonPrimitive.isString || find.asString.isBlank()) return null
+        val placement = obj["placement"]
+        if (placement != null && !placement.isJsonNull && !placement.isJsonArray) return null
+        return runCatching { obj.toScript() }.getOrNull()
+    }
+
+    /** 历史角色卡和备份数组保留旧字段容错，单条对象仍需通过脚本校验。 */
     fun parseList(json: String): List<RegexScript> {
-        if (json.isBlank()) return emptyList()
-        return runCatching {
-            val root = JsonParser.parseString(json)
-            val array = when {
-                root.isJsonArray -> root.asJsonArray
-                root.isJsonObject -> JsonArray().apply { add(root) }
-                else -> JsonArray()
-            }
-            array.mapNotNull { element ->
-                element.takeIf { element -> element.isJsonObject }?.asJsonObject?.toScript()
-            }
-        }.getOrDefault(emptyList())
+        val root = runCatching { JsonParser.parseString(json) }.getOrNull() ?: return emptyList()
+        if (!root.isJsonArray) return listOfNotNull(parseExternalScript(root))
+        return root.asJsonArray.mapNotNull { element ->
+            runCatching { element.asJsonObject.toScript() }.getOrNull()
+        }
     }
 
     /** 将脚本列表导出为 SillyTavern 兼容数组，可选人类可读格式。 */
@@ -171,3 +201,32 @@ data class RegexExtensionsExtraction(
     /** 角色卡扩展中是否包含正则脚本字段。 */
     val hadRegexScripts: Boolean
 )
+
+/** 外部文件的分类结果，成功时保证至少有一条合法脚本。 */
+sealed interface RegexImportResult {
+    data class Success(val scripts: List<RegexScript>) : RegexImportResult
+    data object SillyTavernPresetDetected : RegexImportResult
+    data object InvalidFormat : RegexImportResult
+}
+
+/** 外部脚本与预设共用严格的单文档边界，避免宽松解析接受非 JSON 片段。 */
+internal fun strictJson(json: String): JsonElement? = runCatching {
+    JsonReader(StringReader(json)).use { reader ->
+        reader.strictness = Strictness.STRICT
+        JsonParser.parseReader(reader).takeIf { reader.peek() == JsonToken.END_DOCUMENT }
+    }
+}.getOrNull()
+
+/** 仅接受真实数组，忽略类型不匹配的可选扩展。 */
+internal fun JsonObject.array(key: String): JsonArray? =
+    get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+
+/** 预设和脚本入口使用相同的格式特征，避免互相误导。 */
+internal fun JsonObject.isSillyTavernPreset(): Boolean {
+    val prompts = array("prompts") ?: return false
+    return array("prompt_order") != null || prompts.any {
+        it.isJsonObject && it.asJsonObject["identifier"]?.let { id ->
+            id.isJsonPrimitive && id.asJsonPrimitive.isString
+        } == true
+    }
+}

@@ -151,7 +151,10 @@ class AgentCheckpointCodec(
                 imageCaptionEnabled = saved.imageLayout != null,
                 values = templates.values.mapValues { (type, text) -> layout[type.key] ?: text },
             ),
-            scripts = mRegex.activeScripts(if (group == null) listOf(character) else members.map { it.character }),
+            scripts = mRegex.activeScripts(
+                if (group == null) listOf(character) else members.map { it.character },
+                presetId = templates.presetId
+            ),
             macros = macros,
             worldInfoStateJson = saved.world,
             replacingMessageId = saved.replacingId,

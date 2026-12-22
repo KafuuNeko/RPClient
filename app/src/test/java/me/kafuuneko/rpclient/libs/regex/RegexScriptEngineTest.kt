@@ -7,25 +7,22 @@ import org.junit.Test
 class RegexScriptEngineTest {
     private val engine = RegexScriptEngine()
 
+    /** 输入乱序且含坏规则时，预设仍在全局与角色之间稳定执行。 */
     @Test
     fun scriptsRunInScopeAndListOrder() {
         val scripts = listOf(
-            scoped(
-                script = script("global", "/a/g", "b"),
-                scope = RegexScriptScope.Global,
-                order = 0
-            ),
-            scoped(
-                script = script("character", "/b/g", "c"),
-                scope = RegexScriptScope.Character,
-                order = 0
-            ),
+            scoped(script("character", "/d/g", "e"), RegexScriptScope.Character),
+            scoped(script("later", "/c/g", "d"), RegexScriptScope.Preset, 2),
+            scoped(script("broken", "/[/g", "bad"), RegexScriptScope.Preset, 1),
+            scoped(script("preset", "/b/g", "c"), RegexScriptScope.Preset),
+            scoped(script("global", "/a/g", "b"), RegexScriptScope.Global),
         )
-
         val result = engine.execute("a", scripts, context())
-
-        assertEquals("c", result.text)
-        assertEquals(listOf("global", "character"), result.hits.map { it.scriptId })
+        assertEquals("e", result.text)
+        assertEquals(
+            listOf("global", "preset", "later", "character"),
+            result.hits.map { it.scriptId })
+        assertEquals("broken", result.errors.single().scriptId)
     }
 
     @Test

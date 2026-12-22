@@ -1,8 +1,10 @@
 package me.kafuuneko.rpclient.libs.regex
 
-/** Regex 脚本的来源作用域；执行时按全局、角色卡的顺序依次应用。 */
+/** Regex 脚本的来源作用域；执行时按全局、预设、角色卡的顺序依次应用。 */
 enum class RegexScriptScope {
     Global,
+
+    Preset,
 
     Character
 }
@@ -167,3 +169,14 @@ data class RegexExecutionResult(
     /** 本次执行中收集的非致命正则错误列表。 */
     val errors: List<RegexExecutionError> = emptyList()
 )
+
+private val UNSUPPORTED_MARKUP_REGEX = Regex(
+    """<(?:style|script|div|span|table|iframe|link|svg)\b|\b(?:style|class)\s*=""",
+    RegexOption.IGNORE_CASE
+)
+
+/** 仅对会进入展示阶段的样式标记提示兼容性，不改变原文或导出内容。 */
+fun RegexScript.hasUnsupportedHtmlMarkup(): Boolean =
+    !disabled && markdownOnly && !promptOnly && UNSUPPORTED_MARKUP_REGEX.containsMatchIn(
+        replaceString
+    )

@@ -835,6 +835,7 @@ private fun EditPromptDialog(
     AppPromptEditorDialog(
         onDismissRequest = onDismiss,
         title = stringResource(field.titleRes),
+        hint = field.hintRes?.let { stringResource(it) },
         badgeIcon = field.section.category.icon(),
         badgeTone = DialogBadgeTone.Primary,
         value = dialogState.draftText,

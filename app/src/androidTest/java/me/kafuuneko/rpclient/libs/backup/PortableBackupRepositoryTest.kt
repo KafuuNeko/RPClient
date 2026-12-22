@@ -9,6 +9,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportOptions
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportStrategy
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernPresetCodec
+import me.kafuuneko.rpclient.libs.regex.RegexScript
+import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
+import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
+import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
+import org.json.JSONArray
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.UUID
@@ -131,6 +140,131 @@ class PortableBackupRepositoryTest {
         primary.close()
         logs.close()
         root.deleteRecursively()
+    }
+
+    /** 验证跨表导入在末尾失败时回滚，复制后脚本归属独立且不会自动激活。 */
+    @Test
+    fun importAndCopyAreAtomicAndIsolated() = runBlocking {
+        val presets = PromptPresetRepository(primary)
+        val parsed = SillyTavernPresetCodec(RegexScriptCodec(Gson())).parse(
+            """{"prompts":[{"identifier":"main","content":"core"},{"identifier":"x","content":"module"}],
+                "extensions":{"regex_scripts":[{"id":"dup","findRegex":"a"},{"id":"dup","findRegex":"b"}]}}""",
+            "Template"
+        )
+        val options = SillyTavernImportOptions(
+            "Template",
+            SillyTavernImportStrategy.ExtractToWorldBook,
+            true,
+            "Modules"
+        )
+        // 在最后一步注入失败，预设、覆盖项和世界书必须一起撤销。
+        val db = primary.openHelper.writableDatabase
+        db.execSQL("CREATE TRIGGER reject_script BEFORE INSERT ON regex_scripts BEGIN SELECT RAISE(ABORT,'reject'); END")
+        assertTrue(runCatching { presets.importSillyTavernPreset(parsed, options) }.isFailure)
+        db.execSQL("DROP TRIGGER reject_script")
+        for (table in listOf(
+            "prompt_presets",
+            "prompt_preset_entries",
+            "lorebooks",
+            "lorebook_entries",
+            "regex_scripts"
+        )) {
+            db.query("SELECT * FROM $table").use { assertFalse(it.moveToFirst()) }
+        }
+        // 成功后只在新作用域归一化冲突 ID，副本保留顺序但重建行主键。
+        val before = AppModel.activePromptPresetId
+        val imported = presets.importSillyTavernPreset(parsed, options)
+        val dao = primary.getRegexScriptDao()
+        val rows = dao.getPresetScripts(imported.presetId)
+        assertEquals(2, rows.map { it.scriptId }.distinct().size)
+        assertEquals(
+            "module",
+            primary.getLorebookEntryDao()
+                .getEntriesByLorebookId(requireNotNull(imported.lorebookId)).single().content
+        )
+        val copy = presets.create(imported.presetId, "Copy", "")
+        assertEquals(before, AppModel.activePromptPresetId)
+        presets.delete(imported.presetId)
+        assertTrue(dao.getPresetScripts(imported.presetId).isEmpty())
+        assertEquals(
+            rows.map { it.copy(rowId = 0, presetId = copy) },
+            dao.getPresetScripts(copy).map { it.copy(rowId = 0) })
+        val merged = presets.importSillyTavernPreset(
+            parsed,
+            options.copy(strategy = SillyTavernImportStrategy.MergeIntoPreset, importRegex = false)
+        )
+        assertEquals(0, merged.regexCount)
+        assertEquals(null, merged.lorebookId)
+        assertTrue(dao.getPresetScripts(merged.presetId).isEmpty())
+    }
+
+    /** 脚本使用独立标准数组往返，手工删除来源预设时只跳过孤立文件。 */
+    @Test
+    fun regexScopesRoundTripAndMissingPresetIsSkipped() = runBlocking {
+        val id = PromptPresetRepository(primary).create(name = "Preset-2026", description = "")
+        val character = primary.getCharacterDao().insertOrReplace(
+            Character(
+                name = "Alice", avatar = "", characterTags = "[]", description = "",
+                personality = "", scenario = "", firstMessages = "", examplesOfDialogue = "",
+                postHistoryInstructions = ""
+            )
+        )
+        val gson = Gson()
+        val regex = RegexScriptRepository(context, gson, primary, RegexScriptCodec(gson))
+        // 全局替换不能删除预设和角色脚本，未授权的角色脚本只保存不执行。
+        val targets = listOf(
+            RegexScriptTarget(RegexScriptScope.Preset, presetId = id),
+            RegexScriptTarget(RegexScriptScope.Character, character),
+            RegexScriptTarget(RegexScriptScope.Global)
+        )
+        targets.forEach { target ->
+            val key = target.scope.name
+            regex.updateScripts(target) { listOf(RegexScript(key, key, key, "replacement")) }
+        }
+        val actors = listOf(requireNotNull(primary.getCharacterDao().getCharacterById(character)))
+        assertEquals(
+            listOf("Global", "Preset"),
+            regex.activeScripts(actors, id).map { it.script.id })
+        regex.setCharacterAuthorized(character, true)
+        assertEquals(
+            listOf("Global", "Preset", "Character"),
+            regex.activeScripts(actors, id).map { it.script.id })
+
+        // 检查归档路径及正文，排除写错文件再被错误恢复抵消的情况。
+        val repository =
+            PortableBackupRepository(context, primary, BackupArchiveRepository(context, primary))
+        val archive = File(root, "regex.zip")
+        val uri = Uri.fromFile(archive)
+        repository.exportArchive(uri)
+        val unpacked = File(root, "regex-unpacked").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(context, uri, unpacked)
+        fun ids(path: String): List<String> {
+            val array = JSONArray(File(unpacked, path).readText())
+            return List(array.length()) { array.getJSONObject(it).getString("id") }
+        }
+        assertEquals(listOf("Global"), ids("regex/global-scripts.json"))
+        assertEquals(listOf("Preset"), ids("regex/presets/Preset-2026-$id.json"))
+        targets.forEach { target -> regex.updateScripts(target) { emptyList() } }
+        repository.restoreArchive(uri)
+        openPrimaryDatabase()
+        val dao = primary.getRegexScriptDao()
+        assertEquals("Global", dao.getGlobalScripts().single().scriptId)
+        assertEquals("Preset", dao.getPresetScripts(id).single().scriptId)
+        assertEquals("Character", dao.getCharacterScripts(character).single().scriptId)
+
+        // 缺失父记录不能导致整个备份失败，也不能将专属脚本降级为全局。
+        File(unpacked, "tables/prompt_presets.jsonl").writeText("")
+        zipDirectory(unpacked, archive)
+        val report = BackupReport()
+        PortableBackupRepository(
+            context,
+            primary,
+            BackupArchiveRepository(context, primary)
+        ).restoreArchive(uri, report)
+        openPrimaryDatabase()
+        assertTrue(report.text().contains("missing preset"))
+        assertTrue(primary.getRegexScriptDao().getPresetScripts(id).isEmpty())
+        assertEquals("Global", primary.getRegexScriptDao().getGlobalScripts().single().scriptId)
     }
 
     /** 备份只保存业务行与文件，搜索派生数据不导出，完整恢复后默认关闭加速。 */

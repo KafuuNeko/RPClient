@@ -19,6 +19,47 @@ class AppDatabaseMigrationTest {
         databaseClass = AppDatabase::class.java,
     )
 
+    /** 从已发布结构迁移，校验旧归属与新增预设级联删除互不干扰。 */
+    @Test
+    fun regexOwnersSurviveMigrationAndPresetCascade() {
+        val name = "regex-preset-migration"
+        val columns = "rowId,characterId,scriptId,sortOrder,scriptName,findRegex,replaceString," +
+            "trimStringsJson,placementJson,disabled,markdownOnly,promptOnly,runOnEdit,substituteRegex,minDepth,maxDepth,rawJson"
+        val values = "7,'rule','find','replace','[]','[1]',0,1,0,1,0,2,8,'{}'"
+        // 使用旧版真实字段写入不同作用域的脚本，保留非默认排序和深度。
+        migrationHelper.createDatabase(name, 6).use { db ->
+            db.execSQL("INSERT INTO character(id,name,avatar,characterTags,description,personality,scenario,firstMessages,examplesOfDialogue,postHistoryInstructions) VALUES(5,'A','','[]','','','','','','')")
+            db.execSQL("INSERT INTO prompt_presets(id,name,createdAt,updatedAt) VALUES(9,'Preset',0,0)")
+            db.execSQL("INSERT INTO regex_scripts($columns) VALUES(1,NULL,'global',$values),(2,5,'card',$values)")
+        }
+        migrationHelper.runMigrationsAndValidate(name, 7, true).use { db ->
+            db.execSQL("PRAGMA foreign_keys=ON")
+            db.query("SELECT $columns,presetId FROM regex_scripts ORDER BY rowId").use { rows ->
+                assertEquals(2, rows.count)
+                while (rows.moveToNext()) {
+                    val global = rows.getLong(0) == 1L
+                    assertEquals(global, rows.isNull(1))
+                    if (!global) assertEquals(5L, rows.getLong(1))
+                    assertEquals(if (global) "global" else "card", rows.getString(2))
+                    assertEquals(7, rows.getInt(3))
+                    assertEquals("find", rows.getString(5))
+                    assertEquals(8, rows.getInt(15))
+                    assertEquals(true, rows.isNull(17))
+                }
+            }
+            // 删除父预设必须只清理专属脚本。
+            db.execSQL("INSERT INTO regex_scripts($columns,presetId) VALUES(3,NULL,'preset',$values,9)")
+            db.execSQL("DELETE FROM prompt_presets WHERE id=9")
+            db.query("SELECT scriptId FROM regex_scripts ORDER BY rowId").use { rows ->
+                assertEquals(
+                    listOf("global", "card"),
+                    generateSequence { if (rows.moveToNext()) rows.getString(0) else null }.toList()
+                )
+            }
+            db.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+        }
+    }
+
     /** 以真实 v6 表测试跨批迁移、两种归档优先级和非法布尔值。 */
     @Test
     fun vectorStrategyMigratesFromV6InBatches() {

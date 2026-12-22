@@ -367,4 +367,63 @@ class MarkdownParserTest {
         )
     }
 
+
+    /** 围栏和行内代码里的标签不能提前结束折叠块。 */
+    @Test
+    fun detailsRespectFencesAttributesAndStreamingBoundaries() {
+        val input =
+            "prefix\n<DETAILS open=\"open\"><summary class='x'><b>**Title**</b></summary>\n- one\n```html\n</details>\n```\n</DETAILS>tail"
+        val blocks = MarkdownParser.parseBlocks(input)
+        val details = blocks[1] as MarkdownBlock.Details
+        // 标题保留行内排版，围栏示例按字面值展示。
+        assertEquals("**Title**", details.summary)
+        assertEquals(true, details.defaultOpen)
+        assertEquals("- one\n```html\n</details>\n```", details.content)
+        assertEquals("</details>", (details.children[1] as MarkdownBlock.Code).content)
+        assertEquals(MarkdownBlock.Paragraph("tail"), blocks.last())
+        assertEquals(1, MarkdownParser.parseBlocks("```\n<details>demo</details>\n```").size)
+        // 未完成标题只占一行，后续正文可提前预览。
+        val partial =
+            MarkdownParser.parseLocatedBlocks("<details title='open'><summary>T\nbody\n\nmore")
+                .single()
+        assertEquals(true, partial.hasOpenFence)
+        val pending = partial.block as MarkdownBlock.Details
+        assertEquals(false, pending.defaultOpen)
+        assertEquals("T", pending.summary)
+        assertEquals(2, pending.children.size)
+    }
+
+    /** 嵌套标题、列表项与普通段落使用同一出现次序。 */
+    @Test
+    fun nestedDetailsHaveBoundedDepthAndPreciseHighlightPaths() {
+        val source =
+            "<details open><summary>HP</summary><details><summary>HP</summary>- **HP** 100</details></details>"
+        val blocks = MarkdownParser.parseBlocks(source)
+        val hit = MarkdownHighlightMapper.findRanges(blocks, "HP", 2).single()
+        assertEquals(MarkdownHighlightRange(0, 0, 0, 2, listOf(0, 0)), hit)
+        assertEquals(3, MarkdownHighlightMapper.countOccurrencesBefore(source, "HP"))
+        val nested = "<details>".repeat(4) + "body" + "</details>".repeat(4)
+        var block = MarkdownParser.parseBlocks(nested).single()
+        repeat(3) { block = (block as MarkdownBlock.Details).children.single() }
+        assertEquals(MarkdownBlock.Paragraph("<details>body</details>"), block)
+        assertEquals(
+            "",
+            (MarkdownParser.parseBlocks("<details>x</details>")
+                .single() as MarkdownBlock.Details).summary
+        )
+    }
+
+    /** 单行折叠块支持布尔属性，代码片段和属性值不能改变开关或配对。 */
+    @Test
+    fun detailsSeparateInlineCodeFromRealTags() {
+        val source = """<details open=""><summary>状态</summary>HP: 100</details>"""
+        val block = MarkdownParser.parseBlocks(source).single() as MarkdownBlock.Details
+        assertEquals(true, block.defaultOpen)
+        assertEquals("状态", block.summary)
+        assertEquals("HP: 100", block.content)
+        val literal = "<details data-open='true'>`</details>` text</details>"
+        val example = MarkdownParser.parseBlocks(literal).single() as MarkdownBlock.Details
+        assertEquals(false, example.defaultOpen)
+        assertEquals(true, example.content.endsWith(" text"))
+    }
 }

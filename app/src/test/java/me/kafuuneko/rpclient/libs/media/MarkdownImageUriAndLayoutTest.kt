@@ -185,4 +185,14 @@ class MarkdownImageUriAndLayoutTest {
         assertEquals(mapOf(hashA to "uuid-1", hashB to "uuid-4"), index)
         assertNull(index[unrelatedHash])
     }
+
+    /** 折叠图片仍占用附件，代码示例不能隐藏附件。 */
+    @Test
+    fun collectsOnlyRenderedDetailsImages() {
+        val hash = "a".repeat(64)
+        val codeHash = "b".repeat(64)
+        val source =
+            "<details><details>![img](rpclient://image/$hash)\n```\n![](rpclient://image/$codeHash)\n```\n</details></details>"
+        assertEquals(setOf(hash), MarkdownImageUri.extractReferencedLocalHashes(source))
+    }
 }

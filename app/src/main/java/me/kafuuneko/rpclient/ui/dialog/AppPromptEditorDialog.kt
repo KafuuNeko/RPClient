@@ -93,6 +93,7 @@ fun AppPromptEditorDialog(
     errorMessage: String? = null,
     readOnly: Boolean = false,
     allowFullscreen: Boolean = true,
+    hint: String? = null,
     editorHeightMin: Dp = 180.dp,
     editorHeightMax: Dp = 320.dp,
     placeholder: String = stringResource(R.string.prompt_editor_placeholder),
@@ -164,6 +165,13 @@ fun AppPromptEditorDialog(
             modifier = contentModifier,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             PromptEditorActions(
                 value = value,
                 defaultValue = defaultValue,

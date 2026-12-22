@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.prompttemplatelist.presentation
 
+import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportStrategy
+
 /** 管理页状态按列表与弹窗拆分，加载错误不伪装成空列表。 */
 sealed class PromptTemplateListUiState {
     data object None : PromptTemplateListUiState()
@@ -54,6 +56,17 @@ enum class PromptTemplateMetadataMode {
 /** 管理页互斥弹窗；取消新建或复制不会写入半成品模板。 */
 sealed class PromptTemplateDialogState {
     data object None : PromptTemplateDialogState()
+
+    /** 正文留在 ViewModel，界面只保留统计与用户修改的选项。 */
+    data class SillyTavernImport(
+        val name: String,
+        val slotCount: Int,
+        val moduleCount: Int,
+        val enabledCount: Int,
+        val regexCount: Int,
+        val strategy: SillyTavernImportStrategy = SillyTavernImportStrategy.MergeIntoPreset,
+        val importRegex: Boolean = regexCount > 0,
+    ) : PromptTemplateDialogState()
 
     data class Metadata(
         val mode: PromptTemplateMetadataMode,

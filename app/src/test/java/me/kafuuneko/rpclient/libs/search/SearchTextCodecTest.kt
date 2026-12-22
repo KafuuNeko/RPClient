@@ -138,4 +138,11 @@ class SearchTextCodecTest {
         val emoji = SearchTextCodec.literalRange(text, "👩🏽‍💻")!!
         assertEquals("👩🏽‍💻", text.substring(emoji))
     }
+
+    /** 只索引标题和可见正文，忽略折叠属性。 */
+    @Test
+    fun projectsCollapsedTextRecursively() {
+        val source = "<details open><summary>**HP**</summary><details>100</details></details>"
+        assertEquals("hp 100", SearchTextCodec.normalize(SearchTextCodec.project(source)))
+    }
 }

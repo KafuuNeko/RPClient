@@ -71,6 +71,7 @@ fun AppInputDialog(
     isConfirmLoading: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = if (singleLine) ImeAction.Done else ImeAction.Default,
+    scrollableContent: Boolean = false,
     onConfirm: () -> Unit,
     extraContent: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -95,6 +96,7 @@ fun AppInputDialog(
         dismissText = dismissText,
         confirmEnabled = confirmEnabled,
         isConfirmLoading = isConfirmLoading,
+        scrollableContent = scrollableContent,
         onConfirm = onConfirm,
     ) {
         Column(

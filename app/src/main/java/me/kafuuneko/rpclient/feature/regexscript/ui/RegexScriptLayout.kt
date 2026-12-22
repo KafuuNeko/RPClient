@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Science
@@ -66,11 +67,13 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptDialogState
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptUiIntent
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptUiState
+import me.kafuuneko.rpclient.feature.regexscript.presentation.targetOrNull
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
 import me.kafuuneko.rpclient.libs.regex.RegexFindMacroMode
 import me.kafuuneko.rpclient.libs.regex.RegexPlacement
 import me.kafuuneko.rpclient.libs.regex.RegexScript
 import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
+import me.kafuuneko.rpclient.libs.regex.hasUnsupportedHtmlMarkup
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.dialog.DialogBadgeTone
@@ -89,6 +92,7 @@ import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 import me.kafuuneko.rpclient.ui.widgets.rememberLazyListDragDropState
 import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton as OutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.PageSwitch as Switch
 
@@ -118,7 +122,7 @@ private fun RegexScriptNormal(
     emitIntent: (RegexScriptUiIntent) -> Unit,
 ) {
     val canManageScripts =
-        state.scope != RegexScriptScope.Character || state.selectedCharacterId != null
+        state.targetOrNull() != null
     AppPageScaffold(
         topBar = {
             Column {
@@ -145,7 +149,7 @@ private fun RegexScriptNormal(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.FileDownload,
-                                    contentDescription = null
+                                    contentDescription = stringResource(R.string.tool_settings_import)
                                 )
                             }
                             IconButton(
@@ -154,14 +158,17 @@ private fun RegexScriptNormal(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.FileUpload,
-                                    contentDescription = null
+                                    contentDescription = stringResource(R.string.tool_settings_export)
                                 )
                             }
                             IconButton(
                                 onClick = { emitIntent(RegexScriptUiIntent.CreateScript) },
                                 enabled = canManageScripts && !state.transferInProgress,
                             ) {
-                                Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = stringResource(R.string.regex_create)
+                                )
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
@@ -208,6 +215,9 @@ private fun RegexScriptNormal(
                 item { Spacer(modifier = Modifier.height(0.dp)) }
 
                 item { ScopeSelector(state, emitIntent) }
+                if (state.scope == RegexScriptScope.Preset) {
+                    item { PresetSelector(state = state, emitIntent = emitIntent) }
+                }
 
                 if (state.scope == RegexScriptScope.Character) {
                     item {
@@ -222,7 +232,13 @@ private fun RegexScriptNormal(
                 }
 
                 if (state.scripts.isEmpty()) {
-                    item { EmptyScriptsCard() }
+                    item {
+                        EmptyScriptsCard(
+                            canManageScripts = canManageScripts,
+                            transferInProgress = state.transferInProgress,
+                            emitIntent = emitIntent
+                        )
+                    }
                 } else {
                     items(
                         items = state.scripts,
@@ -417,9 +433,76 @@ private fun AuthorizationCard(
     }
 }
 
-/** 列表为空时的精致占位卡片。 */
+/** 为自定义预设提供独立选择器，风格与角色选择器保持一致，激活标记与编辑目标分开。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EmptyScriptsCard() {
+private fun PresetSelector(
+    state: RegexScriptUiState.Normal,
+    emitIntent: (RegexScriptUiIntent) -> Unit,
+) {
+    AppCard(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.preset),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            // 内置预设不允许写入，空态说明如何取得可选目标。
+            if (state.presets.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.prompt_template_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val active = stringResource(R.string.prompt_template_active)
+                    state.presets.forEach { item ->
+                        AppFilterChip(
+                            selected = state.selectedPresetId == item.id,
+                            onClick = { emitIntent(RegexScriptUiIntent.SelectPreset(item.id)) },
+                            label = if (item.isActive) "${item.name} · $active" else item.name,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 空态在存在可写目标时提供导入与新建入口，缺少目标时不展示置灰冗余按钮。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmptyScriptsCard(
+    canManageScripts: Boolean,
+    transferInProgress: Boolean,
+    emitIntent: (RegexScriptUiIntent) -> Unit,
+) {
+    // 缺少归属时只保留占位提示，避免与上方空态卡片重复呈现禁用按钮。
     AppCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
@@ -436,7 +519,7 @@ private fun EmptyScriptsCard() {
                 .fillMaxWidth()
                 .padding(vertical = 32.dp, horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.CodeOff,
@@ -449,6 +532,44 @@ private fun EmptyScriptsCard() {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // 仅当前作用域可写时展示主次分明的操作按钮，窄屏允许居中换行。
+            if (canManageScripts) {
+                Spacer(modifier = Modifier.height(2.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(
+                        8.dp,
+                        Alignment.CenterHorizontally
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = { emitIntent(RegexScriptUiIntent.ImportClick) },
+                        enabled = !transferInProgress,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = stringResource(R.string.tool_settings_import))
+                    }
+                    OutlinedButton(
+                        onClick = { emitIntent(RegexScriptUiIntent.CreateScript) },
+                        enabled = !transferInProgress,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = stringResource(R.string.regex_create))
+                    }
+                }
+            }
         }
     }
 }
@@ -536,6 +657,37 @@ private fun ScriptCard(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
+                    }
+                }
+            }
+
+            if (script.hasUnsupportedHtmlMarkup()) {
+                // 使用柔和提示条说明 Markdown 渲染边界，避免打断标题与标签关系。
+                AppSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
+                    border = BorderStroke(
+                        width = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.regex_html_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -1012,6 +1164,7 @@ private fun BooleanRow(label: String, checked: Boolean, onCheckedChange: (Boolea
 
 @Composable
 private fun RegexScriptScope.label(): String = when (this) {
+    RegexScriptScope.Preset -> stringResource(R.string.preset)
     RegexScriptScope.Global -> stringResource(R.string.regex_scope_global)
     RegexScriptScope.Character -> stringResource(R.string.regex_scope_character)
 }

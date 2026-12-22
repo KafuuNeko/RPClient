@@ -15,7 +15,7 @@ import java.util.Locale
  */
 object SearchTextCodec {
     /** 编码、可见正文投影或分块规则变化时递增，工作器据此失效旧索引。 */
-    const val FORMAT_VERSION = 2L
+    const val FORMAT_VERSION = 3L
     const val MAX_QUERY_POINTS = 128
     const val BLOCK_POINTS = 4096
     private val mWhitespace = Regex("[\\s\\p{Z}]+")
@@ -28,9 +28,19 @@ object SearchTextCodec {
     ).trim()
 
     /** 把可见 Markdown 转成文字，保留代码和链接显示内容，排除思考块。 */
-    fun project(text: String): String = MarkdownParser.parseBlocks(mThink.replace(text, ""))
+    fun project(text: String): String =
+        projectBlocks(MarkdownParser.parseBlocks(mThink.replace(text, "")))
+
+    private fun projectBlocks(blocks: List<MarkdownBlock>): String = blocks
         .joinToString("\n") { block ->
             when (block) {
+                // 折叠状态不影响索引，标题和正文按显示顺序连接。
+                is MarkdownBlock.Details -> listOf(
+                    inlineText(block.summary),
+                    projectBlocks(block.children)
+                )
+                    .filter { it.isNotBlank() }.joinToString("\n")
+
                 is MarkdownBlock.Code -> block.content
                 is MarkdownBlock.Paragraph -> inlineText(block.content)
                 is MarkdownBlock.Heading -> inlineText(block.content)

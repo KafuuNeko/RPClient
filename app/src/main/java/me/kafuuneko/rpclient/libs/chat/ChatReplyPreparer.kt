@@ -120,7 +120,8 @@ class ChatReplyPreparer(
             .toSet()
         // 组装 PromptBuildContext 并调用 Prompt 构建器
         val creatorNotes = mChatRepository.getSessionCreatorNotes(session)
-        val regexScripts = mRegexRepository.activeScripts(listOf(character))
+        val regexScripts =
+            mRegexRepository.activeScripts(listOf(character), presetId = promptTemplates.presetId)
         val recallMemory = !session.agentEnabled && session.recallMemoryInNormalChat &&
             generationMode.usesCharacterReplyTask() && summaryInstruction == null && userWritingDraft == null
         val normalMemory = if (recallMemory) recall(

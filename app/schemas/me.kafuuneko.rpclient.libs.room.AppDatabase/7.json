@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "7e412f318fe49b0ab1d9cbe602c461ec",
+    "identityHash": "029061957ae77a1d2c7c1f0568829bd6",
     "entities": [
       {
         "tableName": "mcp_connections",
@@ -3705,7 +3705,7 @@
       },
       {
         "tableName": "regex_scripts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`rowId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `characterId` INTEGER, `scriptId` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `scriptName` TEXT NOT NULL, `findRegex` TEXT NOT NULL, `replaceString` TEXT NOT NULL, `trimStringsJson` TEXT NOT NULL, `placementJson` TEXT NOT NULL, `disabled` INTEGER NOT NULL, `markdownOnly` INTEGER NOT NULL, `promptOnly` INTEGER NOT NULL, `runOnEdit` INTEGER NOT NULL, `substituteRegex` INTEGER NOT NULL, `minDepth` INTEGER, `maxDepth` INTEGER, `rawJson` TEXT NOT NULL, FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`rowId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `characterId` INTEGER, `presetId` INTEGER DEFAULT NULL, `scriptId` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `scriptName` TEXT NOT NULL, `findRegex` TEXT NOT NULL, `replaceString` TEXT NOT NULL, `trimStringsJson` TEXT NOT NULL, `placementJson` TEXT NOT NULL, `disabled` INTEGER NOT NULL, `markdownOnly` INTEGER NOT NULL, `promptOnly` INTEGER NOT NULL, `runOnEdit` INTEGER NOT NULL, `substituteRegex` INTEGER NOT NULL, `minDepth` INTEGER, `maxDepth` INTEGER, `rawJson` TEXT NOT NULL, FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`presetId`) REFERENCES `prompt_presets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "rowId",
@@ -3717,6 +3717,12 @@
             "fieldPath": "characterId",
             "columnName": "characterId",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "presetId",
+            "columnName": "presetId",
+            "affinity": "INTEGER",
+            "defaultValue": "NULL"
           },
           {
             "fieldPath": "scriptId",
@@ -3823,6 +3829,16 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_regex_scripts_characterId_sortOrder` ON `${TABLE_NAME}` (`characterId`, `sortOrder`)"
+          },
+          {
+            "name": "index_regex_scripts_presetId_sortOrder",
+            "unique": false,
+            "columnNames": [
+              "presetId",
+              "sortOrder"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_regex_scripts_presetId_sortOrder` ON `${TABLE_NAME}` (`presetId`, `sortOrder`)"
           }
         ],
         "foreignKeys": [
@@ -3832,6 +3848,17 @@
             "onUpdate": "NO ACTION",
             "columns": [
               "characterId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "prompt_presets",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "presetId"
             ],
             "referencedColumns": [
               "id"
@@ -4608,7 +4635,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7e412f318fe49b0ab1d9cbe602c461ec')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '029061957ae77a1d2c7c1f0568829bd6')"
     ]
   }
 }

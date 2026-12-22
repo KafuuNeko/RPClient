@@ -13,7 +13,7 @@ interface RegexScriptDao {
     @Query(
         """
         SELECT * FROM regex_scripts
-        WHERE characterId IS NULL
+        WHERE characterId IS NULL AND presetId IS NULL
         ORDER BY sortOrder ASC, rowId ASC
         """
     )
@@ -37,10 +37,18 @@ interface RegexScriptDao {
     )
     suspend fun getCharacterScripts(characterIds: List<Long>): List<RegexScriptEntity>
 
+    /** 按稳定顺序读取单个自定义预设的脚本。 */
+    @Query("SELECT * FROM regex_scripts WHERE presetId = :presetId AND characterId IS NULL ORDER BY sortOrder ASC, rowId ASC")
+    suspend fun getPresetScripts(presetId: Long): List<RegexScriptEntity>
+
+    /** 替换预设脚本时不触及全局和角色脚本。 */
+    @Query("DELETE FROM regex_scripts WHERE presetId = :presetId AND characterId IS NULL")
+    suspend fun deletePresetScripts(presetId: Long)
+
     @Insert
     suspend fun insertScripts(scripts: List<RegexScriptEntity>)
 
-    @Query("DELETE FROM regex_scripts WHERE characterId IS NULL")
+    @Query("DELETE FROM regex_scripts WHERE characterId IS NULL AND presetId IS NULL")
     suspend fun deleteGlobalScripts()
 
     @Query("DELETE FROM regex_scripts WHERE characterId = :characterId")

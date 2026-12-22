@@ -18,8 +18,8 @@ import me.kafuuneko.rpclient.libs.chat.ChatArchiveMessage
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveMessageRole
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveSummary
 import me.kafuuneko.rpclient.libs.chat.ChatCharacterMatcher
-import me.kafuuneko.rpclient.libs.regex.RegexScript
 import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
+import me.kafuuneko.rpclient.libs.regex.normalizeRegexScriptIds
 import me.kafuuneko.rpclient.libs.regex.toDomain
 import me.kafuuneko.rpclient.libs.regex.toEntity
 import me.kafuuneko.rpclient.libs.room.entity.Character
@@ -326,16 +326,29 @@ internal class BackupV3Writer(
         mReport.info("worldbooks: ${books.size}, entries: ${allEntries.size}")
     }
 
-    /** 只导出全局正则；角色作用域正则已内嵌在各自的角色卡里，与单个角色导出一致。 */
+    /** 全局与预设脚本分文件写出，角色脚本随角色卡导出。 */
     private fun writeRegex() {
         own("regex_scripts")
         val ordered = rows("regex_scripts")
             .sortedWith(compareBy<JSONObject> { it.optInt("sortOrder") }.thenBy { it.optLong("rowId") })
-        val global = ordered.filter { it.isNull("characterId") }
-        val scripts: List<RegexScript> =
-            global.map { entity(it, RegexScriptEntity::class.java).toDomain() }
-        writeText(File(mRoot, "regex/global-scripts.json"), mRegexCodec.toJson(scripts, true))
-        mReport.info("global regex scripts: ${global.size}, character regex scripts (inside cards): ${ordered.size - global.size}")
+        // 仅两个外键都为空的脚本才能进入全局文件。
+        val global = ordered.filter { it.isNull("characterId") && it.isNull("presetId") }
+        val presets = ordered.filter { !it.isNull("presetId") && it.isNull("characterId") }
+            .groupBy { it.getLong("presetId") }
+        val names = rows("prompt_presets").associate { it.getLong("id") to it.getString("name") }
+        writeScripts(File(mRoot, "regex/global-scripts.json"), global)
+
+        // 归属只保存在文件名，正文仍可单独交给 SillyTavern。
+        presets.forEach { (id, scripts) ->
+            writeScripts(docFile("regex/presets", names[id].orEmpty(), id, ".json"), scripts)
+        }
+        val characterCount = ordered.count { !it.isNull("characterId") }
+        mReport.info("global regex scripts: ${global.size}, preset regex scripts: ${presets.values.sumOf { it.size }}, character regex scripts (inside cards): $characterCount")
+    }
+
+    private fun writeScripts(file: File, rows: List<JSONObject>) {
+        val scripts = rows.map { entity(it, RegexScriptEntity::class.java).toDomain() }
+        writeText(file, mRegexCodec.toJson(scripts, pretty = true))
     }
 
     /** 写出故事、分卷和章节正文，将本地修订信息及关系存入 sidecar。 */
@@ -982,20 +995,34 @@ internal class BackupV3Reader(
         }
     }
 
-    /** 读取全局正则；角色正则由角色卡入口提取。 */
+    /** 通用表先于脚本读取，手工删除预设时同步跳过失去归属的覆盖项和脚本。 */
     private fun readRegex() {
+        val presetIds =
+            mTables["prompt_presets"].orEmpty().mapTo(mutableSetOf()) { it.getLong("id") }
+        if (mTables["prompt_preset_entries"]?.removeAll { it.getLong("presetId") !in presetIds } == true) {
+            mReport.warn("Skipped prompt entries for missing presets")
+        }
+        // 精确识别相对路径，子目录中的同名文件不能冒充全局脚本。
+        val reserved = mutableMapOf<Long?, MutableSet<String>>()
+        val nextOrders = mutableMapOf<Long?, Int>()
         files("regex", ".json").forEach { file ->
-            if (file.name != GLOBAL_REGEX_FILE) {
-                mReport.warn("${rel(file)}: ignored; only $GLOBAL_REGEX_FILE is read (character regex lives inside character cards)")
+            val path = rel(file)
+            val presetId = mPresetFile.matchEntire(path)?.groupValues?.get(1)?.toLongOrNull()
+            if (path != "regex/$GLOBAL_REGEX_FILE" && (presetId == null || presetId !in presetIds)) {
+                mReport.warn("$path: skipped regex file with missing preset or invalid path")
                 return@forEach
             }
+            // 备份可能由用户合并过，同一目标内保持交互键唯一且顺序单调递增。
             at(file) {
+                var order = nextOrders[presetId] ?: 0
                 mRegexCodec.parseList(file.readText(Charsets.UTF_8))
-                    .forEachIndexed { index, script ->
-                        val row = entityRow(script.toEntity(null, index, mGson))
+                    .normalizeRegexScriptIds(reserved.getOrPut(presetId) { mutableSetOf() })
+                    .forEach { script ->
+                        val row = entityRow(script.toEntity(null, order++, mGson, presetId))
                         row.remove("rowId")
                         add("regex_scripts", row)
                     }
+                nextOrders[presetId] = order
             }
         }
     }
@@ -1572,6 +1599,7 @@ internal class BackupV3Reader(
     }
 
     private companion object {
+        val mPresetFile = Regex("""regex/presets/[^/]+-([0-9]+)\.json""")
         const val GLOBAL_REGEX_FILE = "global-scripts.json"
     }
 }

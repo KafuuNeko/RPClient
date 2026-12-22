@@ -17,6 +17,7 @@ sealed class RegexScriptUiIntent {
 
     data object Back : RegexScriptUiIntent()
 
+    data class SelectPreset(val presetId: Long) : RegexScriptUiIntent()
     data class SelectScope(val scope: RegexScriptScope) : RegexScriptUiIntent()
 
     data class SelectCharacter(val characterId: Long) : RegexScriptUiIntent()

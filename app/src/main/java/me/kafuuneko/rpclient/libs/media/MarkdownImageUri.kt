@@ -175,8 +175,18 @@ object MarkdownImageUri {
 
     private fun collectReferencedLocalHashes(markdown: String, target: MutableSet<String>) {
         // 代码块内的字面文本不会渲染成图片，不应触发顶部附件隐藏。
-        MarkdownParser.parseBlocks(markdown).forEach { block ->
+        collectBlockHashes(MarkdownParser.parseBlocks(markdown), target)
+    }
+
+    private fun collectBlockHashes(blocks: List<MarkdownBlock>, target: MutableSet<String>) {
+        // 收起时仍保留标题和子块的图片归属，防止附件区重复展示。
+        blocks.forEach { block ->
             when (block) {
+                is MarkdownBlock.Details -> {
+                    collectInlineHashes(MarkdownParser.parseInline(block.summary), target)
+                    collectBlockHashes(block.children, target)
+                }
+
                 is MarkdownBlock.Image -> recordLocalHash(block.destination, target)
                 is MarkdownBlock.Paragraph -> collectInlineHashes(
                     MarkdownParser.parseInline(block.content),

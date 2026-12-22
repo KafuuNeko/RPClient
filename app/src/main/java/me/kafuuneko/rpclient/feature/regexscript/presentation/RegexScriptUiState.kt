@@ -15,7 +15,7 @@ sealed class RegexScriptUiState {
     /**
      * 可交互页面状态。
      *
-     * [scripts] 始终属于当前 [scope] 和已选角色；测试输入、编辑弹窗和授权状态也由
+     * [scripts] 始终属于当前 [scope] 和已选目标；测试输入、编辑弹窗和授权状态也由
      * UiState 持有，Compose 不直接访问 Repository。
      */
     data class Normal(
@@ -23,6 +23,8 @@ sealed class RegexScriptUiState {
         val scope: RegexScriptScope = RegexScriptScope.Global,
         /** 当前页面或流程可使用的角色列表。 */
         val characters: List<RegexCharacterItem> = emptyList(),
+        val presets: List<RegexPresetItem> = emptyList(),
+        val selectedPresetId: Long? = null,
         /** 当前选中角色的 ID。 */
         val selectedCharacterId: Long? = null,
         /** 当前页面或流程可使用的正则脚本列表。 */
@@ -54,6 +56,9 @@ sealed class RegexScriptUiState {
     }
 }
 
+/** 预设选择器不暴露模板正文。 */
+data class RegexPresetItem(val id: Long, val name: String, val isActive: Boolean)
+
 /** 角色作用域选择器所需的最小角色信息。 */
 data class RegexCharacterItem(
     val id: Long,
@@ -82,6 +87,7 @@ sealed class RegexScriptDialogState {
 internal fun RegexScriptUiState.Normal.targetOrNull(): RegexScriptTarget? {
     return when (scope) {
         RegexScriptScope.Global -> RegexScriptTarget(RegexScriptScope.Global)
+        RegexScriptScope.Preset -> selectedPresetId?.let { RegexScriptTarget(scope, presetId = it) }
         RegexScriptScope.Character -> selectedCharacterId?.let {
             RegexScriptTarget(
                 RegexScriptScope.Character,

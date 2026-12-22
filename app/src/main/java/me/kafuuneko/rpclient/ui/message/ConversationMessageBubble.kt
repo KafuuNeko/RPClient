@@ -470,6 +470,9 @@ private fun rememberCompactBubbleMaxWidth(
         if (combinedText.isEmpty()) emptyList() else MarkdownParser.parseBlocks(combinedText)
     }
 
+    // 展开后的正文可能包含多图或长段落，宽度不能依赖初始折叠状态。
+    if (parsedBlocks.any { it is MarkdownBlock.Details }) return baseBubbleMaxWidth
+
     // 分别识别「单附件图」和「零附件 + 单张 Markdown 图片」两种可收窄场景。
     val singleImageSize: MessageImageSize?
     val shortTextCandidate: String?

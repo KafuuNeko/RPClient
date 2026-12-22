@@ -20,6 +20,13 @@ internal sealed class MarkdownBlock {
         val title: String? = null,
     ) : MarkdownBlock()
 
+    data class Details(
+        val summary: String,
+        val content: String,
+        val defaultOpen: Boolean = false,
+        val children: List<MarkdownBlock> = emptyList(),
+    ) : MarkdownBlock()
+
     data object Divider : MarkdownBlock()
 }
 
@@ -124,6 +131,12 @@ internal data class MarkdownImageSpan(
  * - 未识别或未闭合的语法保留为普通文本，兼容流式输出中间态。
  */
 internal object MarkdownParser {
+    private const val MAX_DETAILS_NESTING = 3
+    private val mDetailsStart = Regex("""^<details(?=\s|>)[^>]*>""", RegexOption.IGNORE_CASE)
+    private val mDetailsToken =
+        Regex("""</?(?:details|summary)(?=\s|>)[^>]*>|\x60+""", RegexOption.IGNORE_CASE)
+    private val mAttribute = Regex("""([^\s=<>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?""")
+    private val mSummaryMarkup = Regex("""</?[a-zA-Z][\w-]*(?:\s[^>]*)?>""")
     private val mWebAutolink = Regex("""<https?://[^<>\s]+>""", RegexOption.IGNORE_CASE)
     private val mEscapableMarkdownCharacters = setOf(
         '\\',
@@ -281,6 +294,14 @@ internal object MarkdownParser {
         source: String,
         sourceOffset: Int = 0,
         checkCancelled: () -> Unit = {},
+    ): List<LocatedMarkdownBlock> =
+        parseLocatedBlocks(source, sourceOffset, checkCancelled, nestingDepth = 0)
+
+    private fun parseLocatedBlocks(
+        source: String,
+        sourceOffset: Int,
+        checkCancelled: () -> Unit,
+        nestingDepth: Int,
     ): List<LocatedMarkdownBlock> {
         val lines = scanLines(source, sourceOffset, checkCancelled)
         val blocks = mutableListOf<LocatedMarkdownBlock>()
@@ -294,8 +315,18 @@ internal object MarkdownParser {
             }
             // 围栏优先；普通段落只消费到下一个块级起点。
             val trimmed = line.trimStart()
+            val details =
+                if (nestingDepth < MAX_DETAILS_NESTING) mDetailsStart.find(trimmed) else null
             val parsed = when {
                 trimmed.startsWith("```") -> parseCodeBlock(lines, index, checkCancelled)
+                details != null -> parseDetails(
+                    lines,
+                    index,
+                    details.value,
+                    nestingDepth,
+                    checkCancelled
+                )
+
                 line.isDivider() -> ParsedBlock(MarkdownBlock.Divider, index + 1)
                 trimmed.startsWith(">") -> parseQuoteBlock(lines, index, checkCancelled)
                 line.isListLine() -> parseListBlock(lines, index, checkCancelled)
@@ -305,17 +336,27 @@ internal object MarkdownParser {
                         lines,
                         index,
                         checkCancelled,
+                        nestingDepth,
                     )
             }
             blocks += LocatedMarkdownBlock(
                 block = parsed.block,
                 sourceStart = lines[index].start,
-                sourceEnd = lines[parsed.nextIndex - 1].end,
+                sourceEnd = parsed.endOffset ?: lines[parsed.nextIndex - 1].end,
                 sourceText = parsed.sourceText,
                 listSources = parsed.listSources,
                 hasOpenFence = parsed.hasOpenFence,
             )
             index = parsed.nextIndex
+            // 闭标签后的同一行可能还有正文或另一个折叠块，继续按原文偏移解析。
+            parsed.endOffset?.let { end ->
+                val last = lines[index - 1]
+                val rest = last.text.substring(end - last.start)
+                if (rest.isNotBlank()) {
+                    index--
+                    lines[index] = SourceLine(rest, end, last.end)
+                }
+            }
         }
         return blocks
     }
@@ -324,7 +365,7 @@ internal object MarkdownParser {
         source: String,
         offset: Int,
         checkCancelled: () -> Unit
-    ): List<SourceLine> {
+    ): MutableList<SourceLine> {
         val lines = mutableListOf<SourceLine>()
         var start = 0
         var cursor = 0
@@ -560,6 +601,100 @@ internal object MarkdownParser {
         }
     }
 
+    /** 只解释折叠结构和独立的 open 属性；其余属性不进入渲染器。 */
+    private fun parseDetails(
+        lines: List<SourceLine>,
+        start: Int,
+        opening: String,
+        nestingDepth: Int,
+        checkCancelled: () -> Unit,
+    ): ParsedBlock {
+        val body = StringBuilder()
+        var level = 1
+        var fence = 0
+        var endOffset: Int? = null
+        var index = start
+        val title = SummaryBounds()
+        // 逐行跳过代码围栏，配对计数不依赖递归深度，超深标记仍保留在正文中。
+        while (index < lines.size && level > 0) {
+            checkCancelled()
+            val line = lines[index++]
+            val text =
+                if (index == start + 1) line.text.trimStart().drop(opening.length) else line.text
+            if (index > start + 1) body.append('\n')
+            val ticks = text.trimStart().takeWhile { it == '`' }.length
+            if (fence != 0 || ticks >= 3) {
+                if (fence == 0) fence = ticks else if (isClosingCodeFence(text, fence)) fence = 0
+                body.append(text)
+                continue
+            }
+
+            // 只提取当前层标题，不能把子块或行内代码中的标签当作外层结构。
+            var skipUntil = 0
+            for (match in mDetailsToken.findAll(text)) {
+                val pos = match.range.first
+                if (pos < skipUntil) continue
+                val tag = match.value
+                when {
+                    tag.startsWith('`') -> {
+                        val close = text.indexOf(tag, pos + tag.length)
+                        if (close >= 0) skipUntil = close + tag.length
+                    }
+
+                    tag.startsWith("<details", true) -> level++
+                    tag.startsWith("</details", true) -> level--
+                    level == 1 -> title.record(tag, body.length + pos)
+                }
+                if (level == 0) {
+                    body.append(text, 0, pos)
+                    endOffset = line.end - text.length + match.range.last + 1
+                    break
+                }
+            }
+            if (level > 0) body.append(text)
+        }
+        // 开放块仍可预览，下一次故事增量到达时必须重解析。
+        val (summary, content) = title.extract(body.toString())
+        val children =
+            parseLocatedBlocks(content, 0, checkCancelled, nestingDepth + 1).map { it.block }
+        val open =
+            mAttribute.findAll(opening).any { it.groupValues[1].equals("open", ignoreCase = true) }
+        return ParsedBlock(
+            block = MarkdownBlock.Details(summary, content, open, children),
+            nextIndex = index,
+            hasOpenFence = level > 0,
+            endOffset = endOffset,
+        )
+    }
+
+    /** 记录首个本层标题的边界，未闭合标题只消费当前行。 */
+    private class SummaryBounds {
+        private var mStart = -1
+        private var mText = -1
+        private var mClose = -1
+        private var mEnd = -1
+
+        /** 只记录首个配对区间，忽略其它层的标题。 */
+        fun record(tag: String, offset: Int) {
+            if (mStart < 0 && tag.startsWith("<summary", true)) {
+                mStart = offset
+                mText = offset + tag.length
+            } else if (mStart >= 0 && mEnd < 0 && tag.startsWith("</summary", true)) {
+                mClose = offset
+                mEnd = offset + tag.length
+            }
+        }
+
+        /** 流式阶段以首行临时补齐标题，避免吞掉后文。 */
+        fun extract(body: String): Pair<String, String> {
+            if (mStart < 0) return "" to body.trim()
+            val close = if (mClose >= 0) mClose else body.indexOf('\n', mText).takeIf { it >= 0 }
+                ?: body.length
+            val summary = mSummaryMarkup.replace(body.substring(mText, close), "").trim()
+            return summary to body.removeRange(mStart, if (mEnd >= 0) mEnd else close).trim()
+        }
+    }
+
     private fun parseCodeBlock(
         lines: List<SourceLine>,
         startIndex: Int,
@@ -647,6 +782,7 @@ internal object MarkdownParser {
         lines: List<SourceLine>,
         startIndex: Int,
         checkCancelled: () -> Unit,
+        nestingDepth: Int,
     ): ParsedBlock {
         // 段落在下一个块级标记前结束，长文本扫描期间保留取消检查。
         val text = SourceTextBuilder()
@@ -655,6 +791,7 @@ internal object MarkdownParser {
             checkCancelled()
             val line = lines[index]
             if (line.text.isBlank() || line.text.startsMarkdownBlock()) break
+            if (nestingDepth < MAX_DETAILS_NESTING && mDetailsStart.containsMatchIn(line.text.trimStart())) break
             text.appendLine(line, end = line.text.trimEnd().length)
             index++
         }
@@ -990,6 +1127,7 @@ internal object MarkdownParser {
         val sourceText: MarkdownSourceText? = null,
         val listSources: List<LocatedMarkdownListItem> = emptyList(),
         val hasOpenFence: Boolean = false,
+        val endOffset: Int? = null,
     )
 
     private enum class InlineStyle { StrongEmphasis, Strong, Emphasis, Strikethrough, Code, Link, Autolink, Image }
