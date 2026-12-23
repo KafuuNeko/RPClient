@@ -8,6 +8,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -56,6 +58,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -471,7 +476,6 @@ private fun SingleTestStatusPill(status: RegexSingleTestStatus) {
 }
 
 /** 基本信息、查找正则（含 Flags 与模板助手）、替换文本（含宏插入栏）与可折叠 Trim Out。 */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PatternAndReplacementPanel(
     draft: RegexScriptDraft,
@@ -529,7 +533,7 @@ private fun PatternAndReplacementPanel(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             RpScrollableOutlinedTextField(
                 value = draft.findRegex,
                 onValueChange = { text ->
@@ -544,31 +548,11 @@ private fun PatternAndReplacementPanel(
                 minLines = 2,
                 maxLines = 6,
             )
-            // 常用修饰标志快捷开关，减少移动端手动输入斜杠与标志的成本。
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.regex_flags_label),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    RegexPatternFormat.QUICK_FLAGS.forEach { flag ->
-                        AppFilterChip(
-                            selected = flag in activeFlags,
-                            enabled = draft.findRegex.isNotBlank(),
-                            onClick = { emit(RegexScriptUiIntent.ToggleDraftFlag(flag)) },
-                            label = flagChipLabel(flag),
-                        )
-                    }
-                }
-            }
+            RegexFlagsActionBar(
+                activeFlags = activeFlags,
+                enabled = draft.findRegex.isNotBlank(),
+                onToggleFlag = { flag -> emit(RegexScriptUiIntent.ToggleDraftFlag(flag)) },
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -637,6 +621,37 @@ private fun PatternAndReplacementPanel(
     }
 }
 
+/** 紧贴查找正则下方的单行修饰符快捷开关栏，与下方宏插入栏保持统一节奏与透明壁纸可见度。 */
+@Composable
+private fun RegexFlagsActionBar(
+    activeFlags: Set<Char>,
+    enabled: Boolean,
+    onToggleFlag: (Char) -> Unit,
+) {
+    val flagsLabel = stringResource(R.string.regex_flags_label)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = flagsLabel }
+            .horizontalScroll(rememberScrollState())
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RegexPatternFormat.QUICK_FLAGS.forEach { flag ->
+            AppFilterChip(
+                selected = flag in activeFlags,
+                enabled = enabled,
+                onClick = { onToggleFlag(flag) },
+                label = flagChipLabel(flag),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                role = Role.Checkbox,
+            )
+        }
+    }
+}
+
 /** 作用位置（隐藏已废弃旧位置）与四选一白话执行模式卡片。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -649,7 +664,7 @@ private fun PlacementAndModePanel(
         RpSectionHeader(title = stringResource(R.string.regex_placements))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ACTIVE_REGEX_PLACEMENTS.forEach { placement ->
                 val selected = placement.value in draft.placements
@@ -894,7 +909,7 @@ private fun AdvancedOptionsPanel(
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         RegexFindMacroMode.entries.forEach { mode ->
                             AppFilterChip(

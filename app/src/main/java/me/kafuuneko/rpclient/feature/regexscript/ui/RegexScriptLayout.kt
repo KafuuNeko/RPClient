@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,11 +56,11 @@ import androidx.compose.material.icons.rounded.ToggleOn
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -71,6 +73,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,10 +110,10 @@ import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsSwitchTile
 import me.kafuuneko.rpclient.ui.widgets.dragContainer
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
-import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
+import me.kafuuneko.rpclient.ui.widgets.pageInteractivePillBorder
+import me.kafuuneko.rpclient.ui.widgets.pageInteractivePillColor
 import me.kafuuneko.rpclient.ui.widgets.rememberLazyListDragDropState
 import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
-import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton as OutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.PageSwitch as Switch
 
@@ -889,7 +894,7 @@ private fun RegexGroupScriptsScreen(
     }
 }
 
-/** 统一高对比度 FilterChip 组件，自带打勾选态图标与高亮边框。 */
+/** 统一高对比度筛选胶囊，兼顾实色与透明壁纸可见度并消除默认触控留白撑大的行距。 */
 @Composable
 internal fun AppFilterChip(
     selected: Boolean,
@@ -898,46 +903,72 @@ internal fun AppFilterChip(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: CornerBasedShape = RoundedCornerShape(10.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+    role: Role = Role.Button,
 ) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        enabled = enabled,
-        shape = shape,
+    val containerBase = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+        selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    }
+    val borderBase = when {
+        !enabled -> MaterialTheme.colorScheme.outline.copy(alpha = 0.26f)
+        selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
+    }
+    val contentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        selected -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+    }
+    val interactionModifier = if (role == Role.Checkbox) {
+        Modifier.toggleable(
+            value = selected,
+            enabled = enabled,
+            role = Role.Checkbox,
+            onValueChange = { onClick() },
+        )
+    } else {
+        Modifier
+            .clickable(enabled = enabled, role = role, onClick = onClick)
+            .semantics { this.selected = selected }
+    }
+    Surface(
         modifier = modifier,
-        leadingIcon = if (selected) {
-            {
+        shape = shape,
+        color = pageInteractivePillColor(
+            color = containerBase,
+            minAlpha = if (enabled) 0.20f else 0.10f,
+        ),
+        border = pageInteractivePillBorder(
+            color = borderBase,
+            width = if (selected && enabled) 1.dp else 0.5.dp,
+            minAlpha = if (selected && enabled) 0.38f else if (enabled) 0.18f else 0.08f,
+        ),
+    ) {
+        Row(
+            modifier = interactionModifier.padding(contentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (selected) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,
-                    modifier = Modifier.size(FilterChipDefaults.IconSize),
+                    tint = contentColor,
+                    modifier = Modifier.size(14.dp),
                 )
             }
-        } else {
-            null
-        },
-        label = {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
             )
-        },
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = enabled,
-            selected = selected,
-            selectedBorderColor = MaterialTheme.colorScheme.primary,
-            selectedBorderWidth = 1.5.dp,
-            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-        ),
-        colors = pageFilterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-    )
+        }
+    }
 }
 
 /** 组内无脚本时提供主次分明的导入与新建入口。 */
