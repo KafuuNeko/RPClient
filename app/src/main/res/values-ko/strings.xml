@@ -2191,6 +2191,8 @@
     <string name="regex_inactive">실행 불가</string>
     <string name="regex_invalid">잘못됨</string>
     <string name="regex_no_match">일치 없음</string>
+    <string name="regex_save_failed">변경 사항을 저장하지 못했습니다. 다시 시도해 주세요.</string>
+    <string name="regex_operation_failed">작업을 완료하지 못했습니다. 다시 시도해 주세요.</string>
     <string name="regex_conflict">설정이 변경되었거나 사용할 수 없습니다. 다시 여세요.</string>
     <string name="regex_export_group">%1$s 포함 (스크립트 %2$d개)</string>
     <string name="regex_source">원문에 저장</string>

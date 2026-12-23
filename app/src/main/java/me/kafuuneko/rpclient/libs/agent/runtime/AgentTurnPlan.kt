@@ -13,6 +13,8 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionError
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionHit
 import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.vector.VectorRecall
@@ -43,6 +45,9 @@ data class AgentTurnInput(
     val worldBookNames: Map<Long, String> = emptyMap(),
     /** 与请求消息同序的来源，避免从短句或重复正文反推身份。 */
     val messageSources: List<List<PromptSource>> = emptyList(),
+    /** 保留基础请求的诊断，续跑时不能用已经处理过的正文再次执行脚本。 */
+    val regexExecutions: List<RegexExecutionHit> = emptyList(),
+    val regexErrors: List<RegexExecutionError> = emptyList(),
 ) {
     /** 让能力探测、预算计量和协议发送使用同一个请求模型，并将其写入待恢复请求。 */
     internal fun withEffectiveModel(): AgentTurnInput {

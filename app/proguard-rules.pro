@@ -60,6 +60,11 @@
 -keep class me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason { *; }
 -keep class me.kafuuneko.rpclient.libs.prompt.model.UnavailablePromptImage { *; }
 -keep class me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch { *; }
+-keep class me.kafuuneko.rpclient.libs.regex.RegexExecutionHit { *; }
+-keep class me.kafuuneko.rpclient.libs.regex.RegexExecutionError { *; }
+-keep class me.kafuuneko.rpclient.libs.regex.RegexScriptScope { *; }
+-keep class me.kafuuneko.rpclient.libs.regex.RegexPlacement { *; }
+-keep class me.kafuuneko.rpclient.libs.regex.RegexExecutionMode { *; }
 -keep class me.kafuuneko.rpclient.libs.vector.VectorRecall { *; }
 -keep class me.kafuuneko.rpclient.libs.llm.embedding.VectorFailure { *; }
 -keep class me.kafuuneko.rpclient.libs.llm.ImageRequestFailure { *; }

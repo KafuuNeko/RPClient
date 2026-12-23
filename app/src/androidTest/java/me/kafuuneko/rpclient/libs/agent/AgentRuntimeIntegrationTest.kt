@@ -51,6 +51,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
+import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
@@ -85,6 +86,8 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolRegistration
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolSpecification
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
+import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyBatch
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
@@ -98,6 +101,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.memory.MemoryDraft
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
+import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 import me.kafuuneko.rpclient.libs.prompt.model.AgentRequestDecision
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
@@ -109,6 +113,11 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.tool.ToolPromptSpec
+import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionError
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionHit
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
 import me.kafuuneko.rpclient.libs.regex.RegexPlacement
 import me.kafuuneko.rpclient.libs.regex.RegexScript
 import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
@@ -126,6 +135,7 @@ import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
+import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
@@ -388,6 +398,68 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 真实单聊和群聊请求都应保留出站命中及隔离的坏规则，检查器与模型所见一致。 */
+    @Test
+    fun agentInspectionTracksOutgoingRulesInBothConversations(): Unit = runBlocking {
+        val streaming = AppModel.streamEnabled
+        try {
+            AppModel.streamEnabled = false
+            // 同一用户输入触发有效规则和坏规则，后者不能阻断模型回复。
+            val rule = RegexScript(
+                id = "hit",
+                scriptName = "Replace",
+                findRegex = "/hello/g",
+                replaceString = "user-greeting",
+                placement = listOf(RegexPlacement.UserInput.value),
+                promptOnly = true,
+            )
+            get<RegexScriptRepository>().updateScripts(RegexScriptTarget(RegexScriptScope.Global)) {
+                listOf(rule, rule.copy(id = "broken", findRegex = "/[/g"))
+            }
+            val group = createAgentGroup()
+            val singleId = mChats.createMessage(mConversation.id, ChatMessage.Source.User, "hello")
+            val groupId = mGroups.createUserMessageWithImages(
+                sessionId = group.id,
+                content = "hello",
+                images = emptyList(),
+                speakerNameSnapshot = "User",
+            ).key.messageId
+
+            // 走各自的准备入口，避免测试直接构造输入而遗漏检查信息在入口丢失的问题。
+            AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("OK")) }.use { server ->
+                provider(server)
+                get<ChatAgentRuntime>().start(
+                    sessionId = mConversation.id, mode = PromptGenerationMode.Normal,
+                    replacingMessageId = null, templates = PromptTemplateSnapshot.defaults(),
+                    persona = null, newUserMessageId = singleId,
+                ).await()
+                val batch = GroupChatReplyBatch(
+                    sessionId = group.id,
+                    speakers = mGroups.getMembers(group.id).take(1),
+                    generationMode = GroupChatGenerationMode.Normal,
+                    persona = get<UserPersonaRepository>().chatPersona(1),
+                    triggerUserMessageId = groupId,
+                )
+                get<GroupChatAgentRuntime>().start(
+                    batch = batch,
+                    schedule = GroupChatReplySchedule(triggerUserMessageId = groupId),
+                ).await()
+
+                // 核对本地模拟服务实际收到的请求、命中记录和错误记录。
+                assertEquals(2, server.requests.size)
+                assertTrue(server.requests.all { it.toString().contains("user-greeting") })
+                for (conversation in listOf(mConversation, group)) {
+                    val inspection = requireNotNull(mManager.inspection(conversation))
+                    assertEquals(listOf("hit"), inspection.regexExecutions.map { it.scriptId })
+                    assertEquals(listOf("broken"), inspection.regexErrors.map { it.scriptId })
+                }
+            }
+        } finally {
+            AppModel.streamEnabled = streaming
+        }
+    }
+
+    /** 重建运行管理器后恢复原工具调用、检查器诊断和用户回答。 */
     @Test
     fun questionSurvivesColdManagerAndResumesTheSameInvocation(): Unit = runBlocking {
         AgentHttpServer { index, _ ->
@@ -408,7 +480,23 @@ class AgentRuntimeIntegrationTest {
                 tokenCount = 75,
                 reason = PromptOmissionReason.WorldInfoBudget,
             )
-            val input = input(provider(server)).copy(omittedItems = listOf(omitted))
+            // 模拟命中后被预算裁剪的世界书和另一条无效规则，续跑不能重新执行脚本。
+            val hit = RegexExecutionHit(
+                scriptId = "hit",
+                scriptName = "World",
+                scope = RegexScriptScope.Global,
+                ownerName = "",
+                placement = RegexPlacement.WorldInfo,
+                mode = RegexExecutionMode.Prompt,
+                changed = true,
+                referenceId = 42,
+            )
+            val failure = RegexExecutionError(scriptId = "invalid", scriptName = "Invalid")
+            val input = input(provider(server)).copy(
+                omittedItems = listOf(omitted),
+                regexExecutions = listOf(hit),
+                regexErrors = listOf(failure),
+            )
             try {
                 mManager.run(input)
                 error("Expected waiting")
@@ -433,7 +521,11 @@ class AgentRuntimeIntegrationTest {
                 assertEquals(listOf(omitted), cold.load(mConversation).plan.omittedItems)
                 cold.resume(mConversation, "North", false)
                 assertNull(mRuns.readCheckpoint(waiting.id))
-                assertEquals(listOf(omitted), cold.inspection(mConversation)?.omittedItems)
+                // 冷启动恢复后，检查器仍须使用最终发送请求的裁剪边界。
+                val inspection = requireNotNull(cold.inspection(mConversation))
+                assertEquals(listOf(omitted), inspection.omittedItems)
+                assertEquals(listOf(hit.copy(omitted = true)), inspection.regexExecutions)
+                assertEquals(listOf(failure), inspection.regexErrors)
                 assertEquals(AgentRunState.Completed, mRuns.get(waiting.id)?.state)
                 assertEquals(1, mRuns.invocations(waiting.id).size)
                 assertEquals(1, mRuns.get(waiting.id)?.toolCalls)

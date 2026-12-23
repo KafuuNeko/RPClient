@@ -12,12 +12,18 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.regexscript.model.RegexPatternFormat
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptDialogState
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptUiIntent
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptUiState
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
+import me.kafuuneko.rpclient.libs.room.AppDatabase
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,6 +35,65 @@ import org.koin.core.context.GlobalContext
 class RegexGroupFlowTest {
     @get:Rule
     val rule = createAndroidComposeRule<RegexScriptActivity>()
+
+    /** 写入失败后保留模板草稿，重试只保存一次，调试器与实际显示共用推理分区。 */
+    @Test
+    fun failedWriteKeepsTemplateDraftForRetry() {
+        val koin = GlobalContext.get()
+        val repo = koin.get<RegexScriptRepository>()
+        val db = koin.get<AppDatabase>().openHelper.writableDatabase
+        val vm =
+            rule.runOnIdle { ViewModelProvider(rule.activity)[RegexScriptViewModel::class.java] }
+
+        fun state() = vm.uiStateFlow.value as? RegexScriptUiState.Normal
+        val id = runBlocking { repo.create("Retry fixture") }
+        val trigger = "reject_regex_save_$id"
+        try {
+            // 从编辑器应用内置模板，使用包含推理和正文的完整回复试跑。
+            rule.waitUntil(10000) { state() != null }
+            vm.emit(RegexScriptUiIntent.OpenGroup(id))
+            rule.waitUntil(10000) { state()?.group?.id == id }
+            vm.emit(RegexScriptUiIntent.CreateScript)
+            rule.waitUntil(10000) { state()?.editor != null }
+            val template = RegexPatternFormat.TEMPLATES.single { it.id == "hide_think" }
+            vm.emit(RegexScriptUiIntent.ApplyTemplate(template))
+            val input = "<think>private</think>answer"
+            vm.emit(RegexScriptUiIntent.ToggleEditorTest)
+            vm.emit(RegexScriptUiIntent.ChangeEditorTestInput(input))
+            rule.waitUntil(10000) { state()?.editor?.test?.output == "answer" }
+            val draft = requireNotNull(state()?.editor).draft
+
+            // 仅拒绝本组写入，等待失败提示，避免在异步保存开始前断言。
+            db.execSQL(
+                """CREATE TRIGGER $trigger BEFORE INSERT ON regex_entries
+                   WHEN NEW.groupId=$id BEGIN SELECT RAISE(ABORT, 'fixture'); END"""
+            )
+            runBlocking {
+                val failure = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(10000) { vm.viewEventFlow.first() }
+                }
+                vm.emit(RegexScriptUiIntent.SaveDraft)
+                failure.await()
+            }
+            assertEquals(draft, state()?.editor?.draft)
+            assertEquals(0, state()?.scripts?.size)
+            db.execSQL("DROP TRIGGER $trigger")
+
+            // 故障解除后，从同一编辑器重试并读取真实保存的脚本链。
+            vm.emit(RegexScriptUiIntent.SaveDraft)
+            rule.waitUntil(10000) { state()?.editor == null && state()?.scripts?.size == 1 }
+            vm.emit(RegexScriptUiIntent.OpenDebugger)
+            vm.emit(RegexScriptUiIntent.ChangeDebuggerInput(input))
+            vm.emit(RegexScriptUiIntent.RunDebugger)
+            rule.waitUntil(10000) { state()?.debugger?.result != null }
+            val result = requireNotNull(state()?.debugger?.result)
+            assertEquals("answer", result.finalText)
+            assertEquals(null, result.steps.single().skipReason)
+        } finally {
+            db.execSQL("DROP TRIGGER IF EXISTS $trigger")
+            runBlocking { repo.catalog().filter { it.id == id }.forEach { repo.delete(it) } }
+        }
+    }
 
     @Test
     fun createImportAndExportSelectedEntry() {

@@ -2209,6 +2209,8 @@
     <string name="regex_inactive">Cannot run</string>
     <string name="regex_invalid">Invalid</string>
     <string name="regex_no_match">No match</string>
+    <string name="regex_save_failed">Could not save the changes. Please try again.</string>
+    <string name="regex_operation_failed">Could not complete the operation. Please try again.</string>
     <string name="regex_conflict">Settings changed or unavailable. Reopen to refresh.</string>
     <string name="regex_export_group">Includes %1$s (%2$d scripts)</string>
     <string name="regex_source">Save to message</string>

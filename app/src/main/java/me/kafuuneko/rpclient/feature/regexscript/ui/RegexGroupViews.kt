@@ -134,13 +134,7 @@ internal fun RegexSessionSettingsScreen(
     val type = settings.target.type
     val groupsById = remember(state.groups) { state.groups.associateBy { it.id } }
     val globalSize = groupsById[0L]?.size ?: 0
-    val autoGroupIds = remember(settings) {
-        buildSet {
-            add(0L)
-            settings.preset?.groupId?.let(::add)
-            settings.characters.filter { it.authorized }.mapNotNull { it.groupId }.forEach(::add)
-        }
-    }
+    val autoGroupIds = settings.automaticGroupIds
     val isStoryDisabled = type == RegexOwnerType.Story && !state.enabled
     val titleRes = when (type) {
         RegexOwnerType.Chat -> R.string.regex_settings_chat_title
@@ -255,7 +249,7 @@ internal fun RegexSessionSettingsScreen(
                             },
                         )
 
-                        val boundActors = settings.characters.filter { it.groupId != null }
+                        val boundActors = state.boundActors
                         if (boundActors.isEmpty()) {
                             AutoSourceRow(
                                 step = 3,
@@ -339,7 +333,7 @@ internal fun RegexSessionSettingsScreen(
                             }
                         }
 
-                        val availableCount = state.groups.count { it.id > 0L }
+                        val availableCount = state.manualGroups.size
                         SettingsActionRow(
                             icon = Icons.Rounded.Add,
                             title = stringResource(R.string.regex_add_extra_groups),
@@ -421,11 +415,8 @@ internal fun RegexSingleBindingScreen(
 ) {
     val settings = state.settings ?: return
     val isCharacter = settings.target.type == RegexOwnerType.Character
-    val boundGroupId = state.chosen.singleOrNull()
-    val boundGroup = boundGroupId?.let { id -> state.groups.firstOrNull { it.id == id } }
-    val selectableGroups = remember(state.visibleGroups) {
-        state.visibleGroups.filter { it.id > 0L }
-    }
+    val boundGroup = state.boundGroup
+    val selectableGroups = state.bindingOptions
 
     Column(
         modifier = Modifier
@@ -617,7 +608,7 @@ internal fun RegexSingleBindingScreen(
             // 下方单选候选正则组区。
             item(key = "choose_binding") {
                 SettingsSection(title = stringResource(R.string.regex_choose_group)) {
-                    if (state.groups.count { it.id > 0L } > 4) {
+                    if (state.manualGroups.size > 4) {
                         RegexSearchBar(
                             query = state.query,
                             placeholder = stringResource(R.string.regex_search_groups_placeholder),
@@ -630,7 +621,7 @@ internal fun RegexSingleBindingScreen(
                         title = stringResource(R.string.regex_unbound),
                         subtitle = stringResource(R.string.regex_unbound_option_desc),
                         icon = Icons.Rounded.LinkOff,
-                        selected = boundGroupId == null,
+                        selected = boundGroup == null,
                         onSelect = { emit(RegexScriptUiIntent.ClearSingleBinding) },
                         onInspect = null,
                     )
@@ -640,7 +631,7 @@ internal fun RegexSingleBindingScreen(
                             title = group.displayLabel(state.duplicateGroupNames),
                             subtitle = group.usageText(),
                             icon = Icons.Rounded.Code,
-                            selected = boundGroupId == group.id,
+                            selected = boundGroup?.id == group.id,
                             onSelect = { emit(RegexScriptUiIntent.ToggleGroup(group.id)) },
                             onInspect = { emit(RegexScriptUiIntent.OpenGroup(group.id)) },
                         )
@@ -713,18 +704,9 @@ internal fun RegexGroupPickerDialog(
     picker: RegexGroupPickerState,
     emit: Emit,
 ) {
-    val allGroups = remember(state.groups) { state.groups.filter { it.id > 0L } }
-    val selectedSet = remember(picker.draftIds) { picker.draftIds.toSet() }
-    val visibleGroups = remember(allGroups, picker.query, picker.showSelectedOnly, selectedSet) {
-        val keyword = picker.query.trim()
-        allGroups.filter { group ->
-            val matchesSelected = !picker.showSelectedOnly || group.id in selectedSet
-            val matchesQuery = keyword.isEmpty() ||
-                group.name.contains(keyword, ignoreCase = true) ||
-                group.id.toString() == keyword
-            matchesSelected && matchesQuery
-        }
-    }
+    val allGroups = picker.groups
+    val selectedSet = picker.selectedIds
+    val visibleGroups = picker.visibleGroups
     val listState = rememberLazyListState()
 
     AppDialogScaffold(
@@ -1087,15 +1069,14 @@ internal fun GroupFormDialog(page: Normal, form: GroupForm, emit: Emit) {
                             onClick = { select(null) },
                         )
                     }
-                    page.groups.forEach { group ->
-                        if (!transfer || page.group?.id != group.id) {
-                            DestinationOptionRow(
-                                label = group.displayLabel(page.duplicateGroupNames),
-                                subtitle = group.usageText(),
-                                selected = form.destination == group.id,
-                                onClick = { select(group.id) },
-                            )
-                        }
+                    val destinations = if (transfer) page.transferDestinations else page.groups
+                    destinations.forEach { group ->
+                        DestinationOptionRow(
+                            label = group.displayLabel(page.duplicateGroupNames),
+                            subtitle = group.usageText(),
+                            selected = form.destination == group.id,
+                            onClick = { select(group.id) },
+                        )
                     }
                 }
             }

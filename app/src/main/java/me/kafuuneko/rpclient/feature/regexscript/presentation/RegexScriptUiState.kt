@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.feature.regexscript.presentation
 
 import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.feature.regexscript.model.RegexScriptDraft
+import me.kafuuneko.rpclient.libs.regex.RegexBinding
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
 import me.kafuuneko.rpclient.libs.regex.RegexGroupInfo
 import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
@@ -53,6 +54,19 @@ sealed class RegexScriptUiState {
         /** 当前页面互斥展示的业务对话框状态。 */
         val dialogState: RegexScriptDialogState = RegexScriptDialogState.None,
     ) : RegexScriptUiState() {
+        /** 全局规则始终生效，不能手选或绑定。 */
+        val manualGroups: List<RegexGroupInfo> get() = groups.filter { it.id > 0 }
+        val bindingOptions: List<RegexGroupInfo> get() = visibleGroups.filter { it.id > 0 }
+        val boundGroup: RegexGroupInfo?
+            get() = chosen.singleOrNull()?.let { id -> groups.firstOrNull { it.id == id } }
+
+        /** 已绑定但未授权的角色也需要展示，方便用户检查未生效的原因。 */
+        val boundActors: List<RegexBinding>
+            get() = settings?.characters.orEmpty().filter { it.groupId != null }
+
+        /** 当前组不能同时作为跨组操作的目标。 */
+        val transferDestinations: List<RegexGroupInfo> get() = groups.filterNot { it.id == group?.id }
+
         /** 当前是否处于角色或预设的单选绑定模式。 */
         val isSingleBinding: Boolean
             get() = settings?.target?.type == RegexOwnerType.Character ||
@@ -215,7 +229,21 @@ data class RegexGroupPickerState(
     val query: String = "",
     val showSelectedOnly: Boolean = false,
     val draftIds: List<Long> = emptyList(),
-)
+    val groups: List<RegexGroupInfo> = emptyList(),
+) {
+    val selectedIds = draftIds.toSet()
+
+    /** 只筛选可见条目，不改写用户已选组的顺序。 */
+    val visibleGroups = query.trim().let { keyword ->
+        groups.filter { group ->
+            val matchesSelected = !showSelectedOnly || group.id in selectedIds
+            val matchesQuery =
+                keyword.isEmpty() || group.name.contains(keyword, ignoreCase = true) ||
+                    group.id.toString() == keyword
+            matchesSelected && matchesQuery
+        }
+    }
+}
 
 /** Regex 页面互斥可见的业务对话框状态。 */
 sealed class RegexScriptDialogState {

@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.libs.regex
 
-import me.kafuuneko.rpclient.libs.room.dao.RegexSelectionRow
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -8,13 +7,17 @@ import androidx.room.withTransaction
 import com.google.gson.Gson
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.dao.RegexSelectionRow
 import me.kafuuneko.rpclient.libs.room.entity.RegexCharacterAuthorization
+
+/** 宿主、目标组或条目快照已过期，调用方须重新读取后再提交。 */
+internal class RegexConflictException : IllegalStateException("Regex data changed or unavailable")
 
 /**
  * Regex 脚本和角色授权的统一 Room 仓库。
  *
  * - 在事务内解析普通组绑定、角色授权与手选顺序。
- * 旧数据由 Application 初始化阶段统一迁移，此处不再回退读取 Kotpref 或角色扩展 JSON。
+ * - 旧数据由 Application 初始化阶段统一迁移，此处不再回退读取 Kotpref 或角色扩展 JSON。
  */
 class RegexScriptRepository(
     private val mContext: Context,
@@ -24,35 +27,53 @@ class RegexScriptRepository(
 ) {
     private val mRegexDao = mAppDatabase.getRegexScriptDao()
 
-    /** 目标消失时绝不改写全局。仅显式向未绑定的角色或预设新增条目时创建组。 */
+    /** 将明确的快照冲突与数据库写入失败区分开，避免用户对过期数据反复提交。 */
+    private fun ensureCurrent(matches: Boolean) {
+        if (!matches) throw RegexConflictException()
+    }
+
+    /**
+     * 解析实际写入目标，宿主消失时绝不回退到全局。
+     *
+     * @param target 脚本所属作用域及宿主。
+     * @param create 仅写入时允许给未绑定的角色或预设建组。
+     * @return 全局组、普通组的主键或未找到时的空值。
+     */
     private suspend fun groupId(target: RegexScriptTarget, create: Boolean = false): Long? {
-        val actor = target.characterId?.let { mAppDatabase.getCharacterDao().getCharacterById(it) }
-        val preset = target.presetId?.let { mAppDatabase.getPromptPresetDao().getPreset(it) }
+        // 显式全局和手选组不依赖角色、预设绑定。
         return when (target.scope) {
             RegexScriptScope.Global -> 0L
             RegexScriptScope.Manual -> mRegexDao.group(requireNotNull(target.groupId))?.id
-            RegexScriptScope.Preset -> preset?.let {
-                it.regexGroupId ?: if (create) {
-                    val id =
-                        mRegexDao.createGroup(it.name.ifBlank { "#" + it.id }, emptyList(), mGson)
-                    mRegexDao.bindPreset(it.id, id, delta = 1)
-                    id
-                } else null
+            RegexScriptScope.Preset -> {
+                val id = target.presetId ?: return null
+                val preset = mAppDatabase.getPromptPresetDao().getPreset(id) ?: return null
+                if (!create || preset.regexGroupId != null) return preset.regexGroupId
+                // 新绑定必须推进预设修订，旧编辑窗口不能覆盖这次写入。
+                val group =
+                    mRegexDao.createGroup(preset.name.ifBlank { "#$id" }, emptyList(), mGson)
+                ensureCurrent(mRegexDao.bindPreset(id, group, delta = 1) == 1)
+                group
             }
 
-            RegexScriptScope.Character -> actor?.let {
-                it.regexGroupId ?: if (create) {
-                    val id =
-                        mRegexDao.createGroup(it.name.ifBlank { "#" + it.id }, emptyList(), mGson)
-                    mRegexDao.revokeCharacterAuthorization(it.id)
-                    mRegexDao.bindCharacter(it.id, id)
-                    id
-                } else null
+            RegexScriptScope.Character -> {
+                val id = target.characterId ?: return null
+                val actor = mAppDatabase.getCharacterDao().getCharacterById(id) ?: return null
+                if (!create || actor.regexGroupId != null) return actor.regexGroupId
+                // 创建角色组不会自动取得执行授权。
+                val group = mRegexDao.createGroup(actor.name.ifBlank { "#$id" }, emptyList(), mGson)
+                mRegexDao.revokeCharacterAuthorization(id)
+                ensureCurrent(mRegexDao.bindCharacter(id, group) == 1)
+                group
             }
         }
     }
 
-    /** 读取组内有序条目。 */
+    /**
+     * 读取组内有序条目。
+     *
+     * @param target 目标作用域及宿主。
+     * @return 按执行顺序排列的脚本，未绑定时为空。
+     */
     suspend fun getScripts(target: RegexScriptTarget): List<RegexScript> =
         mAppDatabase.withTransaction {
             groupId(target)?.let { read(it) }.orEmpty()
@@ -60,17 +81,26 @@ class RegexScriptRepository(
 
     private suspend fun read(id: Long) = mRegexDao.entries(listOf(id)).map { it.toDomain() }
 
-    /** 用本地行号保留已有条目身份。外部 ID 只对本次新增的条目做冲突修复。 */
+    /**
+     * 在同一事务中校验快照、变换有序脚本并保留已有条目的本地行号。
+     *
+     * @param target 脚本写入目标。
+     * @param expected 编辑器打开时的有序快照，追加导入时可省略。
+     * @param transform 基于数据库最新脚本的同步变换。
+     * @return 写入后包含本地行号的脚本列表。
+     * @throws RegexConflictException 目标已删除或其他编辑者先提交了改动。
+     */
     suspend fun updateScripts(
         target: RegexScriptTarget, expected: List<RegexScript>? = null,
         transform: (List<RegexScript>) -> List<RegexScript>
     ): List<RegexScript> = mAppDatabase.withTransaction {
+        // 先核对目标与快照，避免删除后的空组被当成新建目标。
         val id = groupId(target, create = true) ?: run {
-            check(expected == null && target.groupId == null)
+            ensureCurrent(expected == null && target.groupId == null)
             return@withTransaction emptyList()
         }
         val old = read(id)
-        check(expected == null || expected == old)
+        ensureCurrent(expected == null || expected == old)
         val next = transform(old)
         if (next == old) return@withTransaction old
 
@@ -92,20 +122,31 @@ class RegexScriptRepository(
         read(id)
     }
 
-    /** 在一个事务内跨组复制或移动有序条目，目标改变时撤销整个操作。 */
+    /**
+     * 在一个事务内跨组复制或移动有序条目，目标改变时撤销整个操作。
+     *
+     * @param source 原条目所属组。
+     * @param destination 接收副本的目标组。
+     * @param expected 源组的编辑快照。
+     * @param selected 已选条目的本地行号。
+     * @param move 是否在写入副本后移除原条目。
+     * @throws RegexConflictException 目标不可用或源组快照已过期。
+     */
     suspend fun transfer(
         source: RegexScriptTarget, destination: RegexScriptTarget,
         expected: List<RegexScript>, selected: Set<Long>, move: Boolean
     ) = mAppDatabase.withTransaction {
-        check(groupId(source) != groupId(destination) && groupId(destination) != null)
-        check(getScripts(source) == expected)
+        // 两端必须仍然存在，且源组内容不能被其他窗口更新过。
+        val sourceId = groupId(source) ?: throw RegexConflictException()
+        val destinationId = groupId(destination) ?: throw RegexConflictException()
+        ensureCurrent(sourceId != destinationId && read(sourceId) == expected)
         val copies = expected.filter { it.rowId in selected }.map { it.copy(rowId = 0) }
-        check(copies.size == selected.size)
+        ensureCurrent(copies.size == selected.size)
+        // 先追加新行，再在同一事务内移除原行。
         updateScripts(destination) { it + copies }
-        if (move) updateScripts(
-            source,
-            expected
-        ) { list -> list.filterNot { it.rowId in selected } }
+        if (move) {
+            updateScripts(source, expected) { list -> list.filterNot { it.rowId in selected } }
+        }
     }
 
     /** 按当前角色独立保存执行授权。 */
@@ -140,6 +181,7 @@ class RegexScriptRepository(
 
     /** 分页读取附加组，避免加载完整聊天记录或依赖 SQLite JSON 扩展。 */
     private suspend fun visitSelections(visit: suspend (List<Long>, suspend (String) -> Unit) -> Unit) {
+        // 按主键游标分页，写回当前行不会跳过后续待检查的宿主。
         suspend fun scan(
             read: suspend (Long) -> List<RegexSelectionRow>,
             write: suspend (Long, String) -> Int
@@ -155,6 +197,7 @@ class RegexScriptRepository(
                 after = rows.last().id
             }
         }
+        // 三类宿主共用相同的有序列表编码。
         scan(mRegexDao::readChatIds, mRegexDao::writeChatIds)
         scan(mRegexDao::readGroupIds, mRegexDao::writeGroupIds)
         scan(mRegexDao::readStoryIds, mRegexDao::writeStoryIds)
@@ -172,8 +215,13 @@ class RegexScriptRepository(
             }
         }
 
-    /** 管理页一次汇总所有组及引用数量。 */
+    /**
+     * 汇总各组的条目、绑定和手选引用数量。
+     *
+     * @return 全局组在前、普通组按目录顺序排列的快照。
+     */
     suspend fun catalog(): List<RegexGroupInfo> = mAppDatabase.withTransaction {
+        // 直接绑定按宿主计数，手选引用还需要解析各会话和故事的有序列表。
         val counts = mRegexDao.sizes().associate { it.groupId to it.size }
         val characters = mRegexDao.boundCharacters().groupingBy { it.regexGroupId }.eachCount()
         val presets = mRegexDao.boundPresets().groupingBy { it.regexGroupId }.eachCount()
@@ -181,35 +229,57 @@ class RegexScriptRepository(
         visitSelections { ids, _ ->
             ids.forEach { id -> selections[id] = selections.getOrDefault(id, 0) + 1 }
         }
-        listOf(RegexGroupInfo(0, "", 0, counts[0L] ?: 0)) + mRegexDao.groups().map {
+        // 全局组不占普通组表中的行，也不能作为宿主绑定目标。
+        val global = RegexGroupInfo(id = 0, name = "", revision = 0, size = counts[0L] ?: 0)
+        listOf(global) + mRegexDao.groups().map { group ->
             RegexGroupInfo(
-                it.id, it.name, it.revision, counts[it.id] ?: 0,
-                characters[it.id] ?: 0, presets[it.id] ?: 0, selections[it.id] ?: 0
+                id = group.id,
+                name = group.name,
+                revision = group.revision,
+                size = counts[group.id] ?: 0,
+                characters = characters[group.id] ?: 0,
+                presets = presets[group.id] ?: 0,
+                selections = selections[group.id] ?: 0,
             )
         }
     }
 
-    /** 重命名时拒绝旧窗口覆盖新名称。 */
+    /**
+     * 重命名时拒绝旧窗口覆盖新名称。
+     *
+     * @param info 编辑前的组快照。
+     * @param name 新组名。
+     */
     suspend fun rename(info: RegexGroupInfo, name: String) = mAppDatabase.withTransaction {
-        val row = requireNotNull(mRegexDao.group(info.id))
-        check(row.revision == info.revision && name.isNotBlank())
+        val row = mRegexDao.group(info.id) ?: throw RegexConflictException()
+        ensureCurrent(row.revision == info.revision)
+        require(name.isNotBlank())
         mRegexDao.updateGroup(row.copy(name = name.trim(), revision = row.revision + 1))
     }
 
-    /** 管理页调整顺序不影响会话的运行顺序。 */
+    /**
+     * 管理页调整顺序不影响会话的运行顺序。
+     *
+     * @param ids 按新目录顺序排列的全部普通组主键。
+     */
     suspend fun reorder(ids: List<Long>) = mAppDatabase.withTransaction {
         val groups = mRegexDao.groups().associateBy { it.id }
-        require(ids.size == groups.size && ids.toSet() == groups.keys)
+        ensureCurrent(ids.size == groups.size && ids.toSet() == groups.keys)
         ids.forEachIndexed { index, id ->
             val row = groups.getValue(id)
             if (row.sortOrder != index) mRegexDao.updateGroup(row.copy(sortOrder = index))
         }
     }
 
-    /** 外键只负责解除指针，删除前同步修复授权、附加列表与乐观锁。 */
+    /**
+     * 外键只负责解除指针，删除前同步修复授权、附加列表与乐观锁。
+     *
+     * @param info 用户确认删除时看到的组及引用快照。
+     */
     suspend fun delete(info: RegexGroupInfo) = mAppDatabase.withTransaction {
         val id = info.id
-        check(id > 0 && catalog().firstOrNull { it.id == id } == info)
+        require(id > 0)
+        ensureCurrent(catalog().firstOrNull { it.id == id } == info)
         mRegexDao.boundCharacters().filter { it.regexGroupId == id }
             .forEach { mRegexDao.touchStories(it.id) }
         mRegexDao.revokeGroup(id)
@@ -219,7 +289,14 @@ class RegexScriptRepository(
         mRegexDao.deleteGroup(id)
     }
 
-    /** 读取真实绑定和手选列表，调用方只在确认时提交草稿。 */
+    /**
+     * 读取真实绑定和手选列表，调用方只在确认时提交草稿。
+     *
+     * @param target 需要读取绑定的宿主。
+     * @param presetId 获取自动生效来源时使用的预设。
+     * @return 含角色授权、手选顺序及乐观锁信息的设置快照。
+     * @throws RegexConflictException 被编辑的宿主已删除。
+     */
     suspend fun settings(
         target: RegexDestination,
         presetId: Long? = AppModel.activePromptPresetId
@@ -235,23 +312,24 @@ class RegexScriptRepository(
                 RegexOwnerType.Character -> listOf(id)
                 RegexOwnerType.Preset -> emptyList()
                 RegexOwnerType.Chat -> {
-                    val row = requireNotNull(mAppDatabase.getChatSessionDao().getSessionById(id))
+                    val row = mAppDatabase.getChatSessionDao().getSessionById(id)
+                        ?: throw RegexConflictException()
                     json = row.enabledRegexGroupIds
                     ownerName = row.title
                     listOf(row.characterId)
                 }
 
                 RegexOwnerType.Group -> {
-                    val row = requireNotNull(
-                        mAppDatabase.getGroupChatSessionDao().getSessionById(id)
-                    )
+                    val row = mAppDatabase.getGroupChatSessionDao().getSessionById(id)
+                        ?: throw RegexConflictException()
                     json = row.enabledRegexGroupIds
                     ownerName = row.title
                     mAppDatabase.getGroupChatMemberDao().getMembers(id).map { it.characterId }
                 }
 
                 RegexOwnerType.Story -> {
-                    val row = requireNotNull(mAppDatabase.getStoryDao().getStory(id))
+                    val row =
+                        mAppDatabase.getStoryDao().getStory(id) ?: throw RegexConflictException()
                     json = row.enabledRegexGroupIds
                     enabled = row.regexEnabled
                     revision = row.revision
@@ -259,19 +337,24 @@ class RegexScriptRepository(
                     mAppDatabase.getStoryCharacterDao().getByStoryId(id).map { it.characterId }
                 }
             }
+            // 直接编辑角色或预设时，目标必须仍然存在。
             val selectedPreset = if (target.type == RegexOwnerType.Preset) id else presetId
             val preset = selectedPreset?.takeIf { it > 0 }
                 ?.let { mAppDatabase.getPromptPresetDao().getPreset(it) }
             val characters = bindings(actors)
             val ids = when (target.type) {
-                RegexOwnerType.Character -> listOfNotNull(characters.single().groupId).also {
-                    enabled = characters.single().authorized
-                    ownerName = characters.single().name
+                RegexOwnerType.Character -> {
+                    val actor = characters.singleOrNull() ?: throw RegexConflictException()
+                    enabled = actor.authorized
+                    ownerName = actor.name
+                    listOfNotNull(actor.groupId)
                 }
 
-                RegexOwnerType.Preset -> listOfNotNull(requireNotNull(preset).regexGroupId).also {
+                RegexOwnerType.Preset -> {
+                    if (preset == null) throw RegexConflictException()
                     revision = preset.revision
                     ownerName = preset.name
+                    listOfNotNull(preset.regexGroupId)
                 }
 
                 else -> RegexGroupIds.parse(json)
@@ -286,43 +369,57 @@ class RegexScriptRepository(
                 revision = revision,
                 characters = characters,
                 preset = preset?.let {
-                    RegexBinding(it.id, it.name, it.regexGroupId, true)
+                    RegexBinding(
+                        id = it.id,
+                        name = it.name,
+                        groupId = it.regexGroupId,
+                        authorized = true
+                    )
                 },
                 damaged = ids == null,
                 ownerName = ownerName,
             )
         }
 
-    /** 绑定与授权一起提交，换绑默认关闭，必须由用户重新选中授权。 */
+    /**
+     * 绑定与授权一起提交，换绑默认关闭，必须由用户重新选中授权。
+     *
+     * @param original 编辑前的设置快照。
+     * @param ids 用户确认的有序组主键。
+     * @param enabled 角色授权或故事正则开关。
+     * @throws RegexConflictException 宿主、授权或所选组已变化。
+     */
     suspend fun save(original: RegexSettings, ids: List<Long>, enabled: Boolean) =
         mAppDatabase.withTransaction {
             val target = original.target
             val id = target.id
-            check(settings(target) == original)
+            // 宿主和所有被选中的组都要在同一事务内复核。
+            ensureCurrent(settings(target) == original)
             val json = RegexGroupIds.encode(ids)
-            check(ids.isEmpty() || mRegexDao.groups(ids.distinct()).size == ids.distinct().size)
+            val distinctIds = ids.distinct()
+            ensureCurrent(distinctIds.isEmpty() || mRegexDao.groups(distinctIds).size == distinctIds.size)
             // 角色和预设仅持有一条可空指针；会话更新不能覆盖其他设置。
             val group = ids.singleOrNull()
             when (target.type) {
                 RegexOwnerType.Character -> {
                     require(ids.size <= 1)
-                    check(mRegexDao.bindCharacter(id, group) == 1)
+                    ensureCurrent(mRegexDao.bindCharacter(id, group) == 1)
                     setCharacterAuthorized(id, enabled && group != null)
                 }
 
                 RegexOwnerType.Preset -> {
                     require(ids.size <= 1)
-                    check(mRegexDao.bindPreset(id, group, delta = 1) == 1)
+                    ensureCurrent(mRegexDao.bindPreset(id, group, delta = 1) == 1)
                 }
 
-                RegexOwnerType.Chat -> check(mRegexDao.writeChatIds(id, json) == 1)
-                RegexOwnerType.Group -> check(mRegexDao.writeGroupIds(id, json) == 1)
-                RegexOwnerType.Story -> check(
+                RegexOwnerType.Chat -> ensureCurrent(mRegexDao.writeChatIds(id, json) == 1)
+                RegexOwnerType.Group -> ensureCurrent(mRegexDao.writeGroupIds(id, json) == 1)
+                RegexOwnerType.Story -> ensureCurrent(
                     mRegexDao.saveStory(
-                        id,
-                        json,
-                        enabled,
-                        original.revision
+                        id = id,
+                        ids = json,
+                        enabled = enabled,
+                        revision = original.revision
                     ) == 1
                 )
             }
@@ -364,11 +461,18 @@ class RegexScriptRepository(
         load(settings.characters, settings.preset, manual)
     }
 
-    /** 读取宿主设置页所需的轻量正则摘要，避免各页面重复拼装查询。 */
+    /**
+     * 读取宿主设置页所需的轻量正则摘要，避免各页面重复拼装查询。
+     *
+     * @param target 设置摘要所属的宿主。
+     * @param presetId 本轮自动应用的预设。
+     * @return 单一绑定或多来源组计数。
+     */
     suspend fun summary(
         target: RegexDestination,
         presetId: Long? = AppModel.activePromptPresetId,
     ): RegexHostSummary = mAppDatabase.withTransaction {
+        // 无法读取宿主时显示空摘要，避免混入其他组的统计。
         val setting = runCatching { settings(target, presetId) }.getOrNull()
             ?: return@withTransaction RegexHostSummary()
         val sizes = mRegexDao.sizes().associate { it.groupId to it.size }
@@ -383,14 +487,10 @@ class RegexScriptRepository(
             )
         }
         // 自动来源仅计入实际存在规则或明确绑定的组，避免空全局组误导用户。
-        val autoIds = linkedSetOf<Long>()
-        if ((sizes[0L] ?: 0) > 0) autoIds += 0L
-        setting.preset?.groupId?.let { autoIds += it }
-        setting.characters.filter { it.authorized }.mapNotNull { it.groupId }
-            .forEach { autoIds += it }
+        val globalCount = if ((sizes[0L] ?: 0) > 0) 1 else 0
         RegexHostSummary(
             enabled = setting.enabled,
-            autoGroupCount = autoIds.size,
+            autoGroupCount = setting.automaticGroupIds.size + globalCount,
             manualGroupCount = setting.ids.size,
         )
     }

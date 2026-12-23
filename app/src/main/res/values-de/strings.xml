@@ -2202,6 +2202,8 @@
     <string name="regex_inactive">Nicht ausführbar</string>
     <string name="regex_invalid">Ungültig</string>
     <string name="regex_no_match">Kein Treffer</string>
+    <string name="regex_save_failed">Änderungen konnten nicht gespeichert werden. Bitte versuche es erneut.</string>
+    <string name="regex_operation_failed">Der Vorgang konnte nicht abgeschlossen werden. Bitte versuche es erneut.</string>
     <string name="regex_conflict">Einstellungen geändert oder nicht verfügbar. Erneut öffnen.</string>
     <string name="regex_export_group">Enthält %1$s (%2$d Skripte)</string>
     <string name="regex_source">Nachricht ändern</string>

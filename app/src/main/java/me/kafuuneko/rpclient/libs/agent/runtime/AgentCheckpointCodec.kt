@@ -91,6 +91,8 @@ class AgentCheckpointCodec(
                 search = plan.search?.takeIf { search -> contracts.any { it.name == search.name } },
                 memory = plan.memory,
                 messageSources = input.messageSources,
+                regexExecutions = input.regexExecutions,
+                regexErrors = input.regexErrors,
                 imageLayout = input.templates.takeIf { it.imageCaptionEnabled }?.let {
                     ImageCaptionTemplates.layoutValues(it.values)
                 },
@@ -179,6 +181,8 @@ class AgentCheckpointCodec(
             worldBookMatches = saved.worldBookMatches.orEmpty(),
             worldBookNames = saved.worldBookNames.orEmpty(),
             messageSources = saved.messageSources.orEmpty(),
+            regexExecutions = saved.regexExecutions,
+            regexErrors = saved.regexErrors,
         ).withEffectiveModel()
         val plan = input.turnPlan(saved.prefixCount).copy(
             toolDigests = saved.contracts.associate { it.id to it.digest },

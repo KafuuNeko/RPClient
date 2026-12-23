@@ -235,6 +235,8 @@ class GroupChatAgentRuntime(
             request = prepared.result.request,
             drafts = prepared.result.retainedDrafts,
             omittedItems = prepared.result.inspection.omittedItems,
+            regexExecutions = prepared.result.inspection.regexExecutions,
+            regexErrors = prepared.result.inspection.regexErrors,
             vectorRecall = prepared.result.inspection.vectorRecall,
             worldBookMatches = prepared.result.inspection.worldBookMatches,
             worldBookNames = prepared.result.inspection.worldBookNames,

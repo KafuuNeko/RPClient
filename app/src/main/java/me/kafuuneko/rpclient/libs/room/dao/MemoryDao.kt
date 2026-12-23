@@ -444,15 +444,36 @@ interface MemoryDao {
      * @param personaId 当前会话解析后的实际人设 ID
      * @param speakerId 当前发言角色主键 ID
      * @param excludedChatId 重生成时排除的单聊消息 ID
-     * @param excludedGroupId 重生成时排除的群聊消息 ID
+     * @param excludedGroupId 群聊重生成时截断的首条消息 ID
+     * @param groupSessionId 截断所属群聊，其他群提升的角色记忆不受影响。
      * @return 具备有效资格的记忆列表
      */
-    @Query("SELECT m.* FROM memories m WHERE m.ownerKey = :ownerKey AND (m.personaId IS NULL OR m.personaId = :personaId) AND m.status = 'Active' AND (m.privateCharacterId IS NULL OR m.privateCharacterId = :speakerId) AND EXISTS(SELECT 1 FROM memory_revisions r JOIN memory_sources s ON s.revisionId = r.id WHERE r.entryId = m.id AND r.revision = m.currentRevision AND s.valid = 1 AND (s.chatMessageId IS NULL OR s.chatMessageId != :excludedChatId) AND (s.groupMessageId IS NULL OR :excludedGroupId = 0 OR s.groupMessageId < :excludedGroupId)) ORDER BY m.pinned DESC, m.importance DESC, m.updatedAt DESC, m.id DESC")
+    @Query(
+        """
+        SELECT m.* FROM memories m
+        WHERE m.ownerKey = :ownerKey AND (m.personaId IS NULL OR m.personaId = :personaId)
+          AND m.status = 'Active'
+          AND (m.privateCharacterId IS NULL OR m.privateCharacterId = :speakerId)
+          AND EXISTS (
+              SELECT 1 FROM memory_revisions r JOIN memory_sources s ON s.revisionId = r.id
+              WHERE r.entryId = m.id AND r.revision = m.currentRevision AND s.valid = 1
+                AND (s.chatMessageId IS NULL OR s.chatMessageId != :excludedChatId)
+                AND (s.groupMessageId IS NULL OR :excludedGroupId = 0
+                     OR s.groupMessageId < :excludedGroupId
+                     OR EXISTS (
+                         SELECT 1 FROM group_chat_messages gm
+                         WHERE gm.id = s.groupMessageId AND gm.sessionId != :groupSessionId
+                     ))
+          )
+        ORDER BY m.pinned DESC, m.importance DESC, m.updatedAt DESC, m.id DESC
+        """
+    )
     suspend fun eligible(
         ownerKey: String,
         personaId: Long,
         speakerId: Long,
         excludedChatId: Long,
         excludedGroupId: Long,
+        groupSessionId: Long,
     ): List<MemoryEntity>
 }

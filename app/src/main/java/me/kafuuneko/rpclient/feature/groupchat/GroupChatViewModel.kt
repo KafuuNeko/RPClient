@@ -3852,8 +3852,23 @@ class GroupChatViewModel :
         manual: Boolean,
         templates: PromptTemplateSnapshot? = null,
         protectedMessageId: Long? = null,
-    ): Boolean = mGenerationActivities.withActivity(ConversationRef.Group(sessionId)) {
-        summarizeSessionOrdinary(sessionId, manual, templates, protectedMessageId)
+    ): Boolean = mGenerationActivities.withActivity(
+        conversation = ConversationRef.Group(sessionId),
+        onBusy = {
+            // 自动摘要让位给新回复，手动摘要保留用户的设置草稿。
+            if (manual) {
+                AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_summarizing)
+                    .tryEmit()
+            }
+            false
+        },
+    ) {
+        summarizeSessionOrdinary(
+            sessionId = sessionId,
+            manual = manual,
+            templates = templates,
+            protectedMessageId = protectedMessageId,
+        )
     }
 
     /** 在当前会话租约内生成并发布手动或自动摘要。 */

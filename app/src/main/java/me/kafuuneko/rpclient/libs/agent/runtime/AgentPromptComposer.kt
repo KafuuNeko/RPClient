@@ -39,6 +39,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptRetentionPolicy
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
+import me.kafuuneko.rpclient.libs.prompt.model.markRegexOmissions
 import me.kafuuneko.rpclient.libs.prompt.request.DEFAULT_STRICT_PROMPT_PLACEHOLDER
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptFinalizationResult
@@ -172,8 +173,11 @@ class AgentPromptComposer(
             worldBookMatches = plan.input.worldBookMatches,
             worldBookNames = plan.input.worldBookNames,
             agentBudget = projection.inspection,
+            regexErrors = plan.input.regexErrors,
         )
-        mInspections.put(plan.input.conversation.key, inspection)
+        // 工具交换或历史压缩可能追加裁剪，按最终投影重新标记命中来源。
+        val hits = inspection.markRegexOmissions(plan.input.regexExecutions)
+        mInspections.put(plan.input.conversation.key, inspection.copy(regexExecutions = hits))
     }
 
     /** 只组装本轮实际发送的可读内容，保留来源和分项估算。 */

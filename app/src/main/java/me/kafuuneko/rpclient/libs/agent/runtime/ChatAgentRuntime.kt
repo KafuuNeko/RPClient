@@ -56,6 +56,8 @@ class ChatAgentRuntime(
                     request = built.request,
                     drafts = built.retainedDrafts,
                     omittedItems = built.inspection.omittedItems,
+                    regexExecutions = built.inspection.regexExecutions,
+                    regexErrors = built.inspection.regexErrors,
                     vectorRecall = built.inspection.vectorRecall,
                     worldBookMatches = built.inspection.worldBookMatches,
                     worldBookNames = built.inspection.worldBookNames,

@@ -2188,6 +2188,8 @@ Non riusciti: %2$d</string>
     <string name="regex_inactive">Non eseguibile</string>
     <string name="regex_invalid">Non valido</string>
     <string name="regex_no_match">Nessuna corrispondenza</string>
+    <string name="regex_save_failed">Impossibile salvare le modifiche. Riprova.</string>
+    <string name="regex_operation_failed">Impossibile completare l’operazione. Riprova.</string>
     <string name="regex_conflict">Impostazioni cambiate o non disponibili. Riapri.</string>
     <string name="regex_export_group">Include %1$s (%2$d script)</string>
     <string name="regex_source">Salva nel messaggio</string>

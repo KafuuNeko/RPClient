@@ -398,6 +398,33 @@ class MemoryRepositoryTest {
         MemoryRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
     }
 
+    /** 重生成时仅截断本群的证据，其他群后来提升给同一角色的事实仍可召回。 */
+    @Test
+    fun regenerationOnlyExcludesEvidenceFromTheCurrentGroup() = runBlocking {
+        val target = MemoryTarget.Group(mGroup)
+        mMemory.updateSettings(target, inherit = true, recall = true)
+        val floor = groupMessage("current")
+        val local = groupDerived("GroupMessage", floor)
+
+        // 另一群的消息主键更大，但不在当前会话的截断范围内。
+        val otherGroup = mDatabase.getGroupChatSessionDao().insertOrReplace(
+            GroupChatSession(title = "Other", createTime = 1, latestTime = 1, userPersonaId = 1),
+        )
+        mDatabase.getGroupChatMemberDao().insertOrReplaceAll(
+            listOf(GroupChatMember(otherGroup, mCharA, 0), GroupChatMember(otherGroup, mCharB, 1)),
+        )
+        val source = groupDerived("GroupMessage", groupMessage("other", otherGroup))
+        val promoted = mMemory.promote(source.target, source.ref, 1, mCharA)
+        // 同时验证本群证据仍会排除，防止放宽过滤时泄漏重生成前的内容。
+        val before = mMemory.recallCandidates(target, mCharA, 1, normalChat = true)
+        assertTrue(before.any { it.ref == local.ref })
+        val regenerated = mMemory.recallCandidates(
+            target = target, speakerId = mCharA, personaId = 1,
+            excludedMessageId = floor, normalChat = true,
+        )
+        assertEquals(listOf(promoted.ref), regenerated.map { it.ref })
+    }
+
     /** 移出成员只冻结该角色引用本群的证据，其他角色和其他群的实时来源保持有效。 */
     @Test
     fun memberRemovalSnapshotsOnlyDepartingCharactersGroupEvidence() = runBlocking {

@@ -13,12 +13,13 @@ class ConversationGenerationActivityRegistry {
      * @param conversation 当前单聊或群聊的唯一标识。
      * @return 释放占用时需要原样交还的身份标记。
      */
-    fun acquire(conversation: ConversationRef): Any = Any().also {
-        if (mOwners.putIfAbsent(
-                conversation.key,
-                it
-            ) != null
-        ) throw AgentRuntimeException("conversation_busy")
+    fun acquire(conversation: ConversationRef): Any =
+        tryAcquire(conversation) ?: throw AgentRuntimeException("conversation_busy")
+
+    /** 检查与登记必须原子完成，避免两个页面同时通过空闲检查。 */
+    private fun tryAcquire(conversation: ConversationRef): Any? {
+        val owner = Any()
+        return owner.takeIf { mOwners.putIfAbsent(conversation.key, owner) == null }
     }
 
     /**
@@ -32,14 +33,19 @@ class ConversationGenerationActivityRegistry {
     }
 
     /**
-     * 普通生成沿用原实现，仅以租约阻止另一页面同时启动 Agent。
+     * 互斥执行会话任务，只有实际取得租约的任务负责释放。
      *
      * @param conversation 当前单聊或群聊的唯一标识。
+     * @param onBusy 会话已占用时的处理，普通回复默认沿用生成错误流程。
      * @param execute 在持有会话执行权期间运行的操作。
      * @return 受会话占用保护的任务结果。
      */
-    suspend fun <T> withActivity(conversation: ConversationRef, execute: suspend () -> T): T {
-        val owner = acquire(conversation)
+    suspend fun <T> withActivity(
+        conversation: ConversationRef,
+        onBusy: () -> T = { throw AgentRuntimeException("conversation_busy") },
+        execute: suspend () -> T,
+    ): T {
+        val owner = tryAcquire(conversation) ?: return onBusy()
         try {
             return execute()
         } finally {

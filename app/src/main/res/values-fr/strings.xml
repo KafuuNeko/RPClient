@@ -2209,6 +2209,8 @@
     <string name="regex_inactive">Non exécutable</string>
     <string name="regex_invalid">Invalide</string>
     <string name="regex_no_match">Aucune correspondance</string>
+    <string name="regex_save_failed">Impossible d’enregistrer les modifications. Réessayez.</string>
+    <string name="regex_operation_failed">Impossible de terminer l’opération. Réessayez.</string>
     <string name="regex_conflict">Paramètres modifiés ou indisponibles. Rouvrez la page.</string>
     <string name="regex_export_group">Inclut %1$s (%2$d scripts)</string>
     <string name="regex_source">Enregistrer dans le message</string>

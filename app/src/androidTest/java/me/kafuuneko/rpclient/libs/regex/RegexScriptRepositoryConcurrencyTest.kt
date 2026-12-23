@@ -274,10 +274,14 @@ class RegexScriptRepositoryConcurrencyTest {
         val added = repository.updateScripts(target) { it + script("dup") }
         assertNotEquals(added.first().id, added.last().id)
         assertEquals(old.first().rowId, added.first().rowId)
-        assertTrue(runCatching { repository.updateScripts(target, old) { emptyList() } }.isFailure)
+        // 快照冲突需要重新加载，不能误报为可直接重试的存储错误。
+        val stale = runCatching { repository.updateScripts(target, old) { emptyList() } }
+        assertTrue(stale.exceptionOrNull() is RegexConflictException)
         assertEquals(added, repository.getScripts(target))
         repository.delete(repository.catalog().single { it.id == id })
-        assertTrue(runCatching { repository.updateScripts(target) { it + script("bad") } }.isFailure)
+        // 目标已删除时同样不能继续提交，更不能回退到全局。
+        val missing = runCatching { repository.updateScripts(target) { it + script("bad") } }
+        assertTrue(missing.exceptionOrNull() is RegexConflictException)
         assertTrue(database.getRegexScriptDao().getGlobalScripts().isEmpty())
     }
 

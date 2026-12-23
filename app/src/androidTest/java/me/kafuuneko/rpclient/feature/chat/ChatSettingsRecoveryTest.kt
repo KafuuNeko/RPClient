@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.chat.presentation.ChatDialogState
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatPage
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiIntent
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
@@ -21,6 +22,8 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatDialogState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
@@ -86,6 +89,75 @@ class ChatSettingsRecoveryTest {
         mGroupIds.forEach { mGroups.deleteSession(it) }
         mCharacterIds.forEach { mCharacters.deleteCharacter(it) }
         mPersonaIds.forEach { mPersonas.delete(it) }
+    }
+
+    /** 其他页面占用单聊时，手动摘要只提示并关闭进度弹窗，原任务继续持有会话。 */
+    @Test
+    fun busySingleRejectsManualSummary() = runBlocking {
+        val id = mChats.createSessionWithFirstMessage(
+            characterId = mCharacterIds.first(), title = "Busy", userNote = "",
+            lorebookEntryIds = emptyList(), firstMessageContent = "Hello",
+            userPersonaId = mPersonaIds.first(),
+        )
+        mChatIds += id
+        val conversation = ConversationRef.Single(id)
+        val registry = mKoin.get<ConversationGenerationActivityRegistry>()
+        withModel(::ChatViewModel) { vm ->
+            // 从真实设置页发起摘要，等待提示作为任务已执行的信号。
+            val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+            vm.emit(ChatUiIntent.Init(id.toString()))
+            withTimeout(15_000) { states.first() }
+            vm.emit(ChatUiIntent.OpenChatSettings)
+            withTimeout(15_000) { states.first { it.page == ChatPage.Settings } }
+            registry.withActivity(conversation) {
+                val notification = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(15_000) { vm.viewEventFlow.first() }
+                }
+                vm.emit(ChatUiIntent.SummarizeNow)
+                notification.await().consumeIfNotHandled {
+                    assertEquals(
+                        AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_summarizing),
+                        it
+                    )
+                }
+                // 冲突方只能清理自己的进度，不能释放其他页面的租约。
+                withTimeout(15_000) { states.first { it.dialogState == ChatDialogState.None } }
+                assertTrue(registry.isBusy(conversation))
+            }
+        }
+        assertFalse(registry.isBusy(conversation))
+    }
+
+    /** 其他页面占用群聊时，手动摘要只提示并关闭进度弹窗，原任务继续持有会话。 */
+    @Test
+    fun busyGroupRejectsManualSummary() = runBlocking {
+        val id = createGroup()
+        val conversation = ConversationRef.Group(id)
+        val registry = mKoin.get<ConversationGenerationActivityRegistry>()
+        withModel(::GroupChatViewModel) { vm ->
+            // 从真实设置页发起摘要，等待提示作为任务已执行的信号。
+            val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+            vm.emit(GroupChatUiIntent.Init(id.toString()))
+            withTimeout(15_000) { states.first() }
+            vm.emit(GroupChatUiIntent.OpenSettings)
+            withTimeout(15_000) { states.first { it.page == GroupChatPage.Settings } }
+            registry.withActivity(conversation) {
+                val notification = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(15_000) { vm.viewEventFlow.first() }
+                }
+                vm.emit(GroupChatUiIntent.SummarizeNow)
+                notification.await().consumeIfNotHandled {
+                    assertEquals(
+                        AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_summarizing),
+                        it
+                    )
+                }
+                // 冲突方只能清理自己的进度，不能释放其他页面的租约。
+                withTimeout(15_000) { states.first { it.dialogState == GroupChatDialogState.None } }
+                assertTrue(registry.isBusy(conversation))
+            }
+        }
+        assertFalse(registry.isBusy(conversation))
     }
 
     /** 人设被外部删除后，旧菜单意图不会崩溃，解绑姓名和其他草稿都能正确保存。 */

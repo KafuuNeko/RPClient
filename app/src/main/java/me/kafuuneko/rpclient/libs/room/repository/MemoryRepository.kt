@@ -763,6 +763,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
             speakerId = speakerId,
             excludedChatId = if (target is MemoryTarget.Chat) excludedMessageId else 0,
             excludedGroupId = if (target is MemoryTarget.Group) excludedMessageId else 0,
+            groupSessionId = if (target is MemoryTarget.Group) target.id else 0,
         ).map { it.entry() }
 
         val local = if (excludedMessageId > 0) {

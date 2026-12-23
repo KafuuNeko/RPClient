@@ -2210,6 +2210,8 @@
     <string name="regex_inactive">No ejecutable</string>
     <string name="regex_invalid">No válido</string>
     <string name="regex_no_match">Sin coincidencia</string>
+    <string name="regex_save_failed">No se pudieron guardar los cambios. Vuelve a intentarlo.</string>
+    <string name="regex_operation_failed">No se pudo completar la operación. Vuelve a intentarlo.</string>
     <string name="regex_conflict">Configuración modificada o no disponible. Vuelve a abrir.</string>
     <string name="regex_export_group">Incluye %1$s (%2$d scripts)</string>
     <string name="regex_source">Guardar en el mensaje</string>

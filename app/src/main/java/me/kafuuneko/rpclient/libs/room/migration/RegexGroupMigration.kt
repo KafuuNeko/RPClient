@@ -8,7 +8,11 @@ val appMigrations = arrayOf<Migration>(PersonaSchemaMigration, RegexGroupMigrati
 
 /** 将发布版角色归属转换为普通组。Room 在同一事务中验证完整 v7 结构。 */
 object RegexGroupMigration : Migration(6, 7) {
-    /** 先保留旧表和授权，再添加同版本其他业务结构。 */
+    /**
+     * 将旧脚本归组后补齐同一发布版本的业务表，任一校验失败时回滚整个迁移。
+     *
+     * @param db 当前升级事务中的数据库。
+     */
     override fun migrate(db: SupportSQLiteDatabase) {
         check(db.count("PRAGMA foreign_key_check(regex_scripts)") == 0)
         val grants = db.count("SELECT characterId FROM regex_character_authorizations")
@@ -96,11 +100,12 @@ object RegexGroupMigration : Migration(6, 7) {
     }
 
     private fun addBusinessColumns(db: SupportSQLiteDatabase) {
-        // 此版本同时增加世界书向量策略、会话设置、用量和图片信息。
+        // 空策略沿用全局设置，已有条目默认不参与向量检索。
         db.execSQL("ALTER TABLE `lorebooks` ADD COLUMN `vectorEnabled` INTEGER DEFAULT NULL")
         db.execSQL("ALTER TABLE `lorebooks` ADD COLUMN `vectorThreshold` REAL DEFAULT NULL")
         db.execSQL("ALTER TABLE `lorebooks` ADD COLUMN `vectorLimit` INTEGER DEFAULT NULL")
         db.execSQL("ALTER TABLE `lorebook_entries` ADD COLUMN `vectorized` INTEGER NOT NULL DEFAULT 0")
+        // 旧会话允许继承角色记忆，普通召回和工具运行仍需显式启用。
         db.execSQL("ALTER TABLE `chat_sessions` ADD COLUMN `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1")
         db.execSQL("ALTER TABLE `chat_sessions` ADD COLUMN `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE `chat_sessions` ADD COLUMN `agentEnabled` INTEGER NOT NULL DEFAULT 0")
@@ -108,6 +113,7 @@ object RegexGroupMigration : Migration(6, 7) {
         db.execSQL("ALTER TABLE `group_chat_sessions` ADD COLUMN `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1")
         db.execSQL("ALTER TABLE `group_chat_sessions` ADD COLUMN `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE `group_chat_sessions` ADD COLUMN `agentEnabled` INTEGER NOT NULL DEFAULT 0")
+        // 旧用量和图片没有可追溯的运行或识图来源。
         db.execSQL("ALTER TABLE `llm_token_usage_records` ADD COLUMN `agentRunId` TEXT DEFAULT NULL")
         db.execSQL("ALTER TABLE `message_images` ADD COLUMN `caption` TEXT NOT NULL DEFAULT ''")
         db.execSQL("ALTER TABLE `message_images` ADD COLUMN `captionSource` TEXT NOT NULL DEFAULT 'none'")
@@ -115,8 +121,20 @@ object RegexGroupMigration : Migration(6, 7) {
         db.execSQL("ALTER TABLE `message_images` ADD COLUMN `imageOrigin` TEXT NOT NULL DEFAULT 'unknown'")
     }
 
+    /** 保持工具、运行、剧情和记忆表的创建顺序，在迁移末尾统一检查外键。 */
     private fun createToolsAndMemory(db: SupportSQLiteDatabase) {
-        // 保留同一发布版本已确定的工具、记忆和文件结构。
+        createToolCatalog(db)
+        createAgentRuns(db)
+        createAgentSteps(db)
+        createAgentState(db)
+        createMemories(db)
+        createMemoryHistory(db)
+        migrateImageFiles(db)
+    }
+
+    /** 建立外部连接和工具目录，内置工具只存覆盖配置。 */
+    private fun createToolCatalog(db: SupportSQLiteDatabase) {
+        // MCP 与自定义工具各自保存连接配置。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `mcp_connections` (
@@ -142,6 +160,7 @@ object RegexGroupMigration : Migration(6, 7) {
             )
         """.trimIndent()
         )
+        // 连接被移除后保留工具定义，名称在目录内唯一。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `tool_definitions` (
@@ -169,6 +188,11 @@ object RegexGroupMigration : Migration(6, 7) {
             )
         """.trimIndent()
         )
+    }
+
+    /** 建立会话运行记录和等待恢复所需的检查点。 */
+    private fun createAgentRuns(db: SupportSQLiteDatabase) {
+        // 活动会话键唯一，历史运行不再占用该键。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `agent_runs` (
@@ -203,6 +227,7 @@ object RegexGroupMigration : Migration(6, 7) {
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_agent_runs_activeConversationKey` ON `agent_runs` (`activeConversationKey`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_agent_runs_characterId` ON `agent_runs` (`characterId`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_agent_runs_personaId` ON `agent_runs` (`personaId`)")
+        // 检查点随运行一同删除，避免遗留可恢复数据。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `agent_run_checkpoints` (
@@ -216,6 +241,11 @@ object RegexGroupMigration : Migration(6, 7) {
             )
         """.trimIndent()
         )
+    }
+
+    /** 保存运行中的步骤和每一步的工具调用顺序。 */
+    private fun createAgentSteps(db: SupportSQLiteDatabase) {
+        // 步骤归属运行，随所属运行清理。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `agent_steps` (
@@ -235,6 +265,7 @@ object RegexGroupMigration : Migration(6, 7) {
         )
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_agent_steps_runId_ordinal` ON `agent_steps` (`runId`, `ordinal`)")
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_agent_steps_requestId` ON `agent_steps` (`requestId`)")
+        // 同一步内按序号区分多次同名工具调用。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `tool_invocations` (
@@ -263,6 +294,11 @@ object RegexGroupMigration : Migration(6, 7) {
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_tool_invocations_runId` ON `tool_invocations` (`runId`)")
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tool_invocations_stepId_ordinal` ON `tool_invocations` (`stepId`, `ordinal`)")
+    }
+
+    /** 创建运行策略、会话归属和剧情状态历史。 */
+    private fun createAgentState(db: SupportSQLiteDatabase) {
+        // 策略独立保存，供多个会话复用。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `agent_policy` (
@@ -288,6 +324,7 @@ object RegexGroupMigration : Migration(6, 7) {
             )
         """.trimIndent()
         )
+        // 单聊和群聊共用会话键，任一宿主删除都要清理关联状态。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `conversation_agent_states` (
@@ -303,6 +340,7 @@ object RegexGroupMigration : Migration(6, 7) {
         )
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_conversation_agent_states_chatId` ON `conversation_agent_states` (`chatId`)")
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_conversation_agent_states_groupId` ON `conversation_agent_states` (`groupId`)")
+        // 当前剧情和修订历史分别存储，便于回滚。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `scene_states` (
@@ -330,6 +368,11 @@ object RegexGroupMigration : Migration(6, 7) {
         """.trimIndent()
         )
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_scene_state_revisions_conversationKey_revision` ON `scene_state_revisions` (`conversationKey`, `revision`)")
+    }
+
+    /** 建立角色、单聊及群聊共享的记忆表和检索索引。 */
+    private fun createMemories(db: SupportSQLiteDatabase) {
+        // 同一条记录通过宿主外键限定归属，群内私有记忆还绑定成员关系。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `memories` (
@@ -366,6 +409,7 @@ object RegexGroupMigration : Migration(6, 7) {
             )
         """.trimIndent()
         )
+        // 分别覆盖按宿主、发言者、人设与覆盖关系查询的路径。
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_memories_uuid` ON `memories` (`uuid`)")
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_memories_ownerKey_slotKey_subjectKey_factKey` ON `memories` (`ownerKey`, `slotKey`, `subjectKey`, `factKey`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_memories_ownerKey_status_pinned_importance` ON `memories` (`ownerKey`, `status`, `pinned`, `importance`)")
@@ -376,6 +420,11 @@ object RegexGroupMigration : Migration(6, 7) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_memories_personaId` ON `memories` (`personaId`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_memories_privateCharacterId` ON `memories` (`privateCharacterId`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_memories_overrideCharacterMemoryId` ON `memories` (`overrideCharacterMemoryId`)")
+    }
+
+    /** 建立不可变修订与可追溯证据的关联。 */
+    private fun createMemoryHistory(db: SupportSQLiteDatabase) {
+        // 修订号在条目内唯一，楼层索引用于消息重生成时回退。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `memory_revisions` (
@@ -400,6 +449,7 @@ object RegexGroupMigration : Migration(6, 7) {
         )
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_memory_revisions_entryId_revision` ON `memory_revisions` (`entryId`, `revision`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_revisions_entryId_effectiveAfterMessageId` ON `memory_revisions` (`entryId`, `effectiveAfterMessageId`)")
+        // 来源绑定具体修订，消息或摘要删除时只清理对应证据。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `memory_sources` (
@@ -430,6 +480,11 @@ object RegexGroupMigration : Migration(6, 7) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_sources_chatMessageId` ON `memory_sources` (`chatMessageId`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_sources_groupMessageId` ON `memory_sources` (`groupMessageId`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_sources_groupSummaryId` ON `memory_sources` (`groupSummaryId`)")
+    }
+
+    /** 创建识图缓存并迁移文件索引。 */
+    private fun migrateImageFiles(db: SupportSQLiteDatabase) {
+        // 图片内容、模型配置和指令共同决定缓存能否复用。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `image_caption_cache` (
@@ -445,6 +500,7 @@ object RegexGroupMigration : Migration(6, 7) {
             )
         """.trimIndent()
         )
+        // 重建文件表时原样保留主键、哈希和类型，之后恢复查询索引。
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `_new_files` (

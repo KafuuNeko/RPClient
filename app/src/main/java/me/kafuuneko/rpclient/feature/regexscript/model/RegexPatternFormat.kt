@@ -16,6 +16,7 @@ val REGEX_REPLACE_MACROS = listOf("{{match}}", "\$1", "\$2", "\$<name>")
  * @param scriptNameRes 建议脚本名称资源 ID
  * @param findRegex 默认查找正则
  * @param replaceString 默认替换文本
+ * @param summaryRes 折叠模板在应用时解析的本地化标题。
  * @param placements 默认作用位置
  * @param markdownOnly 默认是否仅展示生效
  * @param promptOnly 默认是否仅出站 Prompt 生效
@@ -27,6 +28,7 @@ data class RegexPatternTemplate(
     @param:StringRes val scriptNameRes: Int,
     val findRegex: String,
     val replaceString: String,
+    @param:StringRes val summaryRes: Int? = null,
     val placements: Set<Int> = setOf(RegexPlacement.AiResponse.value),
     val markdownOnly: Boolean = true,
     val promptOnly: Boolean = false,
@@ -54,8 +56,9 @@ object RegexPatternFormat {
             titleRes = R.string.regex_template_hide_think_title,
             descriptionRes = R.string.regex_template_hide_think_desc,
             scriptNameRes = R.string.regex_template_hide_think_title,
-            findRegex = "/<think>[\\s\\S]*?<\\/think>\\s*/gi",
+            findRegex = "/[\\s\\S]+/g",
             replaceString = "",
+            placements = setOf(RegexPlacement.Reasoning.value),
         ),
         RegexPatternTemplate(
             id = "fold_thought",
@@ -63,7 +66,8 @@ object RegexPatternFormat {
             descriptionRes = R.string.regex_template_fold_thought_desc,
             scriptNameRes = R.string.regex_template_fold_thought_title,
             findRegex = "/<thought>([\\s\\S]*?)<\\/thought>/gi",
-            replaceString = "<details><summary>Thought</summary>\n\$1\n</details>",
+            replaceString = "<details><summary>%s</summary>\n\$1\n</details>",
+            summaryRes = R.string.thought_process,
         ),
         RegexPatternTemplate(
             id = "collapse_blank_lines",

@@ -2213,6 +2213,8 @@ Falhas: %2$d</string>
     <string name="regex_inactive">Não executável</string>
     <string name="regex_invalid">Inválido</string>
     <string name="regex_no_match">Sem correspondência</string>
+    <string name="regex_save_failed">Não foi possível salvar as alterações. Tente novamente.</string>
+    <string name="regex_operation_failed">Não foi possível concluir a operação. Tente novamente.</string>
     <string name="regex_conflict">Configurações alteradas ou indisponíveis. Reabra.</string>
     <string name="regex_export_group">Inclui %1$s (%2$d scripts)</string>
     <string name="regex_source">Gravar na mensagem</string>

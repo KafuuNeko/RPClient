@@ -19,6 +19,22 @@ class RegexScriptEngine {
         context: RegexExecutionContext,
     ): RegexExecutionResult {
         if (input.isEmpty()) return RegexExecutionResult(input)
+        return executeChain(input, scripts, context)
+    }
+
+    /**
+     * 在已进入脚本链的分区上继续执行。中途变为空串时仍允许后续规则匹配空串。
+     *
+     * @param input 上一步的输出。
+     * @param scripts 当前需要执行的有序规则。
+     * @param context 分区在原消息中的执行条件。
+     * @return 本段执行结果与诊断。
+     */
+    internal fun executeChain(
+        input: String,
+        scripts: List<ScopedRegexScript>,
+        context: RegexExecutionContext,
+    ): RegexExecutionResult {
         val macros = macroScope(context.macros)
         var output = input
         val hits = mutableListOf<RegexExecutionHit>()

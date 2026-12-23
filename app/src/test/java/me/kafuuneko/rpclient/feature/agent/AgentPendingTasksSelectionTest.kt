@@ -4,7 +4,7 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentStepStatus
 import me.kafuuneko.rpclient.feature.agent.model.AgentTaskItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallStatus
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
-import me.kafuuneko.rpclient.feature.agent.ui.selectPendingAgentTasks
+import me.kafuuneko.rpclient.feature.agent.model.selectPendingAgentTasks
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import org.junit.Assert.assertEquals

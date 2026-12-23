@@ -2191,6 +2191,8 @@
     <string name="regex_inactive">無法執行</string>
     <string name="regex_invalid">無效</string>
     <string name="regex_no_match">未命中</string>
+    <string name="regex_save_failed">儲存失敗，請重試。</string>
+    <string name="regex_operation_failed">操作失敗，請重試。</string>
     <string name="regex_conflict">設定已變更或無法使用，請重新開啟。</string>
     <string name="regex_export_group">隨卡匯出 %1$s（%2$d 條正則）</string>
     <string name="regex_source">寫入原文</string>

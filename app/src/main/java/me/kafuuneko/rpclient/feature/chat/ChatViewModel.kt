@@ -3314,12 +3314,21 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             // 启动新的总结协程任务
             viewModelScope.launch {
                 try {
-                    mGenerationActivities.withActivity(ConversationRef.Single(sessionId)) {
+                    mGenerationActivities.withActivity(
+                        conversation = ConversationRef.Single(sessionId),
+                        onBusy = {
+                            if (manual) {
+                                AppViewEvent.PopupToastMessageByResId(R.string.stop_generation_before_summarizing)
+                                    .tryEmit()
+                            }
+                            false
+                        },
+                    ) {
                         summarizeSession(
-                            sessionId,
-                            manual,
-                            templates,
-                            persona
+                            sessionId = sessionId,
+                            manual = manual,
+                            templates = templates,
+                            persona = persona,
                         )
                     }
                 } finally {

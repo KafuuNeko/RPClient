@@ -2192,6 +2192,8 @@
     <string name="regex_inactive">実行不可</string>
     <string name="regex_invalid">無効</string>
     <string name="regex_no_match">一致なし</string>
+    <string name="regex_save_failed">変更を保存できませんでした。もう一度お試しください。</string>
+    <string name="regex_operation_failed">操作を完了できませんでした。もう一度お試しください。</string>
     <string name="regex_conflict">設定が変更されたか利用できません。開き直してください。</string>
     <string name="regex_export_group">%1$s（正規表現 %2$d 件）も出力</string>
     <string name="regex_source">本文に反映</string>

@@ -115,7 +115,7 @@ internal suspend fun RegexScriptDao.createGroup(
 
 /** 复制只改变本地主键，保留排序、原始 JSON 和外部 ID。 */
 internal suspend fun RegexScriptDao.cloneGroup(sourceId: Long, name: String): Long {
-    requireNotNull(group(sourceId))
+    if (group(sourceId) == null) throw RegexConflictException()
     val id = insertGroup(
         RegexGroup(
             name = name.trim().ifEmpty { "#$sourceId" },

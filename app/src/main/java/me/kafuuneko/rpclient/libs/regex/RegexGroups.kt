@@ -54,7 +54,16 @@ data class RegexSettings(
     val preset: RegexBinding?,
     val damaged: Boolean = false,
     val ownerName: String = "",
-)
+) {
+    /** 各宿主可能自动启用的普通组，未授权角色仍显示绑定但不参与去重。 */
+    val automaticGroupIds: Set<Long>
+        get() = buildSet {
+            preset?.groupId?.let(::add)
+            characters.forEach { actor ->
+                if (actor.authorized) actor.groupId?.let(::add)
+            }
+        }
+}
 
 /** 宿主设置页展示用的轻量正则配置摘要。 */
 data class RegexHostSummary(

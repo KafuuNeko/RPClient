@@ -70,6 +70,7 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallStatus
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
+import me.kafuuneko.rpclient.feature.agent.model.selectPendingAgentTasks
 import me.kafuuneko.rpclient.feature.agent.model.AgentWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
@@ -161,29 +162,6 @@ fun AgentSettingsPanel(state: AgentUiState, emit: (AgentUiAction) -> Unit) {
             )
         }
     }
-}
-
-/**
- * 筛选需要展示在输入栏上方的待处理任务。
- * - 优先展示等待用户输入或确认的活动任务，不与历史错误卡混排。
- * - 无等待任务时仅检查最近一次运行，避免历史旧错误反复堆叠。
- * - 无工具调用的手动取消不再弹出独立卡片，生成中及前台失败弹窗展示期间暂不浮现失败卡。
- *
- * @param state 按创建时间倒序排列的 Agent 面板状态。
- * @param suppressFailedCard 是否暂时抑制未绑定的失败卡片。
- * @return 待在输入栏上方展示的任务列表。
- */
-internal fun selectPendingAgentTasks(
-    state: AgentUiState,
-    suppressFailedCard: Boolean = false,
-): List<AgentTaskItem> {
-    val waitingTasks = state.tasks.filter { task -> task.messageId == null && task.waiting }
-    if (waitingTasks.isNotEmpty()) return waitingTasks
-    val latest = state.tasks.firstOrNull() ?: return emptyList()
-    if (!latest.canDismiss || latest.id in state.dismissedRunIds) return emptyList()
-    if (latest.runState == AgentRunState.Cancelled && latest.toolCalls == 0) return emptyList()
-    if (suppressFailedCard && latest.runState == AgentRunState.Failed) return emptyList()
-    return listOf(latest)
 }
 
 /**

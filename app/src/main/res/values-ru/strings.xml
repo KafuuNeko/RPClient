@@ -2221,6 +2221,8 @@
     <string name="regex_inactive">Не выполняется</string>
     <string name="regex_invalid">Ошибка</string>
     <string name="regex_no_match">Нет совпадения</string>
+    <string name="regex_save_failed">Не удалось сохранить изменения. Повторите попытку.</string>
+    <string name="regex_operation_failed">Не удалось завершить операцию. Повторите попытку.</string>
     <string name="regex_conflict">Настройки изменены или недоступны. Откройте заново.</string>
     <string name="regex_export_group">Включает %1$s (%2$d скриптов)</string>
     <string name="regex_source">Записать в сообщение</string>
