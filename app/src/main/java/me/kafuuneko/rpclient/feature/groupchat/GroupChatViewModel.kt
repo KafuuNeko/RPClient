@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.groupchat
 
 import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.libs.regex.RegexDestination
 import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import android.content.Context
 import android.database.sqlite.SQLiteException
@@ -940,6 +941,21 @@ class GroupChatViewModel :
             mGenerationJob?.cancel()
             clearReplyRetry()
             GroupChatUiState.finished(uiStateFlow.value).setup()
+            return
+        }
+        val latest = getOrNull<GroupChatUiState.Normal>() ?: return
+        if (latest.page == GroupChatPage.Settings) {
+            val regexSummary = withContext(Dispatchers.IO) {
+                mRegexRepository.summary(RegexDestination(RegexOwnerType.Group, latest.sessionId))
+            }
+            getOrNull<GroupChatUiState.Normal>()
+                ?.takeIf { it.page == GroupChatPage.Settings }
+                ?.let { current ->
+                    current.copy(
+                        settingsState = current.settingsState.copy(regexSummary = regexSummary),
+                    )
+                }
+                ?.setup()
         }
     }
 
@@ -1108,14 +1124,20 @@ class GroupChatViewModel :
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if (uiState.page != GroupChatPage.Conversation) return
         if (uiState.dialogState.isBlocking() || mIsGenerating) return
-        updateAgentPanel(withContext(Dispatchers.IO) {
+        val sessionId = requireNotNull(mSessionId)
+        val (agentPanel, regexSummary) = withContext(Dispatchers.IO) {
             mAgentCoordinator.load(
-                ConversationRef.Group(
-                    requireNotNull(mSessionId)
-                ), mAgentPanelState, settings = true
-            )
-        })
-        uiState.copy(agentState = mAgentPanelState, page = GroupChatPage.Settings).setup()
+                ConversationRef.Group(sessionId),
+                mAgentPanelState,
+                settings = true,
+            ) to mRegexRepository.summary(RegexDestination(RegexOwnerType.Group, sessionId))
+        }
+        updateAgentPanel(agentPanel)
+        uiState.copy(
+            agentState = mAgentPanelState,
+            page = GroupChatPage.Settings,
+            settingsState = uiState.settingsState.copy(regexSummary = regexSummary),
+        ).setup()
     }
 
     /** 打开当前群聊会话的世界书快捷管理对话框。 */

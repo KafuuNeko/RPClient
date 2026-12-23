@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.feature.characteredit.model.CharacterEditForm
 import me.kafuuneko.rpclient.feature.characteredit.model.CharacterLorebookItem
 import me.kafuuneko.rpclient.feature.characteredit.model.CharacterProviderItem
 import me.kafuuneko.rpclient.libs.appearance.RenderedPageBackground
+import me.kafuuneko.rpclient.libs.regex.RegexHostSummary
 
 /** 角色创建/编辑页面状态树。 */
 sealed class CharacterEditUiState {
@@ -33,6 +34,8 @@ sealed class CharacterEditUiState {
         val availableLorebooks: List<CharacterLorebookItem> = emptyList(),
         /** 当前页面允许选择的模型配置列表。 */
         val availableProviders: List<CharacterProviderItem> = emptyList(),
+        /** 当前角色绑定的正则组及授权摘要。 */
+        val regexSummary: RegexHostSummary = RegexHostSummary(),
         /** 独立背景草稿的渲染结果，图片处理参数沿用通用页面。 */
         val background: RenderedPageBackground? = null
     ) : CharacterEditUiState()

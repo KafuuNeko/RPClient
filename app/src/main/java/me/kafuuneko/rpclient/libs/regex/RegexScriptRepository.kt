@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.regex
 import me.kafuuneko.rpclient.libs.room.dao.RegexSelectionRow
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import me.kafuuneko.rpclient.libs.AppModel
@@ -227,6 +228,7 @@ class RegexScriptRepository(
             var json = "[]"
             var revision = 0L
             var enabled = true
+            var ownerName = ""
             val id = target.id
             // 群聊和故事此处只加载候选，实际事件还需要筛选。
             val actors = when (target.type) {
@@ -235,13 +237,16 @@ class RegexScriptRepository(
                 RegexOwnerType.Chat -> {
                     val row = requireNotNull(mAppDatabase.getChatSessionDao().getSessionById(id))
                     json = row.enabledRegexGroupIds
+                    ownerName = row.title
                     listOf(row.characterId)
                 }
 
                 RegexOwnerType.Group -> {
-                    json = requireNotNull(
+                    val row = requireNotNull(
                         mAppDatabase.getGroupChatSessionDao().getSessionById(id)
-                    ).enabledRegexGroupIds
+                    )
+                    json = row.enabledRegexGroupIds
+                    ownerName = row.title
                     mAppDatabase.getGroupChatMemberDao().getMembers(id).map { it.characterId }
                 }
 
@@ -250,6 +255,7 @@ class RegexScriptRepository(
                     json = row.enabledRegexGroupIds
                     enabled = row.regexEnabled
                     revision = row.revision
+                    ownerName = row.title
                     mAppDatabase.getStoryCharacterDao().getByStoryId(id).map { it.characterId }
                 }
             }
@@ -260,17 +266,31 @@ class RegexScriptRepository(
             val ids = when (target.type) {
                 RegexOwnerType.Character -> listOfNotNull(characters.single().groupId).also {
                     enabled = characters.single().authorized
+                    ownerName = characters.single().name
                 }
 
                 RegexOwnerType.Preset -> listOfNotNull(requireNotNull(preset).regexGroupId).also {
                     revision = preset.revision
+                    ownerName = preset.name
                 }
 
                 else -> RegexGroupIds.parse(json)
             }
-            RegexSettings(target, ids.orEmpty(), enabled, revision, characters, preset?.let {
-                RegexBinding(it.id, it.name, it.regexGroupId, true)
-            }, damaged = ids == null)
+            if (target.type == RegexOwnerType.Chat && ownerName.isBlank()) {
+                ownerName = characters.firstOrNull()?.name.orEmpty()
+            }
+            RegexSettings(
+                target = target,
+                ids = ids.orEmpty(),
+                enabled = enabled,
+                revision = revision,
+                characters = characters,
+                preset = preset?.let {
+                    RegexBinding(it.id, it.name, it.regexGroupId, true)
+                },
+                damaged = ids == null,
+                ownerName = ownerName,
+            )
         }
 
     /** 绑定与授权一起提交，换绑默认关闭，必须由用户重新选中授权。 */
@@ -327,6 +347,76 @@ class RegexScriptRepository(
             if (type == RegexOwnerType.Story && !setting.enabled) return@withTransaction RegexSnapshot()
             load(setting.characters, setting.preset, setting.ids)
         }
+
+    /** 按页面尚未保存的草稿构建生效链快照，供设置页调试器即时预览。 */
+    suspend fun previewSnapshot(
+        settings: RegexSettings,
+        chosen: List<Long>,
+        enabled: Boolean,
+    ): RegexSnapshot = mAppDatabase.withTransaction {
+        if (settings.target.type == RegexOwnerType.Story && !enabled) {
+            return@withTransaction RegexSnapshot()
+        }
+        val manual = when (settings.target.type) {
+            RegexOwnerType.Chat, RegexOwnerType.Group, RegexOwnerType.Story -> chosen
+            else -> emptyList()
+        }
+        load(settings.characters, settings.preset, manual)
+    }
+
+    /** 读取宿主设置页所需的轻量正则摘要，避免各页面重复拼装查询。 */
+    suspend fun summary(
+        target: RegexDestination,
+        presetId: Long? = AppModel.activePromptPresetId,
+    ): RegexHostSummary = mAppDatabase.withTransaction {
+        val setting = runCatching { settings(target, presetId) }.getOrNull()
+            ?: return@withTransaction RegexHostSummary()
+        val sizes = mRegexDao.sizes().associate { it.groupId to it.size }
+        val single = target.type == RegexOwnerType.Character || target.type == RegexOwnerType.Preset
+        if (single) {
+            val groupId = setting.ids.singleOrNull()
+            val group = groupId?.let { mRegexDao.group(it) }
+            return@withTransaction RegexHostSummary(
+                boundGroupName = group?.name,
+                boundGroupSize = groupId?.let { sizes[it] ?: 0 } ?: 0,
+                enabled = setting.enabled,
+            )
+        }
+        // 自动来源仅计入实际存在规则或明确绑定的组，避免空全局组误导用户。
+        val autoIds = linkedSetOf<Long>()
+        if ((sizes[0L] ?: 0) > 0) autoIds += 0L
+        setting.preset?.groupId?.let { autoIds += it }
+        setting.characters.filter { it.authorized }.mapNotNull { it.groupId }
+            .forEach { autoIds += it }
+        RegexHostSummary(
+            enabled = setting.enabled,
+            autoGroupCount = autoIds.size,
+            manualGroupCount = setting.ids.size,
+        )
+    }
+
+    /** 从文档 URI 读取建议的正则组名称，自动去掉 `.json` 扩展名。 */
+    fun readImportDisplayName(uri: Uri): String? {
+        val raw = runCatching {
+            mContext.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (column >= 0) cursor.getString(column) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment
+        return raw
+            ?.substringAfterLast('/')
+            ?.removeSuffix(".json")
+            ?.removeSuffix(".JSON")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }
 
     private suspend fun load(
         actors: List<RegexBinding>,

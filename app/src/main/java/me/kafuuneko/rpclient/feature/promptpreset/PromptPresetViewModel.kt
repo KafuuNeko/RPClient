@@ -1,7 +1,10 @@
 package me.kafuuneko.rpclient.feature.promptpreset
 
 import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.libs.regex.RegexDestination
+import me.kafuuneko.rpclient.libs.regex.RegexHostSummary
 import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import android.content.Context
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -49,6 +52,7 @@ class PromptPresetViewModel :
     CoreViewModelWithEvent<PromptPresetUiIntent, PromptPresetUiState>(PromptPresetUiState.None),
     KoinComponent {
     private val mRepository by inject<PromptPresetRepository>()
+    private val mRegexRepository by inject<RegexScriptRepository>()
     private val mContext by inject<Context>()
     private var mPresetId = PromptTemplateSnapshot.BUILTIN_ID
 
@@ -273,8 +277,13 @@ class PromptPresetViewModel :
     private suspend fun refresh() {
         // 同时刷新正文与 revision，关闭冲突草稿后才能以新版本继续编辑。
         val detail = mRepository.getDetail(mPresetId)
-        val state = getOrNull<PromptPresetUiState.Normal>() ?: return
         val builtin = detail.preset.id == PromptTemplateSnapshot.BUILTIN_ID
+        val regexSummary = if (builtin) {
+            RegexHostSummary()
+        } else {
+            mRegexRepository.summary(RegexDestination(RegexOwnerType.Preset, mPresetId))
+        }
+        val state = getOrNull<PromptPresetUiState.Normal>() ?: return
         val normalizedBrowser = if (builtin) {
             state.browserState.copy(onlyCustomized = false)
         } else {
@@ -290,6 +299,7 @@ class PromptPresetViewModel :
             description = detail.preset.description,
             revision = detail.preset.revision,
             isBuiltin = builtin,
+            regexSummary = regexSummary,
             loadState = PromptPresetLoadState.Ready,
             browserState = buildBrowser(
                 browser = normalizedBrowser,

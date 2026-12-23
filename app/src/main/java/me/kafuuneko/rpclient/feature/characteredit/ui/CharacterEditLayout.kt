@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.feature.characteredit.ui
 
-import androidx.compose.material.icons.rounded.Code
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -81,6 +80,7 @@ import me.kafuuneko.rpclient.feature.characteredit.presentation.CharacterEditMod
 import me.kafuuneko.rpclient.feature.characteredit.presentation.CharacterEditUiIntent
 import me.kafuuneko.rpclient.feature.characteredit.presentation.CharacterEditUiState
 import me.kafuuneko.rpclient.feature.characteredit.presentation.CharacterPromptField
+import me.kafuuneko.rpclient.libs.regex.RegexHostSummary
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.LoadingDialog
 import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
@@ -93,6 +93,7 @@ import me.kafuuneko.rpclient.ui.theme.CharacterAccentColors
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.BoundRegexGroupCard
 import me.kafuuneko.rpclient.ui.widgets.DEFAULT_PROMPT_MACROS
 import me.kafuuneko.rpclient.ui.widgets.DIALOGUE_EXAMPLE_MACROS
 import me.kafuuneko.rpclient.ui.widgets.PageBackdrop
@@ -232,6 +233,7 @@ private fun CharacterEditNormal(
                                 form = state.form,
                                 availableLorebooks = state.availableLorebooks,
                                 availableProviders = state.availableProviders,
+                                regexSummary = state.regexSummary,
                                 emit = emit,
                             )
                         }
@@ -648,6 +650,7 @@ private fun AdvancedPanel(
     form: CharacterEditForm,
     availableLorebooks: List<CharacterLorebookItem>,
     availableProviders: List<CharacterProviderItem>,
+    regexSummary: RegexHostSummary,
     emit: CharacterEditUiIntent.() -> Unit,
 ) {
     var isExtensionsExpanded by rememberSaveable(form.id) { mutableStateOf(false) }
@@ -663,9 +666,12 @@ private fun AdvancedPanel(
             availableProviders = availableProviders,
             onSelect = { id -> CharacterEditUiIntent.SelectLLMProvider(id).emit() },
         )
-        if (form.id > 0) Button(onClick = { CharacterEditUiIntent.OpenRegexGroups.emit() }) {
-            Icon(Icons.Rounded.Code, contentDescription = null)
-            Text(stringResource(R.string.regex_groups))
+        if (form.id > 0) {
+            BoundRegexGroupCard(
+                summary = regexSummary,
+                isCharacter = true,
+                onClick = { CharacterEditUiIntent.OpenRegexGroups.emit() },
+            )
         }
         LorebookSelector(
             selectedId = form.characterLorebookId,

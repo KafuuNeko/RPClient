@@ -71,6 +71,8 @@ import me.kafuuneko.rpclient.libs.prompt.model.VectorInspectionRow
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionError
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionHit
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
+import me.kafuuneko.rpclient.libs.regex.RegexPlacement
 import me.kafuuneko.rpclient.libs.vector.VectorRecall
 import me.kafuuneko.rpclient.model.PromptInspectorMessageFilter
 import me.kafuuneko.rpclient.model.PromptInspectorTab
@@ -922,10 +924,23 @@ private fun RegexExecutionCard(hit: RegexExecutionHit) {
                     RegexScriptScope.Manual -> R.string.regex_groups
                 }
                 RpMetaPill(text = stringResource(scopeLabel))
-                if (hit.groupId > 0) RpMetaPill(text = hit.ownerName + " #" + hit.groupId)
+                if (hit.groupId > 0) RpMetaPill(text = hit.ownerName)
                 if (hit.omitted) RpMetaPill(text = stringResource(R.string.vector_omitted))
-                RpMetaPill(text = hit.placement.name)
-                RpMetaPill(text = hit.mode.name)
+                val placementLabelRes = when (hit.placement) {
+                    RegexPlacement.MarkdownDisplay -> R.string.regex_placement_display
+                    RegexPlacement.UserInput -> R.string.regex_placement_user
+                    RegexPlacement.AiResponse -> R.string.regex_placement_ai
+                    RegexPlacement.SlashCommand -> R.string.regex_placement_slash
+                    RegexPlacement.WorldInfo -> R.string.regex_placement_world_info
+                    RegexPlacement.Reasoning -> R.string.regex_placement_reasoning
+                }
+                val modeLabelRes = when (hit.mode) {
+                    RegexExecutionMode.Source -> R.string.regex_source
+                    RegexExecutionMode.Markdown -> R.string.regex_markdown_only
+                    RegexExecutionMode.Prompt -> R.string.regex_prompt_only
+                }
+                RpMetaPill(text = stringResource(placementLabelRes))
+                RpMetaPill(text = stringResource(modeLabelRes))
                 RpMetaPill(text = persistenceText)
             }
         }

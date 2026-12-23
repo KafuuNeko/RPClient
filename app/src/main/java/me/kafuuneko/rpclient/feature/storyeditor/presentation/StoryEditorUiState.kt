@@ -9,6 +9,7 @@ import me.kafuuneko.rpclient.feature.storyeditor.model.StorySettingsSnapshot
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryStructureTitleTarget
 import me.kafuuneko.rpclient.feature.storyeditor.model.StoryVolumeOutlineItem
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
+import me.kafuuneko.rpclient.libs.regex.RegexHostSummary
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 import me.kafuuneko.rpclient.model.ProviderBannerState
 
@@ -217,6 +218,8 @@ sealed class StoryEditorPageState {
         val lorebookGroups: List<StoryLorebookGroupItem>,
         /** 当前页面是否正在执行保存操作。 */
         val isSaving: Boolean = false,
+        /** 当前故事正则配置摘要。 */
+        val regexSummary: RegexHostSummary = RegexHostSummary(enabled = false),
         /** 表单上次从持久化层同步的基线快照，用于判断返回时是否存在未保存修改。 */
         val savedSnapshot: StorySettingsSnapshot? = null,
     ) : StoryEditorPageState()

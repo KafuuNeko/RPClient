@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.feature.promptpreset.ui
 
-import androidx.compose.material.icons.rounded.Code
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -85,6 +84,7 @@ import me.kafuuneko.rpclient.feature.promptpreset.presentation.PromptPresetSecti
 import me.kafuuneko.rpclient.feature.promptpreset.presentation.PromptPresetUiIntent
 import me.kafuuneko.rpclient.feature.promptpreset.presentation.PromptPresetUiState
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.regex.RegexHostSummary
 import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppInputDialog
 import me.kafuuneko.rpclient.ui.dialog.AppPromptEditorDialog
@@ -99,6 +99,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.BoundRegexGroupCard
 import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
@@ -162,15 +163,6 @@ private fun NormalView(
                 AppTopBar(
                     title = uiState.name.ifBlank { stringResource(R.string.prompt_preset_title) },
                     actions = {
-                        if (isReady && !uiState.isBuiltin) IconButton(
-                            onClick = { PromptPresetUiIntent.OpenRegexGroups.emit() },
-                            enabled = !uiState.busy
-                        ) {
-                            Icon(
-                                Icons.Rounded.Code,
-                                contentDescription = stringResource(R.string.regex_groups)
-                            )
-                        }
                         if (isReady && hasGroups) {
                             IconButton(
                                 onClick = { PromptPresetUiIntent.ToggleExpandAll.emit() },
@@ -220,6 +212,7 @@ private fun NormalView(
                 PromptBrowserHeader(
                     browser = uiState.browserState,
                     isBuiltin = uiState.isBuiltin,
+                    regexSummary = uiState.regexSummary,
                     enabled = !uiState.busy,
                     emit = emit,
                 )
@@ -245,6 +238,7 @@ private fun NormalView(
 private fun PromptBrowserHeader(
     browser: PromptPresetBrowserState,
     isBuiltin: Boolean,
+    regexSummary: RegexHostSummary,
     enabled: Boolean,
     emit: PromptPresetUiIntent.() -> Unit,
 ) {
@@ -267,6 +261,12 @@ private fun PromptBrowserHeader(
         if (isBuiltin) {
             ReadOnlyHintBanner()
         } else {
+            BoundRegexGroupCard(
+                summary = regexSummary,
+                isCharacter = false,
+                enabled = enabled,
+                onClick = { PromptPresetUiIntent.OpenRegexGroups.emit() },
+            )
             CustomFilterRow(
                 browser = browser,
                 enabled = enabled,

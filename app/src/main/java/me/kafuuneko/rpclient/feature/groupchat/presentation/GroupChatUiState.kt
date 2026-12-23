@@ -13,6 +13,7 @@ import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatCharacterCardMode
 import me.kafuuneko.rpclient.libs.groupchat.model.GroupChatLorebookGroupItem
 import me.kafuuneko.rpclient.libs.media.MessageImageState
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
+import me.kafuuneko.rpclient.libs.regex.RegexHostSummary
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
 import me.kafuuneko.rpclient.model.ProviderBannerState
@@ -156,6 +157,7 @@ data class GroupChatSettingsState(
     /** 设置页可操作的回复来自完整历史，不受当前搜索窗口影响。 */
     val canContinueLatestReply: Boolean = false,
     val canRegenerateLatestReply: Boolean = false,
+    val regexSummary: RegexHostSummary = RegexHostSummary(),
     /** 表单上次从持久化层同步的基线快照，用于判断返回时是否存在未保存修改。 */
     val savedSnapshot: GroupChatSettingsSnapshot? = null,
 ) {

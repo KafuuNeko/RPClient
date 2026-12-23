@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.feature.chat.ui
 
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,6 +43,7 @@ import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
 import me.kafuuneko.rpclient.ui.widgets.PageSwitch as Switch
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.SessionRegexSettingsSection
 import me.kafuuneko.rpclient.ui.widgets.SessionWorldBookEntryItem
 import me.kafuuneko.rpclient.ui.widgets.SessionWorldBookGroupItem
 import me.kafuuneko.rpclient.ui.widgets.SessionWorldBookSettingsSection
@@ -96,11 +96,6 @@ internal fun ChatSettingsPage(
         ) {
             item {
                 SettingsSection(title = stringResource(R.string.chat_settings_actions)) {
-                    SettingsActionRow(
-                        icon = Icons.Rounded.Code,
-                        title = stringResource(R.string.regex_groups),
-                        onClick = { ChatUiIntent.OpenRegexGroups.emit() },
-                    )
                     SettingsActionRow(
                         icon = Icons.Rounded.Psychology,
                         title = stringResource(R.string.memory_editor),
@@ -258,6 +253,13 @@ internal fun ChatSettingsPage(
                     onToggleEntry = { entryId ->
                         ChatUiIntent.ToggleSessionLoreEntry(entryId).emit()
                     },
+                )
+            }
+            item {
+                SessionRegexSettingsSection(
+                    summary = state.regexSummary,
+                    isStory = false,
+                    onOpenRegexSettings = { ChatUiIntent.OpenRegexGroups.emit() },
                 )
             }
             item {

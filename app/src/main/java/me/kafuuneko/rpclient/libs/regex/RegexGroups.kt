@@ -53,6 +53,21 @@ data class RegexSettings(
     val characters: List<RegexBinding>,
     val preset: RegexBinding?,
     val damaged: Boolean = false,
+    val ownerName: String = "",
+)
+
+/** 宿主设置页展示用的轻量正则配置摘要。 */
+data class RegexHostSummary(
+    /** 角色或预设已绑定的正则组名称；未绑定或会话类目标为空。 */
+    val boundGroupName: String? = null,
+    /** 绑定组内的规则数量。 */
+    val boundGroupSize: Int = 0,
+    /** 角色是否已获执行授权，或故事正则总开关是否开启。 */
+    val enabled: Boolean = true,
+    /** 会话类目标当前生效的自动来源组数（不含空的全局组）。 */
+    val autoGroupCount: Int = 0,
+    /** 会话类目标手动启用的附加组数。 */
+    val manualGroupCount: Int = 0,
 )
 
 /** 分离候选组的批量读取与实际选择，历史页与故事激活不重复访问数据库。 */

@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.storyeditor
 
 import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.libs.regex.RegexDestination
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
@@ -542,6 +543,13 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             ) {
                 mStory = latest
                 mStoryRevision = latest.revision
+            }
+            val currentState = getOrNull<StoryEditorUiState.Normal>()
+            if (currentState != null && currentState.pageState is StoryEditorPageState.Settings) {
+                val summary = withContext(Dispatchers.IO) {
+                    mRegex.summary(RegexDestination(RegexOwnerType.Story, currentState.storyId))
+                }
+                updateSettings { copy(regexSummary = summary) }
             }
         }
         if (!isStateOf<StoryEditorUiState.Normal>()) return
@@ -3234,6 +3242,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
                     },
                 )
             }.restoreLorebookSelection(selectedEntryIds = selectedEntries.keys),
+            regexSummary = mRegex.summary(RegexDestination(RegexOwnerType.Story, story.id)),
         ).withCurrentAsSavedSnapshot()
     }
 

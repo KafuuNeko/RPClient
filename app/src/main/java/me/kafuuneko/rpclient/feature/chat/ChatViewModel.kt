@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.chat
 
 import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.libs.regex.RegexDestination
 import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import android.content.Context
 import android.database.sqlite.SQLiteException
@@ -1015,7 +1016,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if (current.page != ChatPage.Settings) mSummaryEditor = loaded.summaryEditor
         mHasExplicitLocalNetworkProvider = loaded.hasExplicitLocalNetworkProvider
         val settingsState = if (current.page == ChatPage.Settings) {
-            current.settingsState.withRefreshedPersona(refreshed.settingsState)
+            val regexSummary = withContext(Dispatchers.IO) {
+                mRegexRepository.summary(RegexDestination(RegexOwnerType.Chat, sessionId))
+            }
+            current.settingsState
+                .withRefreshedPersona(refreshed.settingsState)
+                .copy(regexSummary = regexSummary)
         } else refreshed.settingsState
         // 人设刷新可能挂起，发布前保留用户最新的草稿、提示及弹窗状态。
         val latest = getOrNull<ChatUiState.Normal>() ?: return
@@ -1967,20 +1973,22 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if (uiState.page != ChatPage.Conversation) return
         if (mIsGenerating || mSummaryJob?.isActive == true) return
         if (uiState.dialogState.isBlocking()) return
-        updateAgentPanel(withContext(Dispatchers.IO) {
+        val sessionId = requireNotNull(mSessionId)
+        val (agentPanel, regexSummary) = withContext(Dispatchers.IO) {
             mAgentCoordinator.load(
-                ConversationRef.Single(
-                    requireNotNull(mSessionId)
-                ), mAgentPanelState, settings = true
-            )
-        })
+                ConversationRef.Single(sessionId),
+                mAgentPanelState,
+                settings = true,
+            ) to mRegexRepository.summary(RegexDestination(RegexOwnerType.Chat, sessionId))
+        }
+        updateAgentPanel(agentPanel)
         uiState.copy(
             agentState = mAgentPanelState,
             page = ChatPage.Settings,
             settingsState = uiState.session.toChatSettingsState(
                 inheritedCreatorNotes = uiState.character.creatorNotes,
                 summary = uiState.settingsState.summary,
-            ),
+            ).copy(regexSummary = regexSummary),
         ).setup()
     }
 

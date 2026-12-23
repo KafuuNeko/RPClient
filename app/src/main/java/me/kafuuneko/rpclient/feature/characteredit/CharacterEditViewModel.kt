@@ -1,7 +1,10 @@
 package me.kafuuneko.rpclient.feature.characteredit
 
 import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.libs.regex.RegexDestination
+import me.kafuuneko.rpclient.libs.regex.RegexHostSummary
 import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 
 import androidx.compose.ui.graphics.asImageBitmap
@@ -78,6 +81,7 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
     private val mFileRepository by inject<FileRepository>()
     private val mLorebookRepository by inject<LorebookRepository>()
     private val mLLMRepository by inject<LLMRepository>()
+    private val mRegexRepository by inject<RegexScriptRepository>()
 
     private val mBackgrounds by inject<PageBackgroundRepository>()
     private val mBackgroundRuntime by inject<BackgroundImageRuntime>()
@@ -147,10 +151,15 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
         val character = intent.characterId?.let { id ->
             withContext(Dispatchers.IO) { mCharacterRepository.getCharacterById(id) }
         }
-        // 查询该角色独立绑定的 LLM 提供商 ID
-        val llmProviderId = character?.let { character ->
-            withContext(Dispatchers.IO) { mCharacterRepository.getLLMProviderId(character.id) }
-        } ?: 0L
+        // 查询该角色独立绑定的 LLM 提供商 ID 与正则组摘要
+        val (llmProviderId, regexSummary) = character?.let { existing ->
+            withContext(Dispatchers.IO) {
+                mCharacterRepository.getLLMProviderId(existing.id) to
+                    mRegexRepository.summary(
+                        RegexDestination(RegexOwnerType.Character, existing.id),
+                    )
+            }
+        } ?: (0L to RegexHostSummary())
         // 转换实体为 UI 表单数据
         val form =
             character?.let { CharacterEditForm.from(it, llmProviderId) } ?: CharacterEditForm()
@@ -170,6 +179,7 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
                         isEnabled = provider.isEnabled,
                     )
                 },
+            regexSummary = regexSummary,
             loadState = CharacterEditLoadState.None,
         ).setup()
         mBackgroundDraft.value = BackgroundDraft(form.backgroundFileUuid)
@@ -198,9 +208,18 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
     @UiIntentObserver(CharacterEditUiIntent.Resume::class)
     private suspend fun onResume() {
         if (!isStateOf<CharacterEditUiState.Normal>()) return
-        // 重新拉取最新的世界书与提供商列表
-        val (lorebooks, providers) = withContext(Dispatchers.IO) {
-            mLorebookRepository.getAllLorebooks() to mLLMRepository.getAllProviders()
+        // 重新拉取最新的世界书、提供商列表与角色正则绑定摘要
+        val currentId = getOrNull<CharacterEditUiState.Normal>()?.form?.id ?: 0L
+        val (lorebooks, providers, regexSummary) = withContext(Dispatchers.IO) {
+            Triple(
+                mLorebookRepository.getAllLorebooks(),
+                mLLMRepository.getAllProviders(),
+                if (currentId > 0L) {
+                    mRegexRepository.summary(RegexDestination(RegexOwnerType.Character, currentId))
+                } else {
+                    RegexHostSummary()
+                },
+            )
         }
         val availableLorebookIds = lorebooks.mapTo(mutableSetOf()) { it.id }
         val availableProviderIds = providers.mapTo(mutableSetOf()) { it.id }
@@ -224,6 +243,7 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
                         isEnabled = provider.isEnabled,
                     )
                 },
+            regexSummary = regexSummary,
         ).setup()
     }
 

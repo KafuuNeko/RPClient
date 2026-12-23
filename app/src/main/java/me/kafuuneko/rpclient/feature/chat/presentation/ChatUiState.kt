@@ -11,6 +11,7 @@ import me.kafuuneko.rpclient.feature.chat.model.ChatSessionItem
 import me.kafuuneko.rpclient.feature.chat.model.ChatSettingsSnapshot
 import me.kafuuneko.rpclient.libs.media.MessageImageState
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
+import me.kafuuneko.rpclient.libs.regex.RegexHostSummary
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 import me.kafuuneko.rpclient.model.ChatWritingState
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
@@ -82,6 +83,7 @@ data class ChatSettingsState(
     val inheritedCreatorNotes: String = "",
     val includeCharacterExamples: Boolean = true,
     val autoSummaryPaused: Boolean = false,
+    val regexSummary: RegexHostSummary = RegexHostSummary(),
     val savedSnapshot: ChatSettingsSnapshot? = null,
 ) {
     val summaryDraft: String get() = summary.text

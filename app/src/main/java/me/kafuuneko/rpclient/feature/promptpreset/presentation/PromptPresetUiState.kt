@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.promptpreset.presentation
 
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.regex.RegexHostSummary
 
 /** Prompt 预设页状态，编辑与只读查看文本通过对话框子状态承载。 */
 sealed class PromptPresetUiState {
@@ -14,6 +15,7 @@ sealed class PromptPresetUiState {
         val revision: Long = 1,
         val isBuiltin: Boolean = false,
         val busy: Boolean = false,
+        val regexSummary: RegexHostSummary = RegexHostSummary(),
         val loadState: PromptPresetLoadState = PromptPresetLoadState.Ready,
         val browserState: PromptPresetBrowserState = PromptPresetBrowserState(),
         /** 当前页面互斥展示的对话框状态。 */

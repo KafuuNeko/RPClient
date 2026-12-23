@@ -58,8 +58,12 @@ class RegexGroupFlowTest {
                 null,
                 (state()?.dialogState as RegexScriptDialogState.GroupForm).destination
             )
-            rule.onNode(hasText(name, substring = true) and hasAnyAncestor(isDialog()))
-                .performClick()
+            // 导入框按文件名预填新组名，选择已有目标组时排除文本输入框本身。
+            rule.onNode(
+                hasText(name, substring = true) and
+                    !hasSetTextAction() and
+                    hasAnyAncestor(isDialog()),
+            ).performClick()
             rule.onNodeWithText(label(R.string.confirm)).performClick()
             rule.waitUntil(10000) { state()?.scripts?.size == 1 }
             assertEquals(name, state()?.group?.name)

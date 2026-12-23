@@ -44,6 +44,14 @@ data class RegexScriptDraft(
     /** 未经业务转换的原始 JSON 文本。 */
     val rawJson: String = "{}"
 ) {
+    /** 是否包含已废弃的旧版 Markdown 显示作用位置。 */
+    val hasLegacyDisplayPlacement: Boolean
+        get() = RegexPlacement.MarkdownDisplay.value in placements
+
+    /** 当前实际可触发的有效作用位置集合（剔除旧版废弃显示位置）。 */
+    val activePlacements: Set<Int>
+        get() = placements - RegexPlacement.MarkdownDisplay.value
+
     /** 将通过校验的表单转换为可执行领域模型。 */
     fun toScript(): RegexScript = RegexScript(
         id = id,
