@@ -96,6 +96,15 @@ class ToolExecutor(
     suspend fun execute(token: AgentExecutionToken, call: ToolCallRequest): ToolResult =
         execute(token, call) {}
 
+    /**
+     * 校验工具调用并记录派发结果。
+     * - 重试复核参数和工具定义，派发后无法确认的写入保留未知状态。
+     * - 取消时先完成本地记录收尾，再向上层传递取消信号。
+     * @param token 当前运行的执行凭证。
+     * @param call 模型给出的工具请求。
+     * @param beforeExternalWrite 实际派发外部写入前的确认步骤。
+     * @return 本次调用的成功、可恢复错误或终止结果。
+     */
     private suspend fun execute(
         token: AgentExecutionToken,
         call: ToolCallRequest,
@@ -326,6 +335,16 @@ class ToolExecutor(
         }
     }
 
+    /**
+     * 在结果通过容量检查后保存调用状态及关联的本地变更。
+     * @param token 当前运行的执行凭证。
+     * @param tool 本次调用对应的工具定义。
+     * @param invocation 已登记的调用记录。
+     * @param result 工具执行得到的原始结果。
+     * @param stagedProposal 等待核验的写入提案。
+     * @param commit 结果可接受时才执行的本地提交操作。
+     * @return 通过容量检查后的实际结果。
+     */
     private suspend fun saveResult(
         token: AgentExecutionToken,
         tool: RegisteredAgentTool,

@@ -90,6 +90,7 @@ import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
+import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
@@ -150,6 +151,7 @@ import me.kafuuneko.rpclient.model.toGenerationFailurePresentation
 import me.kafuuneko.rpclient.model.toUiState
 import me.kafuuneko.rpclient.utils.MessageEditPolicy
 import me.kafuuneko.rpclient.utils.formatTimestamp
+import me.kafuuneko.rpclient.utils.stripThinkBlocks
 import me.kafuuneko.rpclient.utils.takeIfNotBlank
 import me.kafuuneko.rpclient.utils.toDefaultChatTitle
 import me.kafuuneko.rpclient.utils.toMessageCopyText
@@ -3099,6 +3101,13 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
     }
 
+    /**
+     * 接收普通非流式回复，校验经过 Source 处理的正文后再提交。
+     * @param sessionId 生成目标会话。
+     * @param built 本轮冻结的请求与正则快照。
+     * @param output 新建消息或原位替换的目标。
+     * @throws LLMEmptyResponseException 替换结果只剩推理或空白时保留原回复。
+     */
     private suspend fun generateOnceOrdinary(
         sessionId: Long,
         built: BuiltGenerationRequest,
@@ -3122,7 +3131,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 macros = built.regex.macros,
             )
         }
-        // 空内容直接重置为空闲状态
+        // 原位重试和重生成会撤回旧楼层的派生数据，必须先取得可用正文。
+        if (output is GenerationOutput.Update && processedContent.stripThinkBlocks().isBlank()) {
+            throw LLMEmptyResponseException()
+        }
         if (processedContent.isBlank()) {
             refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
             return
@@ -3175,6 +3187,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
     }
 
+    /**
+     * 收集普通流式回复，区分新占位和原位更新，退出时按同一份快照收尾。
+     * @param sessionId 生成目标会话。
+     * @param built 本轮冻结的请求与正则快照。
+     * @param output 新建消息或原位替换的目标。
+     */
     private suspend fun generateStreamingOrdinary(
         sessionId: Long,
         built: BuiltGenerationRequest,
@@ -3249,41 +3267,56 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             }
             streamCompleted = true
         } finally {
-            // 收尾阶段：在 NonCancellable 上下文下执行唯一一次持久化提交，确保部分生成内容安全落库
-            val snapshot = active
-            var committedMessageId: Long? = null
-            try {
-                committedMessageId = withContext(NonCancellable + Dispatchers.IO) {
-                    val finalContent = snapshot.content.takeIf { text -> text.isNotBlank() }
-                        ?.let { applyStreamingGeneratedRegex(snapshot) }
-                        .orEmpty()
-                    val committed = mChatRepository.commitGenerationResult(
-                        scripts = snapshot.regexScripts,
-                        sessionId = snapshot.sessionId,
-                        messageId = snapshot.messageId,
-                        source = snapshot.output.source(),
-                        content = finalContent,
-                        deleteEmptyPlaceholder = snapshot.createdPlaceholder,
-                        worldInfoStateJson = snapshot.worldInfoStateJson,
-                    )
-                    check(committed != null || finalContent.isBlank()) { "Regex authorization changed" }
-                    committed
+            finishOrdinaryStream(active, streamCompleted)
+        }
+        refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
+    }
+
+    /**
+     * 在不可取消的收尾阶段提交已接收的正文，并在中断时保留重试目标。
+     * @param snapshot 停止收集时的原始增量和消息归属。
+     * @param completed 是否正常收到了流的终态。
+     */
+    private suspend fun finishOrdinaryStream(
+        snapshot: ActiveStreamingGeneration,
+        completed: Boolean,
+    ) {
+        var committedMessageId: Long? = null
+        try {
+            committedMessageId = withContext(NonCancellable + Dispatchers.IO) {
+                // Source 处理可能清空正文，校验必须在替换后执行。
+                val content =
+                    if (snapshot.content.isBlank()) "" else applyStreamingGeneratedRegex(snapshot)
+                if (snapshot.output is GenerationOutput.Update && content.stripThinkBlocks()
+                        .isBlank()
+                ) {
+                    // 中断时保留取消或网络异常，避免空回复错误掩盖原始原因。
+                    if (completed) throw LLMEmptyResponseException()
+                    return@withContext null
                 }
-            } finally {
-                // 流式中途异常且已落库残缺正文时，绑定为原位覆盖目标以免重试另起新气泡。
-                if (!streamCompleted && committedMessageId != null) {
-                    mRetryTarget = mRetryTarget?.takeIf { item ->
-                        item.sessionId == snapshot.sessionId
-                    }?.copy(targetMessageId = committedMessageId)
-                }
-                // 清理全局活跃流式引用
-                if (mActiveStreamingGeneration?.token === token) {
-                    mActiveStreamingGeneration = null
-                }
+                // 新建消息即使为空也必须进入仓库，以便清理占位。
+                val committed = mChatRepository.commitGenerationResult(
+                    scripts = snapshot.regexScripts,
+                    sessionId = snapshot.sessionId,
+                    messageId = snapshot.messageId,
+                    source = snapshot.output.source(),
+                    content = content,
+                    deleteEmptyPlaceholder = snapshot.createdPlaceholder,
+                    worldInfoStateJson = snapshot.worldInfoStateJson,
+                )
+                check(committed != null || content.isBlank()) { "Regex authorization changed" }
+                committed
+            }
+        } finally {
+            // 中断后复用已落库的部分回复，避免重试另起气泡。
+            if (!completed && committedMessageId != null) {
+                mRetryTarget = mRetryTarget?.takeIf { it.sessionId == snapshot.sessionId }
+                    ?.copy(targetMessageId = committedMessageId)
+            }
+            if (mActiveStreamingGeneration?.token === snapshot.token) {
+                mActiveStreamingGeneration = null
             }
         }
-        // 恢复 UI 为空闲状态
-        refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
     }
 
     /**

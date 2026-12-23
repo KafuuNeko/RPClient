@@ -193,6 +193,16 @@ internal class McpTransport(
             ?: Proxy.NO_PROXY
     }
 
+    /**
+     * 执行可取消的 MCP 请求，直至读到对应响应或传输结束。
+     * @param client 当前连接的客户端。
+     * @param request 已构造的 HTTP 请求。
+     * @param message 用于匹配响应的协议消息。
+     * @param position 事件流的读取位置与剩余预算。
+     * @param maxResponseBytes 响应字节上限。
+     * @param onRequest 收到服务端请求时的处理函数。
+     * @return 匹配的响应及会话信息。
+     */
     private suspend fun exchange(
         client: OkHttpClient,
         request: Request,
@@ -247,6 +257,16 @@ internal class McpTransport(
         })
     }
 
+    /**
+     * 按响应类型读取 JSON 或事件流，并校验请求标识。
+     * - 通知与客户端应答允许成功状态下没有响应体。
+     * @param response 本次 HTTP 响应。
+     * @param request 原始协议消息。
+     * @param position 事件流的读取进度。
+     * @param maxResponseBytes 响应字节上限。
+     * @param onRequest 服务端请求的分派入口。
+     * @return 响应消息及当前会话信息。
+     */
     private fun read(
         response: Response,
         request: JsonObject,
@@ -413,6 +433,12 @@ internal class McpTransport(
             mScope.cancel()
         }
 
+        /**
+         * 消费旧版 SSE 长连接。
+         * - 首个端点事件确定后续提交地址，消息事件按请求标识分派。
+         * - 连接关闭前处理末尾未以空行结束的事件。
+         * @param response 服务端建立的长连接响应。
+         */
         private fun handleStreamResponse(response: Response) {
             val body = response.body
             val source = body?.source()
@@ -496,6 +522,13 @@ internal class McpTransport(
             }
         }
 
+        /**
+         * 向协商出的 SSE 端点提交消息，取消时同步终止底层调用。
+         * @param request 本次提交的 HTTP 请求。
+         * @param message 原始协议消息，用于校验直接返回的结果。
+         * @param maxResponseBytes 直接响应的读取上限。
+         * @return 服务直接返回的协议结果，需等待事件流时为空。
+         */
         private suspend fun executePost(
             request: Request,
             message: JsonObject,
@@ -601,6 +634,14 @@ internal class McpTransport(
             .readTimeout(timeout = 0, unit = TimeUnit.MILLISECONDS)
             .build()
 
+        /**
+         * 使用当前会话冻结的配置构造 SSE 消息提交请求。
+         * @param endpoint 创建本轮连接时的端点配置。
+         * @param targetUrl 服务协商出的提交地址。
+         * @param message 要提交的协议消息。
+         * @param headers 此次调用附带的请求头。
+         * @return 可交给传输层执行的请求。
+         */
         private fun buildPostRequest(
             endpoint: McpEndpoint,
             targetUrl: HttpUrl,
@@ -664,6 +705,16 @@ internal class McpTransport(
             return parsed.asJsonObject
         }
 
+        /**
+         * 按事件边界累计数据，直到读到与请求对应的终态。
+         * - 心跳不参与拼接，流关闭时也检查尚未派发的最后一帧。
+         * @param source 事件流输入。
+         * @param request 待匹配的请求。
+         * @param position 跨事件维护的读取位置和剩余预算。
+         * @param maxResponseBytes 响应字节上限。
+         * @param onRequest 服务端请求的处理入口。
+         * @return 与当前调用匹配的响应对象。
+         */
         private fun readEvents(
             source: BufferedSource,
             request: JsonObject,

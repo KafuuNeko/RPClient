@@ -373,6 +373,7 @@ private fun CaptionEditorViewport(
 /** 校验超长或识图失败时的紧凑内联错误提示条。 */
 @Composable
 private fun CaptionErrorBanner(message: String) {
+    // 错误提示沿用主题错误色，避免在自定义背景上丢失对比。
     val errorColor = MaterialTheme.colorScheme.error
     AppSurface(
         modifier = Modifier.fillMaxWidth(),
@@ -396,6 +397,7 @@ private fun CaptionErrorBanner(message: String) {
                 tint = errorColor,
                 modifier = Modifier.size(16.dp),
             )
+            // 图标只作辅助，完整失败原因由可换行的文字表达。
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,

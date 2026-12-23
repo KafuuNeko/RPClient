@@ -704,6 +704,7 @@ internal fun RegexGroupPickerDialog(
     picker: RegexGroupPickerState,
     emit: Emit,
 ) {
+    // 选择集合独立于搜索结果，筛选时保留不可见的已选组。
     val allGroups = picker.groups
     val selectedSet = picker.selectedIds
     val visibleGroups = picker.visibleGroups
@@ -733,38 +734,12 @@ internal fun RegexGroupPickerDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // 组库有候选项时才显示检索和仅看已选入口。
             if (allGroups.isNotEmpty()) {
-                RegexSearchBar(
-                    query = picker.query,
-                    placeholder = stringResource(R.string.regex_search_groups_placeholder),
-                    onQueryChange = { text ->
-                        emit(RegexScriptUiIntent.ChangeGroupPickerQuery(text))
-                    },
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    AppFilterChip(
-                        selected = !picker.showSelectedOnly,
-                        onClick = {
-                            emit(RegexScriptUiIntent.ToggleGroupPickerSelectedOnly(false))
-                        },
-                        label = stringResource(R.string.picker_filter_all_count, allGroups.size),
-                    )
-                    AppFilterChip(
-                        selected = picker.showSelectedOnly,
-                        onClick = {
-                            emit(RegexScriptUiIntent.ToggleGroupPickerSelectedOnly(true))
-                        },
-                        label = stringResource(
-                            R.string.picker_filter_selected_count,
-                            picker.draftIds.size,
-                        ),
-                    )
-                }
+                GroupPickerFilters(picker = picker, emit = emit)
             }
 
+            // 区分尚无候选和当前筛选无结果，便于用户恢复列表。
             when {
                 allGroups.isEmpty() -> Text(
                     text = stringResource(R.string.regex_no_custom_groups_hint),
@@ -789,67 +764,118 @@ internal fun RegexGroupPickerDialog(
                     contentPadding = PaddingValues(end = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // 使用本地主键关联选择，重名组和筛选后的行不会串选。
                     items(items = visibleGroups, key = { it.id }) { group ->
-                        val checked = group.id in selectedSet
-                        AppSurface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    emit(RegexScriptUiIntent.ToggleGroupPickerItem(group.id))
-                                },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(
-                                width = if (checked) 1.5.dp else 1.dp,
-                                color = if (checked) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                                },
-                            ),
-                            color = if (checked) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
-                            },
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RpIconBubble(
-                                    icon = Icons.Rounded.Code,
-                                    size = 34.dp,
-                                    iconSize = 18.dp,
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = group.displayLabel(state.duplicateGroupNames),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = group.usageText(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                RpCheckBadge(selected = checked)
-                            }
-                        }
+                        GroupPickerRow(
+                            group = group,
+                            checked = group.id in selectedSet,
+                            duplicateNames = state.duplicateGroupNames,
+                            onToggle = { emit(RegexScriptUiIntent.ToggleGroupPickerItem(group.id)) },
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+/** 在当前选择草稿上切换搜索和已选筛选。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GroupPickerFilters(picker: RegexGroupPickerState, emit: Emit) {
+    RegexSearchBar(
+        query = picker.query,
+        placeholder = stringResource(R.string.regex_search_groups_placeholder),
+        onQueryChange = { text ->
+            emit(RegexScriptUiIntent.ChangeGroupPickerQuery(text))
+        },
+    )
+    // 筛选数量取完整候选和勾选草稿，不随搜索结果缩减。
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        AppFilterChip(
+            selected = !picker.showSelectedOnly,
+            onClick = {
+                emit(RegexScriptUiIntent.ToggleGroupPickerSelectedOnly(false))
+            },
+            label = stringResource(R.string.picker_filter_all_count, picker.groups.size),
+        )
+        AppFilterChip(
+            selected = picker.showSelectedOnly,
+            onClick = {
+                emit(RegexScriptUiIntent.ToggleGroupPickerSelectedOnly(true))
+            },
+            label = stringResource(
+                R.string.picker_filter_selected_count,
+                picker.draftIds.size,
+            ),
+        )
+    }
+}
+
+/** 整行切换勾选状态，保留组名和使用范围供确认。 */
+@Composable
+private fun GroupPickerRow(
+    group: RegexGroupInfo,
+    checked: Boolean,
+    duplicateNames: Set<String>,
+    onToggle: () -> Unit
+) {
+    AppSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(
+            width = if (checked) 1.5.dp else 1.dp,
+            color = if (checked) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            },
+        ),
+        color = if (checked) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+        },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RpIconBubble(
+                icon = Icons.Rounded.Code,
+                size = 34.dp,
+                iconSize = 18.dp,
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    // 遇到重名组时追加组标识，避免用户误选。
+                    text = group.displayLabel(duplicateNames),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = group.usageText(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            RpCheckBadge(selected = checked)
         }
     }
 }
@@ -861,6 +887,7 @@ internal fun GroupSharedSummaryBanner(
     scriptCount: Int,
     emit: Emit,
 ) {
+    // 全局组始终生效，提示范围不依赖显式引用计数。
     if (group.id == 0L) {
         StatusNoticeBanner(
             icon = Icons.Rounded.Public,
@@ -869,6 +896,7 @@ internal fun GroupSharedSummaryBanner(
         )
         return
     }
+    // 普通组只在已有引用时提示影响范围，并提供创建副本的入口。
     if (group.references == 0) return
 
     AppCard(
@@ -946,43 +974,9 @@ internal fun GroupSharedSummaryBanner(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GroupFormDialog(page: Normal, form: GroupForm, emit: Emit) {
-    val (titleRes, badgeIcon, badgeTone) = when (form.action) {
-        GroupAction.Create -> Triple(
-            R.string.regex_new_group,
-            Icons.Rounded.Add,
-            DialogBadgeTone.Primary,
-        )
-
-        GroupAction.Rename -> Triple(
-            R.string.rename,
-            Icons.Rounded.Edit,
-            DialogBadgeTone.Primary,
-        )
-
-        GroupAction.Move -> Triple(
-            R.string.regex_move,
-            Icons.AutoMirrored.Rounded.DriveFileMove,
-            DialogBadgeTone.Primary,
-        )
-
-        GroupAction.Copy, GroupAction.CopyEntries -> Triple(
-            R.string.copy,
-            Icons.Rounded.ContentCopy,
-            DialogBadgeTone.Primary,
-        )
-
-        GroupAction.Delete -> Triple(
-            R.string.delete,
-            Icons.Rounded.DeleteOutline,
-            DialogBadgeTone.Danger,
-        )
-
-        GroupAction.Import -> Triple(
-            R.string.tool_settings_import,
-            Icons.Rounded.FileDownload,
-            DialogBadgeTone.Primary,
-        )
-    }
+    // 删除与非破坏性操作使用不同的确认样式。
+    val (titleRes, badgeIcon, badgeTone) = groupFormAppearance(form.action)
+    // 写入已有组无需新名称，跨组操作必须先指定目标。
     val transfer = form.action == GroupAction.Move || form.action == GroupAction.CopyEntries
     val importing = form.action == GroupAction.Import
     val deleting = form.action == GroupAction.Delete
@@ -1005,82 +999,21 @@ internal fun GroupFormDialog(page: Normal, form: GroupForm, emit: Emit) {
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 删除前列出受影响的绑定，避免用户遗漏其他使用者。
             if (deleting && form.group != null) {
-                AppSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f),
-                    border = BorderStroke(
-                        width = 0.8.dp,
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.30f),
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = form.group.displayLabel(page.duplicateGroupNames),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = form.group.usageText(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (form.group.references > 0) {
-                            Text(
-                                text = stringResource(
-                                    R.string.regex_references,
-                                    form.group.characters,
-                                    form.group.presets,
-                                    form.group.selections,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                }
+                GroupRemovalSummary(group = form.group, duplicateNames = page.duplicateGroupNames)
             }
 
             if (importing && form.stats != null) {
                 ImportStatsSummaryCard(stats = form.stats)
             }
 
+            // 导入和跨组操作共用目的地列表，移动时排除来源组。
             if (transfer || importing) {
-                Text(
-                    text = stringResource(R.string.regex_choose_destination),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    fun select(id: Long?) =
-                        emit(RegexScriptUiIntent.ChangeGroupForm(form.copy(destination = id)))
-
-                    if (importing) {
-                        DestinationOptionRow(
-                            label = stringResource(R.string.regex_new_group),
-                            subtitle = stringResource(R.string.regex_import_new_group_desc),
-                            selected = form.destination == null,
-                            onClick = { select(null) },
-                        )
-                    }
-                    val destinations = if (transfer) page.transferDestinations else page.groups
-                    destinations.forEach { group ->
-                        DestinationOptionRow(
-                            label = group.displayLabel(page.duplicateGroupNames),
-                            subtitle = group.usageText(),
-                            selected = form.destination == group.id,
-                            onClick = { select(group.id) },
-                        )
-                    }
-                }
+                GroupDestinationPicker(page = page, form = form, importing = importing, emit = emit)
             }
 
+            // 目标为全局组时，单独提示执行范围扩大。
             if (form.destination == 0L) {
                 StatusNoticeBanner(
                     icon = Icons.Rounded.WarningAmber,
@@ -1107,6 +1040,125 @@ internal fun GroupFormDialog(page: Normal, form: GroupForm, emit: Emit) {
     }
 }
 
+/** 按组操作选择标题、图标与提示级别。 */
+private fun groupFormAppearance(action: GroupAction) = when (action) {
+    // 新建和重命名不改变条目的生效范围。
+    GroupAction.Create -> Triple(
+        R.string.regex_new_group,
+        Icons.Rounded.Add,
+        DialogBadgeTone.Primary,
+    )
+
+    GroupAction.Rename -> Triple(
+        R.string.rename,
+        Icons.Rounded.Edit,
+        DialogBadgeTone.Primary,
+    )
+
+    GroupAction.Move -> Triple(
+        R.string.regex_move,
+        Icons.AutoMirrored.Rounded.DriveFileMove,
+        DialogBadgeTone.Primary,
+    )
+
+    GroupAction.Copy, GroupAction.CopyEntries -> Triple(
+        R.string.copy,
+        Icons.Rounded.ContentCopy,
+        DialogBadgeTone.Primary,
+    )
+
+    // 删除单独标为危险操作，供确认按钮和标题共用。
+    GroupAction.Delete -> Triple(
+        R.string.delete,
+        Icons.Rounded.DeleteOutline,
+        DialogBadgeTone.Danger,
+    )
+
+    GroupAction.Import -> Triple(
+        R.string.tool_settings_import,
+        Icons.Rounded.FileDownload,
+        DialogBadgeTone.Primary,
+    )
+}
+
+/** 展示即将删除的组及其现有引用。 */
+@Composable
+private fun GroupRemovalSummary(group: RegexGroupInfo, duplicateNames: Set<String>) {
+    AppSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f),
+        border = BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.error.copy(alpha = 0.30f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = group.displayLabel(duplicateNames),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = group.usageText(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // 有引用时逐类列出解绑影响，避免只看到脚本数量。
+            if (group.references > 0) {
+                Text(
+                    text = stringResource(
+                        R.string.regex_references,
+                        group.characters,
+                        group.presets,
+                        group.selections,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+/** 选择导入或跨组操作的目标，切换选择时保留其余表单。 */
+@Composable
+private fun GroupDestinationPicker(page: Normal, form: GroupForm, importing: Boolean, emit: Emit) {
+    Text(
+        text = stringResource(R.string.regex_choose_destination),
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        fun select(id: Long?) =
+            emit(RegexScriptUiIntent.ChangeGroupForm(form.copy(destination = id)))
+
+        // 仅导入允许不指定现有组，空目标表示新建。
+        if (importing) {
+            DestinationOptionRow(
+                label = stringResource(R.string.regex_new_group),
+                subtitle = stringResource(R.string.regex_import_new_group_desc),
+                selected = form.destination == null,
+                onClick = { select(null) },
+            )
+        }
+        val destinations = if (importing) page.groups else page.transferDestinations
+        destinations.forEach { group ->
+            DestinationOptionRow(
+                label = group.displayLabel(page.duplicateGroupNames),
+                subtitle = group.usageText(),
+                selected = form.destination == group.id,
+                onClick = { select(group.id) },
+            )
+        }
+    }
+}
+
 /** 统一风格搜索输入框（带放大镜与一键清空）。 */
 @Composable
 internal fun RegexSearchBar(
@@ -1115,6 +1167,7 @@ internal fun RegexSearchBar(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 查询文本由页面状态持有，切换筛选后仍能恢复搜索条件。
     PageOutlinedTextField(
         modifier = modifier
             .fillMaxWidth()
@@ -1136,6 +1189,7 @@ internal fun RegexSearchBar(
                 modifier = Modifier.size(20.dp),
             )
         },
+        // 清空操作复用输入变化回调，保证列表结果同步更新。
         trailingIcon = {
             if (query.isNotEmpty()) {
                 IconButton(onClick = { onQueryChange("") }) {
@@ -1152,12 +1206,14 @@ internal fun RegexSearchBar(
     )
 }
 
+/** 在正则组设置中展示普通提示或操作错误。 */
 @Composable
 internal fun StatusNoticeBanner(
     icon: ImageVector,
     text: String,
     isError: Boolean,
 ) {
+    // 错误和说明采用不同的表面色与前景色组合。
     val containerColor = if (isError) {
         MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f)
     } else {
@@ -1177,6 +1233,7 @@ internal fun StatusNoticeBanner(
             color = tintColor.copy(alpha = 0.25f),
         ),
     ) {
+        // 图标与文案共享提示级别，文字承载完整的操作信息。
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1197,6 +1254,7 @@ internal fun StatusNoticeBanner(
     }
 }
 
+/** 展示自动加载来源，未参与执行的组不占用顺序编号。 */
 @Composable
 private fun AutoSourceRow(
     step: Int?,
@@ -1220,35 +1278,7 @@ private fun AutoSourceRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (step != null) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .background(
-                            color = if (muted) {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            } else {
-                                MaterialTheme.colorScheme.primaryContainer
-                            },
-                            shape = CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = step.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (muted) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-            } else {
-                Spacer(modifier = Modifier.width(32.dp))
-            }
+            SourceOrderBadge(step = step, muted = muted)
 
             Icon(
                 imageVector = icon,
@@ -1287,6 +1317,7 @@ private fun AutoSourceRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                // 没有额外说明的来源不占用第二行。
                 if (detail.isNotBlank()) {
                     Text(
                         text = detail,
@@ -1297,6 +1328,7 @@ private fun AutoSourceRow(
                     )
                 }
             }
+            // 只有能进入详情的来源才展示跳转指示。
             if (onClick != null) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -1309,6 +1341,43 @@ private fun AutoSourceRow(
     }
 }
 
+/** 为自动来源保留相同的序号列宽度。 */
+@Composable
+private fun SourceOrderBadge(step: Int?, muted: Boolean = false) {
+    // 未参与执行的来源不显示序号，保留与其他来源一致的对齐。
+    if (step == null) {
+        Spacer(modifier = Modifier.width(32.dp))
+        return
+    }
+    // 已进入执行链的来源使用相同宽度的序号和间距。
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .background(
+                color = if (muted) {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+                shape = CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = step.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (muted) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            },
+        )
+    }
+    Spacer(modifier = Modifier.width(10.dp))
+}
+
+/** 展示角色私有组的授权状态，在群聊中标明所属角色。 */
 @Composable
 private fun CharacterAutoSourceRow(
     step: Int?,
@@ -1333,27 +1402,7 @@ private fun CharacterAutoSourceRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (step != null) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = step.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-            } else {
-                Spacer(modifier = Modifier.width(32.dp))
-            }
+            SourceOrderBadge(step = step)
             Icon(
                 imageVector = Icons.Rounded.Person,
                 contentDescription = null,
@@ -1376,6 +1425,7 @@ private fun CharacterAutoSourceRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // 重名或已无法解析的绑定用组主键区分。
                 val groupLabel = group?.displayLabel(duplicateNames) ?: "#${actor.groupId}"
                 Text(
                     text = if (isGroupChat) {
@@ -1390,29 +1440,36 @@ private fun CharacterAutoSourceRow(
                 )
             }
             Spacer(modifier = Modifier.width(6.dp))
-            AppSurface(
-                shape = RoundedCornerShape(8.dp),
-                color = if (actor.authorized) {
-                    AccentEmeraldColor.copy(alpha = 0.16f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
-                },
-            ) {
-                Text(
-                    text = stringResource(
-                        if (actor.authorized) R.string.regex_authorized else R.string.regex_unauthorized,
-                    ),
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (actor.authorized) {
-                        AccentEmeraldColor
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
+            CharacterAuthorizationBadge(authorized = actor.authorized)
         }
+    }
+}
+
+/** 只展示当前成员的执行授权。 */
+@Composable
+private fun CharacterAuthorizationBadge(authorized: Boolean) {
+    // 授权状态独立于绑定状态，同组的其他成员可以有不同授权。
+    AppSurface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (authorized) {
+            AccentEmeraldColor.copy(alpha = 0.16f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+        },
+    ) {
+        Text(
+            text = stringResource(
+                if (authorized) R.string.regex_authorized else R.string.regex_unauthorized,
+            ),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (authorized) {
+                AccentEmeraldColor
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
     }
 }
 
@@ -1445,6 +1502,7 @@ private fun ChosenExtraGroupRow(
                 .padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // 序号沿用完整执行链的位置，便于对照自动来源。
             Box(
                 modifier = Modifier
                     .size(22.dp)
@@ -1484,46 +1542,64 @@ private fun ChosenExtraGroupRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                // 手选与自动来源重复时保留选择，并提示实际只执行一次。
                 if (duplicatedWithAuto) {
                     RpTagPill(text = stringResource(R.string.regex_deduplicated_hint))
                 }
             }
-            if (canMoveUp || canMoveDown) {
-                IconButton(
-                    onClick = onMoveUp,
-                    enabled = canMoveUp,
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowUpward,
-                        contentDescription = stringResource(R.string.move_up),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onMoveDown,
-                    enabled = canMoveDown,
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDownward,
-                        contentDescription = stringResource(R.string.move_down),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(34.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.picker_remove_selection),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            ExtraGroupActions(
+                canMoveUp = canMoveUp, canMoveDown = canMoveDown,
+                onMoveUp = onMoveUp, onMoveDown = onMoveDown, onRemove = onRemove,
+            )
         }
+    }
+}
+
+/** 在手选组行尾提供相对排序和取消选择。 */
+@Composable
+private fun ExtraGroupActions(
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit
+) {
+    // 顺序调整仅对手选区有效，首尾按钮按可移动方向启用。
+    if (canMoveUp || canMoveDown) {
+        IconButton(
+            onClick = onMoveUp,
+            enabled = canMoveUp,
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ArrowUpward,
+                contentDescription = stringResource(R.string.move_up),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = canMoveDown,
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ArrowDownward,
+                contentDescription = stringResource(R.string.move_down),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+    IconButton(
+        // 移除只取消当前宿主的选择，不删除组。
+        onClick = onRemove,
+        modifier = Modifier.size(34.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = stringResource(R.string.picker_remove_selection),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -1537,6 +1613,7 @@ private fun SingleBindingOptionRow(
     onSelect: () -> Unit,
     onInspect: (() -> Unit)?,
 ) {
+    // 整行承接单选操作，避免点击文字和单选控件各触发一次。
     AppSurface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1594,6 +1671,7 @@ private fun SingleBindingOptionRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            // 查看组详情是独立操作，不改变当前绑定。
             if (onInspect != null) {
                 IconButton(onClick = onInspect) {
                     Icon(
@@ -1607,6 +1685,7 @@ private fun SingleBindingOptionRow(
     }
 }
 
+/** 在确认导入前展示可用规则数量及分类统计。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ImportStatsSummaryCard(stats: RegexImportStats) {
@@ -1626,6 +1705,7 @@ private fun ImportStatsSummaryCard(stats: RegexImportStats) {
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
             )
+            // 只列出本次文件包含的类别，避免空计数挤占小屏空间。
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1646,6 +1726,7 @@ private fun ImportStatsSummaryCard(stats: RegexImportStats) {
                         text = "${stringResource(R.string.regex_inactive)} ${stats.inactiveCount}",
                     )
                 }
+                // 表达式校验失败与文件条目解析失败分开提示。
                 if (stats.invalidPatternCount > 0) {
                     RpMetaPill(
                         text = "${stringResource(R.string.regex_pattern_invalid)} ${stats.invalidPatternCount}",
@@ -1661,6 +1742,7 @@ private fun ImportStatsSummaryCard(stats: RegexImportStats) {
     }
 }
 
+/** 展示导入目标的名称、说明与当前选择状态。 */
 @Composable
 private fun DestinationOptionRow(
     label: String,
@@ -1668,6 +1750,7 @@ private fun DestinationOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    // 目的地按整行单选，文字和单选标记使用同一个点击目标。
     AppSurface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1703,6 +1786,7 @@ private fun DestinationOptionRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // 仅在有补充信息时保留说明行，缩短长组列表。
                 if (subtitle.isNotBlank()) {
                     Text(
                         text = subtitle,

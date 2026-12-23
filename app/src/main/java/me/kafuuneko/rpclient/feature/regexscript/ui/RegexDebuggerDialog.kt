@@ -59,6 +59,8 @@ import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexDebugResult
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexDebugStep
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexDebugStepStatus
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexDebuggerState
+import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexTestOptions
+import me.kafuuneko.rpclient.libs.regex.RegexBinding
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptUiIntent
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptUiState
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
@@ -95,6 +97,7 @@ internal fun RegexDebuggerDialog(
     debugger: RegexDebuggerState,
     emit: (RegexScriptUiIntent) -> Unit,
 ) {
+    // 区分独立组和宿主草稿，避免用户把未保存的测试配置当成当前配置。
     val isGroupTest = state.group != null
     val subtitle = when {
         isGroupTest -> state.group.displayLabel(state.duplicateGroupNames)
@@ -116,6 +119,7 @@ internal fun RegexDebuggerDialog(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
+                // 输入与逐条结果共用滚动区域，让长链路按需组合。
                 RpLazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(14.dp),
@@ -129,6 +133,7 @@ internal fun RegexDebuggerDialog(
                         )
                     }
 
+                    // 尚未运行时不显示空结果提示。
                     val result = debugger.result
                     if (result != null) {
                         result.noticeResId?.let { noticeRes ->
@@ -180,6 +185,7 @@ internal fun RegexDebuggerDialog(
     }
 }
 
+/** 显示当前调试范围，允许用户直接退出调试。 */
 @Composable
 private fun DebuggerHeader(
     title: String,
@@ -211,6 +217,7 @@ private fun DebuggerHeader(
             )
         }
         Spacer(modifier = Modifier.width(10.dp))
+        // 副标题说明测试范围，长组名只占用中间的剩余宽度。
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -230,6 +237,7 @@ private fun DebuggerHeader(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        // 关闭入口独立于标题区域，避免长名称挤掉操作按钮。
         IconButton(onClick = onClose) {
             Icon(
                 imageVector = Icons.Rounded.Close,
@@ -246,7 +254,7 @@ private fun DebuggerInputPanel(
     debugger: RegexDebuggerState,
     emit: (RegexScriptUiIntent) -> Unit,
 ) {
-    val options = debugger.options
+    // 输入保留在调试草稿中，切换测试场景时不改写原文。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -274,237 +282,20 @@ private fun DebuggerInputPanel(
                 maxLines = 6,
             )
 
-            // 群聊链路调试支持切换模拟发言者（用户输入或指定群成员）。
-            if (state.group == null && state.settings?.target?.type == RegexOwnerType.Group) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.regex_debugger_speaker),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        AppFilterChip(
-                            selected = options.speaker == null,
-                            onClick = {
-                                emit(
-                                    RegexScriptUiIntent.ChangeDebuggerOptions(
-                                        options.copy(speaker = null),
-                                    ),
-                                )
-                            },
-                            label = stringResource(R.string.regex_placement_user),
-                        )
-                        val duplicateActors = remember(state.settings.characters) {
-                            state.settings.characters
-                                .groupingBy { it.name }
-                                .eachCount()
-                                .filterValues { it > 1 }
-                                .keys
-                        }
-                        state.settings.characters.forEach { actor ->
-                            val label = if (actor.name in duplicateActors) {
-                                "${actor.name} #${actor.id}"
-                            } else {
-                                actor.name
-                            }
-                            AppFilterChip(
-                                selected = options.speaker == actor.id,
-                                onClick = {
-                                    emit(
-                                        RegexScriptUiIntent.ChangeDebuggerOptions(
-                                            options.copy(speaker = actor.id),
-                                        ),
-                                    )
-                                },
-                                label = label,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.regex_placements),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ACTIVE_REGEX_PLACEMENTS.forEach { placement ->
-                        AppFilterChip(
-                            selected = debugger.placement == placement,
-                            onClick = {
-                                emit(RegexScriptUiIntent.SelectDebuggerPlacement(placement))
-                            },
-                            label = placement.label(),
-                        )
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.regex_execution_mode),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    RegexExecutionMode.entries.forEach { mode ->
-                        AppFilterChip(
-                            selected = debugger.mode == mode,
-                            onClick = { emit(RegexScriptUiIntent.SelectDebuggerMode(mode)) },
-                            label = mode.label(),
-                        )
-                    }
-                }
-            }
-
-            // 深度、编辑态与示例宏收进折叠区，确保首屏核心操作紧凑。
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { emit(RegexScriptUiIntent.ToggleDebuggerAdvanced) }
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            // 公共输入隐藏发言者选择，切回角色相关阶段时保留之前选中的成员。
+            if (debugger.usesGroupSpeaker && state.group == null &&
+                state.settings?.target?.type == RegexOwnerType.Group
             ) {
-                Text(
-                    text = stringResource(R.string.regex_debugger_context_toggle),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Icon(
-                    imageVector = if (debugger.advancedExpanded) {
-                        Icons.Rounded.ExpandLess
-                    } else {
-                        Icons.Rounded.ExpandMore
-                    },
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
+                DebuggerSpeakers(
+                    actors = state.settings.characters,
+                    options = debugger.options,
+                    emit = emit,
                 )
             }
 
-            AnimatedVisibility(visible = debugger.advancedExpanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.regex_run_on_edit),
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        PageSwitch(
-                            checked = options.editing,
-                            onCheckedChange = { editing ->
-                                emit(
-                                    RegexScriptUiIntent.ChangeDebuggerOptions(
-                                        options.copy(editing = editing),
-                                    ),
-                                )
-                            },
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PageOutlinedTextField(
-                            value = options.depth,
-                            onValueChange = { value ->
-                                emit(
-                                    RegexScriptUiIntent.ChangeDebuggerOptions(
-                                        options.copy(depth = value),
-                                    ),
-                                )
-                            },
-                            label = { Text(stringResource(R.string.entry_depth)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .generalContentBackground(
-                                    RoundedCornerShape(10.dp),
-                                    hasLabel = true
-                                ),
-                        )
-                        PageOutlinedTextField(
-                            value = options.user,
-                            onValueChange = { value ->
-                                emit(
-                                    RegexScriptUiIntent.ChangeDebuggerOptions(
-                                        options.copy(user = value),
-                                    ),
-                                )
-                            },
-                            label = { Text("{{user}}") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .generalContentBackground(
-                                    RoundedCornerShape(10.dp),
-                                    hasLabel = true
-                                ),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PageOutlinedTextField(
-                            value = options.character,
-                            onValueChange = { value ->
-                                emit(
-                                    RegexScriptUiIntent.ChangeDebuggerOptions(
-                                        options.copy(character = value),
-                                    ),
-                                )
-                            },
-                            label = { Text("{{char}}") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .generalContentBackground(
-                                    RoundedCornerShape(10.dp),
-                                    hasLabel = true
-                                ),
-                        )
-                        PageOutlinedTextField(
-                            value = options.group,
-                            onValueChange = { value ->
-                                emit(
-                                    RegexScriptUiIntent.ChangeDebuggerOptions(
-                                        options.copy(group = value),
-                                    ),
-                                )
-                            },
-                            label = { Text("{{group}}") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .generalContentBackground(
-                                    RoundedCornerShape(10.dp),
-                                    hasLabel = true
-                                ),
-                        )
-                    }
-                }
-            }
+            DebuggerStage(debugger = debugger, emit = emit)
+
+            DebuggerAdvancedOptions(debugger = debugger, emit = emit)
 
             PageButton(
                 onClick = { emit(RegexScriptUiIntent.RunDebugger) },
@@ -531,8 +322,239 @@ private fun DebuggerInputPanel(
     }
 }
 
+/** 选择模拟发言者，空选择只执行公共规则。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DebuggerSpeakers(
+    actors: List<RegexBinding>,
+    options: RegexTestOptions,
+    emit: (RegexScriptUiIntent) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(R.string.regex_debugger_speaker),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AppFilterChip(
+                selected = options.speaker == null,
+                onClick = {
+                    emit(
+                        RegexScriptUiIntent.ChangeDebuggerOptions(
+                            options.copy(speaker = null),
+                        ),
+                    )
+                },
+                label = stringResource(R.string.regex_placement_user),
+            )
+            // 成员同名时用主键区分，仍按原成员顺序展示。
+            val duplicateActors = remember(actors) {
+                actors
+                    .groupingBy { it.name }
+                    .eachCount()
+                    .filterValues { it > 1 }
+                    .keys
+            }
+            actors.forEach { actor ->
+                val label = if (actor.name in duplicateActors) {
+                    "${actor.name} #${actor.id}"
+                } else {
+                    actor.name
+                }
+                AppFilterChip(
+                    selected = options.speaker == actor.id,
+                    onClick = {
+                        emit(
+                            RegexScriptUiIntent.ChangeDebuggerOptions(
+                                options.copy(speaker = actor.id),
+                            ),
+                        )
+                    },
+                    label = label,
+                )
+            }
+        }
+    }
+}
+
+/** 选择规则的作用位置和执行阶段。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DebuggerStage(debugger: RegexDebuggerState, emit: (RegexScriptUiIntent) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(R.string.regex_placements),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ACTIVE_REGEX_PLACEMENTS.forEach { placement ->
+                AppFilterChip(
+                    selected = debugger.placement == placement,
+                    onClick = {
+                        emit(RegexScriptUiIntent.SelectDebuggerPlacement(placement))
+                    },
+                    label = placement.label(),
+                )
+            }
+        }
+    }
+    // 阶段与位置分别选择，切换时保留另一项。
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(R.string.regex_execution_mode),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            RegexExecutionMode.entries.forEach { mode ->
+                AppFilterChip(
+                    selected = debugger.mode == mode,
+                    onClick = { emit(RegexScriptUiIntent.SelectDebuggerMode(mode)) },
+                    label = mode.label(),
+                )
+            }
+        }
+    }
+}
+
+/** 折叠低频使用的模拟上下文，保留上次填写的值。 */
+@Composable
+private fun DebuggerAdvancedOptions(
+    debugger: RegexDebuggerState,
+    emit: (RegexScriptUiIntent) -> Unit
+) {
+    // 深度、编辑态与示例宏收进折叠区，确保首屏核心操作紧凑。
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { emit(RegexScriptUiIntent.ToggleDebuggerAdvanced) }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = stringResource(R.string.regex_debugger_context_toggle),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Icon(
+            imageVector = if (debugger.advancedExpanded) {
+                Icons.Rounded.ExpandLess
+            } else {
+                Icons.Rounded.ExpandMore
+            },
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+
+    AnimatedVisibility(visible = debugger.advancedExpanded) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 所有变更都合并回同一份上下文草稿。
+            DebuggerContextFields(options = debugger.options, emit = emit)
+        }
+    }
+}
+
+/** 在副本上模拟编辑、深度和宏上下文。 */
+@Composable
+private fun DebuggerContextFields(options: RegexTestOptions, emit: (RegexScriptUiIntent) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.regex_run_on_edit),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        PageSwitch(
+            checked = options.editing,
+            onCheckedChange = { editing ->
+                emit(
+                    RegexScriptUiIntent.ChangeDebuggerOptions(
+                        options.copy(editing = editing),
+                    ),
+                )
+            },
+        )
+    }
+    // 深度只接受数字键盘，示例宏保留自由文本输入。
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        DebuggerContextField(
+            modifier = Modifier.weight(1f),
+            value = options.depth,
+            label = stringResource(R.string.entry_depth),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            onValueChange = { emit(RegexScriptUiIntent.ChangeDebuggerOptions(options.copy(depth = it))) },
+        )
+        DebuggerContextField(
+            modifier = Modifier.weight(1f),
+            value = options.user,
+            label = "{{user}}",
+            onValueChange = { emit(RegexScriptUiIntent.ChangeDebuggerOptions(options.copy(user = it))) },
+        )
+    }
+    // 角色和群聊宏来自测试者输入，不随发言者选择自动改写。
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        DebuggerContextField(
+            modifier = Modifier.weight(1f),
+            value = options.character,
+            label = "{{char}}",
+            onValueChange = { emit(RegexScriptUiIntent.ChangeDebuggerOptions(options.copy(character = it))) },
+        )
+        DebuggerContextField(
+            modifier = Modifier.weight(1f),
+            value = options.group,
+            label = "{{group}}",
+            onValueChange = { emit(RegexScriptUiIntent.ChangeDebuggerOptions(options.copy(group = it))) },
+        )
+    }
+}
+
+/** 统一上下文字段的单行输入与标签背景。 */
+@Composable
+private fun DebuggerContextField(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onValueChange: (String) -> Unit
+) {
+    val shape = RoundedCornerShape(10.dp)
+    PageOutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = keyboardOptions,
+        shape = shape,
+        modifier = modifier.generalContentBackground(shape, hasLabel = true),
+    )
+}
+
+/** 提示当前场景对脚本生效范围的限制。 */
 @Composable
 private fun DebuggerNoticeBanner(text: String) {
+    // 将当前场景的执行限制与下方的匹配结果分开展示。
     AppSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -549,6 +571,7 @@ private fun DebuggerNoticeBanner(text: String) {
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
             )
+            // 提示需要保留完整语义，窄屏下允许正文换行。
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodySmall,
@@ -583,6 +606,7 @@ private fun DebuggerFinalOutputCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // 是否发生替换与结果是否为空互相独立。
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -627,6 +651,7 @@ private fun DebuggerFinalOutputCard(
                 }
             }
 
+            // 空输出需要明确提示，避免被误认为还没有运行测试。
             AppSurface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -662,15 +687,9 @@ private fun DebuggerStepCard(
     step: RegexDebugStep,
     duplicateNames: Set<String>,
 ) {
+    // 展开状态跟随当前步骤，切换测试结果时不沿用其他脚本的详情。
     var expanded by remember(index, step.scriptName, step.outputAfter) { mutableStateOf(false) }
     val (statusLabel, containerColor, contentColor) = stepStatusAppearance(step)
-    val groupLabel = if (step.groupId == 0L) {
-        stringResource(R.string.regex_scope_global)
-    } else if (step.groupName in duplicateNames) {
-        "${step.groupName} #${step.groupId}"
-    } else {
-        step.groupName.ifBlank { "#${step.groupId}" }
-    }
 
     AppCard(
         modifier = Modifier
@@ -728,43 +747,69 @@ private fun DebuggerStepCard(
                 }
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                RpMetaPill(text = groupLabel)
-                step.sources.forEach { source ->
-                    sourceLabel(source)?.let { label -> RpMetaPill(text = label) }
-                }
-                RpMetaPill(text = "${step.elapsedMicros} µs")
-            }
-
-            AnimatedVisibility(visible = expanded) {
-                AppSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f),
-                ) {
-                    Text(
-                        text = step.outputAfter.ifEmpty {
-                            stringResource(R.string.regex_test_empty_result)
-                        },
-                        modifier = Modifier.padding(10.dp),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontStyle = if (step.outputAfter.isEmpty()) FontStyle.Italic else FontStyle.Normal,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            DebuggerStepDetails(
+                step = step,
+                expanded = expanded,
+                duplicateNames = duplicateNames,
+            )
         }
     }
 }
 
+/** 展示来源与耗时，按需展开该步骤的输出。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DebuggerStepDetails(
+    step: RegexDebugStep,
+    expanded: Boolean,
+    duplicateNames: Set<String>
+) {
+    val groupLabel = if (step.groupId == 0L) {
+        stringResource(R.string.regex_scope_global)
+    } else if (step.groupName in duplicateNames) {
+        "${step.groupName} #${step.groupId}"
+    } else {
+        step.groupName.ifBlank { "#${step.groupId}" }
+    }
+    // 展示所有生效来源，同组去重后仍能追溯各处绑定。
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        RpMetaPill(text = groupLabel)
+        step.sources.forEach { source ->
+            sourceLabel(source)?.let { label -> RpMetaPill(text = label) }
+        }
+        RpMetaPill(text = "${step.elapsedMicros} µs")
+    }
+
+    // 仅展开时组合中间文本，避免长链路同时渲染所有副本。
+    AnimatedVisibility(visible = expanded) {
+        AppSurface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f),
+        ) {
+            Text(
+                text = step.outputAfter.ifEmpty {
+                    stringResource(R.string.regex_test_empty_result)
+                },
+                modifier = Modifier.padding(10.dp),
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+                fontStyle = if (step.outputAfter.isEmpty()) FontStyle.Italic else FontStyle.Normal,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** 按执行状态返回用于步骤标记的文案、背景色和前景色。 */
 @Composable
 private fun stepStatusAppearance(
     step: RegexDebugStep,
 ): Triple<String, Color, Color> {
+    // 区分命中但内容未变与实际替换，方便判断规则是否有作用。
     return when (step.status) {
         RegexDebugStepStatus.Changed -> Triple(
             stringResource(R.string.regex_changed),
@@ -790,6 +835,7 @@ private fun stepStatusAppearance(
             MaterialTheme.colorScheme.error,
         )
 
+        // 跳过时优先呈现具体筛选条件，区别于表达式没有命中。
         RegexDebugStepStatus.Skipped -> {
             val reasonRes = when (step.skipReason) {
                 RegexSkip.Disabled -> R.string.disabled
@@ -817,10 +863,12 @@ private fun sourceLabel(source: RegexSource): String? = when (source.scope) {
     RegexScriptScope.Manual -> stringResource(R.string.regex_manual_short)
 }
 
+/** 预览调试结果中推理块与正文的显示效果。 */
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun RegexDebuggerDialogPreview() {
     AppTheme(dynamicColor = false) {
+        // 使用带推理块的合成输入，检查原文和最终正文的对照。
         RegexDebuggerDialog(
             state = RegexScriptUiState.Normal(),
             debugger = RegexDebuggerState(
@@ -829,6 +877,7 @@ private fun RegexDebuggerDialogPreview() {
                     finalText = "Hello",
                     changed = true,
                     steps = listOf(
+                        // 提供一条发生替换的全局规则，覆盖步骤状态和来源展示。
                         RegexDebugStep(
                             groupId = 0L,
                             groupName = "",

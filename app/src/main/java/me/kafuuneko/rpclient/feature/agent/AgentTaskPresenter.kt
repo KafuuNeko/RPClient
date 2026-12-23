@@ -246,6 +246,7 @@ internal fun resolveAgentToolCallStatus(
     ToolInvocationState.Completed -> AgentToolCallStatus.Completed
     ToolInvocationState.Failed -> AgentToolCallStatus.Failed
     ToolInvocationState.UnknownOutcome -> AgentToolCallStatus.Unknown
+    // 尚未派发的调用随运行结束收口，失败与主动取消分别展示。
     ToolInvocationState.Prepared -> if (!runState.isTerminal) {
         AgentToolCallStatus.Running
     } else if (runState == AgentRunState.Failed) {
@@ -254,12 +255,14 @@ internal fun resolveAgentToolCallStatus(
         AgentToolCallStatus.Cancelled
     }
 
+    // 派发后失去终态时无法确认执行结果，不能显示为已取消。
     ToolInvocationState.Dispatching -> if (runState.isTerminal) {
         AgentToolCallStatus.Unknown
     } else {
         AgentToolCallStatus.Running
     }
 
+    // 等待用户的请求需要保留过期原因，便于解释确认入口消失。
     ToolInvocationState.AwaitingUser -> if (!runState.isTerminal) {
         AgentToolCallStatus.WaitingForUser
     } else if (runState == AgentRunState.Expired) {

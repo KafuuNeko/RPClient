@@ -161,6 +161,7 @@ import me.kafuuneko.rpclient.model.toUiState
 import me.kafuuneko.rpclient.utils.MessageEditPolicy
 import me.kafuuneko.rpclient.utils.formatTimestamp
 import me.kafuuneko.rpclient.utils.matchesCharacterQuery
+import me.kafuuneko.rpclient.utils.stripThinkBlocks
 import me.kafuuneko.rpclient.utils.toDefaultChatTitle
 import me.kafuuneko.rpclient.utils.toMessageCopyText
 import me.kafuuneko.rpclient.utils.toggle
@@ -1121,10 +1122,12 @@ class GroupChatViewModel :
      */
     @UiIntentObserver(GroupChatUiIntent.OpenSettings::class)
     private suspend fun onOpenSettings() {
+        // 已有阻塞弹窗或生成任务时不进入设置，避免交错提交草稿。
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         if (uiState.page != GroupChatPage.Conversation) return
         if (uiState.dialogState.isBlocking() || mIsGenerating) return
         val sessionId = requireNotNull(mSessionId)
+        // 按当前会话读取任务面板和正则摘要，准备好后再切换页面。
         val (agentPanel, regexSummary) = withContext(Dispatchers.IO) {
             mAgentCoordinator.load(
                 ConversationRef.Group(sessionId),
@@ -3658,17 +3661,16 @@ class GroupChatViewModel :
     ) {
         val content = mStreamingContent
         val fingerprint = batch.truncateFingerprint
-        // 普通生成只在实际落库后推进世界书状态。
+        // 纯推理或被 Source 清空的回复不能覆盖旧楼层，也不能触发历史截断。
+        if (batch.replacingReply != null && content.stripThinkBlocks().isBlank()) {
+            throw LLMEmptyResponseException()
+        }
         if (fingerprint == null) {
-            val persisted = persistOrDeleteStreamingMessage(completed = true) ?: return
-            if (content.isNotBlank()) {
-                mGroupChatRepository.updateWorldInfoState(persisted.sessionId, worldInfoStateJson)
-            }
+            persistOrDeleteStreamingMessage(worldInfoStateJson)
             return
         }
 
-        // 截断前必须拿到完整的非空正文，避免清洗掉全部输出后丢失原始历史。
-        check(content.isNotBlank()) { "Empty regenerated reply" }
+        // 历史气泡需要在同一事务中复核版本、截断并追加新回复。
         val speaker = batch.speakers.first().character
         mGroupChatRepository.commitRegeneration(
             requireNotNull(batch.replacingReply),
@@ -3763,42 +3765,41 @@ class GroupChatViewModel :
      *
      * 普通发言落库部分正文或移除空占位。设置页重生成只有完整结果才覆盖原回复。
      *
-     * @param completed 是否已成功接收并清洗完整正文。
+     * @param worldInfoStateJson 完整回复对应的世界书快照，中断或失败时不推进时序。
      *
      * @return 成功持久化后落库的消息快照；未保存或清理空占位时返回空。
      */
-    private suspend fun persistOrDeleteStreamingMessage(completed: Boolean = false): GroupChatMessage? {
+    private suspend fun persistOrDeleteStreamingMessage(
+        worldInfoStateJson: String? = null,
+    ): GroupChatMessage? {
         val messageId = mStreamingMessageId ?: return null
         // 确保已执行 Source 阶段正则
         applyStreamingAiRegex()
         val content = mStreamingContent
         val original = mStreamingOriginalReply
-        // 只有完整且仍匹配原目标的重生成结果才能覆盖历史，普通回复保留已有的部分输出。
-        val persistedMessage = withContext(Dispatchers.IO) {
+        // 完整正文提交失败时，外层异常收尾只能清理占位，不能再按部分回复单独写入。
+        val completed = worldInfoStateJson != null
+        if (completed) mStreamingContent = ""
+        val persistedMessage = withContext(NonCancellable + Dispatchers.IO) {
             when {
-                original != null -> if (completed && mGroupChatRepository.replaceLatestReply(
-                        original,
-                        content,
+                original != null -> {
+                    // 中断时原回复仍有效，不允许用残缺内容替换。
+                    if (!completed) return@withContext null
+                    val replaced = mGroupChatRepository.replaceLatestReply(
+                        original = original,
+                        content = content,
                         scripts = mStreamingRegexScripts,
+                        worldInfoStateJson = worldInfoStateJson,
                     )
-                ) {
-                    mGroupChatRepository.getMessageById(original.id)
-                } else {
-                    null
+                    if (replaced) original.copy(content = content) else null
                 }
-
-                content.isBlank() -> {
-                    mGroupChatRepository.deleteMessage(messageId)
-                    null
-                }
-
-                else -> {
-                    mGroupChatRepository.finishPlaceholder(
-                        messageId,
-                        content,
-                        mStreamingRegexScripts
-                    )
-                }
+                // 空占位也由仓库复核后删除，防止取消时误删已完成的消息。
+                else -> mGroupChatRepository.finishPlaceholder(
+                    id = messageId,
+                    content = content,
+                    scripts = mStreamingRegexScripts,
+                    worldInfoStateJson = worldInfoStateJson,
+                )
             }
         }
         resetStreamingReply()

@@ -45,6 +45,7 @@ internal fun SessionRegexSettingsSection(
     isStory: Boolean = false,
     onOpenRegexSettings: () -> Unit,
 ) {
+    // 故事关闭正则时不把保存的组数显示为实际执行数量。
     val isDisabled = isStory && !summary.enabled
     val subtitle = if (isDisabled) {
         stringResource(R.string.regex_host_summary_story_off)
@@ -55,6 +56,7 @@ internal fun SessionRegexSettingsSection(
             summary.manualGroupCount,
         )
     }
+    // 摘要和入口共用一行，点击后再加载各组的完整配置。
     SettingsSection(title = stringResource(R.string.regex_groups)) {
         AppSurface(
             modifier = Modifier
@@ -127,6 +129,7 @@ internal fun BoundRegexGroupCard(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    // 未绑定和已绑定但没有条目是两种不同状态。
     val boundName = summary.boundGroupName
     val subtitle = if (boundName == null) {
         stringResource(R.string.regex_unbound)
@@ -179,6 +182,7 @@ internal fun BoundRegexGroupCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            // 只有角色组存在独立的授权开关，预设绑定不展示授权标记。
             if (isCharacter && boundName != null) {
                 Spacer(modifier = Modifier.width(6.dp))
                 val authorized = summary.enabled

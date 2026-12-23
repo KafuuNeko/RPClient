@@ -26,6 +26,7 @@ class PromptPresetActivity : CoreActivityWithEvent() {
 
     private val mViewModel by viewModels<PromptPresetViewModel>()
 
+    /** 从正则设置页返回时通知预设编辑器刷新绑定版本，避免后续保存沿用旧版本。 */
     override fun onResume() {
         super.onResume()
         mViewModel.emit(PromptPresetUiIntent.Resume)

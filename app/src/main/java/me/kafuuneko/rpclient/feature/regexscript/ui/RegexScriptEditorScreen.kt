@@ -433,6 +433,7 @@ private fun SingleScriptLiveTestCard(
 /** 根据单条规则实时试跑结果渲染语义配色胶囊。 */
 @Composable
 private fun SingleTestStatusPill(status: RegexSingleTestStatus) {
+    // 尚未测试时不显示结果，避免与未命中混淆。
     if (status == RegexSingleTestStatus.Idle) return
     val (labelRes, containerColor, contentColor) = when (status) {
         RegexSingleTestStatus.Changed, RegexSingleTestStatus.EmptyResult -> Triple(
@@ -461,6 +462,7 @@ private fun SingleTestStatusPill(status: RegexSingleTestStatus) {
 
         RegexSingleTestStatus.Idle -> return
     }
+    // 同一状态的文字和颜色同时更新，不能只靠颜色区分命中与变化。
     AppSurface(
         shape = RoundedCornerShape(8.dp),
         color = containerColor,
@@ -629,6 +631,7 @@ private fun RegexFlagsActionBar(
     onToggleFlag: (Char) -> Unit,
 ) {
     val flagsLabel = stringResource(R.string.regex_flags_label)
+    // 横向滚动容纳全部修饰符，窄屏上仍可逐个操作。
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -638,6 +641,7 @@ private fun RegexFlagsActionBar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // 按钮沿用解析器定义的顺序，选中状态从当前表达式读取。
         RegexPatternFormat.QUICK_FLAGS.forEach { flag ->
             AppFilterChip(
                 selected = flag in activeFlags,
@@ -793,6 +797,7 @@ private fun ExecutionModeOptionCard(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    // 整张卡片作为单选目标，避免描述区域形成点击空隙。
     AppSurface(
         modifier = Modifier
             .fillMaxWidth()
@@ -818,6 +823,7 @@ private fun ExecutionModeOptionCard(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // 单选标记只反映父级选中状态，选择动作统一由卡片处理。
             RadioButton(selected = selected, onClick = null)
             Spacer(modifier = Modifier.width(8.dp))
             Column(
@@ -871,11 +877,13 @@ private fun AdvancedOptionsPanel(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // 折叠只影响显示，编辑中的选项继续保存在草稿中。
         AnimatedVisibility(visible = expanded || depthError != null) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // 编辑触发是附加条件，单独展示以免与执行阶段混淆。
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -901,92 +909,112 @@ private fun AdvancedOptionsPanel(
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.regex_find_macro_mode),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        RegexFindMacroMode.entries.forEach { mode ->
-                            AppFilterChip(
-                                selected = draft.substituteRegex == mode.value,
-                                onClick = {
-                                    emit(
-                                        RegexScriptUiIntent.UpdateDraft(
-                                            draft.copy(substituteRegex = mode.value),
-                                        ),
-                                    )
-                                },
-                                label = stringResource(
-                                    when (mode) {
-                                        RegexFindMacroMode.Disabled -> R.string.disabled
-                                        RegexFindMacroMode.Raw -> R.string.regex_macro_raw
-                                        RegexFindMacroMode.Escaped -> R.string.regex_macro_escaped
-                                    },
-                                ),
-                            )
-                        }
-                    }
-                }
+                FindMacroOptions(draft = draft, emit = emit)
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        PageOutlinedTextField(
-                            value = draft.minDepth,
-                            onValueChange = { text ->
-                                emit(RegexScriptUiIntent.UpdateDraft(draft.copy(minDepth = text)))
-                            },
-                            label = { Text(stringResource(R.string.regex_min_depth)) },
-                            placeholder = { Text(stringResource(R.string.regex_depth_unlimited)) },
-                            singleLine = true,
-                            isError = depthError != null,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .generalContentBackground(
-                                    shape = RoundedCornerShape(10.dp),
-                                    hasLabel = true,
-                                ),
-                        )
-                        PageOutlinedTextField(
-                            value = draft.maxDepth,
-                            onValueChange = { text ->
-                                emit(RegexScriptUiIntent.UpdateDraft(draft.copy(maxDepth = text)))
-                            },
-                            label = { Text(stringResource(R.string.regex_max_depth)) },
-                            placeholder = { Text(stringResource(R.string.regex_depth_unlimited)) },
-                            singleLine = true,
-                            isError = depthError != null,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .generalContentBackground(
-                                    shape = RoundedCornerShape(10.dp),
-                                    hasLabel = true,
-                                ),
-                        )
-                    }
-                    Text(
-                        text = depthError ?: stringResource(R.string.regex_depth_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (depthError != null) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
+                ScriptDepthFields(draft = draft, depthError = depthError, emit = emit)
             }
         }
+    }
+}
+
+/** 选择查找表达式中的宏展开方式。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FindMacroOptions(draft: RegexScriptDraft, emit: (RegexScriptUiIntent) -> Unit) {
+    // 查找宏模式互斥，切换时保留表达式和其他选项。
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(R.string.regex_find_macro_mode),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RegexFindMacroMode.entries.forEach { mode ->
+                AppFilterChip(
+                    selected = draft.substituteRegex == mode.value,
+                    onClick = {
+                        emit(
+                            RegexScriptUiIntent.UpdateDraft(
+                                draft.copy(substituteRegex = mode.value),
+                            ),
+                        )
+                    },
+                    label = stringResource(
+                        when (mode) {
+                            RegexFindMacroMode.Disabled -> R.string.disabled
+                            RegexFindMacroMode.Raw -> R.string.regex_macro_raw
+                            RegexFindMacroMode.Escaped -> R.string.regex_macro_escaped
+                        },
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** 编辑可选的消息深度范围。 */
+@Composable
+private fun ScriptDepthFields(
+    draft: RegexScriptDraft,
+    depthError: String?,
+    emit: (RegexScriptUiIntent) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // 上下界共享范围校验，输入中的不完整数字仍保留原文。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PageOutlinedTextField(
+                value = draft.minDepth,
+                onValueChange = { text ->
+                    emit(RegexScriptUiIntent.UpdateDraft(draft.copy(minDepth = text)))
+                },
+                label = { Text(stringResource(R.string.regex_min_depth)) },
+                placeholder = { Text(stringResource(R.string.regex_depth_unlimited)) },
+                singleLine = true,
+                isError = depthError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .generalContentBackground(
+                        shape = RoundedCornerShape(10.dp),
+                        hasLabel = true,
+                    ),
+            )
+            PageOutlinedTextField(
+                value = draft.maxDepth,
+                onValueChange = { text ->
+                    emit(RegexScriptUiIntent.UpdateDraft(draft.copy(maxDepth = text)))
+                },
+                label = { Text(stringResource(R.string.regex_max_depth)) },
+                placeholder = { Text(stringResource(R.string.regex_depth_unlimited)) },
+                singleLine = true,
+                isError = depthError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .generalContentBackground(
+                        shape = RoundedCornerShape(10.dp),
+                        hasLabel = true,
+                    ),
+            )
+        }
+        Text(
+            // 错误与正常说明共用同一区域，避免同时显示矛盾的提示。
+            text = depthError ?: stringResource(R.string.regex_depth_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (depthError != null) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
     }
 }
 
@@ -996,6 +1024,7 @@ internal fun RegexTemplatePickerDialog(
     onSelect: (RegexPatternTemplate) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
+    // 关闭选择器不改动当前脚本，选择模板才交给编辑器处理。
     AppDialogScaffold(
         onDismissRequest = onDismissRequest,
         title = stringResource(R.string.regex_helper_templates),
@@ -1041,6 +1070,7 @@ internal fun RegexTemplatePickerDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
+                        // 单独展示表达式，便于应用前核对模板的匹配范围。
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1109,10 +1139,12 @@ private val EXECUTION_MODE_OPTIONS = listOf(
     ),
 )
 
+/** 预览仅在 Markdown 阶段隐藏推理块的脚本草稿。 */
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun RegexScriptEditorScreenPreview() {
     AppTheme(dynamicColor = false) {
+        // 用带修饰符的表达式检查按钮与草稿的对应关系。
         val sample = RegexScriptDraft(
             id = "preview",
             scriptName = "Hide thinking",
@@ -1126,6 +1158,7 @@ private fun RegexScriptEditorScreenPreview() {
                 draft = sample,
                 originalDraft = sample,
                 isCreate = false,
+                // 展开试跑区域，预览表单与测试结果同时出现的布局。
                 test = RegexSingleTestState(
                     expanded = true,
                     input = "<think>Plan</think>Hello!",

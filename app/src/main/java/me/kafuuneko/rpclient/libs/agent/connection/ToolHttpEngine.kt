@@ -161,6 +161,17 @@ class ToolHttpEngine(
         }
     }
 
+    /**
+     * 在工具总时限内跟随重定向并读取最终响应。
+     * - 每次更换目标都重新核对访问范围，跨源跳转不沿用原站的认证信息。
+     * @param client 本轮使用的 HTTP 客户端。
+     * @param initial 完成参数绑定的首个请求。
+     * @param config 连接配置及响应上限。
+     * @param secret 需要从返回内容中排除的凭据。
+     * @param readUrl 是否按动态网址读取规则处理。
+     * @param allowPrivateNetworkAccess 本轮策略是否允许访问私有网络。
+     * @return 最后一跳的响应及最终地址。
+     */
     private suspend fun redirects(
         client: OkHttpClient,
         initial: Request,
@@ -252,6 +263,15 @@ class ToolHttpEngine(
             ?: Proxy.NO_PROXY
     }
 
+    /**
+     * 执行一次可取消的请求，在回调释放响应体后交还结果。
+     * @param client 用于此次连接的客户端。
+     * @param request 当前跳的请求。
+     * @param maxBytes 本次允许读取的最大字节数。
+     * @param remainingNanos 整条跳转链剩余的纳秒预算。
+     * @param readUrl 是否使用网页读取的响应规则。
+     * @return 重定向信息或已读取的正文。
+     */
     private suspend fun await(
         client: OkHttpClient,
         request: Request,
@@ -315,6 +335,15 @@ class ToolHttpEngine(
     /** 每次跳转均保留仅检查元数据的请求意图。 */
     private object MetadataRequest
 
+    /**
+     * 将单次 HTTP 响应转换为跳转信息或受大小限制的工具结果。
+     * - 无正文的成功请求仍保留成功状态，避免重复执行写操作。
+     * @param response 调用方负责关闭的响应。
+     * @param maxBytes 响应体字节上限。
+     * @param readUrl 是否按网页读取规则消费正文。
+     * @param allowImage 是否允许将图片作为结果返回。
+     * @return 当前跳的处理结果。
+     */
     private fun consume(
         response: Response,
         maxBytes: Int,

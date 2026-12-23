@@ -497,6 +497,7 @@ class RegexScriptRepository(
 
     /** 从文档 URI 读取建议的正则组名称，自动去掉 `.json` 扩展名。 */
     fun readImportDisplayName(uri: Uri): String? {
+        // 优先读取文档显示名，提供方不支持查询时回退到路径末段。
         val raw = runCatching {
             mContext.contentResolver.query(
                 uri,
@@ -510,6 +511,7 @@ class RegexScriptRepository(
                 if (column >= 0) cursor.getString(column) else null
             }
         }.getOrNull() ?: uri.lastPathSegment
+        // 仅移除常见的 JSON 扩展名，空名称交给建组表单处理。
         return raw
             ?.substringAfterLast('/')
             ?.removeSuffix(".json")

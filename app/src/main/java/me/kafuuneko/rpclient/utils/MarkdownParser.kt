@@ -297,6 +297,15 @@ internal object MarkdownParser {
     ): List<LocatedMarkdownBlock> =
         parseLocatedBlocks(source, sourceOffset, checkCancelled, nestingDepth = 0)
 
+    /**
+     * 按块级起点解析 Markdown，并保留每个块在完整原文中的位置。
+     * - 围栏优先于普通段落，折叠块递归解析时继承原文偏移和取消检查。
+     * @param source 当前待解析的文本片段。
+     * @param sourceOffset 片段起点在完整原文中的偏移。
+     * @param checkCancelled 长文本扫描期间的取消检查。
+     * @param nestingDepth 当前折叠块的嵌套深度。
+     * @return 按原文顺序排列的文本块及其位置。
+     */
     private fun parseLocatedBlocks(
         source: String,
         sourceOffset: Int,

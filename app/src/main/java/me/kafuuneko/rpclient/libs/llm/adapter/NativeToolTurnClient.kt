@@ -113,6 +113,12 @@ internal class NativeToolTurnClient(
         }
     }
 
+    /**
+     * 按模型协议准备工具请求，并在发送前解析多模态内容。
+     * @param request 工具轮次冻结的模型、消息和工具定义。
+     * @param stream 是否请求流式结果。
+     * @return 已完成协议编码及请求头配置的请求。
+     */
     private suspend fun prepare(
         request: LLMToolGenerationRequest,
         stream: Boolean

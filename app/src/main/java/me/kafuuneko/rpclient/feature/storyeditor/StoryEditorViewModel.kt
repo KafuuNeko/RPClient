@@ -1285,6 +1285,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         val preview = uiState.dialogState as? StoryEditorDialogState.StorySummaryPreview
             ?: return
         // 校验版本号并保存生成的摘要到数据库
+        val latestTime = System.currentTimeMillis()
         val saved = withContext(Dispatchers.IO) {
             mStoryRepository.saveGeneratedSummary(
                 storyId = uiState.storyId,
@@ -1292,6 +1293,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
                 expectedStoryRevision = preview.sourceStoryRevision,
                 expectedChapterRevision = preview.sourceChapterRevision,
                 content = preview.content,
+                latestTime = latestTime,
             )
         }
         if (saved == null) {
@@ -1301,7 +1303,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         }
         // 更新内存故事快照
         mStoryRevision = saved
-        mStory = mStory?.copy(summary = preview.content, revision = saved)
+        mStory = mStory?.copy(summary = preview.content, revision = saved, latestTime = latestTime)
         val current = getOrNull<StoryEditorUiState.Normal>() ?: return
         val currentSettings = current.pageState as? StoryEditorPageState.Settings ?: return
         // 更新 UI 设置状态与参考栏红点，并同步已持久化的摘要基线
@@ -1627,7 +1629,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         val failure = uiState.generationState as? StoryGenerationState.Failed ?: return
         val active = mRecoverableGeneration ?: return
         if (failure.recoverablePartial.isBlank() || !saveDraft()) return
-        applyGeneratedResult(active, failure.recoverablePartial)
+        applyGeneratedResult(active)
     }
 
     /**
@@ -2334,7 +2336,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             publishStreamingPreview(active)
             // 标记进入结果落库应用阶段
             applyingResult = true
-            applyGeneratedResult(active, active.partialText)
+            applyGeneratedResult(active)
         } catch (error: CancellationException) {
             // 捕获取消信号，缓存被中断的快照以供收尾挽救
             mCancelledGeneration = active.copy(partialText = generatedText.toString())
@@ -2484,7 +2486,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         // 在 NonCancellable 下安全提交已接收到的局部生成结果
         withContext(NonCancellable) {
             try {
-                applyGeneratedResult(stopped, stopped.partialText)
+                applyGeneratedResult(stopped)
             } catch (_: Exception) {
                 showGenerationFailure(stopped, StoryGenerationFailure.ApplyResult)
             }
@@ -2531,15 +2533,11 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
      * - 若成功，构造 [StoryUndoEntry] 并记录入撤销历史 [StoryEditHistory]；
      * - 更新内存版本号、草稿镜像、实体字段及文档流。
      *
-     * @param active 生成快照
-     * @param rawResult 原始生成结果字符串
+     * @param active 保留原始续写文本的生成快照，恢复时仍按本轮规则处理。
      */
-    private suspend fun applyGeneratedResult(
-        active: ActiveStoryGeneration,
-        rawResult: String,
-    ) {
-        // 清洗并格式化续写文本
-        val sanitizedResult = mStoryOutputSanitizer.sanitize(rawResult)
+    private suspend fun applyGeneratedResult(active: ActiveStoryGeneration) {
+        // 每次尝试都从原文开始，避免重复插入时对上次的替换结果再次执行 Source。
+        val sanitizedResult = mStoryOutputSanitizer.sanitize(active.partialText)
         val processed = active.transformContinuation(sanitizedResult, RegexExecutionMode.Source)
         val result = prepareStoryContinuationText(active.sourceContent, processed)
         // 空结果按失败处理
@@ -2577,7 +2575,8 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         // 插入可恢复片段时草稿可能已更新，提交冲突后保留当前正文及其字数。
         if (applied == null) {
             clearStreamingPreview()
-            mRecoverableGeneration = active.copy(partialText = result).withoutReasoning()
+            // 恢复快照保留原文，供用户复制的界面文本使用本次处理结果。
+            mRecoverableGeneration = active.withoutReasoning()
             val current = getOrNull<StoryEditorUiState.Normal>() ?: return
             current.copy(
                 contentState = current.contentState.copy(
@@ -2612,6 +2611,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         mWorldInfoStates = applied.worldInfoStates
         mStory = mStory?.copy(
             revision = applied.storyRevision,
+            latestTime = applied.latestTime,
             worldInfoGenerationStep = applied.worldInfoGenerationStep,
         )
         mChapter = mChapter?.copy(
@@ -2689,6 +2689,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         mWorldInfoStates = reverted.worldInfoStates
         mStory = mStory?.copy(
             revision = reverted.storyRevision,
+            latestTime = reverted.latestTime,
             worldInfoGenerationStep = entry.previousWorldInfoGenerationStep,
         )
         mChapter = mChapter?.copy(
@@ -2769,6 +2770,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         mWorldInfoStates = applied.worldInfoStates
         mStory = mStory?.copy(
             revision = applied.storyRevision,
+            latestTime = applied.latestTime,
             worldInfoGenerationStep = applied.worldInfoGenerationStep,
         )
         mChapter = mChapter?.copy(
@@ -2979,12 +2981,12 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
             updateSaveState(StorySaveState.Conflict)
             return@withLock false
         }
-        // 保存成功，版本号自增并同步持久化镜像
+        // 版本与活跃时间必须同步，否则从正则页返回时会把本次保存误判成外部编辑。
         mStoryRevision = saved.storyRevision
         mRevision = saved.chapterRevision
         mPersistedDraftVersion = versionToSave
         mPersistedGuidance = guidanceToSave
-        mStory = mStory?.copy(revision = saved.storyRevision)
+        mStory = mStory?.copy(revision = saved.storyRevision, latestTime = saved.latestTime)
         mChapter = mChapter?.copy(
             content = contentToSave,
             continuationGuidance = guidanceToSave,

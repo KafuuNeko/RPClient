@@ -192,6 +192,18 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         return saveInternal(target, draft, ref, expectedRevision, evidence, floorMessageId)
     }
 
+    /**
+     * 在同一事务内校验记忆身份，保存内容、修订和证据。
+     * - 既有记录通过条件更新防止过期编辑覆盖新版本。
+     * - 区分用户编辑与工具写入，保留后续楼层撤回所需的来源。
+     * @param target 记忆所属范围。
+     * @param draft 待保存的内容与受众。
+     * @param ref 既有记忆引用，新建时为空。
+     * @param expectedRevision 编辑开始时的修订号。
+     * @param agentEvidence 工具写入提供的证据。
+     * @param floorMessageId 工具写入对应的消息楼层。
+     * @return 持久化后的记忆条目。
+     */
     private suspend fun saveInternal(
         target: MemoryTarget, draft: MemoryDraft, ref: MemoryRef?, expectedRevision: Long,
         agentEvidence: List<MemorySourceFields>? = null,

@@ -46,6 +46,10 @@ import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyPreparer
 import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
+import me.kafuuneko.rpclient.libs.llm.adapter.ConversationFlowFixture.Fixture
+import me.kafuuneko.rpclient.libs.llm.adapter.ConversationFlowFixture.LocalModelServer
+import me.kafuuneko.rpclient.libs.llm.adapter.ConversationFlowFixture.await
+import me.kafuuneko.rpclient.libs.llm.adapter.ConversationFlowFixture.withFixture
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_LLM_MAX_TOKENS
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
@@ -267,7 +271,7 @@ class ImageConversationFlowTest {
                     .update(main.copy(imageInputSetting = ImageInputSetting.Unsupported))
                 AppModel.currentLLMProvider = main.id
                 AppModel.imageCaptionLLMProvider = visionId
-                vision.answerImage = ::describeFixtureImage
+                vision.answerChatCompletion = ::describeFixtureImage
                 presets.savePrompt(preset, 1, PromptType.ImageCaptionPrompt, "Describe fixture")
                 presets.savePrompt(
                     preset,
@@ -379,10 +383,10 @@ class ImageConversationFlowTest {
         assertEquals("Manual", state?.text)
         // 复现推理已用完输出预算的响应。失败不清空草稿，日志保留原因并移除图片载荷。
         val previousDebug = AppModel.debugModeEnabled
-        val previousAnswer = vision.answerImage
+        val previousAnswer = vision.answerChatCompletion
         try {
             AppModel.debugModeEnabled = true
-            vision.answerImage = {
+            vision.answerChatCompletion = {
                 """{"choices":[{"message":{"content":"","reasoning_content":"thinking"},"finish_reason":"length"}]}"""
             }
             dispatch(CaptionAction.ConfirmRecognition(true))
@@ -398,7 +402,7 @@ class ImageConversationFlowTest {
             assertTrue(logs.getResponseJson(latest.id).orEmpty().contains("length"))
         } finally {
             AppModel.debugModeEnabled = previousDebug
-            vision.answerImage = previousAnswer
+            vision.answerChatCompletion = previousAnswer
         }
         dispatch(CaptionAction.ConfirmRecognition(true))
         dispatch(CaptionAction.Recognize)
@@ -2441,8 +2445,23 @@ class ImageConversationFlowTest {
         }
     }
 
+    /** 只截取本测试创建的合成对话，供布局验收。 */
+    private fun screenshot(name: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        val target = File(instrumentation.targetContext.getExternalFilesDir(null), name)
+        instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->
+            target.outputStream()
+                .use { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output) }
+            bitmap.recycle()
+        }
+    }
+}
+
+/** 共享本机模型、临时角色和真实页面的测试环境，各用例退出时恢复原有偏好。 */
+internal object ConversationFlowFixture {
     /** 等待异步状态并保留失败阶段，避免超时只能定位到协程调度器。 */
-    private suspend fun await(
+    internal suspend fun await(
         description: String = "state update",
         condition: suspend () -> Boolean
     ) {
@@ -2455,20 +2474,8 @@ class ImageConversationFlowTest {
         }
     }
 
-    /** 只截取本测试创建的合成对话，供布局验收。 */
-    private fun screenshot(name: String) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.waitForIdleSync()
-        val target = File(instrumentation.targetContext.getExternalFilesDir(null), name)
-        instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->
-            target.outputStream()
-                .use { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output) }
-            bitmap.recycle()
-        }
-    }
-
     /** 测试仅创建并清理自己拥有的实体，所有偏好在 finally 中恢复。 */
-    private suspend fun withFixture(
+    internal suspend fun withFixture(
         protocol: LLMProviderProtocol = LLMProviderProtocol.OpenAICompatible,
         contextTokens: Int = 100_000,
         block: suspend (Fixture) -> Unit,
@@ -2596,13 +2603,13 @@ class ImageConversationFlowTest {
         }
     }
 
-    private data class Fixture(
+    internal data class Fixture(
         val context: Context, val db: AppDatabase,
         val characters: List<Long>, val server: LocalModelServer, val image: File,
     )
 
     /** 只监听设备回环地址，返回固定文本并记录合成测试请求。 */
-    private class LocalModelServer : AutoCloseable {
+    internal class LocalModelServer : AutoCloseable {
         private val socket = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
         val port: Int get() = socket.localPort
         val requests = CopyOnWriteArrayList<String>()
@@ -2623,7 +2630,7 @@ class ImageConversationFlowTest {
         var chatCompletionResponse: String? = null
 
         val responseAtRequest = ConcurrentHashMap<Int, String>()
-        var answerImage: ((JSONObject) -> String)? = null
+        var answerChatCompletion: ((JSONObject) -> String)? = null
 
         @Volatile
         var stallAfterDelta: String? = null
@@ -2694,7 +2701,7 @@ class ImageConversationFlowTest {
                             route == "POST /responses HTTP/1.1" ->
                                 responsesReply(filtered = requests.size == filterResponsesAtRequest)
 
-                            else -> answerImage?.invoke(JSONObject(requests.last()))
+                            else -> answerChatCompletion?.invoke(JSONObject(requests.last()))
                                 ?: responseAtRequest[requests.size] ?: chatCompletionResponse
                                 ?: response
                         }
@@ -2745,6 +2752,7 @@ class ImageConversationFlowTest {
             ).joinToString(separator = "\n\n", postfix = "\n\n") { "data: $it" }
         }
 
+        /** 释放回环端口，并等待工作线程结束。 */
         override fun close() {
             socket.close()
             worker.join(1000)

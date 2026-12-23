@@ -331,6 +331,15 @@ private class Projection(private val mRoot: JsonObject) {
     private var mNodes: Int = 0
     val schema: ToolSchema = ToolSchemaCodec.decode(project(mRoot, 1, "", reachable = true))
 
+    /**
+     * 递归展开本地引用并将 MCP 参数定义转换为工具支持的结构。
+     * - 引用与联合分支共享深度和节点限制，只有可定位的标量字段参与请求头映射。
+     * @param node 当前参数定义。
+     * @param depth 当前递归深度。
+     * @param path 参数在请求对象内的路径。
+     * @param reachable 当前路径是否允许提取请求头标注。
+     * @return 规范化后的参数定义。
+     */
     private fun project(
         node: JsonObject,
         depth: Int,
@@ -427,6 +436,14 @@ private class Projection(private val mRoot: JsonObject) {
         return result
     }
 
+    /**
+     * 逐个校验联合类型分支，将可空单类型与多类型分别转换。
+     * @param node 联合类型所在的定义。
+     * @param unionKey 声明分支的关键字。
+     * @param depth 当前递归深度。
+     * @param path 参数路径。
+     * @return 适用于公共工具模型的可空类型或通用类型。
+     */
     private fun projectUnion(
         node: JsonObject,
         unionKey: String,

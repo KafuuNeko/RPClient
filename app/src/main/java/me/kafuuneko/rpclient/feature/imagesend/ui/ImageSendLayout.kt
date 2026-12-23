@@ -369,6 +369,7 @@ private fun ImageSendHelpSectionCard(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // 背景与边框使用弹窗表面色，跟随页面的透明度设置。
     AppSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -384,6 +385,7 @@ private fun ImageSendHelpSectionCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // 固定分区标题的层级，具体说明沿用调用方提供的排版。
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelLarge,
@@ -436,13 +438,16 @@ private fun formatProviderSummary(provider: ProviderPickerDialogItem): String {
         .joinToString(separator = " · ")
 }
 
+/** 预览自定义图片压缩与自动描述同时开启时的设置页。 */
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun ImageSendLayoutPreview() {
+    // 固定配色，便于对比自定义压缩模式的控件状态。
     AppTheme(dynamicColor = false) {
         ImageSendLayout(
             uiState = ImageSendUiState.Normal(
                 mode = ImageSendMode.Custom,
+                // 开启描述并沿用全局模型，覆盖没有单独选择模型时的显示。
                 captions = ImageCaptionSettingsState(
                     enabled = true,
                     selectedProviderId = 0L,

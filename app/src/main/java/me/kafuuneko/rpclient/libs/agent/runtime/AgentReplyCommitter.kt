@@ -205,6 +205,13 @@ class AgentReplyCommitter(
         return persistBody(plan.input, accepted)
     }
 
+    /**
+     * 将已校验的正文及世界书快照提交到目标会话。
+     * - 原位替换复核目标归属，提案和检查点由调用方处理。
+     * @param input 本轮会话、角色及脚本快照。
+     * @param accepted 已清洗并通过正文校验的回复。
+     * @return 实际写入的消息主键。
+     */
     private suspend fun persistBody(input: AgentTurnInput, accepted: String): Long {
         // 只复用原消息规则，不处理提案、网络或检查点文件。
         return when (val conversation = input.conversation) {
@@ -229,12 +236,12 @@ class AgentReplyCommitter(
                                 ?.takeIf { it.sessionId == conversation.id })
                     check(
                         mGroups.replaceLatestReply(
-                            original,
-                            accepted,
+                            original = original,
+                            content = accepted,
                             scripts = input.scripts,
+                            worldInfoStateJson = input.worldInfoStateJson,
                         )
                     ) { "Group reply changed before commit" }
-                    mGroups.updateWorldInfoState(conversation.id, input.worldInfoStateJson)
                     replacing
                 } else mGroups.createMessage(
                     conversation.id,

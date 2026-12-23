@@ -4,6 +4,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -339,6 +340,56 @@ class GroupChatRepositorySummaryTest {
         assertEquals(original, repository.getMessageById(id))
         assertEquals("new", repository.getMessageById(later)?.content)
         assertEquals("saved", repository.getGroupChatData(sessionId)?.summary?.content)
+    }
+
+    /** 世界书快照写入失败时，普通回复与末条重生成均不能留下半次提交。 */
+    @Test
+    fun worldInfoFailureRollsBackBothGroupReplyPaths() = runBlocking {
+        val id = repository.createMessage(
+            sessionId = sessionId,
+            source = GroupChatMessage.Source.Character,
+            content = "",
+            speakerCharacterId = 1L,
+            speakerNameSnapshot = "Alice",
+        )
+        val before = requireNotNull(repository.getSessionById(sessionId)).worldInfoStateJson
+        val accepted = """{"step":1}"""
+        val rejected = """{"step":2}"""
+        // 只在本用例的内存库中拒绝指定快照，确保异常发生在正文写入之后。
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER reject_snapshot BEFORE UPDATE OF worldInfoStateJson ON group_chat_sessions
+            WHEN NEW.worldInfoStateJson = '$rejected'
+            BEGIN SELECT RAISE(ABORT, 'Rejected test snapshot'); END
+            """.trimIndent()
+        )
+        val failedWrite = runCatching {
+            repository.finishPlaceholder(
+                id = id, content = "First", scripts = emptyList(), worldInfoStateJson = rejected,
+            )
+        }
+        assertTrue(failedWrite.exceptionOrNull() is SQLiteException)
+        assertEquals("", repository.getMessageById(id)?.content)
+        assertEquals(before, repository.getSessionById(sessionId)?.worldInfoStateJson)
+
+        // 成功写入后再次制造冲突，旧正文、旧摘要和旧快照应一起保留。
+        val original = requireNotNull(
+            repository.finishPlaceholder(
+                id = id, content = "First", scripts = emptyList(), worldInfoStateJson = accepted,
+            )
+        )
+        repository.saveSummary(sessionId, "First summary", id)
+        val failedReplacement = runCatching {
+            repository.replaceLatestReply(
+                original = original,
+                content = "Second",
+                worldInfoStateJson = rejected
+            )
+        }
+        assertTrue(failedReplacement.exceptionOrNull() is SQLiteException)
+        assertEquals(original, repository.getMessageById(id))
+        assertEquals(accepted, repository.getSessionById(sessionId)?.worldInfoStateJson)
+        assertEquals("First summary", repository.getGroupChatData(sessionId)?.summary?.content)
     }
 
     /** 重生成使用替换前的历史，失败或旧请求迟到时不能覆盖用户已编辑的回复。 */

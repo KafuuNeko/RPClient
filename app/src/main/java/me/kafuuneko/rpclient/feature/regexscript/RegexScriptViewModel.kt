@@ -183,6 +183,7 @@ class RegexScriptViewModel :
     @UiIntentObserver(RegexScriptUiIntent.Manage::class)
     private fun onManage(intent: RegexScriptUiIntent.Manage) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        // 复制时提供可编辑的新名称，重命名则沿用原名。
         val defaultName = when (intent.action) {
             GroupAction.Copy -> intent.group?.name
                 ?.takeIf { it.isNotBlank() }
@@ -191,6 +192,7 @@ class RegexScriptViewModel :
 
             else -> intent.group?.name.orEmpty()
         }
+        // 先保留操作目标和名称草稿，等待用户确认后再修改组。
         state.copy(
             dialogState = RegexScriptDialogState.GroupForm(
                 action = intent.action,
@@ -318,12 +320,14 @@ class RegexScriptViewModel :
         val type = state.settings?.target?.type ?: return
         val single = state.isSingleBinding
         val previouslyChosen = state.chosen
+        // 单绑定允许取消选择，多选则按用户添加顺序保留执行顺序。
         val chosen = when {
             single && intent.id in previouslyChosen -> previouslyChosen
             single -> listOf(intent.id)
             intent.id in previouslyChosen -> previouslyChosen - intent.id
             else -> previouslyChosen + intent.id
         }
+        // 角色更换绑定时不能把旧组的执行授权带给新组。
         val switchedCharacterBinding =
             type == RegexOwnerType.Character && chosen != previouslyChosen
         val nextEnabled = if (switchedCharacterBinding) false else state.enabled
@@ -351,6 +355,7 @@ class RegexScriptViewModel :
     @UiIntentObserver(RegexScriptUiIntent.ShiftGroup::class)
     private suspend fun onShiftGroup(intent: RegexScriptUiIntent.ShiftGroup) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        // 全局组固定在首位，宿主页仅调整手选组的相对顺序。
         val ids = (if (state.settings == null) {
             state.groups.drop(1).map { it.id }
         } else {
@@ -360,6 +365,7 @@ class RegexScriptViewModel :
         val to = from + intent.offset
         if (from < 0 || to !in ids.indices) return
         ids.add(to, ids.removeAt(from))
+        // 宿主排序留在草稿中，组库排序需要立即保存并刷新列表。
         if (state.settings != null) {
             state.copy(chosen = ids).setup()
         } else {
@@ -548,11 +554,13 @@ class RegexScriptViewModel :
     private suspend fun onConfirmBatchDeleteScripts() {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         val target = state.targetOrNull() ?: return
+        // 固定确认时的行号集合，避免同名条目被误删。
         val idsToDelete = state.selected
         if (idsToDelete.isEmpty()) return
         val deleted =
             mutateScripts(target) { current -> current.filterNot { it.rowId in idsToDelete } }
         if (!deleted) return
+        // 写入期间若已离开目标组，不清空新页面的选择。
         getOrNull<RegexScriptUiState.Normal>()
             ?.takeIf { it.targetOrNull() == target }
             ?.copy(
@@ -1049,6 +1057,7 @@ class RegexScriptViewModel :
         draft: RegexScriptDraft,
         isCreate: Boolean,
     ) {
+        // 切换脚本前取消旧草稿的试跑，避免迟到的结果写入新编辑器。
         mSingleTestJob?.cancel()
         val editorState = RegexScriptEditorState(
             draft = draft,
@@ -1061,6 +1070,7 @@ class RegexScriptViewModel :
                 input = mLastEditorTestInput,
             ),
         )
+        // 编辑器与操作弹窗互斥，切换时一起收起弹窗。
         state.copy(
             editor = editorState,
             dialogState = RegexScriptDialogState.None,
@@ -1073,12 +1083,15 @@ class RegexScriptViewModel :
         test: RegexSingleTestState,
         immediate: Boolean = false,
     ) {
+        // 连续输入只保留最后一次试跑，手动测试跳过等待。
         mSingleTestJob?.cancel()
         mSingleTestJob = viewModelScope.launch {
             if (!immediate) delay(SINGLE_TEST_DEBOUNCE_MS)
+            // 在后台执行匹配和替换，避免长输入阻塞编辑。
             val evaluated = withContext(Dispatchers.Default) {
                 evaluateSingleScript(draft, test)
             }
+            // 只向仍在展开且草稿未变的测试区回写。
             val latest = getOrNull<RegexScriptUiState.Normal>() ?: return@launch
             val editor = latest.editor ?: return@launch
             if (editor.draft != draft || !editor.test.expanded) return@launch
@@ -1223,6 +1236,7 @@ class RegexScriptViewModel :
         state: RegexScriptUiState.Normal,
         debugger: RegexDebuggerState,
     ): List<ScopedRegexScript> {
+        // 单组调试按编辑列表的当前顺序运行，不附加宿主的自动来源。
         val group = state.group
         if (group != null) {
             return state.scripts.map { script ->
@@ -1234,12 +1248,17 @@ class RegexScriptViewModel :
                 )
             }
         }
+        // 宿主调试采用未保存的选择和开关，与当前设置预览保持一致。
         val settings = state.settings ?: return emptyList()
         val snapshot = mRepository.previewSnapshot(settings, state.chosen, state.enabled)
         return when (settings.target.type) {
             RegexOwnerType.Chat -> snapshot.forSpeaker(snapshot.characters.keys.singleOrNull())
-            RegexOwnerType.Group -> snapshot.forSpeaker(debugger.options.speaker)
+            RegexOwnerType.Group -> snapshot.forSpeaker(
+                debugger.options.speaker.takeIf { debugger.usesGroupSpeaker },
+            )
+
             RegexOwnerType.Story -> {
+                // 故事根据原始测试文本激活角色，替换后的内容不参与选人。
                 val candidates = mStories.getStoryCharacterCandidates(settings.target.id)
                 val activeCharacterIds = mActivator.activate(candidates, debugger.input)
                     .map { activated -> activated.candidate.character.id }
@@ -1252,6 +1271,7 @@ class RegexScriptViewModel :
 
     /** 校验各必填字段、深度范围和正则语法，精确映射到对应字段错误槽。 */
     private fun validateDraft(draft: RegexScriptDraft): RegexDraftValidation {
+        // 独立收集各字段的错误，便于编辑器同时标注多处输入问题。
         val nameError = if (draft.scriptName.isBlank()) {
             mContext.getString(R.string.regex_name_required)
         } else {
@@ -1262,6 +1282,7 @@ class RegexScriptViewModel :
         } else {
             null
         }
+        // 空白深度表示不限制，非空值需能解析且上下界顺序有效。
         val minDepth = draft.minDepth.trim().takeIf { it.isNotEmpty() }
         val maxDepth = draft.maxDepth.trim().takeIf { it.isNotEmpty() }
         val minInt = minDepth?.toIntOrNull()
@@ -1274,6 +1295,7 @@ class RegexScriptViewModel :
         } else {
             null
         }
+        // 与正式执行复用同一个编译器，避免编辑器接受无法执行的表达式。
         val findRegexError = when {
             draft.findRegex.isBlank() -> mContext.getString(R.string.regex_find_required)
             mEngine.validate(draft.toScript()) != null ->
@@ -1296,6 +1318,7 @@ class RegexScriptViewModel :
         var inactiveCount = 0
         var macroCount = 0
         var invalidPatternCount = 0
+        // 各项互斥统计，含查找宏的规则等到实际上下文可用时再校验。
         result.scripts.forEach { script ->
             when {
                 script.disabled -> disabledCount += 1
@@ -1307,6 +1330,7 @@ class RegexScriptViewModel :
                 else -> enabledCount += 1
             }
         }
+        // 把无法解码的条目与已导入但暂时不能运行的规则分开提示。
         return RegexImportStats(
             enabledCount = enabledCount,
             disabledCount = disabledCount,

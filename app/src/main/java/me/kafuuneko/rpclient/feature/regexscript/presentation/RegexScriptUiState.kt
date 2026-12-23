@@ -208,7 +208,15 @@ data class RegexDebuggerState(
     val advancedExpanded: Boolean = false,
     val result: RegexDebugResult? = null,
     val isRunning: Boolean = false,
-)
+) {
+    /** 用户发送、编辑和展示只走公共链。生成 Prompt 时，用户历史仍随发言者选择角色组。 */
+    val usesGroupSpeaker: Boolean
+        get() = when (placement) {
+            RegexPlacement.SlashCommand -> false
+            RegexPlacement.UserInput -> mode == RegexExecutionMode.Prompt
+            else -> true
+        }
+}
 
 /** 导入文件预检后的结构化分类计数。 */
 data class RegexImportStats(

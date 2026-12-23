@@ -229,6 +229,11 @@ internal class McpClient(
         mSseSession = null
     }
 
+    /**
+     * 为流式 HTTP 连接协商 MCP 版本。
+     * - 优先使用无状态发现，仅在服务明确不兼容时切换到初始化握手。
+     * - 握手不复用旧会话，避免新连接继承过期状态。
+     */
     private suspend fun connectStreamableHttp() {
         var preferred = HANDSHAKE_VERSIONS.first()
         // 优先尝试 2026-07-28 无状态发现接口，不兼容时回退至标准 initialize 握手。
@@ -440,6 +445,15 @@ internal class McpClient(
         }
     }
 
+    /**
+     * 按已协商的传输方式发送调用，校验响应并更新会话。
+     * - 等待结果时允许处理协议支持的服务端请求。
+     * @param method 请求方法。
+     * @param params 本次调用参数。
+     * @param mirrors 需要同步写入 HTTP 请求头的元数据。
+     * @param maxResponseBytes 允许读取的响应字节上限。
+     * @return 与请求匹配的结果对象。
+     */
     private suspend fun rpc(
         method: String,
         params: JsonObject,

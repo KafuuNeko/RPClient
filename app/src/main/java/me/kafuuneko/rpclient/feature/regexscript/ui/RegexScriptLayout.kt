@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
@@ -172,6 +173,7 @@ private fun RegexGroupLibraryScreen(
     state: RegexScriptUiState.Normal,
     emitIntent: (RegexScriptUiIntent) -> Unit,
 ) {
+    // 全局组独立置顶，普通组的排序边界使用未筛选的完整列表。
     val globalGroup = state.groups.firstOrNull { it.id == 0L }
     val normalGroups = remember(state.visibleGroups) {
         state.visibleGroups.filter { it.id > 0L }
@@ -213,6 +215,7 @@ private fun RegexGroupLibraryScreen(
             PageLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
+        // 设置入口与分组使用稳定的列表键，搜索时不改变各区域身份。
         RpLazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -224,77 +227,110 @@ private fun RegexGroupLibraryScreen(
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "stream_setting") {
-                RpSettingsGroup {
-                    RpSettingsSwitchTile(
-                        title = stringResource(R.string.regex_stream_title),
-                        subtitle = stringResource(R.string.regex_stream_subtitle),
-                        icon = Icons.Rounded.Bolt,
-                        iconColor = AccentSkyColor,
-                        iconContainerColor = AccentSkyColor.copy(alpha = 0.14f),
-                        checked = state.enabled,
-                        onCheckedChange = { enabled ->
-                            emitIntent(RegexScriptUiIntent.SetEnabled(enabled))
-                        },
-                    )
-                }
-            }
+            groupLibraryHeader(
+                state = state,
+                globalGroup = globalGroup,
+                showSearch = allNormalIds.isNotEmpty(),
+                emitIntent = emitIntent,
+            )
+            customGroupItems(
+                state = state,
+                normalGroups = normalGroups,
+                allNormalIds = allNormalIds,
+                emitIntent = emitIntent,
+            )
+        }
+    }
+}
 
-            if (globalGroup != null) {
-                item(key = "global_group_hero") {
-                    GlobalGroupHeroCard(
-                        group = globalGroup,
-                        onClick = { emitIntent(RegexScriptUiIntent.OpenGroup(0L)) },
-                    )
-                }
-            }
+/** 在自建组之前固定展示全局设置与搜索入口。 */
+private fun LazyListScope.groupLibraryHeader(
+    state: RegexScriptUiState.Normal,
+    globalGroup: RegexGroupInfo?,
+    showSearch: Boolean,
+    emitIntent: (RegexScriptUiIntent) -> Unit,
+) {
+    item(key = "stream_setting") {
+        RpSettingsGroup {
+            RpSettingsSwitchTile(
+                title = stringResource(R.string.regex_stream_title),
+                subtitle = stringResource(R.string.regex_stream_subtitle),
+                icon = Icons.Rounded.Bolt,
+                iconColor = AccentSkyColor,
+                iconContainerColor = AccentSkyColor.copy(alpha = 0.14f),
+                checked = state.enabled,
+                onCheckedChange = { enabled ->
+                    emitIntent(RegexScriptUiIntent.SetEnabled(enabled))
+                },
+            )
+        }
+    }
 
-            item(key = "library_header") {
-                RpSectionHeader(
-                    title = stringResource(R.string.regex_custom_groups_title),
-                    action = stringResource(R.string.create),
-                    onAction = { emitIntent(RegexScriptUiIntent.Manage(GroupAction.Create)) },
-                )
-            }
+    // 全局组不参与下方的自建组搜索和排序。
+    if (globalGroup != null) {
+        item(key = "global_group_hero") {
+            GlobalGroupHeroCard(
+                group = globalGroup,
+                onClick = { emitIntent(RegexScriptUiIntent.OpenGroup(0L)) },
+            )
+        }
+    }
 
-            if (allNormalIds.isNotEmpty()) {
-                item(key = "library_search") {
-                    RegexSearchBar(
-                        query = state.query,
-                        placeholder = stringResource(R.string.regex_search_groups_placeholder),
-                        onQueryChange = { text -> emitIntent(RegexScriptUiIntent.Search(text)) },
-                    )
-                }
-            }
+    item(key = "library_header") {
+        RpSectionHeader(
+            title = stringResource(R.string.regex_custom_groups_title),
+            action = stringResource(R.string.create),
+            onAction = { emitIntent(RegexScriptUiIntent.Manage(GroupAction.Create)) },
+        )
+    }
 
-            if (allNormalIds.isEmpty()) {
-                item(key = "empty_groups") {
-                    EmptyCustomGroupsCard(
-                        transferInProgress = state.transferInProgress,
-                        emitIntent = emitIntent,
-                    )
-                }
-            } else if (normalGroups.isEmpty()) {
-                item(key = "empty_search") {
-                    Text(
-                        text = stringResource(R.string.regex_no_matching_groups),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 20.dp),
-                    )
-                }
-            } else {
-                items(items = normalGroups, key = { "group-${it.id}" }) { group ->
-                    val canReorder = state.query.isBlank() && allNormalIds.size > 1
-                    LibraryGroupCard(
-                        group = group,
-                        duplicateNames = state.duplicateGroupNames,
-                        canMoveUp = canReorder && group.id != allNormalIds.first(),
-                        canMoveDown = canReorder && group.id != allNormalIds.last(),
-                        emitIntent = emitIntent,
-                    )
-                }
-            }
+    // 根据完整列表决定是否保留搜索入口，零匹配时用户仍能清空查询。
+    if (showSearch) {
+        item(key = "library_search") {
+            RegexSearchBar(
+                query = state.query,
+                placeholder = stringResource(R.string.regex_search_groups_placeholder),
+                onQueryChange = { text -> emitIntent(RegexScriptUiIntent.Search(text)) },
+            )
+        }
+    }
+}
+
+/** 按组主键展示筛选结果与可用的排序操作。 */
+private fun LazyListScope.customGroupItems(
+    state: RegexScriptUiState.Normal,
+    normalGroups: List<RegexGroupInfo>,
+    allNormalIds: List<Long>,
+    emitIntent: (RegexScriptUiIntent) -> Unit,
+) {
+    // 区分从未创建普通组和搜索无匹配，避免误导用户重复创建。
+    if (allNormalIds.isEmpty()) {
+        item(key = "empty_groups") {
+            EmptyCustomGroupsCard(
+                transferInProgress = state.transferInProgress,
+                emitIntent = emitIntent,
+            )
+        }
+    } else if (normalGroups.isEmpty()) {
+        item(key = "empty_search") {
+            Text(
+                text = stringResource(R.string.regex_no_matching_groups),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 20.dp),
+            )
+        }
+    } else {
+        items(items = normalGroups, key = { "group-${it.id}" }) { group ->
+            // 搜索结果缺少完整相邻关系，只有无筛选时才允许调整顺序。
+            val canReorder = state.query.isBlank() && allNormalIds.size > 1
+            LibraryGroupCard(
+                group = group,
+                duplicateNames = state.duplicateGroupNames,
+                canMoveUp = canReorder && group.id != allNormalIds.first(),
+                canMoveDown = canReorder && group.id != allNormalIds.last(),
+                emitIntent = emitIntent,
+            )
         }
     }
 }
@@ -305,6 +341,7 @@ private fun GlobalGroupHeroCard(
     group: RegexGroupInfo,
     onClick: () -> Unit,
 ) {
+    // 全局组只提供编辑入口，不参与普通组的排序和删除。
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
@@ -329,6 +366,7 @@ private fun GlobalGroupHeroCard(
                 containerColor = AccentIndigoColor.copy(alpha = 0.14f),
             )
             Spacer(modifier = Modifier.width(12.dp))
+            // 标题与覆盖范围说明放在同一信息区，保留右侧跳转空间。
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -362,8 +400,6 @@ private fun LibraryGroupCard(
     canMoveDown: Boolean,
     emitIntent: (RegexScriptUiIntent) -> Unit,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = { emitIntent(RegexScriptUiIntent.OpenGroup(group.id)) },
@@ -386,6 +422,7 @@ private fun LibraryGroupCard(
                 iconSize = 20.dp,
             )
             Spacer(modifier = Modifier.width(12.dp))
+            // 同名组需要附带本地标识，便于辨认正在操作的对象。
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -405,86 +442,95 @@ private fun LibraryGroupCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = stringResource(R.string.more),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    if (canMoveUp) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.move_up)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.ArrowUpward, contentDescription = null)
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                emitIntent(RegexScriptUiIntent.ShiftGroup(group.id, -1))
-                            },
-                        )
-                    }
-                    if (canMoveDown) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.move_down)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.ArrowDownward, contentDescription = null)
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                emitIntent(RegexScriptUiIntent.ShiftGroup(group.id, 1))
-                            },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.rename)) },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            emitIntent(RegexScriptUiIntent.Manage(GroupAction.Rename, group))
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.copy)) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            emitIntent(RegexScriptUiIntent.Manage(GroupAction.Copy, group))
-                        },
-                    )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = stringResource(R.string.delete),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            emitIntent(RegexScriptUiIntent.Manage(GroupAction.Delete, group))
-                        },
-                    )
-                }
-            }
+            GroupActionsMenu(
+                group = group,
+                canMoveUp = canMoveUp,
+                canMoveDown = canMoveDown,
+                emitIntent = emitIntent,
+            )
         }
     }
 }
 
+/** 显示当前组可用的排序与管理操作。 */
+@Composable
+private fun GroupActionsMenu(
+    group: RegexGroupInfo,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    emitIntent: (RegexScriptUiIntent) -> Unit
+) {
+    // 菜单展开状态只属于当前卡片，实际变更交给页面处理。
+    var menuExpanded by remember { mutableStateOf(false) }
+    fun select(intent: RegexScriptUiIntent) {
+        menuExpanded = false
+        emitIntent(intent)
+    }
+    Box {
+        IconButton(onClick = { menuExpanded = true }) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.more),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // 按当前可移动方向提供排序动作，操作后收起菜单。
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+        ) {
+            if (canMoveUp) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.move_up)) },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = null)
+                    },
+                    onClick = { select(RegexScriptUiIntent.ShiftGroup(group.id, -1)) },
+                )
+            }
+            if (canMoveDown) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.move_down)) },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.ArrowDownward, contentDescription = null)
+                    },
+                    onClick = { select(RegexScriptUiIntent.ShiftGroup(group.id, 1)) },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.rename)) },
+                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                onClick = { select(RegexScriptUiIntent.Manage(GroupAction.Rename, group)) },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.copy)) },
+                leadingIcon = {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                },
+                onClick = { select(RegexScriptUiIntent.Manage(GroupAction.Copy, group)) },
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = stringResource(R.string.delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                },
+                onClick = { select(RegexScriptUiIntent.Manage(GroupAction.Delete, group)) },
+            )
+        }
+    }
+}
+
+/** 在尚未创建自建组时提供创建和导入入口。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmptyCustomGroupsCard(
@@ -502,6 +548,7 @@ private fun EmptyCustomGroupsCard(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
         ),
     ) {
+        // 空态说明只针对自建组，全局组仍在上方单独展示。
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -524,6 +571,7 @@ private fun EmptyCustomGroupsCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // 创建和导入入口在小屏下可换行，文件传输期间复用忙碌状态。
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -906,6 +954,7 @@ internal fun AppFilterChip(
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
     role: Role = Role.Button,
 ) {
+    // 停用样式优先于选中样式，同时保留选择标记。
     val containerBase = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
         selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
@@ -921,6 +970,7 @@ internal fun AppFilterChip(
         selected -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
     }
+    // 按控件角色选择交互语义，保持辅助功能读出的状态与界面一致。
     val interactionModifier = if (role == Role.Checkbox) {
         Modifier.toggleable(
             value = selected,
@@ -951,6 +1001,7 @@ internal fun AppFilterChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            // 选中时补充图形标记，避免仅通过颜色区分。
             if (selected) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
@@ -987,6 +1038,7 @@ private fun EmptyScriptsCard(
             .fillMaxWidth()
             .padding(vertical = 8.dp),
     ) {
+        // 组已存在但没有条目时，保留当前组上下文。
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1006,6 +1058,7 @@ private fun EmptyScriptsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(2.dp))
+            // 允许从文件导入或手动创建，文件操作期间按传输状态限制交互。
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -21,6 +21,12 @@ object ToolSchemaCodec {
     internal fun decode(value: JsonObject): ToolSchema =
         decodeNode(value, 1).also(ToolSchemaValidator::validateDefinition)
 
+    /**
+     * 递归校验并解码参数定义，拒绝未支持的关键字与错误类型。
+     * @param value 当前结构节点。
+     * @param depth 从根节点起算的嵌套深度。
+     * @return 可供工具校验和请求构建共享的参数结构。
+     */
     private fun decodeNode(value: JsonObject, depth: Int): ToolSchema {
         require(depth <= ToolSchemaValidator.MAX_DEPTH) { "Tool schema is too complex" }
         val allowed = setOf(

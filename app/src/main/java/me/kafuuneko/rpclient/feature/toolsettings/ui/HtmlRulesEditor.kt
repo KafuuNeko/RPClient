@@ -361,6 +361,7 @@ private fun FieldOperation.hint(): String = when (this) {
     else -> ""
 }
 
+/** 预览搜索结果的链接提取规则及多步字段变换。 */
 @Preview(name = "HtmlRulesEditor - Light", showBackground = true, widthDp = 380)
 @Composable
 private fun HtmlRulesEditorPreview() {
@@ -369,6 +370,7 @@ private fun HtmlRulesEditorPreview() {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 用重复的搜索结果节点预览条目选择与字段提取。
             HtmlRulesEditor(
                 draft = HtmlDraft(
                     item = ".result",
@@ -380,6 +382,7 @@ private fun HtmlRulesEditorPreview() {
                                 selector = "a.result__a",
                                 attribute = "href",
                                 transforms = listOf(
+                                    // 使用连续处理步骤检查变换顺序与长参数的布局。
                                     FieldTransform(FieldOperation.Trim),
                                     FieldTransform(FieldOperation.QueryParam, "uddg"),
                                 ),

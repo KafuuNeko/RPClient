@@ -906,11 +906,13 @@ private fun formatSummaryOverview(state: MainSummaryOverviewState): String {
     }
 }
 
+/** 将图片发送模式和描述开关组合为设置页的单行摘要。 */
 @Composable
 private fun formatImageSendSummary(
     settings: ImageSendSettings,
     imageCaptionEnabled: Boolean,
 ): String {
+    // 只有自定义模式需要把用户设置的大小和尺寸上限带入摘要。
     val modeLabel = when (settings.mode) {
         ImageSendMode.Auto -> stringResource(R.string.image_send_auto)
         ImageSendMode.Original -> stringResource(R.string.image_send_original)
@@ -921,6 +923,7 @@ private fun formatImageSendSummary(
             settings.maxHeight.toString(),
         )
     }
+    // 图片描述可与任意发送模式组合，独立决定是否追加说明。
     return if (imageCaptionEnabled) {
         stringResource(R.string.settings_image_send_with_captions, modeLabel)
     } else {

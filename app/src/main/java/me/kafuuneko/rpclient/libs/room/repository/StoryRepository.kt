@@ -78,7 +78,9 @@ data class StoryChapterWriteResult(
     /** 故事级数据用于并发校验的修订版本。 */
     val storyRevision: Long,
     /** 章节正文用于并发校验的修订版本。 */
-    val chapterRevision: Long
+    val chapterRevision: Long,
+    /** 本次事务实际写入的活跃时间，供编辑器同步完整的故事快照。 */
+    val latestTime: Long,
 )
 
 /** 删除章节后必须立即切换到的相邻章节。 */
@@ -121,6 +123,8 @@ data class StoryAppliedEdit(
     val storyRevision: Long,
     /** 章节正文用于并发校验的修订版本。 */
     val chapterRevision: Long,
+    /** 本次事务实际写入的活跃时间，供编辑器同步完整的故事快照。 */
+    val latestTime: Long,
     /** 当前世界书时序推进到的生成轮次。 */
     val worldInfoGenerationStep: Int,
     /** 按条目 ID 保存的世界书时序状态映射。 */
@@ -586,7 +590,11 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         ) return@withTransaction null
         // 推进故事整体修订版本与活跃时间
         advanceStory(story, latestTime)
-        StoryChapterWriteResult(story.revision + 1L, chapter.contentRevision + 1L)
+        StoryChapterWriteResult(
+            storyRevision = story.revision + 1L,
+            chapterRevision = chapter.contentRevision + 1L,
+            latestTime = latestTime,
+        )
     }
 
     /** 校验 Story、章节和世界书快照后，原子提交 AI 结果。 */
@@ -601,6 +609,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
             val story = snapshots.first
             val chapter = snapshots.second
             // 替换正文目标区间
+            val latestTime = System.currentTimeMillis()
             val content = chapter.content.replaceRange(edit.start, edit.end, edit.result)
             val nextStep = edit.nextWorldInfoGenerationStep
                 ?: (story.worldInfoGenerationStep + 1)
@@ -611,7 +620,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
                     storyId = story.id,
                     expectedRevision = chapter.contentRevision,
                     content = content,
-                    latestTime = System.currentTimeMillis(),
+                    latestTime = latestTime,
                 ) == 1,
             )
             check(
@@ -619,7 +628,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
                     storyId = story.id,
                     expectedRevision = story.revision,
                     worldInfoGenerationStep = nextStep,
-                    latestTime = System.currentTimeMillis(),
+                    latestTime = latestTime,
                 ) == 1,
             )
             // 更新关联世界书条目的时序状态
@@ -630,6 +639,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
                 content = content,
                 storyRevision = story.revision + 1L,
                 chapterRevision = chapter.contentRevision + 1L,
+                latestTime = latestTime,
                 worldInfoGenerationStep = nextStep,
                 worldInfoStates = nextRelations.map { storyLorebookEntry -> storyLorebookEntry.toRuntimeState() },
             )
@@ -664,6 +674,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         val relations = mStoryLorebookEntryDao.getByStoryId(storyId)
         if (!relations.matches(previousWorldInfoStates)) return@withTransaction null
         // 恢复原文正文并写库
+        val latestTime = System.currentTimeMillis()
         val content = chapter.content.replaceRange(start, end, replacedText)
         check(
             value = mStoryChapterDao.updateContent(
@@ -671,7 +682,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
                 storyId = storyId,
                 expectedRevision = chapter.contentRevision,
                 content = content,
-                latestTime = System.currentTimeMillis(),
+                latestTime = latestTime,
             ) == 1,
         )
         check(
@@ -679,7 +690,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
                 storyId = storyId,
                 expectedRevision = story.revision,
                 worldInfoGenerationStep = previousWorldInfoGenerationStep,
-                latestTime = System.currentTimeMillis(),
+                latestTime = latestTime,
             ) == 1,
         )
         // 恢复应用前的世界书条目时序状态
@@ -689,6 +700,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
             content = content,
             storyRevision = story.revision + 1L,
             chapterRevision = chapter.contentRevision + 1L,
+            latestTime = latestTime,
             worldInfoGenerationStep = previousWorldInfoGenerationStep,
             worldInfoStates = previousRelations.map { storyLorebookEntry -> storyLorebookEntry.toRuntimeState() },
         )

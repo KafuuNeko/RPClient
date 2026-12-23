@@ -935,20 +935,29 @@ class GroupChatRepository(
         }
     }
 
-    /** 普通流式发言只更新本次创建的空占位，授权撤销时同时移除占位。 */
+    /**
+     * 仅更新本轮的空占位，完整回复与世界书时序一起提交。
+     * @param id 生成前创建的占位主键。
+     * @param content 已执行 Source 的正文。
+     * @param scripts 需要在事务内再次核验的脚本快照。
+     * @param worldInfoStateJson 仅完整生成时提供，中断保留的片段不推进时序。
+     * @return 已保存的消息，目标变化或授权撤销时为空。
+     */
     suspend fun finishPlaceholder(
         id: Long,
         content: String,
-        scripts: List<ScopedRegexScript>
+        scripts: List<ScopedRegexScript>,
+        worldInfoStateJson: String? = null,
     ): GroupChatMessage? =
         mAppDatabase.withTransaction {
             val current = mMessageDao.getMessageById(id) ?: return@withTransaction null
             if (current.content.isNotEmpty()) return@withTransaction null
-            if (!mAppDatabase.hasRegexAccess(scripts)) {
+            if (content.isBlank() || !mAppDatabase.hasRegexAccess(scripts)) {
                 mMessageDao.deleteById(id)
                 return@withTransaction null
             }
             updateMessageContentInternal(id, content, imagesChanged = false)
+            worldInfoStateJson?.let { mSessionDao.updateWorldInfoState(current.sessionId, it) }
             mMessageDao.getMessageById(id)
         }
 
@@ -1012,12 +1021,15 @@ class GroupChatRepository(
      * 在原回复仍位于末尾且未被编辑时提交重生成结果，同时使覆盖旧正文的摘要失效。
      * @param original 用户发起操作时的原回复。
      * @param content 已完成的替换正文。
+     * @param scripts 需要在事务内再次核验的脚本快照。
+     * @param worldInfoStateJson 与新正文匹配的世界书时序快照。
      * @return 是否成功替换。
      */
     suspend fun replaceLatestReply(
         original: GroupChatMessage,
         content: String,
         scripts: List<ScopedRegexScript> = emptyList(),
+        worldInfoStateJson: String? = null,
     ): Boolean =
         mAppDatabase.withTransaction {
             if (!mAppDatabase.hasRegexAccess(scripts)) return@withTransaction false
@@ -1035,6 +1047,8 @@ class GroupChatRepository(
                 mMemory.groupMessageChanged(original.id)
                 mSummaryDao.deleteCovering(original.sessionId, original.id)
             } else updateMessageContentInternal(original.id, content, imagesChanged = false)
+            // 即使两轮文本相同，新的世界书激活结果也可能不同。
+            worldInfoStateJson?.let { mSessionDao.updateWorldInfoState(original.sessionId, it) }
             true
         }
 
@@ -1364,11 +1378,6 @@ class GroupChatRepository(
     /** 保存会话显式启用的世界书条目 ID，并去除重复项。 */
     suspend fun updateSessionLorebookEntryIds(sessionId: Long, entryIds: List<Long>) {
         mSessionDao.updateSessionLorebookEntryIds(sessionId, mGson.toJson(entryIds.distinct()))
-    }
-
-    /** 持久化世界书粘性和冷却等时序状态。 */
-    suspend fun updateWorldInfoState(sessionId: Long, stateJson: String) {
-        mSessionDao.updateWorldInfoState(sessionId, stateJson)
     }
 
     /** 获取尚未被最新摘要覆盖的消息。 */

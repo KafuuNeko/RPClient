@@ -132,9 +132,11 @@ internal suspend fun RegexScriptDao.cloneGroup(sourceId: Long, name: String): Lo
  */
 internal suspend fun AppDatabase.hasRegexAccess(scripts: List<ScopedRegexScript>): Boolean {
     val dao = getRegexScriptDao()
+    // 全局组没有外部绑定，普通组按本地主键一次校验存续状态。
     val groups = scripts.distinctBy { it.groupId }.filter { it.groupId > 0 }
     if (groups.isEmpty()) return true
     if (dao.groups(groups.map { it.groupId }).size != groups.size) return false
+    // 同一组可能来自多个授权来源，去重后仍须逐个复核绑定。
     for (group in groups) {
         for (source in group.sources) {
             val id = source.ownerId

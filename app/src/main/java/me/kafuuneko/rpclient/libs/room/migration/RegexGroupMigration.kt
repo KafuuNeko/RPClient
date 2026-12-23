@@ -60,6 +60,12 @@ object RegexGroupMigration : Migration(6, 7) {
             }
     }
 
+    /**
+     * 将发布版脚本迁入按组存储的新表。
+     * - 保留原有行号和顺序，仅空角色标识归入全局组。
+     * - 逐行核验归属后再移除旧表，映射缺失时由迁移事务回滚。
+     * @param db 当前迁移事务使用的数据库。
+     */
     private fun copyEntries(db: SupportSQLiteDatabase) {
         db.execSQL(
             """

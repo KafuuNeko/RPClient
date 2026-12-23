@@ -50,6 +50,12 @@ class MemoryWriteService(
     suspend fun memoryView(context: ToolExecutionContext): List<JsonObject> =
         memoryView(mData.memories(context), mData.proposals(context.token.runId))
 
+    /**
+     * 在已提交的记忆之上按顺序预演本轮提案，供后续工具读取。
+     * @param entries 当前会话允许读取的记忆。
+     * @param proposals 尚未提交的本轮操作。
+     * @return 带提案标记和预览版本的临时记忆列表。
+     */
     private fun memoryView(
         entries: List<MemoryEntry>,
         proposals: List<JsonObject>

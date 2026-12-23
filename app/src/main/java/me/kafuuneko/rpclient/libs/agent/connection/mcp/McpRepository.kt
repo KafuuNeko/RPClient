@@ -550,6 +550,14 @@ class McpRepository(
             mConfigurations.invalidate()
         }
 
+    /**
+     * 保存 MCP 连接，区分纯重命名与实际绑定变更。
+     * - 重命名保留目录和启用状态，新增绑定在数据库提交失败时回收新凭据。
+     * @param existing 编辑前的连接，新增时为空。
+     * @param name 用户填写的连接名。
+     * @param binding 即将保存的完整配置。
+     * @return 成功保存的连接标识。
+     */
     private suspend fun persistConnection(
         existing: McpConnection?,
         name: String,
@@ -601,6 +609,13 @@ class McpRepository(
         }
     }
 
+    /**
+     * 按连接加载并发布工具目录。
+     * - 发布前复核绑定版本，丢弃刷新期间已删除或替换的连接结果。
+     * - 只保留仍由已发布目录持有的客户端。
+     * @param row 开始加载时的连接快照。
+     * @param force 是否跳过现有目录的复用判断。
+     */
     private suspend fun load(row: McpConnection, force: Boolean): Unit =
         withContext(Dispatchers.IO) {
             val ref = row.credentialRef ?: throw McpException(McpErrorCode.ConnectionMissing)

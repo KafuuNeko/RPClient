@@ -39,6 +39,11 @@ object MemoryToolPrompts {
         parameters = memoryWriteSchema("promote_memory_scope"),
     )
 
+    /**
+     * 按记忆操作选择正文、证据和版本约束，限制模型可提交的字段。
+     * @param name 记忆写工具的名称。
+     * @return 对应操作的参数定义。
+     */
     private fun memoryWriteSchema(name: String): ToolSchema {
         // 先组装所有记忆写工具共用的身份定位、乐观版本与逐字证据参数。
         val isUpsert = name == "upsert_memory"
