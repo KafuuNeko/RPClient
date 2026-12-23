@@ -113,7 +113,7 @@ import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
-import me.kafuuneko.rpclient.libs.room.migration.PersonaSchemaMigration
+import me.kafuuneko.rpclient.libs.room.migration.appMigrations
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
@@ -414,7 +414,7 @@ internal fun createAppModules() = module {
 
     single {
         Room.databaseBuilder(get(), AppDatabase::class.java, "primary.sqlite")
-            .addMigrations(PersonaSchemaMigration)
+            .addMigrations(*appMigrations)
             .addCallback(SearchDatabaseCallback)
             .build()
     }

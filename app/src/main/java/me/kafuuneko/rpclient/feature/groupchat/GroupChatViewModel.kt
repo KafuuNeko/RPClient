@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.groupchat
 
+import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.os.Bundle
@@ -320,6 +322,17 @@ class GroupChatViewModel :
                 hasPromptInspection = current.hasPromptInspection || inspection != null,
             ).setup()
         }
+    }
+
+    /** 独立编辑正则绑定，保留父页面尚未提交的表单。 */
+    @UiIntentObserver(GroupChatUiIntent.OpenRegexGroups::class)
+    private fun onOpenRegexGroups() {
+        val state = getOrNull<GroupChatUiState.Normal>() ?: return
+
+        AppViewEvent.StartActivity(
+            RegexScriptActivity::class.java,
+            RegexScriptActivity.extras(RegexOwnerType.Group, state.sessionId)
+        ).tryEmit()
     }
 
     /**
@@ -2100,12 +2113,13 @@ class GroupChatViewModel :
             collectGroupResponse(sessionId, prepared, streaming) { content ->
                 raw = content
                 if (streaming) {
-                    val display = mRegexProcessor.applyDisplay(
-                        content,
-                        RegexMessageSource.User,
-                        prepared.scripts,
-                        macros
-                    )
+                    val display =
+                        if (!AppModel.streamRegexEnabled) content else mRegexProcessor.applyDisplay(
+                            content,
+                            RegexMessageSource.User,
+                            prepared.scripts,
+                            macros
+                        )
                     showUserMessagePreview(display, data.persona.name, time)
                 }
             }
@@ -2153,6 +2167,7 @@ class GroupChatViewModel :
             sessionId = sessionId, source = GroupChatMessage.Source.User,
             content = content, speakerCharacterId = null, speakerNameSnapshot = userName,
             worldInfoStateJson = prepared.result.worldInfoStateJson,
+            scripts = prepared.scripts,
         )
         return true
     }
@@ -3645,6 +3660,7 @@ class GroupChatViewModel :
                 speakerCharacterId = speaker.id,
                 speakerNameSnapshot = speaker.name,
                 generationBatchId = batchId,
+                scripts = mStreamingRegexScripts,
                 worldInfoStateJson = worldInfoStateJson,
             )
         }
@@ -3696,12 +3712,13 @@ class GroupChatViewModel :
     private fun updateStreamingState(content: String) {
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         val messageId = mStreamingMessageId ?: return
-        val displayContent = mRegexProcessor.applyDisplay(
-            input = content,
-            source = RegexMessageSource.Character,
-            scripts = mStreamingRegexScripts,
-            macros = mStreamingRegexMacros,
-        )
+        val displayContent =
+            if (!AppModel.streamRegexEnabled) content else mRegexProcessor.applyDisplay(
+                input = content,
+                source = RegexMessageSource.Character,
+                scripts = mStreamingRegexScripts,
+                macros = mStreamingRegexMacros,
+            )
         uiState.copy(
             conversationState = uiState.conversationState.copy(
                 messages = uiState.conversationState.messages.map { groupChatMessageItem ->
@@ -3740,6 +3757,7 @@ class GroupChatViewModel :
                 original != null -> if (completed && mGroupChatRepository.replaceLatestReply(
                         original,
                         content,
+                        scripts = mStreamingRegexScripts,
                     )
                 ) {
                     mGroupChatRepository.getMessageById(original.id)
@@ -3753,13 +3771,16 @@ class GroupChatViewModel :
                 }
 
                 else -> {
-                    mGroupChatRepository.updateMessageContent(messageId, content)
-                    mGroupChatRepository.getMessageById(messageId)
+                    mGroupChatRepository.finishPlaceholder(
+                        messageId,
+                        content,
+                        mStreamingRegexScripts
+                    )
                 }
             }
         }
         resetStreamingReply()
-        check(original == null || !completed || persistedMessage != null) {
+        check(!completed || content.isBlank() || persistedMessage != null) {
             "Could not replace the latest group reply"
         }
         return persistedMessage
@@ -4442,7 +4463,7 @@ class GroupChatViewModel :
         messageImages: List<MessageWithImages>,
         newerMessageCount: Int = 0,
     ): List<GroupChatMessageItem> {
-        val scripts = mRegexRepository.activeScripts(members.map { it.character })
+        val snapshot = mRegexRepository.snapshot(RegexOwnerType.Group, session.id)
         // 历史发言者可能已移出群聊；按角色 ID 补查，避免同名或改名后串用头像。
         val memberCharacters = members.associate { it.character.id to it.character }
         val speakerAvatars = messages
@@ -4464,7 +4485,11 @@ class GroupChatViewModel :
         }
         // 角色改名或离群后仍使用发言时署名，与请求中的历史保持一致。
         val macroContext = macroContext()
+        val scriptsBySpeaker = mutableMapOf<Long?, List<ScopedRegexScript>>()
         return messages.mapIndexed { index, message ->
+            val speaker =
+                message.speakerCharacterId.takeIf { message.source == GroupChatMessage.Source.Character }
+            val scripts = scriptsBySpeaker.getOrPut(speaker) { snapshot.forSpeaker(speaker) }
             val macros = macroContext.forMessage(message)
             val depth = newerMessageCount + messages.lastIndex - index
             val displayContent = when (message.source) {
@@ -4537,7 +4562,9 @@ class GroupChatViewModel :
         return mRegexProcessor.applyGenerated(
             input = input,
             source = source,
-            scripts = mRegexRepository.activeScripts(data.members.map { it.character }),
+            scripts = mRegexRepository.group(
+                data.session.id,
+                message?.speakerCharacterId.takeIf { source == RegexMessageSource.Character }),
             macros = message?.let(context::forMessage) ?: context.forCharacter(),
             isEdit = message != null,
         )

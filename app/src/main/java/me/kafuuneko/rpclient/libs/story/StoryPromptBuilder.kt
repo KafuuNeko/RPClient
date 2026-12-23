@@ -1,5 +1,14 @@
 package me.kafuuneko.rpclient.libs.story
 
+import me.kafuuneko.rpclient.libs.prompt.model.markRegexOmissions
+import me.kafuuneko.rpclient.libs.prompt.worldbook.mapEntryContent
+import me.kafuuneko.rpclient.libs.regex.RegexScriptEngine
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionHit
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionError
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
+import me.kafuuneko.rpclient.libs.regex.RegexPlacement
 import com.google.gson.Gson
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
@@ -49,7 +58,9 @@ data class StoryPromptBuildResult(
     val request: LLMGenerationRequest,
     val inspection: PromptInspection,
     val nextWorldInfoStates: List<StoryLorebookRuntimeState>,
-    val activeCharacters: List<ActiveStoryCharacter>
+    val activeCharacters: List<ActiveStoryCharacter>,
+    val scripts: List<ScopedRegexScript> = emptyList(),
+    val macros: Map<String, String> = emptyMap(),
 )
 
 /** 一张激活角色卡在当前 Story 作用域内完成名称宏展开后的 Prompt 快照。 */
@@ -92,7 +103,8 @@ class StoryPromptBuilder(
     private val mCharacterActivator: StoryCharacterActivator,
     private val mContextSelector: StoryContextSelector,
     private val mWorldBookActivator: WorldBookActivator,
-    private val mRequestFinalizer: PromptRequestFinalizer
+    private val mRequestFinalizer: PromptRequestFinalizer,
+    private val mRegex: RegexScriptRuntime = RegexScriptRuntime(RegexScriptEngine()),
 ) {
     /** 使用本轮模板构建正文，已有渲染与预算流程在独立会话中执行。 */
     fun build(
@@ -104,6 +116,7 @@ class StoryPromptBuilder(
             mContextSelector,
             mWorldBookActivator,
             mRequestFinalizer,
+            mRegex,
             templates
         ).build(context)
     }
@@ -115,9 +128,29 @@ private class StoryPromptBuildSession(
     private val mContextSelector: StoryContextSelector,
     private val mWorldBookActivator: WorldBookActivator,
     private val mRequestFinalizer: PromptRequestFinalizer,
+    private val mRegex: RegexScriptRuntime,
     private val mTemplates: PromptTemplateSnapshot
 ) {
     private val mGson = Gson()
+    private val mHits = mutableListOf<RegexExecutionHit>()
+    private val mErrors = mutableListOf<RegexExecutionError>()
+    private var mScripts = emptyList<ScopedRegexScript>()
+    private var mMacros = emptyMap<String, String>()
+
+    /** 只处理被选中的请求副本，正文和触发扫描始终保留原文。 */
+    private fun prompt(
+        text: String,
+        placement: RegexPlacement,
+        depth: Int? = null,
+        referenceId: Long? = null
+    ): String {
+        if (mScripts.isEmpty()) return text
+        val result =
+            mRegex.execute(text, mScripts, placement, RegexExecutionMode.Prompt, mMacros, depth)
+        mHits += result.hits.map { it.copy(referenceId = referenceId) }
+        mErrors += result.errors
+        return result.text
+    }
 
     /**
      * 构建当前章节 AI 续写的生成请求及元数据。
@@ -179,6 +212,20 @@ private class StoryPromptBuildSession(
                 resolvedLorebookEntries = resolvedLorebookEntries,
             ),
         )
+        // 固定本轮激活角色，再处理已激活条目。替换结果只参与预算，不重新触发。
+        if (context.story.regexEnabled) {
+            mScripts =
+                context.regexSnapshot.resolve(activeCharacters.map { it.candidate.character.id })
+            mMacros = RegexScriptRuntime.macros(
+                userName = context.userName,
+                characterName = primaryCharacterName.orEmpty(),
+                userDescription = context.userDescription,
+                groupNames = resolvedCharacters.joinToString { it.name })
+        }
+        val transformed = rawWorldInfo.mapEntryContent { entry ->
+            val depth = entry.depth.takeIf { entry.position == LorebookEntry.POSITION_AT_DEPTH }
+            entry.copy(content = prompt(entry.content, RegexPlacement.WorldInfo, depth, entry.id))
+        }
         // 解析世界书 Token 预算并执行裁剪
         val worldBudget = resolveWorldInfoBudget(
             promptTokenBudget = promptBudget,
@@ -186,7 +233,7 @@ private class StoryPromptBuildSession(
             tokenBudgetCap = mTemplates.worldInfoBudgetCap,
         )
         val worldSelection = fitWorldInfoToBudget(
-            result = rawWorldInfo,
+            result = transformed,
             globalTokenBudget = worldBudget,
             lorebooks = context.candidateLorebooks,
             tokenizer = tokenizer,
@@ -238,7 +285,14 @@ private class StoryPromptBuildSession(
         )
         return StoryPromptBuildResult(
             request = finalized.request,
-            inspection = finalized.inspection,
+            inspection = finalized.inspection.copy(
+                regexExecutions = finalized.inspection.markRegexOmissions(
+                    mHits,
+                    story = true
+                ), regexErrors = mErrors
+            ),
+            scripts = mScripts,
+            macros = mMacros,
             nextWorldInfoStates = context.candidateLorebookEntries.toRuntimeStates(state = nextState.nextState),
             activeCharacters = activeCharacters,
         )
@@ -330,7 +384,11 @@ private class StoryPromptBuildSession(
         val documentDrafts = selection.chunks.mapIndexed { index, chunk ->
             PromptMessageDraft(
                 role = LLMMessageRole.User,
-                content = chunk.content,
+                content = prompt(
+                    chunk.content,
+                    RegexPlacement.UserInput,
+                    referenceId = index.toLong()
+                ),
                 source = PromptSource(
                     kind = PromptSourceKind.StoryDocumentContext,
                     detail = "${chunk.start}-${chunk.end}",
@@ -379,7 +437,7 @@ private class StoryPromptBuildSession(
             content = resolveOutlets(
                 content = renderContinuationGuidancePrompt(
                     template = mTemplates.storyContinuationGuidancePrompt,
-                    guidance = context.continuationGuidance,
+                    guidance = prompt(context.continuationGuidance, RegexPlacement.UserInput),
                 ),
                 outlets = outlets,
             ),

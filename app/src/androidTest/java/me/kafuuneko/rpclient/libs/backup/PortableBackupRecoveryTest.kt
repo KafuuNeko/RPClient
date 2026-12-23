@@ -185,15 +185,96 @@ class PortableBackupRecoveryTest {
     /** 旧 v3 归档先按 v6 重建，再由正式迁移读取原世界书的策略。 */
     @Test
     fun oldPortableArchiveRestoresVectorStrategyFromRawJson() = runBlocking {
+        mPrimary.getCharacterDao().insertOrReplace(character())
         mPrimary.getLorebookDao().insertOrReplace(Lorebook(id = 7L, name = "Book"))
         mPrimary.getLorebookEntryDao().insertOrReplace(entry().copy(vectorized = true))
         val (archive, unpacked) = editableArchive()
+        // 按发布版的归档契约还原角色脚本、全局文件与授权表。
+        val manifest = File(unpacked, "manifest.json")
+        manifest.writeText(JSONObject(manifest.readText()).put("version", 3).toString())
+        File(unpacked, "regex/groups.json").delete()
+        File(unpacked, "regex/bindings.json").delete()
+        File(
+            unpacked,
+            "regex/global-scripts.json"
+        ).writeText("""[{"id":"all","findRegex":"x","placement":[2]}]""")
+        val card = File(unpacked, "characters").listFiles()!!.single()
+        val doc = JSONObject(card.readText())
+        doc.getJSONObject("data").getJSONObject("extensions").put(
+            "regex_scripts",
+            JSONArray("""[{"id":"card","findRegex":"y","disabled":true,"vendor":42}]""")
+        )
+        card.writeText(doc.toString())
+        File(
+            unpacked,
+            "tables/regex_character_authorizations.jsonl"
+        ).writeText("""{"characterId":5}""")
         migrationHelper.createDatabase("vector-old-archive", 6).use { old ->
             val schema = BackupDatabaseCodec.schemaJson(old)
             File(unpacked, "app-data/database-schema.json").writeText(schema.toString())
         }
         restore(archive, unpacked)
         assertTrue(mPrimary.getLorebookEntryDao().getAllEntries().single().vectorized)
+        val dao = mPrimary.getRegexScriptDao()
+        assertEquals("all", dao.getGlobalScripts().single().scriptId)
+        val restored = dao.getCharacterScripts(5).single()
+        assertEquals("card", restored.scriptId)
+        assertTrue(restored.disabled)
+        assertEquals(42, JSONObject(restored.rawJson).getInt("vendor"))
+        assertTrue(dao.isCharacterAuthorized(5))
+    }
+
+    /** 组引用以归档 ID 恢复，损坏文件不得覆盖当前数据库。 */
+    @Test
+    fun sharedRegexGroupsRoundTripAndMissingFileIsRejected() = runBlocking {
+        mPrimary.getCharacterDao().insertOrReplace(character())
+        mPrimary.getCharacterDao().insertOrReplace(character(6))
+        seedChat()
+        seedGroup()
+        seedStory()
+        val db = mPrimary.openHelper.writableDatabase
+        db.execSQL("INSERT INTO regex_groups(id,name,sortOrder) VALUES(1,'same',1),(10,'same',2),(11,'empty',3)")
+        db.execSQL("UPDATE character SET regexGroupId=1")
+        db.execSQL("INSERT INTO regex_character_authorizations VALUES(5)")
+        for (table in listOf("chat_sessions", "group_chat_sessions", "stories")) {
+            db.execSQL("UPDATE $table SET enabledRegexGroupIds='[10,1]'")
+        }
+        db.execSQL("UPDATE stories SET regexEnabled=1")
+        val (archive, dir) = editableArchive()
+        val group = File(dir, "regex/groups/1.json")
+        group.delete()
+        db.execSQL("UPDATE regex_groups SET name='unchanged' WHERE id=1")
+        assertTrue(runCatching { restore(archive, dir) }.isFailure)
+        assertEquals("unchanged", mPrimary.getRegexScriptDao().group(1)?.name)
+
+        // 恢复一个共享组内的规则，两名角色的执行权限仍然不同。
+        group.writeText("""[{"id":"s","findRegex":"x","placement":[2]}]""")
+        val bindingsFile = File(dir, "regex/bindings.json")
+        val savedBindings = bindingsFile.readText()
+        val malformed = JSONObject(savedBindings)
+        malformed.getJSONArray("character").getJSONObject(0).put("groupId", 0)
+        bindingsFile.writeText(malformed.toString())
+        assertTrue(runCatching { restore(archive, dir) }.isFailure)
+        assertEquals("unchanged", mPrimary.getRegexScriptDao().group(1)?.name)
+        bindingsFile.writeText(savedBindings)
+        restore(archive, dir)
+        val dao = mPrimary.getRegexScriptDao()
+        assertEquals(3, dao.groups().size)
+        assertEquals(1L, scalar("SELECT COUNT(*) FROM regex_entries"))
+        assertEquals(2L, scalar("SELECT COUNT(*) FROM character WHERE regexGroupId=1"))
+        assertTrue(dao.isCharacterAuthorized(5))
+        assertFalse(dao.isCharacterAuthorized(6))
+        assertEquals(
+            "[10,1]",
+            mPrimary.getChatSessionDao().getSessionById(15)?.enabledRegexGroupIds
+        )
+        assertEquals(
+            "[10,1]",
+            mPrimary.getGroupChatSessionDao().getSessionById(1)?.enabledRegexGroupIds
+        )
+        val story = requireNotNull(mPrimary.getStoryDao().getStory(9))
+        assertTrue(story.regexEnabled)
+        assertEquals("[10,1]", story.enabledRegexGroupIds)
     }
 
     /** 删除明确绑定的角色后，聊天必须随之移除，不能回退到唯一同名角色。 */

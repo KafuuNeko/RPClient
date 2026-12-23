@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.backup
 
+import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.VERSION_4
 import android.content.Context
 import android.net.Uri
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -52,7 +53,7 @@ class PortableBackupRepository(
      */
     suspend fun exportArchive(destination: Uri, report: BackupReport = BackupReport()) =
         withContext(Dispatchers.IO) {
-            report.info("Backup started (portable format v$VERSION_3)")
+            report.info("Backup started (portable format v$VERSION_4)")
             val stage = File(mContext.cacheDir, "portable-export-" + System.nanoTime())
             val tempZip = File(mContext.cacheDir, "portable-export-" + System.nanoTime() + ".zip")
             try {
@@ -100,7 +101,7 @@ class PortableBackupRepository(
     private fun writeManifest(stage: File) {
         val manifest = JSONObject()
             .put("format", FORMAT)
-            .put("version", VERSION_3)
+            .put("version", VERSION_4)
             .put("createdAt", System.currentTimeMillis())
             .put("appPackage", mContext.packageName)
             .put("encrypted", false)
@@ -108,7 +109,7 @@ class PortableBackupRepository(
             .put(
                 "notes",
                 "Edit files in place: characters/ (Character Card V2), worldbooks/ (SillyTavern lorebook), " +
-                    "regex/global-scripts.json, regex/presets/ (name-ID.json), stories/ (.rpstory.json), chats/ (SillyTavern JSONL). Each file can also be " +
+                    "regex/global-scripts.json, regex/groups.json, regex/groups/, regex/bindings.json, stories/ (.rpstory.json), chats/ (SillyTavern JSONL). Each file can also be " +
                     "imported by the matching menu. The rpclient_backup key keeps local database ids. " +
                     "Unencrypted backup. May contain API keys. Request logs stay on the device."
             )
@@ -167,8 +168,8 @@ class PortableBackupRepository(
                 require(manifest.optString("format") == FORMAT) { "This is not an RPClient portable data backup." }
                 val version = manifest.optInt("version", -1)
                 report.info("Format: $FORMAT, version $version")
-                if (version == VERSION_3) {
-                    restoreV3(stage, rollback, report)
+                if (version == VERSION_3 || version == VERSION_4) {
+                    restoreDocuments(stage, rollback, report, version)
                     return@withContext
                 }
                 require(version == VERSION || version == LEGACY_VERSION) {
@@ -220,22 +221,23 @@ class PortableBackupRepository(
         }
 
     /** v3 恢复：文件内容是唯一事实来源，读取后重建数据库并移除缺少父记录的行。 */
-    private suspend fun restoreV3(stage: File, rollback: File, report: BackupReport) {
+    private suspend fun restoreDocuments(
+        stage: File,
+        rollback: File,
+        report: BackupReport,
+        version: Int
+    ) {
         val primarySchemaFile = File(stage, "app-data/database-schema.json")
         require(primarySchemaFile.isFile) { "app-data/database-schema.json is missing." }
         val primarySchema = JSONObject(primarySchemaFile.readText(Charsets.UTF_8))
         val hasPersonas = primarySchema.getJSONArray("objects").objects().any {
             it.optString("type") == "table" && it.optString("name") == "user_personas"
         }
-        val reader = BackupV3Reader(stage, mGson, report, hasPersonas)
+        require((version == VERSION_4) == (primarySchema.getInt("userVersion") >= 7))
+        val reader = BackupV3Reader(stage, mGson, report, hasPersonas, version == VERSION_4)
         val primaryRows = reader.readPrimary()
         // 先写归档自己的表结构，旧库随后从保留的原始 JSON 恢复策略。
         if (primarySchema.getInt("userVersion") < 7) {
-            // 旧表尚无预设外键，不能把额外放入旧归档的预设脚本误写为全局。
-            primaryRows["regex_scripts"]?.forEach { row ->
-                require(row.isNull("presetId")) { "Preset regex requires database version 7" }
-                row.remove("presetId")
-            }
             primaryRows["lorebook_entries"]?.forEach { it.remove("vectorized") }
             primaryRows["lorebooks"]?.forEach {
                 it.remove("vectorEnabled")

@@ -597,8 +597,8 @@ class GroupChatSummaryGenerator(
         val historyLimit = AppModel.maxPromptHistoryMessages.takeIf { it > 0 } ?: candidates.size
         val messages = candidates.takeLast(historyLimit)
         val lorebookContext = mReplyPreparer.loadLorebookContext(data, speaker)
-        val scripts = mRegexRepository.activeScripts(
-            data.members.map { it.character },
+        val scripts = mRegexRepository.group(
+            id = sessionId, speakerId = null,
             presetId = templates.presetId
         )
         val totalMessageCount = mGroupChatRepository.getMessageCount(sessionId)

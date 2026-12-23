@@ -34,8 +34,16 @@ class RegexScriptCodec(
         val regexElement = extensions.remove(REGEX_SCRIPTS_KEY)
         val scripts = regexElement
             ?.takeIf { it.isJsonArray }
-            ?.let { parseList(mGson.toJson(it)) }
+            ?.asJsonArray?.let(::validScripts)
             .orEmpty()
+        // 损坏字段按未提供处理，不能把解析失败误认为显式解绑。
+        if (regexElement != null && (!regexElement.isJsonArray || (scripts.isEmpty() && regexElement.asJsonArray.size() > 0))) {
+            return RegexExtensionsExtraction(
+                scripts = emptyList(),
+                extensionsJson = json,
+                hadRegexScripts = false
+            )
+        }
         return RegexExtensionsExtraction(
             scripts = scripts,
             extensionsJson = mGson.toJson(extensions),
@@ -62,20 +70,27 @@ class RegexScriptCodec(
     fun parseImport(json: String): RegexImportResult {
         val root = strictJson(json) ?: return RegexImportResult.InvalidFormat
         val obj = root.takeIf { it.isJsonObject }?.asJsonObject
-        // 优先选择含有效条目的外层数组，避免空包装遮住扩展里的真实脚本。
-        val scripts = root.takeIf { it.isJsonArray }?.asJsonArray?.let(::validScripts)
-            ?: obj?.array(REGEX_SCRIPTS_KEY)?.let(::validScripts)?.takeIf { it.isNotEmpty() }
-            ?: obj?.get("extensions")?.takeIf { it.isJsonObject }?.asJsonObject
-                ?.array(REGEX_SCRIPTS_KEY)?.let(::validScripts)?.takeIf { it.isNotEmpty() }
-            ?: listOfNotNull(parseExternalScript(root))
-
-        // 仅在没有可用脚本时引导到预设页。
-        return when {
-            scripts.isNotEmpty() -> RegexImportResult.Success(scripts)
-            obj?.isSillyTavernPreset() == true -> RegexImportResult.SillyTavernPresetDetected
-            else -> RegexImportResult.InvalidFormat
+        if (obj?.isSillyTavernPreset() == true) return RegexImportResult.SillyTavernPresetDetected
+        if (obj?.has("spec") == true && obj.has("data")) return RegexImportResult.InvalidFormat
+        // 跳过空包装，但保留实际选中数组里的无效计数。
+        val arrays = listOfNotNull(
+            root.takeIf { it.isJsonArray }?.asJsonArray,
+            obj?.array(REGEX_SCRIPTS_KEY), obj?.get("extensions")?.takeIf { it.isJsonObject }
+                ?.asJsonObject?.array(REGEX_SCRIPTS_KEY))
+        for (array in arrays) {
+            val valid = validScripts(array)
+            if (valid.isNotEmpty()) return RegexImportResult.Success(
+                valid,
+                array.size() - valid.size
+            )
         }
+        return parseExternalScript(root)?.let { RegexImportResult.Success(listOf(it)) }
+            ?: RegexImportResult.InvalidFormat
     }
+
+    /** 单条导出使用酒馆对象，组导出仍为数组。 */
+    fun toObject(script: RegexScript): String =
+        mGson.newBuilder().setPrettyPrinting().create().toJson(script.toJsonObject())
 
     /** 预设内的坏条目不应阻塞其余脚本。 */
     internal fun validScripts(array: JsonArray): List<RegexScript> =
@@ -139,6 +154,15 @@ class RegexScriptCodec(
         val output = runCatching {
             JsonParser.parseString(rawJson).asJsonObject.deepCopy()
         }.getOrDefault(JsonObject())
+        // 外部文件可能带入与本地关联同名的字段，独立导出不传播这些标识或权限。
+        listOf(
+            "rowId",
+            "groupId",
+            "regexGroupId",
+            "characterId",
+            "presetId",
+            "authorized"
+        ).forEach { output.remove(it) }
         output.addProperty("id", id)
         output.addProperty("scriptName", scriptName)
         output.addProperty("findRegex", findRegex)
@@ -204,7 +228,7 @@ data class RegexExtensionsExtraction(
 
 /** 外部文件的分类结果，成功时保证至少有一条合法脚本。 */
 sealed interface RegexImportResult {
-    data class Success(val scripts: List<RegexScript>) : RegexImportResult
+    data class Success(val scripts: List<RegexScript>, val invalid: Int = 0) : RegexImportResult
     data object SillyTavernPresetDetected : RegexImportResult
     data object InvalidFormat : RegexImportResult
 }

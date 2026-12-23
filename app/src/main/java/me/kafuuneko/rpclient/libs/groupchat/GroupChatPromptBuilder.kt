@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.groupchat
 
+import me.kafuuneko.rpclient.libs.prompt.model.markRegexOmissions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
@@ -270,11 +271,12 @@ private class GroupChatPromptBuildSession(
             .mapEntryContent { entry ->
                 val macros = mMacros.forLorebook(entry.lorebookId)
                 val result = mRegexProcessor.applyWorldInfo(
+                    depth = entry.depth.takeIf { entry.position == LorebookEntry.POSITION_AT_DEPTH },
                     input = entry.content,
                     scripts = context.regexScripts,
                     macros = macros,
                 )
-                regexHits += result.hits
+                regexHits += result.hits.map { it.copy(referenceId = entry.id) }
                 regexErrors += result.errors
                 entry.copy(content = renderGroupMacros(result.text, macros))
             }
@@ -309,7 +311,7 @@ private class GroupChatPromptBuildSession(
                     macros = mMacros.forMessage(message),
                     depth = context.messages.lastIndex - index,
                 )
-                regexHits += result.hits
+                regexHits += result.hits.map { it.copy(referenceId = message.id) }
                 regexErrors += result.errors
                 message.copy(content = result.text)
             }.map { message ->
@@ -411,7 +413,7 @@ private class GroupChatPromptBuildSession(
             vectorRecall = context.vectorRecall,
             worldBookMatches = rawWorldInfo.matches,
             worldBookNames = worldBookNames,
-            regexExecutions = regexHits,
+            regexExecutions = finalized.inspection.markRegexOmissions(regexHits),
             regexErrors = regexErrors,
         )
         // 推进世界书下一时序状态

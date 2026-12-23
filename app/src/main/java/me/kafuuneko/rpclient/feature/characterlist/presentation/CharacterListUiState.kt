@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.characterlist.presentation
 
+import me.kafuuneko.rpclient.libs.regex.RegexGroupInfo
 import me.kafuuneko.rpclient.feature.characterlist.model.CharacterListItem
 
 /** 角色列表页状态；Normal 只强引用当前可见项的缩略图。 */
@@ -38,7 +39,9 @@ sealed class CharacterListDialogState {
         val characterIds: List<Long>,
         /** 批量入口即使只选中一张卡片，也继续导出 ZIP。 */
         val isArchive: Boolean,
-        val hasCharactersWithoutAvatar: Boolean
+        val hasCharactersWithoutAvatar: Boolean,
+        val hasAvatar: Boolean = true,
+        val regexGroups: List<RegexGroupInfo> = emptyList()
     ) : CharacterListDialogState()
 
     data class LowEmbeddedLorebookBudgetConfirm(

@@ -107,11 +107,13 @@ class RegexMessageProcessor(
         input: String,
         scripts: List<ScopedRegexScript>,
         macros: Map<String, String>,
+        depth: Int? = null,
     ): RegexExecutionResult {
         return mRuntime.execute(
             input = input,
             scripts = scripts,
             placement = RegexPlacement.WorldInfo,
+            depth = depth,
             mode = RegexExecutionMode.Prompt,
             macros = macros,
         )

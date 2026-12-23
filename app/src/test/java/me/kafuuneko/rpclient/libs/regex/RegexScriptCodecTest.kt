@@ -26,6 +26,9 @@ class RegexScriptCodecTest {
               "substituteRegex":2,
               "minDepth":1,
               "maxDepth":4,
+              "rowId":100,
+              "groupId":7,
+              "authorized":true,
               "custom":{"kept":true}
             }]
         """.trimIndent()
@@ -34,6 +37,7 @@ class RegexScriptCodecTest {
             JsonParser.parseString(codec.toJson(codec.parseList(json))).asJsonArray[0].asJsonObject
 
         assertEquals("one", output["id"].asString)
+        assertTrue(listOf("rowId", "groupId", "authorized").none(output::has))
         assertEquals(2, output["substituteRegex"].asInt)
         assertTrue(output["custom"].asJsonObject["kept"].asBoolean)
     }
@@ -68,7 +72,25 @@ class RegexScriptCodecTest {
         )
     }
 
-    /** 样式警告只影响启用中的纯展示脚本。 */
+    @Test
+    fun invalidExtensionCannotClearExistingBindingAndFullPresetIsNotImported() {
+        val damaged = codec.extractFromCharacterExtensions("""{"regex_scripts":[{}]}""")
+        assertTrue(!damaged.hadRegexScripts)
+        assertTrue(codec.extractFromCharacterExtensions("""{"regex_scripts":[]}""").hadRegexScripts)
+        val preset = """{"prompts":[],"prompt_order":[],"regex_scripts":[{"findRegex":"x"}]}"""
+        assertEquals(RegexImportResult.SillyTavernPresetDetected, codec.parseImport(preset))
+        val imported =
+            codec.parseImport("""[{},{"findRegex":"x","unknown":true}]""") as RegexImportResult.Success
+        assertEquals(1, imported.invalid)
+        val output = JsonParser.parseString(
+            codec.toObject(
+                imported.scripts.single().copy(rowId = 42)
+            )
+        ).asJsonObject
+        assertTrue(!output.has("rowId") && output.get("unknown").asBoolean)
+    }
+
+    /** 样式警告只影响启用中的展示脚本。 */
     @Test
     fun visualWarningsExcludeSafeDetailsAndPromptScripts() {
         val script = RegexScript("s", "s", "a", "<DIV>", markdownOnly = true)
@@ -81,7 +103,7 @@ class RegexScriptCodecTest {
         )
         assertTrue(!script.copy(disabled = true).hasUnsupportedHtmlMarkup())
         assertTrue(!script.copy(markdownOnly = false).hasUnsupportedHtmlMarkup())
-        assertTrue(!script.copy(promptOnly = true).hasUnsupportedHtmlMarkup())
+        assertTrue(script.copy(promptOnly = true).hasUnsupportedHtmlMarkup())
     }
 
     /** 严格入口选择首个有效数组，历史角色卡保留其它扩展并逐项容错。 */

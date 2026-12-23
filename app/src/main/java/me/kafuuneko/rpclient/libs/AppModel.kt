@@ -118,6 +118,8 @@ object AppModel : KotprefModel() {
     var imageSendSettings by stringPref(default = "auto:2048:1536:1536")
 
     // 是否启用流式响应。
+    var streamRegexEnabled by booleanPref(default = true)
+
     var streamEnabled by booleanPref(default = true)
 
     // 摘要目标字数限制，对应摘要提示词中的 {{words}}。

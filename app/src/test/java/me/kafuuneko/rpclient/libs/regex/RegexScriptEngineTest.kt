@@ -7,15 +7,15 @@ import org.junit.Test
 class RegexScriptEngineTest {
     private val engine = RegexScriptEngine()
 
-    /** 输入乱序且含坏规则时，预设仍在全局与角色之间稳定执行。 */
+    /** 快照含坏规则时，预设仍在全局与角色之间稳定执行。 */
     @Test
-    fun scriptsRunInScopeAndListOrder() {
+    fun scriptsRunInSnapshotOrder() {
         val scripts = listOf(
-            scoped(script("character", "/d/g", "e"), RegexScriptScope.Character),
-            scoped(script("later", "/c/g", "d"), RegexScriptScope.Preset, 2),
-            scoped(script("broken", "/[/g", "bad"), RegexScriptScope.Preset, 1),
-            scoped(script("preset", "/b/g", "c"), RegexScriptScope.Preset),
             scoped(script("global", "/a/g", "b"), RegexScriptScope.Global),
+            scoped(script("preset", "/b/g", "c"), RegexScriptScope.Preset),
+            scoped(script("broken", "/[/g", "bad"), RegexScriptScope.Preset, 1),
+            scoped(script("later", "/c/g", "d"), RegexScriptScope.Preset, 2),
+            scoped(script("character", "/d/g", "e"), RegexScriptScope.Character),
         )
         val result = engine.execute("a", scripts, context())
         assertEquals("e", result.text)
@@ -140,21 +140,74 @@ class RegexScriptEngineTest {
     }
 
     @Test
-    fun conflictingTemporaryModesDoNotRun() {
-        val script = script("conflict", "/x/g", "y").copy(
-            markdownOnly = true,
-            promptOnly = true,
-        )
-        val scripts = listOf(scoped(script))
+    fun temporaryModesAreIndependentAndNeverWriteBack() {
+        for (markdown in listOf(true, false)) for (prompt in listOf(true, false)) {
+            val scripts = listOf(
+                scoped(
+                    script("dual", "/a/g", "X").copy(
+                        markdownOnly = markdown,
+                        promptOnly = prompt
+                    )
+                )
+            )
 
-        assertEquals(
-            "x",
-            engine.execute("x", scripts, context(mode = RegexExecutionMode.Markdown)).text,
+            fun result(mode: RegexExecutionMode) =
+                engine.execute("aa", scripts, context(mode = mode)).text
+            assertEquals(if (markdown || prompt) "aa" else "XX", result(RegexExecutionMode.Source))
+            assertEquals(if (markdown) "XX" else "aa", result(RegexExecutionMode.Markdown))
+            assertEquals(if (prompt) "XX" else "aa", result(RegexExecutionMode.Prompt))
+        }
+    }
+
+    @Test
+    fun speakerFilteringPrecedesDeduplication() {
+        fun actor(id: Long, group: Long, allowed: Boolean) = RegexBinding(id, "A", group, allowed)
+        val snapshot = RegexSnapshot(
+            preset = actor(4, 8, true),
+            characters = listOf(
+                actor(1, 3, true),
+                actor(2, 7, true),
+                actor(3, 9, false)
+            ).associateBy { it.id },
+            manual = listOf(9, 3, 9),
+            names = listOf(8L, 3L, 7L, 9L).associateWith { "same" },
+            entries = listOf(0L, 8L, 3L, 7L, 9L).associateWith {
+                listOf(
+                    script(
+                        "dup",
+                        "/(.*)/",
+                        "$1-$it"
+                    )
+                )
+            }
         )
+
+        // 未授权、离群和用户消息只执行公共链。相同外部 ID 仍会分别执行。
+        fun render(id: Long?) = engine.execute("x", snapshot.forSpeaker(id), context()).text
+        assertEquals("x-0-8-3-9", render(1))
+        assertEquals("x-0-8-7-9-3", render(2))
+        assertEquals("x-0-8-9-3", render(null))
+        assertEquals(render(null), render(3))
+        assertEquals(render(null), render(99))
         assertEquals(
-            "x",
-            engine.execute("x", scripts, context(mode = RegexExecutionMode.Prompt)).text,
-        )
+            listOf(0L, 8L, 7L, 3L, 9L),
+            snapshot.resolve(listOf(2, 1, 2)).map { it.groupId })
+    }
+
+    @Test
+    fun malformedSelectionsAreNeverCoercedToGlobal() {
+        listOf(
+            "[0]",
+            "[-1]",
+            "[1.0]",
+            "[1e2]",
+            "[\"1\"]",
+            "[9223372036854775808]",
+            "[1,]"
+        ).forEach {
+            assertEquals(null, RegexGroupIds.parse(it))
+        }
+        assertEquals(listOf(10L, 1L), RegexGroupIds.parse("[10,1,10]"))
     }
 
     @Test

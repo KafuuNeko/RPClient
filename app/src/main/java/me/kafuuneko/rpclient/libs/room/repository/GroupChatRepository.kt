@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
+import me.kafuuneko.rpclient.libs.regex.hasRegexAccess
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import me.kafuuneko.rpclient.libs.AppModel
@@ -905,11 +907,13 @@ class GroupChatRepository(
         generationBatchId: String? = null,
         createTime: Long = System.currentTimeMillis(),
         worldInfoStateJson: String? = null,
+        scripts: List<ScopedRegexScript> = emptyList(),
     ): Long {
         require(source != GroupChatMessage.Source.User || content.isNotBlank()) {
             "A text-only user message cannot be empty, use the image entry for image-only messages"
         }
         return mAppDatabase.withTransaction {
+            check(mAppDatabase.hasRegexAccess(scripts)) { "Regex authorization changed" }
             val messageId = mMessageDao.insertOrReplace(
                 data = GroupChatMessage(
                     sessionId = sessionId,
@@ -930,6 +934,23 @@ class GroupChatRepository(
             messageId
         }
     }
+
+    /** 普通流式发言只更新本次创建的空占位，授权撤销时同时移除占位。 */
+    suspend fun finishPlaceholder(
+        id: Long,
+        content: String,
+        scripts: List<ScopedRegexScript>
+    ): GroupChatMessage? =
+        mAppDatabase.withTransaction {
+            val current = mMessageDao.getMessageById(id) ?: return@withTransaction null
+            if (current.content.isNotEmpty()) return@withTransaction null
+            if (!mAppDatabase.hasRegexAccess(scripts)) {
+                mMessageDao.deleteById(id)
+                return@withTransaction null
+            }
+            updateMessageContentInternal(id, content, imagesChanged = false)
+            mMessageDao.getMessageById(id)
+        }
 
     /** 更新消息内容，并使覆盖该消息的旧摘要失效。 */
     suspend fun updateMessageContent(id: Long, content: String) {
@@ -996,8 +1017,10 @@ class GroupChatRepository(
     suspend fun replaceLatestReply(
         original: GroupChatMessage,
         content: String,
+        scripts: List<ScopedRegexScript> = emptyList(),
     ): Boolean =
         mAppDatabase.withTransaction {
+            if (!mAppDatabase.hasRegexAccess(scripts)) return@withTransaction false
             // 原位替换必须与旧楼层派生状态的撤回共同提交。
             if (original.source != GroupChatMessage.Source.Character || content.isBlank()) return@withTransaction false
             if (mMessageDao.getLatestMessage(original.sessionId) != original) return@withTransaction false
@@ -1241,6 +1264,7 @@ class GroupChatRepository(
         val current = requireNotNull(mSessionDao.getSessionById(session.id))
         mSessionDao.update(
             session.copy(
+                enabledRegexGroupIds = current.enabledRegexGroupIds,
                 inheritCharacterMemory = current.inheritCharacterMemory,
                 recallMemoryInNormalChat = current.recallMemoryInNormalChat,
                 agentEnabled = current.agentEnabled,

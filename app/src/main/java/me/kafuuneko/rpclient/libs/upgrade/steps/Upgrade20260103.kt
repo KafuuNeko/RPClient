@@ -4,10 +4,9 @@ import androidx.room.withTransaction
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import me.kafuuneko.rpclient.libs.AppModel
-import me.kafuuneko.rpclient.libs.regex.RegexScript
+import me.kafuuneko.rpclient.libs.regex.createGroup
 import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
 import me.kafuuneko.rpclient.libs.regex.mergeLegacyGlobalAndPreset
-import me.kafuuneko.rpclient.libs.regex.normalizeRegexScriptIds
 import me.kafuuneko.rpclient.libs.regex.toEntity
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.RegexCharacterAuthorization
@@ -71,7 +70,7 @@ class Upgrade20260103(
         if (merged.isNotEmpty()) {
             mRegexDao.insertScripts(
                 scripts = merged.mapIndexed { index, script ->
-                    script.toEntity(characterId = null, sortOrder = index, gson = mGson)
+                    script.toEntity(groupId = 0L, sortOrder = index, gson = mGson)
                 },
             )
         }
@@ -81,28 +80,15 @@ class Upgrade20260103(
         mCharacterDao.getAllCharacters().forEach { character ->
             val extraction = mRegexCodec.extractFromCharacterExtensions(character.extensionsJson)
             if (!extraction.hadRegexScripts) return@forEach
-            if (mRegexDao.getCharacterScripts(character.id).isEmpty()) {
-                insertCharacterScripts(character.id, extraction.scripts)
-            }
             mCharacterDao.update(data = character.copy(extensionsJson = extraction.extensionsJson))
-        }
-    }
-
-    private suspend fun insertCharacterScripts(
-        characterId: Long,
-        scripts: List<RegexScript>,
-    ) {
-        val normalized = scripts.normalizeRegexScriptIds()
-        if (normalized.isNotEmpty()) {
-            mRegexDao.insertScripts(
-                scripts = normalized.mapIndexed { index, script ->
-                    script.toEntity(
-                        characterId = characterId,
-                        sortOrder = index,
-                        gson = mGson,
-                    )
-                },
-            )
+            if (character.regexGroupId == null && extraction.scripts.isNotEmpty()) {
+                val group = mRegexDao.createGroup(
+                    character.name.ifBlank { "#" + character.id },
+                    extraction.scripts,
+                    mGson
+                )
+                mRegexDao.bindCharacter(character.id, group)
+            }
         }
     }
 

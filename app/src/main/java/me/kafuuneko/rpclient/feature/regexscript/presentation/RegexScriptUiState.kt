@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.regexscript.presentation
 
+import me.kafuuneko.rpclient.libs.regex.RegexSettings
+import me.kafuuneko.rpclient.libs.regex.RegexGroupInfo
 import me.kafuuneko.rpclient.feature.regexscript.model.RegexScriptDraft
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
 import me.kafuuneko.rpclient.libs.regex.RegexPlacement
@@ -15,23 +17,21 @@ sealed class RegexScriptUiState {
     /**
      * 可交互页面状态。
      *
-     * [scripts] 始终属于当前 [scope] 和已选目标；测试输入、编辑弹窗和授权状态也由
+     * [scripts] 始终属于当前 [group] 和已选目标；测试输入、编辑弹窗和授权状态也由
      * UiState 持有，Compose 不直接访问 Repository。
      */
     data class Normal(
-        /** 正则脚本生效的业务作用域。 */
-        val scope: RegexScriptScope = RegexScriptScope.Global,
-        /** 当前页面或流程可使用的角色列表。 */
-        val characters: List<RegexCharacterItem> = emptyList(),
-        val presets: List<RegexPresetItem> = emptyList(),
-        val selectedPresetId: Long? = null,
-        /** 当前选中角色的 ID。 */
-        val selectedCharacterId: Long? = null,
+        val groups: List<RegexGroupInfo> = emptyList(),
+        val visibleGroups: List<RegexGroupInfo> = emptyList(),
+        val group: RegexGroupInfo? = null,
+        val query: String = "",
+        val settings: RegexSettings? = null,
+        val chosen: List<Long> = emptyList(),
+        val enabled: Boolean = true,
+        val selected: Set<Long> = emptySet(),
+        val options: RegexTestOptions = RegexTestOptions(),
         /** 当前页面或流程可使用的正则脚本列表。 */
         val scripts: List<RegexScript> = emptyList(),
-        /** 当前角色是否已被授权执行关联脚本。 */
-        val authorized: Boolean = true,
-        /** 当前是否正在跨故事移动章节。 */
         val transferInProgress: Boolean = false,
         /** 当前页面互斥展示的对话框状态。 */
         val dialogState: RegexScriptDialogState = RegexScriptDialogState.None,
@@ -56,19 +56,26 @@ sealed class RegexScriptUiState {
     }
 }
 
-/** 预设选择器不暴露模板正文。 */
-data class RegexPresetItem(val id: Long, val name: String, val isActive: Boolean)
+enum class GroupAction { Create, Rename, Copy, Delete, Import, Move, CopyEntries }
 
-/** 角色作用域选择器所需的最小角色信息。 */
-data class RegexCharacterItem(
-    val id: Long,
-    val name: String
+data class RegexTestOptions(
+    val depth: String = "",
+    val editing: Boolean = false,
+    val user: String = "",
+    val character: String = "",
+    val speaker: Long? = null,
+    val group: String = ""
 )
 
 /** Regex 页面可见对话框状态。 */
 sealed class RegexScriptDialogState {
     /** 当前没有对话框。 */
     data object None : RegexScriptDialogState()
+
+    data class GroupForm(
+        val action: GroupAction, val group: RegexGroupInfo? = null, val name: String = "",
+        val destination: Long? = null, val summary: String = ""
+    ) : RegexScriptDialogState()
 
     /** 脚本编辑器及其即时校验结果。 */
     data class Editor(
@@ -78,21 +85,13 @@ sealed class RegexScriptDialogState {
 
     /** 删除脚本前的二次确认信息。 */
     data class DeleteConfirm(
-        val scriptId: String,
+        val scriptId: Long,
         val scriptName: String
     ) : RegexScriptDialogState()
 }
 
-/** 从当前 UI 状态解析对应的 Regex 脚本定位目标。 */
-internal fun RegexScriptUiState.Normal.targetOrNull(): RegexScriptTarget? {
-    return when (scope) {
-        RegexScriptScope.Global -> RegexScriptTarget(RegexScriptScope.Global)
-        RegexScriptScope.Preset -> selectedPresetId?.let { RegexScriptTarget(scope, presetId = it) }
-        RegexScriptScope.Character -> selectedCharacterId?.let {
-            RegexScriptTarget(
-                RegexScriptScope.Character,
-                it
-            )
-        }
-    }
-}
+/** 只有明确选择全局项才会得到全局写入目标。 */
+internal fun RegexScriptUiState.Normal.targetOrNull() = group?.id?.let(::scriptTarget)
+
+internal fun scriptTarget(id: Long) = if (id == 0L) RegexScriptTarget(RegexScriptScope.Global)
+else RegexScriptTarget(RegexScriptScope.Manual, groupId = id)

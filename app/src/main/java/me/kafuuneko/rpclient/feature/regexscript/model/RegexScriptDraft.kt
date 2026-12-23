@@ -13,6 +13,7 @@ import me.kafuuneko.rpclient.libs.regex.RegexScript
 data class RegexScriptDraft(
     /** 当前记录或列表项的唯一标识。 */
     val id: String,
+    val rowId: Long = 0,
     /** 正则脚本的显示名称。 */
     val scriptName: String = "",
     /** 正则脚本用于查找内容的表达式。 */
@@ -46,6 +47,7 @@ data class RegexScriptDraft(
     /** 将通过校验的表单转换为可执行领域模型。 */
     fun toScript(): RegexScript = RegexScript(
         id = id,
+        rowId = rowId,
         scriptName = scriptName.trim(),
         findRegex = findRegex.trim(),
         replaceString = replaceString,
@@ -65,6 +67,7 @@ data class RegexScriptDraft(
         /** 从持久化脚本恢复编辑草稿。 */
         fun from(script: RegexScript): RegexScriptDraft = RegexScriptDraft(
             id = script.id,
+            rowId = script.rowId,
             scriptName = script.scriptName,
             findRegex = script.findRegex,
             replaceString = script.replaceString,

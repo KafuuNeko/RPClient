@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.story
 
+import me.kafuuneko.rpclient.libs.regex.RegexSnapshot
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.Story
@@ -47,7 +48,8 @@ data class StoryPromptContext(
     /** 当前会话或 Prompt 使用的用户设定。 */
     val userDescription: String,
     /** 用户为下一次故事续写提供的临时指导。 */
-    val continuationGuidance: String = ""
+    val continuationGuidance: String = "",
+    val regexSnapshot: RegexSnapshot = RegexSnapshot(),
 )
 
 /** 对正文目标做稳定校验时使用的 SHA-256。 */

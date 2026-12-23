@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
+import me.kafuuneko.rpclient.libs.regex.hasRegexAccess
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import me.kafuuneko.rpclient.libs.AppModel
@@ -253,6 +255,7 @@ class ChatRepository(
             val current = requireNotNull(mChatSessionDao.getSessionById(session.id))
             mChatSessionDao.update(
                 normalized.copy(
+                    enabledRegexGroupIds = current.enabledRegexGroupIds,
                     inheritCharacterMemory = current.inheritCharacterMemory,
                     recallMemoryInNormalChat = current.recallMemoryInNormalChat,
                     agentEnabled = current.agentEnabled,
@@ -448,6 +451,7 @@ class ChatRepository(
         val current = requireNotNull(mChatSessionDao.getSessionById(session.id))
         mChatSessionDao.update(
             session.withNormalizedCreatorNotes().copy(
+                enabledRegexGroupIds = current.enabledRegexGroupIds,
                 inheritCharacterMemory = current.inheritCharacterMemory,
                 recallMemoryInNormalChat = current.recallMemoryInNormalChat,
                 agentEnabled = current.agentEnabled,
@@ -1246,11 +1250,12 @@ class ChatRepository(
         deleteEmptyPlaceholder: Boolean,
         worldInfoStateJson: String,
         commitTime: Long = System.currentTimeMillis(),
+        scripts: List<ScopedRegexScript> = emptyList(),
     ): Long? {
         require(source != ChatMessage.Source.Summary) { "Generation output cannot be a summary" }
         return mAppDatabase.withTransaction {
             // 空正文处理：按需清理占位消息并直接返回
-            if (content.isBlank()) {
+            if (content.isBlank() || !mAppDatabase.hasRegexAccess(scripts)) {
                 if (deleteEmptyPlaceholder && messageId != null) {
                     val placeholder = mChatMessageDao.getMessageById(messageId)
                     if (placeholder?.sessionId == sessionId && placeholder.content.isBlank()

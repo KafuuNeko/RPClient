@@ -1,8 +1,13 @@
 package me.kafuuneko.rpclient.feature.storyeditor
 
+import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
+import me.kafuuneko.rpclient.libs.regex.RegexPlacement
 import android.content.Context
 import androidx.annotation.MainThread
-import android.os.Bundle
 import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -152,6 +157,8 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     private val mLorebookRepository by inject<LorebookRepository>()
     private val mLLMRepository by inject<LLMRepository>()
     private val mProviderSelectionResolver by inject<LLMProviderSelectionResolver>()
+    private val mRegex by inject<RegexScriptRepository>()
+    private val mRegexRuntime by inject<RegexScriptRuntime>()
     private val mStoryPromptBuilder by inject<StoryPromptBuilder>()
     private val mStorySummaryPromptBuilder by inject<StorySummaryPromptBuilder>()
     private val mStoryOutputSanitizer by inject<StoryOutputSanitizer>()
@@ -241,6 +248,19 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
 
     /** 系统文件选择器返回 URI 时恢复用户选择的文本导出格式。 */
     private var mPendingTextExportFormat = StoryTextExportFormat.Text
+
+    private var mReturningFromRegex = false
+
+    /** 独立编辑正则绑定，保留父页面尚未提交的表单。 */
+    @UiIntentObserver(StoryEditorUiIntent.OpenRegexGroups::class)
+    private fun onOpenRegexGroups() {
+        val state = getOrNull<StoryEditorUiState.Normal>() ?: return
+        mReturningFromRegex = true
+        AppViewEvent.StartActivity(
+            RegexScriptActivity::class.java,
+            RegexScriptActivity.extras(RegexOwnerType.Story, state.storyId)
+        ).tryEmit()
+    }
 
     /**
      * 初始化故事编辑器。
@@ -509,6 +529,21 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
      */
     @UiIntentObserver(StoryEditorUiIntent.Resume::class)
     private suspend fun onResume() {
+        if (mReturningFromRegex) {
+            mReturningFromRegex = false
+            val previous = mStory
+            val latest = previous?.let { mStoryRepository.getStory(it.id) }
+            // 只合并绑定变动，不放宽其他编辑冲突。
+            if (previous != null && latest != null && previous.copy(
+                    revision = latest.revision,
+                    regexEnabled = latest.regexEnabled,
+                    enabledRegexGroupIds = latest.enabledRegexGroupIds
+                ) == latest
+            ) {
+                mStory = latest
+                mStoryRevision = latest.revision
+            }
+        }
         if (!isStateOf<StoryEditorUiState.Normal>()) return
         val (hasAvailableProvider, hasExplicitLocalNetworkProvider) = loadProviderAvailability()
         // 模型查询期间可能仍在生成，合并到查询完成时的编辑器状态。
@@ -2143,7 +2178,15 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
                 )
             }
             provider to withContext(Dispatchers.Default) {
-                mStoryPromptBuilder.build(promptContext, mPromptPresets.getActiveSnapshot())
+                val templates = mPromptPresets.getActiveSnapshot()
+                val context = if (story.regexEnabled) promptContext.copy(
+                    regexSnapshot = mRegex.snapshot(
+                        RegexOwnerType.Story,
+                        story.id,
+                        templates.presetId
+                    )
+                ) else promptContext
+                mStoryPromptBuilder.build(context, templates)
             }
         } catch (error: CancellationException) {
             throw error
@@ -2180,6 +2223,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         recordPromptInspection(promptBuildResult.inspection)
         // 冻结本次生成参数快照
         val active = ActiveStoryGeneration(
+            scripts = promptBuildResult.scripts, macros = promptBuildResult.macros,
             token = Any(),
             provider = provider,
             target = target,
@@ -2327,13 +2371,29 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         }
     }
 
+    /** 清洗后的新片段没有独立推理分区，绝不再次处理前缀或修改编辑器正文。 */
+    private fun ActiveStoryGeneration.transformContinuation(
+        text: String,
+        mode: RegexExecutionMode
+    ): String =
+        if (scripts.isEmpty()) text else mRegexRuntime.execute(
+            text,
+            scripts,
+            RegexPlacement.AiResponse,
+            mode,
+            macros
+        ).text
+
     private fun publishStreamingPreview(active: ActiveStoryGeneration) {
         val document = mDocumentFlow.value?.takeIf { it.chapterId == active.chapterId } ?: return
         val tail = active.partialText.takeIf { it.isNotEmpty() }?.let {
             StoryStreamingTail(
                 token = active.token,
                 start = active.target.start,
-                text = prepareStoryContinuationText(active.sourceContent, it),
+                text = prepareStoryContinuationText(
+                    active.sourceContent, if (!AppModel.streamRegexEnabled) it
+                    else active.transformContinuation(it, RegexExecutionMode.Markdown)
+                ),
             )
         }
         if (document.streamingTail != tail) mDocumentFlow.value =
@@ -2472,7 +2532,8 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
     ) {
         // 清洗并格式化续写文本
         val sanitizedResult = mStoryOutputSanitizer.sanitize(rawResult)
-        val result = prepareStoryContinuationText(active.sourceContent, sanitizedResult)
+        val processed = active.transformContinuation(sanitizedResult, RegexExecutionMode.Source)
+        val result = prepareStoryContinuationText(active.sourceContent, processed)
         // 空结果按失败处理
         if (result.isBlank()) {
             clearStreamingPreview()
@@ -2491,6 +2552,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         // 在 NonCancellable 下向数据库提交编辑
         val applied = withContext(NonCancellable + Dispatchers.IO) {
             mStoryRepository.applyGeneratedEdit(
+                scripts = active.scripts,
                 edit = StoryGeneratedEdit(
                     storyId = uiState.storyId,
                     chapterId = active.chapterId,

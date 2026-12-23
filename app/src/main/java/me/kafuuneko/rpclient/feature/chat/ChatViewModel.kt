@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.chat
 
+import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.os.Bundle
@@ -310,6 +312,17 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 hasPromptInspection = current.hasPromptInspection || inspection != null,
             ).setup()
         }
+    }
+
+    /** 独立编辑正则绑定，保留父页面尚未提交的表单。 */
+    @UiIntentObserver(ChatUiIntent.OpenRegexGroups::class)
+    private fun onOpenRegexGroups() {
+        val state = getOrNull<ChatUiState.Normal>() ?: return
+
+        AppViewEvent.StartActivity(
+            RegexScriptActivity::class.java,
+            RegexScriptActivity.extras(RegexOwnerType.Chat, state.session.id)
+        ).tryEmit()
     }
 
     /**
@@ -3108,7 +3121,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         // 原子提交生成结果至数据库（并更新世界书时序状态）
         withContext(Dispatchers.IO) {
-            mChatRepository.commitGenerationResult(
+            val committed = mChatRepository.commitGenerationResult(
+                scripts = built.regex.scripts,
                 sessionId = sessionId,
                 messageId = (output as? GenerationOutput.Update)?.messageId,
                 source = output.source(),
@@ -3116,6 +3130,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 deleteEmptyPlaceholder = false,
                 worldInfoStateJson = built.worldInfoStateJson,
             )
+            check(committed != null) { "Regex authorization changed" }
         }
         // 刷新 UI 回到空闲状态
         refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
@@ -3234,7 +3249,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     val finalContent = snapshot.content.takeIf { text -> text.isNotBlank() }
                         ?.let { applyStreamingGeneratedRegex(snapshot) }
                         .orEmpty()
-                    mChatRepository.commitGenerationResult(
+                    val committed = mChatRepository.commitGenerationResult(
+                        scripts = snapshot.regexScripts,
                         sessionId = snapshot.sessionId,
                         messageId = snapshot.messageId,
                         source = snapshot.output.source(),
@@ -3242,6 +3258,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                         deleteEmptyPlaceholder = snapshot.createdPlaceholder,
                         worldInfoStateJson = snapshot.worldInfoStateJson,
                     )
+                    check(committed != null || finalContent.isBlank()) { "Regex authorization changed" }
+                    committed
                 }
             } finally {
                 // 流式中途异常且已落库残缺正文时，绑定为原位覆盖目标以免重试另起新气泡。
@@ -3676,7 +3694,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
         mUnloadedNewerMessageCount = messagePage.newerMessageCount
         val persona = mPersonas.resolve(session)
-        val displayContext = ChatMessageDisplayContext(persona, character)
+        val displayContext = ChatMessageDisplayContext(session.id, persona, character)
         val displayMessages = messagePage.messages.toDisplayMessageItems(
             context = displayContext,
             messageImages = messagePage.messageImages,
@@ -3793,7 +3811,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         messageImages: List<MessageWithImages>,
         newerMessageCount: Int = 0,
     ): List<ChatMessageUiModel> {
-        val regexScripts = mRegexRepository.activeScripts(listOf(context.character))
+        val regexScripts = mRegexRepository.chat(context.sessionId)
         val regexMacros = RegexScriptRuntime.macros(
             userName = context.persona.name,
             characterName = context.character.name,
@@ -4025,7 +4043,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val session = mChatRepository.getSessionById(sessionId) ?: return input
         val persona = personaOverride ?: mPersonas.resolve(session)
         val character = mCharacterRepository.getCharacterById(session.characterId) ?: return input
-        val scripts = mRegexRepository.activeScripts(listOf(character))
+        val scripts = mRegexRepository.chat(sessionId)
         val macros = RegexScriptRuntime.macros(
             userName = persona.name,
             characterName = character.name,
@@ -4054,7 +4072,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val character = mCharacterRepository.getCharacterById(session.characterId) ?: return input
         return mRegexProcessor.applyAiResponse(
             input = input,
-            scripts = mRegexRepository.activeScripts(listOf(character)),
+            scripts = mRegexRepository.chat(sessionId),
             macros = RegexScriptRuntime.macros(
                 userName = persona.name,
                 characterName = character.name,
@@ -4091,6 +4109,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * @return 用于 UI 展示的替换文本
      */
     private fun applyStreamingDisplayRegex(snapshot: ActiveStreamingGeneration): String {
+        if (!AppModel.streamRegexEnabled) return snapshot.content
         return mRegexProcessor.applyDisplay(
             input = snapshot.content,
             source = snapshot.output.source().toRegexMessageSource(),

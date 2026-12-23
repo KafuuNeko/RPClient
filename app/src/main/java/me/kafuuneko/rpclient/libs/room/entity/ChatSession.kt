@@ -61,6 +61,8 @@ data class ChatSession(
     @ColumnInfo(defaultValue = "0") val recallMemoryInNormalChat: Boolean = false,
     // Agent 字段只能通过专门仓库更新，旧设置表单不得覆盖。
     @ColumnInfo(defaultValue = "0") val agentEnabled: Boolean = false,
+    // 只记录主动启用的组，自动来源在请求时解析。
+    @ColumnInfo(defaultValue = "'[]'") val enabledRegexGroupIds: String = "[]",
 ) {
     /** 将空白 creator notes 覆盖归一化为 null，使读取时继续继承角色卡默认值。 */
     fun withNormalizedCreatorNotes(): ChatSession {

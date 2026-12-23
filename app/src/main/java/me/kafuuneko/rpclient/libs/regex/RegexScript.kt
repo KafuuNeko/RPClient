@@ -1,12 +1,13 @@
 package me.kafuuneko.rpclient.libs.regex
 
-/** Regex 脚本的来源作用域；执行时按全局、预设、角色卡的顺序依次应用。 */
+/** Regex 脚本的来源作用域；执行时按全局、预设、已授权角色、手选组的顺序依次应用。 */
 enum class RegexScriptScope {
     Global,
 
     Preset,
 
-    Character
+    Character,
+    Manual
 }
 
 /**
@@ -92,7 +93,9 @@ data class RegexScript(
     /** 脚本允许处理的最大消息深度。 */
     val maxDepth: Int? = null,
     /** 未经业务转换的原始 JSON 文本。 */
-    val rawJson: String = "{}"
+    val rawJson: String = "{}",
+    /** 本地编辑标识，独立文件不序列化。 */
+    @Transient val rowId: Long = 0
 ) {
     /** 判断脚本是否声明支持指定执行位置。 */
     fun supports(placement: RegexPlacement): Boolean = placement.value in this.placement
@@ -101,7 +104,7 @@ data class RegexScript(
 /**
  * 带来源信息的运行时脚本。
  *
- * [order] 只在同一作用域内排序；[ownerId] 与 [ownerName] 用于授权、诊断和 Inspector 展示。
+ * [order] 保留组内排序信息；[ownerId] 与 [ownerName] 用于授权、诊断和 Inspector 展示。
  */
 data class ScopedRegexScript(
     /** 当前流程正在处理的正则脚本。 */
@@ -113,7 +116,9 @@ data class ScopedRegexScript(
     /** 拥有当前脚本的角色或预设名称。 */
     val ownerName: String = "",
     /** 当前对象在同类数据中的排序值。 */
-    val order: Int = 0
+    val order: Int = 0,
+    val groupId: Long = 0,
+    val sources: List<RegexSource> = emptyList()
 )
 
 /** 单次 Regex 执行所需的阶段、深度、编辑状态和宏上下文。 */
@@ -145,7 +150,10 @@ data class RegexExecutionHit(
     /** 当前流程采用的处理模式。 */
     val mode: RegexExecutionMode,
     /** 当前对象相较初始值是否发生变化。 */
-    val changed: Boolean
+    val changed: Boolean,
+    val groupId: Long = 0,
+    val referenceId: Long? = null,
+    val omitted: Boolean = false
 ) {
     /** Source 阶段会持久化结果；Markdown 与 Prompt 阶段仅对当前展示或请求临时生效。 */
     val persisted: Boolean
@@ -157,7 +165,8 @@ data class RegexExecutionError(
     /** 当前操作关联的正则脚本 ID。 */
     val scriptId: String,
     /** 正则脚本的显示名称；界面提示统一映射为本地化资源，不携带异常原文。 */
-    val scriptName: String
+    val scriptName: String,
+    val groupId: Long = 0
 )
 
 /** 一次脚本链执行后的文本、命中信息和隔离错误。 */
@@ -177,6 +186,6 @@ private val UNSUPPORTED_MARKUP_REGEX = Regex(
 
 /** 仅对会进入展示阶段的样式标记提示兼容性，不改变原文或导出内容。 */
 fun RegexScript.hasUnsupportedHtmlMarkup(): Boolean =
-    !disabled && markdownOnly && !promptOnly && UNSUPPORTED_MARKUP_REGEX.containsMatchIn(
+    !disabled && markdownOnly && UNSUPPORTED_MARKUP_REGEX.containsMatchIn(
         replaceString
     )

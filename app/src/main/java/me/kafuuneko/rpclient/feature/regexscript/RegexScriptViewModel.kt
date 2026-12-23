@@ -1,17 +1,24 @@
 package me.kafuuneko.rpclient.feature.regexscript
 
+import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
+import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
+import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
+import me.kafuuneko.rpclient.libs.regex.RegexSkip
+import me.kafuuneko.rpclient.libs.regex.RegexPlacement
+import me.kafuuneko.rpclient.libs.story.StoryCharacterActivator
+import me.kafuuneko.rpclient.libs.room.repository.StoryRepository
+import me.kafuuneko.rpclient.feature.regexscript.presentation.GroupAction
+import me.kafuuneko.rpclient.feature.regexscript.presentation.scriptTarget
 import android.content.Context
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.regexscript.model.RegexScriptDraft
-import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexCharacterItem
-import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexPresetItem
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptDialogState
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptUiIntent
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptUiState
@@ -20,18 +27,14 @@ import me.kafuuneko.rpclient.feature.regexscript.presentation.targetOrNull
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
-import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionContext
 import me.kafuuneko.rpclient.libs.regex.RegexImportResult
 import me.kafuuneko.rpclient.libs.regex.RegexScript
 import me.kafuuneko.rpclient.libs.regex.RegexScriptEngine
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
-import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
 import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
 import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
-import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
-import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.UUID
@@ -40,7 +43,7 @@ import java.util.UUID
  * 正则表达式脚本（Regex Script）管理页状态持有者。
  *
  * 核心职责：
- * - 管理全局、预设和角色作用域切换；
+ * - 管理全局条目、普通组和选择草稿；
  * - 维护角色脚本执行授权开关；
  * - 提供正则脚本的增删改查、克隆复制、启用/停用与零延迟内存拖拽重排；
  * - 提供正则表达式实时编译校验与即时沙盒测试执行；
@@ -50,13 +53,10 @@ class RegexScriptViewModel :
     CoreViewModelWithEvent<RegexScriptUiIntent, RegexScriptUiState>(
         RegexScriptUiState.None
     ), KoinComponent {
-    private val mPresets by inject<PromptPresetRepository>()
+
 
     /** Regex 持久化、角色扩展字段及授权状态的统一入口。 */
     private val mRepository by inject<RegexScriptRepository>()
-
-    /** 提供角色选择列表以及角色卡最新数据。 */
-    private val mCharacterRepository by inject<CharacterRepository>()
 
     /** 编辑校验和测试模式共用的纯执行引擎。 */
     private val mEngine by inject<RegexScriptEngine>()
@@ -66,73 +66,198 @@ class RegexScriptViewModel :
     private var mTransferJob: Job? = null
     private var mTransferToken: Any? = null
 
-    /** 首次加载角色列表，并拉取默认全局作用域下的脚本数据。 */
+    private val mStories by inject<StoryRepository>()
+    private val mActivator by inject<StoryCharacterActivator>()
+    private var mExpected = emptyList<RegexScript>()
+    private var mImport = emptyList<RegexScript>()
+
+    /** 加载管理页或来自编辑页的选择草稿，缺失目标不能转为全局。 */
     @UiIntentObserver(RegexScriptUiIntent.Init::class)
-    private suspend fun onInit() {
+    private suspend fun onInit(intent: RegexScriptUiIntent.Init) {
         if (!isStateOf<RegexScriptUiState.None>()) return
-        val characters = withContext(Dispatchers.IO) {
-            mCharacterRepository.getAllCharacters()
-        }.map { RegexCharacterItem(it.id, it.name) }
-        RegexScriptUiState.Normal(characters = characters).loadPresets()
-            .refreshScripts()
-            .setup()
-    }
-
-    /** 处理返回操作，取消未完成的导入导出任务并迁移至 Finished 状态。 */
-    @UiIntentObserver(RegexScriptUiIntent.Back::class)
-    private fun onBack() {
-        if (isStateOf<RegexScriptUiState.Finished>()) return
-        mTransferJob?.cancel()
-        RegexScriptUiState.finished(uiStateFlow.value).setup()
-    }
-
-    /** 内置只读预设没有脚本目标，进入预设页时优先定位已激活的自定义项。 */
-    private suspend fun RegexScriptUiState.Normal.loadPresets(): RegexScriptUiState.Normal {
-        val items = mPresets.observePresets().first()
-            .filterNot { it.preset.id == PromptTemplateSnapshot.BUILTIN_ID }
-            .map { RegexPresetItem(it.preset.id, it.preset.name, it.isActive) }
-        val selected = items.firstOrNull { it.isActive } ?: items.firstOrNull()
-        return copy(presets = items, selectedPresetId = selected?.id)
-    }
-
-    /** 选择预设只切换管理目标，不改变生成时的活动预设。 */
-    @UiIntentObserver(RegexScriptUiIntent.SelectPreset::class)
-    private suspend fun onSelectPreset(intent: RegexScriptUiIntent.SelectPreset) {
-        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
-        if (state.scope != RegexScriptScope.Preset || state.presets.none { it.id == intent.presetId }) return
-        state.copy(selectedPresetId = intent.presetId).refreshScripts().setup()
-    }
-
-    /** 切换作用域并重读对应的脚本。 */
-    @UiIntentObserver(RegexScriptUiIntent.SelectScope::class)
-    private suspend fun onSelectScope(intent: RegexScriptUiIntent.SelectScope) {
-        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
-        val next = if (intent.scope == RegexScriptScope.Preset) state.loadPresets() else state
-        next.copy(scope = intent.scope, dialogState = RegexScriptDialogState.None)
-            .refreshScripts().setup()
-    }
-
-    /** 切换当前聚焦的角色，并读取该角色的内嵌脚本及授权状态。 */
-    @UiIntentObserver(RegexScriptUiIntent.SelectCharacter::class)
-    private suspend fun onSelectCharacter(intent: RegexScriptUiIntent.SelectCharacter) {
-        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
-        state
-            .copy(selectedCharacterId = intent.characterId)
-            .refreshScripts()
-            .setup()
-    }
-
-    /** 更新当前角色的正则脚本执行授权状态（全局脚本始终默认授权）。 */
-    @UiIntentObserver(RegexScriptUiIntent.ToggleAuthorization::class)
-    private suspend fun onToggleAuthorization(intent: RegexScriptUiIntent.ToggleAuthorization) {
-        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
-        when (state.scope) {
-            RegexScriptScope.Global, RegexScriptScope.Preset -> Unit
-            RegexScriptScope.Character -> state.selectedCharacterId?.let { id ->
-                mRepository.setCharacterAuthorized(id, intent.authorized)
-            }
+        transaction {
+            val settings = intent.target?.let { mRepository.settings(it) }
+            val state = RegexScriptUiState.Normal(
+                settings = settings, chosen = settings?.ids.orEmpty(),
+                enabled = settings?.enabled ?: AppModel.streamRegexEnabled,
+                testMode = if (settings?.target?.type == RegexOwnerType.Story) RegexExecutionMode.Prompt else RegexExecutionMode.Source
+            )
+            state.refresh(null).setup()
         }
-        state.copy(authorized = intent.authorized).setup()
+    }
+
+    /** 返回列表保留选择草稿，退出页面放弃尚未保存的绑定改动。 */
+    @UiIntentObserver(RegexScriptUiIntent.Back::class)
+    private suspend fun onBack() {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        if (state.group != null) transaction { state.refresh(null).setup() }
+        else {
+            mTransferJob?.cancel()
+            RegexScriptUiState.finished(state).setup()
+        }
+    }
+
+    /** 打开明确选择的组。 */
+    @UiIntentObserver(RegexScriptUiIntent.OpenGroup::class)
+    private suspend fun onOpenGroup(intent: RegexScriptUiIntent.OpenGroup) {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        transaction { state.refresh(intent.id).setup() }
+    }
+
+    /** 过滤普通组，保留全局入口。 */
+    @UiIntentObserver(RegexScriptUiIntent.Search::class)
+    private fun onSearch(intent: RegexScriptUiIntent.Search) {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        state.copy(query = intent.query).filterGroups().setup()
+    }
+
+    private fun RegexScriptUiState.Normal.filterGroups() = copy(
+        visibleGroups = groups.filter {
+            it.id == 0L || it.name.contains(
+                query.trim(),
+                ignoreCase = true
+            ) || it.id.toString() == query.trim()
+        }
+    )
+
+    private suspend fun RegexScriptUiState.Normal.refresh(id: Long?): RegexScriptUiState.Normal {
+        val items = mRepository.catalog()
+        val info = id?.let { key -> items.single { it.id == key } }
+        mExpected = id?.let { mRepository.getScripts(scriptTarget(it)) }.orEmpty()
+        return copy(
+            groups = items, group = info, scripts = mExpected, selected = emptySet(),
+            chosen = chosen.filter { key -> items.any { it.id == key } },
+            testOutput = "", dialogState = RegexScriptDialogState.None
+        ).filterGroups()
+    }
+
+    /** 管理动作先显示目标和影响范围。 */
+    @UiIntentObserver(RegexScriptUiIntent.Manage::class)
+    private fun onManage(intent: RegexScriptUiIntent.Manage) {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        state.copy(
+            dialogState = RegexScriptDialogState.GroupForm(
+                intent.action,
+                intent.group,
+                intent.group?.name.orEmpty()
+            )
+        ).setup()
+    }
+
+    /** 目标和名称在确认前只保存在弹窗。 */
+    @UiIntentObserver(RegexScriptUiIntent.ChangeGroupForm::class)
+    private fun onChangeGroupForm(intent: RegexScriptUiIntent.ChangeGroupForm) {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        state.copy(dialogState = intent.form).setup()
+    }
+
+    /** 确认建组、删除、跨组移动和导入，成功后重新读取列表。 */
+    @UiIntentObserver(RegexScriptUiIntent.ConfirmGroup::class)
+    private suspend fun onConfirmGroup() {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        val form = state.dialogState as? RegexScriptDialogState.GroupForm ?: return
+        transaction {
+            val group = form.group
+            var next = state.group?.id
+            when (form.action) {
+                GroupAction.Create -> next = mRepository.create(form.name)
+                GroupAction.Rename -> mRepository.rename(requireNotNull(group), form.name)
+                GroupAction.Copy -> next =
+                    mRepository.duplicate(requireNotNull(group).id, form.name)
+
+                GroupAction.Delete -> mRepository.delete(requireNotNull(group))
+                GroupAction.Import -> {
+                    // 没有明确指定作用域时始终导入新组。
+                    val id = form.destination
+                    if (id == null) next = mRepository.create(form.name, mImport)
+                    else {
+                        mRepository.updateScripts(scriptTarget(id)) { it + mImport }
+                        next = id
+                    }
+                    mImport = emptyList()
+                }
+
+                GroupAction.Move, GroupAction.CopyEntries -> {
+                    val target = scriptTarget(requireNotNull(form.destination))
+                    mRepository.transfer(
+                        requireNotNull(state.targetOrNull()), target, mExpected, state.selected,
+                        move = form.action == GroupAction.Move
+                    )
+                }
+            }
+            state.refresh(next).setup()
+        }
+    }
+
+    /** 单选换绑撤销勾选，附加组按用户选择次序追加。 */
+    @UiIntentObserver(RegexScriptUiIntent.ToggleGroup::class)
+    private fun onToggleGroup(intent: RegexScriptUiIntent.ToggleGroup) {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        val type = state.settings?.target?.type ?: return
+        val single = type == RegexOwnerType.Character || type == RegexOwnerType.Preset
+        val chosen = when {
+            intent.id in state.chosen -> state.chosen - intent.id
+            single -> listOf(intent.id)
+            else -> state.chosen + intent.id
+        }
+        state.copy(chosen = chosen, enabled = type != RegexOwnerType.Character && state.enabled)
+            .setup()
+    }
+
+    /** 管理页调整目录顺序，选择页仅调整草稿执行顺序。 */
+    @UiIntentObserver(RegexScriptUiIntent.ShiftGroup::class)
+    private suspend fun onShiftGroup(intent: RegexScriptUiIntent.ShiftGroup) {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        val ids = (if (state.settings == null) state.groups.drop(1)
+            .map { it.id } else state.chosen).toMutableList()
+        val from = ids.indexOf(intent.id)
+        val to = from + intent.offset
+        if (from < 0 || to !in ids.indices) return
+        ids.add(to, ids.removeAt(from))
+        if (state.settings != null) state.copy(chosen = ids).setup()
+        else transaction {
+            mRepository.reorder(ids)
+            state.refresh(null).setup()
+        }
+    }
+
+    /** 跨组操作和导出统一使用本地行号。 */
+    @UiIntentObserver(RegexScriptUiIntent.ToggleScriptSelection::class)
+    private fun onToggleScriptSelection(intent: RegexScriptUiIntent.ToggleScriptSelection) {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        val ids = state.selected
+        state.copy(selected = if (intent.id in ids) ids - intent.id else ids + intent.id).setup()
+    }
+
+    /** 首页开关是显示偏好；设置页开关属于待确认的故事或角色草稿。 */
+    @UiIntentObserver(RegexScriptUiIntent.SetEnabled::class)
+    private fun onSetEnabled(intent: RegexScriptUiIntent.SetEnabled) {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        if (state.settings == null) AppModel.streamRegexEnabled = intent.enabled
+        state.copy(enabled = intent.enabled).setup()
+    }
+
+    /** 确认保存当前对象的绑定或有序附加组。 */
+    @UiIntentObserver(RegexScriptUiIntent.SaveSelection::class)
+    private suspend fun onSaveSelection() {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        val settings = state.settings ?: return
+        transaction {
+            mRepository.save(settings, state.chosen, state.enabled)
+            RegexScriptUiState.finished(state).setup()
+        }
+    }
+
+    /** 并发编辑冲突不覆盖数据库，再次进入时读取最新值。 */
+    private suspend fun transaction(action: suspend () -> Unit) {
+        try {
+            action()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            AppViewEvent.PopupToastMessageByResId(R.string.regex_conflict).tryEmit()
+            RegexScriptUiState.finished(uiStateFlow.value).setup()
+        }
     }
 
     /** 创建带即时校验结果的空白脚本草稿并弹出编辑器。 */
@@ -153,7 +278,7 @@ class RegexScriptViewModel :
     @UiIntentObserver(RegexScriptUiIntent.EditScript::class)
     private fun onEditScript(intent: RegexScriptUiIntent.EditScript) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
-        val script = state.scripts.firstOrNull { it.id == intent.scriptId } ?: return
+        val script = state.scripts.firstOrNull { it.rowId == intent.scriptId } ?: return
         state.copy(dialogState = RegexScriptDialogState.Editor(RegexScriptDraft.from(script)))
             .setup()
     }
@@ -164,11 +289,12 @@ class RegexScriptViewModel :
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         val target = state.targetOrNull() ?: return
         mutateScripts(target) { current ->
-            val source = current.firstOrNull { regexScript -> regexScript.id == intent.scriptId }
+            val source = current.firstOrNull { regexScript -> regexScript.rowId == intent.scriptId }
                 ?: return@mutateScripts current
             current + source.copy(
+                rowId = 0,
                 id = UUID.randomUUID().toString(),
-                scriptName = "${source.scriptName} Copy",
+                scriptName = source.scriptName + " " + mContext.getString(R.string.copy),
             )
         }
     }
@@ -177,8 +303,13 @@ class RegexScriptViewModel :
     @UiIntentObserver(RegexScriptUiIntent.DeleteScriptClick::class)
     private fun onDeleteScriptClick(intent: RegexScriptUiIntent.DeleteScriptClick) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
-        val script = state.scripts.firstOrNull { it.id == intent.scriptId } ?: return
-        state.copy(dialogState = RegexScriptDialogState.DeleteConfirm(script.id, script.scriptName))
+        val script = state.scripts.firstOrNull { it.rowId == intent.scriptId } ?: return
+        state.copy(
+            dialogState = RegexScriptDialogState.DeleteConfirm(
+                script.rowId,
+                script.scriptName
+            )
+        )
             .setup()
     }
 
@@ -188,7 +319,7 @@ class RegexScriptViewModel :
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         val dialog = state.dialogState as? RegexScriptDialogState.DeleteConfirm ?: return
         val target = state.targetOrNull() ?: return
-        mutateScripts(target) { current -> current.filterNot { regexScript -> regexScript.id == dialog.scriptId } }
+        mutateScripts(target) { current -> current.filterNot { regexScript -> regexScript.rowId == dialog.scriptId } }
         getOrNull<RegexScriptUiState.Normal>()
             ?.takeIf { it.targetOrNull() == target }
             ?.copy(dialogState = RegexScriptDialogState.None)
@@ -245,7 +376,7 @@ class RegexScriptViewModel :
         // 写入存储库并更新 UI
         mutateScripts(target) { current ->
             current.toMutableList().apply {
-                val index = indexOfFirst { regexScript -> regexScript.id == script.id }
+                val index = indexOfFirst { regexScript -> regexScript.rowId == script.rowId }
                 if (index < 0) add(script) else this[index] = script
             }
         }
@@ -269,7 +400,7 @@ class RegexScriptViewModel :
         val target = state.targetOrNull() ?: return
         mutateScripts(target) { current ->
             current.map { regexScript ->
-                if (regexScript.id == intent.scriptId) regexScript.copy(disabled = !regexScript.disabled) else regexScript
+                if (regexScript.rowId == intent.scriptId) regexScript.copy(disabled = !regexScript.disabled) else regexScript
             }
         }
     }
@@ -281,51 +412,141 @@ class RegexScriptViewModel :
         state.copy(testInput = intent.value).setup()
     }
 
-    /** 选择沙盒测试匹配阶段（Prompt 阶段 / 模型输出阶段）。 */
+    /** 选择试跑所用的内容位置。 */
     @UiIntentObserver(RegexScriptUiIntent.SelectTestPlacement::class)
     private fun onSelectTestPlacement(intent: RegexScriptUiIntent.SelectTestPlacement) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         state.copy(testPlacement = intent.placement).setup()
     }
 
-    /** 选择沙盒测试运行模式（User / AI）。 */
+    /** 选择试跑使用的执行阶段。 */
     @UiIntentObserver(RegexScriptUiIntent.SelectTestMode::class)
     private fun onSelectTestMode(intent: RegexScriptUiIntent.SelectTestMode) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         state.copy(testMode = intent.mode).setup()
     }
 
-    /** 在当前作用域脚本上运行纯测试，不改变持久化数据。 */
-    @UiIntentObserver(RegexScriptUiIntent.RunTest::class)
-    private fun onRunTest() {
+    /** 修改试跑上下文不会改变实际授权。 */
+    @UiIntentObserver(RegexScriptUiIntent.ChangeTest::class)
+    private fun onChangeTest(intent: RegexScriptUiIntent.ChangeTest) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
-        // 构造带有作用域与顺序信息的脚本列表
-        val scripts = state.scripts.mapIndexed { index, script ->
-            ScopedRegexScript(script = script, scope = state.scope, order = index)
+        state.copy(options = intent.options).setup()
+    }
+
+    /** 组内使用当前顺序，设置页从已保存的实际来源重新解析。 */
+    @UiIntentObserver(RegexScriptUiIntent.RunTest::class)
+    private suspend fun onRunTest() {
+        val state = getOrNull<RegexScriptUiState.Normal>() ?: return
+        val options = state.options
+        if (options.depth.isNotBlank() && options.depth.toIntOrNull() == null) {
+            AppViewEvent.PopupToastMessageByResId(R.string.regex_depth_invalid).tryEmit()
+            return
         }
-        // 调用引擎执行沙盒正则替换
-        val result = mEngine.execute(
-            input = state.testInput,
-            scripts = scripts,
-            context = RegexExecutionContext(
-                placement = state.testPlacement,
-                mode = state.testMode,
-                macros = RegexScriptRuntime.macros("User", "Character"),
-            ),
-        )
-        // 汇集替换输出与异常信息
-        val errors = result.errors.joinToString("\n") { regexExecutionError ->
-            "${regexExecutionError.scriptName}: ${mContext.getString(R.string.regex_execution_invalid)}"
+        transaction {
+            val output = withContext(Dispatchers.Default) {
+                if (state.group == null && state.settings?.target?.type == RegexOwnerType.Story) {
+                    val supported = when (state.testPlacement) {
+                        RegexPlacement.AiResponse -> state.testMode != RegexExecutionMode.Prompt
+                        RegexPlacement.UserInput, RegexPlacement.WorldInfo -> state.testMode == RegexExecutionMode.Prompt
+                        else -> false
+                    }
+                    if (options.editing || !supported) return@withContext mContext.getString(R.string.regex_story_test)
+                }
+                val scripts = testScripts(state)
+                val context = RegexExecutionContext(
+                    state.testPlacement, state.testMode, options.editing,
+                    options.depth.toIntOrNull(), RegexScriptRuntime.macros(
+                        userName = options.user,
+                        characterName = options.character, groupNames = options.group
+                    )
+                )
+                diagnose(state.testInput, scripts, context)
+            }
+            state.copy(testOutput = output).setup()
         }
-        state.copy(testOutput = listOf(result.text, errors).filter { it.isNotBlank() }
-            .joinToString("\n\n")).setup()
+    }
+
+    private suspend fun testScripts(state: RegexScriptUiState.Normal): List<ScopedRegexScript> {
+        val group = state.group
+        if (group != null) return state.scripts.map {
+            ScopedRegexScript(
+                it,
+                requireNotNull(state.targetOrNull()).scope,
+                groupId = group.id,
+                ownerName = group.name
+            )
+        }
+        val target = requireNotNull(state.settings).target
+        val snapshot = mRepository.snapshot(target.type, target.id)
+        return when (target.type) {
+            RegexOwnerType.Chat -> snapshot.forSpeaker(snapshot.characters.keys.singleOrNull())
+            RegexOwnerType.Group -> snapshot.forSpeaker(state.options.speaker)
+            RegexOwnerType.Story -> {
+                val candidates = mStories.getStoryCharacterCandidates(target.id)
+                snapshot.resolve(
+                    mActivator.activate(candidates, state.testInput)
+                        .map { it.candidate.character.id })
+            }
+
+            else -> emptyList()
+        }
+    }
+
+    /** 仅试跑计时，逐条传递前一条的输出，避免记录捕获值。 */
+    private fun diagnose(
+        input: String,
+        scripts: List<ScopedRegexScript>,
+        context: RegexExecutionContext
+    ): String {
+        var text = input
+        val lines = scripts.map { scoped ->
+            val script = scoped.script
+            val started = System.nanoTime()
+            val skip = mEngine.skipped(script, context)
+            val result = mEngine.execute(text, listOf(scoped), context)
+            val elapsed = (System.nanoTime() - started) / 1000
+            text = result.text
+            // 区分没有匹配、匹配未改变以及阶段不适用。
+            val label = when (skip) {
+                RegexSkip.Disabled -> R.string.disabled
+                RegexSkip.Pattern -> R.string.regex_pattern_invalid
+                RegexSkip.Placement -> R.string.regex_placements
+                RegexSkip.Depth -> R.string.entry_depth
+                RegexSkip.Edit -> R.string.regex_run_on_edit
+                RegexSkip.Stage -> R.string.regex_execution_mode
+                null -> when {
+                    result.errors.isNotEmpty() -> R.string.regex_execution_invalid
+                    result.hits.isEmpty() -> R.string.regex_no_match
+                    result.hits.first().changed -> R.string.regex_changed
+                    else -> R.string.regex_matched
+                }
+            }
+            val name = scoped.ownerName.ifBlank { mContext.getString(R.string.regex_scope_global) }
+            val status = if (skip == null) "" else "↷ "
+            val origin = scoped.sources.joinToString(" + ") { source ->
+                when (source.scope) {
+                    RegexScriptScope.Global -> ""
+                    RegexScriptScope.Preset -> mContext.getString(R.string.preset)
+                    RegexScriptScope.Character -> mContext.getString(R.string.regex_scope_character) + " #" + source.ownerId
+                    RegexScriptScope.Manual -> mContext.getString(R.string.regex_manual)
+                }
+            }
+            listOf(
+                "#" + scoped.groupId + " " + name,
+                origin,
+                script.scriptName
+            ).filter { it.isNotBlank() }.joinToString(" · ") + " · " + status + mContext.getString(
+                label
+            ) + " · " + elapsed + " µs"
+        }
+        return (listOf(text) + lines).joinToString("\n")
     }
 
     /** 触发系统文件选择器导入正则脚本 JSON 文件。 */
     @UiIntentObserver(RegexScriptUiIntent.ImportClick::class)
     private fun onImportClick() {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
-        if (state.transferInProgress || state.targetOrNull() == null) return
+        if (state.transferInProgress) return
         RegexScriptViewEvent.OpenImporter.tryEmit()
     }
 
@@ -333,7 +554,6 @@ class RegexScriptViewModel :
     @UiIntentObserver(RegexScriptUiIntent.ImportJson::class)
     private fun onImportJson(intent: RegexScriptUiIntent.ImportJson) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
-        val target = state.targetOrNull() ?: return
         if (state.transferInProgress || mTransferJob?.isActive == true) return
         val token = Any()
         mTransferToken = token
@@ -358,13 +578,16 @@ class RegexScriptViewModel :
                         return@launch
                     }
                 }
-                // 仓库在追加事务中统一修复冲突 ID，目标被删除时不报告成功。
-                val scripts = mutateScripts(target) { current -> current + imported }
-                check(scripts.isNotEmpty()) { "Regex target no longer exists" }
-                val count = imported.size
-                AppViewEvent.PopupToastMessage(
-                    mContext.resources.getQuantityString(R.plurals.regex_import_count, count, count)
-                ).tryEmit()
+                // 默认新建组，不因打开文件时所在页面而扩大作用域。
+                mImport = imported
+                val summary = withContext(Dispatchers.Default) { summarize(result) }
+                getOrNull<RegexScriptUiState.Normal>()?.copy(
+                    dialogState = RegexScriptDialogState.GroupForm(
+                        GroupAction.Import,
+                        name = mContext.getString(R.string.regex_new_group),
+                        summary = summary
+                    )
+                )?.setup()
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
@@ -380,7 +603,7 @@ class RegexScriptViewModel :
     private fun onExportClick() {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         if (state.transferInProgress) return
-        RegexScriptViewEvent.OpenExporter("regex-${state.scope.name.lowercase()}.json").tryEmit()
+        RegexScriptViewEvent.OpenExporter("regex.json").tryEmit()
     }
 
     /** 将当前作用域脚本写入用户选择的 JSON 文档。 */
@@ -395,7 +618,10 @@ class RegexScriptViewModel :
             try {
                 // 在 IO 线程序列化为 JSON 并写入目标 URI
                 withContext(Dispatchers.IO) {
-                    mRepository.exportToUri(intent.uri, state.scripts)
+                    val selected = state.selected
+                    val scripts =
+                        state.scripts.filter { selected.isEmpty() || it.rowId in selected }
+                    mRepository.exportToUri(intent.uri, scripts, single = selected.size == 1)
                 }
                 AppViewEvent.PopupToastMessageByResId(R.string.regex_export_success).tryEmit()
             } catch (cancellation: CancellationException) {
@@ -432,39 +658,38 @@ class RegexScriptViewModel :
         }
     }
 
-    /** 根据当前作用域重读脚本与授权状态，避免页面持有跨作用域旧数据。 */
-    private suspend fun RegexScriptUiState.Normal.refreshScripts(): RegexScriptUiState.Normal {
-        val characterId = selectedCharacterId ?: characters.firstOrNull()?.id
-        val target = copy(selectedCharacterId = characterId).targetOrNull()
-        val scripts = target?.let { regexScriptTarget ->
-            withContext(Dispatchers.IO) { mRepository.getScripts(regexScriptTarget) }
-        }.orEmpty()
-        val authorized = when (scope) {
-            RegexScriptScope.Global, RegexScriptScope.Preset -> true
-            RegexScriptScope.Character -> characterId?.let { mRepository.isCharacterAuthorized(it) }
-                ?: false
+    private fun summarize(result: RegexImportResult.Success): String {
+        val counts = result.scripts.groupingBy { script ->
+            when {
+                script.disabled -> R.string.disabled
+                script.placement.none { it > 0 && RegexPlacement.fromValue(it) != null } -> R.string.regex_inactive
+                script.substituteRegex != 0 && "{{" in script.findRegex -> R.string.regex_find_macro_mode
+                mEngine.validate(script) != null -> R.string.regex_pattern_invalid
+                else -> R.string.enabled
+            }
+        }.eachCount()
+        return (counts + (R.string.regex_invalid to result.invalid)).entries.joinToString("\n") {
+            mContext.getString(it.key) + "  " + it.value
         }
-        return copy(
-            selectedCharacterId = characterId,
-            scripts = scripts,
-            authorized = authorized,
-            testOutput = "",
-        )
     }
 
-    /** 原子修改指定目标的脚本列表并更新 UI 状态。 */
+    /** 提交之前验证行内容与顺序，防止拖拽和旧窗口覆盖其他页面的保存。 */
     private suspend fun mutateScripts(
         target: RegexScriptTarget,
-        transform: (List<RegexScript>) -> List<RegexScript>,
-    ): List<RegexScript> {
-        val scripts = withContext(Dispatchers.IO) {
-            mRepository.updateScripts(target, transform)
+        transform: (List<RegexScript>) -> List<RegexScript>
+    ) {
+        transaction {
+            val scripts = mRepository.updateScripts(target, mExpected, transform)
+            val state = getOrNull<RegexScriptUiState.Normal>() ?: return@transaction
+            if (state.targetOrNull() == target) {
+                mExpected = scripts
+                state.copy(
+                    scripts = scripts,
+                    selected = state.selected.intersect(scripts.map { it.rowId }.toSet()),
+                    testOutput = ""
+                ).setup()
+            }
         }
-        val current = getOrNull<RegexScriptUiState.Normal>()
-        if (current?.targetOrNull() == target) {
-            current.copy(scripts = scripts).setup()
-        }
-        return scripts
     }
 
     /** 仅由当前传输任务清理进度，页面结束后不再发布普通状态。 */

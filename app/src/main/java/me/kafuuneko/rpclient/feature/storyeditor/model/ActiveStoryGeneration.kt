@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.storyeditor.model
 
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryGenerationState
 import me.kafuuneko.rpclient.feature.storyeditor.presentation.StoryStreamState
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
@@ -10,6 +11,8 @@ import me.kafuuneko.rpclient.libs.story.StoryEditTarget
  * 活跃的故事 AI 续写任务快照，记录生成上下文与局部生成增量。
  */
 internal data class ActiveStoryGeneration(
+    val scripts: List<ScopedRegexScript> = emptyList(),
+    val macros: Map<String, String> = emptyMap(),
     val token: Any,
     val provider: LLMProvider,
     val target: StoryEditTarget,

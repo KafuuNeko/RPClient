@@ -188,6 +188,8 @@ class CharacterCardRepository(
         } ?: 0L
         return mCharacterRepository.saveCharacter(
             character = card.character.copy(
+                id = 0L,
+                regexGroupId = null,
                 avatar = avatarUuid,
                 characterLorebookId = lorebookId,
                 extensionsJson = mRegexCodec.injectIntoCharacterExtensions(

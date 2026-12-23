@@ -26,6 +26,11 @@ class PromptPresetActivity : CoreActivityWithEvent() {
 
     private val mViewModel by viewModels<PromptPresetViewModel>()
 
+    override fun onResume() {
+        super.onResume()
+        mViewModel.emit(PromptPresetUiIntent.Resume)
+    }
+
     override fun getViewEventFlow() = mViewModel.viewEventFlow
 
     @Composable

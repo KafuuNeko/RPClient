@@ -222,7 +222,13 @@ class AgentConversationFlowTest {
 
     /** 单聊使用活动预设，离页后从挂起的请求快照恢复。 */
     @Test
-    fun singleChatReentryResumesQuestionWithoutResendingTheUserMessage(): Unit = runBlocking {
+    fun singleChatReentryResumesQuestionWithoutResendingTheUserMessage() = checkReentry(false)
+
+    /** 旧请求不可在新预设下继续生成，原用户消息不应重发。 */
+    @Test
+    fun singleChatReentryRejectsChangedPreset() = checkReentry(true)
+
+    private fun checkReentry(changePreset: Boolean): Unit = runBlocking {
         server().use { server ->
             configure(server)
             enableAutoSummary()
@@ -248,8 +254,8 @@ class AgentConversationFlowTest {
             }
             assertWaitingHistory(conversation)
             assertEquals(null, mChats.getLatestSummary(id))
-            // 切换全局预设后重进聊天，续接继续使用挂起时的请求前缀与原用户消息。
-            mPresets.activate(PromptTemplateSnapshot.BUILTIN_ID)
+            // 切换预设会改变检查点指纹，提交回答时必须重新核验。
+            if (changePreset) mPresets.activate(PromptTemplateSnapshot.BUILTIN_ID)
             withModel(::ChatViewModel) { vm ->
                 val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
                 vm.emit(ChatUiIntent.Init(id.toString()))
@@ -266,6 +272,13 @@ class AgentConversationFlowTest {
                         )
                     )
                 )
+                if (changePreset) {
+                    withTimeout(15_000) {
+                        mRuns.observe(conversation)
+                            .first { rows -> rows.any { it.id == pending.runId && it.state == AgentRunState.Failed } }
+                    }
+                    return@withModel
+                }
                 // 任务完成的 Room 通知先于自动摘要，不要在摘要写入前销毁宿主。
                 val completed = withTimeout(15_000) {
                     states.first { state ->
@@ -279,6 +292,11 @@ class AgentConversationFlowTest {
             }
             val messages = mKoin.get<AppDatabase>().getChatMessageDao().getMessagesBySessionId(id)
             assertEquals(1, messages.count { it.source == ChatMessage.Source.User })
+            if (changePreset) {
+                assertEquals(1, server.requests.size)
+                assertEquals(null, mRuns.active(conversation))
+                return@runBlocking
+            }
             assertEquals(
                 "The party heads north.",
                 messages.last { it.source == ChatMessage.Source.Char }.content

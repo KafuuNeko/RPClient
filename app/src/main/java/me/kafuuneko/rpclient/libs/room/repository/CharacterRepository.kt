@@ -1,11 +1,11 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import me.kafuuneko.rpclient.libs.regex.cloneGroup
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
-import me.kafuuneko.rpclient.libs.regex.normalizeRegexScriptIds
-import me.kafuuneko.rpclient.libs.regex.toEntity
+import me.kafuuneko.rpclient.libs.regex.createGroup
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.CharacterLLMProviderAssociation
@@ -341,22 +341,26 @@ class CharacterRepository(
         } else {
             character
         }
+        // 资料编辑页可能持有旧快照，只有显式扩展或绑定操作可以换组。
+        val binding = mCharacterDao.getCharacterById(character.id)?.regexGroupId
         val characterId = if (persistedCharacter.id == 0L) {
-            mCharacterDao.insertOrReplace(persistedCharacter)
+            // 从本地角色建立副本时复制内容，副本仍需单独授权。
+            val copiedGroup =
+                character.regexGroupId?.takeUnless { extraction.hadRegexScripts }?.let {
+                    mRegexDao.cloneGroup(it, character.name)
+                }
+            mCharacterDao.insertOrReplace(persistedCharacter.copy(regexGroupId = copiedGroup))
         } else {
-            mCharacterDao.update(persistedCharacter)
+            mCharacterDao.update(persistedCharacter.copy(regexGroupId = binding))
             persistedCharacter.id
         }
         if (extraction.hadRegexScripts) {
-            mRegexDao.deleteCharacterScripts(characterId)
-            val scripts = extraction.scripts.normalizeRegexScriptIds()
-            if (scripts.isNotEmpty()) {
-                mRegexDao.insertScripts(
-                    scripts = scripts.mapIndexed { index, script ->
-                        script.toEntity(characterId, index, mGson)
-                    },
-                )
+            val group = extraction.scripts.takeIf { it.isNotEmpty() }?.let {
+                mRegexDao.createGroup(character.name.ifBlank { "#$characterId" }, it, mGson)
             }
+            mRegexDao.revokeCharacterAuthorization(characterId)
+            mRegexDao.bindCharacter(characterId, group)
+            mRegexDao.touchStories(characterId)
         }
         return characterId
     }

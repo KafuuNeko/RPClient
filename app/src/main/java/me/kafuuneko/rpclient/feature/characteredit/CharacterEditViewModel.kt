@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.characteredit
 
+import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 
 import androidx.compose.ui.graphics.asImageBitmap
@@ -105,6 +107,17 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
                 getOrNull<CharacterEditUiState.Normal>()?.copy(background = background)?.setup()
             }
         }
+    }
+
+    /** 独立编辑正则绑定，保留父页面尚未提交的表单。 */
+    @UiIntentObserver(CharacterEditUiIntent.OpenRegexGroups::class)
+    private fun onOpenRegexGroups() {
+        val state = getOrNull<CharacterEditUiState.Normal>() ?: return
+        if (state.form.id <= 0) return
+        AppViewEvent.StartActivity(
+            RegexScriptActivity::class.java,
+            RegexScriptActivity.extras(RegexOwnerType.Character, state.form.id)
+        ).tryEmit()
     }
 
     /** 打开独立范围编辑器，父页面未保存的表单继续由当前 ViewModel 持有。 */

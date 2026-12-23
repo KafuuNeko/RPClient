@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.prompt
 
+import me.kafuuneko.rpclient.libs.prompt.model.markRegexOmissions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationOptions
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
@@ -197,11 +198,12 @@ private class ChatPromptBuildSession(
         val activatedWorldInfo = rawWorldInfo
             .mapEntryContent { entry ->
                 val result = mRegexProcessor.applyWorldInfo(
+                    depth = entry.depth.takeIf { entry.position == LorebookEntry.POSITION_AT_DEPTH },
                     input = entry.content,
                     scripts = context.regexScripts,
                     macros = regexMacros,
                 )
-                regexHits += result.hits
+                regexHits += result.hits.map { it.copy(referenceId = entry.id) }
                 regexErrors += result.errors
                 entry.copy(content = result.text)
             }
@@ -253,7 +255,7 @@ private class ChatPromptBuildSession(
                 if (result == null) {
                     message
                 } else {
-                    regexHits += result.hits
+                    regexHits += result.hits.map { it.copy(referenceId = message.id) }
                     regexErrors += result.errors
                     message.copy(content = result.text)
                 }
@@ -393,7 +395,7 @@ private class ChatPromptBuildSession(
             vectorRecall = context.vectorRecall,
             worldBookMatches = rawWorldInfo.matches,
             worldBookNames = worldBookNames,
-            regexExecutions = regexHits,
+            regexExecutions = finalized.inspection.markRegexOmissions(regexHits),
             regexErrors = regexErrors,
         )
         val selectedWorldInfoIds = worldInfo.activatedEntries.map { it.id }.toSet()

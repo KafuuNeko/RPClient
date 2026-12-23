@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "029061957ae77a1d2c7c1f0568829bd6",
+    "identityHash": "b5e197c2a882c00e94e645f9f5ce29ce",
     "entities": [
       {
         "tableName": "mcp_connections",
@@ -1798,7 +1798,7 @@
       },
       {
         "tableName": "prompt_presets",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL DEFAULT '', `revision` INTEGER NOT NULL DEFAULT 1, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL DEFAULT '', `revision` INTEGER NOT NULL DEFAULT 1, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `regexGroupId` INTEGER DEFAULT NULL, FOREIGN KEY(`regexGroupId`) REFERENCES `regex_groups`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "id",
@@ -1837,6 +1837,12 @@
             "columnName": "updatedAt",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "regexGroupId",
+            "columnName": "regexGroupId",
+            "affinity": "INTEGER",
+            "defaultValue": "NULL"
           }
         ],
         "primaryKey": {
@@ -1844,7 +1850,31 @@
           "columnNames": [
             "id"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_prompt_presets_regexGroupId",
+            "unique": false,
+            "columnNames": [
+              "regexGroupId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_prompt_presets_regexGroupId` ON `${TABLE_NAME}` (`regexGroupId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "regex_groups",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "regexGroupId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
       },
       {
         "tableName": "prompt_preset_entries",
@@ -2256,7 +2286,7 @@
       },
       {
         "tableName": "character",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `avatar` TEXT NOT NULL, `characterTags` TEXT NOT NULL, `description` TEXT NOT NULL, `creatorNotes` TEXT NOT NULL DEFAULT '', `personality` TEXT NOT NULL, `scenario` TEXT NOT NULL, `firstMessages` TEXT NOT NULL, `examplesOfDialogue` TEXT NOT NULL, `postHistoryInstructions` TEXT NOT NULL, `systemPrompt` TEXT NOT NULL DEFAULT '', `creator` TEXT NOT NULL DEFAULT '', `characterVersion` TEXT NOT NULL DEFAULT '', `alternateGreetings` TEXT NOT NULL DEFAULT '[]', `extensionsJson` TEXT NOT NULL DEFAULT '{}', `depthPromptPrompt` TEXT NOT NULL DEFAULT '', `depthPromptDepth` INTEGER NOT NULL DEFAULT 4, `depthPromptRole` INTEGER NOT NULL DEFAULT 0, `characterLorebookId` INTEGER NOT NULL DEFAULT 0, `backgroundFileUuid` TEXT DEFAULT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `avatar` TEXT NOT NULL, `characterTags` TEXT NOT NULL, `description` TEXT NOT NULL, `creatorNotes` TEXT NOT NULL DEFAULT '', `personality` TEXT NOT NULL, `scenario` TEXT NOT NULL, `firstMessages` TEXT NOT NULL, `examplesOfDialogue` TEXT NOT NULL, `postHistoryInstructions` TEXT NOT NULL, `systemPrompt` TEXT NOT NULL DEFAULT '', `creator` TEXT NOT NULL DEFAULT '', `characterVersion` TEXT NOT NULL DEFAULT '', `alternateGreetings` TEXT NOT NULL DEFAULT '[]', `extensionsJson` TEXT NOT NULL DEFAULT '{}', `depthPromptPrompt` TEXT NOT NULL DEFAULT '', `depthPromptDepth` INTEGER NOT NULL DEFAULT 4, `depthPromptRole` INTEGER NOT NULL DEFAULT 0, `characterLorebookId` INTEGER NOT NULL DEFAULT 0, `backgroundFileUuid` TEXT DEFAULT NULL, `regexGroupId` INTEGER DEFAULT NULL, FOREIGN KEY(`regexGroupId`) REFERENCES `regex_groups`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "id",
@@ -2393,6 +2423,12 @@
             "columnName": "backgroundFileUuid",
             "affinity": "TEXT",
             "defaultValue": "NULL"
+          },
+          {
+            "fieldPath": "regexGroupId",
+            "columnName": "regexGroupId",
+            "affinity": "INTEGER",
+            "defaultValue": "NULL"
           }
         ],
         "primaryKey": {
@@ -2400,7 +2436,31 @@
           "columnNames": [
             "id"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_character_regexGroupId",
+            "unique": false,
+            "columnNames": [
+              "regexGroupId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_character_regexGroupId` ON `${TABLE_NAME}` (`regexGroupId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "regex_groups",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "regexGroupId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
       },
       {
         "tableName": "character_llm_provider_associations",
@@ -2796,7 +2856,7 @@
       },
       {
         "tableName": "chat_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `characterId` INTEGER NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `title` TEXT NOT NULL, `userNote` TEXT NOT NULL, `userName` TEXT, `userDescription` TEXT, `creatorNotes` TEXT, `worldInfoStateJson` TEXT NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `characterId` INTEGER NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `title` TEXT NOT NULL, `userNote` TEXT NOT NULL, `userName` TEXT, `userDescription` TEXT, `creatorNotes` TEXT, `worldInfoStateJson` TEXT NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0, `enabledRegexGroupIds` TEXT NOT NULL DEFAULT '[]', FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -2900,6 +2960,13 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
+          },
+          {
+            "fieldPath": "enabledRegexGroupIds",
+            "columnName": "enabledRegexGroupIds",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'[]'"
           }
         ],
         "primaryKey": {
@@ -3252,7 +3319,7 @@
       },
       {
         "tableName": "group_chat_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `userName` TEXT, `userDescription` TEXT, `scenario` TEXT NOT NULL, `userNote` TEXT NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `worldInfoStateJson` TEXT NOT NULL, `systemPromptOverride` TEXT NOT NULL, `groupNudgePromptOverride` TEXT NOT NULL, `newGroupChatPromptOverride` TEXT NOT NULL, `activationStrategy` TEXT NOT NULL, `allowSelfResponses` INTEGER NOT NULL, `characterCardMode` TEXT NOT NULL, `includeMutedCards` INTEGER NOT NULL, `autoModeEnabled` INTEGER NOT NULL, `trimOtherSpeakers` INTEGER NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `userName` TEXT, `userDescription` TEXT, `scenario` TEXT NOT NULL, `userNote` TEXT NOT NULL, `lorebookEntrySet` TEXT NOT NULL, `worldInfoStateJson` TEXT NOT NULL, `systemPromptOverride` TEXT NOT NULL, `groupNudgePromptOverride` TEXT NOT NULL, `newGroupChatPromptOverride` TEXT NOT NULL, `activationStrategy` TEXT NOT NULL, `allowSelfResponses` INTEGER NOT NULL, `characterCardMode` TEXT NOT NULL, `includeMutedCards` INTEGER NOT NULL, `autoModeEnabled` INTEGER NOT NULL, `trimOtherSpeakers` INTEGER NOT NULL, `autoSummaryPaused` INTEGER NOT NULL, `includeCharacterExamples` INTEGER NOT NULL DEFAULT 1, `userPersonaId` INTEGER NOT NULL, `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1, `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0, `agentEnabled` INTEGER NOT NULL DEFAULT 0, `enabledRegexGroupIds` TEXT NOT NULL DEFAULT '[]')",
         "fields": [
           {
             "fieldPath": "id",
@@ -3405,6 +3472,13 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
+          },
+          {
+            "fieldPath": "enabledRegexGroupIds",
+            "columnName": "enabledRegexGroupIds",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'[]'"
           }
         ],
         "primaryKey": {
@@ -3704,8 +3778,45 @@
         ]
       },
       {
-        "tableName": "regex_scripts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`rowId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `characterId` INTEGER, `presetId` INTEGER DEFAULT NULL, `scriptId` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `scriptName` TEXT NOT NULL, `findRegex` TEXT NOT NULL, `replaceString` TEXT NOT NULL, `trimStringsJson` TEXT NOT NULL, `placementJson` TEXT NOT NULL, `disabled` INTEGER NOT NULL, `markdownOnly` INTEGER NOT NULL, `promptOnly` INTEGER NOT NULL, `runOnEdit` INTEGER NOT NULL, `substituteRegex` INTEGER NOT NULL, `minDepth` INTEGER, `maxDepth` INTEGER, `rawJson` TEXT NOT NULL, FOREIGN KEY(`characterId`) REFERENCES `character`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`presetId`) REFERENCES `prompt_presets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "tableName": "regex_groups",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `revision` INTEGER NOT NULL DEFAULT 1)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sortOrder",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "revision",
+            "columnName": "revision",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "regex_entries",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`rowId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` INTEGER NOT NULL, `scriptId` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `scriptName` TEXT NOT NULL, `findRegex` TEXT NOT NULL, `replaceString` TEXT NOT NULL, `trimStringsJson` TEXT NOT NULL, `placementJson` TEXT NOT NULL, `disabled` INTEGER NOT NULL, `markdownOnly` INTEGER NOT NULL, `promptOnly` INTEGER NOT NULL, `runOnEdit` INTEGER NOT NULL, `substituteRegex` INTEGER NOT NULL, `minDepth` INTEGER, `maxDepth` INTEGER, `rawJson` TEXT NOT NULL)",
         "fields": [
           {
             "fieldPath": "rowId",
@@ -3714,15 +3825,10 @@
             "notNull": true
           },
           {
-            "fieldPath": "characterId",
-            "columnName": "characterId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "presetId",
-            "columnName": "presetId",
+            "fieldPath": "groupId",
+            "columnName": "groupId",
             "affinity": "INTEGER",
-            "defaultValue": "NULL"
+            "notNull": true
           },
           {
             "fieldPath": "scriptId",
@@ -3821,48 +3927,15 @@
         },
         "indices": [
           {
-            "name": "index_regex_scripts_characterId_sortOrder",
+            "name": "index_regex_entries_groupId_sortOrder_rowId",
             "unique": false,
             "columnNames": [
-              "characterId",
-              "sortOrder"
+              "groupId",
+              "sortOrder",
+              "rowId"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_regex_scripts_characterId_sortOrder` ON `${TABLE_NAME}` (`characterId`, `sortOrder`)"
-          },
-          {
-            "name": "index_regex_scripts_presetId_sortOrder",
-            "unique": false,
-            "columnNames": [
-              "presetId",
-              "sortOrder"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_regex_scripts_presetId_sortOrder` ON `${TABLE_NAME}` (`presetId`, `sortOrder`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "character",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "characterId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          },
-          {
-            "table": "prompt_presets",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "presetId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_regex_entries_groupId_sortOrder_rowId` ON `${TABLE_NAME}` (`groupId`, `sortOrder`, `rowId`)"
           }
         ]
       },
@@ -3899,7 +3972,7 @@
       },
       {
         "tableName": "stories",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `memory` TEXT NOT NULL, `summary` TEXT NOT NULL, `authorNote` TEXT NOT NULL, `userPersonaId` INTEGER NOT NULL DEFAULT -1, `worldInfoGenerationStep` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `memory` TEXT NOT NULL, `summary` TEXT NOT NULL, `authorNote` TEXT NOT NULL, `userPersonaId` INTEGER NOT NULL DEFAULT -1, `worldInfoGenerationStep` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `createTime` INTEGER NOT NULL, `latestTime` INTEGER NOT NULL, `enabledRegexGroupIds` TEXT NOT NULL DEFAULT '[]', `regexEnabled` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -3961,6 +4034,20 @@
             "columnName": "latestTime",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "enabledRegexGroupIds",
+            "columnName": "enabledRegexGroupIds",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'[]'"
+          },
+          {
+            "fieldPath": "regexEnabled",
+            "columnName": "regexEnabled",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -4635,7 +4722,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '029061957ae77a1d2c7c1f0568829bd6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b5e197c2a882c00e94e645f9f5ce29ce')"
     ]
   }
 }

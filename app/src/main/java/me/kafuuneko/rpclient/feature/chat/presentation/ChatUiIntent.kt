@@ -6,6 +6,7 @@ import me.kafuuneko.rpclient.libs.media.MessageImageAction
 
 /** 单聊页面可接收的全部用户意图和生命周期事件。 */
 sealed class ChatUiIntent {
+    data object OpenRegexGroups : ChatUiIntent()
     data class AgentAction(val action: AgentUiAction) : ChatUiIntent()
 
     data object OpenMemory : ChatUiIntent()

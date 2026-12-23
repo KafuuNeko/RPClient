@@ -1,10 +1,12 @@
 package me.kafuuneko.rpclient.feature.regexscript.ui
 
+import me.kafuuneko.rpclient.feature.regexscript.presentation.GroupAction
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.key
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,10 +35,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,7 +71,6 @@ import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
 import me.kafuuneko.rpclient.libs.regex.RegexFindMacroMode
 import me.kafuuneko.rpclient.libs.regex.RegexPlacement
 import me.kafuuneko.rpclient.libs.regex.RegexScript
-import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
 import me.kafuuneko.rpclient.libs.regex.hasUnsupportedHtmlMarkup
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
@@ -85,7 +83,6 @@ import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
 import me.kafuuneko.rpclient.ui.widgets.DraggableItem
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
-import me.kafuuneko.rpclient.ui.widgets.RpSegmentedTabs
 import me.kafuuneko.rpclient.ui.widgets.dragContainer
 import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
 import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
@@ -109,8 +106,8 @@ fun RegexScriptLayout(
         RegexScriptUiState.None -> Unit
         is RegexScriptUiState.Finished -> RegexScriptLayout(uiState.previous) {}
         is RegexScriptUiState.Normal -> {
-            RegexScriptNormal(uiState, emitIntent)
-            DialogSwitch(uiState.dialogState, emitIntent)
+            key(uiState.group?.id) { RegexScriptNormal(uiState, emitIntent) }
+            DialogSwitch(uiState, emitIntent)
         }
     }
 }
@@ -130,7 +127,9 @@ private fun RegexScriptNormal(
                     TopAppBar(
                         title = {
                             Text(
-                                text = stringResource(R.string.regex_script_title),
+                                text = state.group?.label()
+                                    ?: stringResource(R.string.regex_groups),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.Bold,
                             )
                         },
@@ -145,14 +144,14 @@ private fun RegexScriptNormal(
                         actions = {
                             IconButton(
                                 onClick = { emitIntent(RegexScriptUiIntent.ImportClick) },
-                                enabled = canManageScripts && !state.transferInProgress,
+                                enabled = !state.transferInProgress,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.FileDownload,
                                     contentDescription = stringResource(R.string.tool_settings_import)
                                 )
                             }
-                            IconButton(
+                            if (canManageScripts) IconButton(
                                 onClick = { emitIntent(RegexScriptUiIntent.ExportClick) },
                                 enabled = !state.transferInProgress,
                             ) {
@@ -162,12 +161,28 @@ private fun RegexScriptNormal(
                                 )
                             }
                             IconButton(
-                                onClick = { emitIntent(RegexScriptUiIntent.CreateScript) },
-                                enabled = canManageScripts && !state.transferInProgress,
+                                onClick = {
+                                    emitIntent(
+                                        if (canManageScripts) RegexScriptUiIntent.CreateScript else RegexScriptUiIntent.Manage(
+                                            GroupAction.Create
+                                        )
+                                    )
+                                },
+                                enabled = !state.transferInProgress,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
-                                    contentDescription = stringResource(R.string.regex_create)
+                                    contentDescription = stringResource(if (canManageScripts) R.string.regex_create else R.string.regex_new_group)
+                                )
+                            }
+                            if (!canManageScripts && state.settings != null) IconButton(onClick = {
+                                emitIntent(
+                                    RegexScriptUiIntent.SaveSelection
+                                )
+                            }) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = stringResource(R.string.save)
                                 )
                             }
                         },
@@ -180,16 +195,16 @@ private fun RegexScriptNormal(
         content = { padding ->
             val listState = rememberLazyListState()
             val scriptKeys = remember(state.scripts) {
-                state.scripts.map { regexScript -> regexScript.id }.toSet()
+                state.scripts.map { regexScript -> regexScript.rowId }.toSet()
             }
             val dragDropState = rememberLazyListDragDropState(
                 lazyListState = listState,
                 isItemDraggable = { key -> key in scriptKeys },
                 onMove = { fromKey, toKey ->
                     val fromIndex =
-                        state.scripts.indexOfFirst { regexScript -> regexScript.id == fromKey }
+                        state.scripts.indexOfFirst { regexScript -> regexScript.rowId == fromKey }
                     val toIndex =
-                        state.scripts.indexOfFirst { regexScript -> regexScript.id == toKey }
+                        state.scripts.indexOfFirst { regexScript -> regexScript.rowId == toKey }
                     if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
                         emitIntent(RegexScriptUiIntent.ReorderScript(fromIndex, toIndex))
                     }
@@ -214,23 +229,15 @@ private fun RegexScriptNormal(
             ) {
                 item { Spacer(modifier = Modifier.height(0.dp)) }
 
-                item { ScopeSelector(state, emitIntent) }
-                if (state.scope == RegexScriptScope.Preset) {
-                    item { PresetSelector(state = state, emitIntent = emitIntent) }
-                }
-
-                if (state.scope == RegexScriptScope.Character) {
-                    item {
-                        AnimatedVisibility(visible = true) {
-                            CharacterSelector(state, emitIntent)
-                        }
+                if (!canManageScripts) {
+                    groupCatalog(state, emitIntent)
+                    val type = state.settings?.target?.type
+                    if (type == RegexOwnerType.Chat || type == RegexOwnerType.Group || type == RegexOwnerType.Story) {
+                        item { TestCard(state, emitIntent) }
                     }
+                    return@RpLazyColumn
                 }
-
-                if (state.scope == RegexScriptScope.Character) {
-                    item { AuthorizationCard(state, emitIntent) }
-                }
-
+                item { GroupSummary(state, emitIntent) }
                 if (state.scripts.isEmpty()) {
                     item {
                         EmptyScriptsCard(
@@ -242,13 +249,14 @@ private fun RegexScriptNormal(
                 } else {
                     items(
                         items = state.scripts,
-                        key = { regexScript -> regexScript.id }) { script ->
+                        key = { regexScript -> regexScript.rowId }) { script ->
                         DraggableItem(
                             dragDropState = dragDropState,
-                            key = script.id,
+                            key = script.rowId,
                         ) { isDragging ->
                             ScriptCard(
                                 script = script,
+                                selected = script.rowId in state.selected,
                                 isDragging = isDragging,
                                 emitIntent = emitIntent,
                             )
@@ -264,7 +272,7 @@ private fun RegexScriptNormal(
 
 /** 统一高对比度 FilterChip 组件，自带打勾选态图标与高亮边框 */
 @Composable
-private fun AppFilterChip(
+internal fun AppFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
     label: String,
@@ -309,189 +317,6 @@ private fun AppFilterChip(
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
     )
-}
-
-/** 脚本作用域切换复用统一的圆角分段 Tab。 */
-@Composable
-private fun ScopeSelector(
-    state: RegexScriptUiState.Normal,
-    emitIntent: (RegexScriptUiIntent) -> Unit,
-) {
-    RpSegmentedTabs(
-        tabs = RegexScriptScope.entries,
-        selectedTab = state.scope,
-        onTabSelected = { scope -> emitIntent(RegexScriptUiIntent.SelectScope(scope)) },
-        tabLabel = { scope -> scope.label() },
-    )
-}
-
-/** 角色作用域下的角色选择器。包装在柔和背景卡片中。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CharacterSelector(
-    state: RegexScriptUiState.Normal,
-    emitIntent: (RegexScriptUiIntent) -> Unit,
-) {
-    AppCard(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(
-                alpha = 0.35f
-            )
-        ),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.regex_scope_character),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                state.characters.forEach { character ->
-                    AppFilterChip(
-                        selected = state.selectedCharacterId == character.id,
-                        onClick = { emitIntent(RegexScriptUiIntent.SelectCharacter(character.id)) },
-                        label = character.name,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** 角色卡脚本的显式授权开关及安全提示。 */
-@Composable
-private fun AuthorizationCard(
-    state: RegexScriptUiState.Normal,
-    emitIntent: (RegexScriptUiIntent) -> Unit,
-) {
-    AppCard(
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)
-        ),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.2f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            AppSurface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Security,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            Text(
-                text = stringResource(R.string.regex_authorization),
-                modifier = Modifier.weight(1f),
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Switch(
-                checked = state.authorized,
-                enabled = state.scope != RegexScriptScope.Character
-                    || state.selectedCharacterId != null,
-                onCheckedChange = { enabled ->
-                    emitIntent(RegexScriptUiIntent.ToggleAuthorization(enabled))
-                },
-            )
-        }
-    }
-}
-
-/** 为自定义预设提供独立选择器，风格与角色选择器保持一致，激活标记与编辑目标分开。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PresetSelector(
-    state: RegexScriptUiState.Normal,
-    emitIntent: (RegexScriptUiIntent) -> Unit,
-) {
-    AppCard(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        ),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.preset),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            // 内置预设不允许写入，空态说明如何取得可选目标。
-            if (state.presets.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.prompt_template_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val active = stringResource(R.string.prompt_template_active)
-                    state.presets.forEach { item ->
-                        AppFilterChip(
-                            selected = state.selectedPresetId == item.id,
-                            onClick = { emitIntent(RegexScriptUiIntent.SelectPreset(item.id)) },
-                            label = if (item.isActive) "${item.name} · $active" else item.name,
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 /** 空态在存在可写目标时提供导入与新建入口，缺少目标时不展示置灰冗余按钮。 */
@@ -579,6 +404,7 @@ private fun EmptyScriptsCard(
 @Composable
 private fun ScriptCard(
     script: RegexScript,
+    selected: Boolean,
     isDragging: Boolean = false,
     emitIntent: (RegexScriptUiIntent) -> Unit,
 ) {
@@ -628,10 +454,13 @@ private fun ScriptCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = { emitIntent(RegexScriptUiIntent.ToggleScriptSelection(script.rowId)) })
                 Switch(
                     checked = !script.disabled,
                     onCheckedChange = {
-                        emitIntent(RegexScriptUiIntent.ToggleScriptEnabled(script.id))
+                        emitIntent(RegexScriptUiIntent.ToggleScriptEnabled(script.rowId))
                     },
                 )
             }
@@ -639,6 +468,13 @@ private fun ScriptCard(
             // 触发位置以标签组展示，避免把持久化数值直接暴露给用户。
             val matchedPlacements =
                 RegexPlacement.entries.filter { regexPlacement -> regexPlacement.value in script.placement }
+            if (matchedPlacements.none { it.value > 0 }) {
+                Text(
+                    stringResource(R.string.regex_inactive) + " · " + stringResource(R.string.regex_placements),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             if (matchedPlacements.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -743,7 +579,7 @@ private fun ScriptCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
-                    onClick = { emitIntent(RegexScriptUiIntent.EditScript(script.id)) },
+                    onClick = { emitIntent(RegexScriptUiIntent.EditScript(script.rowId)) },
                     modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
@@ -754,7 +590,7 @@ private fun ScriptCard(
                     )
                 }
                 IconButton(
-                    onClick = { emitIntent(RegexScriptUiIntent.CopyScript(script.id)) },
+                    onClick = { emitIntent(RegexScriptUiIntent.CopyScript(script.rowId)) },
                     modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
@@ -765,7 +601,7 @@ private fun ScriptCard(
                     )
                 }
                 IconButton(
-                    onClick = { emitIntent(RegexScriptUiIntent.DeleteScriptClick(script.id)) },
+                    onClick = { emitIntent(RegexScriptUiIntent.DeleteScriptClick(script.rowId)) },
                     modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
@@ -837,17 +673,24 @@ private fun TestCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     RegexExecutionMode.entries.forEach { mode ->
                         AppFilterChip(
                             selected = state.testMode == mode,
                             onClick = { emitIntent(RegexScriptUiIntent.SelectTestMode(mode)) },
-                            label = mode.name,
+                            label = stringResource(
+                                when (mode) {
+                                    RegexExecutionMode.Source -> R.string.regex_source
+                                    RegexExecutionMode.Markdown -> R.string.regex_markdown_only
+                                    RegexExecutionMode.Prompt -> R.string.regex_prompt_only
+                                }
+                            ),
                         )
                     }
                 }
             }
 
+            TestOptions(state, emitIntent)
             RpScrollableOutlinedTextField(
                 value = state.testInput,
                 onValueChange = { text -> emitIntent(RegexScriptUiIntent.ChangeTestInput(text)) },
@@ -897,10 +740,11 @@ private fun TestCard(
 /** 根据 UiState 选择脚本编辑器或删除确认框。 */
 @Composable
 private fun DialogSwitch(
-    dialogState: RegexScriptDialogState,
+    page: RegexScriptUiState.Normal,
     emitIntent: (RegexScriptUiIntent) -> Unit,
 ) {
-    when (dialogState) {
+    when (val dialogState = page.dialogState) {
+        is RegexScriptDialogState.GroupForm -> GroupFormDialog(page, dialogState, emitIntent)
         RegexScriptDialogState.None -> Unit
         is RegexScriptDialogState.Editor -> EditorDialog(dialogState, emitIntent)
         is RegexScriptDialogState.DeleteConfirm -> AppDangerDialog(
@@ -1003,34 +847,39 @@ private fun EditorDialog(
                     emitIntent(RegexScriptUiIntent.UpdateDraft(draft.copy(disabled = !enabled)))
                 },
             )
-            BooleanRow(
-                label = stringResource(R.string.regex_markdown_only),
-                checked = draft.markdownOnly,
-                onCheckedChange = { enabled ->
-                    emitIntent(
-                        RegexScriptUiIntent.UpdateDraft(
-                            draft = draft.copy(
-                                markdownOnly = enabled,
-                                promptOnly = if (enabled) false else draft.promptOnly,
-                            ),
-                        ),
-                    )
-                },
+            Text(
+                stringResource(R.string.regex_execution_mode),
+                style = MaterialTheme.typography.labelMedium
             )
-            BooleanRow(
-                label = stringResource(R.string.regex_prompt_only),
-                checked = draft.promptOnly,
-                onCheckedChange = { enabled ->
-                    emitIntent(
-                        RegexScriptUiIntent.UpdateDraft(
-                            draft = draft.copy(
-                                promptOnly = enabled,
-                                markdownOnly = if (enabled) false else draft.markdownOnly,
-                            ),
-                        ),
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    false to false,
+                    true to false,
+                    false to true,
+                    true to true
+                ).forEach { (display, prompt) ->
+                    val label = when {
+                        display && prompt -> R.string.regex_both
+                        display -> R.string.regex_markdown_only
+                        prompt -> R.string.regex_prompt_only
+                        else -> R.string.regex_source
+                    }
+                    AppFilterChip(
+                        selected = draft.markdownOnly == display && draft.promptOnly == prompt,
+                        onClick = {
+                            emitIntent(
+                                RegexScriptUiIntent.UpdateDraft(
+                                    draft.copy(
+                                        markdownOnly = display,
+                                        promptOnly = prompt
+                                    )
+                                )
+                            )
+                        },
+                        label = stringResource(label)
                     )
-                },
-            )
+                }
+            }
             BooleanRow(
                 label = stringResource(R.string.regex_run_on_edit),
                 checked = draft.runOnEdit,
@@ -1046,7 +895,7 @@ private fun EditorDialog(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 RegexFindMacroMode.entries.forEach { mode ->
                     AppFilterChip(
                         selected = draft.substituteRegex == mode.value,
@@ -1055,7 +904,13 @@ private fun EditorDialog(
                                 RegexScriptUiIntent.UpdateDraft(draft = draft.copy(substituteRegex = mode.value)),
                             )
                         },
-                        label = mode.name,
+                        label = stringResource(
+                            when (mode) {
+                                RegexFindMacroMode.Disabled -> R.string.disabled
+                                RegexFindMacroMode.Raw -> R.string.regex_macro_raw
+                                RegexFindMacroMode.Escaped -> R.string.regex_macro_escaped
+                            }
+                        ),
                     )
                 }
             }
@@ -1146,7 +1001,7 @@ private fun DraftField(
 }
 
 @Composable
-private fun BooleanRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun BooleanRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1160,13 +1015,6 @@ private fun BooleanRow(label: String, checked: Boolean, onCheckedChange: (Boolea
         )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
-}
-
-@Composable
-private fun RegexScriptScope.label(): String = when (this) {
-    RegexScriptScope.Preset -> stringResource(R.string.preset)
-    RegexScriptScope.Global -> stringResource(R.string.regex_scope_global)
-    RegexScriptScope.Character -> stringResource(R.string.regex_scope_character)
 }
 
 @Composable

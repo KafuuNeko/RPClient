@@ -5,7 +5,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import me.kafuuneko.rpclient.libs.room.AppDatabase
-import me.kafuuneko.rpclient.libs.room.migration.PersonaSchemaMigration
+import me.kafuuneko.rpclient.libs.room.migration.appMigrations
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -84,7 +84,7 @@ class MemoryMigrationTest {
             )
         }
         // 运行 v6 到 v7 迁移并验证旧摘要保持原样、默认开关安全、三族记忆表为空且校验通过。
-        helper.runMigrationsAndValidate(name, 7, true, PersonaSchemaMigration).use { db ->
+        helper.runMigrationsAndValidate(name, 7, true, *appMigrations).use { db ->
             db.query("SELECT content FROM chat_messages WHERE id = 2").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("original summary", it.getString(0))

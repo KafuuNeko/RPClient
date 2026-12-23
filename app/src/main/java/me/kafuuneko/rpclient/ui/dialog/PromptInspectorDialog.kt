@@ -793,6 +793,14 @@ private fun PromptInspectorRegexTab(inspection: PromptInspection) {
             }
             return@RpLazyColumn
         }
+        if (inspection.items.any { item -> item.sources.any { it.kind == PromptSourceKind.StoryDocumentContext } }) {
+            item(key = "story_regex_hint") {
+                Text(
+                    stringResource(R.string.regex_story_test),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
         if (inspection.regexErrors.isNotEmpty()) {
             item(key = "regex_errors_header") {
                 Row(
@@ -911,8 +919,11 @@ private fun RegexExecutionCard(hit: RegexExecutionHit) {
                     RegexScriptScope.Global -> R.string.regex_scope_global
                     RegexScriptScope.Preset -> R.string.preset
                     RegexScriptScope.Character -> R.string.regex_scope_character
+                    RegexScriptScope.Manual -> R.string.regex_groups
                 }
                 RpMetaPill(text = stringResource(scopeLabel))
+                if (hit.groupId > 0) RpMetaPill(text = hit.ownerName + " #" + hit.groupId)
+                if (hit.omitted) RpMetaPill(text = stringResource(R.string.vector_omitted))
                 RpMetaPill(text = hit.placement.name)
                 RpMetaPill(text = hit.mode.name)
                 RpMetaPill(text = persistenceText)
@@ -942,7 +953,7 @@ private fun RegexErrorCard(error: RegexExecutionError) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = error.scriptName,
+                text = error.scriptName + " · #" + error.groupId,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.error,
                 fontWeight = FontWeight.Bold,

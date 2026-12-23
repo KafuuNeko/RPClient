@@ -327,9 +327,18 @@ private fun CharacterExportFormatDialog(
     AppActionListDialog(
         onDismissRequest = { CharacterListUiIntent.DismissDialog.emit() },
         title = stringResource(R.string.character_export_format_title),
-        subtitle = if (state.hasCharactersWithoutAvatar) {
-            stringResource(R.string.character_export_png_fallback)
-        } else null,
+        subtitle = buildList {
+            if (state.hasAvatar && state.hasCharactersWithoutAvatar) add(stringResource(R.string.character_export_png_fallback))
+            state.regexGroups.forEach { group ->
+                add(
+                    stringResource(
+                        R.string.regex_export_group,
+                        group.name + " #" + group.id,
+                        group.size
+                    )
+                )
+            }
+        }.joinToString("\n").ifEmpty { null },
         badgeIcon = Icons.Rounded.FileUpload,
         dismissText = stringResource(android.R.string.cancel),
         actions = listOf(
@@ -349,7 +358,7 @@ private fun CharacterExportFormatDialog(
                     CharacterListUiIntent.ChooseExportFormat(CharacterCardExportFormat.Json).emit()
                 }
             )
-        )
+        ).drop(if (state.hasAvatar) 0 else 1)
     )
 }
 

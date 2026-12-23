@@ -8,6 +8,7 @@ internal object BackupArchiveFormat {
     const val FORMAT = "rpclient-portable-data"
     const val VERSION = 2
     const val VERSION_3 = 3
+    const val VERSION_4 = 4
     const val LEGACY_VERSION = 1
     const val PRIMARY_DB = "primary.sqlite"
     const val BUFFER_SIZE = 32 * 1024

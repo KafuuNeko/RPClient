@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.room
 
+import me.kafuuneko.rpclient.libs.room.entity.RegexGroup
 import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
@@ -83,7 +84,6 @@ import me.kafuuneko.rpclient.libs.room.entity.UserPersonaSettings
 import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration1To2Spec
 import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration2To3Spec
 import me.kafuuneko.rpclient.libs.room.migration.AppDatabaseAutoMigration3To4Spec
-import me.kafuuneko.rpclient.libs.room.migration.WorldBookVectorMigration
 
 /** RPClient 的 Room 数据库入口，集中声明实体、类型转换器和 DAO。 */
 @Database(
@@ -124,6 +124,7 @@ import me.kafuuneko.rpclient.libs.room.migration.WorldBookVectorMigration
         GroupChatMember::class,
         GroupChatMessage::class,
         GroupChatSummary::class,
+        RegexGroup::class,
         RegexScriptEntity::class,
         RegexCharacterAuthorization::class,
         Story::class,
@@ -141,7 +142,6 @@ import me.kafuuneko.rpclient.libs.room.migration.WorldBookVectorMigration
         AutoMigration(from = 2, to = 3, spec = AppDatabaseAutoMigration2To3Spec::class),
         AutoMigration(from = 3, to = 4, spec = AppDatabaseAutoMigration3To4Spec::class),
         AutoMigration(from = 4, to = 5),
-        AutoMigration(from = 6, to = 7, spec = WorldBookVectorMigration::class),
     ],
     exportSchema = true
 )

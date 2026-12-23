@@ -7,7 +7,7 @@ import java.io.File
 import androidx.sqlite.db.SupportSQLiteDatabase
 import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
 import me.kafuuneko.rpclient.libs.room.AppDatabase
-import me.kafuuneko.rpclient.libs.room.migration.PersonaSchemaMigration
+import me.kafuuneko.rpclient.libs.room.migration.appMigrations
 import me.kafuuneko.rpclient.libs.search.SearchDatabaseCallback
 
 /**
@@ -37,9 +37,13 @@ internal object BackupDatabaseValidator {
             SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
                 .use { it.version }
         val candidate = Room.databaseBuilder(context, AppDatabase::class.java, file.path)
-            .addMigrations(PersonaSchemaMigration).build()
+            .addMigrations(*appMigrations).build()
         try {
             val db = candidate.openHelper.writableDatabase
+            db.query("SELECT 1 FROM regex_entries e LEFT JOIN regex_groups g ON g.id=e.groupId WHERE e.groupId<>0 AND (g.id IS NULL OR e.groupId<0) LIMIT 1")
+                .use {
+                    check(!it.moveToFirst()) { "Invalid regex group reference" }
+                }
             BackupPreferencesRestore.preparePromptPresets(context, db, sourceVersion, preferences)
             BackupPreferencesRestore.preparePersonas(db, preferences)
             MemoryRestoreValidator.validate(db) { count ->

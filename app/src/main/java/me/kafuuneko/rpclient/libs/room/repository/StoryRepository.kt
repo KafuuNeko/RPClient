@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
+import me.kafuuneko.rpclient.libs.regex.hasRegexAccess
 import androidx.room.withTransaction
 import me.kafuuneko.rpclient.libs.defaults.DefaultNames
 import me.kafuuneko.rpclient.libs.room.AppDatabase
@@ -588,9 +590,13 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
     }
 
     /** 校验 Story、章节和世界书快照后，原子提交 AI 结果。 */
-    suspend fun applyGeneratedEdit(edit: StoryGeneratedEdit): StoryAppliedEdit? {
+    suspend fun applyGeneratedEdit(
+        edit: StoryGeneratedEdit,
+        scripts: List<ScopedRegexScript> = emptyList()
+    ): StoryAppliedEdit? {
         return mAppDatabase.withTransaction {
             // 校验故事与章节两级修订版本、原文哈希及世界书状态快照
+            if (!mAppDatabase.hasRegexAccess(scripts)) return@withTransaction null
             val snapshots = validateGeneratedEdit(edit) ?: return@withTransaction null
             val story = snapshots.first
             val chapter = snapshots.second

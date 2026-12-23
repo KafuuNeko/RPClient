@@ -100,7 +100,7 @@ class AgentRuntime(
      * @param plan 当前轮冻结的执行计划。
      * @param answer 用户提交的回答。
      */
-    fun preparePublicAnswer(plan: AgentTurnPlan, answer: String) =
+    suspend fun preparePublicAnswer(plan: AgentTurnPlan, answer: String) =
         mCommitter.preparePublicAnswer(plan, answer)
 
     /** 停止或断流时只挽救已确定为正文的片段。 */

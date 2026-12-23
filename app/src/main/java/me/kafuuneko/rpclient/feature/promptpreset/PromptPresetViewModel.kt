@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.promptpreset
 
+import me.kafuuneko.rpclient.feature.regexscript.RegexScriptActivity
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import android.content.Context
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -49,6 +51,28 @@ class PromptPresetViewModel :
     private val mRepository by inject<PromptPresetRepository>()
     private val mContext by inject<Context>()
     private var mPresetId = PromptTemplateSnapshot.BUILTIN_ID
+
+    private var mReturningFromRegex = false
+
+    /** 绑定会增加预设版本，返回后重读，避免后续编辑误报过期。 */
+    @UiIntentObserver(PromptPresetUiIntent.Resume::class)
+    private fun onResume() {
+        if (!mReturningFromRegex) return
+        mReturningFromRegex = false
+        perform { refresh() }
+    }
+
+    /** 独立编辑正则绑定，保留父页面尚未提交的表单。 */
+    @UiIntentObserver(PromptPresetUiIntent.OpenRegexGroups::class)
+    private fun onOpenRegexGroups() {
+        val state = getOrNull<PromptPresetUiState.Normal>() ?: return
+        if (state.busy || state.isBuiltin) return
+        mReturningFromRegex = true
+        AppViewEvent.StartActivity(
+            RegexScriptActivity::class.java,
+            RegexScriptActivity.extras(RegexOwnerType.Preset, mPresetId)
+        ).tryEmit()
+    }
 
     /** 页面参数确定编辑目标，不把查看模板视为启用。 */
     @UiIntentObserver(PromptPresetUiIntent.Init::class)

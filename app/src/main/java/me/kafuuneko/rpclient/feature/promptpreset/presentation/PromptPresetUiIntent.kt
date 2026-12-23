@@ -6,6 +6,8 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 
 /** Prompt 预设页的用户意图。 */
 sealed class PromptPresetUiIntent {
+    data object Resume : PromptPresetUiIntent()
+    data object OpenRegexGroups : PromptPresetUiIntent()
     data class Init(val presetId: Long) : PromptPresetUiIntent()
 
     data object Retry : PromptPresetUiIntent()

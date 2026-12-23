@@ -47,13 +47,11 @@
 
 ## 5. Regex 脚本
 
-1. Regex 脚本解析、存储和运行放在 `libs/regex/`，不要在聊天页面直接处理脚本 JSON。
-2. Global、Character 作用域必须明确，角色卡内嵌脚本默认不应自动获得执行授权。
-3. Source、Markdown、Prompt 三种执行模式的输入输出边界必须可测试。
-4. 脚本排序、启用状态、复制、导入导出属于业务状态，持久化必须通过 Repository。
-5. Regex 执行可能改变模型可见内容，涉及 Prompt 模式时必须检查 Prompt Inspector 输出。
-6. Global、Character 脚本和角色授权以 Room 为唯一权威来源；角色卡导入时提取
-   `extensions.regex_scripts`，导出时再临时回填，不能在 `extensionsJson` 中保留第二份本地副本。
+- 解析、授权、组管理和执行集中在 `libs/regex/`。Room 是唯一存储来源。全局条目使用 `groupId = 0`，普通组 ID 为正数。角色与预设各持有一个可空绑定。会话和故事只保存用户手选组的有序 ID。
+- 通过 `RegexScriptRepository` 读取一致快照，按全局、预设、已授权角色、手选的顺序解析。先检查权限再按组 ID 去重。群聊按本次发言者或历史作者选择角色，公共事件无角色。故事默认关闭，开启时按原文激活的角色解析。
+- Source 只处理新生成或显式编辑的内容，Markdown 仅影响展示，Prompt 仅影响请求。临时阶段双开时两条路径各自从原文执行。修改阶段筛选时同步核对检查器、流式、停止保存和 Agent 断点。
+- 角色卡导入提取 `extensions.regex_scripts` 并默认关闭角色授权。导出临时回填绑定组。条目外部 ID 可重复，本地更新使用行号。完整备份 v4 独立保存组和关联，旧库与旧备份走发布版迁移链。
+- 使用示例与兼容范围见[正则组使用指南](regex-groups.md)。
 
 ---
 

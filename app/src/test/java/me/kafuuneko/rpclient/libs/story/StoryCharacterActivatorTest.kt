@@ -1,5 +1,15 @@
 package me.kafuuneko.rpclient.libs.story
 
+import org.junit.Assert.assertTrue
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
+import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.entity.Story
+import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookActivator
+import me.kafuuneko.rpclient.libs.regex.RegexScript
+import me.kafuuneko.rpclient.libs.regex.RegexSnapshot
+import me.kafuuneko.rpclient.libs.regex.RegexBinding
 import com.google.gson.Gson
 import me.kafuuneko.rpclient.libs.prompt.renderUserPersonaTemplate
 import me.kafuuneko.rpclient.libs.room.entity.Character
@@ -160,6 +170,79 @@ class StoryCharacterActivatorTest {
         assertEquals("Primary met Reader.", primary.content)
         assertEquals("{{char}} met Reader.", unresolved.content)
         assertEquals(listOf("{{char}}", "Reader"), unresolved.getKeywordList())
+    }
+
+    /** 替换发生在激活之后，不能反向激活未出现的角色或改写编辑器原文。 */
+    @Test
+    fun storyRegexOnlyRunsOnCopiesAfterActivation() {
+        val builder = StoryPromptBuilder(
+            mActivator,
+            StoryContextSelector(),
+            WorldBookActivator(),
+            PromptRequestFinalizer()
+        )
+        val story = Story(title = "Book", createTime = 0, latestTime = 0)
+        val text = "Alice arrived."
+        val context = StoryPromptContext(
+            story = story,
+            sourceContent = text,
+            target = StoryEditTarget(text.length, text.length),
+            characterCandidates = listOf(
+                candidate(1, "Alice", 0, StoryCharacter.ACTIVATION_AUTO),
+                candidate(2, "Bob", 1, StoryCharacter.ACTIVATION_AUTO)
+            ),
+            candidateLorebookEntries = emptyList(),
+            candidateLorebooks = emptyMap(),
+            recursiveScanningLorebookIds = emptySet(),
+            userName = "Reader",
+            userDescription = "",
+            continuationGuidance = "Alice enters",
+            provider = LLMProvider(
+                name = "Test",
+                providerType = LLMProviderType.Custom,
+                protocol = LLMProviderProtocol.OpenAICompatible,
+                baseUrl = "https://example.com",
+                model = "test",
+                contextTokens = 8192,
+                maxTokens = 512
+            ),
+            regexSnapshot = RegexSnapshot(
+                characters = mapOf(
+                    1L to RegexBinding(1, "Alice", 1, true),
+                    2L to RegexBinding(2, "Bob", 2, true)
+                ),
+                names = mapOf(1L to "a", 2L to "b"),
+                entries = mapOf(
+                    1L to listOf(
+                        RegexScript(
+                            "a",
+                            "a",
+                            "Alice",
+                            "Bob",
+                            placement = listOf(1),
+                            promptOnly = true
+                        )
+                    ),
+                    2L to listOf(
+                        RegexScript(
+                            "b",
+                            "b",
+                            "Bob",
+                            "wrong",
+                            placement = listOf(1),
+                            promptOnly = true
+                        )
+                    )
+                )
+            )
+        )
+        // 默认关闭，开启后正文与指导各命中一次，第二个角色不参与。
+        assertTrue(builder.build(context).inspection.regexExecutions.isEmpty())
+        val built = builder.build(context.copy(story = story.copy(regexEnabled = true)))
+        assertEquals(listOf("a", "a"), built.inspection.regexExecutions.map { it.scriptId })
+        assertTrue(built.request.messages.any { it.content.contains("Bob arrived.") })
+        assertTrue(built.request.messages.any { it.content.contains("Bob enters") })
+        assertEquals("Alice arrived.", context.sourceContent)
     }
 
     private fun candidate(

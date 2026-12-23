@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.characteredit.ui
 
+import androidx.compose.material.icons.rounded.Code
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -662,6 +663,10 @@ private fun AdvancedPanel(
             availableProviders = availableProviders,
             onSelect = { id -> CharacterEditUiIntent.SelectLLMProvider(id).emit() },
         )
+        if (form.id > 0) Button(onClick = { CharacterEditUiIntent.OpenRegexGroups.emit() }) {
+            Icon(Icons.Rounded.Code, contentDescription = null)
+            Text(stringResource(R.string.regex_groups))
+        }
         LorebookSelector(
             selectedId = form.characterLorebookId,
             availableLorebooks = availableLorebooks,

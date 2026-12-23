@@ -34,5 +34,8 @@ data class Story(
     // 故事创建时间。
     val createTime: Long,
     // 故事最近修改时间。
-    val latestTime: Long
+    val latestTime: Long,
+    // 只记录主动启用的组，自动来源在请求时解析。
+    @ColumnInfo(defaultValue = "'[]'") val enabledRegexGroupIds: String = "[]",
+    @ColumnInfo(defaultValue = "0") val regexEnabled: Boolean = false,
 )

@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.feature.regexscript
 
+import me.kafuuneko.rpclient.libs.regex.RegexDestination
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -21,6 +23,14 @@ import me.kafuuneko.rpclient.libs.core.IViewEvent
  * Activity 只负责系统文件导入导出和页面关闭；脚本业务与状态转换全部在 ViewModel 中完成。
  */
 class RegexScriptActivity : CoreActivityWithEvent() {
+    companion object {
+        /** 通过现有页面路由传递绑定对象，不传递脚本或权限。 */
+        fun extras(type: RegexOwnerType, id: Long) = Bundle().apply {
+            putString("regex_type", type.name)
+            putLong("regex_id", id)
+        }
+    }
+
     private val mViewModel by viewModels<RegexScriptViewModel>()
 
     /** 打开系统文档选择器，并将选中的 JSON URI 交回 ViewModel。 */
@@ -50,7 +60,10 @@ class RegexScriptActivity : CoreActivityWithEvent() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        mViewModel.emit(RegexScriptUiIntent.Init)
+        val target = intent.getStringExtra("regex_type")?.let {
+            RegexDestination(RegexOwnerType.valueOf(it), intent.getLongExtra("regex_id", 0))
+        }
+        mViewModel.emit(RegexScriptUiIntent.Init(target))
     }
 
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {

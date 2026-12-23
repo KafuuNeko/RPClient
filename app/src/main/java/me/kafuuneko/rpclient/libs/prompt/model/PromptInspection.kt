@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.prompt.model
 
+import me.kafuuneko.rpclient.libs.regex.RegexPlacement
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldBookMatch
@@ -315,3 +316,20 @@ data class PromptMessageDraft(
     /** 仅用于构建期识别宏所引用的历史图片，工具续跑不再请求识图。 */
     @Transient val captionDependencies: Set<Long> = emptySet(),
 )
+
+/** 预算裁剪发生在规则匹配之后。按来源类型区分恰好同号的消息与世界书条目。 */
+internal fun PromptInspection.markRegexOmissions(
+    hits: List<RegexExecutionHit>,
+    story: Boolean = false
+): List<RegexExecutionHit> {
+    if (omittedItems.isEmpty() || hits.isEmpty()) return hits
+    val omitted = omittedItems.map { it.source.kind to it.source.referenceId }.toSet()
+    return hits.map { hit ->
+        val kind = when {
+            hit.placement == RegexPlacement.WorldInfo -> PromptSourceKind.WorldInfo
+            story -> PromptSourceKind.StoryDocumentContext
+            else -> PromptSourceKind.ChatHistory
+        }
+        if (hit.referenceId != null && (kind to hit.referenceId) in omitted) hit.copy(omitted = true) else hit
+    }
+}

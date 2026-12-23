@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
@@ -28,6 +29,7 @@ class AgentReplyCommitter(
     private val mChats: ChatRepository,
     private val mGroups: GroupChatRepository,
     private val mRegex: RegexMessageProcessor,
+    private val mScripts: RegexScriptRepository,
     private val mSanitizer: GroupChatOutputSanitizer,
 ) {
     /**
@@ -52,8 +54,12 @@ class AgentReplyCommitter(
      * @param answer 用户提交的回答。
      * @return 可写入群聊的非空回答。
      */
-    fun preparePublicAnswer(plan: AgentTurnPlan, answer: String): String =
-        mRegex.applyUserInput(answer, plan.input.scripts, plan.input.macros)
+    suspend fun preparePublicAnswer(plan: AgentTurnPlan, answer: String): String =
+        mRegex.applyUserInput(
+            answer,
+            mScripts.group(plan.input.conversation.id, null, plan.input.templates.presetId),
+            plan.input.macros
+        )
             .also { require(it.isNotBlank() && it.length <= 4000) }
 
     /**
@@ -209,7 +215,8 @@ class AgentReplyCommitter(
                     ChatMessage.Source.Char,
                     accepted,
                     false,
-                    input.worldInfoStateJson
+                    input.worldInfoStateJson,
+                    scripts = input.scripts
                 )
             )
 
@@ -224,6 +231,7 @@ class AgentReplyCommitter(
                         mGroups.replaceLatestReply(
                             original,
                             accepted,
+                            scripts = input.scripts,
                         )
                     ) { "Group reply changed before commit" }
                     mGroups.updateWorldInfoState(conversation.id, input.worldInfoStateJson)
@@ -235,6 +243,7 @@ class AgentReplyCommitter(
                     input.characterId,
                     input.speakerName,
                     input.batchId,
+                    scripts = input.scripts,
                     worldInfoStateJson = input.worldInfoStateJson
                 )
             }

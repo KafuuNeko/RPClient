@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.regex
 
+import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.entity.RegexGroup
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import me.kafuuneko.rpclient.libs.room.dao.RegexScriptDao
@@ -8,16 +10,13 @@ import java.util.UUID
 
 /** 将兼容外部格式的领域模型映射为 Room 实体。 */
 internal fun RegexScript.toEntity(
-    characterId: Long?,
+    groupId: Long,
     sortOrder: Int,
     gson: Gson,
-    presetId: Long? = null,
 ): RegexScriptEntity {
-    // 在入库边界拒绝所有权不明确的脚本。
-    require(characterId == null || presetId == null) { "Conflicting regex owners" }
     return RegexScriptEntity(
-        presetId = presetId,
-        characterId = characterId,
+        rowId = rowId,
+        groupId = groupId,
         scriptId = id,
         sortOrder = sortOrder,
         scriptName = scriptName,
@@ -40,6 +39,7 @@ internal fun RegexScript.toEntity(
 internal fun RegexScriptEntity.toDomain(): RegexScript {
     return RegexScript(
         id = scriptId,
+        rowId = rowId,
         scriptName = scriptName,
         findRegex = findRegex,
         replaceString = replaceString,
@@ -59,7 +59,7 @@ internal fun RegexScriptEntity.toDomain(): RegexScript {
 /**
  * 修复同一持久化目标中的空白或重复外部 ID。
  *
- * ID 是 Regex 管理页的稳定交互键，因此所有外部数据进入 Room 前都必须在各自作用域内唯一。
+ * 只用于新增条目，旧条目依靠本地行号区分。
  */
 internal fun List<RegexScript>.normalizeRegexScriptIds(
     reservedIds: MutableSet<String> = mutableSetOf(),
@@ -94,14 +94,59 @@ private fun String.parseIntList(): List<Int> {
     }.getOrDefault(emptyList())
 }
 
-/** 由调用仓库持有事务，预设导入与管理页共用同一套写入规则。 */
-internal suspend fun RegexScriptDao.replacePresetScriptsInTransaction(
-    presetId: Long,
+/** 调用者持有事务。新组总是追加到管理列表末尾。 */
+internal suspend fun RegexScriptDao.createGroup(
+    name: String,
     scripts: List<RegexScript>,
-    gson: Gson,
-) {
-    deletePresetScripts(presetId)
+    gson: Gson
+): Long {
+    require(name.isNotBlank())
+    val id = insertGroup(
+        RegexGroup(
+            name = name.trim(),
+            sortOrder = (groups().lastOrNull()?.sortOrder ?: -1) + 1
+        )
+    )
     insertScripts(scripts.normalizeRegexScriptIds().mapIndexed { index, script ->
-        script.toEntity(characterId = null, sortOrder = index, gson = gson, presetId = presetId)
+        script.copy(rowId = 0).toEntity(id, index, gson)
     })
+    return id
+}
+
+/** 复制只改变本地主键，保留排序、原始 JSON 和外部 ID。 */
+internal suspend fun RegexScriptDao.cloneGroup(sourceId: Long, name: String): Long {
+    requireNotNull(group(sourceId))
+    val id = insertGroup(
+        RegexGroup(
+            name = name.trim().ifEmpty { "#$sourceId" },
+            sortOrder = (groups().lastOrNull()?.sortOrder ?: -1) + 1
+        )
+    )
+    insertScripts(entries(listOf(sourceId)).map { it.copy(rowId = 0, groupId = id) })
+    return id
+}
+
+/**
+ * 在提交消息的事务内复核快照使用的绑定。编辑条目和切换活动预设留到下轮，
+ * 删除组、解绑或撤销角色授权则不允许继续提交已过期的结果。
+ */
+internal suspend fun AppDatabase.hasRegexAccess(scripts: List<ScopedRegexScript>): Boolean {
+    val dao = getRegexScriptDao()
+    val groups = scripts.distinctBy { it.groupId }.filter { it.groupId > 0 }
+    if (groups.isEmpty()) return true
+    if (dao.groups(groups.map { it.groupId }).size != groups.size) return false
+    for (group in groups) {
+        for (source in group.sources) {
+            val id = source.ownerId
+            when (source.scope) {
+                RegexScriptScope.Character -> if (!dao.isCharacterAuthorized(id) ||
+                    dao.characters(listOf(id)).singleOrNull()?.regexGroupId != group.groupId
+                ) return false
+
+                RegexScriptScope.Preset -> if (getPromptPresetDao().getPreset(id)?.regexGroupId != group.groupId) return false
+                else -> Unit
+            }
+        }
+    }
+    return true
 }

@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.promptpreset.ui
 
+import androidx.compose.material.icons.rounded.Code
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -161,6 +162,15 @@ private fun NormalView(
                 AppTopBar(
                     title = uiState.name.ifBlank { stringResource(R.string.prompt_preset_title) },
                     actions = {
+                        if (isReady && !uiState.isBuiltin) IconButton(
+                            onClick = { PromptPresetUiIntent.OpenRegexGroups.emit() },
+                            enabled = !uiState.busy
+                        ) {
+                            Icon(
+                                Icons.Rounded.Code,
+                                contentDescription = stringResource(R.string.regex_groups)
+                            )
+                        }
                         if (isReady && hasGroups) {
                             IconButton(
                                 onClick = { PromptPresetUiIntent.ToggleExpandAll.emit() },

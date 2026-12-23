@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.storyeditor.ui
 
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -209,6 +210,11 @@ private fun ContextSettings(
     ) {
         item {
             SettingsSection(title = stringResource(R.string.chat_settings_actions)) {
+                SettingsActionRow(
+                    icon = Icons.Rounded.Code,
+                    title = stringResource(R.string.regex_groups),
+                    onClick = { StoryEditorUiIntent.OpenRegexGroups.emit() },
+                )
                 SettingsActionRow(
                     icon = Icons.Rounded.Delete,
                     title = stringResource(R.string.story_delete_story),

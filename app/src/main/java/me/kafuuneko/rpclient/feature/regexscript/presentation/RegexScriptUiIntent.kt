@@ -1,10 +1,11 @@
 package me.kafuuneko.rpclient.feature.regexscript.presentation
 
+import me.kafuuneko.rpclient.libs.regex.RegexDestination
+import me.kafuuneko.rpclient.libs.regex.RegexGroupInfo
 import android.net.Uri
 import me.kafuuneko.rpclient.feature.regexscript.model.RegexScriptDraft
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
 import me.kafuuneko.rpclient.libs.regex.RegexPlacement
-import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
 
 /**
  * Regex 管理页全部用户意图。
@@ -13,24 +14,31 @@ import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
  * 交回 ViewModel，保持 Compose 与 Android 文件 API 解耦。
  */
 sealed class RegexScriptUiIntent {
-    data object Init : RegexScriptUiIntent()
+    data class Init(val target: RegexDestination?) : RegexScriptUiIntent()
 
     data object Back : RegexScriptUiIntent()
 
-    data class SelectPreset(val presetId: Long) : RegexScriptUiIntent()
-    data class SelectScope(val scope: RegexScriptScope) : RegexScriptUiIntent()
+    data class OpenGroup(val id: Long) : RegexScriptUiIntent()
+    data class Search(val query: String) : RegexScriptUiIntent()
+    data class Manage(val action: GroupAction, val group: RegexGroupInfo? = null) :
+        RegexScriptUiIntent()
 
-    data class SelectCharacter(val characterId: Long) : RegexScriptUiIntent()
-
-    data class ToggleAuthorization(val authorized: Boolean) : RegexScriptUiIntent()
+    data class ChangeGroupForm(val form: RegexScriptDialogState.GroupForm) : RegexScriptUiIntent()
+    data object ConfirmGroup : RegexScriptUiIntent()
+    data class ShiftGroup(val id: Long, val offset: Int) : RegexScriptUiIntent()
+    data class ToggleGroup(val id: Long) : RegexScriptUiIntent()
+    data class ToggleScriptSelection(val id: Long) : RegexScriptUiIntent()
+    data class SetEnabled(val enabled: Boolean) : RegexScriptUiIntent()
+    data object SaveSelection : RegexScriptUiIntent()
+    data class ChangeTest(val options: RegexTestOptions) : RegexScriptUiIntent()
 
     data object CreateScript : RegexScriptUiIntent()
 
-    data class EditScript(val scriptId: String) : RegexScriptUiIntent()
+    data class EditScript(val scriptId: Long) : RegexScriptUiIntent()
 
-    data class CopyScript(val scriptId: String) : RegexScriptUiIntent()
+    data class CopyScript(val scriptId: Long) : RegexScriptUiIntent()
 
-    data class DeleteScriptClick(val scriptId: String) : RegexScriptUiIntent()
+    data class DeleteScriptClick(val scriptId: Long) : RegexScriptUiIntent()
 
     data object ConfirmDeleteScript : RegexScriptUiIntent()
 
@@ -44,7 +52,7 @@ sealed class RegexScriptUiIntent {
 
     data object DismissDialog : RegexScriptUiIntent()
 
-    data class ToggleScriptEnabled(val scriptId: String) : RegexScriptUiIntent()
+    data class ToggleScriptEnabled(val scriptId: Long) : RegexScriptUiIntent()
 
     data class ChangeTestInput(val value: String) : RegexScriptUiIntent()
 

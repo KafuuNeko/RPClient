@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.llm.adapter
 
+import me.kafuuneko.rpclient.libs.regex.RegexDestination
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Context
@@ -1181,7 +1183,12 @@ class ImageConversationFlowTest {
                         ),
                     )
                 }
-                regex.setCharacterAuthorized(characterId = characterId, authorized = true)
+                // 经典摘要只继承公共链，显式选择角色的组作为本群共有规则。
+                val selection = regex.settings(RegexDestination(RegexOwnerType.Group, id))
+                val shared =
+                    requireNotNull(selection.characters.single { it.id == characterId }.groupId)
+                regex.save(selection, listOf(shared), enabled = true)
+                assertFalse(regex.isCharacterAuthorized(characterId))
                 AppModel.summaryMode = SummaryMode.Classic.persistedValue
                 AppModel.summaryTriggerMessageCount = 3
                 AppModel.autoSummaryEnabled = true

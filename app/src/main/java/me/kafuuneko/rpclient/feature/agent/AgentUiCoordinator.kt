@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.agent
 
+import me.kafuuneko.rpclient.libs.AppModel
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
 import kotlinx.coroutines.CancellationException
@@ -104,6 +105,7 @@ class AgentUiCoordinator(
                     liveText = when {
                         !task.active -> ""
                         progress.text.isEmpty() || progress.scripts.isEmpty() -> progress.text
+                        !AppModel.streamRegexEnabled -> progress.text
                         else -> processor.applyDisplay(
                             progress.text,
                             RegexMessageSource.Character,

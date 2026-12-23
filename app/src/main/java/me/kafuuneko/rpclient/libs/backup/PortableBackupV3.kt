@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.backup
 
+import me.kafuuneko.rpclient.libs.regex.strictJson
+import me.kafuuneko.rpclient.libs.regex.RegexGroupIds
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -19,7 +21,6 @@ import me.kafuuneko.rpclient.libs.chat.ChatArchiveMessageRole
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveSummary
 import me.kafuuneko.rpclient.libs.chat.ChatCharacterMatcher
 import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
-import me.kafuuneko.rpclient.libs.regex.normalizeRegexScriptIds
 import me.kafuuneko.rpclient.libs.regex.toDomain
 import me.kafuuneko.rpclient.libs.regex.toEntity
 import me.kafuuneko.rpclient.libs.room.entity.Character
@@ -249,10 +250,9 @@ internal class BackupV3Writer(
         own("character")
         val books = rows("lorebooks").associateBy { it.optLong("id") }
         val entriesByBook = rows("lorebook_entries").groupBy { it.optLong("lorebookId") }
-        val scriptsByCharacter = rows("regex_scripts")
-            .filter { !it.isNull("characterId") }
+        val scriptsByGroup = rows("regex_entries")
             .sortedWith(compareBy<JSONObject> { it.optInt("sortOrder") }.thenBy { it.optLong("rowId") })
-            .groupBy { it.optLong("characterId") }
+            .groupBy { it.getLong("groupId") }
         val characters = rows("character")
         characters.forEach { row ->
             val id = row.optLong("id")
@@ -263,7 +263,7 @@ internal class BackupV3Writer(
                 val entries = bookRow?.let { entriesByBook[it.optLong("id")] }.orEmpty()
                     .sortedWith(compareBy<JSONObject> { it.optInt("order") }.thenBy { it.optLong("id") })
                     .map { entity(it, LorebookEntry::class.java) }
-                val scripts = scriptsByCharacter[id].orEmpty()
+                val scripts = character.regexGroupId?.let { scriptsByGroup[it] }.orEmpty()
                     .map { entity(it, RegexScriptEntity::class.java).toDomain() }
                 val card = JSONObject(mCardMapper.toV2Json(character, lorebook, entries, scripts))
                 // 首条仍由标准字段承载；附加键只保存其余开场白，避免完整备份丢失本地多开场白。
@@ -326,24 +326,51 @@ internal class BackupV3Writer(
         mReport.info("worldbooks: ${books.size}, entries: ${allEntries.size}")
     }
 
-    /** 全局与预设脚本分文件写出，角色脚本随角色卡导出。 */
+    /** 完整备份按组保存一次，空组和未被引用的组也保留。 */
     private fun writeRegex() {
-        own("regex_scripts")
-        val ordered = rows("regex_scripts")
-            .sortedWith(compareBy<JSONObject> { it.optInt("sortOrder") }.thenBy { it.optLong("rowId") })
-        // 仅两个外键都为空的脚本才能进入全局文件。
-        val global = ordered.filter { it.isNull("characterId") && it.isNull("presetId") }
-        val presets = ordered.filter { !it.isNull("presetId") && it.isNull("characterId") }
-            .groupBy { it.getLong("presetId") }
-        val names = rows("prompt_presets").associate { it.getLong("id") to it.getString("name") }
-        writeScripts(File(mRoot, "regex/global-scripts.json"), global)
-
-        // 归属只保存在文件名，正文仍可单独交给 SillyTavern。
-        presets.forEach { (id, scripts) ->
-            writeScripts(docFile("regex/presets", names[id].orEmpty(), id, ".json"), scripts)
+        own("regex_groups", "regex_entries", "regex_character_authorizations", "prompt_presets")
+        val groups = rows("regex_groups")
+        val entries = rows("regex_entries")
+            .sortedWith(compareBy<JSONObject> { it.getInt("sortOrder") }.thenBy { it.getLong("rowId") })
+            .groupBy { it.getLong("groupId") }.toMutableMap()
+        writeScripts(File(mRoot, "regex/global-scripts.json"), entries.remove(0L).orEmpty())
+        writeText(File(mRoot, "regex/groups.json"), groups.toJsonArray().toString(2))
+        groups.forEach {
+            val id = it.getLong("id")
+            require(id > 0)
+            writeScripts(File(mRoot, "regex/groups/$id.json"), entries.remove(id).orEmpty())
         }
-        val characterCount = ordered.count { !it.isNull("characterId") }
-        mReport.info("global regex scripts: ${global.size}, preset regex scripts: ${presets.values.sumOf { it.size }}, character regex scripts (inside cards): $characterCount")
+        check(entries.isEmpty())
+
+        // 引用仅在 bindings 中持久化，避免同一个字段有两个恢复来源。
+        val grants =
+            rows("regex_character_authorizations").map { it.getLong("characterId") }.toSet()
+        val bindings = JSONObject()
+        for (table in REGEX_OWNERS) {
+            val values = rows(table).map { row ->
+                val id = row.getLong("id")
+                val item = JSONObject().put("id", id)
+                if (table == "character" || table == "prompt_presets") {
+                    item.put("groupId", row.get("regexGroupId"))
+                    if (table == "character") item.put("authorized", id in grants)
+                } else {
+                    val ids =
+                        requireNotNull(RegexGroupIds.parse(row.getString("enabledRegexGroupIds")))
+                    item.put("ids", JSONArray(ids))
+                    if (table == "stories") item.put("enabled", row.getInt("regexEnabled") == 1)
+                }
+                item
+            }
+            // 没有绑定的文档允许被复制，只有承载引用的重复 ID 才有歧义。
+            val linked = values.filter {
+                !it.isNull("groupId") || it.optBoolean("authorized") || it.optBoolean("enabled") ||
+                    (it.optJSONArray("ids")?.length() ?: 0) > 0
+            }
+            bindings.put(table, linked.toJsonArray())
+        }
+        writeText(File(mRoot, "regex/bindings.json"), bindings.toString(2))
+        val presets = rows("prompt_presets").onEach { it.remove("regexGroupId") }
+        writeText(File(mRoot, "tables/prompt_presets.jsonl"), presets.joinToString("\n"))
     }
 
     private fun writeScripts(file: File, rows: List<JSONObject>) {
@@ -707,6 +734,7 @@ internal class BackupV3Writer(
                 fun line(type: String, row: JSONObject) {
                     BackupV3.writeJsonLine(JSONObject().put("type", type).put("row", row), writer)
                 }
+                session.remove("enabledRegexGroupIds")
                 line("session", session)
                 fun related(table: String): List<JSONObject> = if (table in mTables) {
                     BackupDatabaseCodec.readRows(mDatabase, table, "sessionId", id).objects()
@@ -753,6 +781,7 @@ internal class BackupV3Reader(
     private val mGson: Gson,
     private val mReport: BackupReport,
     private val mHasPersonas: Boolean,
+    private val mGroupedRegex: Boolean,
 ) {
     private val mRowGson = BackupV3.rowGson(mGson)
     private val mCardMapper = CharacterCardMapper(mGson)
@@ -806,11 +835,11 @@ internal class BackupV3Reader(
         readCharacters()
         readWorldbooks()
         resolveCharacterLorebooks()
-        readRegex()
         readStories()
         readChats()
         readGroups()
         resolveGroupImages()
+        readRegex()
         resolveIds()
         mLinks.forEach { it.child.put(it.field, it.parent.getLong("id")) }
         mTables.forEach { (table, list) -> mReport.info("rows to restore: $table = ${list.size}") }
@@ -867,6 +896,8 @@ internal class BackupV3Reader(
     private fun readRowFiles() {
         files("tables", ".jsonl").forEach { file ->
             val table = file.nameWithoutExtension
+            require(table !in setOf("regex_entries", "regex_groups", "regex_scripts"))
+            if (mGroupedRegex) require(table != "regex_character_authorizations")
             if (BackupDatabaseCodec.isLocalOnlyDataTable(table)) return@forEach
             var lineNumber = 0
             file.forEachLine(Charsets.UTF_8) { line ->
@@ -887,8 +918,12 @@ internal class BackupV3Reader(
                 val text = file.readText(Charsets.UTF_8)
                 val document = JSONObject(text)
                 val side = document.optJSONObject(BackupV3.SIDECAR)
-                val parsed = mCardMapper.parseCharacter(text)
+                // 备份使用独立解码入口，保留旧版允许保存的空表达式和停用规则。
+                val embedded = document.optJSONObject("data")?.optJSONObject("extensions")
+                    ?.remove("regex_scripts")
+                val parsed = mCardMapper.parseCharacter(document.toString())
                 val row = entityRow(parsed.character)
+                row.remove("regexGroupId")
                 // 旧 v3 没有附加开场白时沿用角色卡规则，新备份保留分隔符、空段与原始空白。
                 if (side?.has("additionalFirstMessages") == true) {
                     val additional = side.getJSONArray("additionalFirstMessages")
@@ -905,13 +940,15 @@ internal class BackupV3Reader(
                 side?.optLong("id", 0L)?.takeIf { it > 0L }?.let { sourceId ->
                     mOriginalCharacterRows.getOrPut(sourceId) { mutableListOf() }.add(row)
                 }
-                // 角色作用域正则只来自角色卡本身，与单个角色导入一致。
-                parsed.regexScripts.forEachIndexed { index, script ->
-                    val regexRow = entityRow(script.toEntity(0L, index, mGson))
-                    regexRow.remove("rowId")
-                    link(regexRow, "characterId", row)
-                    add("regex_scripts", regexRow)
-                }
+                // 只有旧版从卡内恢复条目。新版的卡内副本仅供独立使用。
+                if (!mGroupedRegex && embedded is JSONArray) mRegexCodec.parseList(embedded.toString())
+                    .forEachIndexed { index, script ->
+                        val regexRow = entityRow(script.toEntity(0L, index, mGson))
+                        regexRow.remove("rowId")
+                        regexRow.remove("groupId")
+                        link(regexRow, "characterId", row)
+                        add("regex_scripts", regexRow)
+                    }
                 mPendingCards.add(PendingCard(file, row, parsed.embeddedLorebook))
             }
         }
@@ -995,39 +1032,114 @@ internal class BackupV3Reader(
         }
     }
 
-    /** 通用表先于脚本读取，手工删除预设时同步跳过失去归属的覆盖项和脚本。 */
+    /** v3 恢复旧表，v4 先按原始 ID 连接唯一对象，再为用户新增文档分配 ID。 */
     private fun readRegex() {
-        val presetIds =
-            mTables["prompt_presets"].orEmpty().mapTo(mutableSetOf()) { it.getLong("id") }
-        if (mTables["prompt_preset_entries"]?.removeAll { it.getLong("presetId") !in presetIds } == true) {
-            mReport.warn("Skipped prompt entries for missing presets")
-        }
-        // 精确识别相对路径，子目录中的同名文件不能冒充全局脚本。
-        val reserved = mutableMapOf<Long?, MutableSet<String>>()
-        val nextOrders = mutableMapOf<Long?, Int>()
-        files("regex", ".json").forEach { file ->
-            val path = rel(file)
-            val presetId = mPresetFile.matchEntire(path)?.groupValues?.get(1)?.toLongOrNull()
-            if (path != "regex/$GLOBAL_REGEX_FILE" && (presetId == null || presetId !in presetIds)) {
-                mReport.warn("$path: skipped regex file with missing preset or invalid path")
-                return@forEach
+        val global = File(mRoot, "regex/global-scripts.json")
+        if (!mGroupedRegex) {
+            // 旧授权只属于原始角色。新加卡片稍后可能复用被删除的 ID。
+            mTables["regex_character_authorizations"]?.removeAll { row ->
+                val id = row.positiveId("characterId")
+                val cards = mOriginalCharacterRows[id].orEmpty()
+                require(cards.size <= 1)
+                if (cards.isEmpty()) mReport.warn("Removed missing regex owner character/$id")
+                cards.isEmpty()
             }
-            // 备份可能由用户合并过，同一目标内保持交互键唯一且顺序单调递增。
-            at(file) {
-                var order = nextOrders[presetId] ?: 0
-                mRegexCodec.parseList(file.readText(Charsets.UTF_8))
-                    .normalizeRegexScriptIds(reserved.getOrPut(presetId) { mutableSetOf() })
-                    .forEach { script ->
-                        val row = entityRow(script.toEntity(null, order++, mGson, presetId))
-                        row.remove("rowId")
-                        add("regex_scripts", row)
-                    }
-                nextOrders[presetId] = order
+            if (global.isFile) mRegexCodec.parseList(global.readText())
+                .forEachIndexed { index, script ->
+                    val row = entityRow(script.toEntity(0, index, mGson))
+                    row.remove("groupId")
+                    row.remove("rowId")
+                    add("regex_scripts", row)
+                }
+            return
+        }
+
+        val groups = JSONArray(readRegexJson(File(mRoot, "regex/groups.json"))).objects()
+        val ids = mutableSetOf<Long>()
+        readEntries(global, 0)
+        for (group in groups) {
+            val id = group.positiveId("id")
+            require(ids.add(id) && (group.get("name") as? String)?.isNotBlank() == true)
+            add("regex_groups", group)
+            readEntries(File(mRoot, "regex/groups/$id.json"), id)
+        }
+        // 多余文件没有可确认的归属，不得自动降级成全局。
+        val expected = ids.map { "$it.json" }.toSet()
+        require(File(mRoot, "regex/groups").listFiles().orEmpty().filter { it.extension == "json" }
+            .map { it.name }.toSet() == expected)
+        val bindings = JSONObject(readRegexJson(File(mRoot, "regex/bindings.json")))
+        for (table in REGEX_OWNERS) restoreBindings(
+            table,
+            bindings.getJSONArray(table).objects(),
+            ids
+        )
+    }
+
+    /** 拒绝截断文件或带额外内容的文档，避免宽松解析后替换现有库。 */
+    private fun readRegexJson(file: File): String =
+        file.readText().also { requireNotNull(strictJson(it)) }
+
+    private fun JSONObject.positiveId(key: String): Long {
+        val value = get(key)
+        require(value is Long || value is Int)
+        return getLong(key).also { require(it > 0) }
+    }
+
+    private fun readEntries(file: File, groupId: Long) {
+        val text = file.readText()
+        val scripts = mRegexCodec.parseList(text)
+        require(requireNotNull(strictJson(text)).asJsonArray.size() == scripts.size)
+        scripts.forEachIndexed { index, script ->
+            val row = entityRow(script.toEntity(groupId, index, mGson))
+            row.remove("rowId")
+            add("regex_entries", row)
+        }
+    }
+
+    /** 在分配新增文档 ID 前完成关联，避免缺失对象的授权被新文档继承。 */
+    private fun restoreBindings(table: String, bindings: List<JSONObject>, groups: Set<Long>) {
+        val rows = mTables[table].orEmpty()
+        rows.forEach {
+            it.remove("regexGroupId")
+            it.remove("enabledRegexGroupIds")
+            it.remove("regexEnabled")
+        }
+        val originals = rows.filter { it.has("id") }.groupBy { it.positiveId("id") }
+        val seen = mutableSetOf<Long>()
+        for (binding in bindings) {
+            val id = binding.positiveId("id")
+            require(seen.add(id))
+            val row = originals[id]?.single()
+            if (row == null) {
+                mReport.warn("Skipped missing regex owner $table/$id")
+                continue
+            }
+            // 缺失组只影响该关联。角色旧授权仅在原本就没有绑定时允许独立存在。
+            if (table == "character" || table == "prompt_presets") {
+                val group =
+                    if (binding.get("groupId") == JSONObject.NULL) null else binding.positiveId("groupId")
+                if (group != null && group !in groups) {
+                    mReport.warn("Removed missing regex group $group")
+                    continue
+                }
+                row.put("regexGroupId", group)
+                if (table == "character" && binding.get("authorized") as Boolean) {
+                    add("regex_character_authorizations", JSONObject().put("characterId", id))
+                }
+            } else {
+                val selection =
+                    requireNotNull(RegexGroupIds.parse(binding.getJSONArray("ids").toString()))
+                val valid = selection.filter { it in groups }
+                if (valid.size != selection.size) mReport.warn("Removed missing regex groups from $table/$id")
+                row.put("enabledRegexGroupIds", RegexGroupIds.encode(valid))
+                if (table == "stories") row.put(
+                    "regexEnabled",
+                    if (binding.get("enabled") as Boolean) 1 else 0
+                )
             }
         }
     }
 
-    /** 还原故事正文结构，并将角色、世界书及章节关系登记为待回填关联。 */
     private fun readStories() {
         files("stories", ".json").forEach { file ->
             at(file) {
@@ -1573,6 +1685,7 @@ internal class BackupV3Reader(
             "lorebooks" to "id",
             "lorebook_entries" to "id",
             "regex_scripts" to "rowId",
+            "regex_entries" to "rowId",
             "stories" to "id",
             "story_volumes" to "id",
             "story_chapters" to "id",
@@ -1598,8 +1711,7 @@ internal class BackupV3Reader(
         }
     }
 
-    private companion object {
-        val mPresetFile = Regex("""regex/presets/[^/]+-([0-9]+)\.json""")
-        const val GLOBAL_REGEX_FILE = "global-scripts.json"
-    }
 }
+
+private val REGEX_OWNERS =
+    listOf("character", "prompt_presets", "chat_sessions", "group_chat_sessions", "stories")

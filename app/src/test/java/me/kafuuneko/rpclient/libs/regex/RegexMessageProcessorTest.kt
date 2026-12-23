@@ -67,6 +67,24 @@ class RegexMessageProcessorTest {
         assertEquals("<think>hidden</think>shown", result)
     }
 
+    @Test
+    fun worldInfoDepthIsInclusiveAndOnlyAppliedWhenKnown() {
+        val rule = script("book", "x", "y", RegexPlacement.WorldInfo).copy(
+            markdownOnly = true,
+            promptOnly = true,
+            minDepth = 2,
+            maxDepth = 3
+        )
+
+        fun apply(depth: Int?) =
+            mProcessor.applyWorldInfo("x", listOf(scoped(rule)), emptyMap(), depth).text
+        assertEquals("y", apply(null))
+        assertEquals("x", apply(1))
+        assertEquals("y", apply(2))
+        assertEquals("y", apply(3))
+        assertEquals("x", apply(4))
+    }
+
     private fun script(
         id: String,
         find: String,

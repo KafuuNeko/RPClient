@@ -106,8 +106,9 @@ class GroupChatReplyPreparer(
             speaker.character
         )
         val lorebookContext = loadLorebookContext(data, speaker)
-        val scripts = mRegexRepository.activeScripts(
-            data.members.map { it.character },
+        val scripts = mRegexRepository.group(
+            id = sessionId,
+            speakerId = speaker.character.id.takeUnless { generationMode == GroupChatGenerationMode.Impersonate },
             presetId = templates.presetId
         )
         val normalMemory =

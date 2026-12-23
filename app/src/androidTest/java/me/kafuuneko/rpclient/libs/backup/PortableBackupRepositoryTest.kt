@@ -159,7 +159,7 @@ class PortableBackupRepositoryTest {
         )
         // 在最后一步注入失败，预设、覆盖项和世界书必须一起撤销。
         val db = primary.openHelper.writableDatabase
-        db.execSQL("CREATE TRIGGER reject_script BEFORE INSERT ON regex_scripts BEGIN SELECT RAISE(ABORT,'reject'); END")
+        db.execSQL("CREATE TRIGGER reject_script BEFORE INSERT ON regex_entries BEGIN SELECT RAISE(ABORT,'reject'); END")
         assertTrue(runCatching { presets.importSillyTavernPreset(parsed, options) }.isFailure)
         db.execSQL("DROP TRIGGER reject_script")
         for (table in listOf(
@@ -167,7 +167,7 @@ class PortableBackupRepositoryTest {
             "prompt_preset_entries",
             "lorebooks",
             "lorebook_entries",
-            "regex_scripts"
+            "regex_groups", "regex_entries"
         )) {
             db.query("SELECT * FROM $table").use { assertFalse(it.moveToFirst()) }
         }
@@ -187,7 +187,7 @@ class PortableBackupRepositoryTest {
         presets.delete(imported.presetId)
         assertTrue(dao.getPresetScripts(imported.presetId).isEmpty())
         assertEquals(
-            rows.map { it.copy(rowId = 0, presetId = copy) },
+            rows.map { it.copy(rowId = 0, groupId = dao.getPresetScripts(copy).first().groupId) },
             dao.getPresetScripts(copy).map { it.copy(rowId = 0) })
         val merged = presets.importSillyTavernPreset(
             parsed,
@@ -221,14 +221,23 @@ class PortableBackupRepositoryTest {
             val key = target.scope.name
             regex.updateScripts(target) { listOf(RegexScript(key, key, key, "replacement")) }
         }
-        val actors = listOf(requireNotNull(primary.getCharacterDao().getCharacterById(character)))
+        val chatId = primary.getChatSessionDao().insertOrReplace(
+            ChatSession(
+                characterId = character,
+                createTime = 1,
+                latestTime = 1,
+                title = "test",
+                userNote = "",
+                lorebookEntrySet = "[]"
+            )
+        )
         assertEquals(
             listOf("Global", "Preset"),
-            regex.activeScripts(actors, id).map { it.script.id })
+            regex.chat(chatId, id).map { it.script.id })
         regex.setCharacterAuthorized(character, true)
         assertEquals(
             listOf("Global", "Preset", "Character"),
-            regex.activeScripts(actors, id).map { it.script.id })
+            regex.chat(chatId, id).map { it.script.id })
 
         // 检查归档路径及正文，排除写错文件再被错误恢复抵消的情况。
         val repository =
@@ -243,7 +252,13 @@ class PortableBackupRepositoryTest {
             return List(array.length()) { array.getJSONObject(it).getString("id") }
         }
         assertEquals(listOf("Global"), ids("regex/global-scripts.json"))
-        assertEquals(listOf("Preset"), ids("regex/presets/Preset-2026-$id.json"))
+        assertEquals(
+            listOf("Preset"),
+            ids(
+                "regex/groups/" + primary.getRegexScriptDao().getPresetScripts(id)
+                    .single().groupId + ".json"
+            )
+        )
         targets.forEach { target -> regex.updateScripts(target) { emptyList() } }
         repository.restoreArchive(uri)
         openPrimaryDatabase()
@@ -262,7 +277,7 @@ class PortableBackupRepositoryTest {
             BackupArchiveRepository(context, primary)
         ).restoreArchive(uri, report)
         openPrimaryDatabase()
-        assertTrue(report.text().contains("missing preset"))
+        assertTrue(report.text().contains("missing regex owner"))
         assertTrue(primary.getRegexScriptDao().getPresetScripts(id).isEmpty())
         assertEquals("Global", primary.getRegexScriptDao().getGlobalScripts().single().scriptId)
     }

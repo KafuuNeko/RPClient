@@ -14,6 +14,7 @@ import me.kafuuneko.rpclient.libs.vector.VectorRecall
 /** 仅记录续跑所需的动态状态。等待中的契约逐个绑定，不把完整工具目录和配置写入快照。 */
 @Keep
 internal data class SavedTurn(
+    val regexDigest: String,
     val providerId: Long,
     val destination: String,
     val conversation: String,

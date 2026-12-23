@@ -1,6 +1,8 @@
 package me.kafuuneko.rpclient.libs.room.entity
 
 import androidx.room.ColumnInfo
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.google.gson.Gson
@@ -13,6 +15,12 @@ import me.kafuuneko.rpclient.utils.toStringList
  * 负责与 Character Card V2 格式转换。
  */
 @Entity(
+    foreignKeys = [ForeignKey(
+        entity = RegexGroup::class, parentColumns = ["id"],
+        childColumns = ["regexGroupId"], onDelete = ForeignKey.SET_NULL
+    )],
+    indices = [Index("regexGroupId")],
+
     tableName = "character"
 )
 data class Character(
@@ -68,7 +76,8 @@ data class Character(
     val characterLorebookId: Long = 0L,
     // 仅本地使用的背景文件 UUID，由 FileRepository 管理，不参与角色卡导入导出或 Prompt。
     @ColumnInfo(defaultValue = "NULL")
-    val backgroundFileUuid: String? = null
+    val backgroundFileUuid: String? = null,
+    @ColumnInfo(defaultValue = "NULL") val regexGroupId: Long? = null,
 ) {
     /** 解析角色标签 JSON；损坏数据由 Gson 工具按空列表处理。 */
     fun getCharacterTagList(): List<String> {

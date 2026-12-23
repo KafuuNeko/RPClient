@@ -15,7 +15,8 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportOptions
 import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportResult
 import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportStrategy
-import me.kafuuneko.rpclient.libs.regex.replacePresetScriptsInTransaction
+import me.kafuuneko.rpclient.libs.regex.createGroup
+import me.kafuuneko.rpclient.libs.regex.cloneGroup
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.PromptPreset
@@ -127,8 +128,9 @@ class PromptPresetRepository(private val mDatabase: AppDatabase, private val mGs
         // 复制时只重建行主键和归属，保留外部 ID、原始扩展和非连续排序值。
         if (sourceId != PromptTemplateSnapshot.BUILTIN_ID) {
             val regex = mDatabase.getRegexScriptDao()
-            regex.insertScripts(
-                regex.getPresetScripts(sourceId).map { it.copy(rowId = 0L, presetId = id) })
+            mDao.getPreset(sourceId)?.regexGroupId?.let { group ->
+                regex.bindPreset(id, regex.cloneGroup(group, name), delta = 0)
+            }
         }
         id
     }
@@ -271,7 +273,8 @@ class PromptPresetRepository(private val mDatabase: AppDatabase, private val mGs
         // 新预设在事务提交前尚不可见，直接写入同一数据库的脚本表。
         val scripts = if (options.importRegex) parsed.regexScripts else emptyList()
         if (scripts.isNotEmpty()) {
-            mDatabase.getRegexScriptDao().replacePresetScriptsInTransaction(id, scripts, mGson)
+            val dao = mDatabase.getRegexScriptDao()
+            dao.bindPreset(id, dao.createGroup(options.name, scripts, mGson), delta = 0)
         }
         SillyTavernImportResult(id, bookId, scripts.size)
     }

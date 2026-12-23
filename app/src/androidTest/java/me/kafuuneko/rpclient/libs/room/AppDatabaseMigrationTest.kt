@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.room
 
+import me.kafuuneko.rpclient.libs.room.migration.appMigrations
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,9 +20,9 @@ class AppDatabaseMigrationTest {
         databaseClass = AppDatabase::class.java,
     )
 
-    /** 从已发布结构迁移，校验旧归属与新增预设级联删除互不干扰。 */
+    /** 从已发布结构迁移，校验旧归属、角色授权与共享引用。 */
     @Test
-    fun regexOwnersSurviveMigrationAndPresetCascade() {
+    fun regexOwnersSurviveMigrationAndPresetDeletion() {
         val name = "regex-preset-migration"
         val columns = "rowId,characterId,scriptId,sortOrder,scriptName,findRegex,replaceString," +
             "trimStringsJson,placementJson,disabled,markdownOnly,promptOnly,runOnEdit,substituteRegex,minDepth,maxDepth,rawJson"
@@ -30,27 +31,33 @@ class AppDatabaseMigrationTest {
         migrationHelper.createDatabase(name, 6).use { db ->
             db.execSQL("INSERT INTO character(id,name,avatar,characterTags,description,personality,scenario,firstMessages,examplesOfDialogue,postHistoryInstructions) VALUES(5,'A','','[]','','','','','','')")
             db.execSQL("INSERT INTO prompt_presets(id,name,createdAt,updatedAt) VALUES(9,'Preset',0,0)")
+            db.execSQL("INSERT INTO regex_character_authorizations VALUES(5)")
             db.execSQL("INSERT INTO regex_scripts($columns) VALUES(1,NULL,'global',$values),(2,5,'card',$values)")
         }
-        migrationHelper.runMigrationsAndValidate(name, 7, true).use { db ->
+        migrationHelper.runMigrationsAndValidate(name, 7, true, *appMigrations).use { db ->
             db.execSQL("PRAGMA foreign_keys=ON")
-            db.query("SELECT $columns,presetId FROM regex_scripts ORDER BY rowId").use { rows ->
+            val fields = columns.replace("characterId", "groupId")
+            db.query("SELECT $fields FROM regex_entries ORDER BY rowId").use { rows ->
                 assertEquals(2, rows.count)
                 while (rows.moveToNext()) {
                     val global = rows.getLong(0) == 1L
-                    assertEquals(global, rows.isNull(1))
-                    if (!global) assertEquals(5L, rows.getLong(1))
+                    assertEquals(if (global) 0L else 1L, rows.getLong(1))
                     assertEquals(if (global) "global" else "card", rows.getString(2))
                     assertEquals(7, rows.getInt(3))
                     assertEquals("find", rows.getString(5))
                     assertEquals(8, rows.getInt(15))
-                    assertEquals(true, rows.isNull(17))
+                    assertEquals("{}", rows.getString(16))
                 }
             }
-            // 删除父预设必须只清理专属脚本。
-            db.execSQL("INSERT INTO regex_scripts($columns,presetId) VALUES(3,NULL,'preset',$values,9)")
+            db.query("SELECT regexGroupId FROM character JOIN regex_character_authorizations ON characterId=id WHERE id=5")
+                .use {
+                    assertEquals(true, it.moveToFirst())
+                    assertEquals(1L, it.getLong(0))
+                }
+            // 删除共享该组的预设不能影响角色或全局。
+            db.execSQL("UPDATE prompt_presets SET regexGroupId=1 WHERE id=9")
             db.execSQL("DELETE FROM prompt_presets WHERE id=9")
-            db.query("SELECT scriptId FROM regex_scripts ORDER BY rowId").use { rows ->
+            db.query("SELECT scriptId FROM regex_entries ORDER BY rowId").use { rows ->
                 assertEquals(
                     listOf("global", "card"),
                     generateSequence { if (rows.moveToNext()) rows.getString(0) else null }.toList()
@@ -100,7 +107,7 @@ class AppDatabaseMigrationTest {
                 db.execSQL(sql, arrayOf<Any>(id, json, if (id == 4) 1 else 0))
             }
         }
-        migrationHelper.runMigrationsAndValidate(DatabaseName, 7, true).use { db ->
+        migrationHelper.runMigrationsAndValidate(DatabaseName, 7, true, *appMigrations).use { db ->
             db.query("SELECT id FROM lorebook_entries WHERE vectorized=1 ORDER BY id").use { rows ->
                 assertEquals(
                     listOf(129, 131),

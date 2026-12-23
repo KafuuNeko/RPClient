@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
 import com.google.gson.JsonObject
@@ -62,6 +63,7 @@ class AgentCheckpointCodec(
             }
         return mJson.toJsonTree(
             SavedTurn(
+                regexDigest = digest(input.templates.presetId, input.scripts),
                 providerId = input.provider.id,
                 destination = destination(input.provider),
                 conversation = input.conversation.key,
@@ -114,13 +116,14 @@ class AgentCheckpointCodec(
         if (!provider.isEnabled || destination(provider) != saved.destination) throw AgentRuntimeException(
             "provider_changed"
         )
-        // 当前人物卡和会话覆盖共用普通聊天的宏构造器，群聊脚本按成员顺序加载。
+        // 当前人物卡和会话覆盖共用普通聊天的宏构造器，群聊只恢复当前发言者的角色组。
         val character = requireNotNull(mCharacters.getCharacterById(saved.characterId))
         val persona = mPersonas.get(saved.personaId)
         val group =
             (conversation as? ConversationRef.Group)?.let { requireNotNull(mGroups.getSessionById(it.id)) }
         val members = group?.let { mGroups.getMembers(it.id) }.orEmpty()
         val macros = if (group != null) {
+            check(members.any { it.character.id == character.id })
             GroupChatMacros(
                 group,
                 members,
@@ -129,6 +132,7 @@ class AgentCheckpointCodec(
             ).forCharacter()
         } else {
             val chat = requireNotNull(mChats.getSessionById(conversation.id))
+            check(chat.characterId == character.id)
             val user = persona.withOverrides(chat.userName, chat.userDescription)
             RegexScriptRuntime.macros(
                 user.name,
@@ -139,6 +143,13 @@ class AgentCheckpointCodec(
         }
         // 没有图片排版快照的旧检查点沿用占位符，不能因用户切换预设而改变工具输出。
         val templates = mPresets.getActiveSnapshot()
+        val scripts = if (group == null) mRegex.chat(conversation.id, templates.presetId)
+        else mRegex.group(conversation.id, character.id, templates.presetId)
+        if (saved.regexDigest != digest(
+                templates.presetId,
+                scripts
+            )
+        ) throw AgentRuntimeException("regex_changed")
         val layout = saved.imageLayout.orEmpty()
         val input = AgentTurnInput(
             conversation = conversation,
@@ -151,10 +162,7 @@ class AgentCheckpointCodec(
                 imageCaptionEnabled = saved.imageLayout != null,
                 values = templates.values.mapValues { (type, text) -> layout[type.key] ?: text },
             ),
-            scripts = mRegex.activeScripts(
-                if (group == null) listOf(character) else members.map { it.character },
-                presetId = templates.presetId
-            ),
+            scripts = scripts,
             macros = macros,
             worldInfoStateJson = saved.world,
             replacingMessageId = saved.replacingId,
@@ -187,6 +195,10 @@ class AgentCheckpointCodec(
             saved.pendingInstruction,
         )
     }
+
+    // 外部脚本 ID 可以重复，同时校验本地行、有效来源和规则内容。
+    private fun digest(preset: Long, scripts: List<ScopedRegexScript>) =
+        AgentJson.digest(mJson.toJson(listOf(preset, scripts.map { it.script.rowId }, scripts)))
 
     // 续接内容只能发回同一服务和协议，其他模型参数允许实时修改。
     private fun destination(provider: LLMProvider) =

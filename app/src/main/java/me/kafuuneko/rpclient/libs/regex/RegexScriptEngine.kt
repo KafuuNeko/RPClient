@@ -12,7 +12,7 @@ import me.kafuuneko.rpclient.libs.macro.MacroValue
  * 单条脚本失败会被记录并隔离，后续脚本仍继续执行。
  */
 class RegexScriptEngine {
-    /** 按作用域优先级和脚本顺序执行所有适用脚本。 */
+    /** 按快照顺序执行所有适用脚本。 */
     fun execute(
         input: String,
         scripts: List<ScopedRegexScript>,
@@ -24,14 +24,11 @@ class RegexScriptEngine {
         val hits = mutableListOf<RegexExecutionHit>()
         val errors = mutableListOf<RegexExecutionError>()
 
-        // 按作用域优先级（全局、预设、角色）及自定义序号排序
-        scripts.sortedWith(
-            comparator = compareBy<ScopedRegexScript> { it.scope.priority() }
-                .thenBy { it.order },
-        ).forEach { scoped ->
+        // 来源已经按请求解析，再按作用域排序会打乱共享组的顺序。
+        scripts.forEach { scoped ->
             val script = scoped.script
             // 校验当前脚本是否满足启停状态、Placement、编辑标记及深度限制
-            if (!script.shouldRun(context)) return@forEach
+            if (skipped(script, context) != null) return@forEach
             val before = output
             // 执行单条脚本的正则替换操作
             val result = runCatching {
@@ -43,6 +40,7 @@ class RegexScriptEngine {
                 if (application.matched) {
                     hits += RegexExecutionHit(
                         scriptId = script.id,
+                        groupId = scoped.groupId,
                         scriptName = script.scriptName,
                         scope = scoped.scope,
                         ownerName = scoped.ownerName,
@@ -55,6 +53,7 @@ class RegexScriptEngine {
                 // 捕获语法或替换异常，隔离错误以确保后续脚本继续执行
                 errors += RegexExecutionError(
                     scriptId = script.id,
+                    groupId = scoped.groupId,
                     scriptName = script.scriptName,
                 )
             }
@@ -71,19 +70,22 @@ class RegexScriptEngine {
         }.exceptionOrNull()?.message
     }
 
-    /** 根据启停、placement、编辑状态、深度和临时模式判断脚本是否参与本轮执行。 */
-    private fun RegexScript.shouldRun(context: RegexExecutionContext): Boolean {
-        if (disabled || findRegex.isBlank() || !supports(context.placement)) return false
-        if (context.isEdit && !runOnEdit) return false
+    /** 返回首个阻止运行的条件，测试器与真实执行共用规则。 */
+    fun skipped(script: RegexScript, context: RegexExecutionContext): RegexSkip? = with(script) {
+        if (disabled) return RegexSkip.Disabled
+        if (findRegex.isBlank()) return RegexSkip.Pattern
+        if (context.placement == RegexPlacement.MarkdownDisplay || !supports(context.placement)) return RegexSkip.Placement
+        if (context.isEdit && !runOnEdit) return RegexSkip.Edit
         context.depth?.let { depth ->
-            if (minDepth != null && minDepth >= -1 && depth < minDepth) return false
-            if (maxDepth != null && maxDepth >= 0 && depth > maxDepth) return false
+            if (minDepth != null && minDepth >= -1 && depth < minDepth) return RegexSkip.Depth
+            if (maxDepth != null && maxDepth >= 0 && depth > maxDepth) return RegexSkip.Depth
         }
-        return when (context.mode) {
+        val allowed = when (context.mode) {
             RegexExecutionMode.Source -> !markdownOnly && !promptOnly
-            RegexExecutionMode.Markdown -> markdownOnly && !promptOnly
-            RegexExecutionMode.Prompt -> promptOnly && !markdownOnly
+            RegexExecutionMode.Markdown -> markdownOnly
+            RegexExecutionMode.Prompt -> promptOnly
         }
+        if (allowed) null else RegexSkip.Stage
     }
 
     /** 编译并应用单条脚本，同时区分“未命中”和“命中但文本未改变”。 */
@@ -278,12 +280,6 @@ class RegexScriptEngine {
         return -1
     }
 
-    private fun RegexScriptScope.priority(): Int = when (this) {
-        RegexScriptScope.Global -> 0
-        RegexScriptScope.Preset -> 1
-        RegexScriptScope.Character -> 2
-    }
-
     private data class ParsedRegex(
         /** 从兼容格式中解析出的正则表达式主体。 */
         val pattern: String,
@@ -314,3 +310,6 @@ class RegexScriptEngine {
         val mMacroExpander = MacroExpander()
     }
 }
+
+/** 试跑诊断不包含输入或宏值。 */
+enum class RegexSkip { Disabled, Pattern, Placement, Edit, Depth, Stage }

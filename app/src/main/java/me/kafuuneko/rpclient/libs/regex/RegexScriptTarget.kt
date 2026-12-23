@@ -6,9 +6,11 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 data class RegexScriptTarget(
     val scope: RegexScriptScope,
     val characterId: Long? = null,
-    val presetId: Long? = null
+    val presetId: Long? = null,
+    val groupId: Long? = null
 ) {
     init {
+        require((scope == RegexScriptScope.Manual) == (groupId != null) && (groupId == null || groupId > 0))
         require(
             (scope == RegexScriptScope.Preset) == (presetId != null) &&
                 presetId != PromptTemplateSnapshot.BUILTIN_ID

@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.characterlist
 
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 
 import android.graphics.Bitmap
@@ -59,6 +60,7 @@ class CharacterListViewModel : CoreViewModelWithEvent<CharacterListUiIntent, Cha
 ), KoinComponent {
     private val mDeletion by inject<AgentDataLifecycle>()
     private val mPersonas by inject<UserPersonaRepository>()
+    private val mRegexRepository by inject<RegexScriptRepository>()
     private val mCharacterRepository by inject<CharacterRepository>()
     private val mFileRepository by inject<FileRepository>()
     private val mCharacterCardRepository by inject<CharacterCardRepository>()
@@ -302,7 +304,7 @@ class CharacterListViewModel : CoreViewModelWithEvent<CharacterListUiIntent, Cha
 
     /** 冻结所选角色 ID，并根据头像配置决定是否询问导出格式。 */
     @UiIntentObserver(CharacterListUiIntent.ExportSelectedCharactersClick::class)
-    private fun onExportSelectedCharactersClick() {
+    private suspend fun onExportSelectedCharactersClick() {
         val uiState = getOrNull<CharacterListUiState.Normal>() ?: return
         if (uiState.loadState != CharacterListLoadState.None || mTransferJob?.isActive == true) return
         val ids = uiState.selectedCharacterIds.toList()
@@ -635,19 +637,21 @@ class CharacterListViewModel : CoreViewModelWithEvent<CharacterListUiIntent, Cha
      * @param intent 用户选择导出的角色 ID。
      */
     @UiIntentObserver(CharacterListUiIntent.ExportCharacterClick::class)
-    private fun onExportCharacterClick(intent: CharacterListUiIntent.ExportCharacterClick) {
+    private suspend fun onExportCharacterClick(intent: CharacterListUiIntent.ExportCharacterClick) {
         val uiState = getOrNull<CharacterListUiState.Normal>() ?: return
         if (uiState.characters.none { it.id == intent.characterId }) return
         requestExport(listOf(intent.characterId), isArchive = false)
     }
 
     /** 以头像引用判断是否提供 PNG，不依赖列表缩略图是否加载成功。 */
-    private fun requestExport(characterIds: List<Long>, isArchive: Boolean) {
+    private suspend fun requestExport(characterIds: List<Long>, isArchive: Boolean) {
         val uiState = getOrNull<CharacterListUiState.Normal>() ?: return
         if (uiState.loadState != CharacterListLoadState.None || mTransferJob?.isActive == true) return
         if (uiState.dialogState != CharacterListDialogState.None) return
-        // 全部未设置头像时直接进入 JSON 保存流程，批量入口仍保留 ZIP 容器。
-        if (characterIds.all { mAvatarUuids[it].isNullOrBlank() }) {
+        // 有绑定时先说明随卡导出的内容，即使只能导出 JSON 也需要确认。
+        val groups = mRegexRepository.exportGroups(characterIds)
+        val hasAvatar = characterIds.any { !mAvatarUuids[it].isNullOrBlank() }
+        if (!hasAvatar && groups.isEmpty()) {
             openExporter(characterIds, CharacterCardExportFormat.Json, isArchive)
             return
         }
@@ -655,6 +659,8 @@ class CharacterListViewModel : CoreViewModelWithEvent<CharacterListUiIntent, Cha
             dialogState = CharacterListDialogState.ExportFormatSelection(
                 characterIds = characterIds,
                 isArchive = isArchive,
+                hasAvatar = hasAvatar,
+                regexGroups = groups,
                 hasCharactersWithoutAvatar = characterIds.any { mAvatarUuids[it].isNullOrBlank() }
             )
         ).setup()

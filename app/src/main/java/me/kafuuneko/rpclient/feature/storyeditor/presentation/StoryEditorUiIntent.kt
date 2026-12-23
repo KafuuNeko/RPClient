@@ -8,6 +8,8 @@ import me.kafuuneko.rpclient.feature.storyeditor.model.StoryTextExportFormat
 
 /** 分卷/章节编辑器可接收的用户行为和生命周期意图。 */
 sealed class StoryEditorUiIntent {
+    data object OpenRegexGroups : StoryEditorUiIntent()
+
     /** 从摘要额度提示前往全局设置。 */
     data object OpenSummarySettings : StoryEditorUiIntent()
 

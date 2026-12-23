@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.chat.ui
 
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -95,6 +96,11 @@ internal fun ChatSettingsPage(
         ) {
             item {
                 SettingsSection(title = stringResource(R.string.chat_settings_actions)) {
+                    SettingsActionRow(
+                        icon = Icons.Rounded.Code,
+                        title = stringResource(R.string.regex_groups),
+                        onClick = { ChatUiIntent.OpenRegexGroups.emit() },
+                    )
                     SettingsActionRow(
                         icon = Icons.Rounded.Psychology,
                         title = stringResource(R.string.memory_editor),

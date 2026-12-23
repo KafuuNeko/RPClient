@@ -2,45 +2,24 @@ package me.kafuuneko.rpclient.libs.room.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
-import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/**
- * Regex 脚本的 Room 持久化实体。
- *
- * 两个外键均为空时表示全局脚本。SillyTavern 脚本 ID
- * 不是数据库主键，因为第三方角色卡可能携带空白或重复 ID；数据库使用独立行 ID 保证导入不丢数据。
- */
-@Entity(
-    tableName = "regex_scripts",
-    foreignKeys = [
-        ForeignKey(
-            entity = Character::class,
-            parentColumns = ["id"],
-            childColumns = ["characterId"],
-            onDelete = ForeignKey.CASCADE,
-        ),
-        ForeignKey(
-            entity = PromptPreset::class,
-            parentColumns = ["id"],
-            childColumns = ["presetId"],
-            onDelete = ForeignKey.CASCADE,
-        )
-    ],
-    indices = [
-        Index(value = ["characterId", "sortOrder"]),
-        Index(value = ["presetId", "sortOrder"])
-    ]
+/** 普通组使用自增正 ID，虚拟全局组没有记录。 */
+@Entity(tableName = "regex_groups")
+data class RegexGroup(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val sortOrder: Int,
+    @ColumnInfo(defaultValue = "1") val revision: Long = 1,
 )
+
+/** 本地行号独立于外部脚本 ID，允许保留历史重复项。 */
+@Entity(tableName = "regex_entries", indices = [Index("groupId", "sortOrder", "rowId")])
 data class RegexScriptEntity(
-    // Room 内部行 ID；不参与 SillyTavern 脚本导入导出。
-    @PrimaryKey(autoGenerate = true)
-    val rowId: Long = 0L,
-    // 所属角色 ID，与预设 ID 互斥。
-    val characterId: Long? = null,
-    @ColumnInfo(defaultValue = "NULL") val presetId: Long? = null,
-    // SillyTavern RegexScriptData 的外部脚本 ID，用于编辑、复制和导入导出。
+    @PrimaryKey(autoGenerate = true) val rowId: Long = 0,
+    // 全局组没有父行，因此由写入事务保证非零引用存在。
+    val groupId: Long,
     val scriptId: String,
     // 脚本在同一作用域内的执行顺序，数值越小越先执行。
     val sortOrder: Int,
