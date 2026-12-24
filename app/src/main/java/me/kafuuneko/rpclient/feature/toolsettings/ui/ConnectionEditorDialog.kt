@@ -273,7 +273,7 @@ private fun ConnectionAdvancedFields(
                 Text(
                     text = stringResource(
                         id = R.string.mcp_custom_headers_saved_summary,
-                        formatArgs = arrayOf(
+                        formatArgs = arrayOf<Any>(
                             dialog.savedHeaderNames.size,
                             dialog.savedHeaderNames.joinToString()
                         ),

@@ -14,7 +14,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
@@ -356,6 +361,81 @@ class McpClientTest {
                 server.stop(0)
             }
         }
+
+    /** 验证旧版 SSE 等待 endpoint 超时抛出结构化超时异常，而外部取消仍保持协程取消语义。 */
+    @Test
+    fun legacySseEndpointTimeoutThrowsMcpTimeoutInsteadOfCancellation(): Unit = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = Executors.newCachedThreadPool()
+        val releaseStream = CountDownLatch(1)
+        val cancelRequestArrived = CompletableDeferred<Unit>()
+
+        server.createContext("/stalled-sse") { exchange ->
+            exchange.responseHeaders.add("Content-Type", "text/event-stream")
+            exchange.sendResponseHeaders(200, 0)
+            val out = exchange.responseBody
+            runCatching {
+                out.write(": keep-alive\n\n".toByteArray())
+                out.flush()
+            }
+            if (exchange.requestURI.rawQuery == "cancel=1") {
+                cancelRequestArrived.complete(Unit)
+            }
+            releaseStream.await(10, TimeUnit.SECONDS)
+            runCatching { exchange.close() }
+        }
+        server.start()
+        try {
+            // 服务端未在超时窗口内下发 endpoint 时，必须抛出 McpException(Timeout) 而非 CancellationException。
+            val timeoutEndpoint = McpEndpoint.decode(
+                McpEndpoint.binding(
+                    url = "http://127.0.0.1:${server.address.port}/stalled-sse",
+                    bearer = "",
+                    custom = "",
+                    transport = McpTransportType.LegacySse,
+                )
+            )
+            val timeoutTransport = McpTransport(
+                mEndpoint = timeoutEndpoint,
+                mSseEndpointTimeoutMs = 150L,
+            )
+            val timeoutError = runCatching {
+                timeoutTransport.openSseSession().close()
+            }.exceptionOrNull()
+            assertFalse(timeoutError is CancellationException)
+            assertTrue(timeoutError is McpException)
+            assertEquals(McpErrorCode.Timeout, (timeoutError as McpException).code)
+
+            // 调用方主动取消等待时，仍向上传播 CancellationException 而不误报为协议超时。
+            val cancelEndpoint = McpEndpoint.decode(
+                McpEndpoint.binding(
+                    url = "http://127.0.0.1:${server.address.port}/stalled-sse?cancel=1",
+                    bearer = "",
+                    custom = "",
+                    transport = McpTransportType.LegacySse,
+                )
+            )
+            val cancelTransport = McpTransport(
+                mEndpoint = cancelEndpoint,
+                mSseEndpointTimeoutMs = 10_000L,
+            )
+            var caught: Throwable? = null
+            val job = launch {
+                try {
+                    cancelTransport.openSseSession().close()
+                } catch (error: Throwable) {
+                    caught = error
+                    throw error
+                }
+            }
+            assertTrue(withTimeoutOrNull(5_000L) { cancelRequestArrived.await() } != null)
+            job.cancelAndJoin()
+            assertTrue(caught is CancellationException)
+        } finally {
+            releaseStream.countDown()
+            server.stop(0)
+        }
+    }
 
     @Test
     fun fastMcpAndDeepWikiSchemasWithVendorExtensionsAnyOfAndNullFieldsProjectCleanly(): Unit =

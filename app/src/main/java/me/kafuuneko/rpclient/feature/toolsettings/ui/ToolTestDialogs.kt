@@ -223,7 +223,7 @@ internal fun DeleteConfigDialog(
 
         dialog.affectedToolCount > 0 -> stringResource(
             id = R.string.tool_settings_delete_connection_impact_message,
-            formatArgs = arrayOf(
+            formatArgs = arrayOf<Any>(
                 dialog.name,
                 dialog.affectedToolCount
             ),

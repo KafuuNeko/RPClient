@@ -555,7 +555,7 @@ private fun CustomHeadersSection(
                                 } else {
                                     stringResource(
                                         id = R.string.mcp_custom_headers_saved_summary,
-                                        formatArgs = arrayOf(
+                                        formatArgs = arrayOf<Any>(
                                             existingHeaderNames.size,
                                             existingHeaderNames.joinToString(", ")
                                         ),

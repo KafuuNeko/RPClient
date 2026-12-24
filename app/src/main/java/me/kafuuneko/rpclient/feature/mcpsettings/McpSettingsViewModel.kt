@@ -37,7 +37,7 @@ class McpSettingsViewModel :
     KoinComponent {
 
     private val mMcpRepository by inject<McpRepository>()
-    private var mActionJob: Job? = null
+    private var mRefreshJob: Job? = null
 
     private val mLocalNetworkPermissionStore by inject<LocalNetworkPermissionStore>()
 
@@ -68,29 +68,24 @@ class McpSettingsViewModel :
     @UiIntentObserver(McpSettingsUiIntent.Init::class)
     private fun onInit() {
         if (!isStateOf<McpSettingsUiState.None>()) return
-        McpSettingsUiState.Normal(busy = true).setup()
-        mActionJob = viewModelScope.launch {
-            try {
-                val servers = mMcpRepository.summaries()
-                getOrNull<McpSettingsUiState.Normal>()?.copy(servers = servers, busy = false)
-                    ?.setup()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                getOrNull<McpSettingsUiState.Normal>()?.copy(busy = false)?.setup()
-            }
+        McpSettingsUiState.Normal().setup()
+        launchAction(onError = {}) {
+            val servers = mMcpRepository.summaries()
+            getOrNull<McpSettingsUiState.Normal>()?.copy(servers = servers)?.setup()
         }
     }
 
     /**
-     * 处理返回行为：优先取消正在执行的网络任务，其次关闭弹窗或退出编辑/详情子页，最终结束 Activity。
+     * 处理返回行为：优先取消正在执行的网络刷新任务，本地读写忙碌时暂缓返回，其次关闭弹窗或退出子页，最终结束 Activity。
      */
     @UiIntentObserver(McpSettingsUiIntent.Back::class)
     private suspend fun onBack() {
-        // 优先处理在途操作和弹窗，避免返回时销毁尚需恢复的父页面。
+        // 仅中止在途网络刷新，本地读写与持久化提交期间屏蔽返回避免 UI 与存储脱节。
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
         if (uiState.busy) {
-            mActionJob?.cancel()
+            if (uiState.refreshingServerId != null) {
+                mRefreshJob?.cancel()
+            }
             return
         }
         if (uiState.dialog != McpSettingsDialogState.None) {
@@ -528,11 +523,11 @@ class McpSettingsViewModel :
         onError: (Exception) -> Unit = { error -> emitErrorToast(mapError(error)) },
         block: suspend () -> Unit,
     ) {
-        // 串行处理管理操作，返回键只取消当前页面仍持有的任务。
+        // 串行处理管理操作，仅追踪网络刷新任务供返回键随时取消。
         val initial = getOrNull<McpSettingsUiState.Normal>() ?: return
         if (initial.busy) return
         initial.copy(busy = true, refreshingServerId = refreshingServerId).setup()
-        mActionJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             try {
                 block()
             } catch (error: CancellationException) {
@@ -540,10 +535,16 @@ class McpSettingsViewModel :
             } catch (error: Exception) {
                 onError(error)
             } finally {
+                if (mRefreshJob === coroutineContext[Job]) {
+                    mRefreshJob = null
+                }
                 getOrNull<McpSettingsUiState.Normal>()
                     ?.copy(busy = false, refreshingServerId = null)
                     ?.setup()
             }
+        }
+        if (refreshingServerId != null && job.isActive) {
+            mRefreshJob = job
         }
     }
 

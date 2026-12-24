@@ -29,8 +29,10 @@ sealed interface McpSettingsUiState {
         val localNetworkBanner: LocalNetworkBannerState = resolveLocalNetworkBannerState(
             mayRequireLocalNetwork = when (page) {
                 is McpSettingsPageState.Detail -> isExplicitLocalNetworkHost(page.detail.summary.displayUrl)
+                // 新建或重配的局域网连接在刷新前尚无法启用，列表页需提前提供授权入口。
                 McpSettingsPageState.ServerList -> servers.any {
-                    it.enabled && isExplicitLocalNetworkHost(it.displayUrl)
+                    (it.enabled || (it.hasCredential && it.protocolVersion == null)) &&
+                        isExplicitLocalNetworkHost(it.displayUrl)
                 }
 
                 is McpSettingsPageState.Editor -> false

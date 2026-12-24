@@ -23,7 +23,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.httplog.HttpLogInterceptor
 import okhttp3.Call
@@ -64,6 +64,7 @@ internal class McpTransport(
     private val mEndpoint: McpEndpoint,
     private val mProxySelector: ProxySelector? = ProxySelector.getDefault(),
     private val mLogs: HttpLogInterceptor? = null,
+    private val mSseEndpointTimeoutMs: Long = SSE_ENDPOINT_TIMEOUT_MS,
 ) {
     private val mLocalHttpDns = object : Dns {
         /**
@@ -162,6 +163,7 @@ internal class McpTransport(
             mStreamClient = buildClient(streaming = true),
             mPostClient = buildClient(streaming = false),
             mOnRequest = onRequest,
+            mEndpointTimeoutMs = mSseEndpointTimeoutMs,
         )
         try {
             session.connect()
@@ -322,6 +324,7 @@ internal class McpTransport(
         private val mStreamClient: OkHttpClient,
         private val mPostClient: OkHttpClient,
         private val mOnRequest: suspend (JsonObject) -> Unit,
+        private val mEndpointTimeoutMs: Long = SSE_ENDPOINT_TIMEOUT_MS,
     ) : Closeable {
         private val mScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val mClosed = AtomicBoolean(false)
@@ -359,9 +362,10 @@ internal class McpTransport(
             }
 
             try {
-                withTimeout(SSE_ENDPOINT_TIMEOUT_MS) {
+                // 等待首个同源 endpoint 事件超时转为结构化超时异常，避免被上层误判为外部取消。
+                withTimeoutOrNull(mEndpointTimeoutMs) {
                     mEndpointDeferred.await()
-                }
+                } ?: throw McpException(code = McpErrorCode.Timeout)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: McpHttpError) {

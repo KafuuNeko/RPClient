@@ -122,55 +122,59 @@ private fun CoreLimitsPanel(
         )
         // 轮次、调用次数与模型请求次数限额。
         AgentLimitStepper(
-            R.string.agent_limit_rounds,
-            draft.rounds,
-            AgentLimitField.Rounds,
-            AgentPolicyLimits.Rounds,
-            interactive,
-            emit
+            title = R.string.agent_limit_rounds,
+            value = draft.rounds,
+            field = AgentLimitField.Rounds,
+            limits = AgentPolicyLimits.Rounds,
+            enabled = interactive,
+            emit = emit,
         )
         AgentLimitStepper(
-            R.string.agent_limit_calls,
-            draft.calls,
-            AgentLimitField.Calls,
-            AgentPolicyLimits.Calls,
-            interactive,
-            emit
+            title = R.string.agent_limit_calls,
+            value = draft.calls,
+            field = AgentLimitField.Calls,
+            limits = AgentPolicyLimits.Calls,
+            enabled = interactive,
+            emit = emit,
         )
         AgentLimitStepper(
-            R.string.agent_limit_requests,
-            draft.requests,
-            AgentLimitField.Requests,
-            AgentPolicyLimits.Requests,
-            interactive,
-            emit
+            title = R.string.agent_limit_requests,
+            value = draft.requests,
+            field = AgentLimitField.Requests,
+            limits = AgentPolicyLimits.Requests,
+            enabled = interactive,
+            emit = emit,
         )
         // Token 预算、主动执行时限与单工具超时。
         AgentLimitStepper(
-            R.string.agent_limit_tokens,
-            draft.tokens,
-            AgentLimitField.Tokens,
-            AgentPolicyLimits.Tokens,
-            interactive,
-            emit
+            title = R.string.agent_limit_tokens,
+            value = draft.tokens,
+            field = AgentLimitField.Tokens,
+            limits = AgentPolicyLimits.Tokens,
+            enabled = interactive,
+            emit = emit,
         )
         AgentLimitStepper(
-            R.string.agent_limit_seconds,
-            draft.seconds,
-            AgentLimitField.Seconds,
-            AgentPolicyLimits.Seconds,
-            interactive,
-            emit
+            title = R.string.agent_limit_seconds,
+            value = draft.seconds,
+            field = AgentLimitField.Seconds,
+            limits = AgentPolicyLimits.Seconds,
+            enabled = interactive,
+            emit = emit,
         )
         AgentLimitStepper(
-            R.string.agent_limit_tool_seconds,
-            draft.toolSeconds,
-            AgentLimitField.ToolSeconds,
-            AgentPolicyLimits.ToolSeconds,
-            interactive,
-            emit
+            title = R.string.agent_limit_tool_seconds,
+            value = draft.toolSeconds,
+            field = AgentLimitField.ToolSeconds,
+            limits = AgentPolicyLimits.ToolSeconds,
+            enabled = interactive,
+            emit = emit,
         )
-        AgentCompressionLimit(draft.watermark, interactive, emit)
+        AgentCompressionLimit(
+            watermark = draft.watermark,
+            interactive = interactive,
+            emit = emit,
+        )
     }
 }
 
@@ -214,36 +218,36 @@ private fun GroupLimitsPanel(
         RpSectionHeader(title = stringResource(R.string.group_chat))
         // 群聊成员共享同一批次的请求、Token、自动轮次与活跃时间预算。
         AgentLimitStepper(
-            R.string.agent_limit_group_requests,
-            draft.groupRequests,
-            AgentLimitField.GroupRequests,
-            AgentPolicyLimits.GroupRequests,
-            interactive,
-            emit
+            title = R.string.agent_limit_group_requests,
+            value = draft.groupRequests,
+            field = AgentLimitField.GroupRequests,
+            limits = AgentPolicyLimits.GroupRequests,
+            enabled = interactive,
+            emit = emit,
         )
         AgentLimitStepper(
-            R.string.agent_limit_group_tokens,
-            draft.groupTokens,
-            AgentLimitField.GroupTokens,
-            AgentPolicyLimits.GroupTokens,
-            interactive,
-            emit
+            title = R.string.agent_limit_group_tokens,
+            value = draft.groupTokens,
+            field = AgentLimitField.GroupTokens,
+            limits = AgentPolicyLimits.GroupTokens,
+            enabled = interactive,
+            emit = emit,
         )
         AgentLimitStepper(
-            R.string.agent_limit_auto_batches,
-            draft.autoBatches,
-            AgentLimitField.AutoBatches,
-            AgentPolicyLimits.AutoBatches,
-            interactive,
-            emit
+            title = R.string.agent_limit_auto_batches,
+            value = draft.autoBatches,
+            field = AgentLimitField.AutoBatches,
+            limits = AgentPolicyLimits.AutoBatches,
+            enabled = interactive,
+            emit = emit,
         )
         AgentLimitStepper(
-            R.string.agent_limit_group_seconds,
-            draft.groupSeconds,
-            AgentLimitField.GroupSeconds,
-            AgentPolicyLimits.GroupSeconds,
-            interactive,
-            emit
+            title = R.string.agent_limit_group_seconds,
+            value = draft.groupSeconds,
+            field = AgentLimitField.GroupSeconds,
+            limits = AgentPolicyLimits.GroupSeconds,
+            enabled = interactive,
+            emit = emit,
         )
     }
 }
