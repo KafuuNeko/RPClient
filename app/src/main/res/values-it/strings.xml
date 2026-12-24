@@ -1942,7 +1942,7 @@ Non riusciti: %2$d</string>
     <string name="agent_policy_skip_external_confirmation">Salta la conferma di scritture e letture successive</string>
     <string name="agent_policy_private_network">Consenti agli URL dinamici di accedere al dispositivo e alla rete locale</string>
     <string name="agent_policy_view">Visualizza</string>
-    <string name="agent_active_time_limit">Tempo attivo massimo per l’agente raggiunto</string>
+    <string name="agent_active_time_limit">Limite di tempo attivo raggiunto. Gli strumenti sono stati disattivati per la risposta finale.</string>
     <string name="agent_proposal_evidence">Scartata · prova assente</string>
     <string name="agent_proposal_policy">Scartata · criterio attivo</string>
     <string name="agent_proposal_conflict">Scartata · conflitto di versione</string>

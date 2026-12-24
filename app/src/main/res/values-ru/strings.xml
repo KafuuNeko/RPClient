@@ -1975,7 +1975,7 @@
     <string name="agent_policy_skip_external_confirmation">Не подтверждать запись и последующее чтение</string>
     <string name="agent_policy_private_network">Разрешить динамическим URL доступ к устройству и локальной сети</string>
     <string name="agent_policy_view">Просмотр</string>
-    <string name="agent_active_time_limit">Достигнут предел активного времени агента</string>
+    <string name="agent_active_time_limit">Достигнут лимит активного времени. Для окончательного ответа инструменты отключены.</string>
     <string name="agent_proposal_evidence">Отклонено · нет подтверждения</string>
     <string name="agent_proposal_policy">Отклонено · ограничение политики</string>
     <string name="agent_proposal_conflict">Отклонено · конфликт версий</string>

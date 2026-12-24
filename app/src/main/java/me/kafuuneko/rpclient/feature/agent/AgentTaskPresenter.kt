@@ -10,7 +10,7 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentTaskItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentToolCallStatus
 import me.kafuuneko.rpclient.feature.agent.model.AgentWriteDisposition
-import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunOutcome
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.AgentStepType
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
@@ -90,8 +90,8 @@ class AgentTaskPresenter(
                 replacingMessageId = progress?.replacingMessageId,
                 reasoning = progress?.reasoning.orEmpty(),
                 reasonRes = when (run.outcomeCode) {
-                    AgentActiveTimeLimit.CODE -> R.string.agent_active_time_limit
-                    "repeated_reads" -> R.string.agent_repeated_reads
+                    AgentRunOutcome.ACTIVE_TIME_LIMIT -> R.string.agent_active_time_limit.takeIf { run.state == AgentRunState.Completed }
+                    AgentRunOutcome.REPEATED_READS -> R.string.agent_repeated_reads
                     else -> null
                 },
                 characterId = run.characterId,

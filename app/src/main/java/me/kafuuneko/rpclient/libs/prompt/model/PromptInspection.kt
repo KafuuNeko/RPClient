@@ -172,7 +172,7 @@ data class PromptInspectionItem(
 
 /** 只记录实际发送时的工具决策，不携带原生续接或授权信息。 */
 enum class AgentRequestDecision {
-    Tools, NoTools, RepeatedReads, ToolLimit, RunLimit, GroupLimit, ContextLimit
+    Tools, NoTools, RepeatedReads, ToolLimit, TimeLimit, RunLimit, GroupLimit, ContextLimit
 }
 
 /** 预算诊断保留请求前的可用额度，细项和遗漏沿用消息来源记录。 */

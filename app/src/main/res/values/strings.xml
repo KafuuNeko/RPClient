@@ -1963,7 +1963,7 @@
     <string name="agent_policy_skip_external_confirmation">Skip confirmations for writes and follow-up reads</string>
     <string name="agent_policy_private_network">Allow dynamic URLs to access this device and local network</string>
     <string name="agent_policy_view">View</string>
-    <string name="agent_active_time_limit">Agent active time limit reached</string>
+    <string name="agent_active_time_limit">Active time limit reached. Tools were disabled for the final reply.</string>
     <string name="agent_proposal_evidence">Skipped · evidence missing</string>
     <string name="agent_proposal_policy">Skipped · policy changed</string>
     <string name="agent_proposal_conflict">Skipped · revision conflict</string>

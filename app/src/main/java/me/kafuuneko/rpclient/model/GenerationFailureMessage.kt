@@ -108,7 +108,6 @@ internal fun GenerationFailure.toFailureAction(): GenerationFailureAction = when
 
     GenerationFailure.AgentProtocolFailure,
     GenerationFailure.AgentToolExecutionFailed,
-    GenerationFailure.ActiveTimeLimit,
     GenerationFailure.Network,
     GenerationFailure.RateLimited,
     GenerationFailure.RequestFailure,
@@ -181,7 +180,6 @@ private fun GenerationFailure.toGenerationFailureMessage(
     GenerationFailure.AgentContractChanged -> context.getString(R.string.agent_contract_changed)
     GenerationFailure.ConversationBusy -> context.getString(R.string.generation_already_running)
     GenerationFailure.AgentToolExecutionFailed -> context.getString(R.string.agent_tool_execution_failed)
-    GenerationFailure.ActiveTimeLimit -> context.getString(R.string.agent_active_time_limit)
     // 附件失败给出可处理的限制提示，避免引用文件路径或请求内容。
     is GenerationFailure.Image -> {
         val resource = when (kind) {

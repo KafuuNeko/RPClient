@@ -11,7 +11,7 @@ enum class AgentPolicyLimits(
     Calls(20, 200, 1),
     Requests(8, 50, 1),
     Tokens(256000, 2000000, 4000),
-    Seconds(180, 3600, 30, 1000),
+    Seconds(300, 3600, 30, 1000),
     ToolSeconds(30, 3600, 5, 1000),
     GroupRequests(32, 500, 1),
     GroupTokens(1024000, 10000000, 16000),

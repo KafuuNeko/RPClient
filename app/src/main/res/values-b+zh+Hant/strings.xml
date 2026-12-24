@@ -1945,7 +1945,7 @@
     <string name="agent_policy_skip_external_confirmation">寫入與後續讀取免確認</string>
     <string name="agent_policy_private_network">允許動態網址存取本機與區域網路</string>
     <string name="agent_policy_view">檢視</string>
-    <string name="agent_active_time_limit">Agent 主動執行時間已達上限</string>
+    <string name="agent_active_time_limit">已達主動執行時限，已關閉工具並產生最終回覆。</string>
     <string name="agent_proposal_evidence">已捨棄 · 正文缺少證據</string>
     <string name="agent_proposal_policy">已捨棄 · 策略限制</string>
     <string name="agent_proposal_conflict">已捨棄 · 修訂衝突</string>

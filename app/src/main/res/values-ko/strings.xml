@@ -1945,7 +1945,7 @@
     <string name="agent_policy_skip_external_confirmation">쓰기 및 후속 읽기 확인 생략</string>
     <string name="agent_policy_private_network">동적 URL의 기기 및 로컬 네트워크 접근 허용</string>
     <string name="agent_policy_view">보기</string>
-    <string name="agent_active_time_limit">에이전트 실행 시간이 한도에 도달했습니다</string>
+    <string name="agent_active_time_limit">실행 시간 한도에 도달하여 도구를 끄고 최종 답변을 생성했습니다.</string>
     <string name="agent_proposal_evidence">폐기됨 · 근거 없음</string>
     <string name="agent_proposal_policy">폐기됨 · 정책 제한</string>
     <string name="agent_proposal_conflict">폐기됨 · 버전 충돌</string>

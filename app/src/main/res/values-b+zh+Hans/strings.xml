@@ -1947,7 +1947,7 @@
     <string name="agent_policy_skip_external_confirmation">写入与后续读取免确认</string>
     <string name="agent_policy_private_network">允许动态网址访问本机与局域网</string>
     <string name="agent_policy_view">查看</string>
-    <string name="agent_active_time_limit">Agent 主动执行时间已达上限</string>
+    <string name="agent_active_time_limit">已达主动执行时限，已关闭工具并生成最终回复。</string>
     <string name="agent_proposal_evidence">已舍弃 · 正文缺少证据</string>
     <string name="agent_proposal_policy">已舍弃 · 策略限制</string>
     <string name="agent_proposal_conflict">已舍弃 · 修订冲突</string>

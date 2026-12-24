@@ -20,7 +20,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
@@ -431,7 +430,6 @@ class AgentRunManager(
             val cancelled = error is CancellationException
             val terminal = if (cancelled) AgentRunState.Cancelled else AgentRunState.Failed
             val outcome = when (error) {
-                is AgentActiveTimeLimit -> AgentActiveTimeLimit.CODE
                 is AgentCostLimitException -> error.code
                 is PromptBudgetExceededException -> "context_budget_exceeded"
                 else -> null

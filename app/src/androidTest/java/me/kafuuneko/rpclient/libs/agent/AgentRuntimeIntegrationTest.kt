@@ -14,6 +14,7 @@ import java.util.UUID
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -38,11 +39,12 @@ import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpSecretEditMode
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpServerSaveInput
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpTransportType
-import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunOutcome
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
+import me.kafuuneko.rpclient.libs.agent.model.AgentStepType
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
@@ -1284,19 +1286,318 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
-    /** 慢模型触发主动预算后记为失败，并留下可供任务卡展示的原因。 */
+    /** 工具轮次已自然结束，跨过主动时限的最终流仍应完整提交正文与提案。 */
     @Test
-    fun activeTimeoutIsDistinctFromPlayerCancellation(): Unit = runBlocking {
-        mRuns.updateTestPolicy { it.copy(maxActiveMillis = 1200) }
-        AgentHttpServer { _, _ -> AgentHttpServer.Reply(body = "", hold = true) }.use { server ->
-            val result = runCatching { mManager.run(input(provider(server))) }
-            assertTrue(result.exceptionOrNull() is AgentActiveTimeLimit)
-            val run = mRuns.observe(mConversation).first().first()
-            assertEquals(AgentRunState.Failed, run.state)
-            assertEquals(AgentActiveTimeLimit.CODE, run.outcomeCode)
-            assertTrue(run.activeMillis >= 1200)
+    fun slowFinalStreamCommitsProposalWithoutTimeWarning(): Unit = runBlocking {
+        mRuns.updateTestPolicy { it.copy(maxActiveMillis = 1000, maxToolRounds = 1) }
+        val evidence = "The party reaches the gate."
+        val proposal = call(
+            "upsert_memory",
+            jsonObject(
+                "body" to evidence,
+                "kind" to "event",
+                "sourceMessageId" to 0,
+                "evidence" to evidence
+            )
+        )
+        AgentHttpServer { index, _ ->
+            // 首轮生成提案，收尾首帧后再等待整个时限。
+            if (index == 1) streamReply(proposal)
+            else streamReply(text("the gate.")).copy(
+                firstFrame = previewFrame("The party reaches "),
+                delayMillis = 1100
+            )
+        }.use { server ->
+            mManager.run(input(provider(server)).copy(streaming = true))
+            assertNoTools(server.requests.last())
+            val run = mRuns.observe(mConversation).first().single()
+            assertEquals(AgentRunState.Completed, run.state)
+            assertNull(run.outcomeCode)
+            assertTrue(run.activeMillis >= 1000)
+            assertEquals(
+                AgentRequestDecision.ToolLimit,
+                mManager.inspection(mConversation)?.agentBudget?.decision
+            )
+            // 提案必须随完整正文提交，不能走断流片段挽救路径。
+            assertEquals(evidence, mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+            assertEquals("Applied", mRuns.invocations(run.id).single().proposalOutcome)
+            assertEquals(
+                1,
+                get<MemoryRepository>().observeEntries(MemoryTarget.Chat(mConversation.id))
+                    .first().size
+            )
         }
     }
+
+    /** 模型返回新工具时已超时，五种协议都必须保留原调用和配对结果。 */
+    @Test
+    fun lateModelCallsArePairedWithoutOpeningAToolStep(): Unit = runBlocking {
+        mRuns.updateTestPolicy { it.copy(maxActiveMillis = 1000) }
+        for (protocol in LLMProviderProtocol.entries) {
+            val streaming = protocol == LLMProviderProtocol.OpenAICompatible
+            AgentHttpServer { index, _ ->
+                val args = if (index == 1) jsonObject("expression" to "2+3") else null
+                val body = toolModelReply(protocol, "calculate", args)
+                val reply = if (streaming) streamReply(body) else AgentHttpServer.Reply(body)
+                if (index == 1) reply.copy(delayMillis = 1100) else reply
+            }.use { server ->
+                mManager.run(input(provider(server, protocol)).copy(streaming = streaming))
+                val run = mRuns.observe(mConversation).first().first()
+                assertEquals(AgentRunState.Completed, run.state)
+                assertEquals(AgentRunOutcome.ACTIVE_TIME_LIMIT, run.outcomeCode)
+                assertEquals(0, run.toolRounds)
+                assertEquals(0, run.toolCalls)
+                assertTrue(mRuns.steps(run.id).none { it.kind == AgentStepType.Tools })
+                // Anthropic 续接需要占位声明，显式 none 与移除工具目录等价。
+                assertEquals(2, server.requests.size)
+                val final = server.requests.last()
+                if (protocol == LLMProviderProtocol.AnthropicMessages) {
+                    assertEquals("none", final.getAsJsonObject("tool_choice")["type"].asString)
+                } else assertNoTools(final)
+                assertTrue(final.toString().contains(ToolErrorCode.ACTIVE_TIME_LIMIT))
+                assertTrue(final.toString().contains("calculate"))
+                assertEquals("done", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+            }
+        }
+    }
+
+    /** 批量跳过的重复提示不能挤掉原生调用与结果配对。 */
+    @Test
+    fun tightWindowPreservesEverySkippedCall(): Unit = runBlocking {
+        mRuns.updateTestPolicy {
+            it.copy(maxActiveMillis = 1000, toolOverridesJson = mRuns.onlyTestTools("calculate"))
+        }
+        val batch = repeatedCalls(call("calculate", jsonObject("expression" to "2+3")), 20)
+        AgentHttpServer { index, _ ->
+            if (index % 2 == 1) AgentHttpServer.Reply(batch, delayMillis = 1100)
+            else AgentHttpServer.Reply(text("Done."))
+        }.use { server ->
+            // 去掉可选尾指令，直接测量完整错误提示的实际协议成本。
+            val initial = input(provider(server))
+            val templates =
+                initial.templates.copy(values = initial.templates.values + (PromptType.AgentFinalize to ""))
+            val turn = initial.copy(templates = templates)
+            mManager.run(turn)
+            val full = requireNotNull(mManager.inspection(mConversation)).finalTokenCount
+            assertTrue(toolMessages(server.requests.last()).all { it["content"].asString.contains("hint") })
+
+            // 只缩小一个 Token，不能因整批提示重复过长而丢失结果或放宽窗口。
+            val limited = turn.provider.copy(contextTokens = full + turn.provider.maxTokens - 1)
+            mManager.run(turn.copy(provider = limited))
+            val results = toolMessages(server.requests.last())
+            assertEquals(20, results.size)
+            assertTrue(results.all { it["content"].asString.contains(ToolErrorCode.ACTIVE_TIME_LIMIT) })
+            assertTrue(requireNotNull(mManager.inspection(mConversation)).finalTokenCount < full)
+        }
+    }
+
+    /** 单次写入跨过总时限后仍保留确定结果，同批未派发的写入只补配对结果。 */
+    @Test
+    fun slowWriteFinishesAndRemainingCallsAreSkipped(): Unit = runBlocking {
+        ToolFixtureServer {
+            Thread.sleep(1100)
+            ToolFixtureServer.Reply("""{"accepted":true}""")
+        }.use { external ->
+            val write = configureWriter(external)
+            mRuns.updateTestPolicy { it.copy(maxActiveMillis = 1000) }
+            // 单调用验证仅凭时间进入收尾，多调用额外验证批内逐项停止。
+            for (count in listOf(1, 3)) {
+                val batch = repeatedCalls(write, count)
+                AgentHttpServer { index, _ ->
+                    AgentHttpServer.Reply(if (index == 1) batch else text("Done."))
+                }.use { server ->
+                    mManager.run(input(provider(server)))
+                    val run = mRuns.observe(mConversation).first().first()
+                    assertEquals(AgentRunState.Completed, run.state)
+                    assertEquals(AgentRunOutcome.ACTIVE_TIME_LIMIT, run.outcomeCode)
+                    assertEquals(
+                        AgentRequestDecision.TimeLimit,
+                        mManager.inspection(mConversation)?.agentBudget?.decision
+                    )
+                    assertEquals(1, run.toolCalls)
+                    assertEquals(1, run.toolRounds)
+                    assertTrue(run.activeMillis >= 1000)
+                    assertEquals(
+                        ToolInvocationState.Completed,
+                        mRuns.invocations(run.id).single().state
+                    )
+                    // 检查真实出站顺序，避免跳过的写入被误报成功或失去协议身份。
+                    val final = server.requests.last()
+                    assertNoTools(final)
+                    val results = toolMessages(final)
+                    assertEquals(
+                        (0 until count).map { "call-$it" },
+                        results.map { it["tool_call_id"].asString })
+                    assertTrue(results.first()["content"].asString.contains("success"))
+                    assertTrue(
+                        results.drop(1)
+                            .all { it["content"].asString.contains(ToolErrorCode.ACTIVE_TIME_LIMIT) })
+                    assertEquals(
+                        "Done.",
+                        mChats.getLatestMessageBySessionId(mConversation.id)?.content
+                    )
+                }
+            }
+            assertEquals(2, external.requests.size)
+        }
+    }
+
+    /** 恢复时即使策略已收紧，仍回放旧写入并执行刚授权的写入，后续新调用不再询问。 */
+    @Test
+    fun expiredBudgetReplaysAndHonorsConfirmationOnlyOnce(): Unit = runBlocking {
+        ToolFixtureServer { ToolFixtureServer.Reply("""{"accepted":true}""") }.use { external ->
+            val write = configureWriter(external)
+            mRuns.updateTestPolicy { it.copy(skipExternalConfirmation = false) }
+            AgentHttpServer { index, _ ->
+                if (index == 1) AgentHttpServer.Reply(repeatedCalls(write, 3), delayMillis = 1100)
+                else AgentHttpServer.Reply(text("Done."))
+            }.use { server ->
+                // 首笔获准并完成，下一笔等待时将限额降到实际已用时间以下。
+                assertTrue(runCatching { mManager.run(input(provider(server))) }.exceptionOrNull() is AgentWaitingForUser)
+                val resumed =
+                    runCatching { mManager.resume(mConversation, answer = "", confirmed = true) }
+                assertTrue(resumed.exceptionOrNull() is AgentWaitingForUser)
+                val waiting = requireNotNull(mRuns.active(mConversation))
+                assertEquals(1, external.requests.size)
+                mRuns.updateTestPolicy { it.copy(maxActiveMillis = 1000) }
+                delay(100)
+                assertEquals(waiting.activeMillis, mRuns.get(waiting.id)?.activeMillis)
+
+                // 已完成的写入只能回放，尚未授权的新调用不能落库。
+                mManager.resume(mConversation, answer = "", confirmed = true)
+                val run = requireNotNull(mRuns.get(waiting.id))
+                assertEquals(AgentRunState.Completed, run.state)
+                assertEquals(2, external.requests.size)
+                assertEquals(2, run.toolCalls)
+                assertEquals(1, run.toolRounds)
+                val results = toolMessages(server.requests.last())
+                assertEquals(3, results.size)
+                assertTrue(results.take(2).all { it["content"].asString.contains("success") })
+                assertTrue(results.last()["content"].asString.contains(ToolErrorCode.ACTIVE_TIME_LIMIT))
+            }
+        }
+    }
+
+    /** 摘要卡住时只取消可选请求，核销后用原历史重新规划正文。 */
+    @Test
+    fun timedOutCompactionFallsBackToFinalReply(): Unit = runBlocking {
+        mRuns.updateTestPolicy {
+            it.copy(maxActiveMillis = 1500, toolOverridesJson = mRuns.onlyTestTools("calculate"))
+        }
+        AgentHttpServer { index, _ ->
+            when (index) {
+                1 -> AgentHttpServer.Reply(largeReasoningCall())
+                2 -> AgentHttpServer.Reply("", hold = true)
+                else -> AgentHttpServer.Reply(text("Final reply."))
+            }
+        }.use { server ->
+            // 仅在工具交换加入后触发压缩，让重排前后的时间决策不同。
+            val initial = inputWithOldHistory(provider(server))
+            val budget = measuredInitialInput(initial) + MIN_EXCHANGE_TOKENS + 24
+            mManager.run(initial.copy(provider = initial.provider.copy(contextTokens = budget + initial.provider.maxTokens)))
+            val run = mRuns.observe(mConversation).first().single()
+            assertEquals(AgentRunState.Completed, run.state)
+            assertEquals(AgentRunOutcome.ACTIVE_TIME_LIMIT, run.outcomeCode)
+            assertEquals(3, run.modelRequests)
+            val summary = mRuns.steps(run.id).single { it.kind == AgentStepType.Compaction }
+            assertEquals("discarded_summary", summary.outcomeCode)
+            assertEquals(summary.estimatedTokens, summary.actualTokens)
+            assertEquals(
+                AgentRequestDecision.TimeLimit,
+                mManager.inspection(mConversation)?.agentBudget?.decision
+            )
+            assertNoTools(server.requests.last())
+            assertEquals(
+                "Final reply.",
+                mChats.getLatestMessageBySessionId(mConversation.id)?.content
+            )
+        }
+    }
+
+    /** 群聊共享时间只关闭后继成员的工具，本批角色都可提交正文，之后停止自动接话。 */
+    @Test
+    fun groupTimeLimitFinishesRemainingSpeakersAndStopsAutoReplies(): Unit = runBlocking {
+        val group = createAgentGroup()
+        mGroups.updateSession(
+            requireNotNull(mGroups.getSessionById(group.id)).copy(
+                activationStrategy = GroupChatSession.ActivationStrategy.List,
+                autoModeEnabled = true
+            )
+        )
+        mRuns.updateTestPolicy { it.copy(maxGroupActiveMillis = 2000) }
+        AgentHttpServer { index, request ->
+            val body = text(if (index == 1) "First reply." else "Second reply.")
+            val streaming = request["stream"]?.asBoolean == true
+            val reply = if (streaming) streamReply(body) else AgentHttpServer.Reply(body)
+            if (index == 1) reply.copy(delayMillis = 1100) else reply
+        }.use { server ->
+            provider(server)
+            // 前一批已使用部分时间，当前首位成员直接完成正文，无需提前关闭工具。
+            val batch = GroupChatReplyBatch(
+                sessionId = group.id, speakers = mGroups.getMembers(group.id),
+                generationMode = GroupChatGenerationMode.Normal,
+                persona = get<UserPersonaRepository>().chatPersona(1), triggerUserMessageId = null,
+            )
+            val completion = get<GroupChatAgentRuntime>().start(
+                batch, GroupChatReplySchedule(previousActiveMillis = 1000, allowAuto = true)
+            ).await()
+            assertTrue(completion.reachedAutoLimit)
+            assertEquals(2, server.requests.size)
+            assertTrue(server.requests.first().has("tools"))
+            assertNoTools(server.requests.last())
+            assertEquals(
+                AgentRequestDecision.GroupLimit,
+                mManager.inspection(group)?.agentBudget?.decision
+            )
+            val runs = mRuns.observe(group).first().associateBy { it.characterId }
+            assertEquals(2, runs.size)
+            assertTrue(runs.values.all { it.state == AgentRunState.Completed })
+            assertNull(runs.getValue(batch.speakers.first().character.id).outcomeCode)
+            assertEquals(
+                AgentRunOutcome.ACTIVE_TIME_LIMIT,
+                runs.getValue(batch.speakers.last().character.id).outcomeCode
+            )
+        }
+    }
+
+    /** 复用非流式响应中的原生调用与终态，生成完整的单帧流式响应。 */
+    private fun streamReply(body: String): AgentHttpServer.Reply {
+        val frame = AgentJson.parse(body).asJsonObject
+        val choice = frame.getAsJsonArray("choices").single().asJsonObject
+        choice.add("delta", choice.remove("message"))
+        return AgentHttpServer.Reply("data: $frame\n\ndata: [DONE]\n\n", stream = true)
+    }
+
+    /** 用真实串行外部写入区分完成、等待、回放和未派发。 */
+    private suspend fun configureWriter(external: ToolFixtureServer): String {
+        val configs = get<ToolConfigRepository>()
+        val connection = ToolConnection(
+            UUID.randomUUID().toString(), "Writer",
+            HttpToolConfigCodec.encode(HttpToolConnection(url = external.url, method = "POST"))
+        )
+        configs.save(connection)
+        val tool = configs.template(false).copy(
+            name = "http_write", connectionId = connection.id,
+            mappingJson = """{"bindings":[{"argument":"/query","target":"body","path":"/payload/text"}]}"""
+        )
+        configs.save(tool)
+        mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}")) }
+        return call(tool.name, jsonObject("query" to "write"))
+    }
+
+    private fun repeatedCalls(body: String, count: Int): String {
+        val response = AgentJson.parse(body).asJsonObject
+        val message =
+            response.getAsJsonArray("choices").single().asJsonObject.getAsJsonObject("message")
+        val call = message.getAsJsonArray("tool_calls").single().asJsonObject
+        message.add("tool_calls", jsonArray(List(count) { index ->
+            call.deepCopy().apply { addProperty("id", "call-$index") }
+        }))
+        return response.toString()
+    }
+
+    private fun toolMessages(request: JsonObject) = request.getAsJsonArray("messages")
+        .map { it.asJsonObject }.filter { it["role"].asString == "tool" }
 
     /** 紧上下文首轮必须保留触发消息和工具，同时在检查器记录被裁剪的冻结草稿。 */
     @Test

@@ -514,6 +514,87 @@ class WebToolsTest {
         )
     }
 
+    /** 切换来源遇到主动时限跳过时，保留已有弱匹配结果并停止继续尝试后续来源。 */
+    @Test
+    fun activeTimeLimitPreservesWeakSearchFallback(): Unit = runBlocking(mSession) {
+        val base = ToolConfigCodec.definition(
+            tool = DefaultSearchToolPresets.duckDuckGo.tool,
+            connection = DefaultSearchToolPresets.duckDuckGo.connection
+        )
+        val plan = WebSearchPlan(
+            name = "web_search", sources = listOf(
+                WebSearchPlan.Source(
+                    key = "one",
+                    id = "a",
+                    digest = "da",
+                    version = 1,
+                    automatic = true,
+                    read = true
+                ),
+                WebSearchPlan.Source(
+                    key = "two",
+                    id = "b",
+                    digest = "db",
+                    version = 1,
+                    automatic = true,
+                    read = true
+                ),
+                WebSearchPlan.Source(
+                    key = "three",
+                    id = "c",
+                    digest = "dc",
+                    version = 1,
+                    automatic = true,
+                    read = true
+                ),
+            )
+        )
+        val call = ToolCallRequest(
+            stepId = 1,
+            ordinal = 0,
+            toolId = "a",
+            contractVersion = 1,
+            definitionDigest = "da",
+            argumentsJson = """{"query":"Kotlin"}"""
+        )
+
+        // 首源已返回弱匹配候选，次源因超时跳过时应保留首源结果而非回传错误。
+        val weakAttempts = mutableListOf<String>()
+        val kept = plan.execute(call = call, base = base) {
+            weakAttempts += it.toolId
+            when (it.toolId) {
+                "a" -> ToolResult.Success(
+                    data = jsonObject(
+                        "items" to jsonArray(
+                            listOf(
+                                jsonObject("title" to "unrelated", "url" to "https://example.org/1")
+                            )
+                        )
+                    )
+                )
+
+                "b" -> ToolResult.RecoverableError(ToolErrorCode.ACTIVE_TIME_LIMIT)
+                else -> error("Should not dispatch source c after active time limit")
+            }
+        } as ToolResult.Success
+        assertEquals(listOf("a", "b"), weakAttempts)
+        assertEquals("one", kept.data["source"].asString)
+        assertTrue(kept.data["weakMatch"].asBoolean)
+
+        // 首源本身失败且无回退候选时，应直接返回时限错误并停止后续来源。
+        val errorAttempts = mutableListOf<String>()
+        val skipped = plan.execute(call = call, base = base) {
+            errorAttempts += it.toolId
+            when (it.toolId) {
+                "a" -> ToolResult.RecoverableError(ToolErrorCode.HTTP_RATE_LIMITED)
+                "b" -> ToolResult.RecoverableError(ToolErrorCode.ACTIVE_TIME_LIMIT)
+                else -> error("Should not dispatch source c after active time limit")
+            }
+        } as ToolResult.RecoverableError
+        assertEquals(listOf("a", "b"), errorAttempts)
+        assertEquals(ToolErrorCode.ACTIVE_TIME_LIMIT, skipped.code)
+    }
+
     private companion object {
         val mEncoding by lazy {
             Encodings.newDefaultEncodingRegistry().getEncoding(EncodingType.O200K_BASE)

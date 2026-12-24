@@ -192,6 +192,10 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
                 if (hits.isNotEmpty() && !weak) return last
                 if (weak && fallback == null) fallback = last
             } else {
+                // 切换来源时若主动时长已耗尽，优先保留前序弱匹配结果，避免白白丢弃已抓到的候选。
+                if (result is ToolResult.RecoverableError && result.code == ToolErrorCode.ACTIVE_TIME_LIMIT) {
+                    return fallback ?: result
+                }
                 if (result !is ToolResult.RecoverableError || result.code !in mRetryable) return result
                 last = result
             }

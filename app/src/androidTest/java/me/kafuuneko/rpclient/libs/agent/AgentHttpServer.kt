@@ -19,7 +19,9 @@ internal class AgentHttpServer(private val respond: (Int, JsonObject) -> Reply) 
         val body: String,
         val stream: Boolean = false,
         val hold: Boolean = false,
-        val status: Int = 200
+        val status: Int = 200,
+        val firstFrame: String = "",
+        val delayMillis: Long = 0,
     )
 
     private val mSocket = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
@@ -47,11 +49,18 @@ internal class AgentHttpServer(private val respond: (Int, JsonObject) -> Reply) 
                 requests.add(request)
                 requested.trySend(request)
                 val reply = respond(requests.size, request)
+                val prefix = reply.firstFrame.toByteArray()
                 val bytes = reply.body.toByteArray()
                 val headers =
-                    "HTTP/1.1 ${reply.status} Fixture\r\nContent-Type: ${if (reply.stream) "text/event-stream" else "application/json"}\r\nConnection: close\r\n" + if (reply.hold) "\r\n" else "Content-Length: ${bytes.size}\r\n\r\n"
+                    "HTTP/1.1 ${reply.status} Fixture\r\nContent-Type: ${if (reply.stream) "text/event-stream" else "application/json"}\r\nConnection: close\r\n" + if (reply.hold) "\r\n" else "Content-Length: ${prefix.size + bytes.size}\r\n\r\n"
                 client.getOutputStream().apply {
                     write(headers.toByteArray())
+                    // 先送达首帧再延迟后续分片，覆盖流式正文已经开始时跨过主动时限的情形。
+                    write(prefix)
+                    if (reply.delayMillis > 0) {
+                        flush()
+                        Thread.sleep(reply.delayMillis)
+                    }
                     bytes.asList().chunked(17).forEach { write(it.toByteArray()) }
                     flush()
                 }

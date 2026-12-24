@@ -22,6 +22,7 @@ internal class AgentRequestBudget(
     policy: AgentPolicy,
     run: AgentRun,
     batch: AgentBatchUsage?,
+    previousActiveMillis: Long = 0L,
 ) {
     private val mRunTokens = policy.maxTotalTokens - run.totalTokens
     private val mBatchTokens =
@@ -30,12 +31,27 @@ internal class AgentRequestBudget(
     private val mBatchRequests =
         batch?.let { policy.maxGroupModelRequests - it.requests } ?: Int.MAX_VALUE
 
+    private val mRunActiveRemaining = policy.maxActiveMillis - run.activeMillis
+    private val mBatchActiveRemaining = batch?.let {
+        policy.maxGroupActiveMillis - previousActiveMillis - it.activeMillis
+    } ?: Long.MAX_VALUE
+
+    val activeTimeRemaining = minOf(mRunActiveRemaining, mBatchActiveRemaining)
+    val activeTimeExhausted = activeTimeRemaining <= 0L
     val remaining = minOf(mRunTokens, mBatchTokens)
     val requests = minOf(mRunRequests, mBatchRequests)
-    val stopReason = when {
+
+    // 正常用完工具机会时，即使最后一次调用跨过时限也不提示提前收尾。
+    private val mQuotaStopReason = when {
         mRunRequests < 2 -> AgentRequestDecision.RunLimit
         mBatchRequests < 2 -> AgentRequestDecision.GroupLimit
         run.toolRounds >= policy.maxToolRounds || run.toolCalls >= policy.maxToolCalls -> AgentRequestDecision.ToolLimit
+        else -> null
+    }
+    val stoppedByActiveTime = mQuotaStopReason == null && activeTimeExhausted
+    val stopReason = mQuotaStopReason ?: when {
+        mBatchActiveRemaining <= 0L -> AgentRequestDecision.GroupLimit
+        mRunActiveRemaining <= 0L -> AgentRequestDecision.TimeLimit
         else -> null
     }
     val tokenLimitReason =

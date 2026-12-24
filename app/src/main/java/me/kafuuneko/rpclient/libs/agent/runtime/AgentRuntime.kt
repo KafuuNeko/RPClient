@@ -6,10 +6,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.connection.WebToolSession
-import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunOutcome
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.AgentStepType
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
@@ -20,7 +20,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
-import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
+import me.kafuuneko.rpclient.libs.agent.tool.activeTimeLimitResult
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
@@ -160,12 +160,19 @@ class AgentRuntime(
                 checkpoint = completePending(token, checkpoint, pending, planner)
             }
             val repeated = repeatsWithoutProgress(checkpoint)
-            if (repeated) mRuns.noteOutcome(token, "repeated_reads")
             val policy = mRuns.policy()
-            val budget = requestBudget(token, policy)
+            val budget = requestBudget(token, checkpoint.plan, policy)
             val local =
                 planner.plan(checkpoint, budget, policy, repeated, retryReplyOnly = retry != null)
             val projection = compactOnce(token, checkpoint, policy, planner, budget, local)
+            // 摘要可能耗尽最后的时间，必须以最终发送版本为准。
+            when {
+                repeated -> mRuns.noteOutcome(token, AgentRunOutcome.REPEATED_READS)
+                projection.stoppedByActiveTime -> mRuns.noteOutcome(
+                    token,
+                    AgentRunOutcome.ACTIVE_TIME_LIMIT
+                )
+            }
             checkpoint = projection.checkpoint
             val plan = checkpoint.plan
             val request = projection.request.copy(runId = token.runId)
@@ -177,8 +184,7 @@ class AgentRuntime(
                     token = token,
                     plan = plan,
                     request = request,
-                    inputTokens = projection.tokens,
-                    policy = policy
+                    inputTokens = projection.tokens
                 )
             } catch (error: ImageRequestException) {
                 // 服务端明确拒绝视觉时只重排模型请求，不重复派发工具，也不静默丢弃用户附件。
@@ -220,27 +226,60 @@ class AgentRuntime(
                 return plan
             }
             if (request.choice == LLMToolChoice.None) throw AgentRuntimeException("tools_returned_after_finalize")
-            checkpoint = checkpoint.copy(
-                pending = turn,
-                pendingStepId = mRuns.beginTools(token),
-                pendingInstruction = request.tailInstruction,
-            )
+            checkpoint = prepareToolBatch(token, checkpoint, turn, request.tailInstruction)
             save(token, checkpoint)
         }
+    }
+
+    /** 模型返回时重新核算主动时长，整批未派发时只补协议结果，不创建空工具步骤。 */
+    private suspend fun prepareToolBatch(
+        token: AgentExecutionToken,
+        checkpoint: AgentRuntimeCheckpoint,
+        turn: LLMToolTurn,
+        instruction: String,
+    ): AgentRuntimeCheckpoint {
+        val budget = requestBudget(token, checkpoint.plan, mRuns.policy())
+        if (!budget.activeTimeExhausted) {
+            return checkpoint.copy(
+                pending = turn,
+                pendingStepId = mRuns.beginTools(token),
+                pendingInstruction = instruction,
+            )
+        }
+        // 保留模型原始调用、签名和引导，五种协议沿用正常交换的配对逻辑。
+        mRuns.noteOutcome(token, AgentRunOutcome.ACTIVE_TIME_LIMIT)
+        val batch = AgentToolBatch(
+            exchange = LLMToolExchange(
+                turn = turn,
+                results = turn.calls.map { ToolResultCodec.encode(activeTimeLimitResult) },
+                instructionBefore = instruction,
+            ),
+            effects = toolEffects(checkpoint.plan, turn),
+        )
+        return checkpoint.copy(batches = checkpoint.batches + batch)
     }
 
     /** 单聊和群聊均按当前持久化账本试算，等待期间的策略变更即时生效。 */
     private suspend fun requestBudget(
         token: AgentExecutionToken,
+        plan: AgentTurnPlan,
         policy: AgentPolicy
     ): AgentRequestBudget {
         val run = requireNotNull(mRuns.get(token.runId))
         val batch = if (token.conversation is ConversationRef.Group && run.batchId != null)
             mRuns.batchUsage(run) else null
-        return AgentRequestBudget(policy, run, batch)
+        return AgentRequestBudget(policy, run, batch, plan.input.groupSchedule.previousActiveMillis)
     }
 
     /** 冻结已完成交换的执行性质，后续只读回收不依赖可能被修改的工具目录。 */
+    private fun toolEffects(plan: AgentTurnPlan, turn: LLMToolTurn): List<ToolEffect?> =
+        turn.calls.map { call ->
+            plan.toolNames[call.name]?.let { id ->
+                mRegistry.find(id, plan.toolDigests.getValue(id))?.definition?.effect
+            }
+        }
+
+    /** 回放或执行未结算的批次，外部写入前使用同一套协议结果试算收尾成本。 */
     private suspend fun completePending(
         token: AgentExecutionToken,
         checkpoint: AgentRuntimeCheckpoint,
@@ -248,14 +287,7 @@ class AgentRuntime(
         planner: AgentRequestPlanner,
     ): AgentRuntimeCheckpoint {
         val plan = checkpoint.plan
-        val effects = pending.calls.map { call ->
-            plan.toolNames[call.name]?.let { id ->
-                mRegistry.find(
-                    id,
-                    plan.toolDigests.getValue(id)
-                )?.definition?.effect
-            }
-        }
+        val effects = toolEffects(plan, pending)
 
         fun completed(
             results: List<JsonObject>,
@@ -277,7 +309,7 @@ class AgentRuntime(
                 previous.map(ToolResultCodec::encode) + List(pending.calls.size - previous.size) {
                     ToolResultCodec.encode(ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE))
                 }
-            val budget = requestBudget(token, mRuns.policy())
+            val budget = requestBudget(token, plan, mRuns.policy())
             budget.requireReply(plan, planner.minimumReplyTokens(completed(minimum)))
         }
         return completed(
@@ -359,7 +391,6 @@ class AgentRuntime(
         plan: AgentTurnPlan,
         request: LLMToolGenerationRequest,
         inputTokens: Long,
-        policy: AgentPolicy
     ): LLMToolTurn {
         // 先切换运行状态并预占估算成本，确保中途失败或取消也能记账。
         mRuns.transition(token, AgentRunState.RequestingModel)
@@ -381,7 +412,7 @@ class AgentRuntime(
             mPartials[token.conversation.key] = AgentPartialReply(token, plan, "")
         }
         val turn = try {
-            generateTurn(token = token, plan = plan, policy = policy, request = request)
+            generateTurn(token = token, plan = plan, request = request)
         } catch (error: ImageRequestException) {
             // 失败的请求也占用一次机会，重试仍须通过运行与群聊的剩余额度检查。
             mRuns.completeRequest(
@@ -414,50 +445,40 @@ class AgentRuntime(
         return turn
     }
 
-    /** 流式请求区分过程预览和可保存的最终正文，非流式请求共用主动耗时限制。 */
+    /** 已开始的正文和工具请求按协议读到终态，主动时长只限制后续新操作。 */
     private suspend fun generateTurn(
         token: AgentExecutionToken,
         plan: AgentTurnPlan,
-        policy: AgentPolicy,
         request: LLMToolGenerationRequest,
-    ): LLMToolTurn = withinActiveBudget(
-        token = token,
-        policy = policy,
-        schedule = plan.input.groupSchedule
-    ) {
+    ): LLMToolTurn {
+        if (!plan.input.streaming) return mLLM.generateToolTurn(plan.input.provider, request)
         // Auto 轮可能先输出文字再调用工具，过程预览不能成为停止后保存的角色消息。
-        if (!plan.input.streaming) mLLM.generateToolTurn(
-            provider = plan.input.provider,
-            request = request
-        )
-        else {
-            var finished: LLMToolTurn? = null
-            mLLM.streamToolTurn(provider = plan.input.provider, request = request)
-                .collect { event ->
-                    when (event) {
-                        is LLMToolStreamEvent.Finished -> finished = event.turn
-                        is LLMToolStreamEvent.Preview -> {
-                            // 可保存的正文先写入停止快照，再通知页面显示。
-                            if (!event.reasoning) mPartials.computeIfPresent(
-                                token.conversation.key
-                            ) { _, partial -> partial.copy(content = partial.content + event.text) }
-                            mProgress.append(
-                                conversation = token.conversation,
-                                runId = token.runId,
-                                text = event.text,
-                                reasoning = event.reasoning
-                            )
-                        }
-
-                        LLMToolStreamEvent.ToolCallStarted -> {
-                            mPartials.remove(token.conversation.key)
-                        }
-
-                        LLMToolStreamEvent.Connected -> Unit
+        var finished: LLMToolTurn? = null
+        mLLM.streamToolTurn(provider = plan.input.provider, request = request)
+            .collect { event ->
+                when (event) {
+                    is LLMToolStreamEvent.Finished -> finished = event.turn
+                    is LLMToolStreamEvent.Preview -> {
+                        // 可保存的正文先写入停止快照，再通知页面显示。
+                        if (!event.reasoning) mPartials.computeIfPresent(
+                            token.conversation.key
+                        ) { _, partial -> partial.copy(content = partial.content + event.text) }
+                        mProgress.append(
+                            conversation = token.conversation,
+                            runId = token.runId,
+                            text = event.text,
+                            reasoning = event.reasoning
+                        )
                     }
+
+                    LLMToolStreamEvent.ToolCallStarted -> {
+                        mPartials.remove(token.conversation.key)
+                    }
+
+                    LLMToolStreamEvent.Connected -> Unit
                 }
-            finished ?: throw AgentRuntimeException("stream_interrupted")
-        }
+            }
+        return finished ?: throw AgentRuntimeException("stream_interrupted")
     }
 
     /** 按冻结工具定义构造调用批次并交由执行器派发，遇等待态或致命错误立即中止后续调用。 */
@@ -498,15 +519,20 @@ class AgentRuntime(
                 search = search,
                 independent = registered?.definition?.let { it.effect == ToolEffect.ReadOnly && it.parallelSafe } == true)
         }
-        // 在剩余主动预算内执行工具批次并记录主动耗时。
+        // 在派发边界检查剩余时间，已经开始的调用只受单工具超时约束。
+        val remaining = requestBudget(token, plan, policy).activeTimeRemaining
         val start = System.nanoTime()
-        val results =
-            withinActiveBudget(
-                token = token,
-                policy = policy,
-                schedule = checkpoint.plan.input.groupSchedule
-            ) { mExecutor.executeBatch(token, calls, beforeExternalWrite) }
-        mRuns.addActiveTime(token, (System.nanoTime() - start) / 1_000_000)
+        fun elapsedMillis() = (System.nanoTime() - start) / 1_000_000
+        val results = mExecutor.executeBatch(
+            token = token,
+            calls = calls,
+            shouldSkipNewCall = { elapsedMillis() >= remaining },
+            beforeExternalWrite = beforeExternalWrite,
+        )
+        mRuns.addActiveTime(token, elapsedMillis())
+        if (results.any { it is ToolResult.RecoverableError && it.code == ToolErrorCode.ACTIVE_TIME_LIMIT }) {
+            mRuns.noteOutcome(token, AgentRunOutcome.ACTIVE_TIME_LIMIT)
+        }
         // 致命错误直接终止运行，等待用户前持久化检查点并释放执行栈。
         results.filterIsInstance<ToolResult.FatalError>().firstOrNull()
             ?.let { throw AgentRuntimeException(it.code) }
@@ -563,7 +589,7 @@ class AgentRuntime(
 
         // 较长的请求返回时策略可能已变，所有分支都从原始命中重排，不重新发现外部服务。
         val current = mRuns.policy()
-        val updated = requestBudget(token, current)
+        val updated = requestBudget(token, plan, current)
         if (result != null) {
             val compacted = mComposer.compact(frozen, candidates, result)
             val candidate =
@@ -631,11 +657,13 @@ class AgentRuntime(
         )
     }
 
+    /** 可选摘要只使用剩余主动时间，超时与不可用摘要一样退回本地重排。 */
     private suspend fun requestCompaction(
         token: AgentExecutionToken, plan: AgentTurnPlan, request: LLMToolGenerationRequest,
         policy: AgentPolicy,
     ): LLMToolTurn? = try {
-        withinActiveBudget(token = token, policy = policy, schedule = plan.input.groupSchedule) {
+        val remaining = requestBudget(token, plan, policy).activeTimeRemaining
+        if (remaining <= 0L) null else withTimeoutOrNull(remaining) {
             mLLM.generateToolTurn(plan.input.provider, request)
         }
     } catch (_: LLMToolProtocolException) {
@@ -647,34 +675,6 @@ class AgentRuntime(
         null
     } catch (_: IOException) {
         null
-    }
-
-    private suspend fun <T : Any> withinActiveBudget(
-        token: AgentExecutionToken,
-        policy: AgentPolicy,
-        schedule: GroupChatReplySchedule,
-        block: suspend () -> T,
-    ): T {
-        val remaining = activeBudget(token, policy, schedule.previousActiveMillis)
-        return withTimeoutOrNull(remaining) { block() } ?: run {
-            mRuns.addActiveTime(token, remaining)
-            throw AgentActiveTimeLimit()
-        }
-    }
-
-    /** 单成员与群聊批次同时约束当前请求，等待用户不进入主动耗时。 */
-    private suspend fun activeBudget(
-        token: AgentExecutionToken,
-        policy: AgentPolicy,
-        previousActiveMillis: Long,
-    ): Long {
-        val run = requireNotNull(mRuns.get(token.runId))
-        val own = policy.maxActiveMillis - run.activeMillis
-        val batch = if (token.conversation is ConversationRef.Group && run.batchId != null) {
-            policy.maxGroupActiveMillis - previousActiveMillis - mRuns.batchUsage(run).activeMillis
-        } else Long.MAX_VALUE
-        return minOf(own, batch).takeIf { it > 0 }
-            ?: throw AgentActiveTimeLimit()
     }
 
     /** 确定性读取连续三轮完全相同时没有进展；随机工具永远不触发此拦截。 */

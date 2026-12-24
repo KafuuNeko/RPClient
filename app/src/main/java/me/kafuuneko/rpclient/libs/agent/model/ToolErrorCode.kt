@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.agent.model
 
 /** 稳定工具及配置诊断码，页面映射为本地化资源，持久化值不随类名变化。 */
 object ToolErrorCode {
+    const val ACTIVE_TIME_LIMIT = "active_time_limit"
     const val CONNECTION_IN_USE_BODY_BINDING = "connection_in_use_body_binding"
     const val CREDENTIAL_IN_PLAIN_CONFIG = "credential_in_plain_config"
     const val DUPLICATE_NAME = "duplicate_name"

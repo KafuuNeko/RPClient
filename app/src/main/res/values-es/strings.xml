@@ -1964,7 +1964,7 @@
     <string name="agent_policy_skip_external_confirmation">Omitir confirmación de escrituras y lecturas posteriores</string>
     <string name="agent_policy_private_network">Permitir que las URL dinámicas accedan al dispositivo y a la red local</string>
     <string name="agent_policy_view">Ver</string>
-    <string name="agent_active_time_limit">Se agotó el tiempo activo del agente</string>
+    <string name="agent_active_time_limit">Se alcanzó el límite de tiempo activo. Se desactivaron las herramientas para la respuesta final.</string>
     <string name="agent_proposal_evidence">Descartada · falta evidencia</string>
     <string name="agent_proposal_policy">Descartada · política</string>
     <string name="agent_proposal_conflict">Descartada · conflicto de versión</string>

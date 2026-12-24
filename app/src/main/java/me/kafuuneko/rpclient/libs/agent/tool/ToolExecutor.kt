@@ -25,6 +25,12 @@ import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import kotlin.time.Duration.Companion.milliseconds
 
+/** 未派发的调用仍须逐一向模型返回可配对的结果。 */
+internal val activeTimeLimitResult = ToolResult.RecoverableError(
+    code = ToolErrorCode.ACTIVE_TIME_LIMIT,
+    hint = "Active time budget reached. Summarize available findings and provide the final reply now."
+)
+
 /** 一轮内的客户端调用序号不使用模型 callId，定义版本与指纹来自冻结请求。 */
 data class ToolCallRequest(
     val stepId: Long,
@@ -55,30 +61,51 @@ class ToolExecutor(
      *
      * @param token 绑定会话与运行版本的执行令牌。
      * @param calls 本轮按原始顺序排列的调用。
+     * @param shouldSkipNewCall 主动时长耗尽后只允许回放和恢复已登记的调用。
      * @param beforeExternalWrite 仅在新写入派发前，使用已完成的结果复核收尾预算。
      * @return 与原调用顺序对应的执行结果。
      */
     suspend fun executeBatch(
         token: AgentExecutionToken,
         calls: List<ToolCallRequest>,
+        shouldSkipNewCall: () -> Boolean = { false },
         beforeExternalWrite: suspend (List<ToolResult>) -> Unit = {},
     ): List<ToolResult> = coroutineScope {
         require(calls.map { it.ordinal }
             .distinct().size == calls.size) { "Duplicate invocation ordinal" }
+        // 等待恢复时必须保留原调用身份，包括聚合搜索已尝试的来源及刚获确认的写入。
+        val persisted =
+            mRuns.invocations(token.runId).mapTo(hashSetOf()) { it.stepId to it.ordinal }
+
+        fun skip(call: ToolCallRequest): Boolean {
+            if (!shouldSkipNewCall()) return false
+            val count = call.search?.sources?.size ?: 1
+            return (call.ordinal until call.ordinal + count).none { (call.stepId to it) in persisted }
+        }
+
         val results = mutableListOf<ToolResult>()
+        suspend fun dispatch(call: ToolCallRequest) = execute(token, call, ::skip) {
+            beforeExternalWrite(results)
+        }
+
         var index = 0
         // 只合并相邻、明确声明独立的确定性读取，不将写入越过前序调用调度。
         while (index < calls.size) {
             val first = calls[index]
+            if (skip(first)) {
+                results += activeTimeLimitResult
+                index++
+                continue
+            }
             val second = calls.getOrNull(index + 1)
             // 只剩一次额度时按模型顺序领取，后续调用仍可回放或返回限额结果。
-            val count = if (second != null && canParallel(first) && canParallel(second) &&
-                requireNotNull(mRuns.get(token.runId)).toolCalls + 2 <= mRuns.policy().maxToolCalls
-            ) 2 else 1
-            val batch =
-                calls.subList(index, index + count)
-                    .map { call -> async { execute(token, call) { beforeExternalWrite(results) } } }
-                    .awaitAll()
+            val parallel = second != null && canParallel(first) && canParallel(second) &&
+                requireNotNull(mRuns.get(token.runId)).toolCalls + 2 <= mRuns.policy().maxToolCalls &&
+                !skip(second)
+            val count = if (parallel) 2 else 1
+            val batch = calls.subList(index, index + count)
+                .map { call -> async { dispatch(call) } }
+                .awaitAll()
             results += batch
             if (batch.any { it is ToolResult.AwaitingUser || it is ToolResult.FatalError }) break
             index += count
@@ -102,12 +129,14 @@ class ToolExecutor(
      * - 取消时先完成本地记录收尾，再向上层传递取消信号。
      * @param token 当前运行的执行凭证。
      * @param call 模型给出的工具请求。
+     * @param shouldSkip 聚合搜索切换来源时也按实际序号检查新派发资格。
      * @param beforeExternalWrite 实际派发外部写入前的确认步骤。
      * @return 本次调用的成功、可恢复错误或终止结果。
      */
     private suspend fun execute(
         token: AgentExecutionToken,
         call: ToolCallRequest,
+        shouldSkip: (ToolCallRequest) -> Boolean = { false },
         beforeExternalWrite: suspend () -> Unit
     ): ToolResult {
         mRegistry.refresh()
@@ -125,7 +154,9 @@ class ToolExecutor(
                 base = tool.definition,
                 allowPrivateNetworkAccess = mRuns.policy().allowPrivateNetworkAccess
             ) { attempt ->
-                execute(token, attempt, beforeExternalWrite)
+                // 某个来源执行期间可能已用完时间，不再自动请求下一个新来源。
+                if (shouldSkip(attempt)) activeTimeLimitResult
+                else execute(token, attempt, shouldSkip, beforeExternalWrite)
             }
         }
         if (!tool.handler.isEnabled()) return ToolResult.FatalError(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)

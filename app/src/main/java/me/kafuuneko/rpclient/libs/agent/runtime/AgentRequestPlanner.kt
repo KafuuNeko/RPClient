@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
@@ -20,6 +21,8 @@ internal data class AgentProjection(
     val tokens: Long,
     val beforeTrimming: Long,
     val inspection: AgentBudgetInspection,
+    /** 群聊时长和请求额度共用 GroupLimit，必须保留本次实际试排的触发原因。 */
+    val stoppedByActiveTime: Boolean = false,
 )
 
 /**
@@ -57,7 +60,9 @@ internal class AgentRequestPlanner(
         // 在准备外部目录前先判断是否还有工具机会，避免最后一轮无用的连接。
         if (retryReplyOnly) return reply(AgentRequestDecision.NoTools)
         if (mustFinalize) return reply(AgentRequestDecision.RepeatedReads)
-        budget.stopReason?.let { return reply(it) }
+        budget.stopReason?.let {
+            return reply(it).copy(stoppedByActiveTime = budget.stoppedByActiveTime)
+        }
         val finalTokens = if (budget.remaining >= 2L * plan.input.provider.contextTokens) 0L
         else minimumReplyTokens(initial)
         val limit = budget.toolLimit(plan, finalTokens)
@@ -208,6 +213,10 @@ internal class AgentRequestPlanner(
         minimumReply: Boolean
     ): LLMToolExchange {
         val results = exchange.results.mapIndexed { index, result ->
+            // 批量跳过时，重复的收尾引导可能超过写入前预留的占位成本。最小版本仍保留每个配对错误码。
+            if (minimumReply && result["code"]?.asString == ToolErrorCode.ACTIVE_TIME_LIMIT) {
+                return@mapIndexed result.deepCopy().apply { remove("hint") }
+            }
             if (result["kind"]?.asString != "success") return@mapIndexed result
             if (effects[index] == ToolEffect.ExternalWrite && minimumReply) return@mapIndexed withoutPayload(
                 result

@@ -7,7 +7,6 @@ import java.util.UUID
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import me.kafuuneko.rpclient.libs.AppModel
-import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.agent.model.AgentBatchUsage
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
@@ -877,16 +876,14 @@ class AgentRunRepository(
         estimate: Long,
         compaction: Boolean
     ): Long = mDatabase.withTransaction {
-        // 先校验单次运行与群聊批次的剩余请求、Token 及主动耗时限额。
+        // 主动耗时只决定是否继续工具，正文仍须满足单次运行和群聊的请求数与 Token 限额。
         val run = checkAuthorized(token, verifyHistory = true)
         val policy = policy()
-        if (run.activeMillis >= policy.maxActiveMillis) throw AgentActiveTimeLimit()
         if (run.modelRequests >= policy.maxModelRequests || run.totalTokens + estimate > policy.maxTotalTokens) {
             throw AgentCostLimitException()
         }
         if (token.conversation is ConversationRef.Group && run.batchId != null) {
             val batch = batchUsage(run)
-            if (batch.activeMillis >= policy.maxGroupActiveMillis) throw AgentActiveTimeLimit()
             if (batch.requests >= policy.maxGroupModelRequests || batch.tokens + estimate > policy.maxGroupTotalTokens) {
                 throw AgentCostLimitException(group = true)
             }

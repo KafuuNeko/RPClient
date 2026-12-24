@@ -1963,7 +1963,7 @@
     <string name="agent_policy_skip_external_confirmation">Ne pas confirmer les écritures et lectures suivantes</string>
     <string name="agent_policy_private_network">Autoriser les URL dynamiques à accéder à cet appareil et au réseau local</string>
     <string name="agent_policy_view">Voir</string>
-    <string name="agent_active_time_limit">Temps actif maximal de l’agent atteint</string>
+    <string name="agent_active_time_limit">La durée maximale d’activité a été atteinte. Les outils ont été désactivés pour la réponse finale.</string>
     <string name="agent_proposal_evidence">Écartée · preuve absente</string>
     <string name="agent_proposal_policy">Écartée · règle en vigueur</string>
     <string name="agent_proposal_conflict">Écartée · conflit de version</string>

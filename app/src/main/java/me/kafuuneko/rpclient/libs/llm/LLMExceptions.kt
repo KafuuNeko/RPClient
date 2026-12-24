@@ -1,7 +1,6 @@
 package me.kafuuneko.rpclient.libs.llm
 
 import kotlinx.coroutines.CancellationException
-import me.kafuuneko.rpclient.libs.agent.model.AgentActiveTimeLimit
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
@@ -83,8 +82,6 @@ sealed class GenerationFailure {
 
     data class EmptyResponse(val outputTokenLimitReached: Boolean = false) : GenerationFailure()
 
-    data object ActiveTimeLimit : GenerationFailure()
-
     data object AgentCostLimit : GenerationFailure()
 
     data object AgentProtocolFailure : GenerationFailure()
@@ -120,7 +117,6 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
             else -> GenerationFailure.AgentToolExecutionFailed
         }
 
-        is AgentActiveTimeLimit -> GenerationFailure.ActiveTimeLimit
         is ImageRequestException -> GenerationFailure.Image(
             throwable.failure,
             throwable.messageId,
