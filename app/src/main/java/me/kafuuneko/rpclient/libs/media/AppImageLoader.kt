@@ -32,6 +32,8 @@ import okhttp3.OkHttpClient
 import okio.Buffer
 import okio.Path.Companion.toOkioPath
 
+private const val FIREFOX_VERSION = "162.0"
+
 /**
  * 专用于在线图片加载与导出的 OkHttp 客户端包装，避免污染 LLM 调试日志或携带业务凭据。
  *
@@ -84,15 +86,24 @@ internal object MarkdownImageSizeCache {
  * 创建与 LLM 业务请求隔离的图片专用 OkHttpClient。
  *
  * - 不安装 LLM 原始 HTTP 调试日志拦截器，避免图片二进制流刷屏日志库；
+ * - 使用 Firefox Android 的标识，兼容拒绝通用 HTTP 库默认标识的图片站点。
  * - 设置合理的连接与读取超时并允许常规重定向。
  */
 internal fun createMarkdownImageHttpClient(): MarkdownImageHttpClient {
+    val userAgent = "Mozilla/5.0 (Android ${Build.VERSION.RELEASE}; Mobile; rv:$FIREFOX_VERSION) " +
+        "Gecko/$FIREFOX_VERSION Firefox/$FIREFOX_VERSION"
     val client = OkHttpClient.Builder()
         .connectTimeout(timeout = 15, unit = TimeUnit.SECONDS)
         .readTimeout(timeout = 20, unit = TimeUnit.SECONDS)
         .writeTimeout(timeout = 15, unit = TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .addInterceptor { chain ->
+            val request = chain.request().newBuilder()
+                .header("User-Agent", userAgent)
+                .build()
+            chain.proceed(request)
+        }
         .build()
     return MarkdownImageHttpClient(client)
 }
