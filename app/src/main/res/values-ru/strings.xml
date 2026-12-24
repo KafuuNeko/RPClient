@@ -2329,4 +2329,16 @@
         <item quantity="many">Удалить выбранные regex-скрипты (%1$d)? Это действие нельзя отменить.</item>
         <item quantity="other">Удалить выбранные regex-скрипты (%1$d)? Это действие нельзя отменить.</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">Включить режим отладки?</string>
+    <string name="debug_mode_enable_confirm_subtitle">Режим отладки предназначен только для диагностики сетевых и модельных запросов.</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">Конфиденциальные данные будут записываться в открытом виде. Сырые журналы HTTP и запросов к моделям содержат ключи API, заголовки авторизации и пользовательские заголовки, учётные данные инструментов и MCP, URL-адреса запросов, личные беседы, промпты и сырые ответы.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Никогда не делитесь экспортированными журналами и снимками экрана без предварительного удаления ключей API и конфиденциальных данных. После диагностики сразу отключите режим отладки и очистите журналы.</string>
+    <string name="debug_mode_enable_confirm_note_local">Журналы отладки хранятся только на этом устройстве и не попадают в полную резервную копию, однако постоянная запись увеличивает расход локальной памяти.</string>
+    <string name="debug_mode_enable_confirm_action">Включить отладку</string>
+    <string name="backup_export_confirm_title">Экспортировать незашифрованную копию?</string>
+    <string name="backup_export_confirm_subtitle">RPClient экспортирует данные приложения в незашифрованный ZIP-архив.</string>
+    <string name="backup_export_confirm_risk_unencrypted">Этот ZIP-архив резервной копии не зашифрован и хранит конфиденциальные данные в открытом виде, включая ключи API моделей, пользовательские заголовки, личные беседы, истории, персонажей, книги миров, настройки и вложенные файлы.</string>
+    <string name="backup_export_confirm_risk_exposure">Любой, кто получит этот файл, сможет напрямую прочитать ваши ключи API и личные данные. Храните его только в надёжном личном месте и никогда не публикуйте и не передавайте другим.</string>
+    <string name="backup_export_confirm_note_scope">Локальные журналы отладочных запросов не включаются в архив резервной копии.</string>
+    <string name="backup_export_confirm_action">Продолжить экспорт</string>
 </resources>

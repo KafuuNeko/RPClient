@@ -2316,4 +2316,16 @@
         <item quantity="many">Supprimer les %1$d scripts regex sélectionnés ? Cette action est irréversible.</item>
         <item quantity="other">Supprimer %1$d scripts regex sélectionnés ? Cette action est irréversible.</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">Activer le mode débogage ?</string>
+    <string name="debug_mode_enable_confirm_subtitle">Le mode débogage est uniquement destiné au dépannage des requêtes réseau et de modèles.</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">Des données sensibles seront enregistrées en texte clair. Les journaux HTTP bruts et les journaux de requêtes de modèles incluent les clés API, les en-têtes d\'authentification et personnalisés, les identifiants d\'outils et MCP, les URL de requête, les conversations privées, les prompts et les réponses brutes.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Ne partagez jamais de journaux exportés ni de captures d\'écran sans avoir d\'abord retiré les clés API et les informations sensibles. Désactivez le mode débogage et effacez les journaux dès la fin du dépannage.</string>
+    <string name="debug_mode_enable_confirm_note_local">Les journaux de débogage restent sur cet appareil et sont exclus des sauvegardes complètes, mais la journalisation continue augmente l\'utilisation du stockage local.</string>
+    <string name="debug_mode_enable_confirm_action">Activer le débogage</string>
+    <string name="backup_export_confirm_title">Exporter une sauvegarde non chiffrée ?</string>
+    <string name="backup_export_confirm_subtitle">RPClient va exporter les données de l\'application dans une archive ZIP non chiffrée.</string>
+    <string name="backup_export_confirm_risk_unencrypted">Cette archive ZIP de sauvegarde n\'est pas chiffrée et stocke des données sensibles en texte clair, notamment les clés API de modèles, les en-têtes personnalisés, les conversations privées, les histoires, les personnages, les livres du monde, les préférences et les pièces jointes.</string>
+    <string name="backup_export_confirm_risk_exposure">Toute personne qui obtient ce fichier peut lire directement vos clés API et vos contenus privés. Enregistrez-le uniquement dans un emplacement privé de confiance et ne le publiez ni ne le partagez jamais.</string>
+    <string name="backup_export_confirm_note_scope">Les journaux locaux de débogage ne sont pas inclus dans l\'archive de sauvegarde.</string>
+    <string name="backup_export_confirm_action">Continuer l\'exportation</string>
 </resources>

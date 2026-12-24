@@ -2296,4 +2296,16 @@
     <plurals name="regex_batch_delete_message">
         <item quantity="other">선택한 정규식 스크립트 %1$d개를 삭제할까요? 이 작업은 되돌릴 수 없습니다.</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">디버그 모드를 켤까요?</string>
+    <string name="debug_mode_enable_confirm_subtitle">디버그 모드는 네트워크 및 모델 요청 문제 해결 전용입니다.</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">민감한 데이터가 평문으로 기록됩니다. 원본 HTTP 로그와 모델 요청 로그에는 API 키, 인증 및 사용자 지정 헤더, 도구 및 MCP 자격 증명, 요청 URL, 비공개 대화, 프롬프트, 원본 응답이 포함됩니다.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">API 키와 민감한 정보를 제거하기 전에는 내보낸 로그나 스크린샷을 절대 공유하지 마세요. 문제 해결 후에는 즉시 디버그 모드를 끄고 로그를 삭제하세요.</string>
+    <string name="debug_mode_enable_confirm_note_local">디버그 로그는 이 기기에만 저장되며 전체 백업에는 포함되지 않지만, 지속적으로 기록하면 로컬 저장 공간 사용량이 늘어납니다.</string>
+    <string name="debug_mode_enable_confirm_action">디버그 모드 켜기</string>
+    <string name="backup_export_confirm_title">암호화되지 않은 백업을 내보낼까요?</string>
+    <string name="backup_export_confirm_subtitle">앱 데이터를 암호화되지 않은 ZIP 아카이브로 내보냅니다.</string>
+    <string name="backup_export_confirm_risk_unencrypted">이 백업 ZIP 파일은 암호화되지 않으며 모델 API 키, 사용자 지정 헤더, 비공개 대화, 스토리, 캐릭터, 월드북, 설정, 첨부 파일 등 민감한 데이터를 평문으로 저장합니다.</string>
+    <string name="backup_export_confirm_risk_exposure">이 파일을 얻은 누구나 API 키와 비공개 콘텐츠를 직접 읽을 수 있습니다. 신뢰할 수 있는 비공개 위치에만 저장하고 공개 업로드하거나 공유하지 마세요.</string>
+    <string name="backup_export_confirm_note_scope">로컬 디버그 요청 로그는 백업 아카이브에 포함되지 않습니다.</string>
+    <string name="backup_export_confirm_action">내보내기 계속</string>
 </resources>

@@ -71,6 +71,9 @@ sealed class MainDialogState {
 
     data object DisableSearchIndex : MainDialogState()
 
+    /** 开启调试模式前展示的敏感数据明文记录风险确认弹窗。 */
+    data object EnableDebugMode : MainDialogState()
+
     data class DeleteSelectedItems(
         /** 当前对象或操作涉及的数量。 */
         val count: Int,

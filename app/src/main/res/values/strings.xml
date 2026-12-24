@@ -2315,4 +2315,16 @@
         <item quantity="one">Delete %1$d selected regex script? This cannot be undone.</item>
         <item quantity="other">Delete %1$d selected regex scripts? This cannot be undone.</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">Enable Debug Mode?</string>
+    <string name="debug_mode_enable_confirm_subtitle">Debug Mode is intended only for troubleshooting network and model requests.</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">Sensitive data will be recorded in plain text. Raw HTTP logs and model request logs include API keys, authentication and custom headers, tool and MCP credentials, request URLs, private conversations, prompts, and raw responses.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Never share exported logs or screenshots without removing API keys and sensitive details first. Turn off Debug Mode and clear logs promptly after troubleshooting.</string>
+    <string name="debug_mode_enable_confirm_note_local">Debug logs remain on this device and are excluded from complete backups, though continuous logging increases local storage usage.</string>
+    <string name="debug_mode_enable_confirm_action">Enable Debug Mode</string>
+    <string name="backup_export_confirm_title">Export Unencrypted Backup?</string>
+    <string name="backup_export_confirm_subtitle">RPClient will export your app data into an unencrypted ZIP archive.</string>
+    <string name="backup_export_confirm_risk_unencrypted">This backup ZIP is not encrypted and stores sensitive data in plain text, including model API keys, custom headers, private conversations, stories, characters, World Books, preferences, and attached files.</string>
+    <string name="backup_export_confirm_risk_exposure">Anyone who obtains this file can directly read your API keys and private content. Save it only in a trusted private location and never upload or share it publicly.</string>
+    <string name="backup_export_confirm_note_scope">Local debug request logs are not included in the backup archive.</string>
+    <string name="backup_export_confirm_action">Continue Export</string>
 </resources>

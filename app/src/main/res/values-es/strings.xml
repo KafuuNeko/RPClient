@@ -2317,4 +2317,16 @@
         <item quantity="many">¿Eliminar %1$d scripts regex seleccionados? Esta acción no se puede deshacer.</item>
         <item quantity="other">¿Eliminar %1$d scripts regex seleccionados? Esta acción no se puede deshacer.</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">¿Activar modo depuración?</string>
+    <string name="debug_mode_enable_confirm_subtitle">El modo depuración está pensado solo para diagnosticar problemas de red y solicitudes de modelos.</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">Los datos confidenciales se registrarán en texto sin formato. Los registros HTTP sin procesar y los registros de solicitudes de modelos incluyen claves de API, cabeceras de autenticación y personalizadas, credenciales de herramientas y MCP, URLs de solicitud, conversaciones privadas, prompts y respuestas sin procesar.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Nunca compartas registros exportados ni capturas de pantalla sin eliminar antes las claves de API y los datos confidenciales. Desactiva el modo depuración y borra los registros en cuanto termines.</string>
+    <string name="debug_mode_enable_confirm_note_local">Los registros de depuración permanecen en este dispositivo y se excluyen de las copias de seguridad completas, aunque el registro continuo aumenta el uso del almacenamiento local.</string>
+    <string name="debug_mode_enable_confirm_action">Activar depuración</string>
+    <string name="backup_export_confirm_title">¿Exportar copia sin cifrar?</string>
+    <string name="backup_export_confirm_subtitle">RPClient exportará los datos de la aplicación en un archivo ZIP sin cifrar.</string>
+    <string name="backup_export_confirm_risk_unencrypted">Este ZIP de copia de seguridad no está cifrado y guarda datos confidenciales en texto sin formato, incluidas claves de API de modelos, cabeceras personalizadas, conversaciones privadas, historias, personajes, libros de mundo, preferencias y archivos adjuntos.</string>
+    <string name="backup_export_confirm_risk_exposure">Cualquiera que obtenga este archivo podrá leer directamente tus claves de API y tu contenido privado. Guárdalo solo en un lugar privado de confianza y nunca lo subas ni lo compartas públicamente.</string>
+    <string name="backup_export_confirm_note_scope">Los registros locales de depuración no se incluyen en el archivo de copia de seguridad.</string>
+    <string name="backup_export_confirm_action">Continuar exportación</string>
 </resources>

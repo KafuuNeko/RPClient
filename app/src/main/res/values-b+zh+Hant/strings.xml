@@ -2296,4 +2296,16 @@
     <plurals name="regex_batch_delete_message">
         <item quantity="other">刪除選取的 %1$d 條正則腳本？此操作無法復原。</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">開啟偵錯模式？</string>
+    <string name="debug_mode_enable_confirm_subtitle">偵錯模式僅用於排查網路與模型請求問題。</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">開啟後將以明文記錄敏感資料。原始 HTTP 與模型請求記錄會包含 API 金鑰、驗證與自訂請求標頭、工具與 MCP 憑證、請求網址、私密對話、提示詞及完整回應。</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">切勿在未去識別化的情況下分享匯出記錄或截圖。排查完成後請及時關閉偵錯模式並清空記錄。</string>
+    <string name="debug_mode_enable_confirm_note_local">偵錯記錄僅儲存在本機且不會納入完整備份；持續記錄會增加本機儲存空間佔用。</string>
+    <string name="debug_mode_enable_confirm_action">確認開啟</string>
+    <string name="backup_export_confirm_title">匯出未加密備份？</string>
+    <string name="backup_export_confirm_subtitle">即將把應用程式資料匯出為未加密的 ZIP 壓縮檔。</string>
+    <string name="backup_export_confirm_risk_unencrypted">匯出的備份 ZIP 檔案完全未加密，將以明文包含模型 API 金鑰、自訂請求標頭、私密對話、故事、角色卡、世界書、偏好設定及附件等敏感資料。</string>
+    <string name="backup_export_confirm_risk_exposure">任何取得此檔案的人都能直接讀取你的 API 金鑰與私密內容。請僅儲存在受信任的私密位置，切勿公開上傳或分享給他人。</string>
+    <string name="backup_export_confirm_note_scope">本機偵錯請求記錄不會被打包進備份封存檔。</string>
+    <string name="backup_export_confirm_action">確認匯出</string>
 </resources>

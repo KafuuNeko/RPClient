@@ -28,9 +28,12 @@ sealed class BackupRestoreLoadState {
     data object Restarting : BackupRestoreLoadState()
 }
 
-/** 页面互斥弹窗状态，覆盖恢复必须先明确确认。 */
+/** 页面互斥弹窗状态，明文导出与覆盖恢复均须先明确确认。 */
 sealed class BackupRestoreDialogState {
     data object None : BackupRestoreDialogState()
+
+    /** 导出未加密完整备份前的安全风险确认弹窗。 */
+    data object ConfirmExport : BackupRestoreDialogState()
 
     data object ConfirmRestore : BackupRestoreDialogState()
 }

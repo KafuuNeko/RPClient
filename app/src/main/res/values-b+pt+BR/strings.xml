@@ -2320,4 +2320,16 @@ Falhas: %2$d</string>
         <item quantity="many">Excluir %1$d scripts de regex selecionados? Esta ação não pode ser desfeita.</item>
         <item quantity="other">Excluir %1$d scripts de regex selecionados? Esta ação não pode ser desfeita.</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">Ativar Modo de Depuração?</string>
+    <string name="debug_mode_enable_confirm_subtitle">O Modo de Depuração destina-se apenas à solução de problemas de rede e solicitações de modelo.</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">Dados sensíveis serão gravados em texto simples. Os registros brutos de HTTP e de solicitações de modelo incluem chaves de API, cabeçalhos de autenticação e personalizados, credenciais de ferramentas e MCP, URLs de solicitação, conversas privadas, prompts e respostas brutas.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Nunca compartilhe registros exportados ou capturas de tela sem remover antes chaves de API e dados sensíveis. Desative o Modo de Depuração e limpe os registros assim que terminar.</string>
+    <string name="debug_mode_enable_confirm_note_local">Os registros de depuração permanecem apenas neste dispositivo e não são incluídos em backups completos, mas o registro contínuo aumenta o uso de armazenamento local.</string>
+    <string name="debug_mode_enable_confirm_action">Ativar depuração</string>
+    <string name="backup_export_confirm_title">Exportar backup sem criptografia?</string>
+    <string name="backup_export_confirm_subtitle">O RPClient exportará os dados do aplicativo em um arquivo ZIP não criptografado.</string>
+    <string name="backup_export_confirm_risk_unencrypted">Este ZIP de backup não é criptografado e armazena dados sensíveis em texto simples, incluindo chaves de API de modelos, cabeçalhos personalizados, conversas privadas, histórias, personagens, livros de mundo, preferências e arquivos anexados.</string>
+    <string name="backup_export_confirm_risk_exposure">Qualquer pessoa que obtiver este arquivo poderá ler diretamente suas chaves de API e seu conteúdo privado. Salve-o apenas em um local privado confiável e nunca o publique nem compartilhe.</string>
+    <string name="backup_export_confirm_note_scope">Os registros locais de depuração não são incluídos no arquivo de backup.</string>
+    <string name="backup_export_confirm_action">Continuar exportação</string>
 </resources>

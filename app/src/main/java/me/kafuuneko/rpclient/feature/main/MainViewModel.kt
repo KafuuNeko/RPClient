@@ -1266,17 +1266,46 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     }
 
     /**
-     * 切换是否开启全局 Debug 调试模式（影响日志捕获与详细错误输出）。
+     * 切换全局 Debug 调试模式；开启前先弹出敏感数据风险确认弹窗，关闭时直接生效。
      *
      * @param intent 调试记录开关。
      */
     @UiIntentObserver(MainUiIntent.ToggleDebugModeEnabled::class)
     private fun onToggleDebugModeEnabled(intent: MainUiIntent.ToggleDebugModeEnabled) {
         val uiState = getOrNull<MainUiState.Normal>() ?: return
-        AppModel.debugModeEnabled = intent.enabled
+        // 开启调试模式会以明文记录 API 密钥与完整报文，必须先由用户确认风险后再写入偏好。
+        if (intent.enabled) {
+            if (uiState.selectedPage != MainPage.Settings || !uiState.canOpenDialog()) return
+            if (uiState.settingsState.debugState.enabled) return
+            uiState.copy(dialogState = MainDialogState.EnableDebugMode).setup()
+            return
+        }
+        // 关闭调试模式直接停止记录，并收起可能残留的开启确认弹窗。
+        if (!uiState.settingsState.debugState.enabled && !AppModel.debugModeEnabled) return
+        AppModel.debugModeEnabled = false
+        val nextDialog = if (uiState.dialogState == MainDialogState.EnableDebugMode) {
+            MainDialogState.None
+        } else {
+            uiState.dialogState
+        }
         uiState.copy(
+            dialogState = nextDialog,
             settingsState = uiState.settingsState.copy(
-                debugState = uiState.settingsState.debugState.copy(enabled = intent.enabled),
+                debugState = uiState.settingsState.debugState.copy(enabled = false),
+            ),
+        ).setup()
+    }
+
+    /** 用户确认承担明文日志风险后正式开启全局 Debug 调试模式。 */
+    @UiIntentObserver(MainUiIntent.ConfirmEnableDebugMode::class)
+    private fun onConfirmEnableDebugMode() {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        if (uiState.dialogState != MainDialogState.EnableDebugMode) return
+        AppModel.debugModeEnabled = true
+        uiState.copy(
+            dialogState = MainDialogState.None,
+            settingsState = uiState.settingsState.copy(
+                debugState = uiState.settingsState.debugState.copy(enabled = true),
             ),
         ).setup()
     }

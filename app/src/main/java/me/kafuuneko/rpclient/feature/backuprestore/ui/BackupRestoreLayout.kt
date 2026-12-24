@@ -60,6 +60,8 @@ import me.kafuuneko.rpclient.feature.backuprestore.presentation.BackupRestoreLoa
 import me.kafuuneko.rpclient.feature.backuprestore.presentation.BackupRestoreUiIntent
 import me.kafuuneko.rpclient.feature.backuprestore.presentation.BackupRestoreUiState
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
+import me.kafuuneko.rpclient.ui.dialog.SensitiveRiskConfirmDialog
+import me.kafuuneko.rpclient.ui.dialog.SensitiveRiskParagraph
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AccentSkyColor
@@ -526,7 +528,7 @@ private fun DetailsPanel(detail: String, onCopy: () -> Unit) {
 }
 
 /**
- * 业务弹窗分发入口，覆盖恢复复用全局危险操作弹窗。
+ * 业务弹窗分发入口，明文导出与覆盖恢复均复用公共安全确认弹窗。
  *
  * @param state 当前页面状态。
  * @param emit 意图发射回调。
@@ -539,6 +541,29 @@ private fun DialogSwitch(
     // 弹窗状态分发，取消时重置临时 URI
     when (state.dialogState) {
         BackupRestoreDialogState.None -> Unit
+        BackupRestoreDialogState.ConfirmExport -> SensitiveRiskConfirmDialog(
+            onDismissRequest = { BackupRestoreUiIntent.DismissDialog.emit() },
+            title = stringResource(R.string.backup_export_confirm_title),
+            subtitle = stringResource(R.string.backup_export_confirm_subtitle),
+            paragraphs = listOf(
+                SensitiveRiskParagraph(
+                    text = stringResource(R.string.backup_export_confirm_risk_unencrypted),
+                    highlighted = true,
+                ),
+                SensitiveRiskParagraph(
+                    text = stringResource(R.string.backup_export_confirm_risk_exposure),
+                    highlighted = true,
+                ),
+                SensitiveRiskParagraph(
+                    text = stringResource(R.string.backup_export_confirm_note_scope),
+                    highlighted = false,
+                ),
+            ),
+            confirmText = stringResource(R.string.backup_export_confirm_action),
+            confirmEnabled = !state.busy,
+            onConfirm = { BackupRestoreUiIntent.ConfirmExport.emit() },
+        )
+
         BackupRestoreDialogState.ConfirmRestore -> AppDangerDialog(
             onDismissRequest = { BackupRestoreUiIntent.DismissDialog.emit() },
             title = stringResource(R.string.backup_restore_confirm_title),

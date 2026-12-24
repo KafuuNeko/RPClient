@@ -2298,4 +2298,16 @@
     <plurals name="regex_batch_delete_message">
         <item quantity="other">删除选中的 %1$d 条正则脚本？此操作无法撤销。</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">开启调试模式？</string>
+    <string name="debug_mode_enable_confirm_subtitle">调试模式仅用于排查网络与模型请求问题。</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">开启后将以明文记录敏感数据。原始 HTTP 与模型请求日志会包含 API 密钥、认证与自定义请求头、工具与 MCP 凭据、请求地址、私密对话、提示词及完整响应。</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">切勿在未脱敏的情况下分享导出日志或截图。排查完成后请及时关闭调试模式并清空日志。</string>
+    <string name="debug_mode_enable_confirm_note_local">调试日志仅保存在本机且不会包含在完整备份中；持续记录会增加本地存储占用。</string>
+    <string name="debug_mode_enable_confirm_action">确认开启</string>
+    <string name="backup_export_confirm_title">导出未加密备份？</string>
+    <string name="backup_export_confirm_subtitle">即将把应用数据导出为未加密的 ZIP 压缩包。</string>
+    <string name="backup_export_confirm_risk_unencrypted">导出的备份 ZIP 文件完全未加密，将以明文包含模型 API 密钥、自定义请求头、私密对话、故事、角色卡、世界书、偏好设置及附件等敏感数据。</string>
+    <string name="backup_export_confirm_risk_exposure">任何获得此文件的人都可直接读取你的 API 密钥与私密内容。请仅保存在受信任的私密位置，切勿公开上传或分享给他人。</string>
+    <string name="backup_export_confirm_note_scope">本机调试请求日志不会被打包进备份归档。</string>
+    <string name="backup_export_confirm_action">确认导出</string>
 </resources>

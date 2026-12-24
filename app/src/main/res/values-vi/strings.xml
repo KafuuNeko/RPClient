@@ -2303,4 +2303,16 @@ Thất bại: %2$d</string>
     <plurals name="regex_batch_delete_message">
         <item quantity="other">Xóa %1$d kịch bản regex đã chọn? Không thể hoàn tác thao tác này.</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">Bật Chế độ gỡ lỗi?</string>
+    <string name="debug_mode_enable_confirm_subtitle">Chế độ gỡ lỗi chỉ dùng để khắc phục sự cố mạng và yêu cầu mô hình.</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">Dữ liệu nhạy cảm sẽ được ghi ở dạng văn bản thuần. Nhật ký HTTP thô và nhật ký yêu cầu mô hình bao gồm khóa API, tiêu đề xác thực và tiêu đề tùy chỉnh, thông tin đăng nhập công cụ và MCP, URL yêu cầu, hội thoại riêng tư, prompt và phản hồi thô.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Không bao giờ chia sẻ nhật ký đã xuất hoặc ảnh chụp màn hình khi chưa xóa khóa API và thông tin nhạy cảm. Hãy tắt Chế độ gỡ lỗi và xóa nhật ký ngay sau khi khắc phục xong.</string>
+    <string name="debug_mode_enable_confirm_note_local">Nhật ký gỡ lỗi chỉ lưu trên thiết bị này và không nằm trong bản sao lưu đầy đủ, tuy nhiên việc ghi liên tục sẽ làm tăng dung lượng lưu trữ cục bộ.</string>
+    <string name="debug_mode_enable_confirm_action">Bật gỡ lỗi</string>
+    <string name="backup_export_confirm_title">Xuất bản sao lưu không mã hóa?</string>
+    <string name="backup_export_confirm_subtitle">RPClient sẽ xuất dữ liệu ứng dụng vào một tệp nén ZIP không mã hóa.</string>
+    <string name="backup_export_confirm_risk_unencrypted">Tệp ZIP sao lưu này không được mã hóa và lưu dữ liệu nhạy cảm ở dạng văn bản thuần, bao gồm khóa API mô hình, tiêu đề tùy chỉnh, hội thoại riêng tư, truyện, nhân vật, sách thế giới, tùy chọn và tệp đính kèm.</string>
+    <string name="backup_export_confirm_risk_exposure">Bất kỳ ai có tệp này đều có thể đọc trực tiếp khóa API và nội dung riêng tư của bạn. Chỉ lưu ở nơi riêng tư đáng tin cậy và không bao giờ tải lên hoặc chia sẻ công khai.</string>
+    <string name="backup_export_confirm_note_scope">Nhật ký yêu cầu gỡ lỗi cục bộ không được đưa vào tệp sao lưu.</string>
+    <string name="backup_export_confirm_action">Tiếp tục xuất</string>
 </resources>

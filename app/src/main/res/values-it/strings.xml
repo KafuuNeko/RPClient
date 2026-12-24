@@ -2295,4 +2295,16 @@ Non riusciti: %2$d</string>
         <item quantity="many">Eliminare %1$d script regex selezionati? Questa azione non può essere annullata.</item>
         <item quantity="other">Eliminare %1$d script regex selezionati? Questa azione non può essere annullata.</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">Attivare la modalità debug?</string>
+    <string name="debug_mode_enable_confirm_subtitle">La modalità debug è destinata solo alla risoluzione di problemi di rete e richieste ai modelli.</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">I dati sensibili verranno registrati in chiaro. I log HTTP grezzi e i log delle richieste ai modelli includono chiavi API, intestazioni di autenticazione e personalizzate, credenziali di strumenti e MCP, URL delle richieste, conversazioni private, prompt e risposte grezze.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Non condividere mai log esportati o schermate senza aver prima rimosso le chiavi API e i dettagli sensibili. Disattiva la modalità debug e cancella i log subito dopo la verifica.</string>
+    <string name="debug_mode_enable_confirm_note_local">I log di debug restano su questo dispositivo e sono esclusi dai backup completi, ma la registrazione continua aumenta lo spazio di archiviazione locale utilizzato.</string>
+    <string name="debug_mode_enable_confirm_action">Attiva debug</string>
+    <string name="backup_export_confirm_title">Esportare backup non crittografato?</string>
+    <string name="backup_export_confirm_subtitle">RPClient esporterà i dati dell\'app in un archivio ZIP non crittografato.</string>
+    <string name="backup_export_confirm_risk_unencrypted">Questo file ZIP di backup non è crittografato e archivia i dati sensibili in chiaro, tra cui chiavi API dei modelli, intestazioni personalizzate, conversazioni private, storie, personaggi, libri del mondo, preferenze e file allegati.</string>
+    <string name="backup_export_confirm_risk_exposure">Chiunque ottenga questo file può leggere direttamente le tue chiavi API e i tuoi contenuti privati. Salvalo solo in una posizione privata affidabile e non caricarlo né condividerlo mai pubblicamente.</string>
+    <string name="backup_export_confirm_note_scope">I log locali delle richieste di debug non sono inclusi nell\'archivio di backup.</string>
+    <string name="backup_export_confirm_action">Continua esportazione</string>
 </resources>

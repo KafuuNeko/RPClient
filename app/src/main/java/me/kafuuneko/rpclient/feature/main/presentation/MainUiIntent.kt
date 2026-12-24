@@ -113,6 +113,8 @@ sealed class MainUiIntent {
 
     data class ToggleDebugModeEnabled(val enabled: Boolean) : MainUiIntent()
 
+    data object ConfirmEnableDebugMode : MainUiIntent()
+
     data class ToggleDebugLogAutoPruneEnabled(val enabled: Boolean) : MainUiIntent()
 
     data object OpenMemoryCenter : MainUiIntent()

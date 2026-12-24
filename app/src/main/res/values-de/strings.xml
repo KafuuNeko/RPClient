@@ -2308,4 +2308,16 @@
         <item quantity="one">%1$d ausgewähltes Regex-Skript löschen? Dies kann nicht rückgängig gemacht werden.</item>
         <item quantity="other">%1$d ausgewählte Regex-Skripte löschen? Dies kann nicht rückgängig gemacht werden.</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">Debug-Modus aktivieren?</string>
+    <string name="debug_mode_enable_confirm_subtitle">Der Debug-Modus ist nur für die Fehlerbehebung bei Netzwerk- und Modellanfragen gedacht.</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">Sensible Daten werden im Klartext aufgezeichnet. Rohe HTTP- und Modellanfrageprotokolle enthalten API-Schlüssel, Authentifizierungs- und eigene Header, Tool- und MCP-Zugangsdaten, Anfrage-URLs, private Gespräche, Prompts und Rohantworten.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Teilen Sie exportierte Protokolle oder Screenshots niemals, ohne zuvor API-Schlüssel und sensible Daten zu entfernen. Deaktivieren Sie den Debug-Modus und löschen Sie die Protokolle direkt nach der Fehlerbehebung.</string>
+    <string name="debug_mode_enable_confirm_note_local">Debug-Protokolle bleiben auf diesem Gerät und sind nicht in vollständigen Backups enthalten; dauerhafte Protokollierung erhöht jedoch den lokalen Speicherverbrauch.</string>
+    <string name="debug_mode_enable_confirm_action">Debug-Modus aktivieren</string>
+    <string name="backup_export_confirm_title">Unverschlüsseltes Backup exportieren?</string>
+    <string name="backup_export_confirm_subtitle">RPClient exportiert Ihre App-Daten in ein unverschlüsseltes ZIP-Archiv.</string>
+    <string name="backup_export_confirm_risk_unencrypted">Dieses Backup-ZIP ist nicht verschlüsselt und speichert sensible Daten im Klartext, darunter Modell-API-Schlüssel, eigene Header, private Gespräche, Geschichten, Charaktere, Weltenbücher, Einstellungen und angehängte Dateien.</string>
+    <string name="backup_export_confirm_risk_exposure">Jeder, der diese Datei erhält, kann Ihre API-Schlüssel und privaten Inhalte direkt lesen. Speichern Sie sie nur an einem vertrauenswürdigen privaten Ort und laden Sie sie niemals öffentlich hoch oder geben Sie sie weiter.</string>
+    <string name="backup_export_confirm_note_scope">Lokale Debug-Anfrageprotokolle sind nicht im Backup-Archiv enthalten.</string>
+    <string name="backup_export_confirm_action">Export fortsetzen</string>
 </resources>

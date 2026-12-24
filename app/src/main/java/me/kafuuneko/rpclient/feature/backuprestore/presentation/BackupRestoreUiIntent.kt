@@ -6,6 +6,8 @@ import android.net.Uri
 sealed interface BackupRestoreUiIntent {
     data object ExportClick : BackupRestoreUiIntent
 
+    data object ConfirmExport : BackupRestoreUiIntent
+
     data class ExportResult(val uri: Uri?) : BackupRestoreUiIntent
 
     data object RestoreClick : BackupRestoreUiIntent

@@ -2303,4 +2303,16 @@ Gagal: %2$d</string>
     <plurals name="regex_batch_delete_message">
         <item quantity="other">Hapus %1$d skrip regex yang dipilih? Tindakan ini tidak dapat dibatalkan.</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">Aktifkan Mode Debug?</string>
+    <string name="debug_mode_enable_confirm_subtitle">Mode Debug hanya ditujukan untuk memecahkan masalah jaringan dan permintaan model.</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">Data sensitif akan direkam dalam teks biasa. Log HTTP mentah dan log permintaan model mencakup kunci API, header autentikasi dan khusus, kredensial alat dan MCP, URL permintaan, percakapan pribadi, prompt, serta respons mentah.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Jangan pernah membagikan log yang diekspor atau tangkapan layar tanpa menghapus kunci API dan detail sensitif terlebih dahulu. Matikan Mode Debug dan hapus log segera setelah pemecahan masalah selesai.</string>
+    <string name="debug_mode_enable_confirm_note_local">Log debug tetap berada di perangkat ini dan dikecualikan dari cadangan lengkap, namun pencatatan terus-menerus akan meningkatkan penggunaan penyimpanan lokal.</string>
+    <string name="debug_mode_enable_confirm_action">Aktifkan Mode Debug</string>
+    <string name="backup_export_confirm_title">Ekspor Cadangan Tanpa Enkripsi?</string>
+    <string name="backup_export_confirm_subtitle">RPClient akan mengekspor data aplikasi Anda ke arsip ZIP tanpa enkripsi.</string>
+    <string name="backup_export_confirm_risk_unencrypted">File ZIP cadangan ini tidak dienkripsi dan menyimpan data sensitif dalam teks biasa, termasuk kunci API model, header khusus, percakapan pribadi, cerita, karakter, buku dunia, preferensi, dan file lampiran.</string>
+    <string name="backup_export_confirm_risk_exposure">Siapa pun yang memperoleh file ini dapat langsung membaca kunci API dan konten pribadi Anda. Simpan hanya di lokasi pribadi yang tepercaya dan jangan pernah mengunggah atau membagikannya secara publik.</string>
+    <string name="backup_export_confirm_note_scope">Log permintaan debug lokal tidak disertakan dalam arsip cadangan.</string>
+    <string name="backup_export_confirm_action">Lanjutkan Ekspor</string>
 </resources>

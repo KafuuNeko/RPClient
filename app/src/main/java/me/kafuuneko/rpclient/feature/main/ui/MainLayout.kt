@@ -57,6 +57,8 @@ import me.kafuuneko.rpclient.ui.dialog.LoadingDialog
 import me.kafuuneko.rpclient.ui.dialog.PrivacyNoticeDialog
 import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialog
 import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialogItem
+import me.kafuuneko.rpclient.ui.dialog.SensitiveRiskConfirmDialog
+import me.kafuuneko.rpclient.ui.dialog.SensitiveRiskParagraph
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.PageOverlayHost
@@ -261,6 +263,28 @@ private fun DialogSwitch(
             message = stringResource(R.string.content_search_index_disable_confirm_message),
             confirmText = stringResource(R.string.confirm),
             onConfirm = { MainUiIntent.ConfirmDisableSearchIndex.emit() },
+        )
+
+        MainDialogState.EnableDebugMode -> SensitiveRiskConfirmDialog(
+            onDismissRequest = { MainUiIntent.DismissDialog.emit() },
+            title = stringResource(R.string.debug_mode_enable_confirm_title),
+            subtitle = stringResource(R.string.debug_mode_enable_confirm_subtitle),
+            paragraphs = listOf(
+                SensitiveRiskParagraph(
+                    text = stringResource(R.string.debug_mode_enable_confirm_risk_plaintext),
+                    highlighted = true,
+                ),
+                SensitiveRiskParagraph(
+                    text = stringResource(R.string.debug_mode_enable_confirm_risk_sharing),
+                    highlighted = true,
+                ),
+                SensitiveRiskParagraph(
+                    text = stringResource(R.string.debug_mode_enable_confirm_note_local),
+                    highlighted = false,
+                ),
+            ),
+            confirmText = stringResource(R.string.debug_mode_enable_confirm_action),
+            onConfirm = { MainUiIntent.ConfirmEnableDebugMode.emit() },
         )
 
         is MainDialogState.DeleteSelectedItems -> AppDangerDialog(

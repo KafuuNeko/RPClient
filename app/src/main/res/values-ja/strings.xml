@@ -2297,4 +2297,16 @@
     <plurals name="regex_batch_delete_message">
         <item quantity="other">選択した %1$d 件の正規表現スクリプトを削除しますか？この操作は取り消せません。</item>
     </plurals>
+    <string name="debug_mode_enable_confirm_title">デバッグモードを有効にしますか？</string>
+    <string name="debug_mode_enable_confirm_subtitle">デバッグモードはネットワークやモデルリクエストの不具合調査専用です。</string>
+    <string name="debug_mode_enable_confirm_risk_plaintext">機密データが平文で記録されます。生の HTTP ログとモデルリクエストログには、API キー、認証ヘッダー・カスタムヘッダー、ツールや MCP の認証情報、リクエスト URL、私的な会話、プロンプト、生レスポンスが含まれます。</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">API キーや機密情報を削除せずに、エクスポートしたログやスクリーンショットを共有しないでください。調査完了後は速やかにデバッグモードをオフにし、ログを削除してください。</string>
+    <string name="debug_mode_enable_confirm_note_local">デバッグログはこの端末内にのみ保存され完全バックアップには含まれませんが、継続的な記録によりローカルストレージ使用量が増加します。</string>
+    <string name="debug_mode_enable_confirm_action">有効にする</string>
+    <string name="backup_export_confirm_title">暗号化されていないバックアップを出力しますか？</string>
+    <string name="backup_export_confirm_subtitle">アプリデータを暗号化されていない ZIP アーカイブとしてエクスポートします。</string>
+    <string name="backup_export_confirm_risk_unencrypted">出力されるバックアップ ZIP は暗号化されておらず、モデルの API キー、カスタムヘッダー、私的な会話、ストーリー、キャラクター、ワールドブック、設定、添付ファイルなどの機密データが平文で保存されます。</string>
+    <string name="backup_export_confirm_risk_exposure">このファイルを入手した人は誰でも API キーや私的な内容を直接読み取れます。信頼できるプライベートな場所にのみ保管し、公開・共有しないでください。</string>
+    <string name="backup_export_confirm_note_scope">端末内のデバッグリクエストログはバックアップアーカイブに含まれません。</string>
+    <string name="backup_export_confirm_action">エクスポートを続行</string>
 </resources>

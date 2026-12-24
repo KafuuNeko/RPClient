@@ -33,11 +33,21 @@ class BackupRestoreViewModel : CoreViewModelWithEvent<BackupRestoreUiIntent, Bac
     private val mRepository by inject<PortableBackupRepository>()
     private var mRestoreUri: Uri? = null
 
-    /** 空闲时请求系统创建归档文件。 */
+    /** 空闲且无弹窗时先弹出明文导出风险确认，避免未确认前创建空文档。 */
     @UiIntentObserver(BackupRestoreUiIntent.ExportClick::class)
     private fun onExportClick() {
         val state = getOrNull<BackupRestoreUiState.Normal>() ?: return
-        if (!state.busy) BackupRestoreViewEvent.CreateArchive.tryEmit()
+        if (state.busy || state.dialogState != BackupRestoreDialogState.None) return
+        state.copy(dialogState = BackupRestoreDialogState.ConfirmExport).setup()
+    }
+
+    /** 用户确认承担明文备份风险后关闭弹窗并打开系统归档保存器。 */
+    @UiIntentObserver(BackupRestoreUiIntent.ConfirmExport::class)
+    private fun onConfirmExport() {
+        val state = getOrNull<BackupRestoreUiState.Normal>() ?: return
+        if (state.busy || state.dialogState != BackupRestoreDialogState.ConfirmExport) return
+        state.copy(dialogState = BackupRestoreDialogState.None).setup()
+        BackupRestoreViewEvent.CreateArchive.tryEmit()
     }
 
     /** 取消系统选择不启动任务，选择成功后由页面任务执行导出。 */
@@ -65,11 +75,12 @@ class BackupRestoreViewModel : CoreViewModelWithEvent<BackupRestoreUiIntent, Bac
         }
     }
 
-    /** 空闲时请求系统选择归档，实际恢复仍需二次确认。 */
+    /** 空闲且无弹窗时请求系统选择归档，实际恢复仍需二次确认。 */
     @UiIntentObserver(BackupRestoreUiIntent.RestoreClick::class)
     private fun onRestoreClick() {
         val state = getOrNull<BackupRestoreUiState.Normal>() ?: return
-        if (!state.busy) BackupRestoreViewEvent.OpenArchive.tryEmit()
+        if (state.busy || state.dialogState != BackupRestoreDialogState.None) return
+        BackupRestoreViewEvent.OpenArchive.tryEmit()
     }
 
     /** 仅保存选择结果并显示确认弹窗，不在文件选择回调中修改数据。 */
