@@ -75,12 +75,12 @@ internal fun QuickTemplateBar(
     enabled: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
-    // 使用高辨识度带图标胶囊呈现常用模板与自定义新建入口，与列表内容区分层次。
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // 可点击胶囊保留 48dp 触控热区，收紧外层行距以抵消自带的上下透明留白。
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         RpSectionHeader(title = stringResource(R.string.tool_settings_quick_templates))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             TemplateActionPill(
                 icon = Icons.Rounded.Search,
@@ -135,7 +135,7 @@ internal fun TemplateActionPill(
         border = BorderStroke(width = 0.6.dp, color = accent.copy(alpha = 0.30f)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {

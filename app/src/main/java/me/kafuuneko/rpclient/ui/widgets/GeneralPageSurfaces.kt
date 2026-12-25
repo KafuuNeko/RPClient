@@ -2,7 +2,10 @@ package me.kafuuneko.rpclient.ui.widgets
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -11,15 +14,22 @@ import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CardElevation
 import androidx.compose.material3.FabPosition
+import androidx.compose.material3.LocalAbsoluteTonalElevation
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.contentColorFor
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
+import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -151,13 +161,13 @@ fun AppSurface(
     content: @Composable () -> Unit,
 ) {
     val opacity = generalOpacity(kind)
-    val decorated = if (LocalGeneralPageSurfaces.current && !LocalPageSurfaceCovered.current)
-        modifier.pageSurfaceBlur(kind, shape) else modifier
+    val shouldBlur = LocalGeneralPageSurfaces.current && !LocalPageSurfaceCovered.current
     val fill = nestedSurfaceColor(color, opacity).copy(alpha = color.alpha * opacity)
     val outline = if (opacity < 1f) null else border
     val elevation = if (opacity < 1f) 0.dp else shadowElevation
-    // 两种 Surface 重载保留各自的点击与无障碍语义。
+    // 两种 Surface 重载保留各自的点击与无障碍语义；独立可点击表面将模糊限制在可见底板内。
     if (onClick == null) {
+        val decorated = if (shouldBlur) modifier.pageSurfaceBlur(kind, shape) else modifier
         Surface(
             modifier = decorated,
             shape = shape,
@@ -173,10 +183,25 @@ fun AppSurface(
                 content = content,
             )
         }
+    } else if (shouldBlur) {
+        BlurredClickableSurface(
+            kind = kind,
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            shape = shape,
+            color = fill,
+            contentColor = contentColor,
+            tonalElevation = tonalElevation,
+            shadowElevation = elevation,
+            border = outline,
+            interactionSource = interactionSource,
+            content = content,
+        )
     } else {
         Surface(
             onClick = onClick,
-            modifier = decorated,
+            modifier = modifier,
             enabled = enabled,
             shape = shape,
             color = fill,
@@ -191,6 +216,69 @@ fun AppSurface(
                 LocalGeneralSurfaceKind provides kind,
                 content = content,
             )
+        }
+    }
+}
+
+/**
+ * 独立可点击模糊表面：先应用最小交互尺寸，再在可见轮廓内绘制局部模糊、底色与波纹。
+ *
+ * 避免直接把 [pageSurfaceBlur] 传给 Material 3 可点击 [Surface] 时，模糊层先于
+ * [minimumInteractiveComponentSize] 生效而溢出到小胶囊上下的 48dp 透明触控留白中。
+ */
+@Composable
+private fun BlurredClickableSurface(
+    kind: PageSurfaceKind,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    shape: Shape,
+    color: Color,
+    contentColor: Color,
+    tonalElevation: Dp,
+    shadowElevation: Dp,
+    border: BorderStroke?,
+    interactionSource: MutableInteractionSource?,
+    content: @Composable () -> Unit,
+) {
+    // 沿用 Material 3 Surface 的海拔叠色与内容色上下文，确保不透明和半透明模式行为一致。
+    val absoluteElevation = LocalAbsoluteTonalElevation.current + tonalElevation
+    val resolvedColor =
+        if (color == MaterialTheme.colorScheme.surface && absoluteElevation > 0.dp) {
+            MaterialTheme.colorScheme.surfaceColorAtElevation(absoluteElevation)
+        } else {
+            color
+        }
+    CompositionLocalProvider(
+        LocalContentColor provides contentColor,
+        LocalAbsoluteTonalElevation provides absoluteElevation,
+        LocalPageSurfaceCovered provides true,
+        LocalGeneralSurfaceKind provides kind,
+    ) {
+        // 最小交互尺寸先包在最外层，模糊、描边、背景与水波纹全部严格贴合可见形状尺寸。
+        Box(
+            modifier = modifier
+                .minimumInteractiveComponentSize()
+                .then(
+                    if (shadowElevation > 0.dp) {
+                        Modifier.shadow(elevation = shadowElevation, shape = shape, clip = false)
+                    } else {
+                        Modifier
+                    },
+                )
+                .pageSurfaceBlur(kind, shape)
+                .then(if (border != null) Modifier.border(border, shape) else Modifier)
+                .background(color = resolvedColor, shape = shape)
+                .clip(shape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    enabled = enabled,
+                    onClick = onClick,
+                ),
+            propagateMinConstraints = true,
+        ) {
+            content()
         }
     }
 }
