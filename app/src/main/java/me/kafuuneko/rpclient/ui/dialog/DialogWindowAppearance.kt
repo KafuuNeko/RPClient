@@ -57,20 +57,44 @@ internal fun Modifier.dialogWindowAppearance(settings: DialogAppearance): Modifi
         }
     }
     // 窗口背景只提供模糊轮廓，实际颜色由 Compose 面板绘制，避免双层底色。
+    val applied = remember(window, outline) { AppliedDialogWindowAppearance() }
     DisposableEffect(window, outline) {
         val previousBackground = window.decorView.background
         val previousAttributes = WindowManager.LayoutParams().apply { copyFrom(window.attributes) }
         window.setBackgroundDrawable(outline)
         onDispose {
+            applied.clear()
             if (Build.VERSION.SDK_INT >= 31) window.setBackgroundBlurRadius(0)
             window.attributes = previousAttributes
             window.setBackgroundDrawable(previousBackground)
         }
     }
     SideEffect {
+        // 仅在弹窗外观配置或屏幕密度变化时同步原生窗口属性，避免输入期间重复触发窗口重排。
+        if (applied.matches(settings, density.density)) return@SideEffect
         updateDialogWindow(window, settings, density.density)
+        applied.record(settings, density.density)
     }
     return this
+}
+
+/** 缓存最近一次已同步到原生弹窗窗口的外观与密度，跳过无效重复更新。 */
+private class AppliedDialogWindowAppearance {
+    private var mSettings: DialogAppearance? = null
+    private var mDensity: Float = Float.NaN
+
+    fun matches(settings: DialogAppearance, density: Float): Boolean =
+        mSettings == settings && mDensity == density
+
+    fun record(settings: DialogAppearance, density: Float) {
+        mSettings = settings
+        mDensity = density
+    }
+
+    fun clear() {
+        mSettings = null
+        mDensity = Float.NaN
+    }
 }
 
 /** 仅修改弹窗窗口，0 强度明确清除旧半径；全屏后景模糊不受面板透明度影响。 */
