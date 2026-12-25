@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
@@ -228,6 +229,7 @@ private fun LLMProviderEditNormal(
                 BasicPanel(
                     form = state.form,
                     localNetworkBannerState = state.localNetworkBannerState,
+                    canCreateApiKey = state.canCreateApiKey,
                     modelCatalogState = state.modelCatalogState,
                     emit = emit,
                 )
@@ -328,6 +330,7 @@ private fun ProviderPresetsSection(
 private fun BasicPanel(
     form: LLMProviderEditForm,
     localNetworkBannerState: LocalNetworkBannerState,
+    canCreateApiKey: Boolean,
     modelCatalogState: LLMProviderEditModelCatalogState,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
@@ -360,6 +363,11 @@ private fun BasicPanel(
             hasExistingValue = form.hasExistingApiKey,
             editMode = form.apiKeyEditMode,
             onEdit = { LLMProviderEditUiIntent.ShowApiKeyEditor.emit() },
+            onCreateApiKey = if (canCreateApiKey) {
+                { LLMProviderEditUiIntent.OpenApiKeyCreation.emit() }
+            } else {
+                null
+            },
             onClear = { LLMProviderEditUiIntent.ClearApiKey.emit() },
             onKeepExisting = { LLMProviderEditUiIntent.KeepExistingApiKey.emit() },
         )
@@ -688,6 +696,7 @@ private fun ModernCredentialControl(
     hasExistingValue: Boolean,
     editMode: CredentialEditMode,
     onEdit: () -> Unit,
+    onCreateApiKey: (() -> Unit)? = null,
     onClear: () -> Unit,
     onKeepExisting: () -> Unit,
 ) {
@@ -738,7 +747,11 @@ private fun ModernCredentialControl(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 OutlinedButton(
                     onClick = onEdit,
                     shape = RoundedCornerShape(10.dp),
@@ -752,6 +765,17 @@ private fun ModernCredentialControl(
                             },
                         ),
                     )
+                }
+                if (onCreateApiKey != null) {
+                    TextButton(onClick = onCreateApiKey) {
+                        Text(text = stringResource(R.string.credential_create_api_key))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
                 if (hasExistingValue && editMode != CredentialEditMode.Clear) {
                     TextButton(onClick = onClear) {

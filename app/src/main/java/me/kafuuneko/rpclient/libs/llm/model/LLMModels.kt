@@ -43,9 +43,9 @@ const val DEFAULT_GROK_REQUEST_BODY_PATCH_JSON =
 const val DEFAULT_OPENROUTER_REQUEST_BODY_PATCH_JSON =
     "{\"session_id\":\"\$rpclient.routing_session_id\",\"reasoning\":{\"effort\":\"low\"}}"
 
-/** 内置 TrueOpen 模板启用会话前缀缓存路由并展示默认思考强度。 */
+/** 内置 TrueOpen 模板启用会话前缀缓存路由，并显式约束默认思考预算与开关。 */
 const val DEFAULT_TRUEOPEN_REQUEST_BODY_PATCH_JSON =
-    "{\"prompt_cache_key\":\"\$rpclient.routing_session_id\",\"reasoning_effort\":\"low\"}"
+    "{\"prompt_cache_key\":\"\$rpclient.routing_session_id\",\"thinking_token_budget\":2048,\"chat_template_kwargs\":{\"enable_thinking\":true}}"
 
 /**
  * 在线模型供应商类型，用于 UI 展示和统计归类。

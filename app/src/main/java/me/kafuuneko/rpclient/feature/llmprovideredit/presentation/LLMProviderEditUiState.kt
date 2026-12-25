@@ -23,6 +23,8 @@ sealed class LLMProviderEditUiState {
         val initialForm: LLMProviderEditForm = form,
         /** 局域网访问授权提示条状态，随页面权限与当前服务地址实时收敛。 */
         val localNetworkBannerState: LocalNetworkBannerState = LocalNetworkBannerState.Hidden,
+        /** API Key 为空且命中已知官方服务地址时展示对应平台的创建入口。 */
+        val canCreateApiKey: Boolean = false,
         /** 当前页面数据库或资源操作的加载状态。 */
         val loadState: LLMProviderEditLoadState = LLMProviderEditLoadState.None,
         /** 正则脚本编辑页测试区域的状态。 */

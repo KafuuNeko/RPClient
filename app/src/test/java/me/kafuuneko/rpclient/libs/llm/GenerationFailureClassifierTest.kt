@@ -25,6 +25,10 @@ class GenerationFailureClassifierTest {
             "quota_exceeded" to GenerationFailure.RateLimited,
             "resource_exhausted" to GenerationFailure.RateLimited,
             "too_many_requests" to GenerationFailure.RateLimited,
+            "content_policy" to GenerationFailure.ContentPolicy,
+            "content_policy_violation" to GenerationFailure.ContentPolicy,
+            "content_filter" to GenerationFailure.ContentPolicy,
+            "moderation_blocked" to GenerationFailure.ContentPolicy,
         )
         // 同时覆盖既有服务商和 Interactions，避免新增分类破坏原有错误提示。
         codes.forEach { (code, expected) ->
@@ -133,6 +137,54 @@ class GenerationFailureClassifierTest {
         assertEquals(GenerationFailure.HttpFailure(500), classifyGenerationFailure(error))
     }
 
+    /** HTTP 400/422 携带结构化内容政策错误码时归类为内容政策拒绝，普通 400 或 5xx 保持原状态码分类。 */
+    @Test
+    fun classifiesStructuredContentPolicyHttpRejectionsWithoutLeakingText() {
+        val contentPolicyCases = listOf(
+            LLMHttpStatusException(
+                statusCode = 400,
+                responseDetail = """{"error":{"code":"content_policy","message":"blocked"}}""",
+            ),
+            LLMHttpStatusException(
+                statusCode = 400,
+                responseDetail = """{"error":{"type":"CONTENT_POLICY_VIOLATION","message":"blocked"}}""",
+            ),
+            LLMHttpStatusException(
+                statusCode = 422,
+                responseDetail = """{"code":"moderation_blocked"}""",
+            ),
+        )
+        contentPolicyCases.forEach { error ->
+            assertEquals(GenerationFailure.ContentPolicy, classifyGenerationFailure(error))
+        }
+
+        // 非结构化文案提及、非内容政策错误码或 5xx 错误不得误判为内容政策拒绝。
+        assertEquals(
+            GenerationFailure.HttpFailure(400),
+            classifyGenerationFailure(
+                LLMHttpStatusException(
+                    statusCode = 400,
+                    responseDetail = """{"error":{"code":"invalid_request_error","message":"content_policy text"}}""",
+                ),
+            ),
+        )
+        assertEquals(
+            GenerationFailure.HttpFailure(400),
+            classifyGenerationFailure(
+                LLMHttpStatusException(statusCode = 400, responseDetail = "not json"),
+            ),
+        )
+        assertEquals(
+            GenerationFailure.HttpFailure(500),
+            classifyGenerationFailure(
+                LLMHttpStatusException(
+                    statusCode = 500,
+                    responseDetail = """{"error":{"code":"content_policy"}}""",
+                ),
+            ),
+        )
+    }
+
     @Test
     fun cancellationIsNotAUserVisibleFailure() {
         assertNull(classifyGenerationFailure(CancellationException("cancelled")))
@@ -181,8 +233,10 @@ class GenerationFailureClassifierTest {
             )
         }
 
-        // 附件损坏、缺失或数量体积超限仅提示关闭，由用户直接调整消息或附件。
+        // 附件损坏、缺失、数量体积超限或内容政策拒绝仅提示关闭，由用户直接调整消息内容。
         val dismissOnly = listOf(
+            GenerationFailure.ContentPolicy,
+        ) + listOf(
             ImageRequestFailure.Missing,
             ImageRequestFailure.InvalidImage,
             ImageRequestFailure.TooLarge,

@@ -623,6 +623,7 @@
     <string name="credential_replace">替换</string>
     <string name="credential_clear">清除</string>
     <string name="credential_undo_change">撤销修改</string>
+    <string name="credential_create_api_key">创建 API Key</string>
     <string name="api_key_editor_title">设置 API Key</string>
     <string name="custom_headers_editor_title">设置自定义请求头</string>
     <string name="credential_editor_privacy_note">确认前，此值只存在于当前编辑框中；关闭对话框会丢弃未确认输入。</string>
@@ -937,6 +938,8 @@
     <string name="generation_error_forbidden_named">“%1$s”配置的模型服务拒绝了这次请求。</string>
     <string name="generation_error_rate_limited">模型服务当前繁忙，请稍后重试。</string>
     <string name="generation_error_rate_limited_named">“%1$s”配置的模型服务当前繁忙，请稍后重试。</string>
+    <string name="generation_error_content_policy">模型服务因内容政策拒绝了本次请求，请调整消息内容后重试。</string>
+    <string name="generation_error_content_policy_named">“%1$s”配置的模型服务因内容政策拒绝了本次请求，请调整消息内容后重试。</string>
     <string name="generation_error_request_failed_named">“%1$s”配置的模型请求失败。</string>
     <string name="generation_error_http">模型服务返回 HTTP %1$d。</string>
     <string name="generation_error_http_named">“%1$s”配置的模型服务返回 HTTP %2$d。</string>

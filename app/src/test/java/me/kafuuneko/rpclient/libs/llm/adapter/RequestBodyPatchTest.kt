@@ -193,6 +193,27 @@ class RequestBodyPatchTest {
         )
     }
 
+    /** TrueOpen 默认模板合并会话路由键、思考预算与模板开关字段。 */
+    @Test
+    fun mergesDefaultTrueOpenPatchWithRoutingSessionAndThinkingControls() {
+        val merged = JsonParser.parseString(
+            mergeRequestBodyJson(
+                baseJson = """{"model":"huihui-ai/huihui-qwen3.8-27b-abliterated","stream":true}""",
+                patchJson = DEFAULT_TRUEOPEN_REQUEST_BODY_PATCH_JSON,
+                protectedPaths = protectedRequestBodyPaths(LLMProviderProtocol.OpenAICompatible),
+                systemVariables = mapOf(
+                    LLM_REQUEST_VARIABLE_ROUTING_SESSION_ID to JsonPrimitive("session-trueopen"),
+                ),
+            ),
+        ).asJsonObject
+
+        assertEquals("session-trueopen", merged.get("prompt_cache_key").asString)
+        assertEquals(2048, merged.get("thinking_token_budget").asInt)
+        assertTrue(
+            merged.getAsJsonObject("chat_template_kwargs").get("enable_thinking").asBoolean,
+        )
+    }
+
     @Test
     fun resolvesExactSystemVariableWithoutSubstringSubstitution() {
         val result = JsonParser.parseString(

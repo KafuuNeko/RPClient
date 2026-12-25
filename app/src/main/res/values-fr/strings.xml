@@ -860,6 +860,7 @@
     <string name="credential_replace">Remplacer</string>
     <string name="credential_clear">Effacer</string>
     <string name="credential_undo_change">Annuler la modification</string>
+    <string name="credential_create_api_key">Créer une clé API</string>
     <string name="api_key_editor_title">Définir la clé API</string>
     <string name="custom_headers_editor_title">Définir les en-têtes de requête personnalisés</string>
     <string name="credential_editor_privacy_note">Cette valeur reste uniquement dans l’éditeur actuel jusqu’à sa confirmation. Quittez cette boîte de dialogue pour supprimer la saisie non confirmée.</string>
@@ -873,6 +874,8 @@
     <string name="generation_error_forbidden_named">Le service de modèle de la configuration « %1$s » a refusé cette requête.</string>
     <string name="generation_error_rate_limited">Le service de modèle est occupé. Réessayez plus tard.</string>
     <string name="generation_error_rate_limited_named">Le service de modèle de la configuration « %1$s » est occupé. Réessayez plus tard.</string>
+    <string name="generation_error_content_policy">Le service de modèle a refusé cette requête en raison de sa politique de contenu. Modifiez votre message et réessayez.</string>
+    <string name="generation_error_content_policy_named">Le service de modèle de la configuration « %1$s » a refusé cette requête en raison de sa politique de contenu. Modifiez votre message et réessayez.</string>
     <string name="generation_error_request_failed_named">La requête au modèle de la configuration « %1$s » a échoué.</string>
     <string name="generation_error_http">Le service de modèle a renvoyé HTTP %1$d.</string>
     <string name="generation_error_http_named">Le service de modèle de la configuration « %1$s » a renvoyé HTTP %2$d.</string>

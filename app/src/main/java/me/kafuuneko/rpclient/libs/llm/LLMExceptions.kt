@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.llm
 
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
@@ -74,6 +76,8 @@ sealed class GenerationFailure {
 
     data object RateLimited : GenerationFailure()
 
+    data object ContentPolicy : GenerationFailure()
+
     data class HttpFailure(val statusCode: Int) : GenerationFailure()
 
     data object RequestFailure : GenerationFailure()
@@ -141,10 +145,11 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
         )
 
         // 服务端错误只使用稳定的状态码和已知错误码，避免透传响应中的诊断信息。
-        is LLMHttpStatusException -> when (throwable.statusCode) {
-            401 -> GenerationFailure.Unauthorized
-            403 -> GenerationFailure.Forbidden
-            429 -> GenerationFailure.RateLimited
+        is LLMHttpStatusException -> when {
+            throwable.statusCode == 401 -> GenerationFailure.Unauthorized
+            throwable.statusCode == 403 -> GenerationFailure.Forbidden
+            throwable.statusCode == 429 -> GenerationFailure.RateLimited
+            throwable.isContentPolicyRejection() -> GenerationFailure.ContentPolicy
             else -> GenerationFailure.HttpFailure(throwable.statusCode)
         }
 
@@ -152,6 +157,7 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
             "invalid_api_key", "authentication_error", "authentication", "unauthenticated" -> GenerationFailure.Unauthorized
             "permission_denied" -> GenerationFailure.Forbidden
             "rate_limit_exceeded", "insufficient_quota", "quota_exceeded", "resource_exhausted", "too_many_requests" -> GenerationFailure.RateLimited
+            in CONTENT_POLICY_ERROR_CODES -> GenerationFailure.ContentPolicy
             else -> GenerationFailure.RequestFailure
         }
 
@@ -173,3 +179,33 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
 }
 
 private const val MaxReportedTokenCount = 100_000_000
+
+private val CONTENT_POLICY_ERROR_CODES = setOf(
+    "content_policy",
+    "content_policy_violation",
+    "content_filter",
+    "content_filtered",
+    "moderation_blocked",
+    "safety_violation",
+)
+
+/** 仅根据 HTTP 400/422 响应中的结构化错误码识别内容政策拒绝，不读取或透传原始消息正文。 */
+private fun LLMHttpStatusException.isContentPolicyRejection(): Boolean {
+    if (statusCode != 400 && statusCode != 422) return false
+    if (responseDetail.isBlank()) return false
+    val payload = runCatching {
+        JsonParser.parseString(responseDetail).takeIf { it.isJsonObject }?.asJsonObject
+    }.getOrNull() ?: return false
+    val errorObject = payload.get("error")?.takeIf { it.isJsonObject }?.asJsonObject
+    val errorCodes = listOfNotNull(
+        errorObject?.primitiveStringOrNull("code"),
+        errorObject?.primitiveStringOrNull("type"),
+        payload.primitiveStringOrNull("code"),
+    )
+    return errorCodes.any { code -> code.trim().lowercase() in CONTENT_POLICY_ERROR_CODES }
+}
+
+private fun JsonObject.primitiveStringOrNull(name: String): String? {
+    val element = get(name) ?: return null
+    return element.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+}

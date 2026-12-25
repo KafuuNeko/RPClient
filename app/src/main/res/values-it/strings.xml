@@ -608,6 +608,7 @@ Non riusciti: %2$d</string>
     <string name="credential_replace">Sostituisci</string>
     <string name="credential_clear">Cancella</string>
     <string name="credential_undo_change">Annulla modifica</string>
+    <string name="credential_create_api_key">Crea chiave API</string>
     <string name="api_key_editor_title">Imposta chiave API</string>
     <string name="custom_headers_editor_title">Imposta intestazioni di richiesta personalizzate</string>
     <string name="credential_editor_privacy_note">Questo valore rimane solo nell\'editor corrente finché non lo confermi. Esci da questa finestra per ignorare l\'input non confermato.</string>
@@ -927,6 +928,8 @@ Non riusciti: %2$d</string>
     <string name="generation_error_forbidden_named">Il servizio modelli per la configurazione "%1$s" ha negato questa richiesta.</string>
     <string name="generation_error_rate_limited">Il servizio modelli è occupato. Riprova più tardi.</string>
     <string name="generation_error_rate_limited_named">Il servizio modelli per la configurazione "%1$s" è occupato. Riprova più tardi.</string>
+    <string name="generation_error_content_policy">Il servizio modelli ha rifiutato questa richiesta per violazione delle norme sui contenuti. Modifica il messaggio e riprova.</string>
+    <string name="generation_error_content_policy_named">Il servizio modelli per la configurazione "%1$s" ha rifiutato questa richiesta per violazione delle norme sui contenuti. Modifica il messaggio e riprova.</string>
     <string name="generation_error_request_failed_named">La richiesta al modello per la configurazione "%1$s" non è riuscita.</string>
     <string name="generation_error_http">Il servizio modelli ha restituito HTTP %1$d.</string>
     <string name="generation_error_http_named">Il servizio modelli per la configurazione "%1$s" ha restituito HTTP %2$d.</string>

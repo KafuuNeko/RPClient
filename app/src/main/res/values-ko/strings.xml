@@ -858,6 +858,7 @@
     <string name="credential_replace">교체</string>
     <string name="credential_clear">지우기</string>
     <string name="credential_undo_change">변경 취소</string>
+    <string name="credential_create_api_key">API 키 만들기</string>
     <string name="api_key_editor_title">API 키 설정</string>
     <string name="custom_headers_editor_title">사용자 지정 요청 헤더 설정</string>
     <string name="credential_editor_privacy_note">이 값은 확정할 때까지 현재 편집기에만 유지됩니다. 이 대화상자를 닫으면 확정하지 않은 입력이 삭제됩니다.</string>
@@ -871,6 +872,8 @@
     <string name="generation_error_forbidden_named">“%1$s” 모델 설정의 서비스가 이 요청을 거부했습니다.</string>
     <string name="generation_error_rate_limited">모델 서비스가 혼잡합니다. 나중에 다시 시도하세요.</string>
     <string name="generation_error_rate_limited_named">“%1$s” 모델 설정의 서비스가 혼잡합니다. 나중에 다시 시도하세요.</string>
+    <string name="generation_error_content_policy">콘텐츠 정책에 따라 모델 서비스가 이 요청을 거부했습니다. 메시지 내용을 조정한 후 다시 시도하세요.</string>
+    <string name="generation_error_content_policy_named">“%1$s” 모델 설정의 서비스가 콘텐츠 정책에 따라 이 요청을 거부했습니다. 메시지 내용을 조정한 후 다시 시도하세요.</string>
     <string name="generation_error_request_failed_named">“%1$s” 모델 설정의 요청에 실패했습니다.</string>
     <string name="generation_error_http">모델 서비스가 HTTP %1$d을 반환했습니다.</string>
     <string name="generation_error_http_named">“%1$s” 모델 설정의 서비스가 HTTP %2$d을 반환했습니다.</string>

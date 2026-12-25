@@ -624,6 +624,7 @@ Gagal: %2$d</string>
     <string name="credential_replace">Ganti</string>
     <string name="credential_clear">Hapus</string>
     <string name="credential_undo_change">Urungkan perubahan</string>
+    <string name="credential_create_api_key">Buat kunci API</string>
     <string name="api_key_editor_title">Atur kunci API</string>
     <string name="custom_headers_editor_title">Atur header permintaan kustom</string>
     <string name="credential_editor_privacy_note">Nilai ini hanya berada di editor saat ini hingga Anda mengonfirmasinya. Tinggalkan dialog ini untuk membuang input yang belum dikonfirmasi.</string>
@@ -950,6 +951,8 @@ Gagal: %2$d</string>
     <string name="generation_error_forbidden_named">Layanan model untuk konfigurasi “%1$s” menolak permintaan ini.</string>
     <string name="generation_error_rate_limited">Layanan model sedang sibuk. Coba lagi nanti.</string>
     <string name="generation_error_rate_limited_named">Layanan model untuk konfigurasi “%1$s” sedang sibuk. Coba lagi nanti.</string>
+    <string name="generation_error_content_policy">Layanan model menolak permintaan ini berdasarkan kebijakan kontennya. Sesuaikan pesan Anda lalu coba lagi.</string>
+    <string name="generation_error_content_policy_named">Layanan model untuk konfigurasi “%1$s” menolak permintaan ini berdasarkan kebijakan kontennya. Sesuaikan pesan Anda lalu coba lagi.</string>
     <string name="generation_error_request_failed_named">Permintaan model untuk konfigurasi “%1$s” gagal.</string>
     <string name="generation_error_http">Layanan model mengembalikan HTTP %1$d.</string>
     <string name="generation_error_http_named">Layanan model untuk konfigurasi “%1$s” mengembalikan HTTP %2$d.</string>

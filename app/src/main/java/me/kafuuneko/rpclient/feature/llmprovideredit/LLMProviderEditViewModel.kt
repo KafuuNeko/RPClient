@@ -38,6 +38,7 @@ import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
 import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.mayRequireLocalNetworkAccess
+import me.kafuuneko.rpclient.libs.llm.resolveKnownProviderApiKeyUrl
 import me.kafuuneko.rpclient.libs.llm.adapter.CLIENT_IMAGE_OPTIONS_KEY
 import me.kafuuneko.rpclient.libs.llm.adapter.hasValidOpenRouterRoutingPreferences
 import me.kafuuneko.rpclient.libs.llm.adapter.validateRequestBodyPatch
@@ -110,6 +111,7 @@ class LLMProviderEditViewModel :
             form = form,
             showImageTokenEstimator = form.canEstimateImages(),
             localNetworkBannerState = form.toLocalNetworkBannerState(mLocalNetworkAccess),
+            canCreateApiKey = form.resolveApiKeyCreationUrl() != null,
             requestExtensionsState = form.toRequestExtensionsState(),
         ).setup()
     }
@@ -311,6 +313,14 @@ class LLMProviderEditViewModel :
     /** 弹出 API Key 凭据编辑弹窗。 */
     @UiIntentObserver(LLMProviderEditUiIntent.ShowApiKeyEditor::class)
     private fun onShowApiKeyEditor() = showDialog(LLMProviderEditDialogState.ApiKeyEditor)
+
+    /** 打开当前已知官方服务商的 API Key 创建页；自定义地址或已有密钥时不执行跳转。 */
+    @UiIntentObserver(LLMProviderEditUiIntent.OpenApiKeyCreation::class)
+    private fun onOpenApiKeyCreation() {
+        val state = getOrNull<LLMProviderEditUiState.Normal>() ?: return
+        val url = state.form.resolveApiKeyCreationUrl() ?: return
+        LLMProviderEditViewEvent.OpenExternalUrl(url).tryEmit()
+    }
 
     /** 确认替换为新的 API Key。 */
     @UiIntentObserver(LLMProviderEditUiIntent.ConfirmApiKeyReplacement::class)
@@ -826,6 +836,7 @@ class LLMProviderEditViewModel :
             form = updatedForm,
             showImageTokenEstimator = updatedForm.canEstimateImages(),
             localNetworkBannerState = updatedForm.toLocalNetworkBannerState(mLocalNetworkAccess),
+            canCreateApiKey = updatedForm.resolveApiKeyCreationUrl() != null,
             requestExtensionsState = updatedForm.toRequestExtensionsState(),
             testState = LLMProviderEditTestState.None,
             modelCatalogState = if (invalidateModelCatalog) {
@@ -847,6 +858,17 @@ class LLMProviderEditViewModel :
         ),
         localNetworkAccess = access,
     )
+
+    /** 仅在当前配置尚未填写 API Key 且 Base URL 命中已知官方主机时返回创建页地址。 */
+    private fun LLMProviderEditForm.resolveApiKeyCreationUrl(): String? {
+        val isApiKeyEmpty = when (apiKeyEditMode) {
+            CredentialEditMode.KeepExisting -> !hasExistingApiKey
+            CredentialEditMode.Replace -> false
+            CredentialEditMode.Clear -> true
+        }
+        if (!isApiKeyEmpty) return null
+        return resolveKnownProviderApiKeyUrl(baseUrl)
+    }
 
     /** 从当前目录查找所选模型的元数据，作为预算输入框旁的建议。 */
     private fun catalogContextLimitState(

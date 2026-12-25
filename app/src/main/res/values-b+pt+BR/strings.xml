@@ -624,6 +624,7 @@ Falhas: %2$d</string>
     <string name="credential_replace">Substituir</string>
     <string name="credential_clear">Limpar</string>
     <string name="credential_undo_change">Desfazer alteração</string>
+    <string name="credential_create_api_key">Criar chave de API</string>
     <string name="api_key_editor_title">Definir chave de API</string>
     <string name="custom_headers_editor_title">Definir cabeçalhos de requisição personalizados</string>
     <string name="credential_editor_privacy_note">Este valor permanece apenas no editor atual até você confirmá-lo. Saia desta caixa de diálogo para descartar a entrada não confirmada.</string>
@@ -951,6 +952,8 @@ Falhas: %2$d</string>
     <string name="generation_error_forbidden_named">O serviço de modelo para a configuração “%1$s” recusou esta requisição.</string>
     <string name="generation_error_rate_limited">O serviço de modelo está ocupado. Tente novamente mais tarde.</string>
     <string name="generation_error_rate_limited_named">O serviço de modelo para a configuração “%1$s” está ocupado. Tente novamente mais tarde.</string>
+    <string name="generation_error_content_policy">O serviço de modelo recusou esta solicitação devido à política de conteúdo. Ajuste sua mensagem e tente novamente.</string>
+    <string name="generation_error_content_policy_named">O serviço de modelo para a configuração “%1$s” recusou esta solicitação devido à política de conteúdo. Ajuste sua mensagem e tente novamente.</string>
     <string name="generation_error_request_failed_named">A requisição de modelo para a configuração “%1$s” falhou.</string>
     <string name="generation_error_http">O serviço de modelo retornou HTTP %1$d.</string>
     <string name="generation_error_http_named">O serviço de modelo para a configuração “%1$s” retornou HTTP %2$d.</string>

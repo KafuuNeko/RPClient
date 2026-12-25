@@ -104,6 +104,7 @@ internal fun GenerationFailure.toFailureAction(): GenerationFailureAction = when
         ImageRequestFailure.TooMany -> GenerationFailureAction.DismissOnly
     }
 
+    GenerationFailure.ContentPolicy,
     GenerationFailure.ConversationBusy, GenerationFailure.AgentCostLimit, GenerationFailure.AgentContractChanged -> GenerationFailureAction.DismissOnly
 
     GenerationFailure.AgentProtocolFailure,
@@ -227,6 +228,10 @@ private fun GenerationFailure.toGenerationFailureMessage(
     GenerationFailure.RateLimited -> providerName?.let { text ->
         context.getString(R.string.generation_error_rate_limited_named, text)
     } ?: context.getString(R.string.generation_error_rate_limited)
+
+    GenerationFailure.ContentPolicy -> providerName?.let { text ->
+        context.getString(R.string.generation_error_content_policy_named, text)
+    } ?: context.getString(R.string.generation_error_content_policy)
 
     GenerationFailure.RequestFailure -> providerName?.let { text ->
         context.getString(R.string.generation_error_request_failed_named, text)

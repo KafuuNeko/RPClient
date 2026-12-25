@@ -13,6 +13,9 @@ import me.kafuuneko.rpclient.libs.room.repository.LLMRequestLogRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMTokenUsageRepository
 import okhttp3.OkHttpClient
 
+/** 推理模型长思考与长上下文预填充可能需要数百秒首字等待，生成链路读取超时按 600 秒配置。 */
+internal const val LLM_GENERATION_READ_TIMEOUT_SECONDS = 600L
+
 /**
  * 将持久化层的模型配置转换为对应协议的 [LLMClient]。
  *

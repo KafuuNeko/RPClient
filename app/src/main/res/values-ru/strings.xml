@@ -863,6 +863,7 @@
     <string name="credential_replace">Заменить</string>
     <string name="credential_clear">Удалить</string>
     <string name="credential_undo_change">Отменить изменение</string>
+    <string name="credential_create_api_key">Создать API-ключ</string>
     <string name="api_key_editor_title">Задать API-ключ</string>
     <string name="custom_headers_editor_title">Задать пользовательские заголовки запроса</string>
     <string name="credential_editor_privacy_note">Это значение хранится только в текущем редакторе до подтверждения. Закройте диалог, чтобы удалить неподтверждённый ввод.</string>
@@ -876,6 +877,8 @@
     <string name="generation_error_forbidden_named">Сервис модели из конфигурации «%1$s» отклонил этот запрос.</string>
     <string name="generation_error_rate_limited">Сервис модели занят. Повторите попытку позже.</string>
     <string name="generation_error_rate_limited_named">Сервис модели из конфигурации «%1$s» занят. Повторите попытку позже.</string>
+    <string name="generation_error_content_policy">Сервис модели отклонил запрос из-за политики в отношении контента. Измените сообщение и повторите попытку.</string>
+    <string name="generation_error_content_policy_named">Сервис модели из конфигурации «%1$s» отклонил запрос из-за политики в отношении контента. Измените сообщение и повторите попытку.</string>
     <string name="generation_error_request_failed_named">Запрос к модели из конфигурации «%1$s» завершился ошибкой.</string>
     <string name="generation_error_http">Сервис модели вернул HTTP %1$d.</string>
     <string name="generation_error_http_named">Сервис модели из конфигурации «%1$s» вернул HTTP %2$d.</string>

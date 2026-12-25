@@ -9,4 +9,10 @@ internal sealed class LLMProviderEditViewEvent : IViewEvent {
      * @param openSettings 系统无法再次询问权限时打开应用设置。
      */
     data class RequestLocalNetworkAccess(val openSettings: Boolean) : LLMProviderEditViewEvent()
+
+    /**
+     * 通过外部浏览器打开已知服务商的 API Key 创建页面。
+     * @param url 已知官方平台的固定创建页地址。
+     */
+    data class OpenExternalUrl(val url: String) : LLMProviderEditViewEvent()
 }

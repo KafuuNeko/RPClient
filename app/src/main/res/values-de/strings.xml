@@ -860,6 +860,7 @@
     <string name="credential_replace">Ersetzen</string>
     <string name="credential_clear">Löschen</string>
     <string name="credential_undo_change">Änderung rückgängig machen</string>
+    <string name="credential_create_api_key">API-Schlüssel erstellen</string>
     <string name="api_key_editor_title">API-Schlüssel festlegen</string>
     <string name="custom_headers_editor_title">Benutzerdefinierte Anfrage-Header festlegen</string>
     <string name="credential_editor_privacy_note">Dieser Wert bleibt nur bis zur Bestätigung im aktuellen Editor. Beim Verlassen dieses Dialogs wird die unbestätigte Eingabe verworfen.</string>
@@ -873,6 +874,8 @@
     <string name="generation_error_forbidden_named">Der Modelldienst der Konfiguration „%1$s“ hat diese Anfrage abgelehnt.</string>
     <string name="generation_error_rate_limited">Der Modelldienst ist ausgelastet. Versuche es später erneut.</string>
     <string name="generation_error_rate_limited_named">Der Modelldienst der Konfiguration „%1$s“ ist ausgelastet. Versuche es später erneut.</string>
+    <string name="generation_error_content_policy">Der Modelldienst hat diese Anfrage aufgrund seiner Inhaltsrichtlinie abgelehnt. Passe deine Nachricht an und versuche es erneut.</string>
+    <string name="generation_error_content_policy_named">Der Modelldienst der Konfiguration „%1$s“ hat diese Anfrage aufgrund seiner Inhaltsrichtlinie abgelehnt. Passe deine Nachricht an und versuche es erneut.</string>
     <string name="generation_error_request_failed_named">Die Modellanfrage der Konfiguration „%1$s“ ist fehlgeschlagen.</string>
     <string name="generation_error_http">Der Modelldienst hat HTTP %1$d zurückgegeben.</string>
     <string name="generation_error_http_named">Der Modelldienst der Konfiguration „%1$s“ hat HTTP %2$d zurückgegeben.</string>

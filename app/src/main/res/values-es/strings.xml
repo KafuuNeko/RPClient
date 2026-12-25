@@ -623,6 +623,7 @@
     <string name="credential_replace">Reemplazar</string>
     <string name="credential_clear">Borrar</string>
     <string name="credential_undo_change">Deshacer cambio</string>
+    <string name="credential_create_api_key">Crear clave de API</string>
     <string name="api_key_editor_title">Establecer clave de API</string>
     <string name="custom_headers_editor_title">Establecer encabezados personalizados</string>
     <string name="credential_editor_privacy_note">Este valor permanece únicamente en el editor actual hasta que lo confirme.</string>
@@ -950,6 +951,8 @@
     <string name="generation_error_forbidden_named">El servicio de modelo de la configuración «%1$s» denegó esta solicitud.</string>
     <string name="generation_error_rate_limited">El servicio de modelo está ocupado. Inténtelo más tarde.</string>
     <string name="generation_error_rate_limited_named">El servicio de modelo de la configuración «%1$s» está ocupado. Inténtelo más tarde.</string>
+    <string name="generation_error_content_policy">El servicio de modelo rechazó esta solicitud por su política de contenido. Ajuste su mensaje e inténtelo de nuevo.</string>
+    <string name="generation_error_content_policy_named">El servicio de modelo de la configuración «%1$s» rechazó esta solicitud por su política de contenido. Ajuste su mensaje e inténtelo de nuevo.</string>
     <string name="generation_error_request_failed_named">La solicitud de modelo de la configuración «%1$s» falló.</string>
     <string name="generation_error_http">El servicio de modelo devolvió el estado HTTP %1$d.</string>
     <string name="generation_error_http_named">El servicio de modelo de la configuración «%1$s» devolvió el estado HTTP %2$d.</string>

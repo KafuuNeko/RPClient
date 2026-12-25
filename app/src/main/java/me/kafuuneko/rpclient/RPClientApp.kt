@@ -77,6 +77,7 @@ import me.kafuuneko.rpclient.libs.json.JsonExportRepository
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMClientFactory
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
+import me.kafuuneko.rpclient.libs.llm.LLM_GENERATION_READ_TIMEOUT_SECONDS
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkPermissionStore
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogClientFactory
@@ -242,8 +243,12 @@ internal fun createAppModules() = module {
     single { Gson() }
 
     single {
+        // 生成链路共享基础连接池与日志拦截器，仅放宽读取超时以覆盖推理模型长思考等待。
+        val generationHttpClient = get<OkHttpClient>().newBuilder()
+            .readTimeout(timeout = LLM_GENERATION_READ_TIMEOUT_SECONDS, unit = TimeUnit.SECONDS)
+            .build()
         LLMClientFactory(
-            mOkHttpClient = get(),
+            mOkHttpClient = generationHttpClient,
             mLLMRequestLogRepository = get(),
             mLLMTokenUsageRepository = get(),
             mPromptTokenizerRegistry = get(),

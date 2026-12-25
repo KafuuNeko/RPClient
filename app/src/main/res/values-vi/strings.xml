@@ -624,6 +624,7 @@ Thất bại: %2$d</string>
     <string name="credential_replace">Thay thế</string>
     <string name="credential_clear">Xóa</string>
     <string name="credential_undo_change">Hoàn tác thay đổi</string>
+    <string name="credential_create_api_key">Tạo khóa API</string>
     <string name="api_key_editor_title">Thiết lập khóa API</string>
     <string name="custom_headers_editor_title">Thiết lập tiêu đề yêu cầu tùy chỉnh</string>
     <string name="credential_editor_privacy_note">Giá trị này chỉ tồn tại trong trình chỉnh sửa hiện tại cho đến khi bạn xác nhận. Đóng hộp thoại này để hủy bỏ nội dung chưa xác nhận.</string>
@@ -950,6 +951,8 @@ Thất bại: %2$d</string>
     <string name="generation_error_forbidden_named">Dịch vụ mô hình cho cấu hình "%1$s" đã từ chối yêu cầu này.</string>
     <string name="generation_error_rate_limited">Dịch vụ mô hình đang bận. Vui lòng thử lại sau.</string>
     <string name="generation_error_rate_limited_named">Dịch vụ mô hình cho cấu hình "%1$s" đang bận. Vui lòng thử lại sau.</string>
+    <string name="generation_error_content_policy">Dịch vụ mô hình đã từ chối yêu cầu này do chính sách nội dung. Vui lòng điều chỉnh tin nhắn và thử lại.</string>
+    <string name="generation_error_content_policy_named">Dịch vụ mô hình cho cấu hình "%1$s" đã từ chối yêu cầu này do chính sách nội dung. Vui lòng điều chỉnh tin nhắn và thử lại.</string>
     <string name="generation_error_request_failed_named">Yêu cầu mô hình cho cấu hình "%1$s" đã thất bại.</string>
     <string name="generation_error_http">Dịch vụ mô hình đã trả về lỗi HTTP %1$d.</string>
     <string name="generation_error_http_named">Dịch vụ mô hình cho cấu hình "%1$s" đã trả về HTTP %2$d.</string>

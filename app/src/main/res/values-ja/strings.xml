@@ -859,6 +859,7 @@
     <string name="credential_replace">置換</string>
     <string name="credential_clear">消去</string>
     <string name="credential_undo_change">変更を元に戻す</string>
+    <string name="credential_create_api_key">API キーを作成</string>
     <string name="api_key_editor_title">API キーを設定</string>
     <string name="custom_headers_editor_title">カスタムリクエストヘッダーを設定</string>
     <string name="credential_editor_privacy_note">この値は確定するまで現在のエディター内にのみ保持されます。このダイアログを閉じると、未確定の入力は破棄されます。</string>
@@ -872,6 +873,8 @@
     <string name="generation_error_forbidden_named">モデル設定「%1$s」のサービスがこのリクエストを拒否しました。</string>
     <string name="generation_error_rate_limited">モデルサービスが混雑しています。後でもう一度お試しください。</string>
     <string name="generation_error_rate_limited_named">モデル設定「%1$s」のサービスが混雑しています。後でもう一度お試しください。</string>
+    <string name="generation_error_content_policy">コンテンツポリシーにより、モデルサービスがこのリクエストを拒否しました。メッセージ内容を調整してもう一度お試しください。</string>
+    <string name="generation_error_content_policy_named">モデル設定「%1$s」のサービスは、コンテンツポリシーによりこのリクエストを拒否しました。メッセージ内容を調整してもう一度お試しください。</string>
     <string name="generation_error_request_failed_named">モデル設定「%1$s」のリクエストに失敗しました。</string>
     <string name="generation_error_http">モデルサービスが HTTP %1$d を返しました。</string>
     <string name="generation_error_http_named">モデル設定「%1$s」のサービスが HTTP %2$d を返しました。</string>

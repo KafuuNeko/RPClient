@@ -640,6 +640,7 @@
     <string name="credential_replace">Replace</string>
     <string name="credential_clear">Clear</string>
     <string name="credential_undo_change">Undo change</string>
+    <string name="credential_create_api_key">Create API key</string>
     <string name="api_key_editor_title">Set API key</string>
     <string name="custom_headers_editor_title">Set custom request headers</string>
     <string name="credential_editor_privacy_note">This value stays only in the current editor until you confirm it. Leave this dialog to discard the unconfirmed input.</string>
@@ -969,6 +970,8 @@
     <string name="generation_error_forbidden_named">The model service for configuration “%1$s” denied this request.</string>
     <string name="generation_error_rate_limited">The model service is busy. Try again later.</string>
     <string name="generation_error_rate_limited_named">The model service for configuration “%1$s” is busy. Try again later.</string>
+    <string name="generation_error_content_policy">The model service rejected this request under its content policy. Adjust your message and try again.</string>
+    <string name="generation_error_content_policy_named">The model service for configuration “%1$s” rejected this request under its content policy. Adjust your message and try again.</string>
     <string name="generation_error_request_failed_named">The model request for configuration “%1$s” failed.</string>
     <string name="generation_error_http">The model service returned HTTP %1$d.</string>
     <string name="generation_error_http_named">The model service for configuration “%1$s” returned HTTP %2$d.</string>

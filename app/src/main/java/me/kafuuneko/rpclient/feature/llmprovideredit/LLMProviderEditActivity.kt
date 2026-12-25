@@ -16,6 +16,7 @@ import me.kafuuneko.rpclient.libs.core.CoreActivityWithEvent
 import me.kafuuneko.rpclient.libs.core.IViewEvent
 import me.kafuuneko.rpclient.ui.permission.launchLocalNetworkAccessRequest
 import me.kafuuneko.rpclient.ui.permission.shouldShowLocalNetworkPermissionRationale
+import me.kafuuneko.rpclient.utils.safeOpenExternalUrl
 
 /** 模型配置创建与编辑页面宿主。 */
 class LLMProviderEditActivity : CoreActivityWithEvent() {
@@ -64,18 +65,19 @@ class LLMProviderEditActivity : CoreActivityWithEvent() {
     }
 
     /**
-     * 处理模型配置页发起的系统授权操作。
+     * 处理模型配置页发起的宿主操作（局域网授权与打开外部创建链接）。
      * @param viewEvent 当前需要执行的宿主操作。
      */
     override suspend fun onReceivedViewEvent(viewEvent: IViewEvent) {
-        if (viewEvent !is LLMProviderEditViewEvent.RequestLocalNetworkAccess) {
-            super.onReceivedViewEvent(viewEvent)
-            return
+        when (viewEvent) {
+            is LLMProviderEditViewEvent.RequestLocalNetworkAccess -> launchLocalNetworkAccessRequest(
+                openSettings = viewEvent.openSettings,
+                launcher = mLocalNetworkPermission,
+            )
+
+            is LLMProviderEditViewEvent.OpenExternalUrl -> safeOpenExternalUrl(url = viewEvent.url)
+            else -> super.onReceivedViewEvent(viewEvent)
         }
-        launchLocalNetworkAccessRequest(
-            openSettings = viewEvent.openSettings,
-            launcher = mLocalNetworkPermission,
-        )
     }
 
     companion object {

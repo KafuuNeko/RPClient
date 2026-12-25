@@ -43,6 +43,8 @@ sealed class LLMProviderEditUiIntent {
 
     data object ShowApiKeyEditor : LLMProviderEditUiIntent()
 
+    data object OpenApiKeyCreation : LLMProviderEditUiIntent()
+
     data class ConfirmApiKeyReplacement(val value: String) : LLMProviderEditUiIntent()
 
     data object ClearApiKey : LLMProviderEditUiIntent()
