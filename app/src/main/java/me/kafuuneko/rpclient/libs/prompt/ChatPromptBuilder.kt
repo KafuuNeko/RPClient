@@ -229,9 +229,11 @@ private class ChatPromptBuildSession(
         // 清洗历史消息推理块，并执行用户输入/AI 输出的 Prompt 阶段 Regex 处理
         val imageMessageIds =
             context.messageImages.keys + context.unavailableImages.keys + context.imageCaptions.keys
+        val sanitizedMessages = context.messages.sanitizeThinkBlocks(imageMessageIds)
         val historyMessages =
-            context.messages.sanitizeThinkBlocks(imageMessageIds).mapIndexed { index, message ->
-                val depth = context.messages.lastIndex - index
+            sanitizedMessages.mapIndexed { index, message ->
+                // 深度必须按过滤空思考消息后的实际上下文序列计算，避免最新消息深度偏移导致 maxDepth 失效。
+                val depth = sanitizedMessages.lastIndex - index
                 val result = when (message.source) {
                     ChatMessage.Source.User -> mRegexProcessor.applyPrompt(
                         input = message.content,

@@ -110,20 +110,18 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
         }
         // 不能用可展示思考摘要代替模型要求原样回传的签名块。
         if (calls.isNotEmpty() && blocks.any {
-                it.cleanString("type") == "thinking" && it.cleanString(
-                    "signature"
-                ).isEmpty()
+                it.cleanString("type") == "thinking" && it.stringFragment("signature").isEmpty()
             }) throw LLMToolProtocolException("missing_signature")
         return LLMToolTurn(
             blocks.filter { it.cleanString("type") == "text" }
-                .joinToString("") { it.cleanString("text") },
+                .joinToString("") { it.stringFragment("text") },
             calls,
             jsonArray(blocks),
             response.required("stop_reason"),
             response.cleanString("model").ifEmpty { model },
             response.anthropicUsage(),
             blocks.filter { it.cleanString("type") == "thinking" }
-                .joinToString("") { it.cleanString("thinking") }
+                .joinToString("") { it.stringFragment("thinking") }
         )
     }
 
@@ -152,10 +150,10 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
         override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
             val delta = data.objectOrNull("delta")
             return previews(
-                delta?.takeIf { it.cleanString("type") == "text_delta" }?.cleanString("text")
+                delta?.takeIf { it.cleanString("type") == "text_delta" }?.stringFragment("text")
                     .orEmpty(),
                 delta?.takeIf { it.cleanString("type") == "thinking_delta" }
-                    ?.cleanString("thinking").orEmpty(),
+                    ?.stringFragment("thinking").orEmpty(),
                 data.objectOrNull("content_block")
                     ?.cleanString("type") == "tool_use" || delta?.cleanString("type") == "input_json_delta"
             )
@@ -181,7 +179,9 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
                         ?: throw LLMToolProtocolException("missing_block")
                     mBlocks[index] = block
                     mOpen.add(index)
-                    if (block.cleanString("type") == "tool_use") mArguments[index] = StringBuilder()
+                    if (block.cleanString("type") in setOf("tool_use", "server_tool_use")) {
+                        mArguments[index] = StringBuilder()
+                    }
                 }
 
                 "content_block_delta" -> delta(data)
@@ -232,9 +232,9 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
                     if (buffer.length > 65_536) throw LLMToolProtocolException("arguments_too_large")
                 }
 
-                "text_delta" -> block.append("text", delta.cleanString("text"))
-                "thinking_delta" -> block.append("thinking", delta.cleanString("thinking"))
-                "signature_delta" -> block.append("signature", delta.cleanString("signature"))
+                "text_delta" -> block.append("text", delta.stringFragment("text"))
+                "thinking_delta" -> block.append("thinking", delta.stringFragment("thinking"))
+                "signature_delta" -> block.append("signature", delta.stringFragment("signature"))
             }
         }
 
@@ -248,7 +248,10 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
             if (!mTerminal || mOpen.isNotEmpty()) throw LLMToolProtocolException("stream_interrupted")
             mResponse.add("content", jsonArray(mBlocks.values))
             val turn = mCodec.decode(mResponse, model)
-            val buffers = mBlocks.keys.filter { it in mArguments }.map { mArguments.getValue(it) }
+            // 仅将客户端 tool_use 块的参数缓冲区与 turn.calls 对齐，避免托管 server_tool_use 导致下标错位。
+            val buffers = mBlocks.entries
+                .filter { (index, block) -> block.cleanString("type") == "tool_use" && index in mArguments }
+                .map { (index, _) -> mArguments.getValue(index) }
             return turn.copy(calls = turn.calls.mapIndexed { index, call ->
                 buffers[index].takeIf { it.isNotEmpty() }
                     ?.let { call.copy(arguments = it.toString()) } ?: call

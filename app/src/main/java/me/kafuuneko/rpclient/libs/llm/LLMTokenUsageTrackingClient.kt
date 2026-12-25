@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.llm
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import me.kafuuneko.rpclient.libs.llm.adapter.mergeWith
@@ -14,6 +15,7 @@ import me.kafuuneko.rpclient.libs.llm.model.outputForEstimate
 import me.kafuuneko.rpclient.libs.llm.model.LLMUsage
 import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
 import me.kafuuneko.rpclient.libs.prompt.model.PromptTokenizerStrategy
+import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.room.entity.LLMTokenUsageRecord
 import me.kafuuneko.rpclient.libs.room.entity.LLMTokenUsageSource
@@ -77,9 +79,7 @@ internal class LLMTokenUsageTrackingClient(
         streaming: Boolean,
         start: Long
     ) {
-        val tokenizer = mTokenizerRegistry.resolveForUsage(mProvider)
-        // 请求侧需要计算实际携带的工具与历史，回复侧只计算模型生成的内容。
-        val projection = ToolWireRequest.forTokenCount(mProvider, request, streaming)
+        // 仅在缺失服务端输入用量时惰性计算请求投影与本地分词，且整个统计过程纳入异常隔离。
         trySaveRecord(
             request = request.base,
             effectiveModel = turn.model,
@@ -87,8 +87,10 @@ internal class LLMTokenUsageTrackingClient(
             outputText = turn.outputForEstimate(),
             usage = turn.usage,
             startNanos = start,
-            inputEstimate = tokenizer.countText(projection)
-                .toLong() + tokenizer.countImages(request.images),
+            inputEstimate = { tokenizer ->
+                val projection = ToolWireRequest.forTokenCount(mProvider, request, streaming)
+                tokenizer.countText(projection).toLong() + tokenizer.countImages(request.images)
+            },
             runId = request.runId
         )
     }
@@ -160,47 +162,53 @@ internal class LLMTokenUsageTrackingClient(
         outputText: String,
         usage: LLMUsage?,
         startNanos: Long,
-        inputEstimate: Long? = null,
+        inputEstimate: ((PromptTokenizer) -> Long)? = null,
         runId: String? = null,
     ) {
-        val tokenizer =
-            mTokenizerRegistry.resolveForUsage(mProvider.copy(model = request.model?.takeIf { it.isNotBlank() }
-                ?: mProvider.model))
-        // 关闭服务端用量后不混用响应中的任何计数，确保两侧来源均为本地估算
-        val acceptedUsage = usage.takeIf { mProvider.useServerReportedUsage }
-        val reportedInput = acceptedUsage.reportedInputTokens()
-        val reportedOutput = acceptedUsage.reportedOutputTokens()
-        val input = reportedInput?.toLong()
-            ?: inputEstimate ?: tokenizer.countMessages(request.messages).toLong()
-        val output = reportedOutput?.toLong()
-            ?: tokenizer.countText(outputText).toLong()
-        val endpoint = mProvider.baseUrl.toHttpUrlOrNull()
-        val hasEstimate = reportedInput == null || reportedOutput == null
-        // 只记录 endpoint 的 Host 与端口，不保留路径、查询参数和可能的鉴权信息
-        val record = LLMTokenUsageRecord(
-            agentRunId = runId,
-            providerId = mProvider.providerId?.takeIf { it != 0L },
-            providerName = mProvider.name,
-            providerType = mProvider.providerType,
-            protocol = mProvider.protocol,
-            apiHost = endpoint?.host.orEmpty(),
-            apiPort = endpoint?.port ?: UNKNOWN_PORT,
-            requestedModel = request.model ?: mProvider.model,
-            effectiveModel = effectiveModel.ifBlank { request.model ?: mProvider.model },
-            isStreaming = isStreaming,
-            inputTokens = input,
-            outputTokens = output,
-            inputTokenSource = reportedInput.toSource(tokenizer.strategyForMessages(request.messages)),
-            outputTokenSource = reportedOutput.toSource(tokenizer.strategy),
-            cachedInputTokens = acceptedUsage?.cachedPromptTokens?.coerceAtLeast(0)?.toLong(),
-            cacheCreationInputTokens = acceptedUsage?.cacheCreationPromptTokens?.coerceAtLeast(0)
-                ?.toLong(),
-            reasoningTokens = acceptedUsage?.reasoningTokens?.coerceAtLeast(0)?.toLong(),
-            tokenizerName = tokenizer.name.takeIf { hasEstimate },
-            durationMs = ((System.nanoTime() - startNanos) / NANOS_PER_MILLISECOND)
-                .coerceAtLeast(0L),
-        )
-        runCatching { mRepository.saveRecord(record) }
+        // 估算与落库统一在隔离边界内执行，仅对外传播协程取消而不改写已成功的模型响应。
+        runCatching {
+            val tokenizer =
+                mTokenizerRegistry.resolveForUsage(mProvider.copy(model = request.model?.takeIf { it.isNotBlank() }
+                    ?: mProvider.model))
+            // 关闭服务端用量后不混用响应中的任何计数，确保两侧来源均为本地估算
+            val acceptedUsage = usage.takeIf { mProvider.useServerReportedUsage }
+            val reportedInput = acceptedUsage.reportedInputTokens()
+            val reportedOutput = acceptedUsage.reportedOutputTokens()
+            val input = reportedInput?.toLong()
+                ?: inputEstimate?.invoke(tokenizer)
+                ?: tokenizer.countMessages(request.messages).toLong()
+            val output = reportedOutput?.toLong()
+                ?: tokenizer.countText(outputText).toLong()
+            val endpoint = mProvider.baseUrl.toHttpUrlOrNull()
+            val hasEstimate = reportedInput == null || reportedOutput == null
+            // 只记录 endpoint 的 Host 与端口，不保留路径、查询参数和可能的鉴权信息
+            val record = LLMTokenUsageRecord(
+                agentRunId = runId,
+                providerId = mProvider.providerId?.takeIf { it != 0L },
+                providerName = mProvider.name,
+                providerType = mProvider.providerType,
+                protocol = mProvider.protocol,
+                apiHost = endpoint?.host.orEmpty(),
+                apiPort = endpoint?.port ?: UNKNOWN_PORT,
+                requestedModel = request.model ?: mProvider.model,
+                effectiveModel = effectiveModel.ifBlank { request.model ?: mProvider.model },
+                isStreaming = isStreaming,
+                inputTokens = input,
+                outputTokens = output,
+                inputTokenSource = reportedInput.toSource(tokenizer.strategyForMessages(request.messages)),
+                outputTokenSource = reportedOutput.toSource(tokenizer.strategy),
+                cachedInputTokens = acceptedUsage?.cachedPromptTokens?.coerceAtLeast(0)?.toLong(),
+                cacheCreationInputTokens = acceptedUsage?.cacheCreationPromptTokens?.coerceAtLeast(0)
+                    ?.toLong(),
+                reasoningTokens = acceptedUsage?.reasoningTokens?.coerceAtLeast(0)?.toLong(),
+                tokenizerName = tokenizer.name.takeIf { hasEstimate },
+                durationMs = ((System.nanoTime() - startNanos) / NANOS_PER_MILLISECOND)
+                    .coerceAtLeast(0L),
+            )
+            mRepository.saveRecord(record)
+        }.onFailure { error ->
+            if (error is CancellationException) throw error
+        }
     }
 
     private fun LLMUsage?.reportedInputTokens(): Int? {

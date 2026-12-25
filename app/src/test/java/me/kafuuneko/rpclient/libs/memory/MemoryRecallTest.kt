@@ -92,6 +92,20 @@ class MemoryRecallTest {
         )
     }
 
+    /** 多语种 CJK 脚本与扩展汉字按码点分词，不依赖 JVM 特有正则脚本前缀。 */
+    @Test
+    fun termsSupportMultiScriptCjkAndSupplementalHan() {
+        val tokens = MemoryRetriever.terms("𠮷野 さくら カタカナ 한글 alpha2 x")
+        assertTrue("𠮷" in tokens)
+        assertTrue("野" in tokens)
+        assertTrue("𠮷野" in tokens)
+        assertTrue("さく" in tokens)
+        assertTrue("カタ" in tokens)
+        assertTrue("한글" in tokens)
+        assertTrue("alpha2" in tokens)
+        assertFalse("x" in tokens)
+    }
+
     /** 同样命中时短精准事实优先，重复词不加分，置顶和重要度只在既定层级内生效。 */
     @Test
     fun lengthNormalizationFavorsFocusedFactsOverVerboseMemories() {

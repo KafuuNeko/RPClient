@@ -119,7 +119,7 @@ fun ImageSendLayout(
                     )
                 }
             }
-            CaptionDialogSwitch(
+            DialogSwitch(
                 state = uiState.captions,
                 emit = emit,
             )
@@ -280,7 +280,7 @@ private fun CaptionOptions(
 }
 
 @Composable
-private fun CaptionDialogSwitch(
+private fun DialogSwitch(
     state: ImageCaptionSettingsState,
     emit: ImageSendUiIntent.() -> Unit,
 ) {

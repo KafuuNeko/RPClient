@@ -319,6 +319,43 @@ class ChatPromptBuilderTest {
         assertEquals(listOf("prompt"), result.inspection.regexExecutions.map { it.scriptId })
     }
 
+    /** 过滤纯思考块消息后，最新消息的正则深度仍应保持为 0。 */
+    @Test
+    fun promptRegexDepthRemainsZeroForLatestMessageAfterThinkOnlyMessageDropped() {
+        val script = ScopedRegexScript(
+            script = RegexScript(
+                id = "latest-only",
+                scriptName = "Latest only",
+                findRegex = "/TARGET/g",
+                replaceString = "REPLACED",
+                placement = listOf(RegexPlacement.UserInput.value),
+                promptOnly = true,
+                maxDepth = 0,
+            ),
+            scope = RegexScriptScope.Global,
+        )
+
+        val result = builder.buildWithMetadata(
+            context = context(
+                messages = listOf(
+                    chatMessage(
+                        id = 1L,
+                        source = ChatMessage.Source.Char,
+                        content = "<think>hidden</think>",
+                    ),
+                    chatMessage(
+                        id = 2L,
+                        source = ChatMessage.Source.User,
+                        content = "Hello TARGET",
+                    ),
+                ),
+                regexScripts = listOf(script),
+            ),
+        )
+
+        assertTrue(result.request.messages.any { it.content == "Hello REPLACED" })
+    }
+
     @Test
     fun worldInfoPromptRegexDoesNotInvalidateStickySignature() {
         val entry = lorebookEntry(

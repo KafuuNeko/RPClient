@@ -88,7 +88,7 @@ fun MemoryCenterLayout(
 
         is MemoryCenterUiState.Normal -> {
             NormalView(state = state, emit = emit, avatars = avatars)
-            MemoryCenterDialogSwitch(
+            DialogSwitch(
                 dialog = state.dialog,
                 settings = state.settings,
                 emit = emit,

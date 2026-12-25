@@ -137,11 +137,11 @@ class GroupChatAgentRuntime(
         val persona = mPersonas.resolve(session)
         check(persona.id == input.personaId) { "Group persona changed" }
         val members = mGroups.getMembers(groupId).associateBy { it.character.id }
-        // 残缺回复只能由原作者原位重试。排队成员按恢复时的禁言状态筛选，不重新抽取顺序。
+        // 残缺回复只能由原作者原位重试。排队成员按恢复时的成员列表与禁言状态筛选，不重新抽取顺序。
         val speakers = buildList {
             if (retryCurrent || partialId != null) add(requireNotNull(members[input.characterId]) { "Group member removed" })
             for (id in input.remainingSpeakers) {
-                val member = requireNotNull(members[id]) { "Group member removed" }
+                val member = members[id] ?: continue
                 if (!member.relation.muted) add(member)
             }
         }

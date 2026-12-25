@@ -297,8 +297,9 @@ private class GroupChatPromptBuildSession(
         // 过滤推理块并对群聊历史消息执行 Regex 替换
         val imageMessageIds =
             context.messageImages.keys + context.unavailableImages.keys + context.imageCaptions.keys
+        val sanitizedHistory = sanitizeHistory(context.messages, imageMessageIds)
         val history =
-            sanitizeHistory(context.messages, imageMessageIds).mapIndexed { index, message ->
+            sanitizedHistory.mapIndexed { index, message ->
                 val source = when (message.source) {
                     GroupChatMessage.Source.User -> RegexMessageSource.User
                     GroupChatMessage.Source.Character -> RegexMessageSource.Character
@@ -309,7 +310,8 @@ private class GroupChatPromptBuildSession(
                     source = source,
                     scripts = context.regexScripts,
                     macros = mMacros.forMessage(message),
-                    depth = context.messages.lastIndex - index,
+                    // 深度必须基于过滤后的实际上下文序列，避免纯思考消息被移除后偏移最新消息深度。
+                    depth = sanitizedHistory.lastIndex - index,
                 )
                 regexHits += result.hits.map { it.copy(referenceId = message.id) }
                 regexErrors += result.errors

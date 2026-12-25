@@ -514,20 +514,7 @@ object RegexGroupMigration : Migration(6, 7) {
             )
         """.trimIndent()
         )
-        // 重建文件表时原样保留主键、哈希和类型，之后恢复查询索引。
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS `_new_files` (
-                `uuid` TEXT NOT NULL,
-                `hash` TEXT NOT NULL,
-                `mimeType` TEXT,
-                PRIMARY KEY(`uuid`)
-            )
-        """.trimIndent()
-        )
-        db.execSQL("INSERT INTO `_new_files` (`uuid`,`hash`,`mimeType`) SELECT `uuid`,`hash`,`mimeType` FROM `files`")
-        db.execSQL("DROP TABLE `files`")
-        db.execSQL("ALTER TABLE `_new_files` RENAME TO `files`")
+        // 文件表列结构未变，直接补充哈希查询索引即可，避免不必要地重建被外键引用的表。
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_files_hash` ON `files` (`hash`)")
     }
 }

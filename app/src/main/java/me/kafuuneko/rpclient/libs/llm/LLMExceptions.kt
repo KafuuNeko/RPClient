@@ -155,9 +155,14 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
             else -> GenerationFailure.RequestFailure
         }
 
-        is LLMRequestException -> if (throwable.cause is ImageRequestException || throwable.cause is LLMToolProtocolException) classifyGenerationFailure(
-            throwable.cause!!
-        ) else GenerationFailure.RequestFailure
+        is LLMRequestException -> {
+            val cause = throwable.cause
+            if (cause is ImageRequestException || cause is LLMToolProtocolException) {
+                classifyGenerationFailure(cause)
+            } else {
+                GenerationFailure.RequestFailure
+            }
+        }
 
         is IOException,
         is SecurityException -> GenerationFailure.Network

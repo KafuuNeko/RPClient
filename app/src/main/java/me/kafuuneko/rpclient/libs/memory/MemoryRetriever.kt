@@ -203,25 +203,76 @@ class MemoryRetriever(private val mRepository: MemoryRepository) {
                 .map { it.first }
         }
 
-        private val mWordPattern = Regex(
-            """([\p{IsHan}\p{IsHiragana}\p{IsKatakana}\p{IsHangul}]+)|[\p{L}\p{N}&&[^\p{IsHan}\p{IsHiragana}\p{IsKatakana}\p{IsHangul}]]+"""
-        )
         private const val COMMON_CJK_WORDS = "的了是在我你他她它着过吗呢吧啊和与也都就还"
+
+        /** 判断码点是否属于中日韩文字脚本，避免 Android 低版本 ICU4C 不支持 Java 正则 `\p{IsScript}` 前缀。 */
+        private fun isCjkScript(codePoint: Int): Boolean =
+            when (Character.UnicodeScript.of(codePoint)) {
+                Character.UnicodeScript.HAN,
+                Character.UnicodeScript.HIRAGANA,
+                Character.UnicodeScript.KATAKANA,
+                Character.UnicodeScript.HANGUL -> true
+
+                else -> false
+            }
+
+        /** 与 Unicode `\p{L}\p{N}` 等价的字母数字判定，跨桌面 JVM 与 Android 全版本行为一致。 */
+        private fun isWordCodePoint(codePoint: Int): Boolean =
+            when (Character.getType(codePoint).toByte()) {
+                Character.UPPERCASE_LETTER,
+                Character.LOWERCASE_LETTER,
+                Character.TITLECASE_LETTER,
+                Character.MODIFIER_LETTER,
+                Character.OTHER_LETTER,
+                Character.DECIMAL_DIGIT_NUMBER,
+                Character.LETTER_NUMBER,
+                Character.OTHER_NUMBER -> true
+
+                else -> false
+            }
 
         /** 中日韩片段保留相邻双字及低权重实词单字，按码点切分以支持扩展汉字。 */
         internal fun terms(text: String): Set<String> {
             val normalized = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
             return buildSet {
-                mWordPattern.findAll(normalized).forEach { match ->
-                    val cjk = match.groups[1]?.value
-                    if (cjk == null) {
-                        if (match.value.length > 1) add(match.value)
-                    } else {
-                        val units = cjk.codePoints().toArray().map { String(Character.toChars(it)) }
-                        addAll(units.filterNot { it in COMMON_CJK_WORDS })
-                        addAll(units.zipWithNext { left, right -> left + right })
+                val cjkRun = mutableListOf<String>()
+                val wordRun = StringBuilder()
+
+                // 产出当前连续中日韩片段的实词单字与相邻双字组合。
+                fun flushCjk() {
+                    if (cjkRun.isEmpty()) return
+                    addAll(cjkRun.filterNot { it in COMMON_CJK_WORDS })
+                    addAll(cjkRun.zipWithNext { left, right -> left + right })
+                    cjkRun.clear()
+                }
+
+                // 产出长度大于 1 的非中日韩词项，过滤拉丁单字符噪声。
+                fun flushWord() {
+                    if (wordRun.length > 1) add(wordRun.toString())
+                    wordRun.clear()
+                }
+
+                // 逐码点切分中日韩与普通字母数字片段，确保边界不粘连且支持扩展汉字。
+                normalized.codePoints().forEach { codePoint ->
+                    when {
+                        isCjkScript(codePoint) -> {
+                            flushWord()
+                            cjkRun.add(String(Character.toChars(codePoint)))
+                        }
+
+                        isWordCodePoint(codePoint) -> {
+                            flushCjk()
+                            wordRun.appendCodePoint(codePoint)
+                        }
+
+                        else -> {
+                            flushCjk()
+                            flushWord()
+                        }
                     }
                 }
+                flushCjk()
+                flushWord()
             }
         }
     }

@@ -108,10 +108,11 @@ internal fun JsonObject.append(field: String, text: String) {
     if (text.isNotEmpty()) addProperty(field, stringFragment(field) + text)
 }
 
-/** 参数兼容 JSON 字符串与原生对象，最终仍经严格对象解析器校验。 */
+/** 参数兼容 JSON 字符串与原生对象，显式 JSON null 视作缺省空对象，最终仍经严格对象解析器校验。 */
 internal fun JsonObject.callArguments(key: String): String =
-    get(key)?.let { if (it.isJsonPrimitive && it.asJsonPrimitive.isString) it.asString else it.toString() }
-        ?: "{}"
+    get(key)?.takeUnless { it.isJsonNull }?.let {
+        if (it.isJsonPrimitive && it.asJsonPrimitive.isString) it.asString else it.toString()
+    } ?: "{}"
 
 /** Responses 成功时也会携带 error 字段，只有非空错误才中止本轮。 */
 internal fun JsonObject.checkError() {

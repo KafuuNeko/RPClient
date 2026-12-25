@@ -350,7 +350,7 @@ internal class McpTransport(
             val call = mStreamClient.newCall(request)
             mStreamCall = call
 
-            // 在独立 IO 协程中读取长连接响应流，建连失败或流结束时统一唤醒等待方。
+            // 在独立 IO 协程中读取长连接响应流，建连失败或流结束时统一关闭会话并唤醒等待方。
             mScope.launch {
                 try {
                     val response = call.execute()
@@ -358,6 +358,8 @@ internal class McpTransport(
                     failAll(IOException("MCP SSE stream ended"))
                 } catch (error: Exception) {
                     failAll(error)
+                } finally {
+                    mClosed.set(true)
                 }
             }
 
@@ -399,6 +401,11 @@ internal class McpTransport(
             val pending = if (idKey != null) CompletableDeferred<JsonObject>() else null
             if (idKey != null && pending != null) {
                 mPending[idKey] = pending
+                // 写入等待表后复核关闭标记，消除与断流清理之间的竞态窗口。
+                if (mClosed.get()) {
+                    mPending.remove(idKey)
+                    throw McpException(McpErrorCode.NetworkError)
+                }
             }
 
             try {
@@ -431,9 +438,11 @@ internal class McpTransport(
 
         /** 主动断开 SSE 长连接并唤醒全部挂起请求。 */
         override fun close() {
-            if (!mClosed.compareAndSet(false, true)) return
+            val wasOpen = mClosed.compareAndSet(false, true)
             mStreamCall?.cancel()
-            failAll(IOException("MCP SSE session closed"))
+            if (wasOpen) {
+                failAll(IOException("MCP SSE session closed"))
+            }
             mScope.cancel()
         }
 
@@ -605,6 +614,8 @@ internal class McpTransport(
         }
 
         private fun failAll(error: Throwable) {
+            // 断流或异常终止时先标记关闭，阻止上层复用已失效会话或挂起新请求。
+            mClosed.set(true)
             if (!mEndpointDeferred.isCompleted) {
                 mEndpointDeferred.completeExceptionally(error)
             }
@@ -797,10 +808,17 @@ internal class McpTransport(
             maxBytes: Int,
             onRequest: (JsonObject) -> Unit,
         ): JsonObject? {
-            // 先解析完整事件帧，再按消息标识交给等待中的请求。
+            // 先按协议安全解析完整事件帧，将非法 JSON 或非对象载荷统一映射为协议错误。
             if (payload.isBlank() || event !in setOf("", "message")) return null
-            val value =
-                AgentJson.parse(raw = payload, maxBytes = maxBytes, maxDepth = 48).asJsonObject
+            val parsed = runCatching {
+                AgentJson.parse(raw = payload, maxBytes = maxBytes, maxDepth = 48)
+            }.getOrElse { error ->
+                throw McpException(code = McpErrorCode.ProtocolError, cause = error)
+            }
+            if (!parsed.isJsonObject) {
+                throw McpException(McpErrorCode.ProtocolError)
+            }
+            val value = parsed.asJsonObject
             if (value.has("method") && value.has("id")) {
                 onRequest(value)
                 return null
@@ -815,8 +833,12 @@ internal class McpTransport(
             if (source.exhausted()) return null
             return try {
                 source.readUtf8LineStrict(limit)
-            } catch (error: EOFException) {
+            } catch (_: EOFException) {
                 val remaining = source.buffer.size
+                // Okio 单行超限同样抛出 EOFException，仅当流真正结束且未超限时返回末尾残余行。
+                if (remaining > limit || source.request(remaining + 1L)) {
+                    throw McpException(McpErrorCode.CatalogLimitExceeded)
+                }
                 if (remaining > 0L) source.readUtf8(remaining) else null
             }
         }

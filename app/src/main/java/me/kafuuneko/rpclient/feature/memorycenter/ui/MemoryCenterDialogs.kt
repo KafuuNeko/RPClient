@@ -28,7 +28,7 @@ import me.kafuuneko.rpclient.ui.widgets.RpSettingsValueTile
  * @param emit 提交弹窗交互意图
  */
 @Composable
-internal fun MemoryCenterDialogSwitch(
+internal fun DialogSwitch(
     dialog: MemoryCenterDialogState,
     settings: MemoryCenterSettingsState,
     emit: MemoryCenterUiIntent.() -> Unit,

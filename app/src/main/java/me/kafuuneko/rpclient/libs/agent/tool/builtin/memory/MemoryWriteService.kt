@@ -19,6 +19,7 @@ import me.kafuuneko.rpclient.libs.memory.MemoryKind
 import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
 import me.kafuuneko.rpclient.libs.memory.MemoryStatus
 import me.kafuuneko.rpclient.libs.memory.MemoryTable
+import me.kafuuneko.rpclient.libs.memory.MemoryWriteValidator
 import me.kafuuneko.rpclient.libs.room.entity.MemorySourceFields
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
@@ -116,6 +117,13 @@ class MemoryWriteService(
     ): LocalChangePlan {
         val proposal = arguments.deepCopy().apply { addProperty("operation", operation.id) }
         try {
+            // 提前拦截纯空白或超长正文，避免拖到最终回复提交事务中触发领域校验失败回滚。
+            if (operation == MemoryOperation.Upsert) {
+                val body = proposal["body"]?.takeUnless { it.isJsonNull }?.asString.orEmpty()
+                if (body.isBlank() || body.length > MemoryWriteValidator.MAX_BODY_LENGTH) {
+                    throw ToolPreparationException(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
+                }
+            }
             // 新建记忆先归一化表名和 0 版本等常见冗余参数，再进入证据与去重校验。
             if (operation == MemoryOperation.Upsert && !hasMemoryId(proposal)) {
                 normalizeNewMemoryIdentity(context, proposal)

@@ -307,6 +307,8 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
                 }
                 true
             }
+        }.onFailure { error ->
+            if (error is CancellationException) throw error
         }.getOrDefault(defaultValue = false)
         if (!persisted) {
             AppViewEvent.PopupToastMessageByResId(R.string.world_book_entry_update_failed).tryEmit()

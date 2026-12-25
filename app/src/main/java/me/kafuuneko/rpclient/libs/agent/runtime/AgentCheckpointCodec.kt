@@ -160,7 +160,8 @@ class AgentCheckpointCodec(
             personaId = saved.personaId,
             provider = provider,
             request = saved.request,
-            drafts = saved.drafts,
+            // Gson 反序列化跳过 @Transient 字段会留下 JVM null，显式重置避免集合哈希空指针。
+            drafts = saved.drafts.map { draft -> draft.copy(captionDependencies = emptySet()) },
             templates = templates.copy(
                 imageCaptionEnabled = saved.imageLayout != null,
                 values = templates.values.mapValues { (type, text) -> layout[type.key] ?: text },

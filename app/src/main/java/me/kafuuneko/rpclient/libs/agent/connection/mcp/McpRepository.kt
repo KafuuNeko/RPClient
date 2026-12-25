@@ -31,6 +31,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
+import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.httplog.HttpLogInterceptor
 import me.kafuuneko.rpclient.libs.room.AppDatabase
@@ -397,7 +398,7 @@ class McpRepository(
         ready
     }
 
-    /** 返回当前已发布的 MCP 工具句柄，供 [me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry] 统一编入目录。 */
+    /** 返回当前已发布的 MCP 工具句柄，供 [ToolRegistry] 统一编入目录。 */
     internal suspend fun tools(includeDisabled: Boolean = false): List<McpAgentTool> =
         withContext(Dispatchers.IO) {
             mMutex.withLock {

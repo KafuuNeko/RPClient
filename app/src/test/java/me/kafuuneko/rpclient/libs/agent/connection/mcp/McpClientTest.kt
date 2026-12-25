@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -877,6 +878,112 @@ class McpClientTest {
 
     private fun rpcResult(id: JsonElement, result: JsonObject): String =
         jsonObject("jsonrpc" to "2.0", "id" to id, "result" to result).toString()
+
+    /** 旧版 SSE 流断开后会话必须标记失活，避免后续调用复用死连接导致无限挂起。 */
+    @Test
+    fun legacySseDisconnectMarksClientInactiveInsteadOfHanging(): Unit = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = Executors.newCachedThreadPool()
+        val releaseStream = CountDownLatch(1)
+        var sseStream: OutputStream? = null
+        server.createContext("/sse") { exchange ->
+            exchange.responseHeaders.add("Content-Type", "text/event-stream")
+            exchange.sendResponseHeaders(200, 0)
+            val out = exchange.responseBody
+            sseStream = out
+            synchronized(out) {
+                out.write("event: endpoint\ndata: /messages\n\n".toByteArray())
+                out.flush()
+            }
+            releaseStream.await(5, TimeUnit.SECONDS)
+            runCatching { exchange.close() }
+        }
+        server.createContext("/messages") { exchange ->
+            exchange.use {
+                val msg = AgentJson.parse(
+                    raw = it.requestBody.bufferedReader().readText(),
+                    maxDepth = 32
+                ).asJsonObject
+                val method = msg.stringOrNull("method").orEmpty()
+                it.sendResponseHeaders(202, -1)
+                if (method == "initialize") {
+                    val result = jsonObject(
+                        "protocolVersion" to LEGACY_SSE_MCP,
+                        "serverInfo" to jsonObject("name" to "Legacy", "version" to "1.0"),
+                        "capabilities" to jsonObject("tools" to JsonObject()),
+                    )
+                    val out = requireNotNull(sseStream)
+                    synchronized(out) {
+                        out.write(
+                            "event: message\ndata: ${
+                                rpcResult(
+                                    msg["id"],
+                                    result
+                                )
+                            }\n\n".toByteArray()
+                        )
+                        out.flush()
+                    }
+                }
+            }
+        }
+        server.start()
+        try {
+            val binding = McpEndpoint.binding(
+                url = "http://127.0.0.1:${server.address.port}/sse",
+                bearer = "",
+                custom = "",
+                transport = McpTransportType.LegacySse,
+            )
+            val client = McpClient(McpEndpoint.decode(binding))
+            try {
+                client.connect()
+                assertTrue(client.isAlive)
+                // 服务端主动断开 SSE 流后，客户端必须迅速转为失活态。
+                releaseStream.countDown()
+                val deadline = System.currentTimeMillis() + 3000L
+                while (client.isAlive && System.currentTimeMillis() < deadline) {
+                    delay(20)
+                }
+                assertFalse(client.isAlive)
+            } finally {
+                client.close()
+            }
+        } finally {
+            releaseStream.countDown()
+            server.stop(0)
+        }
+    }
+
+    /** Streamable HTTP 遇到非法 JSON 或超长单行 SSE 帧时应返回结构化协议错误而非裸异常或截断数据。 */
+    @Test
+    fun streamableHttpRejectsMalformedJsonAndOversizedSseLine(): Unit = runBlocking {
+        // 非法 JSON 载荷必须映射为 ProtocolError，而非透传 IllegalArgumentException。
+        fixture(
+            reply = { exchange, _ ->
+                exchange.respond(
+                    text = "event: message\ndata: {broken\n\n",
+                    type = "text/event-stream",
+                )
+            },
+        ) { client ->
+            val error = runCatching { client.connect() }.exceptionOrNull()
+            assertTrue(error is McpException && error.code == McpErrorCode.ProtocolError)
+        }
+
+        // 单行超过本次响应上限时必须映射为 CatalogLimitExceeded，不能被当作正常 EOF 截断。
+        fixture(
+            reply = { exchange, _ ->
+                exchange.respond(
+                    text = "data: " + "a".repeat(MCP_LIMIT + 1024),
+                    type = "text/event-stream",
+                )
+            },
+        ) { client ->
+            val error = runCatching { client.connect() }.exceptionOrNull()
+            assertTrue(error is McpException && error.code == McpErrorCode.CatalogLimitExceeded)
+        }
+    }
 
     private fun tool() = jsonObject(
         "name" to "lookup",

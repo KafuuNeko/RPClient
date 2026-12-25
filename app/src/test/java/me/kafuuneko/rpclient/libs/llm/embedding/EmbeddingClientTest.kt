@@ -174,6 +174,9 @@ class EmbeddingClientTest {
         }
         mBody = """{"data":[$item]}"""
         assertEquals(VectorFailure.Dimension, failure { request(dimensions = 3) })
+        // 超过体积上限的非流式响应归类为无效响应，而非网络传输失败。
+        mBody = " ".repeat(4 * 1024 * 1024 + 64)
+        assertEquals(VectorFailure.InvalidResponse, failure { request(count = 1) })
     }
 
     /** 错误响应和重定向不会触发第二次提交。 */

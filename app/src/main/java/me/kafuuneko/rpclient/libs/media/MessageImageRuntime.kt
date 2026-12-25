@@ -483,7 +483,7 @@ class MessageImageRuntime(
      */
     suspend fun save(uuid: String, destination: Uri, prepared: PreparedFile? = null) {
         val copy: suspend (File) -> Unit = { original ->
-            val output = mContext.contentResolver.openOutputStream(destination)
+            val output = mContext.contentResolver.openOutputStream(destination, "wt")
                 ?: error("Could not save the image")
             output.use { target ->
                 original.inputStream().use { fileInputStream -> fileInputStream.copyTo(target) }

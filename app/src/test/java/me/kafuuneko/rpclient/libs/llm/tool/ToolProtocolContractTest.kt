@@ -970,6 +970,124 @@ class ToolProtocolContractTest {
         }
     }
 
+    /** Anthropic 流式保留字面量 null 文本与签名，并兼容托管工具块与客户端调用混排。 */
+    @Test
+    fun anthropicStreamPreservesLiteralNullFragmentsAndHostedToolBlocks() {
+        val stream = ToolWireRequest.codec(LLMProviderProtocol.AnthropicMessages).stream()
+        stream.accept(
+            "message_start",
+            parseObject("""{"message":{"model":"claude","usage":{"input_tokens":5}}}""")
+        )
+        // 思考与签名分片若恰好出现字面量 null 不能被过滤，否则会破坏续接校验签名。
+        stream.accept(
+            "content_block_start",
+            parseObject("""{"index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}""")
+        )
+        stream.accept(
+            "content_block_delta",
+            parseObject("""{"index":0,"delta":{"type":"thinking_delta","thinking":"null"}}""")
+        )
+        stream.accept(
+            "content_block_delta",
+            parseObject("""{"index":0,"delta":{"type":"signature_delta","signature":"null"}}""")
+        )
+        stream.accept("content_block_stop", parseObject("""{"index":0}"""))
+        // 托管工具块在前时不应触发 unexpected_arguments，也不应与客户端 tool_use 错位。
+        stream.accept(
+            "content_block_start",
+            parseObject("""{"index":1,"content_block":{"type":"server_tool_use","id":"srv_1","name":"web_search","input":{}}}""")
+        )
+        stream.accept(
+            "content_block_delta",
+            parseObject("""{"index":1,"delta":{"type":"input_json_delta","partial_json":"{\"q\":\"test\"}"}}""")
+        )
+        stream.accept("content_block_stop", parseObject("""{"index":1}"""))
+        stream.accept(
+            "content_block_start",
+            parseObject("""{"index":2,"content_block":{"type":"tool_use","id":"call_1","name":"lookup","input":{}}}""")
+        )
+        stream.accept(
+            "content_block_delta",
+            parseObject("""{"index":2,"delta":{"type":"input_json_delta","partial_json":"{\"city\":\"Tokyo\"}"}}""")
+        )
+        stream.accept("content_block_stop", parseObject("""{"index":2}"""))
+        stream.accept(
+            "content_block_start",
+            parseObject("""{"index":3,"content_block":{"type":"text","text":""}}""")
+        )
+        val preview = stream.preview(
+            "content_block_delta",
+            parseObject("""{"index":3,"delta":{"type":"text_delta","text":"null"}}""")
+        )
+        assertEquals(listOf(LLMToolStreamEvent.Preview("null")), preview)
+        stream.accept(
+            "content_block_delta",
+            parseObject("""{"index":3,"delta":{"type":"text_delta","text":"null"}}""")
+        )
+        stream.accept("content_block_stop", parseObject("""{"index":3}"""))
+        stream.accept(
+            "message_delta",
+            parseObject("""{"delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":3}}""")
+        )
+        stream.accept("message_stop", parseObject("""{}"""))
+
+        val turn = stream.finish("claude")
+        assertEquals("null", turn.content)
+        assertEquals("null", turn.reasoning)
+        assertEquals(1, turn.calls.size)
+        assertEquals("""{"city":"Tokyo"}""", turn.calls.single().arguments)
+        assertEquals("null", turn.continuation[0].asJsonObject["signature"].asString)
+    }
+
+    /** Gemini 代理返回显式 JSON null 布尔标记时安全按 false 处理，不抛出类型异常。 */
+    @Test
+    fun geminiToleratesExplicitNullThoughtAndContinuationFlags() {
+        val codec = ToolWireRequest.codec(LLMProviderProtocol.Gemini)
+        val reply = parseObject(
+            """{"candidates":[{"content":{"parts":[{"text":"hello","thought":null},{"functionCall":{"name":"lookup","args":null,"willContinue":null,"partialArgs":null}}]},"finishReason":"STOP"}]}"""
+        )
+        val turn = codec.decode(reply, "gemini")
+        assertEquals("hello", turn.content)
+        assertEquals("{}", turn.calls.single().arguments)
+        val events = codec.stream().preview(
+            "",
+            parseObject("""{"candidates":[{"content":{"parts":[{"text":"null","thought":null}]}}]}""")
+        )
+        assertEquals(listOf(LLMToolStreamEvent.Preview("null")), events)
+    }
+
+    /** Gemini Interactions 兼容 arguments 增量、终帧 null 参数回填以及失败状态中止。 */
+    @Test
+    fun geminiInteractionsHandlesArgumentsDeltaNullTerminalArgsAndFailureStatus() {
+        val codec = ToolWireRequest.codec(LLMProviderProtocol.GeminiInteractions)
+        val stream = codec.stream()
+        stream.accept(
+            "step.start",
+            parseObject("""{"index":0,"step":{"type":"function_call","id":"c1","name":"lookup"}}""")
+        )
+        stream.accept(
+            "step.delta",
+            parseObject("""{"index":0,"delta":{"type":"arguments","arguments_delta":"{\"city\":\"Kyoto\"}"}}""")
+        )
+        stream.accept("step.stop", parseObject("""{"index":0}"""))
+        stream.accept(
+            "interaction.requires_action",
+            parseObject("""{"interaction":{"status":"requires_action","steps":[{"type":"function_call","id":"c1","name":"lookup","arguments":null}]}}""")
+        )
+        val turn = stream.finish("gemini")
+        assertEquals("""{"city":"Kyoto"}""", turn.calls.single().arguments)
+
+        // status_update 上报 failed 或 cancelled 时必须立刻抛协议错误。
+        val failed = codec.stream()
+        val error = runCatching {
+            failed.accept(
+                "interaction.status_update",
+                parseObject("""{"status":"failed"}""")
+            )
+        }.exceptionOrNull()
+        assertTrue(error is LLMToolProtocolException && error.code == "provider_error")
+    }
+
     private fun provider(protocol: LLMProviderProtocol) = LLMProviderConfig(
         "Fixture",
         LLMProviderType.Custom,

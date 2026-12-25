@@ -50,6 +50,9 @@ internal data class LLMHttpRequest(
     val temporaryFile: File? = null
 )
 
+/** 非流式响应体超出调用方指定的字节上限，区别于普通传输断流以便上层正确归类。 */
+internal class LLMResponseTooLargeException : IOException("Model response exceeds size limit")
+
 /**
  * 执行普通 HTTP 请求并读取完整响应体。
  */
@@ -88,7 +91,7 @@ internal suspend fun OkHttpClient.await(
                                     if (count < 0) break
                                     buffer.write(chunk, 0, count)
                                 }
-                                if (buffer.size() > maxBytes) throw IOException("Model response exceeds size limit")
+                                if (buffer.size() > maxBytes) throw LLMResponseTooLargeException()
                                 buffer.toString("UTF-8")
                             }.orEmpty()
                             if (!response.isSuccessful) {

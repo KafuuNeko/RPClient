@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.llm.adapter.GeminiInteractionsResponseCodec
+import me.kafuuneko.rpclient.libs.llm.adapter.arrayOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
@@ -139,7 +140,7 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
     private fun text(steps: List<JsonObject>, type: String, field: String) =
         steps.filter { it.cleanString("type") == type }
             .flatMap { it.objects(field) }.filter { it.cleanString("type") == "text" }
-            .joinToString("") { it.cleanString("text") }
+            .joinToString("") { it.stringFragment("text") }
 
     /**
      * 为本次响应创建隔离的增量聚合器。
@@ -165,11 +166,16 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
         override fun preview(type: String, data: JsonObject): List<LLMToolStreamEvent> {
             val delta = data.objectOrNull("delta")
             return previews(
-                delta?.takeIf { it.cleanString("type") == "text" }?.cleanString("text").orEmpty(),
+                delta?.takeIf { it.cleanString("type") == "text" }?.stringFragment("text")
+                    .orEmpty(),
                 delta?.takeIf { it.cleanString("type") == "thought_summary" }
-                    ?.objectOrNull("content")?.cleanString("text").orEmpty(),
+                    ?.objectOrNull("content")?.stringFragment("text").orEmpty(),
                 data.objectOrNull("step")
-                    ?.cleanString("type") == "function_call" || delta?.cleanString("type") == "arguments"
+                    ?.cleanString("type") == "function_call" || delta?.cleanString("type") in setOf(
+                    "arguments",
+                    "function_call_arguments",
+                    "arguments_delta",
+                )
             )
         }
 
@@ -191,12 +197,10 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
                     data.objectOrNull("interaction")?.deepCopy()
                         ?: throw LLMToolProtocolException("missing_interaction")
 
-                "interaction.status_update" -> if (data.cleanString("status") in setOf(
-                        "requires_action",
-                        "completed",
-                        "incomplete"
-                    )
-                ) mTerminal = data.deepCopy()
+                "interaction.status_update" -> when (data.cleanString("status")) {
+                    "requires_action", "completed", "incomplete" -> mTerminal = data.deepCopy()
+                    "failed", "cancelled" -> throw LLMToolProtocolException("provider_error")
+                }
 
                 "error", "interaction.failed", "interaction.cancelled" -> throw LLMToolProtocolException(
                     "provider_error"
@@ -236,7 +240,7 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
             // 签名属于步骤自身，不能合并到别的步骤或展示文本中。
             delta.get("signature")?.let { step.add("signature", it.deepCopy()) }
             when (delta.cleanString("type")) {
-                "function_call", "function_call_arguments", "arguments_delta" -> {
+                "function_call", "function_call_arguments", "arguments_delta", "arguments" -> {
                     val buffer =
                         mArguments[index] ?: throw LLMToolProtocolException("unexpected_arguments")
                     if (delta.get("arguments")?.isJsonObject == true) {
@@ -253,16 +257,16 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
                         ?.let { step.addProperty("id", it) }
                 }
 
-                "text" -> appendText(step, "content", delta.cleanString("text"))
+                "text" -> appendText(step, "content", delta.stringFragment("text"))
                 "thought_summary" -> delta.objectOrNull("content")
-                    ?.let { appendText(step, "summary", it.cleanString("text")) }
+                    ?.let { appendText(step, "summary", it.stringFragment("text")) }
 
                 "thought" -> delta.get("signature")?.let { step.add("signature", it.deepCopy()) }
             }
         }
 
         private fun appendText(step: JsonObject, field: String, text: String) {
-            val content = step.getAsJsonArray(field) ?: JsonArray().also { step.add(field, it) }
+            val content = step.arrayOrNull(field) ?: JsonArray().also { step.add(field, it) }
             content.add(jsonObject("type" to "text", "text" to text))
         }
 
@@ -281,7 +285,8 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
             val byId = mSteps.entries.associateBy { it.value.cleanString("id") }
             val rawById = mutableMapOf<String, String>()
             response.objects("steps").forEachIndexed { position, step ->
-                if (step.cleanString("type") != "function_call" || (nativeSteps && step.has("arguments"))) return@forEachIndexed
+                val hasNativeArgs = step.get("arguments")?.let { !it.isJsonNull } == true
+                if (step.cleanString("type") != "function_call" || (nativeSteps && hasNativeArgs)) return@forEachIndexed
                 val id = step.required("id")
                 // 完整终帧可重排调用，只有增量从未提供 ID 时才按同一位置匹配。
                 val index = byId[id]?.key ?: position

@@ -45,8 +45,11 @@ internal class NativeToolTurnClient(
         var failure: Throwable? = null
         try {
             // 在解析与终态校验前保留原始响应，便于调试日志定位截断或协议错误。
-            raw = mHttp.await(http.request, MAX_RESPONSE_BYTES)
-            if (raw.toByteArray().size > MAX_RESPONSE_BYTES) throw LLMToolProtocolException("response_too_large")
+            raw = try {
+                mHttp.await(http.request, MAX_RESPONSE_BYTES)
+            } catch (_: LLMResponseTooLargeException) {
+                throw LLMToolProtocolException("response_too_large")
+            }
             return ToolWireRequest.codec(mProvider.protocol)
                 .decode(parseProtocolObject(raw), model)
                 .requireValidToolTurn()

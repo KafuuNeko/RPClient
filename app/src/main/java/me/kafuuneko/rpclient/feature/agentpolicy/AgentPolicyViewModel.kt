@@ -385,7 +385,7 @@ class AgentPolicyViewModel :
         }
         return source.copy(
             id = if (state.creating) 0 else source.id,
-            name = form.name,
+            name = form.name.trim(),
             toolOverridesJson = overrides,
             mcpGrantsJson = JsonObject().apply {
                 AgentPolicyValidator.mcpGrants(source).forEach(::addProperty)

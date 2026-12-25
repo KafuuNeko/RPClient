@@ -105,7 +105,7 @@ class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUi
     /** 返回设置页时更新模型信息，保持压缩选项和未保存的数值草稿。 */
     @UiIntentObserver(ImageSendUiIntent.RefreshCaptionModels::class)
     private suspend fun onRefreshCaptionModels() {
-        val state = getOrNull<ImageSendUiState.Normal>() ?: return
+        if (!isStateOf<ImageSendUiState.Normal>()) return
         val providers = withContext(Dispatchers.IO) {
             mModels.getEnabledProviders().map { provider ->
                 ProviderPickerDialogItem(
@@ -117,9 +117,11 @@ class ImageSendViewModel : CoreViewModelWithEvent<ImageSendUiIntent, ImageSendUi
                 )
             }
         }
+        // IO 返回后读取最新子状态再合并，避免覆盖期间用户触发的弹窗或清理态变更。
+        val latest = getOrNull<ImageSendUiState.Normal>()?.captions ?: return
         // 不自动替换已失效的显式配置，避免意外更换图片接收方。
         updateCaptions(
-            state.captions.copy(
+            latest.copy(
                 enabled = AppModel.imageCaptionEnabled,
                 selectedProviderId = AppModel.imageCaptionLLMProvider,
                 globalProviderId = AppModel.currentLLMProvider,

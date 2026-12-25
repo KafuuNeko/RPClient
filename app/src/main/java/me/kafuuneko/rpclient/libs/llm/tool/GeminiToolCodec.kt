@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.llm.tool
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.llm.adapter.booleanOrFalse
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.geminiUsage
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
@@ -107,9 +108,11 @@ internal class GeminiToolCodec : ToolProtocolCodec {
         val parts = content.objects("parts")
         val calls = parts.mapNotNull { part ->
             part.objectOrNull("functionCall")?.let {
-                if (it.has("partialArgs") || it.get("willContinue")?.asBoolean == true) throw LLMToolProtocolException(
-                    "unfinished_call"
-                )
+                val hasPartialArgs =
+                    it.get("partialArgs")?.let { value -> !value.isJsonNull } == true
+                if (hasPartialArgs || it.booleanOrFalse("willContinue")) {
+                    throw LLMToolProtocolException("unfinished_call")
+                }
                 LLMToolCall(
                     it.required("name"),
                     it.callArguments("args"),
@@ -118,15 +121,15 @@ internal class GeminiToolCodec : ToolProtocolCodec {
         }
         val reason = candidate.required("finishReason")
         return LLMToolTurn(
-            parts.filter { it.get("thought")?.asBoolean != true }
-                .joinToString("") { it.cleanString("text") },
+            parts.filter { !it.booleanOrFalse("thought") }
+                .joinToString("") { it.stringFragment("text") },
             calls,
             jsonArray(parts),
             if (reason == "STOP") "stop" else reason,
             response.cleanString("modelVersion").ifEmpty { model },
             response.geminiUsage(),
-            parts.filter { it.get("thought")?.asBoolean == true }
-                .joinToString("") { it.cleanString("text") }
+            parts.filter { it.booleanOrFalse("thought") }
+                .joinToString("") { it.stringFragment("text") }
         )
     }
 
@@ -152,10 +155,10 @@ internal class GeminiToolCodec : ToolProtocolCodec {
             val parts =
                 data.objects("candidates").firstOrNull()?.objectOrNull("content")?.objects("parts")
                     .orEmpty()
-            val (thoughts, visible) = parts.partition { it["thought"]?.asBoolean == true }
+            val (thoughts, visible) = parts.partition { it.booleanOrFalse("thought") }
             return previews(
-                visible.joinToString("") { it.cleanString("text") },
-                thoughts.joinToString("") { it.cleanString("text") },
+                visible.joinToString("") { it.stringFragment("text") },
+                thoughts.joinToString("") { it.stringFragment("text") },
                 parts.any { it.has("functionCall") })
         }
 

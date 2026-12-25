@@ -826,6 +826,47 @@ class GroupChatPromptBuilderTest {
         assertTrue(result.inspection.omittedItems.isNotEmpty())
     }
 
+    /** 群聊历史过滤纯思考块消息后，最新消息的正则深度仍应保持为 0。 */
+    @Test
+    fun groupPromptRegexDepthRemainsZeroAfterThinkOnlyMessageDropped() {
+        val lyra = character(id = 1, name = "Lyra")
+        val script = ScopedRegexScript(
+            script = RegexScript(
+                id = "latest-only",
+                scriptName = "Latest only",
+                findRegex = "/TARGET/g",
+                replaceString = "REPLACED",
+                placement = listOf(RegexPlacement.UserInput.value),
+                promptOnly = true,
+                maxDepth = 0,
+            ),
+            scope = RegexScriptScope.Global,
+        )
+        val result =
+            GroupChatPromptBuilder(mPreferences = TestPromptPreferences()).buildWithMetadata(
+                context = GroupChatPromptContext(
+                    session = GroupChatSession(
+                        id = 1,
+                        title = "Crew",
+                        createTime = 1,
+                        latestTime = 1,
+                        userName = "Alex",
+                        userDescription = "",
+                    ),
+                    members = listOf(member(character = lyra, order = 0)),
+                    speaker = lyra,
+                    messages = listOf(
+                        message(GroupChatMessage.Source.Character, "Lyra", "<think>hidden</think>"),
+                        message(GroupChatMessage.Source.User, "Alex", "Ping TARGET"),
+                    ),
+                    provider = provider(),
+                    regexScripts = listOf(script),
+                ),
+            )
+
+        assertTrue(result.request.messages.any { it.content.contains("Alex: Ping REPLACED") })
+    }
+
     @Test
     fun selectedGroupWorldInfoIsReservedBeforeOlderHistory() {
         val lyra = character(id = 1, name = "Lyra")

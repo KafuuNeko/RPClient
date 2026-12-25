@@ -14,6 +14,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.llm.LLMHttpStatusException
 import me.kafuuneko.rpclient.libs.llm.adapter.JsonMediaType
+import me.kafuuneko.rpclient.libs.llm.adapter.LLMResponseTooLargeException
 import me.kafuuneko.rpclient.libs.llm.adapter.await
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -127,6 +128,7 @@ class EmbeddingClient(shared: OkHttpClient) {
                     else -> VectorFailure.Network
                 }
 
+                is LLMResponseTooLargeException -> VectorFailure.InvalidResponse
                 is InterruptedIOException -> VectorFailure.Timeout
                 is IOException -> VectorFailure.Network
                 else -> VectorFailure.InvalidResponse
