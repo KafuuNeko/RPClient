@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
+import me.kafuuneko.rpclient.libs.agent.model.AgentRetryPoint
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
@@ -172,11 +173,11 @@ class AgentRunManager(
      * 在原群聊队列中重试模型回复。已完成的交换只作为上下文使用。
      * - 重新核对模型、人设、历史版本和运行世代，不接管其他任务。
      * - 用新运行核算人工重试，保留原批次累计额度。
-     * @param retry 原运行的令牌和已完成的工具交换。
+     * @param retry 失败时的历史版本和已完成的工具交换。
      * @return 供后续成员继续本批发言的运行计划。
      */
     internal suspend fun retryGroupReply(retry: GroupReplyRetry): AgentTurnPlan {
-        val previous = retry.token
+        val previous = retry.point
         val conversation = previous.conversation
         val checkpoint = decodeCheckpoint(conversation, retry.payload)
         check(conversation is ConversationRef.Group && checkpoint.pending == null && checkpoint.batches.isNotEmpty())
@@ -203,7 +204,18 @@ class AgentRunManager(
         }
     }
 
-    /** 在现有会话租约内恢复等待角色，群聊随后可继续原批次。 */
+    /**
+     * 在现有会话租约内恢复等待角色，群聊随后可继续原批次。
+     * - 先核实等待调用，再持久化回答或确认结果。
+     * - 公开回答经正则处理后不符合发送条件时保留原等待。
+     * @param conversation 正在等待用户的会话。
+     * @param answer 用户填写的原文。
+     * @param confirmed 是否确认执行待授权的工具。
+     * @param publishToGroup 是否将回答同步发布到群聊。
+     * @param expectedInvocationId 页面实际展示的调用标识。
+     * @return 恢复后完成的发言计划。
+     * @throws InvalidPublicAnswer 公开回答需要修改后重新提交。
+     */
     internal suspend fun resumeTurn(
         conversation: ConversationRef,
         answer: String,
@@ -259,6 +271,9 @@ class AgentRunManager(
                 current.copy(replacingMessageId = checkpoint.plan.input.replacingMessageId),
                 checkpoint
             )
+        } catch (error: InvalidPublicAnswer) {
+            // 尚未提交回答，保留原调用和检查点供同一张等待卡再次提交。
+            throw error
         } catch (error: Exception) {
             throw token?.let { failureAfterCleanup(it, error) } ?: error
         } finally {
@@ -279,7 +294,7 @@ class AgentRunManager(
         token: AgentExecutionToken, invocationId: String, checkpoint: AgentRuntimeCheckpoint,
         answer: String, publishToGroup: Boolean,
     ): Pair<AgentExecutionToken, AgentRuntimeCheckpoint> {
-        require(answer.isNotBlank() && answer.length <= 4000) { "Invalid user answer" }
+        require(answer.isNotBlank() && answer.length <= MAX_AGENT_ANSWER_LENGTH) { "Invalid user answer" }
         val input = checkpoint.plan.input
         val canPublish =
             publishToGroup && token.conversation is ConversationRef.Group && input.replacingMessageId == null
@@ -419,7 +434,12 @@ class AgentRunManager(
         return checkpoint
     }
 
-    /** 停止和异常共用撤权规则。优先重试已落库的片段，首片前失败则保留已完成的回答。 */
+    /**
+     * 先独立完成撤权与片段保存，再决定是否向页面提供重试。
+     * @param token 失败请求所属的运行。
+     * @param failure 请求错误，续跑时可能带有已结算的工具交换。
+     * @return 携带原位替换目标的重试信息，取消时保留原始异常。
+     */
     private suspend fun failureAfterCleanup(
         token: AgentExecutionToken,
         failure: Exception
@@ -434,28 +454,52 @@ class AgentRunManager(
                 is PromptBudgetExceededException -> "context_budget_exceeded"
                 else -> null
             }
+            // 只允许当前运行挽救片段，迟到的预览不能覆盖其他运行的结果。
             val partial =
                 mRuntime.partial(token.conversation)?.takeIf { it.token.runId == token.runId }
-            val messageId = partial?.let {
+            val point = partial?.let {
                 mRuns.revokeWithPartial(token.conversation, token, terminal, outcome) {
                     mRuntime.persistPartial(it)
                 }
             }
             // 旧库或旧运行的迟到收尾只能终止自身，不能撤销之后启动的新占有者。
             mRuns.abortOwned(token, terminal, outcome)
-            if (messageId != null && !cancelled) AgentPartialFailure(
-                messageId,
-                partial.plan.input,
-                error
-            ) else if (failure is AgentResumeFailure && !cancelled) {
-                val checkpoint = failure.checkpoint
-                AgentGroupReplyFailure(
-                    input = checkpoint.plan.input,
-                    retry = GroupReplyRetry(token, mCodec.encode(checkpoint), failure.proposals),
-                    failure = error,
+            if (cancelled || (partial != null && point == null)) return@withContext error
+
+            // 工具已结算时即使收到过正文也只补全回复，保留回答、提案及已落库的气泡。
+            if (failure is AgentResumeFailure) {
+                val version = point ?: AgentRetryPoint(
+                    conversation = token.conversation,
+                    executionEpoch = token.executionEpoch,
+                    historyFingerprint = token.historyFingerprint,
                 )
-            } else error
+                return@withContext groupReplyFailure(failure, version)
+            }
+            val messageId = point?.partialMessageId ?: return@withContext error
+            AgentPartialFailure(messageId, partial.plan.input, error)
         }
+
+    /**
+     * 仅将实际落库的片段设为新的替换目标，连续失败时保留上一次的目标。
+     * @param failure 已经完成工具交换的模型请求错误。
+     * @param point 收尾事务确认的重试版本。
+     * @return 只允许重试最终正文的失败快照。
+     */
+    private fun groupReplyFailure(
+        failure: AgentResumeFailure,
+        point: AgentRetryPoint,
+    ): AgentGroupReplyFailure {
+        val checkpoint = failure.checkpoint
+        val input = checkpoint.plan.input
+        val target = point.partialMessageId ?: input.replacingMessageId
+        val plan = checkpoint.plan.copy(input = input.copy(replacingMessageId = target))
+        val payload = mCodec.encode(checkpoint.copy(plan = plan))
+        return AgentGroupReplyFailure(
+            input = plan.input,
+            retry = GroupReplyRetry(point, payload, failure.proposals),
+            failure = failure.failure,
+        )
+    }
 }
 
 /** 待重试的是已完成工具交换后的模型请求，不能再确认或执行同一工具。 */
@@ -467,7 +511,7 @@ internal class AgentResumeFailure(
 
 /** 仅由失败弹窗持有，关闭后释放；编码快照不包含模型密钥。 */
 internal class GroupReplyRetry(
-    val token: AgentExecutionToken,
+    val point: AgentRetryPoint,
     val payload: JsonObject,
     val proposals: List<AgentLocalDataRepository.ProposedWrite>,
 )

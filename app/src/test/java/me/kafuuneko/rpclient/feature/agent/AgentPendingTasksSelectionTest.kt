@@ -14,6 +14,20 @@ import org.junit.Test
 
 /** 验证输入栏上方待处理任务卡筛选逻辑，防止历史失败任务堆叠或在成功后重现。 */
 class AgentPendingTasksSelectionTest {
+    /** 同一气泡上的失败和重试按运行顺序展示，切换快照后不复用旧绑定。 */
+    @Test
+    fun messageTasksFollowTheCurrentSnapshotAndKeepRunOrder() {
+        val retry = task(id = "retry", messageId = 10L, runState = AgentRunState.Completed)
+        val partial = task(id = "partial", messageId = 10L, runState = AgentRunState.Failed)
+        val other = task(id = "other", messageId = 20L, runState = AgentRunState.Completed)
+        val state = AgentUiState(tasks = listOf(retry, other, partial))
+        assertEquals(listOf(retry, partial), state.tasksByMessage[10L])
+        assertEquals(listOf(other), state.tasksByMessage[20L])
+
+        val updated = state.copy(tasks = listOf(other))
+        assertTrue(updated.tasksByMessage[10L].isNullOrEmpty())
+    }
+
     @Test
     fun hidesOldFailuresOnceNewerRunCompletesOrStarts() {
         val completed = task(id = "run-ok", messageId = 10L, runState = AgentRunState.Completed)

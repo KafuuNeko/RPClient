@@ -53,14 +53,21 @@ class AgentReplyCommitter(
      * @param plan 当前轮冻结的执行计划。
      * @param answer 用户提交的回答。
      * @return 可写入群聊的非空回答。
+     * @throws InvalidPublicAnswer 正则清空了正文或替换结果超过回答长度限制。
      */
-    suspend fun preparePublicAnswer(plan: AgentTurnPlan, answer: String): String =
-        mRegex.applyUserInput(
-            answer,
-            mScripts.group(plan.input.conversation.id, null, plan.input.templates.presetId),
-            plan.input.macros
+    suspend fun preparePublicAnswer(plan: AgentTurnPlan, answer: String): String {
+        val processed = mRegex.applyUserInput(
+            input = answer,
+            scripts = mScripts.group(
+                id = plan.input.conversation.id,
+                speakerId = null,
+                presetId = plan.input.templates.presetId,
+            ),
+            macros = checkNotNull(plan.publicAnswerMacros) { "Missing group answer context" },
         )
-            .also { require(it.isNotBlank() && it.length <= 4000) }
+        if (processed.isBlank() || processed.length > MAX_AGENT_ANSWER_LENGTH) throw InvalidPublicAnswer()
+        return processed
+    }
 
     /**
      * 使用与普通聊天一致的正文清洗和 Source Regex 顺序。
@@ -197,12 +204,17 @@ class AgentReplyCommitter(
         }
     }
 
-    /** 取消时只提交已知最终阶段的正文；原位重生成必须等待完整结果。 */
+    /**
+     * 只保存已进入最终阶段的新回复，原位替换必须等待完整正文。
+     * @param plan 断流或取消时的发言快照。
+     * @param accepted 经过清洗的已接收正文。
+     * @return 留给重试的消息主键，无可保存正文时为空。
+     */
     internal suspend fun persistPartial(plan: AgentTurnPlan, accepted: String): Long? {
         if (accepted.stripThinkBlocks()
                 .isBlank() || plan.input.replacingMessageId != null
         ) return null
-        return persistBody(plan.input, accepted)
+        return persistBody(plan.input, accepted, completed = false)
     }
 
     /**
@@ -210,9 +222,14 @@ class AgentReplyCommitter(
      * - 原位替换复核目标归属，提案和检查点由调用方处理。
      * @param input 本轮会话、角色及脚本快照。
      * @param accepted 已清洗并通过正文校验的回复。
+     * @param completed 群聊只有完整回复才推进世界书时序，单聊沿用片段提交规则。
      * @return 实际写入的消息主键。
      */
-    private suspend fun persistBody(input: AgentTurnInput, accepted: String): Long {
+    private suspend fun persistBody(
+        input: AgentTurnInput,
+        accepted: String,
+        completed: Boolean = true,
+    ): Long {
         // 只复用原消息规则，不处理提案、网络或检查点文件。
         return when (val conversation = input.conversation) {
             is ConversationRef.Single -> requireNotNull(
@@ -251,7 +268,7 @@ class AgentReplyCommitter(
                     input.speakerName,
                     input.batchId,
                     scripts = input.scripts,
-                    worldInfoStateJson = input.worldInfoStateJson
+                    worldInfoStateJson = input.worldInfoStateJson.takeIf { completed },
                 )
             }
         }

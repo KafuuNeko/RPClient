@@ -1956,6 +1956,7 @@
     <string name="agent_tool_execution_failed">도구 실행에 실패했습니다. 다시 시도하세요.</string>
     <string name="agent_policy_global">모든 에이전트 대화에 적용</string>
     <string name="agent_publish_answer">그룹에 공개</string>
+    <string name="agent_public_answer_invalid">정규식 적용 후 답변이 비어 있거나 너무 깁니다. 답변을 수정하거나 비공개로 답변하세요.</string>
     <string name="agent_present_characters">현재 장면의 캐릭터</string>
     <string name="agent_relationships">관계</string>
     <string name="agent_inventory_owner">소유자: %1$s</string>

@@ -1974,6 +1974,7 @@
     <string name="agent_tool_execution_failed">L’exécution de l’outil a échoué. Réessayez.</string>
     <string name="agent_policy_global">Actif dans toutes les conversations Agent</string>
     <string name="agent_publish_answer">Publier dans le groupe</string>
+    <string name="agent_public_answer_invalid">Après application des expressions régulières, votre réponse est vide ou trop longue. Modifiez-la ou répondez en privé.</string>
     <string name="agent_present_characters">Personnages présents</string>
     <string name="agent_relationships">Relations</string>
     <string name="agent_inventory_owner">Propriétaire : %1$s</string>

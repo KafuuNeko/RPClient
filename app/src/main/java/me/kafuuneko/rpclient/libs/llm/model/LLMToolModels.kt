@@ -25,6 +25,13 @@ data class LLMToolTurn(
     val reasoning: String = "",
 )
 
+/**
+ * 运行预算和用量统计按同一份模型输出估算，忽略续接用的协议字段和签名。
+ * @return 正文、推理与实际工具调用的名称和参数。
+ */
+internal fun LLMToolTurn.outputForEstimate(): String =
+    content + reasoning + calls.joinToString { it.name + it.arguments }
+
 /** 每条结果按调用出现顺序回传，避免无 ID 协议及同名多调用发生串配。 */
 data class LLMToolExchange(
     val turn: LLMToolTurn,

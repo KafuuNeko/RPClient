@@ -114,6 +114,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
+import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.prompt.tool.ToolPromptSpec
 import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
@@ -3880,6 +3881,89 @@ class AgentRuntimeIntegrationTest {
             assertTrue(mManager.stop(mConversation))
             assertEquals(AgentRunState.Cancelled, mRuns.get(active.id)?.state)
             assertEquals(0, mChats.getMessageCountBySessionId(mConversation.id))
+        }
+    }
+
+    /** 本地统计只计入实际输出，协议续接对象中的角色名、字段名等不属于模型正文。 */
+    @Test
+    fun localUsageExcludesToolContinuationEnvelope(): Unit = runBlocking {
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("OK")) }.use { server ->
+            val provider = provider(server).copy(useServerReportedUsage = false)
+            mManager.run(input(provider))
+            val tokenizer = get<PromptTokenizerRegistry>().resolveForUsage(provider.toConfig())
+            val record = mDatabase.getLLMTokenUsageDao()
+                .getRecentRecords(startTime = 0L, limit = 1).single()
+            assertEquals(tokenizer.countText("OK").toLong(), record.outputTokens)
+        }
+    }
+
+    /** 群聊断流时只保存正文，重试完整落库后才推进世界书的黏性和冷却状态。 */
+    @Test
+    fun partialGroupReplyDefersWorldInfoUntilComplete(): Unit = runBlocking {
+        // 禁工具的最终请求可以挽救正文片段，世界书状态仍属于待提交的完整回复。
+        val group = createAgentGroup()
+        mRuns.updateTestPolicy { it.copy(maxModelRequests = 1) }
+        val initial = requireNotNull(mGroups.getSessionById(group.id)).worldInfoStateJson
+        val snapshot =
+            """{"lastMessageCount":1,"entries":{"1":{"activatedAt":1,"stickyUntil":3,"cooldownUntil":5,"signature":"a"}}}"""
+        AgentHttpServer { index, _ ->
+            if (index == 1) AgentHttpServer.Reply(
+                body = previewFrame("Still writing"),
+                stream = true
+            )
+            else streamReply(text("Completed."))
+        }.use { server ->
+            val turn = input(provider(server)).copy(
+                conversation = group,
+                batchId = UUID.randomUUID().toString(),
+                streaming = true,
+                speakerName = "Alice",
+                worldInfoStateJson = snapshot,
+            )
+            val failure =
+                runCatching { mManager.run(turn) }.exceptionOrNull() as AgentPartialFailure
+            assertEquals("Still writing", mGroups.getLatestMessage(group.id)?.content)
+            assertEquals(initial, mGroups.getSessionById(group.id)?.worldInfoStateJson)
+
+            // 完整重试必须原位覆盖，并提交本轮准备好的触发状态。
+            mManager.run(turn.copy(replacingMessageId = failure.messageId))
+            assertEquals("Completed.", mGroups.getMessageById(failure.messageId)?.content)
+            assertEquals(1, mGroups.getMessageCount(group.id))
+            assertEquals(snapshot, mGroups.getSessionById(group.id)?.worldInfoStateJson)
+        }
+    }
+
+    /** 片段落库后若用户已改写历史，旧回答不能再提交到这段会话。 */
+    @Test
+    fun editedGroupPartialRejectsFrozenAnswerRetry(): Unit = runBlocking {
+        val group = createAgentGroup()
+        mRuns.updateTestPolicy { it.copy(maxModelRequests = 2) }
+        AgentHttpServer { index, _ ->
+            if (index == 1) streamReply(call("ask_user", jsonObject("question" to "Which road?")))
+            else AgentHttpServer.Reply(body = previewFrame("Partial path"), stream = true)
+        }.use { server ->
+            // 在提问者的最终回复中断流，保留当前回答和已写入的消息主键。
+            val turn = input(provider(server)).copy(
+                conversation = group,
+                streaming = true,
+                speakerName = "Alice",
+            )
+            assertTrue(runCatching { mManager.run(turn) }.exceptionOrNull() is AgentWaitingForUser)
+            val failure = runCatching {
+                mManager.resume(group, answer = "North", confirmed = false)
+            }.exceptionOrNull() as AgentGroupReplyFailure
+            val partial = requireNotNull(mGroups.getLatestMessage(group.id))
+            assertEquals("Partial path", partial.content)
+
+            // 历史版本变化后应在模型派发之前拒绝重试，保留用户的编辑。
+            mGroups.updateMessageContent(partial.id, "Edited path")
+            val error = runCatching {
+                mManager.startConversation(group) { mManager.retryGroupReply(failure.retry) }
+                    .await()
+            }.exceptionOrNull()
+            assertTrue(error is AgentAuthorizationException)
+            assertEquals(2, server.requests.size)
+            assertEquals("Edited path", mGroups.getMessageById(partial.id)?.content)
         }
     }
 

@@ -55,8 +55,21 @@ sealed class RegexScriptUiState {
         val dialogState: RegexScriptDialogState = RegexScriptDialogState.None,
     ) : RegexScriptUiState() {
         /** 全局规则始终生效，不能手选或绑定。 */
-        val manualGroups: List<RegexGroupInfo> get() = groups.filter { it.id > 0 }
-        val bindingOptions: List<RegexGroupInfo> get() = visibleGroups.filter { it.id > 0 }
+        val globalGroup: RegexGroupInfo? get() = groups.firstOrNull { it.id == 0L }
+        val manualGroups by lazy { groups.filter { it.id > 0 } }
+        val bindingOptions by lazy { visibleGroups.filter { it.id > 0 } }
+
+        /** 搜索结果缺少完整相邻关系，只有未筛选时可以调整分组顺序。 */
+        private val canReorderGroups: Boolean get() = query.isBlank() && manualGroups.size > 1
+
+        /** 判断普通组在完整目录中是否还有可交换的前一项。 */
+        internal fun canMoveGroupUp(id: Long): Boolean =
+            canReorderGroups && id != manualGroups.first().id
+
+        /** 判断普通组在完整目录中是否还有可交换的后一项。 */
+        internal fun canMoveGroupDown(id: Long): Boolean =
+            canReorderGroups && id != manualGroups.last().id
+
         val boundGroup: RegexGroupInfo?
             get() = chosen.singleOrNull()?.let { id -> groups.firstOrNull { it.id == id } }
 

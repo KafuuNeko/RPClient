@@ -1974,6 +1974,7 @@
     <string name="agent_tool_execution_failed">Tool execution failed. Try again.</string>
     <string name="agent_policy_global">Active in all Agent conversations</string>
     <string name="agent_publish_answer">Publish to group</string>
+    <string name="agent_public_answer_invalid">Regex rules made your answer empty or too long. Edit it or reply privately.</string>
     <string name="agent_present_characters">Present characters</string>
     <string name="agent_relationships">Relationships</string>
     <string name="agent_inventory_owner">Owner: %1$s</string>

@@ -23,6 +23,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.runtime.MAX_AGENT_ANSWER_LENGTH
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
@@ -246,7 +247,11 @@ class AgentUiCoordinator(
             )
 
             is AgentUiAction.ChangePublish -> state.copy(publishAnswer = action.enabled && state.question?.allowPublishToGroup == true)
-            is AgentUiAction.ChangeAnswer -> state.copy(answerDraft = action.value.take(4000))
+            is AgentUiAction.ChangeAnswer -> state.copy(
+                answerDraft = action.value.take(
+                    MAX_AGENT_ANSWER_LENGTH
+                )
+            )
 
             else -> null
         }

@@ -10,6 +10,7 @@ import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.AgentBatchUsage
 import me.kafuuneko.rpclient.libs.agent.model.AgentCostLimitException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
+import me.kafuuneko.rpclient.libs.agent.model.AgentRetryPoint
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.AgentStepType
@@ -217,7 +218,7 @@ class AgentRunRepository(
      * @param characterId 当前角色的主键。
      * @param personaId 实际使用的用户人设主键。
      * @param batchId 关联同一批群聊发言的标识。
-     * @param retryOf 续跑失败时冻结的令牌，只允许未发生变化的会话重试。
+     * @param retryOf 失败收尾后的历史版本，只允许未发生变化的会话重试。
      * @return 绑定新运行和会话版本的执行令牌。
      */
     suspend fun start(
@@ -225,7 +226,7 @@ class AgentRunRepository(
         characterId: Long,
         personaId: Long,
         batchId: String? = null,
-        retryOf: AgentExecutionToken? = null,
+        retryOf: AgentRetryPoint? = null,
     ): AgentExecutionToken = mDatabase.withTransaction {
         val settings = settings(conversation)
         if (!settings.enabled || mDao.activeRun(conversation.key) != null) throw AgentAuthorizationException()
@@ -584,7 +585,7 @@ class AgentRunRepository(
      * @param terminal 停止或失败的终态。
      * @param outcome 需要保留的稳定失败代码。
      * @param persistPartial 已完成清洗的本地正文变更，禁止 IO 或提案提交。
-     * @return 挽救成功的正文 ID，供失败重试时原位替换。
+     * @return 撤权后的重试版本，含实际保存的片段主键。归属或历史变化时返回空。
      */
     suspend fun revokeWithPartial(
         conversation: ConversationRef,
@@ -592,7 +593,8 @@ class AgentRunRepository(
         terminal: AgentRunState = AgentRunState.Cancelled,
         outcome: String? = null,
         persistPartial: suspend () -> Long?
-    ): Long? {
+    ): AgentRetryPoint? {
+        // 撤权前复核片段归属，仅将通过校验的运行和新世代交给保存事务。
         val proof = mDatabase.withTransaction {
             val run = mDao.activeRun(conversation.key) ?: return@withTransaction null
             if (partialToken != null && partialToken.runId != run.id) return@withTransaction null
@@ -618,13 +620,19 @@ class AgentRunRepository(
                 if (mDao.activeRun(conversation.key) != null || state.executionEpoch != epoch ||
                     fingerprint(conversation) != run.historyFingerprint || !settings(conversation).enabled
                 ) return@withTransaction null
-                persistPartial()?.also { messageId ->
-                    mDao.updateRun(
-                        requireNotNull(mDao.run(run.id)).copy(
-                            messageId = messageId
-                        )
-                    )
+                val messageId = persistPartial()
+                if (messageId != null) {
+                    mDao.updateRun(requireNotNull(mDao.run(run.id)).copy(messageId = messageId))
                 }
+                // 片段改变了历史。必须在同一事务内固定版本，防止把之后的编辑误认成本轮输出。
+                AgentRetryPoint(
+                    conversation = conversation,
+                    executionEpoch = epoch,
+                    historyFingerprint = if (messageId == null) run.historyFingerprint else fingerprint(
+                        conversation
+                    ),
+                    partialMessageId = messageId,
+                )
             }
         }.getOrNull()
     }

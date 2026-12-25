@@ -19,6 +19,17 @@ data class AgentExecutionToken(
     val replacingMessageId: Long? = null,
 )
 
+/**
+ * 人工重试只携带已提交的历史版本，不能用它继续写入已结束的运行。
+ * @property partialMessageId 断流后实际保存的片段，重试成功时原位覆盖。
+ */
+data class AgentRetryPoint(
+    val conversation: ConversationRef,
+    val executionEpoch: Long,
+    val historyFingerprint: String,
+    val partialMessageId: Long? = null,
+)
+
 /** 持久化运行状态；等待用户属于可恢复挂起，不能当作完成释放运行归属。 */
 enum class AgentRunState {
     Preparing, RequestingModel, ExecutingTools, WaitingForUser, Committing, Cancelling,

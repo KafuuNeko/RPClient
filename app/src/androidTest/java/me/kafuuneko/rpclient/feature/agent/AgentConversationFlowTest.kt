@@ -44,6 +44,11 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.regex.RegexDestination
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
+import me.kafuuneko.rpclient.libs.regex.RegexPlacement
+import me.kafuuneko.rpclient.libs.regex.RegexScript
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.Character
@@ -943,24 +948,42 @@ class AgentConversationFlowTest {
     /** 重进群聊回答问题后断流，重试在原位置补全当前角色，再推进冻结队列。 */
     @Test
     fun restoredGroupPartialRetriesItsSpeakerAndRemainingQueue() =
-        verifyResumedGroup(partial = true)
+        verifyResumedGroup(GroupInterruption.Partial)
 
     /** 首片前遇到服务错误也应能补全当前发言，已回答的问题无需再次派发。 */
     @Test
     fun answeredGroupRetriesServerFailureWithoutRepeatingQuestion() =
-        verifyResumedGroup(partial = false)
+        verifyResumedGroup(GroupInterruption.BeforeText)
 
-    private fun verifyResumedGroup(partial: Boolean): Unit = runBlocking {
-        AppModel.streamEnabled = true
-        mPolicy = mRuns.savePolicy(AgentPolicy(name = "Two requests", maxModelRequests = 2))
-        mRuns.activatePolicy(mPolicy)
+    /** 覆盖首位成员的中断片段后，公开回答仍可跨越单条历史窗口。 */
+    @Test
+    fun publicAnswerSurvivesPartialReplyRetry() =
+        verifyResumedGroup(GroupInterruption.Partial, publish = true)
+
+    /** 后续成员自己请求失败时，重试也要保留前一位成员发布的回答。 */
+    @Test
+    fun publicAnswerSurvivesNextSpeakerRetry() =
+        verifyResumedGroup(GroupInterruption.NextSpeaker, publish = true)
+
+    private enum class GroupInterruption { BeforeText, Partial, NextSpeaker }
+
+    /**
+     * 让首位成员提问，并在指定时机中断一次，使用请求序号区分重试和后续发言。
+     * @param interruption 首次失败发生的阶段。
+     * @return 按顺序提供流式响应的测试服务。
+     */
+    private fun interruptedGroupServer(interruption: GroupInterruption) =
         AgentHttpServer { index, _ ->
-            if (!partial && index == 2) {
+            // 无正文的服务错误分别落在提问者和下一位成员的请求上。
+            val busy = (index == 2 && interruption == GroupInterruption.BeforeText) ||
+                (index == 3 && interruption == GroupInterruption.NextSpeaker)
+            if (busy) {
                 return@AgentHttpServer AgentHttpServer.Reply(
                     body = """{"error":{"message":"busy"}}""",
                     status = 503
                 )
             }
+            // 仅断流场景省略结束标志，让真实协议层保留最后收到的正文。
             val question = jsonObject(
                 "id" to "question", "type" to "function",
                 "function" to jsonObject(
@@ -968,33 +991,55 @@ class AgentConversationFlowTest {
                     "arguments" to """{"question":"Where?"}"""
                 ),
             )
+            val partial = index == 2 && interruption == GroupInterruption.Partial
             val delta = if (index == 1) jsonObject("tool_calls" to jsonArray(listOf(question)))
-            else jsonObject("content" to if (index == 2) "Partial path" else "Finished $index")
+            else jsonObject("content" to if (partial) "Partial path" else "Finished $index")
             val choice = jsonObject("delta" to delta)
-            if (index != 2) choice.addProperty(
+            if (!partial) choice.addProperty(
                 "finish_reason",
                 if (index == 1) "tool_calls" else "stop"
             )
             val frame = jsonObject("choices" to jsonArray(listOf(choice)))
             AgentHttpServer.Reply("data: $frame\n\n", stream = true)
-        }.use { server ->
+        }
+
+    /** 建立按成员列表发言的双人群，确保提问者和后续成员均参与本批。 */
+    private suspend fun createReplyGroup() {
+        // 使用不同的角色主键，才能验证后续请求不会继承提问者的私密回答。
+        val dao = mKoin.get<AppDatabase>().getCharacterDao()
+        mOtherCharacter = dao.insertOrReplace(
+            requireNotNull(dao.getCharacterById(mCharacter)).copy(
+                id = 0,
+                name = "Second guide"
+            )
+        )
+        mGroup = mGroups.createSession(
+            title = "Group interruption",
+            characterIds = listOf(mCharacter, mOtherCharacter),
+            activationStrategy = GroupChatSession.ActivationStrategy.List,
+            allowSelfResponses = false,
+            userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+        )
+        mRuns.setEnabled(ConversationRef.Group(mGroup), true)
+    }
+
+    /**
+     * 核对重进后的批次身份、原位覆盖和不同成员看到的回答。
+     * @param interruption 测试服务的中断时机。
+     * @param publish 是否把回答发布为群聊用户消息。
+     */
+    private fun verifyResumedGroup(
+        interruption: GroupInterruption,
+        publish: Boolean = false,
+    ): Unit = runBlocking {
+        // 仅保留最近一条历史，后续成员必须通过批次中记录的消息 ID 读取公开回答。
+        AppModel.maxPromptHistoryMessages = 1
+        AppModel.streamEnabled = true
+        mPolicy = mRuns.savePolicy(AgentPolicy(name = "Two requests", maxModelRequests = 2))
+        mRuns.activatePolicy(mPolicy)
+        interruptedGroupServer(interruption).use { server ->
             configure(server)
-            val dao = mKoin.get<AppDatabase>().getCharacterDao()
-            mOtherCharacter = dao.insertOrReplace(
-                requireNotNull(dao.getCharacterById(mCharacter)).copy(
-                    id = 0,
-                    name = "Second guide"
-                )
-            )
-            mGroup = mGroups.createSession(
-                title = "Group interruption",
-                characterIds = listOf(mCharacter, mOtherCharacter),
-                activationStrategy = GroupChatSession.ActivationStrategy.List,
-                allowSelfResponses = false,
-                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
-            )
-            val conversation = ConversationRef.Group(mGroup)
-            mRuns.setEnabled(conversation, true)
+            createReplyGroup()
             // 首次入页发送唯一一条用户消息，等待卡只能靠数据库检查点交给新的页面。
             withModel(::GroupChatViewModel) { vm ->
                 val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
@@ -1014,7 +1059,8 @@ class AgentConversationFlowTest {
                     GroupChatUiIntent.AgentAction(
                         AgentUiAction.SubmitAnswer(
                             pending.invocationId,
-                            confirmed = false
+                            confirmed = false,
+                            publishToGroup = publish,
                         )
                     )
                 )
@@ -1022,21 +1068,149 @@ class AgentConversationFlowTest {
                     withTimeout(15_000) { states.first { it.conversationState.generationState is GroupChatGenerationState.Failed } }
                 assertTrue((failed.conversationState.generationState as GroupChatGenerationState.Failed).canRetryReply)
                 val last = requireNotNull(mGroups.getLatestMessage(mGroup))
-                if (partial) assertEquals("Partial path", last.content)
-                else assertEquals(GroupChatMessage.Source.User, last.source)
-                // 片段原位覆盖，首片前失败则沿用已回答的工具交换，随后继续剩余队列。
+                when (interruption) {
+                    GroupInterruption.Partial -> assertEquals("Partial path", last.content)
+                    GroupInterruption.BeforeText -> assertEquals(
+                        GroupChatMessage.Source.User,
+                        last.source
+                    )
+
+                    GroupInterruption.NextSpeaker -> assertEquals("Finished 2", last.content)
+                }
+                // 提问者沿用已回答的工具交换，后续成员仅可见公开回答。
                 vm.emit(GroupChatUiIntent.RetryGeneration)
                 withTimeout(15_000) { states.first { it.conversationState.messages.any { msg -> msg.content == "Finished 4" } } }
-                if (partial) assertEquals("Finished 3", mGroups.getMessageById(last.id)?.content)
-                else {
-                    val retry = server.requests[2]
-                    assertTrue(retry["messages"].toString().contains("North"))
-                    assertFalse(retry.has("tools"))
-                    assertEquals(4, server.requests.size)
+                if (interruption == GroupInterruption.Partial) {
+                    assertEquals("Finished 3", mGroups.getMessageById(last.id)?.content)
                 }
-                assertEquals(3, mGroups.getMessageCount(mGroup))
+                assertEquals(4, server.requests.size)
+                assertTrue("North" in server.requests[2]["messages"].toString())
+                if (interruption != GroupInterruption.NextSpeaker) assertFalse(
+                    server.requests[2].has(
+                        "tools"
+                    )
+                )
+                assertEquals(publish, "North" in server.requests[3]["messages"].toString())
+                assertEquals(if (publish) 4 else 3, mGroups.getMessageCount(mGroup))
+                val runs = mRuns.observe(ConversationRef.Group(mGroup)).first()
+                assertEquals(1, runs.map { it.batchId }.distinct().size)
             }
         }
+    }
+
+    /** 公开回答沿用群聊用户输入宏，替换后为空或超长都应保留原问题，允许修改后提交。 */
+    @Test
+    fun publicAnswerUsesGroupMacrosAndAllowsCorrectionAfterRegex(): Unit = runBlocking {
+        server().use { fixture ->
+            configure(fixture)
+            createReplyGroup()
+            // 把三种用户输入转换限制在测试群聊，覆盖删除、扩写与角色宏。
+            val scripts = mKoin.get<RegexScriptRepository>()
+            val base = RegexScript(
+                id = "drop",
+                scriptName = "Drop input",
+                findRegex = "/^drop$/g",
+                replaceString = "",
+                placement = listOf(RegexPlacement.UserInput.value),
+            )
+            val rules = listOf(
+                base,
+                base.copy(
+                    id = "expand",
+                    scriptName = "Expand",
+                    findRegex = "/x/g",
+                    replaceString = "x".repeat(2001)
+                ),
+                base.copy(
+                    id = "macro",
+                    scriptName = "Macro",
+                    findRegex = "/yes/g",
+                    replaceString = "{{char}} says yes"
+                ),
+            )
+            val id = scripts.create("Answer fixture", rules)
+            try {
+                val settings = scripts.settings(RegexDestination(RegexOwnerType.Group, mGroup))
+                scripts.save(original = settings, ids = listOf(id), enabled = true)
+                withModel(::GroupChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                    vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                    withTimeout(10_000) { states.first() }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("yes"))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    val waiting = withTimeout(15_000) {
+                        states.first {
+                            it.agentState.question != null && !it.agentState.running &&
+                                it.conversationState.generationState == GroupChatGenerationState.Idle
+                        }
+                    }
+                    val question = requireNotNull(waiting.agentState.question)
+                    val submit = AgentUiAction.SubmitAnswer(
+                        invocationId = question.invocationId,
+                        confirmed = false,
+                        publishToGroup = true,
+                    )
+                    // 两次校验失败都不能消费工具调用或写入用户消息。
+                    vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangePublish(true)))
+                    verifyRejectedAnswer(vm, submit, draft = "drop")
+                    verifyRejectedAnswer(vm, submit, draft = "xx")
+                    assertEquals(1, fixture.requests.size)
+                    assertEquals(1, mGroups.getMessageCount(mGroup))
+                    assertEquals(question.runId, mRuns.active(ConversationRef.Group(mGroup))?.id)
+
+                    // 对同一输入，普通发送和公开回答都没有指定角色。
+                    vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("yes")))
+                    vm.emit(GroupChatUiIntent.AgentAction(submit))
+                    withTimeout(15_000) {
+                        states.first { state -> state.agentState.tasks.count { it.messageId != null && !it.active } == 2 }
+                    }
+                    val messages =
+                        mKoin.get<AppDatabase>().getGroupChatMessageDao().getMessages(mGroup)
+                    val user = messages.filter { it.source == GroupChatMessage.Source.User }
+                    assertEquals(
+                        listOf("{{char}} says yes", "{{char}} says yes"),
+                        user.map { it.content })
+                }
+            } finally {
+                scripts.delete(scripts.catalog().first { it.id == id })
+            }
+        }
+    }
+
+    /**
+     * 先订阅提示再提交，以实际校验结束事件为界检查等待卡。
+     * @param vm 已收到提问的群聊页面。
+     * @param submit 针对原始工具调用的提交动作。
+     * @param draft 正则处理后不符合发送条件的草稿。
+     */
+    private suspend fun verifyRejectedAnswer(
+        vm: GroupChatViewModel,
+        submit: AgentUiAction.SubmitAnswer,
+        draft: String,
+    ) {
+        vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer(draft)))
+        // 校验异步运行，不能把提交前的等待状态当作恢复成功。
+        withTimeout(15_000) {
+            val notice = async(start = CoroutineStart.UNDISPATCHED) {
+                vm.viewEventFlow.first { wrapper ->
+                    var rejected = false
+                    wrapper.consumeIfNotHandled {
+                        rejected = it is AppViewEvent.PopupToastMessageByResId &&
+                            it.message == R.string.agent_public_answer_invalid
+                    }
+                    rejected
+                }
+            }
+            vm.emit(GroupChatUiIntent.AgentAction(submit))
+            notice.await()
+        }
+        // 原调用和公开选项需要同时保留，避免用户修改时误发或丢失草稿。
+        val state = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>().first()
+        assertEquals(submit.invocationId, state.agentState.question?.invocationId)
+        assertEquals(draft, state.agentState.answerDraft)
+        assertTrue(state.agentState.publishAnswer)
+        val active = mRuns.active(ConversationRef.Group(mGroup))
+        assertEquals(AgentRunState.WaitingForUser, active?.state)
     }
 
     private fun groupReply(content: String, finishReason: String = "stop"): String = jsonObject(

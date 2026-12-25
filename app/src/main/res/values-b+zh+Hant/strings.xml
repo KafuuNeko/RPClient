@@ -1956,6 +1956,7 @@
     <string name="agent_tool_execution_failed">工具執行失敗，請重試。</string>
     <string name="agent_policy_global">對所有 Agent 對話生效</string>
     <string name="agent_publish_answer">公開為群組訊息</string>
+    <string name="agent_public_answer_invalid">正規表示式處理後的回答為空或過長。請修改回答或取消公開。</string>
     <string name="agent_present_characters">在場角色</string>
     <string name="agent_relationships">人物關係</string>
     <string name="agent_inventory_owner">持有者：%1$s</string>

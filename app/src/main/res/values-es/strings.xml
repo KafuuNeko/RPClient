@@ -1975,6 +1975,7 @@
     <string name="agent_tool_execution_failed">Falló la ejecución de la herramienta. Inténtalo de nuevo.</string>
     <string name="agent_policy_global">Se aplica a todos los chats con agente</string>
     <string name="agent_publish_answer">Publicar en el grupo</string>
+    <string name="agent_public_answer_invalid">Tras aplicar las expresiones regulares, la respuesta está vacía o es demasiado larga. Edítala o responde en privado.</string>
     <string name="agent_present_characters">Personajes presentes</string>
     <string name="agent_relationships">Relaciones</string>
     <string name="agent_inventory_owner">Propietario: %1$s</string>

@@ -173,15 +173,6 @@ private fun RegexGroupLibraryScreen(
     state: RegexScriptUiState.Normal,
     emitIntent: (RegexScriptUiIntent) -> Unit,
 ) {
-    // 全局组独立置顶，普通组的排序边界使用未筛选的完整列表。
-    val globalGroup = state.groups.firstOrNull { it.id == 0L }
-    val normalGroups = remember(state.visibleGroups) {
-        state.visibleGroups.filter { it.id > 0L }
-    }
-    val allNormalIds = remember(state.groups) {
-        state.groups.filter { it.id > 0L }.map { it.id }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -229,16 +220,11 @@ private fun RegexGroupLibraryScreen(
         ) {
             groupLibraryHeader(
                 state = state,
-                globalGroup = globalGroup,
-                showSearch = allNormalIds.isNotEmpty(),
+                globalGroup = state.globalGroup,
+                showSearch = state.manualGroups.isNotEmpty(),
                 emitIntent = emitIntent,
             )
-            customGroupItems(
-                state = state,
-                normalGroups = normalGroups,
-                allNormalIds = allNormalIds,
-                emitIntent = emitIntent,
-            )
+            customGroupItems(state = state, emitIntent = emitIntent)
         }
     }
 }
@@ -299,19 +285,17 @@ private fun LazyListScope.groupLibraryHeader(
 /** 按组主键展示筛选结果与可用的排序操作。 */
 private fun LazyListScope.customGroupItems(
     state: RegexScriptUiState.Normal,
-    normalGroups: List<RegexGroupInfo>,
-    allNormalIds: List<Long>,
     emitIntent: (RegexScriptUiIntent) -> Unit,
 ) {
     // 区分从未创建普通组和搜索无匹配，避免误导用户重复创建。
-    if (allNormalIds.isEmpty()) {
+    if (state.manualGroups.isEmpty()) {
         item(key = "empty_groups") {
             EmptyCustomGroupsCard(
                 transferInProgress = state.transferInProgress,
                 emitIntent = emitIntent,
             )
         }
-    } else if (normalGroups.isEmpty()) {
+    } else if (state.bindingOptions.isEmpty()) {
         item(key = "empty_search") {
             Text(
                 text = stringResource(R.string.regex_no_matching_groups),
@@ -321,14 +305,13 @@ private fun LazyListScope.customGroupItems(
             )
         }
     } else {
-        items(items = normalGroups, key = { "group-${it.id}" }) { group ->
-            // 搜索结果缺少完整相邻关系，只有无筛选时才允许调整顺序。
-            val canReorder = state.query.isBlank() && allNormalIds.size > 1
+        // 排序边界取完整目录，搜索结果仅用于展示。
+        items(items = state.bindingOptions, key = { "group-${it.id}" }) { group ->
             LibraryGroupCard(
                 group = group,
                 duplicateNames = state.duplicateGroupNames,
-                canMoveUp = canReorder && group.id != allNormalIds.first(),
-                canMoveDown = canReorder && group.id != allNormalIds.last(),
+                canMoveUp = state.canMoveGroupUp(group.id),
+                canMoveDown = state.canMoveGroupDown(group.id),
                 emitIntent = emitIntent,
             )
         }

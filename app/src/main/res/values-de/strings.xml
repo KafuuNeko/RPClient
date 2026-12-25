@@ -1967,6 +1967,7 @@
     <string name="agent_tool_execution_failed">Werkzeugausführung fehlgeschlagen. Versuche es erneut.</string>
     <string name="agent_policy_global">Gilt für alle Agent-Chats</string>
     <string name="agent_publish_answer">In der Gruppe veröffentlichen</string>
+    <string name="agent_public_answer_invalid">Nach Anwendung der Regex-Regeln ist die Antwort leer oder zu lang. Bearbeite sie oder antworte privat.</string>
     <string name="agent_present_characters">Anwesende Figuren</string>
     <string name="agent_relationships">Beziehungen</string>
     <string name="agent_inventory_owner">Besitzer: %1$s</string>

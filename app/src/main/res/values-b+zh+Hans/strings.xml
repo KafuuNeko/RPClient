@@ -1958,6 +1958,7 @@
     <string name="agent_tool_execution_failed">工具执行失败，请重试。</string>
     <string name="agent_policy_global">对所有 Agent 会话生效</string>
     <string name="agent_publish_answer">公开为群聊消息</string>
+    <string name="agent_public_answer_invalid">正则处理后回答为空或过长。请修改回答或取消公开。</string>
     <string name="agent_present_characters">在场角色</string>
     <string name="agent_relationships">人物关系</string>
     <string name="agent_inventory_owner">持有者：%1$s</string>

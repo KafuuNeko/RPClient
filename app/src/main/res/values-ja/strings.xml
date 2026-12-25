@@ -1957,6 +1957,7 @@
     <string name="agent_tool_execution_failed">ツールの実行に失敗しました。もう一度お試しください。</string>
     <string name="agent_policy_global">すべてのエージェント会話に適用</string>
     <string name="agent_publish_answer">グループに公開</string>
+    <string name="agent_public_answer_invalid">正規表現の適用後に回答が空になるか、長さの上限を超えます。回答を編集するか、非公開で回答してください。</string>
     <string name="agent_present_characters">その場にいるキャラクター</string>
     <string name="agent_relationships">関係</string>
     <string name="agent_inventory_owner">所有者：%1$s</string>

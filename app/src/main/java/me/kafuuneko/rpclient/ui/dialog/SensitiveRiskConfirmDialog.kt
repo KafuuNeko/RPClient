@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.ui.dialog
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -159,6 +160,7 @@ private fun HighlightedRiskParagraphCard(text: String) {
 
 @Preview(
     name = "SensitiveRiskConfirmDialog - Light",
+    locale = "zh-rCN",
     widthDp = 390,
     heightDp = 844,
     showBackground = true,
@@ -168,23 +170,14 @@ private fun SensitiveRiskConfirmDialogLightPreview() {
     AppTheme(dynamicColor = false) {
         SensitiveRiskConfirmDialog(
             onDismissRequest = {},
-            title = "开启调试模式？",
-            subtitle = "调试模式仅用于排查网络与模型请求问题。",
-            paragraphs = listOf(
-                SensitiveRiskParagraph(
-                    text = "开启后将以明文记录敏感数据。原始 HTTP 与模型请求日志会包含 API 密钥、认证与自定义请求头、工具与 MCP 凭据、请求地址、私密对话、提示词及完整响应。",
-                    highlighted = true,
-                ),
-                SensitiveRiskParagraph(
-                    text = "切勿在未脱敏的情况下分享导出日志或截图。排查完成后请及时关闭调试模式并清空日志。",
-                    highlighted = true,
-                ),
-                SensitiveRiskParagraph(
-                    text = "调试日志仅保存在本机且不会包含在完整备份中；持续记录会增加本地存储占用。",
-                    highlighted = false,
-                ),
+            title = stringResource(R.string.debug_mode_enable_confirm_title),
+            subtitle = stringResource(R.string.debug_mode_enable_confirm_subtitle),
+            paragraphs = previewParagraphs(
+                primary = stringResource(R.string.debug_mode_enable_confirm_risk_plaintext),
+                secondary = stringResource(R.string.debug_mode_enable_confirm_risk_sharing),
+                note = stringResource(R.string.debug_mode_enable_confirm_note_local),
             ),
-            confirmText = "确认开启",
+            confirmText = stringResource(R.string.debug_mode_enable_confirm_action),
             onConfirm = {},
         )
     }
@@ -192,67 +185,41 @@ private fun SensitiveRiskConfirmDialogLightPreview() {
 
 @Preview(
     name = "SensitiveRiskConfirmDialog - Dark",
+    locale = "zh-rCN",
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
     widthDp = 412,
     heightDp = 892,
     showBackground = true,
 )
-@Composable
-private fun SensitiveRiskConfirmDialogDarkPreview() {
-    AppTheme(darkTheme = true, dynamicColor = false) {
-        SensitiveRiskConfirmDialog(
-            onDismissRequest = {},
-            title = "导出未加密备份？",
-            subtitle = "即将把应用数据导出为未加密的 ZIP 压缩包。",
-            paragraphs = listOf(
-                SensitiveRiskParagraph(
-                    text = "导出的备份 ZIP 文件完全未加密，将以明文包含模型 API 密钥、自定义请求头、私密对话、故事、角色卡、世界书、偏好设置及附件等敏感数据。",
-                    highlighted = true,
-                ),
-                SensitiveRiskParagraph(
-                    text = "任何获得此文件的人都可直接读取你的 API 密钥与私密内容。请仅保存在受信任的私密位置，切勿公开上传或分享给他人。",
-                    highlighted = true,
-                ),
-                SensitiveRiskParagraph(
-                    text = "本机调试请求日志不会被打包进备份归档。",
-                    highlighted = false,
-                ),
-            ),
-            confirmText = "确认导出",
-            onConfirm = {},
-        )
-    }
-}
-
 @Preview(
     name = "SensitiveRiskConfirmDialog - Small / Large Text",
+    locale = "en",
     widthDp = 320,
     heightDp = 640,
     fontScale = 1.5f,
     showBackground = true,
 )
 @Composable
-private fun SensitiveRiskConfirmDialogSmallPreview() {
+private fun SensitiveRiskConfirmDialogBackupPreview() {
     AppTheme(dynamicColor = false) {
         SensitiveRiskConfirmDialog(
             onDismissRequest = {},
-            title = "Export Unencrypted Backup?",
-            subtitle = "RPClient will export your app data into an unencrypted ZIP archive.",
-            paragraphs = listOf(
-                SensitiveRiskParagraph(
-                    text = "This backup ZIP is not encrypted and stores sensitive data in plain text, including model API keys, custom headers, private conversations, stories, characters, World Books, preferences, and attached files.",
-                    highlighted = true,
-                ),
-                SensitiveRiskParagraph(
-                    text = "Anyone who obtains this file can directly read your API keys and private content. Save it only in a trusted private location and never upload or share it publicly.",
-                    highlighted = true,
-                ),
-                SensitiveRiskParagraph(
-                    text = "Local debug request logs are not included in the backup archive.",
-                    highlighted = false,
-                ),
+            title = stringResource(R.string.backup_export_confirm_title),
+            subtitle = stringResource(R.string.backup_export_confirm_subtitle),
+            paragraphs = previewParagraphs(
+                primary = stringResource(R.string.backup_export_confirm_risk_unencrypted),
+                secondary = stringResource(R.string.backup_export_confirm_risk_exposure),
+                note = stringResource(R.string.backup_export_confirm_note_scope),
             ),
-            confirmText = "Continue Export",
+            confirmText = stringResource(R.string.backup_export_confirm_action),
             onConfirm = {},
         )
     }
 }
+
+/** 预览复用正式文案及高亮顺序，便于检查深色模式和大字号下的换行。 */
+private fun previewParagraphs(primary: String, secondary: String, note: String) = listOf(
+    SensitiveRiskParagraph(text = primary, highlighted = true),
+    SensitiveRiskParagraph(text = secondary, highlighted = true),
+    SensitiveRiskParagraph(text = note),
+)

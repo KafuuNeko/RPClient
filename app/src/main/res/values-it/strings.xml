@@ -1953,6 +1953,7 @@ Non riusciti: %2$d</string>
     <string name="agent_tool_execution_failed">Esecuzione dello strumento non riuscita. Riprova.</string>
     <string name="agent_policy_global">Valido per tutte le chat con agente</string>
     <string name="agent_publish_answer">Pubblica nel gruppo</string>
+    <string name="agent_public_answer_invalid">Dopo aver applicato le espressioni regolari, la risposta è vuota o troppo lunga. Modificala o rispondi in privato.</string>
     <string name="agent_present_characters">Personaggi presenti</string>
     <string name="agent_relationships">Relazioni</string>
     <string name="agent_inventory_owner">Proprietario: %1$s</string>

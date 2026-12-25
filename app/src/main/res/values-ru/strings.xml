@@ -1986,6 +1986,7 @@
     <string name="agent_tool_execution_failed">Не удалось выполнить инструмент. Повторите попытку.</string>
     <string name="agent_policy_global">Действует во всех чатах с агентом</string>
     <string name="agent_publish_answer">Опубликовать в группе</string>
+    <string name="agent_public_answer_invalid">После применения регулярных выражений ответ пустой или слишком длинный. Измените его или ответьте приватно.</string>
     <string name="agent_present_characters">Персонажи в сцене</string>
     <string name="agent_relationships">Отношения</string>
     <string name="agent_inventory_owner">Владелец: %1$s</string>

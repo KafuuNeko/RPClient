@@ -44,17 +44,21 @@ class GroupChatAgentRuntime(
      * 接受已选好的首批成员，在应用作用域继续执行。
      * @param batch 已确定的成员顺序与身份。
      * @param schedule 自动发言与触发消息的边界。
-     * @param retry 已回答问题后失败的请求，仅恢复正文及后续发言。
+     * @param retry 失败批次的调度快照，含已结算工具交换时仅补全当前正文。
      * @return 已登记的批次任务。
      */
     internal suspend fun start(
         batch: GroupChatReplyBatch,
         schedule: GroupChatReplySchedule,
-        retry: GroupReplyRetry? = null,
+        retry: GroupChatBatchRetry? = null,
     ): Deferred<GroupChatReplyCompletion> =
         mManager.startConversation(ConversationRef.Group(batch.sessionId)) {
-            if (retry == null) drive(batch, schedule)
-            else resumeQueue(batch.sessionId) { mManager.retryGroupReply(retry) }
+            val reply = retry?.reply
+            if (reply != null) {
+                resumeQueue(batch.sessionId) { mManager.retryGroupReply(reply) }
+            } else {
+                drive(batch, retry?.schedule ?: schedule, resumedBatchId = retry?.batchId)
+            }
         }
 
     /**
@@ -82,7 +86,7 @@ class GroupChatAgentRuntime(
         }
 
     /**
-     * 已落库片段沿用原位重试，首片前失败则携带已完成的回答和原始成员队列。
+     * 恢复提问者与原成员队列，断流片段和已完成的回答可以同时保留。
      * @param groupId 当前群聊主键。
      * @param resume 恢复当前成员的发言，成功后继续剩余队列。
      * @return 批次完成时使用的预设和限额状态。
@@ -91,15 +95,23 @@ class GroupChatAgentRuntime(
         groupId: Long,
         resume: suspend () -> AgentTurnPlan,
     ): GroupChatReplyCompletion {
-        // 区分已落库片段与尚未收到任何正文的请求。
+        // 首位角色的正文重试需要工具快照，剩余角色只继承同一批的调度信息。
         val resumed = try {
             resume().input
         } catch (error: AgentGroupReplyFailure) {
-            val batch = restoredBatch(groupId, error.input, retryCurrent = true)
-            throw GroupChatAgentBatchFailure(batch, error.failure, error.retry)
+            val input = error.input
+            val batch = restoredBatch(
+                groupId = groupId,
+                input = input,
+                partialId = error.retry.point.partialMessageId,
+                retryCurrent = true,
+            )
+            val retry = GroupChatBatchRetry(input.groupSchedule, input.batchId, error.retry)
+            throw GroupChatAgentBatchFailure(batch, error.failure, retry)
         } catch (error: AgentPartialFailure) {
             val batch = restoredBatch(groupId, error.input, error.messageId)
-            throw GroupChatAgentBatchFailure(batch, error.failure)
+            val retry = GroupChatBatchRetry(error.input.groupSchedule, error.input.batchId)
+            throw GroupChatAgentBatchFailure(batch, error.failure, retry)
         }
         val batch = restoredBatch(groupId, resumed)
         // 当前成员已成功提交，按等待恢复时的实际成员继续原队列。
@@ -111,7 +123,7 @@ class GroupChatAgentRuntime(
      * @param groupId 当前群聊。
      * @param input 已回答问题所对应的冻结发言。
      * @param partialId 断流时落库的残缺正文，成功完成时为空。
-     * @param retryCurrent 首段前失败时仍应保留当前成员。
+     * @param retryCurrent 已完成工具交换的角色仍待补全正文。
      * @return 按原顺序恢复的批次。
      */
     private suspend fun restoredBatch(
@@ -176,7 +188,13 @@ class GroupChatAgentRuntime(
         generateBatch = ::generateBatch,
     )
 
-    /** 逐人推进重试边界，只将当前和未发言的成员交回页面。 */
+    /**
+     * 逐人推进重试边界，只将当前和未发言的成员交回页面。
+     * @param batch 本次需要执行的成员队列。
+     * @param templates 本批使用的提示词预设。
+     * @param batchId 用于累计本批请求和耗时的标识。
+     * @param schedule 包含触发消息、公开回答和自动接话限额的调度状态。
+     */
     private suspend fun generateBatch(
         batch: GroupChatReplyBatch,
         templates: PromptTemplateSnapshot,
@@ -200,12 +218,21 @@ class GroupChatAgentRuntime(
         } catch (error: AgentWaitingForUser) {
             throw error
         } catch (error: AgentPartialFailure) {
+            // 保留批次身份和已发布的回答，重试只覆盖实际保存的片段。
             val partial = mGroups.getMessageById(error.messageId)
             val retry =
                 remaining.copy(replacingReply = partial, isPartialReplacement = partial != null)
-            throw GroupChatAgentBatchFailure(retry, error.failure)
+            throw GroupChatAgentBatchFailure(
+                retry,
+                error.failure,
+                GroupChatBatchRetry(schedule, batchId)
+            )
         } catch (error: Exception) {
-            throw GroupChatAgentBatchFailure(remaining, error)
+            throw GroupChatAgentBatchFailure(
+                remaining,
+                error,
+                GroupChatBatchRetry(schedule, batchId)
+            )
         }
     }
 
@@ -260,9 +287,16 @@ class GroupChatAgentRuntime(
     }
 }
 
+/** 失败弹窗持有本批的公开回答和累计限额。工具交换仅限原提问者补全正文时使用。 */
+internal class GroupChatBatchRetry(
+    val schedule: GroupChatReplySchedule,
+    val batchId: String?,
+    val reply: GroupReplyRetry? = null,
+)
+
 /** 批次执行失败时附带尚未完成的成员边界，错误原因仍由原有界面映射。 */
 internal class GroupChatAgentBatchFailure(
     val remaining: GroupChatReplyBatch,
     val failure: Exception,
-    val retry: GroupReplyRetry? = null,
+    val retry: GroupChatBatchRetry,
 ) : IllegalStateException("Group agent batch failed", failure)

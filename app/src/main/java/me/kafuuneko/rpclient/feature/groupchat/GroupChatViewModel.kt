@@ -60,7 +60,8 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentBatchFailure
-import me.kafuuneko.rpclient.libs.agent.runtime.GroupReplyRetry
+import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatBatchRetry
+import me.kafuuneko.rpclient.libs.agent.runtime.InvalidPublicAnswer
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.appearance.BackgroundPage
 import me.kafuuneko.rpclient.libs.appearance.PageBackgroundProvider
@@ -353,79 +354,10 @@ class GroupChatViewModel :
                 Bundle().apply { putBoolean(ToolSettingsActivity.OPEN_POLICY, true) }).tryEmit()
             return
         }
+        // 草稿和展开状态只影响当前页面，提交回答才会恢复应用作用域内的任务。
         mAgentCoordinator.local(ui.agentState, action)?.let { updateAgentPanel(it); return }
         if (action is AgentUiAction.SubmitAnswer) {
-            if (mIsGenerating || ui.agentState.question?.invocationId != action.invocationId) return
-            val draft = mAgentPanelState.answerDraft
-            val task = runCatching {
-                mAgentRuntime.startResume(
-                    groupId = sessionId,
-                    answer = draft,
-                    confirmed = action.confirmed,
-                    publishToGroup = action.publishToGroup,
-                    invocationId = action.invocationId,
-                )
-            }
-            val waitingSpeakerId = ui.agentState.tasks.firstOrNull { it.waiting }?.characterId
-            val speakerName = ui.members.firstOrNull { it.id == waitingSpeakerId }?.name ?: ui.title
-            mAgentBatchEnabled = true
-            mHasForegroundAgentFailureDialog = false
-            val submittedRunId = ui.agentState.question?.runId
-            // 提交确认或回答后立即收起等待卡并进入生成态，避免短暂闪现清除等待按钮并同步跟底。
-            mAgentPanelState = mAgentPanelState.copy(
-                question = null,
-                answerDraft = "",
-                publishAnswer = false,
-                errorRes = null,
-                tasks = mAgentPanelState.tasks.map { item ->
-                    if (item.id == submittedRunId) item.copy(waiting = false) else item
-                },
-            )
-            ui.copy(
-                agentState = mAgentPanelState,
-                conversationState = ui.conversationState.copy(
-                    generationState = GroupChatGenerationState.Generating(
-                        speakerName = speakerName,
-                        current = 1,
-                        total = 1,
-                    ),
-                ),
-            ).setup()
-            mGenerationJob = viewModelScope.launch {
-                var failure: Exception? = null
-                try {
-                    val completed = task.getOrThrow().await()
-                    finishReplyBatches(sessionId, GroupChatGenerationMode.Normal, completed)
-                } catch (_: AgentWaitingForUser) {
-                    // 新提问继续挂起，不将正常等待显示成生成失败。
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    failure = error
-                } finally {
-                    withContext(NonCancellable) {
-                        mAgentPanelState = mAgentPanelState.copy(answerDraft = "")
-                        if (failure == null) {
-                            refreshState(generationState = GroupChatGenerationState.Idle)
-                        }
-                        updateAgentPanel(
-                            state = mAgentCoordinator.load(
-                                ConversationRef.Group(sessionId),
-                                mAgentPanelState,
-                            ),
-                            preserveLocalUi = true,
-                        )
-                    }
-                }
-                // 面板收尾完成后再开放重试，避免用户操作被生成任务的并发守卫拦下。
-                failure?.let { error ->
-                    presentGenerationFailure(
-                        sessionId = sessionId,
-                        throwable = error,
-                        fallbackMessageResId = R.string.generation_failed,
-                    )
-                }
-            }
+            submitAgentAnswer(ui, sessionId, action)
             return
         }
         try {
@@ -440,6 +372,118 @@ class GroupChatViewModel :
         } catch (_: Exception) {
             updateAgentPanel(mAgentPanelState.copy(errorRes = R.string.agent_invalid_settings))
         }
+    }
+
+    /**
+     * 恢复当前发言者，公开回答未通过校验时允许玩家继续修改。
+     * @param ui 提交时的页面快照。
+     * @param sessionId 原提问所属群聊。
+     * @param action 玩家看到的调用身份与公开选项。
+     */
+    private suspend fun submitAgentAnswer(
+        ui: GroupChatUiState.Normal,
+        sessionId: Long,
+        action: AgentUiAction.SubmitAnswer,
+    ) {
+        val question = ui.agentState.question ?: return
+        if (mIsGenerating || question.invocationId != action.invocationId) return
+        val draft = mAgentPanelState.answerDraft
+        val task = runCatching {
+            mAgentRuntime.startResume(
+                groupId = sessionId,
+                answer = draft,
+                confirmed = action.confirmed,
+                publishToGroup = action.publishToGroup,
+                invocationId = action.invocationId,
+            )
+        }
+        val waitingSpeakerId = ui.agentState.tasks.firstOrNull { it.waiting }?.characterId
+        val speakerName = ui.members.firstOrNull { it.id == waitingSpeakerId }?.name ?: ui.title
+        mAgentBatchEnabled = true
+        mHasForegroundAgentFailureDialog = false
+        // 提交确认或回答后立即收起等待卡并进入生成态，避免短暂闪现清除等待按钮并同步跟底。
+        mAgentPanelState = mAgentPanelState.copy(
+            question = null,
+            answerDraft = "",
+            publishAnswer = false,
+            errorRes = null,
+            tasks = mAgentPanelState.tasks.map { item ->
+                if (item.id == question.runId) item.copy(waiting = false) else item
+            },
+        )
+        ui.copy(
+            agentState = mAgentPanelState,
+            conversationState = ui.conversationState.copy(
+                generationState = GroupChatGenerationState.Generating(
+                    speakerName = speakerName,
+                    current = 1,
+                    total = 1,
+                ),
+            ),
+        ).setup()
+        mGenerationJob = viewModelScope.launch {
+            var failure: Exception? = null
+            var rejected = false
+            try {
+                val completed = task.getOrThrow().await()
+                finishReplyBatches(sessionId, GroupChatGenerationMode.Normal, completed)
+            } catch (_: InvalidPublicAnswer) {
+                // 校验失败时原问题仍在等待，不能进入生成失败的重试流程。
+                rejected = true
+            } catch (_: AgentWaitingForUser) {
+                // 新提问继续挂起，不将正常等待显示成生成失败。
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                failure = error
+            } finally {
+                finishAgentAnswer(
+                    sessionId = sessionId,
+                    idle = failure == null,
+                    action = action,
+                    rejectedDraft = draft.takeIf { rejected },
+                )
+            }
+            // 面板收尾完成后再开放重试，避免用户操作被生成任务的并发守卫拦下。
+            failure?.let { error ->
+                presentGenerationFailure(
+                    sessionId = sessionId,
+                    throwable = error,
+                    fallbackMessageResId = R.string.generation_failed,
+                )
+            }
+        }
+    }
+
+    /**
+     * 重新读取等待卡，仅向原调用恢复未提交的草稿，避免覆盖下一次提问。
+     * @param sessionId 同一群聊的主键。
+     * @param idle 生成失败时由失败弹窗接管终态。
+     * @param action 原问题的身份和公开选项。
+     * @param rejectedDraft 仅输入校验未通过时保留的原文。
+     */
+    private suspend fun finishAgentAnswer(
+        sessionId: Long,
+        idle: Boolean,
+        action: AgentUiAction.SubmitAnswer,
+        rejectedDraft: String?,
+    ) = withContext(NonCancellable) {
+        // 即便用户停止生成，也要撤下临时预览，并按实际运行状态恢复等待卡。
+        if (idle) refreshState(generationState = GroupChatGenerationState.Idle)
+        val panel = mAgentCoordinator.load(ConversationRef.Group(sessionId), mAgentPanelState)
+        updateAgentPanel(state = panel, preserveLocalUi = true)
+
+        // 等待期间问题可能被取消或替换，不能把私密草稿带给其他调用。
+        if (rejectedDraft == null || panel.question?.invocationId != action.invocationId) {
+            return@withContext
+        }
+        updateAgentPanel(
+            mAgentPanelState.copy(
+                answerDraft = rejectedDraft,
+                publishAnswer = action.publishToGroup && panel.question.allowPublishToGroup,
+            ),
+        )
+        AppViewEvent.PopupToastMessageByResId(R.string.agent_public_answer_invalid).tryEmit()
     }
 
     private val mPersonas by inject<UserPersonaRepository>()
@@ -464,7 +508,7 @@ class GroupChatViewModel :
     }
 
     private var mReplyRetryContext: GroupChatReplyBatch? = null
-    private var mAgentResumeRetry: GroupReplyRetry? = null
+    private var mAgentBatchRetry: GroupChatBatchRetry? = null
 
     /** 打开独立范围编辑器，父页面未保存的表单继续由当前 ViewModel 持有。 */
     @UiIntentObserver(GroupChatUiIntent.OpenMemory::class)
@@ -544,7 +588,7 @@ class GroupChatViewModel :
             replacingReply = retry.replacingReply,
             isPartialReplacement = retry.isPartialReplacement,
             truncateFingerprint = retry.truncateFingerprint,
-            resumeRetry = mAgentResumeRetry,
+            batchRetry = mAgentBatchRetry,
         )
     }
 
@@ -566,7 +610,7 @@ class GroupChatViewModel :
     ) {
         val cause = if (throwable is GroupChatAgentBatchFailure) {
             mReplyRetryContext = throwable.remaining
-            mAgentResumeRetry = throwable.retry
+            mAgentBatchRetry = throwable.retry
             throwable.failure
         } else throwable
         if (cause is AgentWaitingForUser) {
@@ -593,7 +637,7 @@ class GroupChatViewModel :
         val canRetry = retry != null
         if (!canRetry) {
             mReplyRetryContext = null
-            mAgentResumeRetry = null
+            mAgentBatchRetry = null
         }
         val dialogTitle = if (retry != null) {
             val speakerName = retry.speakers.first().character.name
@@ -636,7 +680,7 @@ class GroupChatViewModel :
     /** 丢弃旧恢复目标，同时撤下仍显示在失败状态中的重试标记。 */
     private fun clearReplyRetry() {
         mReplyRetryContext = null
-        mAgentResumeRetry = null
+        mAgentBatchRetry = null
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         val failed =
             uiState.conversationState.generationState as? GroupChatGenerationState.Failed ?: return
@@ -1662,7 +1706,7 @@ class GroupChatViewModel :
             val dismissingFailureDialog = failureDialog != null
                 || uiState.dialogState is GroupChatDialogState.ModelSettingsGuide
             mReplyRetryContext = null
-            mAgentResumeRetry = null
+            mAgentBatchRetry = null
             val nextAgentState = if (dismissingFailureDialog) {
                 consumeForegroundAgentFailure(sessionId = mSessionId)
             } else {
@@ -3352,7 +3396,7 @@ class GroupChatViewModel :
             || uiState.dialogState is GroupChatDialogState.ModelSettingsGuide
         val nextAgentState = if (shouldResetFailure) {
             mReplyRetryContext = null
-            mAgentResumeRetry = null
+            mAgentBatchRetry = null
             consumeForegroundAgentFailure(sessionId = mSessionId)
         } else {
             uiState.agentState
@@ -3398,7 +3442,7 @@ class GroupChatViewModel :
      * @param speakers 按发言顺序选出的成员。
      * @param replacingReply 首位成员拟原位替换的完整或残缺回复。
      * @param truncateFingerprint 从历史气泡重新生成时的版本，提交前复核。
-     * @param resumeRetry 续跑失败后只用于补全正文的工具交换快照。
+     * @param batchRetry 本批次失败前的调度状态及可选的正文重试快照。
      * @param fromSend 本次操作已消费发送草稿，需要在本页展示新消息。
      */
     private suspend fun launchGeneration(
@@ -3411,7 +3455,7 @@ class GroupChatViewModel :
         isPartialReplacement: Boolean = false,
         fromSend: Boolean = false,
         truncateFingerprint: String? = null,
-        resumeRetry: GroupReplyRetry? = null,
+        batchRetry: GroupChatBatchRetry? = null,
     ) {
         mHasForegroundAgentFailureDialog = false
         clearReplyRetry()
@@ -3426,7 +3470,7 @@ class GroupChatViewModel :
         )
         val agent = try {
             // 发送已在消费草稿前处理旧等待，重生成等入口在此处理。
-            if (!fromSend && resumeRetry == null) {
+            if (!fromSend && batchRetry == null) {
                 mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
             }
             val session =
@@ -3443,8 +3487,8 @@ class GroupChatViewModel :
                 isPartialReplacement = isPartialReplacement,
                 truncateFingerprint = truncateFingerprint,
             )
-            check(resumeRetry == null || mAgentBatchEnabled) { "Agent disabled before retry" }
-            if (mAgentBatchEnabled) mAgentRuntime.start(batch, schedule, resumeRetry) else null
+            check(batchRetry == null || mAgentBatchEnabled) { "Agent disabled before retry" }
+            if (mAgentBatchEnabled) mAgentRuntime.start(batch, schedule, batchRetry) else null
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -3473,7 +3517,7 @@ class GroupChatViewModel :
                 // 恢复 UI 为空闲状态
                 refreshState(generationState = GroupChatGenerationState.Idle)
             }.onFailure { throwable ->
-                // 异常处理：收尾当前流式消息，若已落库半截正文则绑定到首位角色以便原位覆盖重试。
+                // 普通流式回复在页面收尾，Agent 批次的片段及重试上下文由运行层一并交回。
                 val persistedPartial = persistOrDeleteStreamingMessage()
                 if (persistedPartial != null && mReplyRetryContext?.sessionId == sessionId) {
                     mReplyRetryContext = mReplyRetryContext?.copy(

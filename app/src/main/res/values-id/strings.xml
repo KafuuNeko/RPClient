@@ -1963,6 +1963,7 @@ Gagal: %2$d</string>
     <string name="agent_tool_execution_failed">Alat gagal dijalankan. Coba lagi.</string>
     <string name="agent_policy_global">Berlaku untuk semua obrolan agen</string>
     <string name="agent_publish_answer">Kirim ke grup</string>
+    <string name="agent_public_answer_invalid">Setelah aturan regex diterapkan, jawaban kosong atau terlalu panjang. Edit jawaban atau balas secara pribadi.</string>
     <string name="agent_present_characters">Karakter dalam adegan</string>
     <string name="agent_relationships">Hubungan</string>
     <string name="agent_inventory_owner">Pemilik: %1$s</string>

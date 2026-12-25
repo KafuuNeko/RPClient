@@ -124,15 +124,16 @@ class AgentCheckpointCodec(
         val group =
             (conversation as? ConversationRef.Group)?.let { requireNotNull(mGroups.getSessionById(it.id)) }
         val members = group?.let { mGroups.getMembers(it.id) }.orEmpty()
-        val macros = if (group != null) {
+        // 公开回答沿用群聊公共宏，角色输出仍显式绑定本次发言人。
+        val groupMacros = group?.let {
             check(members.any { it.character.id == character.id })
             GroupChatMacros(
                 group,
                 members,
                 persona.withOverrides(group.userName, group.userDescription),
-                character
-            ).forCharacter()
-        } else {
+            )
+        }
+        val macros = groupMacros?.forCharacter(character) ?: run {
             val chat = requireNotNull(mChats.getSessionById(conversation.id))
             check(chat.characterId == character.id)
             val user = persona.withOverrides(chat.userName, chat.userDescription)
@@ -190,6 +191,7 @@ class AgentCheckpointCodec(
             toolNames = saved.contracts.associate { it.name to it.id },
             search = saved.search,
             memory = saved.memory,
+            publicAnswerMacros = groupMacros?.forCharacter(),
         )
         return AgentRuntimeCheckpoint(
             plan,

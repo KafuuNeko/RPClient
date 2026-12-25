@@ -953,6 +953,7 @@ private fun splitInlineSegments(parts: List<MarkdownInline>): List<InlineRenderS
     }
 
     fun emitWrapped(node: MarkdownInline, wrap: (List<MarkdownInline>) -> MarkdownInline) {
+        // 沿用原始子节点，拆分后只给文字重新包裹当前层的样式。
         val children = when (node) {
             is MarkdownInline.Strong -> node.content
             is MarkdownInline.Emphasis -> node.content
@@ -965,6 +966,7 @@ private fun splitInlineSegments(parts: List<MarkdownInline>): List<InlineRenderS
             when (segment) {
                 is InlineRenderSegment.Text -> pendingText += wrap(segment.parts)
                 is InlineRenderSegment.Image -> {
+                    // 图片独立布局前先提交左侧文字，避免跨过图片合并文本。
                     flushText()
                     result += segment
                 }

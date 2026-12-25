@@ -10,6 +10,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
+import me.kafuuneko.rpclient.libs.llm.model.outputForEstimate
 import me.kafuuneko.rpclient.libs.llm.model.LLMUsage
 import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
 import me.kafuuneko.rpclient.libs.prompt.model.PromptTokenizerStrategy
@@ -63,6 +64,13 @@ internal class LLMTokenUsageTrackingClient(
             turn?.let { saveToolUsage(request, it, true, start) }
         }
 
+    /**
+     * 沿用本地估算的输出口径，工具声明、历史续接和图片只计入请求侧。
+     * @param request 真正发送的请求。
+     * @param turn 已完成的模型轮次。
+     * @param streaming 本次是否为流式请求。
+     * @param start 发起请求时的单调时钟读数。
+     */
     private suspend fun saveToolUsage(
         request: LLMToolGenerationRequest,
         turn: LLMToolTurn,
@@ -70,9 +78,15 @@ internal class LLMTokenUsageTrackingClient(
         start: Long
     ) {
         val tokenizer = mTokenizerRegistry.resolveForUsage(mProvider)
+        // 请求侧需要计算实际携带的工具与历史，回复侧只计算模型生成的内容。
         val projection = ToolWireRequest.forTokenCount(mProvider, request, streaming)
         trySaveRecord(
-            request.base, turn.model, streaming, turn.continuation.toString(), turn.usage, start,
+            request = request.base,
+            effectiveModel = turn.model,
+            isStreaming = streaming,
+            outputText = turn.outputForEstimate(),
+            usage = turn.usage,
+            startNanos = start,
             inputEstimate = tokenizer.countText(projection)
                 .toLong() + tokenizer.countImages(request.images),
             runId = request.runId

@@ -1978,6 +1978,7 @@ Falhas: %2$d</string>
     <string name="agent_tool_execution_failed">Falha na execução da ferramenta. Tente novamente.</string>
     <string name="agent_policy_global">Vale para todas as conversas com agente</string>
     <string name="agent_publish_answer">Publicar no grupo</string>
+    <string name="agent_public_answer_invalid">Após aplicar as expressões regulares, a resposta ficou vazia ou longa demais. Edite-a ou responda em particular.</string>
     <string name="agent_present_characters">Personagens presentes</string>
     <string name="agent_relationships">Relações</string>
     <string name="agent_inventory_owner">Proprietário: %1$s</string>

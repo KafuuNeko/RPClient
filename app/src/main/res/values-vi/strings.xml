@@ -1963,6 +1963,7 @@ Thất bại: %2$d</string>
     <string name="agent_tool_execution_failed">Chạy công cụ thất bại. Hãy thử lại.</string>
     <string name="agent_policy_global">Áp dụng cho mọi cuộc trò chuyện dùng tác nhân</string>
     <string name="agent_publish_answer">Đăng vào nhóm</string>
+    <string name="agent_public_answer_invalid">Sau khi áp dụng biểu thức chính quy, câu trả lời bị trống hoặc quá dài. Hãy sửa lại hoặc trả lời riêng.</string>
     <string name="agent_present_characters">Nhân vật có mặt</string>
     <string name="agent_relationships">Mối quan hệ</string>
     <string name="agent_inventory_owner">Chủ sở hữu: %1$s</string>

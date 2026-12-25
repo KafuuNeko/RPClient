@@ -27,6 +27,10 @@ object RegexGroupMigration : Migration(6, 7) {
 
     private fun SupportSQLiteDatabase.count(sql: String) = query(sql).use { it.count }
 
+    /**
+     * 为发布版中持有脚本的每个角色创建独立分组，以角色主键保留同名角色的归属。
+     * @param db 当前升级事务，后续迁移脚本时复用已写入的角色绑定。
+     */
     private fun createGroups(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE regex_groups (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, sortOrder INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1)")
         // 直接给父表加可空外键，避免重建时级联删除聊天记录。
@@ -105,6 +109,10 @@ object RegexGroupMigration : Migration(6, 7) {
         db.execSQL("DROP TABLE regex_scripts")
     }
 
+    /**
+     * 补齐向量检索、记忆、工具与图片元数据，旧会话保留升级前的生成行为。
+     * @param db 正在升级的发布版数据库。
+     */
     private fun addBusinessColumns(db: SupportSQLiteDatabase) {
         // 空策略沿用全局设置，已有条目默认不参与向量检索。
         db.execSQL("ALTER TABLE `lorebooks` ADD COLUMN `vectorEnabled` INTEGER DEFAULT NULL")

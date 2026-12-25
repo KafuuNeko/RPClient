@@ -69,6 +69,8 @@ data class AgentTurnPlan(
     val externalCandidates: Map<String, String>? = null,
     val search: WebSearchPlan? = null,
     val memory: AgentMemoryBlock? = null,
+    /** 仅恢复群聊提问时使用，和角色宏从同一份成员与人设快照构造。 */
+    val publicAnswerMacros: Map<String, String>? = null,
 )
 
 /** 冻结已授权、已转义的记忆项和外层模板，缩减时仅移除低排名项。 */
@@ -97,6 +99,12 @@ data class AgentRuntimeCheckpoint(
 
 /** 挂起属于正常运行结果，外层群聊必须暂停剩余队列。 */
 class AgentWaitingForUser : IllegalStateException("Agent is waiting for user input")
+
+/** 回答编辑器与公开回答的 Source 处理共用长度限制。 */
+internal const val MAX_AGENT_ANSWER_LENGTH = 4000
+
+/** 正则处理后的公开回答无法提交，允许玩家在原等待卡中重新编辑。 */
+internal class InvalidPublicAnswer : IllegalArgumentException("Invalid public answer after regex")
 
 /** 稳定运行失败分类由页面映射为本地化提示，不展示内部错误原文。 */
 class AgentRuntimeException(val code: String) : IllegalStateException("Agent runtime: $code")

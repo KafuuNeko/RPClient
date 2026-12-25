@@ -37,6 +37,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolProtocolException
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolStreamEvent
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
+import me.kafuuneko.rpclient.libs.llm.model.outputForEstimate
 import me.kafuuneko.rpclient.libs.llm.model.isTruncated
 import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
@@ -432,7 +433,7 @@ class AgentRuntime(
         val usage = turn.usage.takeIf { plan.input.provider.useServerReportedUsage }
         val estimatedOutput =
             mTokenizers.resolve(plan.input.provider)
-                .countText(turn.content + turn.reasoning + turn.calls.joinToString { it.name + it.arguments })
+                .countText(turn.outputForEstimate())
                 .toLong()
         mRuns.completeRequest(
             token = token,

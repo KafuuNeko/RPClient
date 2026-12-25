@@ -212,16 +212,14 @@ fun AgentPendingTasks(
  */
 @Composable
 fun AgentMessageTasks(messageId: Long, state: AgentUiState, emit: (AgentUiAction) -> Unit) {
-    state.tasks
-        .filter { it.messageId == messageId }
-        .forEach { task ->
-            AgentTaskCard(
-                task = task,
-                state = state,
-                emit = emit,
-                embeddedInBubble = true,
-            )
-        }
+    state.tasksByMessage[messageId].orEmpty().forEach { task ->
+        AgentTaskCard(
+            task = task,
+            state = state,
+            emit = emit,
+            embeddedInBubble = true,
+        )
+    }
 }
 
 /**
