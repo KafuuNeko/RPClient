@@ -16,6 +16,8 @@ sealed class CharacterListUiState {
         val selectedCharacterIds: Set<Long> = emptySet(),
         /** 当前页面或流程可使用的角色列表。 */
         val characters: List<CharacterListItem> = emptyList(),
+        /** 当前本地角色卡总数，用于区分无角色卡与搜索无匹配两种空态。 */
+        val totalCharacterCount: Int = characters.size,
         /** 当前页面互斥展示的对话框状态。 */
         val dialogState: CharacterListDialogState = CharacterListDialogState.None
     ) : CharacterListUiState()

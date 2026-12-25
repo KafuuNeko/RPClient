@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -335,6 +336,87 @@ fun RpMetaPill(text: String) {
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * 列表管理页通用的居中空态引导卡片。
+ *
+ * 与模型管理、预设管理、向量端点及正则组管理页保持一致的圆角、留白与按钮换行策略。
+ *
+ * @param icon 空态主体图标。
+ * @param title 空态主标题。
+ * @param modifier 外层卡片修饰符。
+ * @param subtitle 可选辅助说明文案。
+ * @param iconColor 图标前景色。
+ * @param iconContainerColor 图标徽章背景色。
+ * @param actions 可选底部操作区，支持主次按钮在窄屏自动居中换行。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RpEmptyStateCard(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    iconColor: Color = MaterialTheme.colorScheme.primary,
+    iconContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+    actions: (@Composable () -> Unit)? = null,
+) {
+    // 居中纵排避免长译文与右侧按钮互相挤压，并在自定义壁纸下复用统一卡片表面。
+    AppCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        ),
+        border = BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // 顶部大号图标徽章建立视觉焦点，与下方说明文案保持呼吸间距。
+            RpIconBubble(
+                icon = icon,
+                size = 52.dp,
+                contentColor = iconColor,
+                containerColor = iconContainerColor,
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            // 操作区使用 FlowRow 居中排布，多语言长按钮在窄屏自动换行而不裁切。
+            if (actions != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(
+                        space = 8.dp,
+                        alignment = Alignment.CenterHorizontally,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    actions()
+                }
+            }
+        }
     }
 }
 

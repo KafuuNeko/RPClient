@@ -787,11 +787,14 @@ class CharacterListViewModel : CoreViewModelWithEvent<CharacterListUiIntent, Cha
         mVisibleCharacterIds = mVisibleCharacterIds.intersect(avatarUuids.keys)
         mAllCharacterItems = allCharacterItems
         mSearchCorpus = searchCorpus
-        // 驱动 UI 状态展示
+        // 驱动 UI 状态展示；角色卡全部清空时同步复位搜索词，避免后续新增角色被旧筛选隐藏
+        val nextSearchText = if (allCharacterItems.isEmpty()) "" else current.searchText
         current.copy(
             loadState = CharacterListLoadState.None,
+            searchText = nextSearchText,
             selectedCharacterIds = current.selectedCharacterIds.intersect(avatarUuids.keys),
-            characters = renderCharacters(current.searchText)
+            totalCharacterCount = allCharacterItems.size,
+            characters = renderCharacters(nextSearchText),
         ).setup()
         scheduleVisibleAvatarLoads()
     }

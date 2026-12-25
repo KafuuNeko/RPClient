@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -78,13 +79,14 @@ import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionActions
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionIndicator
 import me.kafuuneko.rpclient.ui.widgets.RpAvatar
-import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
+import me.kafuuneko.rpclient.ui.widgets.RpEmptyStateCard
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.RpTagRow
 import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton as OutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
 
 /** 角色列表页 Compose 入口，包含搜索、选择及导入导出操作。 */
@@ -180,6 +182,9 @@ private fun CharacterListNormal(
                 }
             },
         )
+        val isIdle = state.loadState == CharacterListLoadState.None
+        val hasCharacters = state.totalCharacterCount > 0
+        val showSearch = hasCharacters || state.searchText.isNotBlank()
         RpLazyColumn(
             state = listState,
             modifier = Modifier
@@ -193,23 +198,30 @@ private fun CharacterListNormal(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { SearchField(state.searchText, emit) }
-            item {
-                RpSectionHeader(
-                    title = stringResource(R.string.all_characters),
-                    action = if (selectionMode || state.loadState != CharacterListLoadState.None) null else stringResource(
-                        R.string.create
-                    ),
-                    onAction = { CharacterListUiIntent.CreateCharacter.emit() },
-                )
+            // 仅在已有角色卡或存在未清空检索词时展示搜索栏，空目录保持聚焦引导。
+            if (showSearch) {
+                item(key = "character_search") { SearchField(state.searchText, emit) }
             }
-            if (state.loadState != CharacterListLoadState.None) {
-                item { LoadingRow(state.loadState) }
+            item(key = "character_section_header") {
+                RpSectionHeader(title = stringResource(R.string.all_characters))
+            }
+            if (!isIdle) {
+                item(key = "character_loading") { LoadingRow(state.loadState) }
+            } else if (!hasCharacters) {
+                item(key = "character_empty") {
+                    EmptyCharacterCard(
+                        enabled = !selectionMode,
+                        emit = emit,
+                    )
+                }
+            } else if (state.characters.isEmpty()) {
+                item(key = "character_search_empty") {
+                    EmptyCharacterSearchCard(
+                        onClearSearch = { CharacterListUiIntent.ChangeSearchText("").emit() },
+                    )
+                }
             }
             val characters = state.characters
-            if (state.loadState != CharacterListLoadState.Loading && characters.isEmpty()) {
-                item { EmptyCharacterCard(emit) }
-            }
             items(
                 items = characters,
                 key = { characterListItem -> characterListItem.id }) { character ->
@@ -443,54 +455,70 @@ private fun LoadingRow(loadState: CharacterListLoadState) {
     }
 }
 
+/** 本地尚无角色卡时的居中引导卡片，提供新建与导入双入口。 */
 @Composable
-private fun EmptyCharacterCard(emit: CharacterListUiIntent.() -> Unit) {
-    AppCard(
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-        ),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RpIconBubble(Icons.Rounded.Person)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.no_character_cards),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = stringResource(R.string.no_character_cards_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-                )
-            }
+private fun EmptyCharacterCard(
+    enabled: Boolean,
+    emit: CharacterListUiIntent.() -> Unit,
+) {
+    // 复用统一居中空态容器，主按钮引导新建，次按钮承接酒馆角色卡导入。
+    RpEmptyStateCard(
+        icon = Icons.Rounded.Person,
+        title = stringResource(R.string.no_character_cards),
+        subtitle = stringResource(R.string.no_character_cards_desc),
+        actions = {
             Button(
                 onClick = { CharacterListUiIntent.CreateCharacter.emit() },
+                enabled = enabled,
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(18.dp),
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(stringResource(R.string.create))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.create_character))
             }
-        }
-    }
+            OutlinedButton(
+                onClick = { CharacterListUiIntent.ImportCharacterClick.emit() },
+                enabled = enabled,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FileDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.import_character))
+            }
+        },
+    )
+}
+
+/** 搜索关键词无匹配结果时的提示卡片，提供一键清空搜索条件入口。 */
+@Composable
+private fun EmptyCharacterSearchCard(onClearSearch: () -> Unit) {
+    // 与无角色卡空态明确区分，避免在已有数据时误导用户重新建卡。
+    RpEmptyStateCard(
+        icon = Icons.Rounded.SearchOff,
+        title = stringResource(R.string.no_matching_characters),
+        actions = {
+            OutlinedButton(
+                onClick = onClearSearch,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.clear_search))
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -649,6 +677,17 @@ private fun CharacterListLayoutPreview() {
                     ),
                 ),
             ),
+            emit = {},
+        )
+    }
+}
+
+@Preview(widthDp = 390, heightDp = 640, showBackground = true)
+@Composable
+private fun CharacterListEmptyPreview() {
+    AppTheme(dynamicColor = false) {
+        CharacterListLayout(
+            uiState = CharacterListUiState.Normal(characters = emptyList()),
             emit = {},
         )
     }

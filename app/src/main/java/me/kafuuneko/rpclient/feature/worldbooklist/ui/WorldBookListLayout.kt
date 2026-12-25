@@ -69,6 +69,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionActions
 import me.kafuuneko.rpclient.ui.widgets.BatchSelectionIndicator
+import me.kafuuneko.rpclient.ui.widgets.RpEmptyStateCard
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
@@ -77,6 +78,8 @@ import me.kafuuneko.rpclient.ui.widgets.RpSettingsTile
 import me.kafuuneko.rpclient.ui.widgets.RpTagPill
 import me.kafuuneko.rpclient.ui.widgets.SettingsActionRow
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
+import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton as OutlinedButton
 
 /** 世界书列表与文件导入导出操作的 Compose 入口。 */
 @Composable
@@ -188,17 +191,18 @@ private fun WorldBookListNormal(
                     )
                 }
             }
-            item {
-                RpSectionHeader(
-                    title = stringResource(R.string.world_book_library),
-                    action = if (selectionMode || !enabled) null else stringResource(R.string.create),
-                    onAction = { WorldBookListUiIntent.CreateWorldBook.emit() },
-                )
+            item(key = "world_book_library_header") {
+                RpSectionHeader(title = stringResource(R.string.world_book_library))
             }
             if (!enabled) {
-                item { LoadingRow(state.loadState) }
+                item(key = "world_book_loading") { LoadingRow(state.loadState) }
             } else if (state.lorebooks.isEmpty()) {
-                item { EmptyPanel() }
+                item(key = "world_book_empty") {
+                    EmptyWorldBookCard(
+                        enabled = !selectionMode,
+                        emit = emit,
+                    )
+                }
             }
             items(items = state.lorebooks, key = { it.id }) { lorebook ->
                 WorldBookCard(
@@ -308,38 +312,46 @@ private fun LoadingRow(loadState: WorldBookListLoadState) {
     }
 }
 
+/** 本地尚无世界书时的居中引导卡片，与角色卡管理页共用空态结构。 */
 @Composable
-private fun EmptyPanel() {
-    AppCard(
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-        ),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RpIconBubble(Icons.AutoMirrored.Rounded.MenuBook)
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.no_world_books),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+private fun EmptyWorldBookCard(
+    enabled: Boolean,
+    emit: WorldBookListUiIntent.() -> Unit,
+) {
+    // 复用统一居中空态容器，主按钮引导新建，次按钮承接 SillyTavern 世界书导入。
+    RpEmptyStateCard(
+        icon = Icons.AutoMirrored.Rounded.MenuBook,
+        title = stringResource(R.string.no_world_books),
+        subtitle = stringResource(R.string.no_world_books_desc),
+        actions = {
+            Button(
+                onClick = { WorldBookListUiIntent.CreateWorldBook.emit() },
+                enabled = enabled,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
                 )
-                Text(
-                    text = stringResource(R.string.no_world_books_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.create_world_book))
             }
-        }
-    }
+            OutlinedButton(
+                onClick = { WorldBookListUiIntent.ImportWorldBookClick.emit() },
+                enabled = enabled,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FileDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.import_world_book))
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -369,11 +381,11 @@ private fun WorldBookCard(
                 onClick = onClick,
                 onLongClick = if (selectionMode) null else onLongClick
             ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         border = BorderStroke(
-            width = 1.dp,
+            width = if (selected) 1.dp else 0.5.dp,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(
-                alpha = 0.28f
+                alpha = 0.22f
             )
         ),
         colors = CardDefaults.cardColors(
@@ -398,7 +410,7 @@ private fun WorldBookCard(
                     Text(
                         text = lorebook.name,
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -536,6 +548,17 @@ private fun WorldBookListLayoutPreview() {
                     ),
                 ),
             ),
+            emit = {},
+        )
+    }
+}
+
+@Preview(widthDp = 390, heightDp = 640, showBackground = true)
+@Composable
+private fun WorldBookListEmptyPreview() {
+    AppTheme(dynamicColor = false) {
+        WorldBookListLayout(
+            uiState = WorldBookListUiState.Normal(lorebooks = emptyList()),
             emit = {},
         )
     }
