@@ -70,6 +70,12 @@ class LocalNetworkPermissionTest {
             )
         )
         assertFalse(mayRequireLocalNetworkAccess(LLMProviderType.Grok, "https://API.X.AI./v1"))
+        assertFalse(
+            mayRequireLocalNetworkAccess(
+                LLMProviderType.Custom,
+                "https://llm.trueopen.ai/v1",
+            ),
+        )
 
         // 局域网地址、mDNS、单标签主机及可能走内网分流 DNS 的自定义域名需要保留入口。
         assertTrue(

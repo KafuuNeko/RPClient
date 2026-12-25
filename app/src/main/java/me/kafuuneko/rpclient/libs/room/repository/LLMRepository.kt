@@ -20,6 +20,7 @@ import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_GROK_REQUEST_BODY_PATCH_JSON
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_OPENAI_RESPONSES_MODEL
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_OPENAI_RESPONSES_REQUEST_BODY_PATCH_JSON
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_OPENROUTER_REQUEST_BODY_PATCH_JSON
+import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_TRUEOPEN_REQUEST_BODY_PATCH_JSON
 import me.kafuuneko.rpclient.libs.llm.model.GEMINI_INTERACTIONS_BASE_URL
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationResponse
@@ -43,6 +44,7 @@ internal const val DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-6"
 internal const val DEFAULT_DEEPSEEK_MODEL = "deepseek-v4-flash"
 internal const val DEFAULT_GROK_MODEL = "grok-4.5-latest"
 internal const val DEFAULT_OPENROUTER_MODEL = "openrouter/auto"
+internal const val DEFAULT_TRUEOPEN_MODEL = "huihui-ai/huihui-qwen3.8-27b-abliterated"
 
 /**
  * 模型配置与生成调用的统一业务入口。
@@ -495,6 +497,18 @@ internal fun createDefaultLLMProviders(
             localTokenEstimatorType = LocalTokenEstimatorType.O200kBase,
             sendTemperature = false,
             sendTopP = false,
+            useServerReportedUsage = true,
+            createTime = now,
+            updateTime = now,
+            isEnabled = false,
+        ),
+        LLMProvider(
+            name = "TrueOpen",
+            providerType = LLMProviderType.Custom,
+            protocol = LLMProviderProtocol.OpenAICompatible,
+            baseUrl = "https://llm.trueopen.ai/v1",
+            model = DEFAULT_TRUEOPEN_MODEL,
+            requestBodyPatchJson = DEFAULT_TRUEOPEN_REQUEST_BODY_PATCH_JSON,
             useServerReportedUsage = true,
             createTime = now,
             updateTime = now,

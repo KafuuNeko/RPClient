@@ -20,6 +20,7 @@ private val KnownPublicProviderHosts = setOf(
     "api.openai.com",
     "openrouter.ai",
     "api.x.ai",
+    "llm.trueopen.ai",
 )
 
 /** 局域网连接可用，或用户可以通过系统弹窗、应用设置授权。 */

@@ -11,6 +11,7 @@ import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_DEEPSEEK_REQUEST_BODY_PATCH_
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_GEMINI_REQUEST_BODY_PATCH_JSON
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_GROK_REQUEST_BODY_PATCH_JSON
 import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_OPENROUTER_REQUEST_BODY_PATCH_JSON
+import me.kafuuneko.rpclient.libs.llm.model.DEFAULT_TRUEOPEN_REQUEST_BODY_PATCH_JSON
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLM_REQUEST_VARIABLE_ROUTING_SESSION_ID
 import org.junit.Assert.assertEquals
@@ -174,6 +175,7 @@ class RequestBodyPatchTest {
             DEFAULT_DEEPSEEK_REQUEST_BODY_PATCH_JSON,
             DEFAULT_GROK_REQUEST_BODY_PATCH_JSON,
             DEFAULT_OPENROUTER_REQUEST_BODY_PATCH_JSON,
+            DEFAULT_TRUEOPEN_REQUEST_BODY_PATCH_JSON,
         ).forEach { template ->
             assertTrue(validateRequestBodyPatch(template, openAIProtectedPaths).isSuccess)
         }
