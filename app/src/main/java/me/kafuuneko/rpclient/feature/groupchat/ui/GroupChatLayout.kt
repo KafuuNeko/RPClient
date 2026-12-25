@@ -455,6 +455,27 @@ private fun GroupChatPreview() {
     }
 }
 
+@Preview(widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun GroupChatEmptyPreview() {
+    ActivityPreview(darkTheme = true) {
+        GroupChatLayout(
+            uiState = GroupChatUiState.Normal(
+                sessionId = 1,
+                title = "Starlight Crew",
+                members = previewMembers,
+                activeActivationStrategy = GroupChatActivationStrategy.Natural,
+                conversationState = GroupChatConversationState(
+                    messages = emptyList(),
+                    hasCharacterMessage = false,
+                    selectedSpeakerId = null,
+                ),
+                settingsState = GroupChatSettingsState(activationStrategy = GroupChatActivationStrategy.Natural),
+            ),
+        )
+    }
+}
+
 private val previewMembers = listOf(
     GroupChatMemberItem(id = 1, name = "Lyra", description = "", muted = false),
     GroupChatMemberItem(id = 2, name = "Mina", description = "", muted = false),

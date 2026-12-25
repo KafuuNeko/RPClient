@@ -186,7 +186,8 @@ private fun LocalNetworkTopBanner(
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.primary,
                 )
-                Text(
+                // 与无模型提示条保持一致的单行跑马灯高度，防止长译文拉高顶栏区域。
+                RpMarqueeText(
                     text = stringResource(id = localNetworkBannerLabelResId(openSettings)),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
