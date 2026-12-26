@@ -64,7 +64,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.GroupChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeCheckpoint
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentGroupReplyFailure
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentReplyFailure
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRuntimeException
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnPlan
@@ -2014,15 +2014,16 @@ class AgentRuntimeIntegrationTest {
             val runId = requireNotNull(mManager.waiting(group)).runId
             val first = runCatching {
                 mManager.resume(group, answer = "North", confirmed = false)
-            }.exceptionOrNull() as AgentGroupReplyFailure
+            }.exceptionOrNull() as AgentReplyFailure
             val second = runCatching {
-                mManager.startConversation(group) { mManager.retryGroupReply(first.retry) }.await()
-            }.exceptionOrNull() as AgentGroupReplyFailure
+                mManager.startConversation(group) { mManager.retryReply(group, first.retry) }
+                    .await()
+            }.exceptionOrNull() as AgentReplyFailure
             assertEquals(0L, scenes.get(group).revision)
             assertNull(mGroups.getLatestMessage(group.id))
 
             // 仅最终正文可以提交原提案，不能重发工具调用或重复推进剧情版本。
-            mManager.startConversation(group) { mManager.retryGroupReply(second.retry) }.await()
+            mManager.startConversation(group) { mManager.retryReply(group, second.retry) }.await()
             assertEquals(evidence, mGroups.getLatestMessage(group.id)?.content)
             assertEquals(1L, scenes.get(group).revision)
             assertEquals(
@@ -3951,14 +3952,14 @@ class AgentRuntimeIntegrationTest {
             assertTrue(runCatching { mManager.run(turn) }.exceptionOrNull() is AgentWaitingForUser)
             val failure = runCatching {
                 mManager.resume(group, answer = "North", confirmed = false)
-            }.exceptionOrNull() as AgentGroupReplyFailure
+            }.exceptionOrNull() as AgentReplyFailure
             val partial = requireNotNull(mGroups.getLatestMessage(group.id))
             assertEquals("Partial path", partial.content)
 
             // 历史版本变化后应在模型派发之前拒绝重试，保留用户的编辑。
             mGroups.updateMessageContent(partial.id, "Edited path")
             val error = runCatching {
-                mManager.startConversation(group) { mManager.retryGroupReply(failure.retry) }
+                mManager.startConversation(group) { mManager.retryReply(group, failure.retry) }
                     .await()
             }.exceptionOrNull()
             assertTrue(error is AgentAuthorizationException)

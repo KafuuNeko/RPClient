@@ -216,6 +216,7 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
 
 /** 校验链接，保留显式投影的附加字段。完整条目仍受统一分页预算限制。 */
 internal fun compactSearchHit(hit: JsonObject, allowPrivateNetworkAccess: Boolean): JsonObject? {
+    // 先校验解析后的链接，再将规范化地址写回结果，避免展示值与校验值不一致。
     val url =
         hit["url"]?.takeIf { it.isJsonPrimitive }?.asString?.toHttpUrlOrNull() ?: return null
     if (!ToolNetworkPolicy.acceptsLink(

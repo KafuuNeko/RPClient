@@ -235,11 +235,23 @@ private fun attachDialogAvailableHeightObserver(
     ViewCompat.setWindowInsetsAnimationCallback(
         decor,
         object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            /**
+             * 动画期间将原始窗口边衬继续分发给子视图。
+             *
+             * @param insets 当前帧的窗口边衬。
+             * @param runningAnimations 正在运行的窗口边衬动画。
+             * @return 继续传递给子视图的原始边衬。
+             */
             override fun onProgress(
                 insets: WindowInsetsCompat,
                 runningAnimations: MutableList<WindowInsetsAnimationCompat>,
             ): WindowInsetsCompat = insets
 
+            /**
+             * 动画结束后按窗口最终尺寸重新计算可用高度。
+             *
+             * @param animation 已结束的窗口边衬动画。
+             */
             override fun onEnd(animation: WindowInsetsAnimationCompat) {
                 syncAvailableHeight()
             }

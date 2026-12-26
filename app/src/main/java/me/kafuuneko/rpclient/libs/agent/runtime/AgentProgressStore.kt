@@ -30,7 +30,13 @@ class AgentProgressStore {
 
     // 活动任务独立保存。已完成预览只保留近期结果，不再持有正则和宏配置。
     private val mRecent = object : LruCache<String, AgentProgress>(2 * 1024 * 1024) {
-        /** 按正文和推理长度估算字节数，短预览最多保留三十二份。 */
+        /**
+         * 按正文和推理长度估算字节数，短预览最多保留三十二份。
+         *
+         * @param key 单聊或群聊的会话键。
+         * @param value 该会话最近的生成进度。
+         * @return 包含最小占用限制的预估字节数。
+         */
         override fun sizeOf(key: String, value: AgentProgress): Int =
             ((value.text.length + value.reasoning.length) * 2).coerceAtLeast(64 * 1024)
     }

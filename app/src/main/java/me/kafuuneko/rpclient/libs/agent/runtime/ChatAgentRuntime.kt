@@ -77,6 +77,22 @@ class ChatAgentRuntime(
     }
 
     /**
+     * 仅重试已回答问题后的模型正文，沿用同一会话的执行互斥和提交校验。
+     * @param sessionId 失败弹窗所属单聊。
+     * @param retry 已完成工具交换的恢复快照。
+     * @return 已取得会话租约的回复任务。
+     */
+    internal suspend fun retryAnswer(
+        sessionId: Long,
+        retry: AgentReplyRetry,
+    ): Deferred<AgentTurnInput> {
+        val conversation = ConversationRef.Single(sessionId)
+        return mManager.startConversation(conversation) {
+            mManager.retryReply(conversation, retry).input
+        }
+    }
+
+    /**
      * 接受当前等待卡的回答，在同一运行中继续生成。
      * @param chatId 提交回答的会话。
      * @param answer 普通问题的答案。

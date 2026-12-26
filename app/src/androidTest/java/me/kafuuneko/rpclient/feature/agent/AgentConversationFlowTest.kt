@@ -20,6 +20,7 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.chat.ChatViewModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
+import me.kafuuneko.rpclient.feature.chat.presentation.ChatDialogState
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiIntent
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel
@@ -948,35 +949,259 @@ class AgentConversationFlowTest {
     /** 重进群聊回答问题后断流，重试在原位置补全当前角色，再推进冻结队列。 */
     @Test
     fun restoredGroupPartialRetriesItsSpeakerAndRemainingQueue() =
-        verifyResumedGroup(GroupInterruption.Partial)
+        verifyResumedGroup(ReplyInterruption.Partial)
 
     /** 首片前遇到服务错误也应能补全当前发言，已回答的问题无需再次派发。 */
     @Test
     fun answeredGroupRetriesServerFailureWithoutRepeatingQuestion() =
-        verifyResumedGroup(GroupInterruption.BeforeText)
+        verifyResumedGroup(ReplyInterruption.BeforeText)
 
     /** 覆盖首位成员的中断片段后，公开回答仍可跨越单条历史窗口。 */
     @Test
     fun publicAnswerSurvivesPartialReplyRetry() =
-        verifyResumedGroup(GroupInterruption.Partial, publish = true)
+        verifyResumedGroup(ReplyInterruption.Partial, publish = true)
 
     /** 后续成员自己请求失败时，重试也要保留前一位成员发布的回答。 */
     @Test
     fun publicAnswerSurvivesNextSpeakerRetry() =
-        verifyResumedGroup(GroupInterruption.NextSpeaker, publish = true)
-
-    private enum class GroupInterruption { BeforeText, Partial, NextSpeaker }
+        verifyResumedGroup(ReplyInterruption.NextSpeaker, publish = true)
 
     /**
-     * 让首位成员提问，并在指定时机中断一次，使用请求序号区分重试和后续发言。
+     * 单聊通过实际意图发起提问并提交私密回答。
+     * @param vm 本次测试持有的聊天页面。
+     * @return 发出回答的会话主键。
+     */
+    private suspend fun submitSingleAnswer(vm: ChatViewModel): Long {
+        val id = mChats.createSession(
+            characterId = mCharacter,
+            title = "Retry",
+            userNote = "",
+            lorebookEntryIds = emptyList(),
+            userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+        )
+        val conversation = ConversationRef.Single(id)
+        mRuns.setEnabled(conversation, true)
+        // 等待首次生成完全结束，避免提交时仍被发送任务占用。
+        val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+        vm.emit(ChatUiIntent.Init(id.toString()))
+        withTimeout(15_000) { states.first() }
+        vm.emit(ChatUiIntent.ChangeInputDraft("Find the path."))
+        vm.emit(ChatUiIntent.SendMessage)
+        val pending = withTimeout(15_000) {
+            states.first {
+                it.agentState.question != null && !it.agentState.running &&
+                    it.conversationState.generationState == ChatGenerationState.Idle
+            }.agentState.question!!
+        }
+        vm.emit(ChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("North")))
+        vm.emit(
+            ChatUiIntent.AgentAction(
+                AgentUiAction.SubmitAnswer(
+                    pending.invocationId,
+                    confirmed = false
+                )
+            )
+        )
+        return id
+    }
+
+    /** 非流式模型同样能从失败弹窗恢复回答，关闭工具后只补全本轮正文。 */
+    @Test
+    fun singlePlainAnswerRetriesWithoutTools(): Unit = runBlocking {
+        val busy = AgentHttpServer.Reply("""{"error":{"message":"busy"}}""", status = 503)
+        server(secondReply = busy).use { server ->
+            configure(server)
+            withModel(::ChatViewModel) { vm ->
+                val id = submitSingleAnswer(vm)
+                val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                withTimeout(15_000) {
+                    states.first { (it.dialogState as? ChatDialogState.GenerationFailure)?.canRetry == true }
+                }
+                // 非流式服务根据请求是否携带工具返回不同正文。
+                vm.emit(ChatUiIntent.RetryGeneration)
+                withTimeout(15_000) {
+                    states.first {
+                        it.conversationState.generationState == ChatGenerationState.Idle &&
+                            it.conversationState.messages.any { msg -> msg.content == "Summary fixture 3." }
+                    }
+                }
+                assertEquals(3, server.requests.size)
+                assertFalse(server.requests.last().has("tools"))
+                assertTrue("North" in server.requests.last()["messages"].toString())
+                assertEquals(2, mChats.getMessagesBySessionId(id).size)
+            }
+        }
+    }
+
+    /** 用户主动停止后应恢复输入，不能重新展示已回答的问题或失败弹窗。 */
+    @Test
+    fun singleStopWhileAnsweringReturnsToIdle(): Unit = runBlocking {
+        server(secondReply = AgentHttpServer.Reply("", hold = true)).use { server ->
+            configure(server)
+            withModel(::ChatViewModel) { vm ->
+                val id = submitSingleAnswer(vm)
+                // 等到模型确实收到回答再停止，覆盖页面仍在等待后台任务的路径。
+                withTimeout(15_000) { repeat(2) { server.requested.receive() } }
+                vm.emit(ChatUiIntent.StopGeneration)
+                withTimeout(15_000) {
+                    server.disconnected.await()
+                    vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>().first {
+                        it.conversationState.generationState == ChatGenerationState.Idle &&
+                            !it.agentState.running && it.agentState.question == null &&
+                            it.dialogState == ChatDialogState.None
+                    }
+                }
+                assertEquals(null, mRuns.active(ConversationRef.Single(id)))
+                assertEquals(1, mChats.getMessagesBySessionId(id).size)
+            }
+        }
+    }
+
+    /** 群聊主动停止后也要恢复空闲，后续成员不得继续发言。 */
+    @Test
+    fun groupStopWhileAnsweringReturnsToIdle(): Unit = runBlocking {
+        server(secondReply = AgentHttpServer.Reply("", hold = true)).use { server ->
+            configure(server)
+            createReplyGroup()
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                withTimeout(15_000) { states.first() }
+                vm.emit(GroupChatUiIntent.ChangeInputDraft("Find the path."))
+                vm.emit(GroupChatUiIntent.SendMessage)
+                val question = withTimeout(15_000) {
+                    states.first {
+                        it.agentState.question != null && !it.agentState.running &&
+                            it.conversationState.generationState == GroupChatGenerationState.Idle
+                    }.agentState.question!!
+                }
+                vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("North")))
+                vm.emit(
+                    GroupChatUiIntent.AgentAction(
+                        AgentUiAction.SubmitAnswer(
+                            question.invocationId,
+                            confirmed = false
+                        )
+                    )
+                )
+                // 请求到达后保持连接，直到用户点击停止。
+                withTimeout(15_000) { repeat(2) { server.requested.receive() } }
+                vm.emit(GroupChatUiIntent.StopGeneration)
+                withTimeout(15_000) {
+                    server.disconnected.await()
+                    states.first {
+                        it.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            !it.agentState.running && it.agentState.question == null &&
+                            it.dialogState == GroupChatDialogState.None
+                    }
+                }
+                assertEquals(null, mRuns.active(ConversationRef.Group(mGroup)))
+                assertEquals(2, server.requests.size)
+            }
+        }
+    }
+
+    /** 连续两次服务繁忙都应保留回答，每次只能由用户选择重试。 */
+    @Test
+    fun singleAnswerSurvivesRepeatedServerErrors() =
+        verifyResumedSingle(ReplyInterruption.BeforeText, failFirstRetry = true)
+
+    /** 断流后重试必须覆盖原来的残缺气泡。 */
+    @Test
+    fun singleAnswerReplacesPartialReply() = verifyResumedSingle(ReplyInterruption.Partial)
+
+    /** 首次失败后会话发生变化时，不能将旧回答带入新历史。 */
+    @Test
+    fun singleAnswerRetryRejectsChangedHistory() =
+        verifyResumedSingle(ReplyInterruption.BeforeText, changeHistory = true)
+
+    /**
+     * 通过真实提问和作答入口验证单聊失败弹窗及后续模型请求。
+     * @param interruption 首次失败方式。
+     * @param failFirstRetry 是否让第一次重试也失败。
+     * @param changeHistory 是否在点击重试前插入新的用户消息。
+     */
+    private fun verifyResumedSingle(
+        interruption: ReplyInterruption,
+        failFirstRetry: Boolean = false,
+        changeHistory: Boolean = false,
+    ): Unit = runBlocking {
+        AppModel.streamEnabled = true
+        if (interruption == ReplyInterruption.Partial) {
+            // 只有最终正文阶段可以落库残片，第二次请求需要耗尽工具轮次。
+            mPolicy = mRuns.savePolicy(AgentPolicy(name = "Two requests", maxModelRequests = 2))
+            mRuns.activatePolicy(mPolicy)
+        }
+        interruptedReplyServer(interruption, failFirstRetry).use { server ->
+            configure(server)
+            withModel(::ChatViewModel) { vm ->
+                val id = submitSingleAnswer(vm)
+                val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                // 限定请求次数，防止第二次失败的断言误命中上一次弹窗。
+                val failures = if (failFirstRetry) 2 else 1
+                var partialId: Long? = null
+                repeat(failures) { attempt ->
+                    val failed = withTimeout(15_000) {
+                        states.first {
+                            server.requests.size == attempt + 2 &&
+                                it.conversationState.generationState is ChatGenerationState.Failed
+                        }
+                    }
+                    assertTrue((failed.dialogState as ChatDialogState.GenerationFailure).canRetry)
+                    assertTrue((failed.conversationState.generationState as ChatGenerationState.Failed).canRetryReply)
+                    assertEquals(null, failed.agentState.question)
+                    if (interruption == ReplyInterruption.Partial) {
+                        val partial = requireNotNull(mChats.getLatestMessageBySessionId(id))
+                        assertEquals("Partial path", partial.content)
+                        partialId = partial.id
+                    }
+                    if (changeHistory) mChats.createMessage(id, ChatMessage.Source.User, "Changed")
+                    vm.emit(ChatUiIntent.RetryGeneration)
+                }
+                // 历史校验在发出模型请求之前完成，旧快照不可再次使用。
+                if (changeHistory) {
+                    withTimeout(15_000) {
+                        states.first { (it.conversationState.generationState as? ChatGenerationState.Failed)?.canRetryReply == false }
+                    }
+                    assertEquals(2, server.requests.size)
+                    assertEquals(null, mRuns.active(ConversationRef.Single(id)))
+                    return@withModel
+                }
+                val expected = "Finished ${failures + 2}"
+                withTimeout(15_000) {
+                    states.first {
+                        it.conversationState.generationState == ChatGenerationState.Idle &&
+                            it.conversationState.messages.any { msg -> msg.content == expected }
+                    }
+                }
+                assertEquals(failures + 2, server.requests.size)
+                server.requests.drop(2).forEach { request ->
+                    assertFalse(request.has("tools"))
+                    assertTrue("North" in request["messages"].toString())
+                }
+                val messages = mChats.getMessagesBySessionId(id)
+                assertEquals(listOf("Find the path.", expected), messages.map { it.content })
+                partialId?.let { assertEquals(it, messages.last().id) }
+            }
+        }
+    }
+
+    private enum class ReplyInterruption { BeforeText, Partial, NextSpeaker }
+
+    /**
+     * 让角色先提问，使用请求序号区分重试和后续发言。
      * @param interruption 首次失败发生的阶段。
+     * @param failFirstRetry 首次重试是否仍返回服务忙。
      * @return 按顺序提供流式响应的测试服务。
      */
-    private fun interruptedGroupServer(interruption: GroupInterruption) =
+    private fun interruptedReplyServer(
+        interruption: ReplyInterruption,
+        failFirstRetry: Boolean = false
+    ) =
         AgentHttpServer { index, _ ->
             // 无正文的服务错误分别落在提问者和下一位成员的请求上。
-            val busy = (index == 2 && interruption == GroupInterruption.BeforeText) ||
-                (index == 3 && interruption == GroupInterruption.NextSpeaker)
+            val busy = (index == 2 && interruption == ReplyInterruption.BeforeText) ||
+                (index == 3 && (failFirstRetry || interruption == ReplyInterruption.NextSpeaker))
             if (busy) {
                 return@AgentHttpServer AgentHttpServer.Reply(
                     body = """{"error":{"message":"busy"}}""",
@@ -991,7 +1216,7 @@ class AgentConversationFlowTest {
                     "arguments" to """{"question":"Where?"}"""
                 ),
             )
-            val partial = index == 2 && interruption == GroupInterruption.Partial
+            val partial = index == 2 && interruption == ReplyInterruption.Partial
             val delta = if (index == 1) jsonObject("tool_calls" to jsonArray(listOf(question)))
             else jsonObject("content" to if (partial) "Partial path" else "Finished $index")
             val choice = jsonObject("delta" to delta)
@@ -1029,7 +1254,7 @@ class AgentConversationFlowTest {
      * @param publish 是否把回答发布为群聊用户消息。
      */
     private fun verifyResumedGroup(
-        interruption: GroupInterruption,
+        interruption: ReplyInterruption,
         publish: Boolean = false,
     ): Unit = runBlocking {
         // 仅保留最近一条历史，后续成员必须通过批次中记录的消息 ID 读取公开回答。
@@ -1037,7 +1262,7 @@ class AgentConversationFlowTest {
         AppModel.streamEnabled = true
         mPolicy = mRuns.savePolicy(AgentPolicy(name = "Two requests", maxModelRequests = 2))
         mRuns.activatePolicy(mPolicy)
-        interruptedGroupServer(interruption).use { server ->
+        interruptedReplyServer(interruption).use { server ->
             configure(server)
             createReplyGroup()
             // 首次入页发送唯一一条用户消息，等待卡只能靠数据库检查点交给新的页面。
@@ -1069,23 +1294,23 @@ class AgentConversationFlowTest {
                 assertTrue((failed.conversationState.generationState as GroupChatGenerationState.Failed).canRetryReply)
                 val last = requireNotNull(mGroups.getLatestMessage(mGroup))
                 when (interruption) {
-                    GroupInterruption.Partial -> assertEquals("Partial path", last.content)
-                    GroupInterruption.BeforeText -> assertEquals(
+                    ReplyInterruption.Partial -> assertEquals("Partial path", last.content)
+                    ReplyInterruption.BeforeText -> assertEquals(
                         GroupChatMessage.Source.User,
                         last.source
                     )
 
-                    GroupInterruption.NextSpeaker -> assertEquals("Finished 2", last.content)
+                    ReplyInterruption.NextSpeaker -> assertEquals("Finished 2", last.content)
                 }
                 // 提问者沿用已回答的工具交换，后续成员仅可见公开回答。
                 vm.emit(GroupChatUiIntent.RetryGeneration)
                 withTimeout(15_000) { states.first { it.conversationState.messages.any { msg -> msg.content == "Finished 4" } } }
-                if (interruption == GroupInterruption.Partial) {
+                if (interruption == ReplyInterruption.Partial) {
                     assertEquals("Finished 3", mGroups.getMessageById(last.id)?.content)
                 }
                 assertEquals(4, server.requests.size)
                 assertTrue("North" in server.requests[2]["messages"].toString())
-                if (interruption != GroupInterruption.NextSpeaker) assertFalse(
+                if (interruption != ReplyInterruption.NextSpeaker) assertFalse(
                     server.requests[2].has(
                         "tools"
                     )
@@ -1528,39 +1753,41 @@ class AgentConversationFlowTest {
         AppModel.currentLLMProvider = mProvider
     }
 
-    private fun server() = AgentHttpServer { index, request ->
-        // 摘要请求沿用普通协议，使用独立标记才能验证下一轮实际读到落库内容。
-        val message = if (index == 1) jsonObject(
-            "role" to "assistant",
-            "tool_calls" to jsonArray(
-                listOf(
-                    jsonObject(
-                        "id" to "question",
-                        "type" to "function",
-                        "function" to jsonObject(
-                            "name" to "ask_user",
-                            "arguments" to "{\"question\":\"Which road?\"}"
-                        )
-                    )
-                )
-            )
-        ) else jsonObject(
-            "role" to "assistant",
-            "content" to if (request.has("tools")) "The party heads north." else "Summary fixture $index."
-        )
-        AgentHttpServer.Reply(
-            jsonObject(
-                "choices" to jsonArray(
+    private fun server(secondReply: AgentHttpServer.Reply? = null) =
+        AgentHttpServer { index, request ->
+            if (index == 2 && secondReply != null) return@AgentHttpServer secondReply
+            // 摘要请求沿用普通协议，使用独立标记才能验证下一轮实际读到落库内容。
+            val message = if (index == 1) jsonObject(
+                "role" to "assistant",
+                "tool_calls" to jsonArray(
                     listOf(
                         jsonObject(
-                            "finish_reason" to if (index == 1) "tool_calls" else "stop",
-                            "message" to message
+                            "id" to "question",
+                            "type" to "function",
+                            "function" to jsonObject(
+                                "name" to "ask_user",
+                                "arguments" to "{\"question\":\"Which road?\"}"
+                            )
                         )
                     )
                 )
-            ).toString()
-        )
-    }
+            ) else jsonObject(
+                "role" to "assistant",
+                "content" to if (request.has("tools")) "The party heads north." else "Summary fixture $index."
+            )
+            AgentHttpServer.Reply(
+                jsonObject(
+                    "choices" to jsonArray(
+                        listOf(
+                            jsonObject(
+                                "finish_reason" to if (index == 1) "tool_calls" else "stop",
+                                "message" to message
+                            )
+                        )
+                    )
+                ).toString()
+            )
+        }
 
     private suspend fun <T : ViewModel> withModel(create: () -> T, execute: suspend (T) -> Unit) {
         val store = ViewModelStore()

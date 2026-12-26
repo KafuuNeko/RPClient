@@ -4,7 +4,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** 已知官方云端模型服务主机到其 API Key 创建页的固定映射，不包含第三方反代。 */
-private val KnownProviderApiKeyUrls = mapOf(
+private val mKnownProviderApiKeyUrls = mapOf(
     "api.openai.com" to "https://platform.openai.com/api-keys",
     "generativelanguage.googleapis.com" to "https://aistudio.google.com/apikey",
     "api.anthropic.com" to "https://console.anthropic.com/settings/keys",
@@ -37,5 +37,5 @@ internal fun resolveKnownProviderApiKeyUrl(baseUrl: String): String? {
     } ?: return null
     if (parsed.port != HttpUrl.defaultPort(parsed.scheme)) return null
     val normalizedHost = parsed.host.removeSuffix(".").lowercase()
-    return KnownProviderApiKeyUrls[normalizedHost]
+    return mKnownProviderApiKeyUrls[normalizedHost]
 }

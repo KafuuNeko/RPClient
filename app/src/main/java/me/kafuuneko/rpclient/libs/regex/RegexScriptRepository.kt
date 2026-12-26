@@ -149,7 +149,13 @@ class RegexScriptRepository(
         }
     }
 
-    /** 按当前角色独立保存执行授权。 */
+    /**
+     * 按当前角色独立保存执行授权。
+     *
+     * @param characterId 角色卡主键。
+     * @param authorized 是否允许执行角色绑定的脚本。
+     * @throws IllegalStateException 授权时角色不存在或未绑定正则组。
+     */
     suspend fun setCharacterAuthorized(characterId: Long, authorized: Boolean) =
         mAppDatabase.withTransaction {
             if (authorized) {
@@ -162,18 +168,37 @@ class RegexScriptRepository(
             mRegexDao.touchStories(characterId)
         }
 
-    /** 查询角色卡授权。 */
+    /**
+     * 查询角色卡授权。
+     *
+     * @param characterId 角色卡主键。
+     * @return 该角色是否已获得脚本执行授权。
+     */
     suspend fun isCharacterAuthorized(characterId: Long) =
         mRegexDao.isCharacterAuthorized(characterId)
 
-    /** 独立组导入和手动创建共用事务。 */
+    /**
+     * 独立组导入和手动创建共用事务。
+     *
+     * @param name 新建的组名。
+     * @param scripts 按执行顺序写入的初始脚本。
+     * @return 新建组的主键。
+     * @throws IllegalArgumentException 组名为空白。
+     */
     suspend fun create(name: String, scripts: List<RegexScript> = emptyList()): Long =
         mAppDatabase.withTransaction {
             require(name.isNotBlank())
             mRegexDao.createGroup(name, scripts, mGson)
         }
 
-    /** 复制不携带任何授权或引用。 */
+    /**
+     * 复制不携带任何授权或引用。
+     *
+     * @param id 待复制的源组主键。
+     * @param name 副本名称。
+     * @return 副本的组主键。
+     * @throws IllegalArgumentException 副本名称为空白。
+     */
     suspend fun duplicate(id: Long, name: String): Long = mAppDatabase.withTransaction {
         require(name.isNotBlank())
         mRegexDao.cloneGroup(id, name)
@@ -203,7 +228,12 @@ class RegexScriptRepository(
         scan(mRegexDao::readStoryIds, mRegexDao::writeStoryIds)
     }
 
-    /** 导出前只查询选中角色所携带的组，不加载聊天引用。 */
+    /**
+     * 导出前只查询选中角色所携带的组，不加载聊天引用。
+     *
+     * @param characterIds 本次导出的角色主键。
+     * @return 这些角色绑定的去重组信息。
+     */
     suspend fun exportGroups(characterIds: List<Long>): List<RegexGroupInfo> =
         mAppDatabase.withTransaction {
             val ids = characterIds.chunked(500).flatMap { mRegexDao.characters(it) }
@@ -433,7 +463,28 @@ class RegexScriptRepository(
             .map { RegexBinding(it.id, it.name, it.regexGroupId, it.id in authorized) }
     }
 
-    /** 为完整请求或一页历史建立快照，常规执行不扫描其他会话。 */
+    /**
+     * 为已读出的历史窗口补充展示正则。会话在两次读取之间被删除时整页作废。
+     * @param type 历史窗口对应的会话类型。
+     * @param id 会话主键。
+     * @return 当前展示快照。宿主已删除时返回空，不能用空规则展示旧正文。
+     */
+    internal suspend fun displaySnapshotOrNull(type: RegexOwnerType, id: Long): RegexSnapshot? =
+        try {
+            snapshot(type, id)
+        } catch (_: RegexConflictException) {
+            null
+        }
+
+    /**
+     * 为完整请求或一页历史建立快照，常规执行不扫描其他会话。
+     *
+     * @param type 正则设置所属的宿主类型。
+     * @param id 宿主主键。
+     * @param presetId 本次请求使用的预设主键。
+     * @return 同一事务内读取的脚本来源和执行规则。
+     * @throws RegexConflictException 目标宿主已不存在。
+     */
     suspend fun snapshot(
         type: RegexOwnerType,
         id: Long,
@@ -445,7 +496,14 @@ class RegexScriptRepository(
             load(setting.characters, setting.preset, setting.ids)
         }
 
-    /** 按页面尚未保存的草稿构建生效链快照，供设置页调试器即时预览。 */
+    /**
+     * 按页面尚未保存的草稿构建生效链快照，供设置页调试器即时预览。
+     *
+     * @param settings 打开页面时加载的宿主设置。
+     * @param chosen 草稿中手动选择的有序组主键。
+     * @param enabled 故事草稿的正则总开关。
+     * @return 应用草稿选择后的预览快照。
+     */
     suspend fun previewSnapshot(
         settings: RegexSettings,
         chosen: List<Long>,
@@ -495,7 +553,12 @@ class RegexScriptRepository(
         )
     }
 
-    /** 从文档 URI 读取建议的正则组名称，自动去掉 `.json` 扩展名。 */
+    /**
+     * 从文档 URI 读取建议的正则组名称，自动去掉 `.json` 扩展名。
+     *
+     * @param uri 用户选中的脚本文档地址。
+     * @return 去掉扩展名的建议组名，无法确定时返回 null。
+     */
     fun readImportDisplayName(uri: Uri): String? {
         // 优先读取文档显示名，提供方不支持查询时回退到路径末段。
         val raw = runCatching {
@@ -535,7 +598,14 @@ class RegexScriptRepository(
         return RegexSnapshot(preset, actors.associateBy { it.id }, ids, names, entries)
     }
 
-    /** 单聊以会话当前绑定的角色为准。 */
+    /**
+     * 单聊以会话当前绑定的角色为准。
+     *
+     * @param id 单聊会话主键。
+     * @param presetId 本轮生效的预设主键。
+     * @return 会话角色及公共来源共同生效的脚本链。
+     * @throws RegexConflictException 单聊会话已删除。
+     */
     suspend fun chat(
         id: Long,
         presetId: Long? = AppModel.activePromptPresetId
@@ -544,7 +614,15 @@ class RegexScriptRepository(
         return snapshot.forSpeaker(snapshot.characters.keys.singleOrNull())
     }
 
-    /** 群聊用户输入、代写与经典摘要传入空发言者。 */
+    /**
+     * 群聊用户输入、代写与经典摘要传入空发言者。
+     *
+     * @param id 群聊会话主键。
+     * @param speakerId 发言成员的角色主键，无指定角色时传空。
+     * @param presetId 本轮生效的预设主键。
+     * @return 当前发言者可用的群聊脚本链。
+     * @throws RegexConflictException 群聊会话已删除。
+     */
     suspend fun group(id: Long, speakerId: Long?, presetId: Long? = AppModel.activePromptPresetId) =
         snapshot(RegexOwnerType.Group, id, presetId).forSpeaker(speakerId)
 
@@ -552,7 +630,13 @@ class RegexScriptRepository(
     fun exportScripts(scripts: List<RegexScript>): String =
         mCodec.toJson(scripts = scripts, pretty = true)
 
-    /** 从文档 URI 读取并区分脚本、误选的预设与非法文件。 */
+    /**
+     * 从文档 URI 读取并区分脚本、误选的预设与非法文件。
+     *
+     * @param uri 用户选中的导入文档地址。
+     * @return 脚本数据或文件格式判定结果。
+     * @throws IllegalStateException 文档提供方未返回输入流。
+     */
     fun importResultFromUri(uri: Uri): RegexImportResult {
         val json = mContext.contentResolver.openInputStream(uri)
             ?.bufferedReader()
@@ -561,7 +645,14 @@ class RegexScriptRepository(
         return mCodec.parseImport(json)
     }
 
-    /** 将脚本写入用户选择的文档 URI。 */
+    /**
+     * 将脚本写入用户选择的文档 URI。
+     *
+     * @param uri 用户指定的导出文档地址。
+     * @param scripts 按导出顺序排列的脚本。
+     * @param single 是否将唯一脚本写为对象，关闭时写为数组。
+     * @throws IllegalStateException 文档提供方未返回输出流。
+     */
     fun exportToUri(uri: Uri, scripts: List<RegexScript>, single: Boolean = false) {
         mContext.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
             writer.write(if (single) mCodec.toObject(scripts.single()) else exportScripts(scripts))

@@ -71,7 +71,9 @@ import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPartialFailure
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentReplyFailure
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentTurnInput
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentWaitingForUser
 import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
@@ -253,12 +255,13 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val (data, messages) = withContext(Dispatchers.IO) {
             val data = mChatRepository.getChatPageData(sessionId, limit, anchor, older)
             val page = data.page
-            data to page.messages.toDisplayMessageItems(
-                display,
-                page.messageImages,
-                page.newerMessageCount
-            )
-        }
+            val items = page.messages.toDisplayMessageItems(
+                context = display,
+                messageImages = page.messageImages,
+                newerMessageCount = page.newerMessageCount,
+            ) ?: return@withContext null
+            data to items
+        } ?: return null
         val latest = getOrNull<ChatUiState.Normal>() ?: return null
         val current = latest.conversationState
         // 用户已切换阅读窗口时，让新的分页结果决定游标。
@@ -344,76 +347,18 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 Bundle().apply { putBoolean(ToolSettingsActivity.OPEN_POLICY, true) }).tryEmit()
             return
         }
+        // 回答草稿留在面板，只有提交和重试才启动会话任务。
         mAgentCoordinator.local(ui.agentState, action)?.let { updateAgentPanel(it); return }
         if (action is AgentUiAction.SubmitAnswer) {
             if (mIsGenerating || ui.agentState.question?.invocationId != action.invocationId) return
             val draft = mAgentPanelState.answerDraft
-            val task = runCatching {
+            launchAgentAnswer(sessionId) {
                 mAgentRuntime.startResume(
-                    sessionId,
-                    draft,
-                    action.confirmed,
-                    action.invocationId
+                    chatId = sessionId,
+                    answer = draft,
+                    confirmed = action.confirmed,
+                    invocationId = action.invocationId,
                 )
-            }
-            mLastGenerationUsedAgent = true
-            mHasForegroundAgentFailureDialog = false
-            val submittedRunId = ui.agentState.question?.runId
-            // 提交确认或回答后立即收起等待卡并进入请求态，避免短暂闪现清除等待按钮并同步跟底。
-            mAgentPanelState = mAgentPanelState.copy(
-                question = null,
-                answerDraft = "",
-                publishAnswer = false,
-                errorRes = null,
-                tasks = mAgentPanelState.tasks.map { item ->
-                    if (item.id == submittedRunId) item.copy(waiting = false) else item
-                },
-            )
-            ui.copy(
-                agentState = mAgentPanelState,
-                conversationState = ui.conversationState.copy(
-                    generationState = ChatGenerationState.Requesting,
-                ),
-            ).setup()
-            mGenerationJob = viewModelScope.launch {
-                var failure: Exception? = null
-                try {
-                    val resumed = task.getOrThrow().await()
-                    mPersonas.resolveChat(sessionId)?.let { persona ->
-                        maybeAutoSummarize(sessionId, resumed.templates, persona)
-                    }
-                } catch (_: AgentWaitingForUser) {
-                    // 新提问继续挂起，不将正常等待显示成生成失败。
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    failure = error
-                } finally {
-                    withContext(NonCancellable) {
-                        mAgentPanelState = mAgentPanelState.copy(answerDraft = "")
-                        if (failure == null) {
-                            refreshUiState(
-                                sessionId = sessionId,
-                                generationState = ChatGenerationState.Idle,
-                            )
-                        }
-                        updateAgentPanel(
-                            state = mAgentCoordinator.load(
-                                ConversationRef.Single(sessionId),
-                                mAgentPanelState,
-                            ),
-                            preserveLocalUi = true,
-                        )
-                    }
-                }
-                // 面板收尾完成后再开放重试，避免用户操作被生成任务的并发守卫拦下。
-                failure?.let { error ->
-                    presentGenerationFailure(
-                        sessionId = sessionId,
-                        throwable = error,
-                        fallbackMessageResId = R.string.generation_failed,
-                    )
-                }
             }
             return
         }
@@ -431,6 +376,68 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         }
     }
 
+    /**
+     * 在当前页面等待应用作用域接管的续答，首次提交和人工重试共用收尾逻辑。
+     * @param sessionId 当前单聊。
+     * @param start 提交回答或直接重试已结算的模型请求。
+     */
+    private suspend fun launchAgentAnswer(
+        sessionId: Long,
+        start: suspend () -> Deferred<AgentTurnInput>,
+    ) {
+        // 已交给运行时的快照不能再次提交，下一次失败只接受新的恢复版本。
+        mRetryTarget = null
+        val task = runCatching { start() }
+        currentCoroutineContext().ensureActive()
+        val ui = getOrNull<ChatUiState.Normal>() ?: return
+        mLastGenerationUsedAgent = true
+        mHasForegroundAgentFailureDialog = false
+        val submittedRunId = ui.agentState.question?.runId
+        mAgentPanelState = mAgentPanelState.copy(
+            question = null,
+            answerDraft = "",
+            publishAnswer = false,
+            errorRes = null,
+            tasks = mAgentPanelState.tasks.map { item ->
+                if (item.id == submittedRunId) item.copy(waiting = false) else item
+            },
+        )
+        ui.copy(
+            agentState = mAgentPanelState,
+            dialogState = ChatDialogState.None,
+            conversationState = ui.conversationState.copy(generationState = ChatGenerationState.Requesting),
+        ).setup()
+
+        // 离页只取消等待。主动停止的页面刷新由停止入口负责。
+        mGenerationJob = viewModelScope.launch {
+            var failure: Exception? = null
+            try {
+                val resumed = task.getOrThrow().await()
+                mPersonas.resolveChat(sessionId)?.let { persona ->
+                    maybeAutoSummarize(sessionId, resumed.templates, persona)
+                }
+            } catch (_: AgentWaitingForUser) {
+                // 新提问继续挂起，不将正常等待显示成生成失败。
+            } catch (_: CancellationException) {
+                // 后台运行单独被取消时，仍在前台的页面需要恢复空闲。
+            } catch (error: Exception) {
+                failure = error
+            }
+            currentCoroutineContext().ensureActive()
+            val panel = mAgentCoordinator.load(ConversationRef.Single(sessionId), mAgentPanelState)
+            updateAgentPanel(state = panel, preserveLocalUi = true)
+            if (failure == null) {
+                refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
+            } else {
+                presentGenerationFailure(
+                    sessionId = sessionId,
+                    throwable = failure,
+                    fallbackMessageResId = R.string.generation_failed,
+                )
+            }
+        }
+    }
+
     private var mRetryTarget: ChatReplyRetryTarget? = null
 
     /** 重试当前失败弹窗对应的生成任务；流式中断产生残缺回复时原位覆盖，不另起新气泡。 */
@@ -441,6 +448,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         val sessionId = mSessionId ?: return
         val target = mRetryTarget?.takeIf { item -> item.sessionId == sessionId } ?: return
         if (mIsGenerating) return
+        // 已回答的提问有独立的历史指纹，不能退回普通生成或替换其他等待任务。
+        target.agentReply?.let { retry ->
+            launchAgentAnswer(sessionId) { mAgentRuntime.retryAnswer(sessionId, retry) }
+            return
+        }
         // 按当前会话再次校验持久化触发消息，防止目标被删除后仍沿用旧快照。
         if (target.triggerUserMessageId != null) {
             val trigger = withContext(Dispatchers.IO) {
@@ -623,6 +635,38 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     }
 
     /**
+     * 从运行时异常中取出重试目标，交给原有失败分类决定是否开放重试。
+     * @param sessionId 本次生成所属的会话。
+     * @param throwable 运行时或模型抛出的异常。
+     * @return 用于决定失败提示及可用操作的原始异常。
+     */
+    private fun resolveReplyFailure(sessionId: Long, throwable: Throwable): Throwable =
+        when (throwable) {
+            is AgentReplyFailure -> {
+                // 快照包含私密工具结果，只在当前会话的失败弹窗中开放一次人工重试。
+                val input = throwable.input
+                mRetryTarget = ChatReplyRetryTarget(
+                    sessionId = sessionId,
+                    generationMode = if (input.replacingMessageId == null) PromptGenerationMode.Normal
+                    else PromptGenerationMode.Regenerate,
+                    targetMessageId = input.replacingMessageId,
+                    agentReply = throwable.retry,
+                )
+                throwable.failure
+            }
+
+            is AgentPartialFailure -> {
+                // 已保存的角色片段本身即可作为原位目标。
+                val original = mRetryTarget?.takeIf { it.sessionId == sessionId }
+                    ?: ChatReplyRetryTarget(sessionId, PromptGenerationMode.Normal)
+                mRetryTarget = original.copy(targetMessageId = throwable.messageId)
+                throwable.failure
+            }
+
+            else -> throwable
+        }
+
+    /**
      * 将生成异常映射为统一的失败对话框状态并按根因决定是否保留本次重试上下文。
      *
      * - 模型配置类错误引导前往模型设置，同时清理旧重试上下文；
@@ -640,13 +684,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         fallbackMessageResId: Int,
         inputDraft: String? = null,
     ) {
-        val cause = if (throwable is AgentPartialFailure) {
-            // 重进等待卡后页面可能没有重试快照；已保存的角色片段本身即可作为原位目标。
-            val original = mRetryTarget?.takeIf { it.sessionId == sessionId }
-                ?: ChatReplyRetryTarget(sessionId, PromptGenerationMode.Normal)
-            mRetryTarget = original.copy(targetMessageId = throwable.messageId)
-            throwable.failure
-        } else throwable
+        val cause = resolveReplyFailure(sessionId, throwable)
         if (cause is AgentWaitingForUser) {
             clearReplyRetry()
             refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
@@ -1058,11 +1096,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             val loaded = withContext(Dispatchers.IO) {
                 val page = mChatRepository.getMessagePageAfter(sessionId, lastId, MESSAGE_PAGE_SIZE)
                     ?: return@withContext null
-                page.messages.toDisplayMessageItems(
+                val items = page.messages.toDisplayMessageItems(
                     context = displayContext,
                     messageImages = page.messageImages,
                     newerMessageCount = page.newerMessageCount,
-                ) to page
+                ) ?: return@withContext null
+                items to page
             }
             val current = getOrNull<ChatUiState.Normal>() ?: return
             mUnloadedNewerMessageCount = loaded?.second?.newerMessageCount ?: 0
@@ -1145,14 +1184,18 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                         context = displayContext,
                         newerMessageCount = mUnloadedNewerMessageCount + uiState.conversationState.messages.size,
                         messageImages = page.messageImages,
-                    ),
+                    ) ?: return@withContext null,
                     cursor = page.messages.firstOrNull()?.toChatMessageCursor(),
                     canLoadOlderMessages = page.canLoadOlderMessages,
                     totalMessageCount = page.totalMessageCount,
                 )
             }
-        } catch (throwable: Throwable) {
-            if (throwable is CancellationException) throw throwable
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        if (loadedPage == null) {
             val currentState = getOrNull<ChatUiState.Normal>() ?: return
             currentState.copy(
                 conversationState = currentState.conversationState.copy(historyLoadState = MessageHistoryLoadState.None),
@@ -3749,7 +3792,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             context = displayContext,
             messageImages = messagePage.messageImages,
             newerMessageCount = messagePage.newerMessageCount,
-        )
+        ) ?: return null
         mMessageDisplayContext = displayContext
         mOldestLoadedMessageCursor = messagePage.messages.firstOrNull()?.toChatMessageCursor()
         // 获取摘要、世界书及角色头像资源
@@ -3854,14 +3897,18 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * @receiver 按创建时间正序排列的连续消息。
      * @param context 当前会话和角色的 Display Regex 上下文。
      * @param newerMessageCount 当前片段之后已经加载的消息数量。
-     * @return 已应用 Display Regex 和思考块拆分的展示消息。
+     * @param messageImages 当前片段的图片关联。
+     * @return 已应用展示正则并拆分思考块的消息。会话已删除时返回空。
      */
     private suspend fun List<ChatMessage>.toDisplayMessageItems(
         context: ChatMessageDisplayContext,
         messageImages: List<MessageWithImages>,
         newerMessageCount: Int = 0,
-    ): List<ChatMessageUiModel> {
-        val regexScripts = mRegexRepository.chat(context.sessionId)
+    ): List<ChatMessageUiModel>? {
+        val snapshot =
+            mRegexRepository.displaySnapshotOrNull(RegexOwnerType.Chat, context.sessionId)
+                ?: return null
+        val regexScripts = snapshot.forSpeaker(context.character.id)
         val regexMacros = RegexScriptRuntime.macros(
             userName = context.persona.name,
             characterName = context.character.name,

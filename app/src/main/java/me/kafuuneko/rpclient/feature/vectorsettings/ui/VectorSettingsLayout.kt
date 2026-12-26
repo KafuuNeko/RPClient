@@ -1385,6 +1385,7 @@ private fun VectorSettingsProfilesPreview() {
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun VectorSettingsEditorPreview() {
+    // 用预设的默认地址与模型展示新建配置时的表单初值。
     AppTheme(dynamicColor = false) {
         VectorSettingsLayout(
             uiState = Normal(

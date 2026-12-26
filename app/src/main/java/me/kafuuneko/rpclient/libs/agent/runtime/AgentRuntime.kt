@@ -121,7 +121,7 @@ class AgentRuntime(
     internal suspend fun execute(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint,
-        retry: GroupReplyRetry? = null,
+        retry: AgentReplyRetry? = null,
     ): AgentTurnPlan {
         // 网页和图片缓存都绑定到本轮协程，运行结束时释放临时图片。
         val tokenizer = mTokenizers.resolve(initial.plan.input.provider)
@@ -150,7 +150,7 @@ class AgentRuntime(
         token: AgentExecutionToken,
         initial: AgentRuntimeCheckpoint,
         images: ToolImageSession,
-        retry: GroupReplyRetry?,
+        retry: AgentReplyRetry?,
     ): AgentTurnPlan {
         val planner =
             AgentRequestPlanner(mComposer, mTokenizers.resolve(initial.plan.input.provider))
@@ -205,9 +205,7 @@ class AgentRuntime(
                 throw error
             } catch (error: Exception) {
                 // 只在工具已全部结算、重新请求模型时交出快照。待确认调用不能进入重试路径。
-                val resumedGroup =
-                    token.conversation is ConversationRef.Group && initial.pending != null
-                if (resumedGroup || retry != null) {
+                if (initial.pending != null || retry != null) {
                     // 失败清理会删除原运行的工具检查点，多次重试均沿用首次冻结的提案。
                     val proposals = retry?.proposals ?: mCommitter.pendingWrites(token.runId)
                     throw AgentResumeFailure(checkpoint, error, proposals)

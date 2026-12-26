@@ -535,6 +535,7 @@ private fun HttpLogDetailDarkPreview() {
 /** 预览用列表样本，覆盖成功、异常、客户端错误与进行中四种典型状态。 */
 private fun previewListState(): HttpLogUiState.Normal = HttpLogUiState.Normal(
     hasAnyLogs = true,
+    // 使用不同响应状态的请求展示列表中的状态标识。
     list = HttpLogListState(
         items = listOf(
             HttpLogItem(
@@ -592,6 +593,7 @@ private fun previewListState(): HttpLogUiState.Normal = HttpLogUiState.Normal(
 
 /** 预览用详情样本，展示结构化头部与连续虚拟化 JSON 载荷。 */
 private fun previewDetailState(): HttpLogUiState.Normal {
+    // 同一请求提供原文和缩进版本，便于检查格式切换后的正文布局。
     val rawBody =
         """{"model":"gpt-4o-mini","stream":true,"messages":[{"role":"user","content":"Hello"}]}"""
     val formattedBody = """

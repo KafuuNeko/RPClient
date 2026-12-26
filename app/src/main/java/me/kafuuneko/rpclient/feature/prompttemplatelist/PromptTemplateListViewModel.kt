@@ -159,13 +159,21 @@ class PromptTemplateListViewModel :
         }
     }
 
-    /** 切换模块保存方式，不在预览阶段创建世界书。 */
+    /**
+     * 切换模块保存方式，不在预览阶段创建世界书。
+     *
+     * @param intent 扩展模块导入预设或配套世界书的策略。
+     */
     @UiIntentObserver(PromptTemplateListUiIntent.SelectImportStrategy::class)
     private fun onSelectImportStrategy(intent: PromptTemplateListUiIntent.SelectImportStrategy) {
         updateImport { copy(strategy = intent.strategy) }
     }
 
-    /** 明确记录用户对内嵌脚本的选择。 */
+    /**
+     * 明确记录用户对内嵌脚本的选择。
+     *
+     * @param intent 是否一并导入预设中的正则脚本。
+     */
     @UiIntentObserver(PromptTemplateListUiIntent.ToggleImportRegex::class)
     private fun onToggleImportRegex(intent: PromptTemplateListUiIntent.ToggleImportRegex) {
         updateImport { copy(importRegex = intent.enabled) }

@@ -90,8 +90,10 @@ internal object MarkdownImageSizeCache {
  * - 设置合理的连接与读取超时并允许常规重定向。
  */
 internal fun createMarkdownImageHttpClient(): MarkdownImageHttpClient {
+    // 仅为 Markdown 图片请求设置移动浏览器标识，兼容按客户端类型返回资源的图床。
     val userAgent = "Mozilla/5.0 (Android ${Build.VERSION.RELEASE}; Mobile; rv:$FIREFOX_VERSION) " +
         "Gecko/$FIREFOX_VERSION Firefox/$FIREFOX_VERSION"
+    // 图片响应含二进制数据，使用独立客户端以隔离模型请求日志与拦截器。
     val client = OkHttpClient.Builder()
         .connectTimeout(timeout = 15, unit = TimeUnit.SECONDS)
         .readTimeout(timeout = 20, unit = TimeUnit.SECONDS)

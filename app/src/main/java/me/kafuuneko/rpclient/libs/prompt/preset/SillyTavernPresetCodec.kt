@@ -47,6 +47,7 @@ data class ParsedSillyTavernPreset(
     /**
      * 生成相对默认值的稀疏覆盖项。
      * @param strategy 决定扩展模块是否进入固定槽位。
+     * @return 按目标提示词槽位归并的覆盖文本。
      */
     fun overrides(strategy: SillyTavernImportStrategy): Map<PromptType, String> {
         val values = standard.toMutableMap()
@@ -77,6 +78,7 @@ data class ParsedSillyTavernPreset(
     /**
      * 保留全部模块及其开关，历史后的相对位置转为深度零。
      * @param lorebookId 事务中新建的配套世界书标识。
+     * @return 按模块编排顺序生成的世界书条目。
      */
     fun worldBookEntries(lorebookId: Long): List<LorebookEntry> =
         modules.mapIndexed { index, module ->
@@ -132,7 +134,12 @@ class SillyTavernPresetCodec(private val mRegexCodec: RegexScriptCodec) {
         "personality_format" to PromptType.PersonalityFormat,
     )
 
-    /** 预设特征优先于内嵌脚本，原生文件仍交由严格的版本化解码器校验。 */
+    /**
+     * 预设特征优先于内嵌脚本，原生文件仍交由严格的版本化解码器校验。
+     *
+     * @param json 待识别的预设文件内容。
+     * @return 匹配的格式，无法识别时返回 Unknown。
+     */
     fun detectFormat(json: String): ImportedPresetFormat {
         val root = strictJson(json) ?: return ImportedPresetFormat.Unknown
         val obj = root.takeIf { it.isJsonObject }?.asJsonObject

@@ -8,7 +8,12 @@ import com.google.gson.Strictness
 object RegexGroupIds {
     private val mJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
 
-    /** 损坏的选择返回 null，便于设置页提示并让调用方跳过整个数组。 */
+    /**
+     * 损坏的选择返回 null，便于设置页提示并让调用方跳过整个数组。
+     *
+     * @param json 宿主保存的组主键数组。
+     * @return 按选择顺序解析的组主键，数组损坏时返回 null。
+     */
     fun parse(json: String): List<Long>? = runCatching {
         mJson.fromJson(json, JsonArray::class.java).map {
             require(it.isJsonPrimitive && it.asJsonPrimitive.isNumber)
@@ -16,7 +21,13 @@ object RegexGroupIds {
         }.distinct()
     }.getOrNull()
 
-    /** 写入前保留首次出现的顺序。 */
+    /**
+     * 写入前保留首次出现的顺序。
+     *
+     * @param ids 按执行顺序排列的组主键。
+     * @return 去重后的 JSON 数组文本。
+     * @throws IllegalArgumentException 列表中存在非正主键。
+     */
     fun encode(ids: List<Long>): String {
         require(ids.all { it > 0 })
         return ids.distinct().joinToString(",", "[", "]")
@@ -87,10 +98,20 @@ data class RegexSnapshot(
     val names: Map<Long, String> = emptyMap(),
     val entries: Map<Long, List<RegexScript>> = emptyMap(),
 ) {
-    /** 群聊每次只接受一个角色 ID，未知作者自然回落到公共链。 */
+    /**
+     * 群聊每次只接受一个角色 ID，未知作者自然回落到公共链。
+     *
+     * @param id 发言角色主键，用户或无特定作者时传空。
+     * @return 当前发言者可执行的有序脚本链。
+     */
     fun forSpeaker(id: Long?): List<ScopedRegexScript> = resolve(listOfNotNull(id))
 
-    /** 过滤未授权来源后再去重，手动授权与角色授权相互独立。 */
+    /**
+     * 过滤未授权来源后再去重，手动授权与角色授权相互独立。
+     *
+     * @param activeIds 本次参与正则解析的角色主键。
+     * @return 按来源顺序去重并保留授权信息的脚本链。
+     */
     fun resolve(activeIds: List<Long>): List<ScopedRegexScript> {
         val sources = linkedMapOf<Long, MutableList<RegexSource>>()
         fun add(group: Long?, scope: RegexScriptScope, id: Long) {

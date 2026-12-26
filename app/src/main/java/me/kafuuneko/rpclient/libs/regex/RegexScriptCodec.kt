@@ -66,7 +66,12 @@ class RegexScriptCodec(
         return mGson.toJson(extensions)
     }
 
-    /** 外部文件必须有有效查找式，包装数组优先于同级脚本字段。 */
+    /**
+     * 外部文件必须有有效查找式，包装数组优先于同级脚本字段。
+     *
+     * @param json 待导入的 JSON 文本。
+     * @return 解析后的脚本或用于提示用户的格式判定结果。
+     */
     fun parseImport(json: String): RegexImportResult {
         val root = strictJson(json) ?: return RegexImportResult.InvalidFormat
         val obj = root.takeIf { it.isJsonObject }?.asJsonObject
@@ -88,7 +93,12 @@ class RegexScriptCodec(
             ?: RegexImportResult.InvalidFormat
     }
 
-    /** 单条导出使用酒馆对象，组导出仍为数组。 */
+    /**
+     * 单条导出使用酒馆对象，组导出仍为数组。
+     *
+     * @param script 待导出的单条脚本。
+     * @return 带缩进的脚本 JSON 对象文本。
+     */
     fun toObject(script: RegexScript): String =
         mGson.newBuilder().setPrettyPrinting().create().toJson(script.toJsonObject())
 

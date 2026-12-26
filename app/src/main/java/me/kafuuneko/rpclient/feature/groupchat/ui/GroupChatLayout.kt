@@ -458,6 +458,7 @@ private fun GroupChatPreview() {
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun GroupChatEmptyPreview() {
+    // 保留已选成员并清空历史，用于检查首次发言前的空状态。
     ActivityPreview(darkTheme = true) {
         GroupChatLayout(
             uiState = GroupChatUiState.Normal(

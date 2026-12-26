@@ -184,7 +184,11 @@ private val UNSUPPORTED_MARKUP_REGEX = Regex(
     RegexOption.IGNORE_CASE
 )
 
-/** 仅对会进入展示阶段的样式标记提示兼容性，不改变原文或导出内容。 */
+/**
+ * 仅对会进入展示阶段的样式标记提示兼容性，不改变原文或导出内容。
+ *
+ * @return 启用的展示脚本是否含有不支持的替换标记。
+ */
 fun RegexScript.hasUnsupportedHtmlMarkup(): Boolean =
     !disabled && markdownOnly && UNSUPPORTED_MARKUP_REGEX.containsMatchIn(
         replaceString

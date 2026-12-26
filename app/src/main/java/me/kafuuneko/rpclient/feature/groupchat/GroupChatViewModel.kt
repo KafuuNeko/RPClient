@@ -265,7 +265,9 @@ class GroupChatViewModel :
         val (data, messages) = withContext(Dispatchers.IO) {
             val data = mGroupChatRepository.getGroupChatPageData(sessionId, limit, anchor, older)
                 ?: return@withContext null
-            data to data.data.toMessageItems(data.messageImages, data.newerMessageCount)
+            val items = data.data.toMessageItems(data.messageImages, data.newerMessageCount)
+                ?: return@withContext null
+            data to items
         } ?: return null
         val latest = getOrNull<GroupChatUiState.Normal>() ?: return null
         val current = latest.conversationState
@@ -397,6 +399,7 @@ class GroupChatViewModel :
                 invocationId = action.invocationId,
             )
         }
+        currentCoroutineContext().ensureActive()
         val waitingSpeakerId = ui.agentState.tasks.firstOrNull { it.waiting }?.characterId
         val speakerName = ui.members.firstOrNull { it.id == waitingSpeakerId }?.name ?: ui.title
         mAgentBatchEnabled = true
@@ -432,18 +435,18 @@ class GroupChatViewModel :
                 rejected = true
             } catch (_: AgentWaitingForUser) {
                 // 新提问继续挂起，不将正常等待显示成生成失败。
-            } catch (error: CancellationException) {
-                throw error
+            } catch (_: CancellationException) {
+                // 外部取消后台运行时仍需收起预览，页面本身取消时立即退出。
             } catch (error: Exception) {
                 failure = error
-            } finally {
-                finishAgentAnswer(
-                    sessionId = sessionId,
-                    idle = failure == null,
-                    action = action,
-                    rejectedDraft = draft.takeIf { rejected },
-                )
             }
+            currentCoroutineContext().ensureActive()
+            finishAgentAnswer(
+                sessionId = sessionId,
+                idle = failure == null,
+                action = action,
+                rejectedDraft = draft.takeIf { rejected },
+            )
             // 面板收尾完成后再开放重试，避免用户操作被生成任务的并发守卫拦下。
             failure?.let { error ->
                 presentGenerationFailure(
@@ -467,15 +470,15 @@ class GroupChatViewModel :
         idle: Boolean,
         action: AgentUiAction.SubmitAnswer,
         rejectedDraft: String?,
-    ) = withContext(NonCancellable) {
-        // 即便用户停止生成，也要撤下临时预览，并按实际运行状态恢复等待卡。
-        if (idle) refreshState(generationState = GroupChatGenerationState.Idle)
+    ) {
+        // 仅活跃页面刷新。会话已删除时放弃等待卡和草稿，避免继续读取旧宿主。
+        if (idle && !refreshState(generationState = GroupChatGenerationState.Idle)) return
         val panel = mAgentCoordinator.load(ConversationRef.Group(sessionId), mAgentPanelState)
         updateAgentPanel(state = panel, preserveLocalUi = true)
 
         // 等待期间问题可能被取消或替换，不能把私密草稿带给其他调用。
         if (rejectedDraft == null || panel.question?.invocationId != action.invocationId) {
-            return@withContext
+            return
         }
         updateAgentPanel(
             mAgentPanelState.copy(
@@ -1020,10 +1023,11 @@ class GroupChatViewModel :
                 val page =
                     mGroupChatRepository.getMessagePageAfter(sessionId, lastId, MESSAGE_PAGE_SIZE)
                         ?: return@withContext null
-                displayContext.copy(messages = page.messages).toMessageItems(
+                val items = displayContext.copy(messages = page.messages).toMessageItems(
                     messageImages = page.messageImages,
                     newerMessageCount = page.newerMessageCount,
-                ) to page
+                ) ?: return@withContext null
+                items to page
             }
             val current = getOrNull<GroupChatUiState.Normal>() ?: return
             mUnloadedNewerMessageCount = loaded?.second?.newerMessageCount ?: 0
@@ -1105,13 +1109,17 @@ class GroupChatViewModel :
                     items = displayContext.copy(messages = page.messages).toMessageItems(
                         newerMessageCount = mUnloadedNewerMessageCount + uiState.conversationState.messages.size,
                         messageImages = page.messageImages,
-                    ),
+                    ) ?: return@withContext null,
                     cursor = page.messages.firstOrNull()?.toGroupChatMessageCursor(),
                     canLoadOlderMessages = page.canLoadOlderMessages,
                 )
             }
-        } catch (throwable: Throwable) {
-            if (throwable is CancellationException) throw throwable
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        if (loadedPage == null) {
             val currentState = getOrNull<GroupChatUiState.Normal>() ?: return
             currentState.copy(
                 conversationState = currentState.conversationState.copy(historyLoadState = MessageHistoryLoadState.None),
@@ -4444,7 +4452,7 @@ class GroupChatViewModel :
                 messages = data.toMessageItems(
                     messageImages = pageData.messageImages,
                     newerMessageCount = pageData.newerMessageCount,
-                ),
+                ) ?: return null,
                 hasCharacterMessage = pageData.hasCharacterMessage,
                 canLoadOlderMessages = pageData.canLoadOlderMessages,
                 selectedSpeakerId = effectiveSpeakerId,
@@ -4539,13 +4547,15 @@ class GroupChatViewModel :
      *
      * @receiver 群聊聚合数据快照
      * @param newerMessageCount 当前片段之后已经加载的消息数量
-     * @return 转换并正则渲染后的 [GroupChatMessageItem] 列表
+     * @param messageImages 当前片段的图片关联。
+     * @return 转换并正则渲染后的消息。群聊已删除时返回空。
      */
     private suspend fun GroupChatData.toMessageItems(
         messageImages: List<MessageWithImages>,
         newerMessageCount: Int = 0,
-    ): List<GroupChatMessageItem> {
-        val snapshot = mRegexRepository.snapshot(RegexOwnerType.Group, session.id)
+    ): List<GroupChatMessageItem>? {
+        val snapshot = mRegexRepository.displaySnapshotOrNull(RegexOwnerType.Group, session.id)
+            ?: return null
         // 历史发言者可能已移出群聊；按角色 ID 补查，避免同名或改名后串用头像。
         val memberCharacters = members.associate { it.character.id to it.character }
         val speakerAvatars = messages

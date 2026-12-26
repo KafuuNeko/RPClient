@@ -60,15 +60,15 @@ sealed class RegexScriptUiState {
         val bindingOptions by lazy { visibleGroups.filter { it.id > 0 } }
 
         /** 搜索结果缺少完整相邻关系，只有未筛选时可以调整分组顺序。 */
-        private val canReorderGroups: Boolean get() = query.isBlank() && manualGroups.size > 1
+        private val mCanReorderGroups: Boolean get() = query.isBlank() && manualGroups.size > 1
 
         /** 判断普通组在完整目录中是否还有可交换的前一项。 */
         internal fun canMoveGroupUp(id: Long): Boolean =
-            canReorderGroups && id != manualGroups.first().id
+            mCanReorderGroups && id != manualGroups.first().id
 
         /** 判断普通组在完整目录中是否还有可交换的后一项。 */
         internal fun canMoveGroupDown(id: Long): Boolean =
-            canReorderGroups && id != manualGroups.last().id
+            mCanReorderGroups && id != manualGroups.last().id
 
         val boundGroup: RegexGroupInfo?
             get() = chosen.singleOrNull()?.let { id -> groups.firstOrNull { it.id == id } }

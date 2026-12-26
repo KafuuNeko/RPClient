@@ -1233,7 +1233,11 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         ).setup()
     }
 
-    /** 切换是否启用全局流式响应输出（SSE Stream）。 */
+    /**
+     * 切换是否启用全局流式响应输出（SSE Stream）。
+     *
+     * @param intent 全局流式输出的新开关状态。
+     */
     @UiIntentObserver(MainUiIntent.ToggleStreamEnabled::class)
     private fun onToggleStreamEnabled(intent: MainUiIntent.ToggleStreamEnabled) {
         val uiState = getOrNull<MainUiState.Normal>() ?: return

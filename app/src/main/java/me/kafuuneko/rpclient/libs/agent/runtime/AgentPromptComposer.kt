@@ -87,7 +87,13 @@ class AgentPromptComposer(
 
     // 按正文估算字节数并设置最小权重，短会话也最多保留最近三十二份。
     private val mInspections = object : LruCache<String, PromptInspection>(8 * 1024 * 1024) {
-        /** 正文按每字符两字节估算，另为来源、附件和遗漏记录预留空间。 */
+        /**
+         * 正文按每字符两字节估算，另为来源、附件和遗漏记录预留空间。
+         *
+         * @param key 单聊或群聊的会话键。
+         * @param value 该会话最后一次请求的检查快照。
+         * @return 正文及附加记录的预估总字节数。
+         */
         override fun sizeOf(key: String, value: PromptInspection): Int =
             (value.items.sumOf { it.content.length * 2 + it.sources.size * 64 + 256 } +
                 value.omittedItems.size * 128).coerceAtLeast(256 * 1024)

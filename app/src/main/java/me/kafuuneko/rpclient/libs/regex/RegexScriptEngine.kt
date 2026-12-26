@@ -86,7 +86,13 @@ class RegexScriptEngine {
         }.exceptionOrNull()?.message
     }
 
-    /** 返回首个阻止运行的条件，测试器与真实执行共用规则。 */
+    /**
+     * 返回首个阻止运行的条件，测试器与真实执行共用规则。
+     *
+     * @param script 待判断的脚本。
+     * @param context 本次执行的作用位置、阶段和深度等条件。
+     * @return 首个跳过原因，全部满足时返回 null。
+     */
     fun skipped(script: RegexScript, context: RegexExecutionContext): RegexSkip? = with(script) {
         if (disabled) return RegexSkip.Disabled
         if (findRegex.isBlank()) return RegexSkip.Pattern

@@ -114,7 +114,7 @@ class AgentReplyCommitter(
         plan: AgentTurnPlan,
         content: String,
         reasoning: String = "",
-        retry: GroupReplyRetry? = null,
+        retry: AgentReplyRetry? = null,
     ) {
         val accepted = clean(plan, content, reasoning)
         if (accepted.stripThinkBlocks()

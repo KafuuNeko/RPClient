@@ -170,17 +170,21 @@ class AgentRunManager(
     }.await()
 
     /**
-     * 在原群聊队列中重试模型回复。已完成的交换只作为上下文使用。
-     * - 重新核对模型、人设、历史版本和运行世代，不接管其他任务。
-     * - 用新运行核算人工重试，保留原批次累计额度。
-     * @param retry 失败时的历史版本和已完成的工具交换。
-     * @return 供后续成员继续本批发言的运行计划。
+     * 用原会话已完成的工具交换补全正文，不重新执行工具。
+     * - 先核对租约所属会话，再解码快照，启动时校验人设、历史版本与执行世代。
+     * - 重试使用新运行，群聊仍保留原批次累计额度。
+     * @param conversation 当前任务占用的会话。
+     * @param retry 失败时冻结的历史版本、工具交换和待提交提案。
+     * @return 本次回复实际使用的运行计划。
      */
-    internal suspend fun retryGroupReply(retry: GroupReplyRetry): AgentTurnPlan {
+    internal suspend fun retryReply(
+        conversation: ConversationRef,
+        retry: AgentReplyRetry,
+    ): AgentTurnPlan {
         val previous = retry.point
-        val conversation = previous.conversation
+        check(previous.conversation == conversation) { "Retry conversation mismatch" }
         val checkpoint = decodeCheckpoint(conversation, retry.payload)
-        check(conversation is ConversationRef.Group && checkpoint.pending == null && checkpoint.batches.isNotEmpty())
+        check(checkpoint.pending == null && checkpoint.batches.isNotEmpty())
         val input = checkpoint.plan.input
         mCapabilities.requireSupported(input.provider.toConfig())
         // 失败任务已经清理，只有原会话未再推进时才能使用冻结的回答。
@@ -473,7 +477,7 @@ class AgentRunManager(
                     executionEpoch = token.executionEpoch,
                     historyFingerprint = token.historyFingerprint,
                 )
-                return@withContext groupReplyFailure(failure, version)
+                return@withContext replyFailure(failure, version)
             }
             val messageId = point?.partialMessageId ?: return@withContext error
             AgentPartialFailure(messageId, partial.plan.input, error)
@@ -485,18 +489,18 @@ class AgentRunManager(
      * @param point 收尾事务确认的重试版本。
      * @return 只允许重试最终正文的失败快照。
      */
-    private fun groupReplyFailure(
+    private fun replyFailure(
         failure: AgentResumeFailure,
         point: AgentRetryPoint,
-    ): AgentGroupReplyFailure {
+    ): AgentReplyFailure {
         val checkpoint = failure.checkpoint
         val input = checkpoint.plan.input
         val target = point.partialMessageId ?: input.replacingMessageId
         val plan = checkpoint.plan.copy(input = input.copy(replacingMessageId = target))
         val payload = mCodec.encode(checkpoint.copy(plan = plan))
-        return AgentGroupReplyFailure(
+        return AgentReplyFailure(
             input = plan.input,
-            retry = GroupReplyRetry(point, payload, failure.proposals),
+            retry = AgentReplyRetry(point, payload, failure.proposals),
             failure = failure.failure,
         )
     }
@@ -507,18 +511,18 @@ internal class AgentResumeFailure(
     val checkpoint: AgentRuntimeCheckpoint,
     val failure: Exception,
     val proposals: List<AgentLocalDataRepository.ProposedWrite>,
-) : IllegalStateException("Group model request failed after resume", failure)
+) : IllegalStateException("Model request failed after resume", failure)
 
 /** 仅由失败弹窗持有，关闭后释放；编码快照不包含模型密钥。 */
-internal class GroupReplyRetry(
+internal class AgentReplyRetry(
     val point: AgentRetryPoint,
     val payload: JsonObject,
     val proposals: List<AgentLocalDataRepository.ProposedWrite>,
 )
 
-/** 清理旧运行后将冻结队列和可恢复的回答交给群聊调度器。 */
-internal class AgentGroupReplyFailure(
+/** 清理旧运行后向会话入口交付可恢复的工具结果和原始错误。 */
+internal class AgentReplyFailure(
     val input: AgentTurnInput,
-    val retry: GroupReplyRetry,
+    val retry: AgentReplyRetry,
     val failure: Exception,
-) : IllegalStateException("Group reply unavailable", failure)
+) : IllegalStateException("Agent reply unavailable", failure)

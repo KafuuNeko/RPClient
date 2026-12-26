@@ -55,7 +55,9 @@ class GroupChatAgentRuntime(
         mManager.startConversation(ConversationRef.Group(batch.sessionId)) {
             val reply = retry?.reply
             if (reply != null) {
-                resumeQueue(batch.sessionId) { mManager.retryGroupReply(reply) }
+                resumeQueue(batch.sessionId) {
+                    mManager.retryReply(ConversationRef.Group(batch.sessionId), reply)
+                }
             } else {
                 drive(batch, retry?.schedule ?: schedule, resumedBatchId = retry?.batchId)
             }
@@ -98,7 +100,7 @@ class GroupChatAgentRuntime(
         // 首位角色的正文重试需要工具快照，剩余角色只继承同一批的调度信息。
         val resumed = try {
             resume().input
-        } catch (error: AgentGroupReplyFailure) {
+        } catch (error: AgentReplyFailure) {
             val input = error.input
             val batch = restoredBatch(
                 groupId = groupId,
@@ -291,7 +293,7 @@ class GroupChatAgentRuntime(
 internal class GroupChatBatchRetry(
     val schedule: GroupChatReplySchedule,
     val batchId: String?,
-    val reply: GroupReplyRetry? = null,
+    val reply: AgentReplyRetry? = null,
 )
 
 /** 批次执行失败时附带尚未完成的成员边界，错误原因仍由原有界面映射。 */

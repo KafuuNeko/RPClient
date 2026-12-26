@@ -9,6 +9,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
+import me.kafuuneko.rpclient.libs.regex.RegexConflictException
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
+import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
@@ -114,6 +118,32 @@ class ConversationPageRepositoryTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    /** 页面查询完成后会话被删除时放弃旧窗口，严格读取仍报告宿主冲突。 */
+    @Test
+    fun displaySnapshotDiscardsPagesDeletedAfterRead() = runBlocking {
+        val gson = Gson()
+        val scripts = RegexScriptRepository(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            gson,
+            database,
+            RegexScriptCodec(gson),
+        )
+        val owners =
+            listOf(RegexOwnerType.Chat to chatSessionId, RegexOwnerType.Group to groupChatSessionId)
+        requireNotNull(chatRepository.getChatPageData(chatSessionId, pageSize = 2))
+        requireNotNull(groupChatRepository.getGroupChatPageData(groupChatSessionId, pageSize = 2))
+        owners.forEach { (type, id) -> requireNotNull(scripts.displaySnapshotOrNull(type, id)) }
+
+        // 在两次查询之间确定性地删除宿主，避免依赖协程调度速度。
+        chatRepository.deleteSession(chatSessionId)
+        groupChatRepository.deleteSession(groupChatSessionId)
+        owners.forEach { (type, id) ->
+            assertEquals(null, scripts.displaySnapshotOrNull(type, id))
+            val failure = runCatching { scripts.snapshot(type, id) }.exceptionOrNull()
+            assertTrue(failure is RegexConflictException)
+        }
     }
 
     @Test

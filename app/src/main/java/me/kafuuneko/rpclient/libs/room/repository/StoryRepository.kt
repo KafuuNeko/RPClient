@@ -597,7 +597,13 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         )
     }
 
-    /** 校验 Story、章节和世界书快照后，原子提交 AI 结果。 */
+    /**
+     * 校验 Story、章节和世界书快照后，原子提交 AI 结果。
+     *
+     * @param edit 包含原始快照与生成内容的章节修改。
+     * @param scripts 提交正文时使用的正则脚本链。
+     * @return 实际提交的修改，快照失效或无法提交时返回 null。
+     */
     suspend fun applyGeneratedEdit(
         edit: StoryGeneratedEdit,
         scripts: List<ScopedRegexScript> = emptyList()

@@ -255,6 +255,7 @@ internal fun McpErrorBanner(
 @Preview(name = "MCP List", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun McpSettingsListPreview() {
+    // 同时展示已启用和已停用的服务，检查两种连接状态的操作入口。
     AppTheme(dynamicColor = false) {
         McpSettingsLayout(
             uiState = McpSettingsUiState.Normal(
@@ -302,6 +303,7 @@ private fun McpSettingsListPreview() {
 @Preview(name = "MCP Detail", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun McpSettingsDetailPreview() {
+    // 预览仅标记凭据已配置，不在示例数据中放入真实密钥。
     val summary = McpServerSummary(
         id = "1",
         name = "DeepWiki",

@@ -27,7 +27,12 @@ object SearchTextCodec {
         replacement = " ",
     ).trim()
 
-    /** 把可见 Markdown 转成文字，保留代码和链接显示内容，排除思考块。 */
+    /**
+     * 把可见 Markdown 转成文字，保留代码和链接显示内容，排除思考块。
+     *
+     * @param text 待建立搜索索引的 Markdown 原文。
+     * @return 去除思考块和格式标记后的可搜索文本。
+     */
     fun project(text: String): String =
         projectBlocks(MarkdownParser.parseBlocks(mThink.replace(text, "")))
 

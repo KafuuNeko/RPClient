@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.chat.model
 
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentReplyRetry
 import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 
 /**
@@ -18,4 +19,6 @@ internal data class ChatReplyRetryTarget(
     val targetMessageId: Long? = null,
     /** 是否以用户消息身份落库（扮演用户生成消息模式）。 */
     val isUserImpersonation: Boolean = false,
+    /** 已完成的工具交换只在失败弹窗存续期间由 ViewModel 持有。 */
+    val agentReply: AgentReplyRetry? = null,
 )

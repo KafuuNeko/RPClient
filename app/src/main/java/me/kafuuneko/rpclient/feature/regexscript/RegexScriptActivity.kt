@@ -28,7 +28,13 @@ import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
  */
 class RegexScriptActivity : CoreActivityWithEvent() {
     companion object {
-        /** 通过现有页面路由传递绑定对象，不传递脚本或权限。 */
+        /**
+         * 通过现有页面路由传递绑定对象，不传递脚本或权限。
+         *
+         * @param type 绑定对象的宿主类型。
+         * @param id 宿主主键。
+         * @return 仅包含路由所需类型和主键的参数包。
+         */
         fun extras(type: RegexOwnerType, id: Long): Bundle = Bundle().apply {
             putString("regex_type", type.name)
             putLong("regex_id", id)

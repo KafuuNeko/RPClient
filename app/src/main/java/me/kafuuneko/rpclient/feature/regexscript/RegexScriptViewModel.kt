@@ -89,7 +89,11 @@ class RegexScriptViewModel :
     private var mLastEditorTestInput: String = ""
     private var mLastDebuggerInput: String = ""
 
-    /** 加载管理页或宿主绑定草稿，目标缺失时绝不回退为全局。 */
+    /**
+     * 加载管理页或宿主绑定草稿，目标缺失时绝不回退为全局。
+     *
+     * @param intent 待加载的绑定对象，未指定时进入组管理页。
+     */
     @UiIntentObserver(RegexScriptUiIntent.Init::class)
     private suspend fun onInit(intent: RegexScriptUiIntent.Init) {
         if (!isStateOf<RegexScriptUiState.None>()) return
@@ -158,7 +162,11 @@ class RegexScriptViewModel :
         finishPage(state.copy(dialogState = RegexScriptDialogState.None))
     }
 
-    /** 打开指定正则组查看或管理内部脚本。 */
+    /**
+     * 打开指定正则组查看或管理内部脚本。
+     *
+     * @param intent 要打开的正则组主键。
+     */
     @UiIntentObserver(RegexScriptUiIntent.OpenGroup::class)
     private suspend fun onOpenGroup(intent: RegexScriptUiIntent.OpenGroup) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -172,14 +180,22 @@ class RegexScriptViewModel :
         }
     }
 
-    /** 按组名或主键过滤普通组列表，保留全局入口。 */
+    /**
+     * 按组名或主键过滤普通组列表，保留全局入口。
+     *
+     * @param intent 用于匹配组名或主键的查询文本。
+     */
     @UiIntentObserver(RegexScriptUiIntent.Search::class)
     private fun onSearch(intent: RegexScriptUiIntent.Search) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         state.copy(query = intent.query).applyGroupFilter().setup()
     }
 
-    /** 打开建组、改名、复制、删除或跨组操作弹窗。 */
+    /**
+     * 打开建组、改名、复制、删除或跨组操作弹窗。
+     *
+     * @param intent 操作类型及操作涉及的正则组。
+     */
     @UiIntentObserver(RegexScriptUiIntent.Manage::class)
     private fun onManage(intent: RegexScriptUiIntent.Manage) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -203,7 +219,11 @@ class RegexScriptViewModel :
         ).setup()
     }
 
-    /** 更新组表单弹窗内的输入与目标选择。 */
+    /**
+     * 更新组表单弹窗内的输入与目标选择。
+     *
+     * @param intent 包含最新名称和目标组的表单状态。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ChangeGroupForm::class)
     private fun onChangeGroupForm(intent: RegexScriptUiIntent.ChangeGroupForm) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -313,7 +333,11 @@ class RegexScriptViewModel :
         }
     }
 
-    /** 切换单选绑定目标或在会话列表中移除/追加附加组。 */
+    /**
+     * 切换单选绑定目标或在会话列表中移除/追加附加组。
+     *
+     * @param intent 要切换绑定状态的组主键。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ToggleGroup::class)
     private fun onToggleGroup(intent: RegexScriptUiIntent.ToggleGroup) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -351,7 +375,11 @@ class RegexScriptViewModel :
         ).setup()
     }
 
-    /** 管理页调整目录展示顺序，会话设置页调整附加组执行顺序。 */
+    /**
+     * 管理页调整目录展示顺序，会话设置页调整附加组执行顺序。
+     *
+     * @param intent 要移动的组主键及相对位移。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ShiftGroup::class)
     private suspend fun onShiftGroup(intent: RegexScriptUiIntent.ShiftGroup) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -376,7 +404,11 @@ class RegexScriptViewModel :
         }
     }
 
-    /** 切换流式正则全局偏好、角色执行授权或故事正则总开关。 */
+    /**
+     * 切换流式正则全局偏好、角色执行授权或故事正则总开关。
+     *
+     * @param intent 当前页面对应开关的新值。
+     */
     @UiIntentObserver(RegexScriptUiIntent.SetEnabled::class)
     private fun onSetEnabled(intent: RegexScriptUiIntent.SetEnabled) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -413,7 +445,11 @@ class RegexScriptViewModel :
         ).setup()
     }
 
-    /** 更新添加正则组弹窗内的搜索关键词。 */
+    /**
+     * 更新添加正则组弹窗内的搜索关键词。
+     *
+     * @param intent 组选择弹窗中的搜索文本。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ChangeGroupPickerQuery::class)
     private fun onChangeGroupPickerQuery(intent: RegexScriptUiIntent.ChangeGroupPickerQuery) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -423,7 +459,11 @@ class RegexScriptViewModel :
         ).setup()
     }
 
-    /** 切换添加正则组弹窗内“全部 / 已选”过滤条件。 */
+    /**
+     * 切换添加正则组弹窗内“全部 / 已选”过滤条件。
+     *
+     * @param intent 是否仅展示本次草稿已选的组。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ToggleGroupPickerSelectedOnly::class)
     private fun onToggleGroupPickerSelectedOnly(
         intent: RegexScriptUiIntent.ToggleGroupPickerSelectedOnly,
@@ -437,7 +477,11 @@ class RegexScriptViewModel :
         ).setup()
     }
 
-    /** 在添加正则组弹窗草稿中勾选或取消勾选一个普通组，保留原有先后次序。 */
+    /**
+     * 在添加正则组弹窗草稿中勾选或取消勾选一个普通组，保留原有先后次序。
+     *
+     * @param intent 要在选择草稿中切换的组主键。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ToggleGroupPickerItem::class)
     private fun onToggleGroupPickerItem(intent: RegexScriptUiIntent.ToggleGroupPickerItem) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -465,14 +509,22 @@ class RegexScriptViewModel :
         ).setup()
     }
 
-    /** 按关键词过滤当前组内的脚本列表。 */
+    /**
+     * 按关键词过滤当前组内的脚本列表。
+     *
+     * @param intent 当前组内的脚本搜索文本。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ChangeScriptQuery::class)
     private fun onChangeScriptQuery(intent: RegexScriptUiIntent.ChangeScriptQuery) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         state.copy(scriptQuery = intent.query).applyScriptFilter().setup()
     }
 
-    /** 按全部/已启用/已禁用状态过滤当前组内脚本。 */
+    /**
+     * 按全部/已启用/已禁用状态过滤当前组内脚本。
+     *
+     * @param intent 脚本启用状态的筛选条件。
+     */
     @UiIntentObserver(RegexScriptUiIntent.SelectScriptFilter::class)
     private fun onSelectScriptFilter(intent: RegexScriptUiIntent.SelectScriptFilter) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -494,7 +546,11 @@ class RegexScriptViewModel :
         state.copy(selected = emptySet(), selectionMode = false).setup()
     }
 
-    /** 勾选或取消勾选单条脚本，并自动维护批量选择态。 */
+    /**
+     * 勾选或取消勾选单条脚本，并自动维护批量选择态。
+     *
+     * @param intent 要切换批量选择状态的脚本主键。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ToggleScriptSelection::class)
     private fun onToggleScriptSelection(intent: RegexScriptUiIntent.ToggleScriptSelection) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -662,7 +718,11 @@ class RegexScriptViewModel :
         }
     }
 
-    /** 切换单条脚本的启用/禁用状态。 */
+    /**
+     * 切换单条脚本的启用/禁用状态。
+     *
+     * @param intent 要切换启用状态的脚本主键。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ToggleScriptEnabled::class)
     private suspend fun onToggleScriptEnabled(intent: RegexScriptUiIntent.ToggleScriptEnabled) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -693,7 +753,11 @@ class RegexScriptViewModel :
         }
     }
 
-    /** 在全屏编辑器中一键切换查找正则的修饰标志（g / i / m / s）。 */
+    /**
+     * 在全屏编辑器中一键切换查找正则的修饰标志（g / i / m / s）。
+     *
+     * @param intent 要添加或移除的正则修饰符。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ToggleDraftFlag::class)
     private fun onToggleDraftFlag(intent: RegexScriptUiIntent.ToggleDraftFlag) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -719,7 +783,11 @@ class RegexScriptViewModel :
         state.copy(dialogState = RegexScriptDialogState.TemplatePicker).setup()
     }
 
-    /** 应用内置正则模板填充当前草稿（保留已有名称或按模板补全）。 */
+    /**
+     * 应用内置正则模板填充当前草稿（保留已有名称或按模板补全）。
+     *
+     * @param intent 用于填充脚本草稿的内置模板。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ApplyTemplate::class)
     private fun onApplyTemplate(intent: RegexScriptUiIntent.ApplyTemplate) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -766,7 +834,11 @@ class RegexScriptViewModel :
         }
     }
 
-    /** 更新编辑器内实时测试输入文本并触发防抖计算。 */
+    /**
+     * 更新编辑器内实时测试输入文本并触发防抖计算。
+     *
+     * @param intent 单条脚本实时预览的原始文本。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ChangeEditorTestInput::class)
     private fun onChangeEditorTestInput(intent: RegexScriptUiIntent.ChangeEditorTestInput) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -787,7 +859,11 @@ class RegexScriptViewModel :
         state.copy(editor = editor.copy(test = nextTest)).setup()
     }
 
-    /** 更新单规则实时测试中的模拟宏变量并重算结果。 */
+    /**
+     * 更新单规则实时测试中的模拟宏变量并重算结果。
+     *
+     * @param intent 单条脚本测试时使用的宏变量值。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ChangeEditorTestMacros::class)
     private fun onChangeEditorTestMacros(intent: RegexScriptUiIntent.ChangeEditorTestMacros) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -872,7 +948,11 @@ class RegexScriptViewModel :
         state.copy(debugger = null).setup()
     }
 
-    /** 更新链路调试器测试输入文本。 */
+    /**
+     * 更新链路调试器测试输入文本。
+     *
+     * @param intent 供完整脚本链处理的原始文本。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ChangeDebuggerInput::class)
     private fun onChangeDebuggerInput(intent: RegexScriptUiIntent.ChangeDebuggerInput) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -881,7 +961,11 @@ class RegexScriptViewModel :
         state.copy(debugger = debugger.copy(input = intent.value)).setup()
     }
 
-    /** 切换链路调试器模拟的作用位置。 */
+    /**
+     * 切换链路调试器模拟的作用位置。
+     *
+     * @param intent 本次模拟的消息作用位置。
+     */
     @UiIntentObserver(RegexScriptUiIntent.SelectDebuggerPlacement::class)
     private fun onSelectDebuggerPlacement(intent: RegexScriptUiIntent.SelectDebuggerPlacement) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -889,7 +973,11 @@ class RegexScriptViewModel :
         state.copy(debugger = debugger.copy(placement = intent.placement)).setup()
     }
 
-    /** 切换链路调试器模拟的执行阶段。 */
+    /**
+     * 切换链路调试器模拟的执行阶段。
+     *
+     * @param intent 本次模拟的正则执行阶段。
+     */
     @UiIntentObserver(RegexScriptUiIntent.SelectDebuggerMode::class)
     private fun onSelectDebuggerMode(intent: RegexScriptUiIntent.SelectDebuggerMode) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
@@ -897,7 +985,11 @@ class RegexScriptViewModel :
         state.copy(debugger = debugger.copy(mode = intent.mode)).setup()
     }
 
-    /** 更新链路调试器的深度、发言者与宏上下文参数。 */
+    /**
+     * 更新链路调试器的深度、发言者与宏上下文参数。
+     *
+     * @param intent 本次调试使用的消息深度、发言者与宏参数。
+     */
     @UiIntentObserver(RegexScriptUiIntent.ChangeDebuggerOptions::class)
     private fun onChangeDebuggerOptions(intent: RegexScriptUiIntent.ChangeDebuggerOptions) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
