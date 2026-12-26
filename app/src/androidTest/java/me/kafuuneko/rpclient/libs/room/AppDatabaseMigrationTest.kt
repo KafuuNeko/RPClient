@@ -1,13 +1,15 @@
 package me.kafuuneko.rpclient.libs.room
 
-import me.kafuuneko.rpclient.libs.room.migration.appMigrations
 import androidx.room.testing.MigrationTestHelper
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import me.kafuuneko.rpclient.libs.llm.model.OPENROUTER_SESSION_AFFINITY_REQUEST_BODY_PATCH_JSON
 import me.kafuuneko.rpclient.libs.room.migration.PersonaSchemaMigration
+import me.kafuuneko.rpclient.libs.room.migration.appMigrations
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,28 +73,8 @@ class AppDatabaseMigrationTest {
     @Test
     fun vectorStrategyMigratesFromV6InBatches() {
         migrationHelper.createDatabase(DatabaseName, 6).use { db ->
-            db.execSQL("INSERT INTO lorebooks VALUES(1,'book','',2,0,0,'{}')")
-            val fields = mutableListOf<String>()
-            val defaults = mutableListOf<String>()
-            // 按旧表的列约束构造无关字段，避免依赖当前实体的默认值。
-            db.query("PRAGMA table_info(lorebook_entries)").use { cursor ->
-                while (cursor.moveToNext()) {
-                    if (cursor.getString(1) in setOf(
-                            "id",
-                            "lorebookId",
-                            "rawJson",
-                            "constant",
-                            "extensionsJson"
-                        )
-                    ) continue
-                    fields += cursor.getString(1)
-                    defaults += if (cursor.getString(2) == "TEXT") "''" else "0"
-                }
-            }
-            val names = fields.joinToString { "`$it`" }
-            val sql =
-                "INSERT INTO lorebook_entries (id,lorebookId,rawJson,constant,extensionsJson,$names) " +
-                    "VALUES (?,1,?,?,'{}',${defaults.joinToString()})"
+            // 常驻记录不参与扫描，确保有效条目仍能跨过批次边界。
+            val sql = db.prepareLegacyLorebook()
             for (id in 1..131) {
                 val json = when (id) {
                     1 -> """{"key":[],"vectorized":false,"extensions":{"vectorized":true}}"""
@@ -100,13 +82,17 @@ class AppDatabaseMigrationTest {
                     3 -> """{"vectorized":"true"}"""
                     4 -> """{"vectorized":true}"""
                     5 -> """{"vectorized":true,"""
+                    6 -> """{"vectorized":true,"extensions":null}"""
+                    7 -> """{"keys":[],"vectorized":true,"extensions":{"vectorized":0}}"""
+                    8 -> """{"vectorized":true} {}"""
                     129 -> """{"keys":[],"extensions":{"vectorized":true}}"""
                     131 -> """{"vectorized":true}"""
                     else -> "{}"
                 }
-                db.execSQL(sql, arrayOf<Any>(id, json, if (id == 4) 1 else 0))
+                db.execSQL(sql, arrayOf<Any>(id, json, if (id == 4) 1 else 0, "{}"))
             }
         }
+        // 只有明确启用的非常驻条目可以参与索引。
         migrationHelper.runMigrationsAndValidate(DatabaseName, 7, true, *appMigrations).use { db ->
             db.query("SELECT id FROM lorebook_entries WHERE vectorized=1 ORDER BY id").use { rows ->
                 assertEquals(
@@ -115,6 +101,68 @@ class AppDatabaseMigrationTest {
                 )
             }
         }
+    }
+
+    /** 大于游标窗口的旧归档仍须完整解析，保留原文并继续迁移后续条目。 */
+    @Test
+    fun vectorStrategySurvivesOversizedV6Archives() {
+        data class Archive(val raw: String, val stored: String = "{}", val enabled: Boolean)
+
+        // 多字节内容超过常见窗口大小，策略字段位于长值之后。
+        val extra = "雪🌙".repeat(450_000)
+        val raw = """{"key":[],"extra":"$extra","vectorized":true}"""
+        val stored = """{"extra":"$extra","vectorized":true}"""
+        val ordinary = """{"vectorized":true}"""
+        val archives = listOf(
+            Archive(raw, enabled = true),
+            Archive("""{"keys":[]}""", stored, enabled = true),
+            Archive("""{"keys":[],"extensions":{}}""", stored, enabled = false),
+            Archive("$raw!", enabled = false),
+            Archive("""{"extra":"$extra${'\n'}","vectorized":true}""", enabled = false),
+            Archive(ordinary.padEnd(256 * 1024), enabled = true),
+            Archive(ordinary, enabled = true),
+        )
+        migrationHelper.createDatabase(DatabaseName, 6).use { db ->
+            val sql = db.prepareLegacyLorebook()
+            archives.forEachIndexed { index, archive ->
+                db.execSQL(sql, arrayOf<Any>(index + 1, archive.raw, 0, archive.stored))
+            }
+        }
+        // 由 SQLite 比对完整原文，断言本身也不把大字段装入游标。
+        migrationHelper.runMigrationsAndValidate(DatabaseName, 7, true, *appMigrations).use { db ->
+            archives.forEachIndexed { index, archive ->
+                val id = index + 1
+                db.query(
+                    "SELECT vectorized FROM lorebook_entries WHERE id = ? AND rawJson = ? AND extensionsJson = ?",
+                    arrayOf<Any>(id, archive.raw, archive.stored),
+                ).use { row ->
+                    assertTrue("Archive changed for entry $id", row.moveToFirst())
+                    assertEquals("Strategy for entry $id", archive.enabled, row.getInt(0) == 1)
+                }
+            }
+        }
+    }
+
+    /**
+     * 创建旧版世界书，按发布版表结构补齐与策略无关的字段。
+     *
+     * @return 依次绑定条目 ID、原始归档、常驻标记和扩展归档的插入语句。
+     */
+    private fun SupportSQLiteDatabase.prepareLegacyLorebook(): String {
+        execSQL("INSERT INTO lorebooks VALUES(1,'book','',2,0,0,'{}')")
+        val fields = mutableListOf<String>()
+        val defaults = mutableListOf<String>()
+        val supplied = setOf("id", "lorebookId", "rawJson", "constant", "extensionsJson")
+        query("PRAGMA table_info(lorebook_entries)").use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(1)
+                if (name in supplied) continue
+                fields += "`$name`"
+                defaults += if (cursor.getString(2) == "TEXT") "''" else "0"
+            }
+        }
+        return "INSERT INTO lorebook_entries (id,lorebookId,rawJson,constant,extensionsJson,${fields.joinToString()}) " +
+            "VALUES (?,1,?,?,?,${defaults.joinToString()})"
     }
 
     @Test
