@@ -55,11 +55,12 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
         ).setup()
     }
 
-    /** 页面恢复可见时等待在途名称保存完成并刷新人设快照。 */
+    /** 页面恢复可见时等待在途名称保存完成、刷新人设快照并同步已打开的删除弹窗。 */
     @UiIntentObserver(UserIdentityUiIntent.Resume::class)
     private suspend fun onResume() {
         if (!isStateOf<UserIdentityUiState.Normal>()) return
         refreshIdentity()
+        syncPendingDeletionDialog()
     }
 
     /** 退出前等待已提交的名称保存完成，再携带当前帧结束页面。 */
@@ -141,6 +142,19 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
             return
         }
         val current = getOrNull<UserIdentityUiState.Normal>() ?: return
+        publishDeletionDialog(current = current, preview = preview)
+    }
+
+    /**
+     * 发布最新删除确认快照，并递增确认标识隔离旧点击。
+     *
+     * @param current 当前页面稳定状态。
+     * @param preview 最新查询得到的人设及关联记忆版本快照。
+     */
+    private fun publishDeletionDialog(
+        current: UserIdentityUiState.Normal,
+        preview: PersonaDeletionPreview,
+    ) {
         // 每次重新读取都换用新的确认标识，即使条数相同也不能复用旧点击。
         mPendingDeletion = preview
         mConfirmationId++
@@ -157,6 +171,39 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
         ).setup()
     }
 
+    /** 回到前台时核对已打开的删除确认框，防止切后台后继续展示过期范围或旧人设。 */
+    private suspend fun syncPendingDeletionDialog() {
+        val current = getOrNull<UserIdentityUiState.Normal>() ?: return
+        val dialog = current.dialogState as? UserIdentityDialogState.DeletePersona ?: return
+        if (dialog.isDeleting) return
+        val pending = mPendingDeletion
+        // 目标人设已切换或快照缺失时立即关闭过期弹窗。
+        if (pending == null || current.identityState.persona.selectedId != pending.persona.id) {
+            mPendingDeletion = null
+            current.copy(dialogState = UserIdentityDialogState.None).setup()
+            return
+        }
+        // 重新拉取该人设的最新影响范围；查询失败时保留原弹窗交由提交事务复核。
+        val latest = try {
+            mPersonas.previewDeletion(pending.persona.id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return
+        }
+        val after = getOrNull<UserIdentityUiState.Normal>() ?: return
+        if (after.dialogState != dialog) return
+        if (latest == null) {
+            mPendingDeletion = null
+            after.copy(dialogState = UserIdentityDialogState.None).setup()
+            refreshIdentity()
+            return
+        }
+        if (latest == pending) return
+        // 后台数据变更时同步更新弹窗统计与确认标识，避免凭旧认知直接确认。
+        publishDeletionDialog(current = after, preview = latest)
+    }
+
     /**
      * 消费当前确认结果，数据变化时重新展示范围并等待新的确认。
      *
@@ -166,13 +213,14 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
     private suspend fun onConfirmDeletePersona(intent: UserIdentityUiIntent.ConfirmDeletePersona) {
         val uiState = getOrNull<UserIdentityUiState.Normal>() ?: return
         val dialog = uiState.dialogState as? UserIdentityDialogState.DeletePersona ?: return
-        if (intent.confirmationId != dialog.confirmationId) return
+        if (dialog.isDeleting || intent.confirmationId != dialog.confirmationId) return
         val confirmed = mPendingDeletion ?: return
-        // 先消费快照，避免失败后仍能凭过期确认再次提交。
+        // 先消费快照并进入删除忙碌态，避免停止在途任务期间关闭弹窗或重复提交。
         mPendingDeletion = null
-        uiState.copy(dialogState = UserIdentityDialogState.None).setup()
+        uiState.copy(dialogState = dialog.copy(isDeleting = true)).setup()
         try {
             val deleted = mDeletion.deletePersona(confirmed)
+            closeDeletionDialog()
             refreshIdentity()
             if (deleted) return
 
@@ -183,9 +231,19 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
                 showDeletionPreview(confirmed.persona.id)
             }
         } catch (cancelled: CancellationException) {
+            closeDeletionDialog()
             throw cancelled
         } catch (_: Exception) {
+            closeDeletionDialog()
             AppViewEvent.PopupToastMessageByResId(R.string.persona_delete_error).tryEmit()
+        }
+    }
+
+    /** 仅在仍处于删除确认弹窗时收起，避免误关其他互斥弹窗。 */
+    private fun closeDeletionDialog() {
+        val current = getOrNull<UserIdentityUiState.Normal>() ?: return
+        if (current.dialogState is UserIdentityDialogState.DeletePersona) {
+            current.copy(dialogState = UserIdentityDialogState.None).setup()
         }
     }
 
@@ -309,11 +367,13 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
         refreshIdentity()
     }
 
-    /** 关闭当前打开的互斥弹窗。 */
+    /** 关闭当前打开的互斥弹窗；人设删除执行期间拒绝关闭。 */
     @UiIntentObserver(UserIdentityUiIntent.DismissDialog::class)
     private fun onDismissDialog() {
         val uiState = getOrNull<UserIdentityUiState.Normal>() ?: return
-        if (uiState.dialogState == UserIdentityDialogState.None) return
+        val dialog = uiState.dialogState
+        if (dialog == UserIdentityDialogState.None) return
+        if (dialog is UserIdentityDialogState.DeletePersona && dialog.isDeleting) return
         mPendingDeletion = null
         uiState.copy(dialogState = UserIdentityDialogState.None).setup()
     }

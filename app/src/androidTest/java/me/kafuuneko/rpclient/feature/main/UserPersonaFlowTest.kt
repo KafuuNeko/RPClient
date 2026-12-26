@@ -9,9 +9,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.useridentity.UserIdentityActivity
+import me.kafuuneko.rpclient.feature.useridentity.UserIdentityViewModel
+import me.kafuuneko.rpclient.feature.useridentity.presentation.UserIdentityUiIntent
 import me.kafuuneko.rpclient.libs.memory.MemoryDraft
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.room.AppDatabase
@@ -84,6 +87,68 @@ class UserPersonaFlowTest {
             rule.onNodeWithText(confirmLabel).performClick()
             rule.waitUntil(10_000) { runBlocking { personas.find(id) == null } }
             assertEquals(0, runBlocking { database.getMemoryDao().revisions(memory.ref.id).size })
+        } finally {
+            runBlocking {
+                personas.select(original.id)
+                database.getCharacterDao().deleteCharacterById(characterId)
+                personas.list().singleOrNull { it.name == name }?.let { personas.delete(it.id) }
+            }
+        }
+    }
+
+    /** 弹窗打开期间回到前台会同步最新记忆影响，默认人设被外部切换时自动收起过期弹窗。 */
+    @Test
+    fun resumeRefreshesOrDismissesStaleDeletionDialog() {
+        val database = GlobalContext.get().get<AppDatabase>()
+        val personas = database.getUserPersonaDao()
+        val original = runBlocking { personas.active() }
+        val name = "Resume " + System.nanoTime()
+        val characterId = runBlocking {
+            database.getCharacterDao().insertOrReplace(
+                Character(
+                    name = "Resume", avatar = "", characterTags = "[]", description = "",
+                    personality = "", scenario = "", firstMessages = "", examplesOfDialogue = "",
+                    postHistoryInstructions = "",
+                )
+            )
+        }
+        val deleteLabel = rule.activity.getString(R.string.persona_delete)
+        val initial = rule.activity.getString(R.string.delete)
+        val confirmLabel = rule.activity.getString(R.string.persona_delete_with_memories, 1)
+        val warning = rule.activity.getString(R.string.persona_delete_memories, 1, 1, 0, 0)
+        try {
+            // 新建测试人设并打开无记忆删除确认框。
+            rule.onNodeWithText(rule.activity.getString(R.string.persona_label)).performClick()
+            rule.onNodeWithText(rule.activity.getString(R.string.persona_create)).performClick()
+            rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput(name)
+            rule.onNodeWithText(rule.activity.getString(R.string.confirm)).performClick()
+            rule.waitUntil(10_000) { runBlocking { personas.active().name } == name }
+            val id = runBlocking { personas.active().id }
+            rule.onNodeWithContentDescription(deleteLabel).performClick()
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(hasText(initial)).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // 后台新增记忆后触发 Resume，弹窗直接切换为高风险记忆警示。
+            runBlocking {
+                GlobalContext.get().get<MemoryRepository>().save(
+                    target = MemoryTarget.Character(characterId),
+                    draft = MemoryDraft(body = "Background note", personaId = id),
+                )
+            }
+            val vm = ViewModelProvider(rule.activity)[UserIdentityViewModel::class.java]
+            rule.runOnUiThread { vm.emit(UserIdentityUiIntent.Resume) }
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(hasText(warning)).fetchSemanticsNodes().isNotEmpty() &&
+                    rule.onAllNodes(hasText(confirmLabel)).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // 外部切换默认人设后再次 Resume，过期弹窗应自动关闭以免误删。
+            runBlocking { personas.select(original.id) }
+            rule.runOnUiThread { vm.emit(UserIdentityUiIntent.Resume) }
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(hasText(confirmLabel)).fetchSemanticsNodes().isEmpty()
+            }
         } finally {
             runBlocking {
                 personas.select(original.id)

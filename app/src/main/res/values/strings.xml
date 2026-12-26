@@ -1426,7 +1426,7 @@
     <string name="persona_delete_message">Delete %1$s? Chats and group chats using this persona will keep their speaker name and follow the default persona. Stories using it will stop including a persona.</string>
     <string name="persona_delete_last_message">Delete %1$s and create a fresh default persona named %2$s? Existing chats keep their speaker name. Stories using this persona will stop including it.</string>
     <string name="persona_delete_memories">Linked memories: %1$d (character: %2$d, chat: %3$d, group: %4$d). These memories, all revisions and supporting evidence will be permanently deleted. This cannot be undone.</string>
-    <string name="persona_delete_with_memories">Delete persona + memories (%1$d)</string>
+    <string name="persona_delete_with_memories">Delete + memories (%1$d)</string>
     <string name="persona_delete_changed">The persona or its data changed, or a task is still running. Check again before deleting.</string>
     <string name="persona_delete_error">Could not complete the persona deletion request. Please try again.</string>
     <string name="persona_none">Do not include a persona</string>

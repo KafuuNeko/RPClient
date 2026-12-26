@@ -370,6 +370,44 @@ class AgentRuntimeIntegrationTest {
         assertNull(progress.get(group, groupRun))
     }
 
+    /** 人设删除在快照过期时不得中断活动运行，重新确认后先停机再级联清理绑定记忆。 */
+    @Test
+    fun personaDeletionStopsActiveRunsOnlyAfterFreshPreview(): Unit = runBlocking {
+        val personas = get<UserPersonaRepository>()
+        val memory = get<MemoryRepository>()
+        val lifecycle = get<AgentDataLifecycle>()
+        val personaId = personas.active().id
+        // 启动一个停留在等待状态的单聊 Agent 运行，绑定当前人设。
+        AgentHttpServer { _, _ ->
+            AgentHttpServer.Reply(call("ask_user", jsonObject("question" to "Proceed?")))
+        }.use { server ->
+            val failure = runCatching { mManager.run(input(provider(server))) }.exceptionOrNull()
+            assertTrue(failure is AgentWaitingForUser)
+        }
+        val waiting = requireNotNull(mRuns.active(mConversation))
+
+        // 先捕获预览再新增关联记忆，过期快照不能打断仍在等待的运行或删除数据。
+        val stale = requireNotNull(personas.previewDeletion(personaId))
+        val entry = memory.save(
+            target = MemoryTarget.Character(mCharacterId),
+            draft = MemoryDraft(body = "Bound fact", personaId = personaId),
+        )
+        assertFalse(lifecycle.deletePersona(stale))
+        assertEquals(waiting.id, mRuns.active(mConversation)?.id)
+        assertNotNull(mDatabase.getUserPersonaDao().find(personaId))
+        assertNotNull(mDatabase.getMemoryDao().get(entry.ref.id))
+
+        // 使用最新快照确认后，先撤权中止活动运行，再完成人设删除与记忆级联清理。
+        val fresh = requireNotNull(personas.previewDeletion(personaId))
+        assertEquals(listOf(entry.ref.id), fresh.memories.map { it.id })
+        assertTrue(lifecycle.deletePersona(fresh))
+        assertNull(mRuns.active(mConversation))
+        assertEquals(AgentRunState.Cancelled, mRuns.get(waiting.id)?.state)
+        assertNull(mDatabase.getUserPersonaDao().find(personaId))
+        assertNull(mDatabase.getMemoryDao().get(entry.ref.id))
+        assertTrue(mDatabase.getMemoryDao().revisions(entry.ref.id).isEmpty())
+    }
+
     /** 消息落库失败必须恢复原等待任务，重试成功才一次性清除旧检查点。 */
     @Test
     fun replacingWaitingQuestionRollsBackWithMessage(): Unit = runBlocking {

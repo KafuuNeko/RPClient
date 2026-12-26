@@ -1428,7 +1428,7 @@ Falhas: %2$d</string>
     <string name="persona_delete_message">Excluir %1$s? As conversas individuais e em grupo que usam esta persona manterão o nome do participante e passarão a usar a persona padrão. As histórias que a usam deixarão de incluir uma persona.</string>
     <string name="persona_delete_last_message">Excluir %1$s e criar uma nova persona padrão chamada %2$s? As conversas manterão o nome do participante. As histórias que usam essa persona deixarão de incluí-la.</string>
     <string name="persona_delete_memories">Memórias vinculadas: %1$d (personagem: %2$d, conversa: %3$d, grupo: %4$d). Essas memórias, todas as revisões e as evidências serão excluídas permanentemente. Não é possível desfazer esta ação.</string>
-    <string name="persona_delete_with_memories">Excluir persona e memórias (%1$d)</string>
+    <string name="persona_delete_with_memories">Excluir + memórias (%1$d)</string>
     <string name="persona_delete_changed">A persona ou os dados vinculados mudaram, ou há uma tarefa em andamento. Confira antes de excluir.</string>
     <string name="persona_delete_error">Não foi possível concluir a exclusão da persona. Tente novamente.</string>
     <string name="persona_none">Não incluir persona</string>

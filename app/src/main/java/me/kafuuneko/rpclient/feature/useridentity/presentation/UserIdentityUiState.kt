@@ -63,6 +63,7 @@ sealed class UserIdentityDialogState {
         val characterCount: Int,
         val chatCount: Int,
         val groupCount: Int,
+        val isDeleting: Boolean = false,
     ) : UserIdentityDialogState()
 
     data class EditDescription(

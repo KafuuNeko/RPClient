@@ -845,16 +845,17 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             || action is MessageImageAction.Remove
             || action is MessageImageAction.Move)
         if (shouldBlockImageMutation) return
-        val shouldBlockImageActionDuringGeneration = mIsGenerating
-            && action !is MessageImageAction.Load
-            && action !is MessageImageAction.RegisterDisplay
-            && action !is MessageImageAction.ReleaseDisplay
-            && action !is MessageImageAction.Preview
-            && action !is MessageImageAction.PreviewMarkdown
-            && action != MessageImageAction.ClosePreview
-            && action != MessageImageAction.CopyMarkdownRef
-            && action != MessageImageAction.Save
-            && action !is MessageImageAction.SaveResult
+        val shouldBlockImageActionDuringGeneration =
+            (mIsGenerating || mSummaryJob?.isActive == true)
+                && action !is MessageImageAction.Load
+                && action !is MessageImageAction.RegisterDisplay
+                && action !is MessageImageAction.ReleaseDisplay
+                && action !is MessageImageAction.Preview
+                && action !is MessageImageAction.PreviewMarkdown
+                && action != MessageImageAction.ClosePreview
+                && action != MessageImageAction.CopyMarkdownRef
+                && action != MessageImageAction.Save
+                && action !is MessageImageAction.SaveResult
         if (shouldBlockImageActionDuringGeneration) return
         // 复制任务独立于串行 Intent 收集，取消按钮才能及时结束云端读取。
         when (action) {

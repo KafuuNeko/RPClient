@@ -83,6 +83,7 @@ fun AppDangerDialog(
     isConfirmLoading: Boolean = false,
     stackButtons: Boolean? = null,
     onConfirm: () -> Unit,
+    properties: DialogProperties = DialogProperties(),
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     AppConfirmDialog(
@@ -99,6 +100,7 @@ fun AppDangerDialog(
         confirmIsDestructive = true,
         stackButtons = stackButtons,
         onConfirm = onConfirm,
+        properties = properties,
         content = content,
     )
 }

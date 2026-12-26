@@ -1424,7 +1424,7 @@
     <string name="persona_delete_message">Supprimer %1$s ? Les discussions individuelles et de groupe qui utilisent ce persona conserveront le nom du participant et suivront le persona par défaut. Les histoires qui l’utilisent n’incluront plus de persona.</string>
     <string name="persona_delete_last_message">Supprimer %1$s et créer un nouveau persona par défaut nommé %2$s ? Les discussions conserveront le nom du participant. Les histoires qui utilisent ce persona ne l’incluront plus.</string>
     <string name="persona_delete_memories">Souvenirs liés : %1$d (personnage : %2$d, discussion : %3$d, groupe : %4$d). Ces souvenirs, toutes leurs versions et leurs justificatifs seront supprimés définitivement. Cette action est irréversible.</string>
-    <string name="persona_delete_with_memories">Supprimer persona et souvenirs (%1$d)</string>
+    <string name="persona_delete_with_memories">Supprimer + souvenirs (%1$d)</string>
     <string name="persona_delete_changed">Le persona ou ses données ont changé, ou une tâche est en cours. Vérifiez avant de supprimer.</string>
     <string name="persona_delete_error">Impossible de terminer la suppression du persona. Réessayez.</string>
     <string name="persona_none">Ne pas inclure de persona</string>

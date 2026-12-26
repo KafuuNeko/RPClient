@@ -1417,7 +1417,7 @@ Gagal: %2$d</string>
     <string name="persona_delete_message">Hapus %1$s? Obrolan pribadi dan grup yang memakai persona ini akan mempertahankan nama pembicara dan mengikuti persona default. Cerita yang memakainya tidak akan menyertakan persona lagi.</string>
     <string name="persona_delete_last_message">Hapus %1$s dan buat persona default baru bernama %2$s? Obrolan akan mempertahankan nama pembicara. Cerita yang memakai persona ini tidak akan menyertakannya lagi.</string>
     <string name="persona_delete_memories">Memori terkait: %1$d (karakter: %2$d, obrolan: %3$d, grup: %4$d). Memori ini, semua revisi, dan buktinya akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.</string>
-    <string name="persona_delete_with_memories">Hapus persona dan memori (%1$d)</string>
+    <string name="persona_delete_with_memories">Hapus + memori (%1$d)</string>
     <string name="persona_delete_changed">Persona atau datanya berubah, atau masih ada tugas yang berjalan. Periksa lagi sebelum menghapus.</string>
     <string name="persona_delete_error">Penghapusan persona tidak dapat diselesaikan. Coba lagi.</string>
     <string name="persona_none">Jangan sertakan persona</string>

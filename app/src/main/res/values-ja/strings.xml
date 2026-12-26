@@ -1411,7 +1411,7 @@
     <string name="persona_delete_message">「%1$s」を削除しますか？ このペルソナを使用中のチャットとグループチャットでは発言者名を維持し、デフォルトのペルソナを使用します。使用中のストーリーにはペルソナが含まれなくなります。</string>
     <string name="persona_delete_last_message">「%1$s」を削除して「%2$s」という新しいデフォルトのペルソナを作成しますか？ チャットの発言者名は維持されます。このペルソナを使用中のストーリーにはペルソナが含まれなくなります。</string>
     <string name="persona_delete_memories">このペルソナに紐づく記憶 %1$d 件（キャラクター %2$d 件、個別チャット %3$d 件、グループ %4$d 件）と、すべての変更履歴および根拠を完全に削除します。この操作は取り消せません。</string>
-    <string name="persona_delete_with_memories">ペルソナと記憶 %1$d 件を削除</string>
+    <string name="persona_delete_with_memories">記憶 %1$d 件ごと削除</string>
     <string name="persona_delete_changed">ペルソナや関連データが変更されたか、タスクが実行中です。削除前にもう一度確認してください。</string>
     <string name="persona_delete_error">ペルソナの削除を完了できませんでした。もう一度お試しください。</string>
     <string name="persona_none">ペルソナを含めない</string>

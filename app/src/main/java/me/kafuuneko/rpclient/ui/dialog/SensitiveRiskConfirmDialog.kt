@@ -58,6 +58,8 @@ data class SensitiveRiskParagraph(
  * @param badgeIcon 顶部徽标图标，默认使用安全盾牌图标。
  * @param dismissText 取消按钮文案，默认使用通用取消文案。
  * @param confirmEnabled 确认按钮是否可点击，用于在后台任务忙碌期间防重复提交。
+ * @param isConfirmLoading 确认按钮是否展示加载指示器，用于异步执行中的破坏性操作。
+ * @param properties 弹窗窗口交互规则，异步删除期间可禁止外侧点击和返回关闭。
  */
 @Composable
 fun SensitiveRiskConfirmDialog(
@@ -71,6 +73,12 @@ fun SensitiveRiskConfirmDialog(
     badgeIcon: ImageVector = Icons.Rounded.Security,
     dismissText: String = stringResource(R.string.cancel),
     confirmEnabled: Boolean = true,
+    isConfirmLoading: Boolean = false,
+    properties: DialogProperties = DialogProperties(
+        dismissOnBackPress = true,
+        dismissOnClickOutside = true,
+        usePlatformDefaultWidth = true,
+    ),
 ) {
     // 复用公共弹窗脚手架，保留可滚动正文区并启用危险确认视觉与触觉提示。
     AppDialogScaffold(
@@ -83,14 +91,11 @@ fun SensitiveRiskConfirmDialog(
         confirmText = confirmText,
         dismissText = dismissText,
         confirmEnabled = confirmEnabled,
+        isConfirmLoading = isConfirmLoading,
         confirmIsDestructive = true,
         onConfirm = onConfirm,
         onDismiss = onDismissRequest,
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true,
-            usePlatformDefaultWidth = true,
-        ),
+        properties = properties,
         scrollableContent = true,
     ) {
         // 纵向依次展示高亮核心风险与常规补充说明，避免整段堆叠难以辨认重点。

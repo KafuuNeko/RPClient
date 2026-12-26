@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.useridentity.ui
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,12 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.useridentity.presentation.UserIdentityAvatarState
 import me.kafuuneko.rpclient.feature.useridentity.presentation.UserIdentityContentState
@@ -43,6 +44,8 @@ import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppInputDialog
 import me.kafuuneko.rpclient.ui.dialog.AppPromptEditorDialog
+import me.kafuuneko.rpclient.ui.dialog.SensitiveRiskConfirmDialog
+import me.kafuuneko.rpclient.ui.dialog.SensitiveRiskParagraph
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AutoSaveSettingField
 import me.kafuuneko.rpclient.ui.widgets.RpMacroActionBar
@@ -296,9 +299,9 @@ private fun DialogSwitch(
 }
 
 /**
- * 删除人设时优先展示不可恢复的记忆影响，长说明可独立滚动。
+ * 删除人设确认框；存在关联记忆时复用高风险警示卡片并保留统一滚动指示器。
  *
- * @param state 本次确认的显示名称及受影响的记忆数量。
+ * @param state 本次确认的显示名称、受影响的记忆数量及删除忙碌状态。
  * @param emit 发送取消或确认意图。
  */
 @Composable
@@ -311,39 +314,94 @@ private fun DeletePersonaDialog(
     } else {
         stringResource(R.string.persona_delete_message, state.name)
     }
-    val hasMemories = state.memoryCount > 0
-    val confirmText = if (hasMemories) {
-        stringResource(R.string.persona_delete_with_memories, state.memoryCount)
-    } else stringResource(R.string.delete)
-
-    // 保留无关联记忆时的原确认框，长按钮在窄屏下独占一行。
-    AppDangerDialog(
-        onDismissRequest = { UserIdentityUiIntent.DismissDialog.emit() },
+    val onDismiss: () -> Unit = {
+        if (!state.isDeleting) UserIdentityUiIntent.DismissDialog.emit()
+    }
+    val dialogProperties = DialogProperties(
+        dismissOnBackPress = !state.isDeleting,
+        dismissOnClickOutside = !state.isDeleting,
+        usePlatformDefaultWidth = true,
+    )
+    // 无关联记忆沿用轻量危险确认框，存在记忆时以警示卡片突出不可撤销影响。
+    if (state.memoryCount <= 0) {
+        AppDangerDialog(
+            onDismissRequest = onDismiss,
+            title = stringResource(R.string.persona_delete),
+            message = message,
+            confirmText = stringResource(R.string.delete),
+            confirmEnabled = !state.isDeleting,
+            isConfirmLoading = state.isDeleting,
+            onConfirm = { UserIdentityUiIntent.ConfirmDeletePersona(state.confirmationId).emit() },
+            properties = dialogProperties,
+        )
+        return
+    }
+    SensitiveRiskConfirmDialog(
+        onDismissRequest = onDismiss,
         title = stringResource(R.string.persona_delete),
-        message = message.takeUnless { hasMemories },
-        confirmText = confirmText,
-        stackButtons = if (hasMemories) true else null,
+        badgeIcon = Icons.Rounded.DeleteOutline,
+        paragraphs = listOf(
+            SensitiveRiskParagraph(
+                text = stringResource(
+                    R.string.persona_delete_memories,
+                    state.memoryCount,
+                    state.characterCount,
+                    state.chatCount,
+                    state.groupCount,
+                ),
+                highlighted = true,
+            ),
+            SensitiveRiskParagraph(
+                text = message,
+                highlighted = false,
+            ),
+        ),
+        confirmText = stringResource(R.string.persona_delete_with_memories, state.memoryCount),
+        confirmEnabled = !state.isDeleting,
+        isConfirmLoading = state.isDeleting,
+        properties = dialogProperties,
         onConfirm = { UserIdentityUiIntent.ConfirmDeletePersona(state.confirmationId).emit() },
-    ) {
-        if (hasMemories) {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(
-                        R.string.persona_delete_memories,
-                        state.memoryCount,
-                        state.characterCount,
-                        state.chatCount,
-                        state.groupCount,
-                    ),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(text = message, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
+    )
+}
+
+@Preview(
+    name = "DeletePersonaDialog - Memories Light",
+    locale = "zh-rCN",
+    widthDp = 390,
+    heightDp = 844,
+    showBackground = true,
+)
+@Preview(
+    name = "DeletePersonaDialog - Memories Dark",
+    locale = "zh-rCN",
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+    widthDp = 412,
+    heightDp = 892,
+    showBackground = true,
+)
+@Preview(
+    name = "DeletePersonaDialog - Small / Large Text",
+    locale = "de",
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.5f,
+    showBackground = true,
+)
+@Composable
+private fun DeletePersonaDialogMemoriesPreview() {
+    AppTheme(dynamicColor = false) {
+        DeletePersonaDialog(
+            state = UserIdentityDialogState.DeletePersona(
+                confirmationId = 1L,
+                name = "Traveler",
+                isLast = false,
+                memoryCount = 26,
+                characterCount = 5,
+                chatCount = 18,
+                groupCount = 3,
+            ),
+            emit = {},
+        )
     }
 }
 

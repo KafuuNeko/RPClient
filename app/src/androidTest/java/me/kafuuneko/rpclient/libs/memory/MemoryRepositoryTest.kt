@@ -207,6 +207,38 @@ class MemoryRepositoryTest {
         assertNotNull(mDatabase.getMemoryDao().get(replacement.ref.id))
     }
 
+    /** 删除最后一个人设时生成全新默认人设，不继承旧人设记忆，同时保留通用记忆。 */
+    @Test
+    fun deletingLastPersonaCreatesFreshDefaultWithoutInheritingMemories() = runBlocking {
+        val personas = UserPersonaRepository(mDatabase, FileRepository(mContext, mDatabase))
+        val dao = mDatabase.getMemoryDao()
+        val id = personas.active().id
+        val characterTarget = MemoryTarget.Character(mCharA)
+        val chatTarget = MemoryTarget.Chat(mSession)
+        // 写入两条绑定当前人设的记忆与一条通用记忆，核对最后一个人设的预览结果。
+        val boundCharacter =
+            mMemory.save(characterTarget, MemoryDraft("Secret bond", personaId = id))
+        val boundChat = mMemory.save(chatTarget, MemoryDraft("Private promise", personaId = id))
+        val shared = mMemory.save(characterTarget, MemoryDraft("Shared lore", personaId = null))
+        val preview = requireNotNull(personas.previewDeletion(id))
+        assertTrue(preview.wasDefault)
+        assertNull(preview.replacementId)
+        assertEquals(
+            listOf(boundCharacter.ref.id, boundChat.ref.id),
+            preview.memories.map { it.id })
+
+        // 删除唯一人设后必须新建默认人设，级联清理绑定记忆并保证新人设不会召回旧记忆。
+        val revisions = preview.memories.flatMap { dao.revisions(it.id) }
+        assertTrue(personas.delete(preview))
+        val fresh = personas.active()
+        assertNotEquals(id, fresh.id)
+        assertNull(dao.get(boundCharacter.ref.id))
+        assertNull(dao.get(boundChat.ref.id))
+        assertTrue(revisions.all { dao.sources(it.id).isEmpty() })
+        assertNotNull(dao.get(shared.ref.id))
+        assertTrue(dao.personaMemoryVersions(fresh.id).isEmpty())
+    }
+
     /** 同名卡、三表同主键、人设和局部覆盖都使用完整身份进行隔离。 */
     @Test
     fun ownerPersonaAndLocalOverrideIsolation() = runBlocking {
