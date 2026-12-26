@@ -395,7 +395,7 @@ internal fun StoryPreviewScrollButton(
     ) {
         IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
             Icon(
-                icon,
+                imageVector = icon,
                 contentDescription = stringResource(description),
                 tint = MaterialTheme.colorScheme.primary
             )

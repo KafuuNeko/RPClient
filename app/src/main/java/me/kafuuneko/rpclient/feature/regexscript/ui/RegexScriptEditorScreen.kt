@@ -380,7 +380,7 @@ private fun SingleScriptLiveTestCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .generalContentBackground(
-                                    RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     hasLabel = true
                                 ),
                         )
@@ -401,7 +401,7 @@ private fun SingleScriptLiveTestCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .generalContentBackground(
-                                    RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     hasLabel = true
                                 ),
                         )

@@ -67,7 +67,7 @@ fun DialogAppearanceLayout(
                 actions = {
                     TextButton(onClick = { emit(DialogAppearanceUiIntent.Save) }) {
                         Text(
-                            stringResource(R.string.save)
+                            text = stringResource(R.string.save)
                         )
                     }
                 },

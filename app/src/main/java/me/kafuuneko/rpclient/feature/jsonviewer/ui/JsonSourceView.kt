@@ -47,7 +47,7 @@ internal fun JsonSourceView(state: JsonSourceState, scrollState: LazyListState) 
     }
     if (state !is JsonSourceState.Ready) {
         Box(
-            Modifier.fillMaxSize().navigationBarsPadding()
+            modifier = Modifier.fillMaxSize().navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
             SourceNotice(if (state == JsonSourceState.TooLarge) R.string.json_preview_too_large else R.string.json_invalid_desc)

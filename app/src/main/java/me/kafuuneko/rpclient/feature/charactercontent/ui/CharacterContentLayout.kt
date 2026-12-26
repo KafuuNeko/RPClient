@@ -83,7 +83,7 @@ internal fun CharacterContentLayout(
                     Text(stringResource(R.string.character_content_load_failed))
                     TextButton(onClick = { CharacterContentUiIntent.Retry.emit() }) {
                         Text(
-                            stringResource(R.string.retry)
+                            text = stringResource(R.string.retry)
                         )
                     }
                 }

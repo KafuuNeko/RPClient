@@ -263,7 +263,7 @@ private fun JsonScalarStart(entry: JsonViewerEntry) {
     ) {
         // 与后续惰性块共用背景和水平内边距，滚动时不出现独立正文卡片。
         Column(
-            Modifier.padding(
+            modifier = Modifier.padding(
                 start = 14.dp,
                 top = 12.dp,
                 end = 14.dp,
@@ -392,7 +392,7 @@ private fun JsonLocationBar(path: List<String>, currentType: JsonViewerNodeType,
                         maxLines = 1,
                     )
                     if (index < path.lastIndex) Text(
-                        "/",
+                        text = "/",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }

@@ -92,7 +92,7 @@ private fun AgentSceneStateDialog(
         ) {
             (state.dialog as? AgentDialogState.Scene)?.error?.let {
                 Text(
-                    stringResource(it),
+                    text = stringResource(it),
                     color = MaterialTheme.colorScheme.error
                 )
             }
@@ -126,7 +126,7 @@ private fun AgentSceneSnapshotSection(state: AgentUiState) {
     // 原始快照仅在玩家主动展开后展示，允许选中复制。
     if (state.sceneFormatted.isNotBlank()) TextButton(onClick = { showRaw = !showRaw }) {
         Text(
-            stringResource(R.string.agent_raw_json)
+            text = stringResource(R.string.agent_raw_json)
         )
     }
     if (showRaw) {
@@ -163,7 +163,7 @@ private fun AgentSceneDomain(section: AgentSceneSection) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                stringResource(section.titleRes),
+                text = stringResource(section.titleRes),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -175,26 +175,26 @@ private fun AgentSceneDomain(section: AgentSceneSection) {
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
-                            row.badge,
-                            Modifier.padding(horizontal = 6.dp),
+                            text = row.badge,
+                            modifier = Modifier.padding(horizontal = 6.dp),
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
                 }
                 row.owner?.let {
                     Text(
-                        stringResource(R.string.agent_inventory_owner, it),
+                        text = stringResource(R.string.agent_inventory_owner, it),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
                 row.equipped?.let {
                     Text(
-                        stringResource(if (it) R.string.agent_equipped else R.string.agent_unequipped),
+                        text = stringResource(if (it) R.string.agent_equipped else R.string.agent_unequipped),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
                 if (row.notes.isNotBlank()) Text(
-                    row.notes,
+                    text = row.notes,
                     style = MaterialTheme.typography.bodySmall
                 )
             }

@@ -713,7 +713,7 @@ private fun AgentToolCallRow(call: AgentToolCallItem) {
     }
     call.summary?.let {
         Text(
-            it,
+            text = it,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -786,7 +786,7 @@ private fun AgentConfirmationControls(question: AgentQuestionItem, emit: (AgentU
             onClick = {
                 emit(
                     AgentUiAction.SubmitAnswer(
-                        question.invocationId,
+                        invocationId = question.invocationId,
                         confirmed = false
                     )
                 )

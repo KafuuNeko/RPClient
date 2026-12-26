@@ -225,7 +225,7 @@ internal fun ChatSettingsPage(
                         label = { Text(stringResource(R.string.creator_notes)) },
                         value = state.creatorNotesDraft,
                         placeholder = {
-                            Text(state.inheritedCreatorNotes.ifEmpty {
+                            Text(text = state.inheritedCreatorNotes.ifEmpty {
                                 stringResource(R.string.using_character_default_or_empty)
                             })
                         },

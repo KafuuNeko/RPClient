@@ -798,7 +798,7 @@ private fun PromptInspectorRegexTab(inspection: PromptInspection) {
         if (inspection.items.any { item -> item.sources.any { it.kind == PromptSourceKind.StoryDocumentContext } }) {
             item(key = "story_regex_hint") {
                 Text(
-                    stringResource(R.string.regex_story_test),
+                    text = stringResource(R.string.regex_story_test),
                     style = MaterialTheme.typography.bodySmall
                 )
             }

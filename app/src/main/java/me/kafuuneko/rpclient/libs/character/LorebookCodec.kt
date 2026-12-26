@@ -130,7 +130,18 @@ class LorebookCodec(
         writer.flush()
     }
 
+    /**
+     * 将 SillyTavern 独立世界书条目转换为尚未关联书籍的本地实体。
+     *
+     * - 缺失字段沿用本地兼容默认值，常驻策略优先于向量触发策略。
+     * - 预算豁免和触发类型兼容根字段与 extensions 中的历史写法。
+     * - 保留完整条目和扩展底稿，供导出时恢复未知第三方字段。
+     *
+     * @receiver 独立世界书 entries 对象中的单个条目。
+     * @return 等待导入流程填入实际 lorebookId 的条目实体。
+     */
     private fun JsonObject.toLorebookEntry(): LorebookEntry {
+        // 先固定扩展和常驻策略，保证后续字段按同一份原始条目解释。
         val extensions = optJsonObject("extensions") ?: JsonObject()
         val constant = optBoolean(name = "constant", default = false)
         return LorebookEntry(
@@ -141,6 +152,7 @@ class LorebookCodec(
                 getAsJsonArray("keysecondary")?.toStringList().orEmpty()
             ),
             constant = constant,
+            // 常驻条目不同时启用向量触发，避免同一条目具有冲突策略。
             vectorized = !constant && vectorStrategy(extensions, embedded = false),
             order = optInt(name = "order", default = 100),
             depth = optInt(name = "depth", default = 4),
@@ -150,6 +162,7 @@ class LorebookCodec(
             position = optInt("position", LorebookEntry.POSITION_AT_DEPTH),
             role = optInt("role", LorebookEntry.ROLE_SYSTEM),
             probability = optInt(name = "probability", default = 100),
+            // 优先读取根字段，缺失或无法转换时才使用旧扩展字段。
             ignoreBudget = optBoolean(
                 name = "ignoreBudget",
                 default = extensions.optBoolean(name = "ignore_budget", default = false),
@@ -168,6 +181,7 @@ class LorebookCodec(
             cooldown = optNullableInt("cooldown"),
             delay = optNullableInt("delay"),
             outletName = extensions.optString("outlet_name"),
+            // 根数组优先；只有根字段不存在时才回退扩展中的触发类型。
             triggers = mStorageGson.toJson(
                 (getAsJsonArray("triggers") ?: extensions.getAsJsonArray("triggers"))
                     ?.toStringList()
@@ -194,6 +208,7 @@ class LorebookCodec(
                 name = "match_creator_notes",
                 default = false
             ),
+            // 原始底稿与可编辑字段并存，导出时保留本地尚未识别的第三方数据。
             extensionsJson = mStorageGson.toJson(extensions),
             rawJson = mStorageGson.toJson(this),
         )
