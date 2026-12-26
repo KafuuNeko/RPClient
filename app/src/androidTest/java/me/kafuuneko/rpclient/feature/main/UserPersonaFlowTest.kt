@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.feature.main
 
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,7 +12,11 @@ import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.useridentity.UserIdentityActivity
+import me.kafuuneko.rpclient.libs.memory.MemoryDraft
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.entity.Character
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -21,6 +26,72 @@ import org.koin.core.context.GlobalContext
 class UserPersonaFlowTest {
     @get:Rule
     val rule = createAndroidComposeRule<UserIdentityActivity>()
+
+    /** 确认期间新增记忆会重新提示影响范围，取消后保留人设和记忆。 */
+    @Test
+    fun deletionRechecksNewMemoriesBeforeConfirmation() {
+        val database = GlobalContext.get().get<AppDatabase>()
+        val personas = database.getUserPersonaDao()
+        val original = runBlocking { personas.active() }
+        val name = "Review " + System.nanoTime()
+        val characterId = runBlocking {
+            database.getCharacterDao().insertOrReplace(
+                Character(
+                    name = "Review", avatar = "", characterTags = "[]", description = "",
+                    personality = "", scenario = "", firstMessages = "", examplesOfDialogue = "",
+                    postHistoryInstructions = "",
+                )
+            )
+        }
+        val deleteLabel = rule.activity.getString(R.string.persona_delete)
+        val confirmLabel = rule.activity.getString(R.string.persona_delete_with_memories, 1)
+        val warning = rule.activity.getString(R.string.persona_delete_memories, 1, 1, 0, 0)
+        try {
+            // 独立测试人设最初没有记忆，先打开普通确认框。
+            rule.onNodeWithText(rule.activity.getString(R.string.persona_label)).performClick()
+            rule.onNodeWithText(rule.activity.getString(R.string.persona_create)).performClick()
+            rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput(name)
+            rule.onNodeWithText(rule.activity.getString(R.string.confirm)).performClick()
+            rule.waitUntil(10_000) { runBlocking { personas.active().name } == name }
+            val id = runBlocking { personas.active().id }
+            rule.onNodeWithContentDescription(deleteLabel).performClick()
+            val initial = rule.activity.getString(R.string.delete)
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(hasText(initial)).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // 在确认框打开期间写入记忆，过期点击不能直接删除。
+            val memory = runBlocking {
+                GlobalContext.get().get<MemoryRepository>().save(
+                    target = MemoryTarget.Character(characterId),
+                    draft = MemoryDraft("Private detail", personaId = id),
+                )
+            }
+            rule.onNodeWithText(initial).performClick()
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(hasText(warning)).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithText("Private detail", substring = true).assertDoesNotExist()
+            rule.onNodeWithText(rule.activity.getString(R.string.cancel)).performClick()
+            assertEquals(id, runBlocking { personas.active().id })
+            assertEquals(1, runBlocking { database.getMemoryDao().revisions(memory.ref.id).size })
+
+            // 再次打开时必须明确确认删除记忆，随后验证级联才生效。
+            rule.onNodeWithContentDescription(deleteLabel).performClick()
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(hasText(confirmLabel)).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithText(confirmLabel).performClick()
+            rule.waitUntil(10_000) { runBlocking { personas.find(id) == null } }
+            assertEquals(0, runBlocking { database.getMemoryDao().revisions(memory.ref.id).size })
+        } finally {
+            runBlocking {
+                personas.select(original.id)
+                database.getCharacterDao().deleteCharacterById(characterId)
+                personas.list().singleOrNull { it.name == name }?.let { personas.delete(it.id) }
+            }
+        }
+    }
 
     /** 通过用户身份设置页下拉入口创建身份，再切回原默认项并验证删除确认流程。 */
     @Test

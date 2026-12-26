@@ -6,7 +6,11 @@ import com.google.gson.JsonObject
 import java.io.StringReader
 import org.xmlpull.v1.XmlPullParser
 
-/** 将 RSS 条目转换为 HTTP 工具现有的 JSON Pointer 映射输入。 */
+/**
+ * 将 RSS 频道转换为 HTTP 工具可映射的 JSON 响应。
+ * - 逐个解析 XML 标记，拒绝文档类型声明，只读取条目的直属字段。
+ * - 保留空频道的空列表，供通用 JSON Pointer 映射器处理。
+ */
 internal object RssToolResponseCodec {
     /**
      * 解析订阅源中的频道和条目。

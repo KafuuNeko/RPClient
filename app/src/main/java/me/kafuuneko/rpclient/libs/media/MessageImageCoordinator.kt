@@ -13,6 +13,7 @@ import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
 import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
 import me.kafuuneko.rpclient.libs.room.model.MessageImagePolicy
 import me.kafuuneko.rpclient.libs.room.model.PreparedFile
+import me.kafuuneko.rpclient.libs.room.repository.CaptionEditSummary
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import java.util.UUID
 
@@ -25,6 +26,7 @@ class MessageImageCoordinator(
     private val mRuntime: MessageImageRuntime,
     private val mFiles: FileRepository,
     private val mCaptions: ImageCaptionEditor? = null,
+    private val mOnCaptionSaved: (CaptionEditSummary) -> Unit = {},
     private val mChanged: (MessageImageState) -> Unit
 ) {
     /** 系统选择器的单次内存归属；新 ViewModel 不接纳旧页面的在途结果。 */
@@ -368,7 +370,7 @@ class MessageImageCoordinator(
     private suspend fun handleCaption(action: CaptionAction) {
         val preview = state.preview ?: return
         val uuid = preview.ids.getOrNull(preview.index) ?: return
-        mCaptions?.handle(
+        val summary = mCaptions?.handle(
             action = action,
             uuid = uuid,
             draft = uuid in mPrepared,
@@ -379,6 +381,8 @@ class MessageImageCoordinator(
                 publish(state.copy(captionEditor = editor))
             }
         }
+        // 事务已提交后再交给会话更新基线，关闭面板或暂存说明不触发刷新。
+        if (summary != null) mOnCaptionSaved(summary)
     }
 
     /** 原图模式失败给出可操作的设置引导，其余资源错误沿用通用受控提示。 */

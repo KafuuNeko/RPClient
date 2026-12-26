@@ -1416,6 +1416,10 @@ Thất bại: %2$d</string>
     <string name="persona_delete">Xóa nhân dạng</string>
     <string name="persona_delete_message">Xóa %1$s? Các cuộc trò chuyện riêng và nhóm đang dùng nhân dạng này sẽ giữ tên người nói và chuyển sang nhân dạng mặc định. Các câu chuyện đang dùng nhân dạng này sẽ không còn kèm nhân dạng.</string>
     <string name="persona_delete_last_message">Xóa %1$s và tạo nhân dạng mặc định mới có tên %2$s? Các cuộc trò chuyện hiện có sẽ giữ tên người nói. Các câu chuyện đang dùng nhân dạng này sẽ không còn kèm nhân dạng.</string>
+    <string name="persona_delete_memories">Ký ức liên kết: %1$d (nhân vật: %2$d, trò chuyện riêng: %3$d, nhóm: %4$d). Các ký ức này cùng toàn bộ lịch sử chỉnh sửa và bằng chứng sẽ bị xóa vĩnh viễn. Không thể hoàn tác.</string>
+    <string name="persona_delete_with_memories">Xóa nhân dạng và %1$d ký ức</string>
+    <string name="persona_delete_changed">Nhân dạng hoặc dữ liệu liên kết đã thay đổi hoặc vẫn còn tác vụ đang chạy. Hãy kiểm tra lại trước khi xóa.</string>
+    <string name="persona_delete_error">Không thể hoàn tất việc xóa nhân dạng. Vui lòng thử lại.</string>
     <string name="persona_none">Không thêm nhân dạng</string>
 
     <!-- Prompt browser -->

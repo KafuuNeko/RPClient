@@ -16,7 +16,11 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 
-/** GenerateContent 保存 Part 的位置和 thoughtSignature，无 ID 调用按出现次序回传。 */
+/**
+ * 适配 GenerateContent 的函数调用与多段回复。
+ * - 保留原始 Part 顺序及 thoughtSignature，避免续接时丢失签名。
+ * - 按到达顺序合并流式内容，无调用 ID 时按出现顺序回传结果。
+ */
 internal class GeminiToolCodec : ToolProtocolCodec {
     /**
      * 将冻结工具和已完成交换按协议原序编码。

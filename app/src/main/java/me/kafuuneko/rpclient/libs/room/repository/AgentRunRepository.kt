@@ -76,6 +76,7 @@ class AgentRunRepository(
      * 观察指定身份域的运行摘要。
      *
      * @param conversation 当前单聊或群聊的唯一标识。
+     * @return 按创建时间倒序排列的最近运行记录流。
      */
     fun observe(conversation: ConversationRef) = mDao.observeRuns(conversation.key)
 

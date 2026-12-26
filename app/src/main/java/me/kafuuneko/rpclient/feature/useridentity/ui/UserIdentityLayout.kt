@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -106,6 +108,7 @@ private fun UserIdentityEditorCard(
     state: UserIdentityContentState,
     emit: UserIdentityUiIntent.() -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     val avatarImage = (state.avatarState as? UserIdentityAvatarState.Configured)?.image
     // 顶部展示头像更换与人设切换，下方按当前人设 ID 隔离名称与描述草稿。
     RpSettingsGroup {
@@ -147,7 +150,10 @@ private fun UserIdentityEditorCard(
                         label = { Text(stringResource(R.string.user_display_name)) },
                         trailingIcon = {
                             IconButton(
-                                onClick = { UserIdentityUiIntent.ShowDeletePersona.emit() },
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    UserIdentityUiIntent.ShowDeletePersona.emit()
+                                },
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Delete,
@@ -273,20 +279,9 @@ private fun DialogSwitch(
             onConfirm = { UserIdentityUiIntent.ConfirmCreatePersona.emit() },
         )
 
-        is UserIdentityDialogState.DeletePersona -> AppDangerDialog(
-            onDismissRequest = { UserIdentityUiIntent.DismissDialog.emit() },
-            title = stringResource(R.string.persona_delete),
-            message = if (dialogState.isLast) {
-                stringResource(
-                    R.string.persona_delete_last_message,
-                    dialogState.name,
-                    DefaultNames.USER,
-                )
-            } else {
-                stringResource(R.string.persona_delete_message, dialogState.name)
-            },
-            confirmText = stringResource(R.string.delete),
-            onConfirm = { UserIdentityUiIntent.ConfirmDeletePersona.emit() },
+        is UserIdentityDialogState.DeletePersona -> DeletePersonaDialog(
+            state = dialogState,
+            emit = emit,
         )
 
         is UserIdentityDialogState.EditDescription -> AppPromptEditorDialog(
@@ -297,6 +292,58 @@ private fun DialogSwitch(
             onValueChange = { UserIdentityUiIntent.ChangeDescriptionEditorDraft(it).emit() },
             onConfirm = { UserIdentityUiIntent.ConfirmDescriptionEditor.emit() },
         )
+    }
+}
+
+/**
+ * 删除人设时优先展示不可恢复的记忆影响，长说明可独立滚动。
+ *
+ * @param state 本次确认的显示名称及受影响的记忆数量。
+ * @param emit 发送取消或确认意图。
+ */
+@Composable
+private fun DeletePersonaDialog(
+    state: UserIdentityDialogState.DeletePersona,
+    emit: UserIdentityUiIntent.() -> Unit,
+) {
+    val message = if (state.isLast) {
+        stringResource(R.string.persona_delete_last_message, state.name, DefaultNames.USER)
+    } else {
+        stringResource(R.string.persona_delete_message, state.name)
+    }
+    val hasMemories = state.memoryCount > 0
+    val confirmText = if (hasMemories) {
+        stringResource(R.string.persona_delete_with_memories, state.memoryCount)
+    } else stringResource(R.string.delete)
+
+    // 保留无关联记忆时的原确认框，长按钮在窄屏下独占一行。
+    AppDangerDialog(
+        onDismissRequest = { UserIdentityUiIntent.DismissDialog.emit() },
+        title = stringResource(R.string.persona_delete),
+        message = message.takeUnless { hasMemories },
+        confirmText = confirmText,
+        stackButtons = if (hasMemories) true else null,
+        onConfirm = { UserIdentityUiIntent.ConfirmDeletePersona(state.confirmationId).emit() },
+    ) {
+        if (hasMemories) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.persona_delete_memories,
+                        state.memoryCount,
+                        state.characterCount,
+                        state.chatCount,
+                        state.groupCount,
+                    ),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(text = message, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
 }
 

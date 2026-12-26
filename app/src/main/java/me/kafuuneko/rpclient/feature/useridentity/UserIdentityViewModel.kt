@@ -2,8 +2,10 @@ package me.kafuuneko.rpclient.feature.useridentity
 
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.useridentity.presentation.UserIdentityAvatarState
 import me.kafuuneko.rpclient.feature.useridentity.presentation.UserIdentityContentState
 import me.kafuuneko.rpclient.feature.useridentity.presentation.UserIdentityDialogState
@@ -11,9 +13,12 @@ import me.kafuuneko.rpclient.feature.useridentity.presentation.UserIdentityUiInt
 import me.kafuuneko.rpclient.feature.useridentity.presentation.UserIdentityUiState
 import me.kafuuneko.rpclient.feature.useridentity.presentation.UserIdentityViewEvent
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
+import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.defaults.normalizedUserName
+import me.kafuuneko.rpclient.libs.memory.MemoryTable
+import me.kafuuneko.rpclient.libs.room.model.PersonaDeletionPreview
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import org.koin.core.component.KoinComponent
@@ -33,6 +38,10 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
     private val mPersonas by inject<UserPersonaRepository>()
     private val mFileRepository by inject<FileRepository>()
     private val mDeletion by inject<AgentDataLifecycle>()
+
+    /** 版本明细只随当前确认框存活，确认标识隔离刷新前已排队的点击。 */
+    private var mPendingDeletion: PersonaDeletionPreview? = null
+    private var mConfirmationId = 0L
 
     /** 名称立即回显，持久化任务按提交顺序串行落库。 */
     private var mUserNameSaveJob: Job? = null
@@ -104,29 +113,80 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
         refreshIdentity()
     }
 
-    /** 打开删除当前人设的二次确认弹窗，并固定本次待删目标 ID。 */
+    /** 等待失焦提交的名称写入后，展示本次删除的实际范围。 */
     @UiIntentObserver(UserIdentityUiIntent.ShowDeletePersona::class)
-    private fun onShowDeletePersona() {
+    private suspend fun onShowDeletePersona() {
         val uiState = getOrNull<UserIdentityUiState.Normal>() ?: return
         if (uiState.dialogState != UserIdentityDialogState.None) return
-        val identity = uiState.identityState
-        uiState.copy(
+        mUserNameSaveJob?.join()
+        try {
+            showDeletionPreview(uiState.identityState.persona.selectedId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            AppViewEvent.PopupToastMessageByResId(R.string.persona_delete_error).tryEmit()
+        }
+    }
+
+    /**
+     * 只展示分范围数量，避免把私有记忆正文或身份明细带到页面。
+     *
+     * @param id 初次点击时选定的人设，重新确认时不能改为新的默认项。
+     */
+    private suspend fun showDeletionPreview(id: Long) {
+        val preview = mPersonas.previewDeletion(id)
+        if (preview == null) {
+            refreshIdentity()
+            AppViewEvent.PopupToastMessageByResId(R.string.persona_delete_changed).tryEmit()
+            return
+        }
+        val current = getOrNull<UserIdentityUiState.Normal>() ?: return
+        // 每次重新读取都换用新的确认标识，即使条数相同也不能复用旧点击。
+        mPendingDeletion = preview
+        mConfirmationId++
+        current.copy(
             dialogState = UserIdentityDialogState.DeletePersona(
-                id = identity.persona.selectedId,
-                name = identity.userName,
-                isLast = identity.persona.options.size == 1,
+                confirmationId = mConfirmationId,
+                name = preview.persona.name,
+                isLast = preview.replacementId == null,
+                memoryCount = preview.memories.size,
+                characterCount = preview.memories.count { it.scope == MemoryTable.Character.name },
+                chatCount = preview.memories.count { it.scope == MemoryTable.Chat.name },
+                groupCount = preview.memories.count { it.scope == MemoryTable.Group.name },
             ),
         ).setup()
     }
 
-    /** 确认删除人设并刷新回显剩余默认人设。 */
+    /**
+     * 消费当前确认结果，数据变化时重新展示范围并等待新的确认。
+     *
+     * @param intent 用户点击的确认框标识。
+     */
     @UiIntentObserver(UserIdentityUiIntent.ConfirmDeletePersona::class)
-    private suspend fun onConfirmDeletePersona() {
+    private suspend fun onConfirmDeletePersona(intent: UserIdentityUiIntent.ConfirmDeletePersona) {
         val uiState = getOrNull<UserIdentityUiState.Normal>() ?: return
         val dialog = uiState.dialogState as? UserIdentityDialogState.DeletePersona ?: return
-        mDeletion.deletePersona(dialog.id)
+        if (intent.confirmationId != dialog.confirmationId) return
+        val confirmed = mPendingDeletion ?: return
+        // 先消费快照，避免失败后仍能凭过期确认再次提交。
+        mPendingDeletion = null
         uiState.copy(dialogState = UserIdentityDialogState.None).setup()
-        refreshIdentity()
+        try {
+            val deleted = mDeletion.deletePersona(confirmed)
+            refreshIdentity()
+            if (deleted) return
+
+            // 已切换默认项时不替用户选择删除目标。
+            val current = getOrNull<UserIdentityUiState.Normal>() ?: return
+            AppViewEvent.PopupToastMessageByResId(R.string.persona_delete_changed).tryEmit()
+            if (current.identityState.persona.selectedId == confirmed.persona.id) {
+                showDeletionPreview(confirmed.persona.id)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            AppViewEvent.PopupToastMessageByResId(R.string.persona_delete_error).tryEmit()
+        }
     }
 
     /**
@@ -254,6 +314,7 @@ class UserIdentityViewModel : CoreViewModelWithEvent<UserIdentityUiIntent, UserI
     private fun onDismissDialog() {
         val uiState = getOrNull<UserIdentityUiState.Normal>() ?: return
         if (uiState.dialogState == UserIdentityDialogState.None) return
+        mPendingDeletion = null
         uiState.copy(dialogState = UserIdentityDialogState.None).setup()
     }
 

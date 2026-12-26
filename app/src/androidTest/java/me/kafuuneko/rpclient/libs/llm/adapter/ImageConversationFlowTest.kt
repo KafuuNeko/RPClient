@@ -73,6 +73,7 @@ import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
 import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.deleteTestPersona
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.CharacterLLMProviderAssociation
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
@@ -113,6 +114,130 @@ import kotlin.concurrent.thread
 /** 在真实页面、MVI 和持久化链路上回归发送与失败重试，模型服务仅使用设备本机合成响应。 */
 @RunWith(AndroidJUnit4::class)
 class ImageConversationFlowTest {
+
+    /** 编辑已有图片后直接进入单聊设置，摘要回退至未覆盖该图片的上一版且仍可保存。 */
+    @Test
+    fun chatCaptionEditRestoresPreviousSummary() = runBlocking {
+        withFixture { fixture ->
+            val koin = GlobalContext.get()
+            val chats = koin.get<ChatRepository>()
+            val id = chats.createSessionWithFirstMessage(
+                characterId = fixture.characters.first(),
+                title = "Caption history",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                firstMessageContent = null,
+            )
+            try {
+                // 在图片消息的前后各建一版摘要，验证只回退受影响的版本。
+                val first = chats.createMessage(
+                    sessionId = id,
+                    source = ChatMessage.Source.User,
+                    content = "First"
+                )
+                chats.saveSummary(sessionId = id, content = "Earlier", coveredMessageId = first)
+                val file = koin.get<MessageImageRuntime>()
+                    .prepareArchive("photo", fixture.image.inputStream())
+                val message = chats.createUserMessageWithImages(
+                    sessionId = id,
+                    content = "",
+                    images = listOf(MessageImageInput.Prepared(file)),
+                )
+                chats.saveSummary(
+                    sessionId = id,
+                    content = "Stale",
+                    coveredMessageId = message.key.messageId
+                )
+                val intent = Intent(fixture.context, ChatActivity::class.java)
+                    .putExtra(ChatActivity.EXTRA_SESSION_ID, id.toString())
+                ActivityScenario.launch<ChatActivity>(intent).use { scenario ->
+                    lateinit var vm: ChatViewModel
+                    scenario.onActivity { vm = ViewModelProvider(it)[ChatViewModel::class.java] }
+                    fun state() = vm.uiStateFlow.value as? ChatUiState.Normal
+                    await { state()?.settingsState?.summary?.text == "Stale" }
+                    // 串行提交编辑和打开设置，中间不重载会话。
+                    editCaption(file.file.uuid) { vm.emit(ChatUiIntent.ImageAction(it)) }
+                    vm.emit(ChatUiIntent.OpenChatSettings)
+                    await { state()?.page == ChatPage.Settings }
+                    assertEquals("Earlier", chats.getLatestSummary(id)?.content)
+                    assertEquals("Earlier", state()?.settingsState?.summary?.text)
+                    assertEquals("Earlier", state()?.session?.summarize)
+                    assertFalse(requireNotNull(state()).settingsState.canResummarize)
+                    vm.emit(ChatUiIntent.ChangeSummary("Updated"))
+                    vm.emit(ChatUiIntent.SaveSettings)
+                    await("single summary saved") { chats.getLatestSummary(id)?.content == "Updated" }
+                }
+            } finally {
+                chats.deleteSession(id)
+            }
+        }
+    }
+
+    /** 群聊唯一摘要被撤回后，从空白手写的摘要应绑定当前末条消息。 */
+    @Test
+    fun groupCaptionEditClearsCoveredSummary() = runBlocking {
+        withFixture { fixture ->
+            val koin = GlobalContext.get()
+            val groups = koin.get<GroupChatRepository>()
+            val id = groups.createSession(
+                title = "Caption history",
+                characterIds = fixture.characters,
+                activationStrategy = GroupChatSession.ActivationStrategy.List,
+                allowSelfResponses = false,
+            )
+            try {
+                // 旧摘要完整覆盖本次编辑的图片。
+                val file = koin.get<MessageImageRuntime>()
+                    .prepareArchive("photo", fixture.image.inputStream())
+                val message = groups.createUserMessageWithImages(
+                    sessionId = id,
+                    content = "",
+                    images = listOf(MessageImageInput.Prepared(file)),
+                    speakerNameSnapshot = "User",
+                )
+                val last = message.key.messageId
+                groups.saveSummary(sessionId = id, content = "Stale", coveredMessageId = last)
+                val intent = Intent(fixture.context, GroupChatActivity::class.java)
+                    .putExtra(GroupChatActivity.EXTRA_SESSION_ID, id.toString())
+                ActivityScenario.launch<GroupChatActivity>(intent).use { scenario ->
+                    lateinit var vm: GroupChatViewModel
+                    scenario.onActivity {
+                        vm = ViewModelProvider(it)[GroupChatViewModel::class.java]
+                    }
+                    fun state() = vm.uiStateFlow.value as? GroupChatUiState.Normal
+                    await { state()?.settingsState?.summary?.text == "Stale" }
+                    // 即刻进入设置，确保空白摘要和后续提交的并发基线一致。
+                    editCaption(file.file.uuid) { vm.emit(GroupChatUiIntent.ImageAction(it)) }
+                    vm.emit(GroupChatUiIntent.OpenSettings)
+                    await { state()?.page == GroupChatPage.Settings }
+                    val summaries = fixture.db.getGroupChatSummaryDao()
+                    assertNull(summaries.getLatest(id))
+                    assertEquals("", state()?.settingsState?.summary?.text)
+                    assertFalse(requireNotNull(state()).settingsState.canResummarize)
+                    vm.emit(GroupChatUiIntent.ChangeSummary("Updated"))
+                    vm.emit(GroupChatUiIntent.SaveSettings)
+                    await("group summary saved") { summaries.getLatest(id)?.content == "Updated" }
+                    assertEquals(last, summaries.getLatest(id)?.coveredMessageId)
+                }
+            } finally {
+                groups.deleteSession(id)
+            }
+        }
+    }
+
+    /**
+     * 从查看器保存历史附件描述后直接返回聊天页。
+     *
+     * @param uuid 已持久化的图片标识。
+     * @param emit 当前页面的图片操作入口。
+     */
+    private fun editCaption(uuid: String, emit: (MessageImageAction) -> Unit) {
+        emit(MessageImageAction.Preview(ids = listOf(uuid), index = 0))
+        emit(CaptionAction.Open)
+        emit(CaptionAction.Change("Revised caption"))
+        emit(CaptionAction.Save)
+        emit(MessageImageAction.ClosePreview)
+    }
 
     /** 历史图可直发，新图先尝试识图。已确认的手填描述不触发网络。 */
     @Test
@@ -1616,8 +1741,8 @@ class ImageConversationFlowTest {
             AppModel.summaryMode = oldMode
             AppModel.summaryTriggerMessageCount = oldTrigger
             chats.deleteSession(id)
-            personas.delete(first)
-            personas.delete(second)
+            personas.deleteTestPersona(first)
+            personas.deleteTestPersona(second)
         }
     }
 

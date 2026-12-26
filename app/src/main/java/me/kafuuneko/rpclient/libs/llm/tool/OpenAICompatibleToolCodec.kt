@@ -17,7 +17,11 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 
-/** Chat Completions 原生函数轮次，保留 reasoning_content 供推理模型续接。 */
+/**
+ * 适配 Chat Completions 的函数调用与流式回复。
+ * - 续接时保留 reasoning_content 并按调用 ID 关联工具结果。
+ * - 按调用索引合并参数片段，缺少明确停止原因时拒绝执行。
+ */
 internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
     /**
      * 将冻结工具及已完成交换按协议原序编码，assistant 后紧随对应 tool 结果。

@@ -26,6 +26,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.deleteTestPersona
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
@@ -88,7 +89,7 @@ class ChatSettingsRecoveryTest {
         mChatIds.forEach { mChats.deleteSession(it) }
         mGroupIds.forEach { mGroups.deleteSession(it) }
         mCharacterIds.forEach { mCharacters.deleteCharacter(it) }
-        mPersonaIds.forEach { mPersonas.delete(it) }
+        mPersonaIds.forEach { mPersonas.deleteTestPersona(it) }
     }
 
     /** 其他页面占用单聊时，手动摘要只提示并关闭进度弹窗，原任务继续持有会话。 */
@@ -180,7 +181,7 @@ class ChatSettingsRecoveryTest {
             withTimeout(15_000) { states.first { it.settingsState.titleDraft == "Unsaved title" } }
 
             // 模拟停留在全局设置时删除绑定身份，以及返回后到达的过期菜单选择。
-            mPersonas.delete(mPersonaIds.first())
+            mPersonas.deleteTestPersona(mPersonaIds.first())
             vm.emit(ChatUiIntent.SelectPersona(mPersonaIds.first()))
             val recovered = withTimeout(15_000) {
                 states.first { it.settingsState.persona.selectedId == UserPersona.FOLLOW_DEFAULT }
@@ -223,12 +224,12 @@ class ChatSettingsRecoveryTest {
             assertEquals(mPersonaIds.last(), refreshed.persona.selectedId)
             assertEquals("Unsaved group", refreshed.titleDraft)
 
-            mPersonas.delete(mPersonaIds.last())
+            mPersonas.deleteTestPersona(mPersonaIds.last())
             vm.emit(GroupChatUiIntent.SelectPersona(mPersonaIds.last()))
             withTimeout(15_000) {
                 states.first { it.settingsState.persona.selectedId == mPersonaIds.first() }
             }
-            mPersonas.delete(mPersonaIds.first())
+            mPersonas.deleteTestPersona(mPersonaIds.first())
             vm.emit(GroupChatUiIntent.Resume)
             val recovered = withTimeout(15_000) {
                 states.first { it.settingsState.persona.selectedId == UserPersona.FOLLOW_DEFAULT }

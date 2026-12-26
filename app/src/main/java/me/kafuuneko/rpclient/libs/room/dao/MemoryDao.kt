@@ -9,6 +9,7 @@ import me.kafuuneko.rpclient.libs.room.entity.MemoryRevisionEntity
 import me.kafuuneko.rpclient.libs.room.entity.MemorySourceEntity
 import me.kafuuneko.rpclient.libs.room.model.MemoryCharacterOverview
 import me.kafuuneko.rpclient.libs.room.model.MemoryConversationOverview
+import me.kafuuneko.rpclient.libs.room.model.PersonaMemoryVersion
 
 /**
  * 角色及会话记忆的静态 SQL 访问入口，业务事务统一由 MemoryRepository 编排。
@@ -23,6 +24,15 @@ interface MemoryDao {
      */
     @Query("SELECT EXISTS(SELECT 1 FROM memories)")
     suspend fun hasMemories(): Boolean
+
+    /**
+     * 按人设外键的级联范围读取版本，包含失效条目和群内私有条目。
+     *
+     * @param personaId 待删除的人设主键。
+     * @return 按主键排序的当前绑定版本，不读取正文或历史证据。
+     */
+    @Query("SELECT id, scope, currentRevision FROM memories WHERE personaId = :personaId ORDER BY id")
+    suspend fun personaMemoryVersions(personaId: Long): List<PersonaMemoryVersion>
 
     /**
      * 统计被移除成员在此群的私有条目，复合索引覆盖此查询。

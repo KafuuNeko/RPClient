@@ -1409,6 +1409,10 @@
     <string name="persona_delete">刪除使用者人設</string>
     <string name="persona_delete_message">刪除「%1$s」？使用此人設的對話和群聊將保留原發言名稱，並跟隨預設人設。使用此人設的故事將不再加入使用者人設。</string>
     <string name="persona_delete_last_message">刪除「%1$s」並建立名為「%2$s」的新預設人設？現有對話和群聊將保留原發言名稱，使用此人設的故事將不再加入使用者人設。</string>
+    <string name="persona_delete_memories">將永久刪除此人設關聯的 %1$d 條記憶（角色 %2$d 條、單聊 %3$d 條、群聊 %4$d 條），包括所有修訂歷史與證據。此操作無法復原。</string>
+    <string name="persona_delete_with_memories">刪除人設及 %1$d 條記憶</string>
+    <string name="persona_delete_changed">人設或關聯資料已變更，或仍有工作執行中。請重新核對後再刪除。</string>
+    <string name="persona_delete_error">無法完成刪除人設的操作，請重試。</string>
     <string name="persona_none">不加入使用者人設</string>
 
     <!-- Prompt browser -->

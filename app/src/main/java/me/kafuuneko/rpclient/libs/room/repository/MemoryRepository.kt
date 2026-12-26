@@ -1198,14 +1198,14 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
 
     private suspend fun updateContent(id: Long, revision: Long, content: MemoryContent, now: Long) =
         mDao.update(
-            id,
-            revision,
-            content.body,
-            content.kind,
-            content.status,
-            content.importance,
-            content.pinned,
-            now
+            id = id,
+            expectedRevision = revision,
+            body = content.body,
+            kind = content.kind,
+            status = content.status,
+            importance = content.importance,
+            pinned = content.pinned,
+            now = now
         )
 
     /** 每版复制全部仍有效的证据，不只保存本次新增来源。 */

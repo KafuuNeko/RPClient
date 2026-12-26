@@ -187,10 +187,20 @@ class GroupChatRepository(
         }
     }
 
-    /** 手改描述和重新识别采用后，与编辑消息共用摘要、记忆和等待任务失效边界。 */
-    internal suspend fun invalidateCaptionEdit(id: Long) {
+    /**
+     * 在附件事务内撤销受影响的摘要、记忆和等待任务，并读取剩余摘要。
+     *
+     * @param id 已修改图片说明的消息 ID。
+     * @return 当前会话的新摘要基线及最新普通消息边界。
+     */
+    internal suspend fun invalidateCaptionEdit(id: Long): CaptionEditSummary {
         val message = requireNotNull(mMessageDao.getMessageById(id))
-        updateMessageContentInternal(id, message.content, imagesChanged = true)
+        updateMessageContentInternal(id = id, content = message.content, imagesChanged = true)
+        return CaptionEditSummary(
+            conversation = ConversationRef.Group(message.sessionId),
+            saved = mSummaryDao.getLatest(message.sessionId).toSummaryVersion(),
+            latestMessageId = mMessageDao.getLatestMessage(message.sessionId)?.id ?: 0L,
+        )
     }
 
     /** 原子编辑普通消息的图文；附件移除和顺序变化与正文使用同一摘要失效边界。 */

@@ -16,7 +16,11 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 
-/** Messages 保留思考签名，工具结果位于后继 user 内容数组首部。 */
+/**
+ * 适配 Messages 的内容块与工具轮次。
+ * - 保留思考签名，将工具结果放在后续 user 消息的内容数组首部。
+ * - 按内容块索引拼接参数，区分客户端工具与服务端托管工具。
+ */
 internal class AnthropicToolCodec : ToolProtocolCodec {
     /**
      * 将冻结工具和已完成交换按协议原序编码。

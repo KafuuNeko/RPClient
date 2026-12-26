@@ -5,7 +5,11 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 
-/** 稳定字段编码工具结果，避免 R8 改名及直接序列化闭包/业务上下文。 */
+/**
+ * 工具结果与持久化快照之间的编解码器。
+ * - 显式映射结果类别和请求类型，避免混淆改名或序列化运行期上下文。
+ * - 裁剪分页正文时同步修正游标，保证下一页从实际截断处继续。
+ */
 object ToolResultCodec {
     const val MAX_RESULT_BYTES = 64 * 1024
     const val MAX_TEXT_CHARACTERS = 8000

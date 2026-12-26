@@ -234,12 +234,12 @@ class AgentReplyCommitter(
         return when (val conversation = input.conversation) {
             is ConversationRef.Single -> requireNotNull(
                 mChats.commitGenerationResult(
-                    conversation.id,
-                    input.replacingMessageId,
-                    ChatMessage.Source.Char,
-                    accepted,
-                    false,
-                    input.worldInfoStateJson,
+                    sessionId = conversation.id,
+                    messageId = input.replacingMessageId,
+                    source = ChatMessage.Source.Char,
+                    content = accepted,
+                    deleteEmptyPlaceholder = false,
+                    worldInfoStateJson = input.worldInfoStateJson,
                     scripts = input.scripts
                 )
             )
@@ -261,12 +261,12 @@ class AgentReplyCommitter(
                     ) { "Group reply changed before commit" }
                     replacing
                 } else mGroups.createMessage(
-                    conversation.id,
-                    GroupChatMessage.Source.Character,
-                    accepted,
-                    input.characterId,
-                    input.speakerName,
-                    input.batchId,
+                    sessionId = conversation.id,
+                    source = GroupChatMessage.Source.Character,
+                    content = accepted,
+                    speakerCharacterId = input.characterId,
+                    speakerNameSnapshot = input.speakerName,
+                    generationBatchId = input.batchId,
                     scripts = input.scripts,
                     worldInfoStateJson = input.worldInfoStateJson.takeIf { completed },
                 )

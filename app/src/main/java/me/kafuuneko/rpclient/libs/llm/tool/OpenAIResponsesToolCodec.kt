@@ -17,7 +17,11 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 
-/** Responses 使用完整本地历史，reasoning 与 encrypted_content 原样续接。 */
+/**
+ * 适配 Responses 的工具调用、结果回传与流式回复。
+ * - 从本地历史按原顺序续接输入，保留推理项及 encrypted_content。
+ * - 增量片段仅供预览，最终工具参数以完成事件为准。
+ */
 internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
     /**
      * 将冻结工具和已完成交换按协议原序编码。

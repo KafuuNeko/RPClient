@@ -134,6 +134,7 @@ import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
 import me.kafuuneko.rpclient.libs.room.model.MessageWithImages
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftConflictException
+import me.kafuuneko.rpclient.libs.room.repository.CaptionEditSummary
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
@@ -779,9 +780,37 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private val mImageRuntime by inject<MessageImageRuntime>()
     private val mImageCaptions by inject<ImageCaptionEditor>()
     private val mImageCoordinator by lazy {
-        MessageImageCoordinator(mImageRuntime, mFileRepository, mImageCaptions) { state ->
-            getOrNull<ChatUiState.Normal>()?.copy(imageState = state)?.setup()
-        }
+        MessageImageCoordinator(
+            mRuntime = mImageRuntime,
+            mFiles = mFileRepository,
+            mCaptions = mImageCaptions,
+            mOnCaptionSaved = ::onCaptionSaved,
+            mChanged = { state ->
+                getOrNull<ChatUiState.Normal>()?.copy(imageState = state)?.setup()
+            },
+        )
+    }
+
+    /**
+     * 只同步当前会话的持久化摘要，避免覆盖未提交的设置草稿。
+     *
+     * @param summary 修改历史图片说明后仍然有效的摘要和消息边界。
+     */
+    private fun onCaptionSaved(summary: CaptionEditSummary) {
+        val current = getOrNull<ChatUiState.Normal>() ?: return
+        if (current.page != ChatPage.Conversation) return
+        if (summary.conversation != ConversationRef.Single(current.session.id)) return
+        val editor =
+            SummaryEditorState(saved = summary.saved, latestMessageId = summary.latestMessageId)
+        publishSummaryEditor(
+            state = current.copy(
+                session = current.session.copy(
+                    summarize = summary.saved.content,
+                    canResummarize = editor.canResummarize,
+                ),
+            ),
+            editor = editor,
+        )
     }
 
     /** 打开独立范围编辑器，父页面未保存的表单继续由当前 ViewModel 持有。 */

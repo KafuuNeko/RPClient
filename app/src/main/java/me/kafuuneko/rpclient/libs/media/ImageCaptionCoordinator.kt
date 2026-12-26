@@ -167,7 +167,7 @@ class ImageCaptionCoordinator(
                 expectedEpoch = request.epoch,
             )
             cached[hash] = result
-            attachment.copy(image = saved)
+            attachment.copy(image = saved.image)
         }
     }
 }

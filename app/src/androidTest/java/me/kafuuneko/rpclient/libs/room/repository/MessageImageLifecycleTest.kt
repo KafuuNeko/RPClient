@@ -30,6 +30,7 @@ import me.kafuuneko.rpclient.libs.chat.ChatArchiveRepository
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
 import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.deleteTestPersona
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
@@ -211,7 +212,7 @@ class MessageImageLifecycleTest {
                 userDescription = "Custom"
             )
         )
-        assertTrue(personas.delete(second))
+        assertTrue(personas.deleteTestPersona(second))
         assertNull(files.getFileEntity(avatar))
         assertEquals(first, personas.active().id)
         val detached = requireNotNull(chat.getSessionById(single))
@@ -229,7 +230,7 @@ class MessageImageLifecycleTest {
         )
 
         // 删除最后一项得到新的真实身份，已解绑的会话跟随它，且历史发言名保持不变。
-        assertTrue(personas.delete(first))
+        assertTrue(personas.deleteTestPersona(first))
         val replacement = personas.active()
         assertNotEquals(first, replacement.id)
         assertEquals("You", replacement.name)
@@ -238,7 +239,7 @@ class MessageImageLifecycleTest {
         assertEquals(listOf(replacement.id), personas.selection().options.map { it.id })
         assertEquals("Alice", personas.resolve(detached).name)
         assertEquals("", personas.resolve(detached).description)
-        assertFalse(personas.delete(first))
+        assertFalse(personas.deleteTestPersona(first))
         assertEquals(replacement, personas.active())
     }
 

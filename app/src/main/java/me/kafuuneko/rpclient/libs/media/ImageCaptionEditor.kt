@@ -9,6 +9,7 @@ import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.room.entity.ImageCaptionCache
 import me.kafuuneko.rpclient.libs.room.model.MessageImageWithFile
+import me.kafuuneko.rpclient.libs.room.repository.CaptionEditSummary
 import me.kafuuneko.rpclient.libs.room.repository.ImageCaptionRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 
@@ -120,44 +121,60 @@ class ImageCaptionEditor(
         }
     }
 
-    private suspend fun save(uuid: String, state: CaptionEditorState) {
+    /**
+     * 只对已经持久化的附件提交说明，草稿随消息提交。
+     *
+     * @param uuid 当前面板锁定的附件标识。
+     * @param state 用户确认的说明草稿。
+     * @return 已提交的摘要基线，暂存图片返回 null。
+     */
+    private suspend fun save(uuid: String, state: CaptionEditorState): CaptionEditSummary? {
         val text = state.text.trim()
         val original = mOriginal
         if (original == null) {
             require(ImageCaptionRepository.isValidLength(text))
             mDrafts[uuid] = text
-            return
+            return null
         }
         // 只有原样采纳识图结果时才沿用自动识图来源。
         val adopted = mCandidate?.takeIf { it.caption == text }
-        mCaptions.save(
+        return mCaptions.save(
             original = original,
             text = text,
             automatic = false,
             result = adopted,
             expectedEpoch = mRequest?.epoch ?: mCaptions.epoch,
-        )
+        ).summary
     }
 
-    /** 与查看器共用意图通道，保存或关闭时清空编辑状态。 */
+    /**
+     * 与查看器共用意图通道，保存或关闭时清空编辑状态。
+     *
+     * @param action 本次说明面板操作。
+     * @param uuid 当前图片的文件标识。
+     * @param draft 是否为尚未提交的附件。
+     * @param state 当前说明面板快照。
+     * @param publish 发布面板状态，null 表示关闭。
+     * @return 仅成功保存历史图片时返回新的摘要基线。
+     */
     internal suspend fun handle(
         action: CaptionAction,
         uuid: String,
         draft: Boolean,
         state: CaptionEditorState?,
         publish: (CaptionEditorState?) -> Unit,
-    ) {
+    ): CaptionEditSummary? {
         if (action == CaptionAction.Open) {
             publish(open(uuid, draft))
-            return
+            return null
         }
-        if (mUuid != uuid || state == null) return
+        if (mUuid != uuid || state == null) return null
         if (action == CaptionAction.Close) {
             close()
             publish(null)
-            return
+            return null
         }
-        if (state.recognizing) return
+        if (state.recognizing) return null
         // 预览打开期间的每次输入只更新本地状态。
         try {
             when (action) {
@@ -171,9 +188,10 @@ class ImageCaptionEditor(
                 is CaptionAction.ConfirmRecognition -> publish(state.copy(confirming = action.show))
                 CaptionAction.Recognize -> if (state.confirming) recognize(state, publish)
                 CaptionAction.Save -> {
-                    save(uuid, state)
+                    val summary = save(uuid, state)
                     close()
                     publish(null)
+                    return summary
                 }
 
                 else -> Unit
@@ -182,11 +200,12 @@ class ImageCaptionEditor(
             throw cancelled
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            if (uuid != mUuid) return
+            if (uuid != mUuid) return null
             val message = if (error.isCaptionOutputLimit()) {
                 R.string.image_caption_output_limit
             } else R.string.image_caption_error
             publish(state.copy(confirming = false, recognizing = false, error = message))
         }
+        return null
     }
 }

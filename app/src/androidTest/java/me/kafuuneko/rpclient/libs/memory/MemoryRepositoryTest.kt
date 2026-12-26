@@ -118,6 +118,95 @@ class MemoryRepositoryTest {
     @After
     fun close() = mDatabase.close()
 
+    /** 删除只清理当前绑定的记忆，包含失效条目、私有条目及全部历史证据。 */
+    @Test
+    fun personaDeletionCoversOnlyCurrentBindings() = runBlocking {
+        val personas = UserPersonaRepository(mDatabase, FileRepository(mContext, mDatabase))
+        val id = personas.active().id
+        val otherId = mDatabase.getUserPersonaDao().insert(UserPersona(name = "Other"))
+        val character = MemoryTarget.Character(mCharA)
+        val dao = mDatabase.getMemoryDao()
+        // 解除绑定后历史仍引用旧人设，该条目和其他人设的条目都应保留。
+        val shared = mMemory.save(character, MemoryDraft("Shared", personaId = id))
+        mMemory.changeScope(
+            target = character,
+            ref = shared.ref,
+            expectedRevision = 1,
+            personaId = null,
+            privateId = null,
+        )
+        val other = mMemory.save(character, MemoryDraft("Other", personaId = otherId))
+        val bound = mMemory.save(character, MemoryDraft("Original", personaId = id))
+        mMemory.save(
+            target = character, draft = MemoryDraft("Revised", personaId = id),
+            ref = bound.ref, expectedRevision = 1,
+        )
+        val local = mMemory.save(
+            target = MemoryTarget.Chat(mSession),
+            draft = MemoryDraft(body = "Old", status = MemoryStatus.Invalidated, personaId = id),
+        )
+        val privateEntry = mMemory.save(
+            target = MemoryTarget.Group(mGroup),
+            draft = MemoryDraft(body = "Private", personaId = id, privateCharacterId = mCharB),
+        )
+        // 记录真实修订主键，确认删除后没有遗留证据，也没有影响其他人设。
+        val preview = requireNotNull(personas.previewDeletion(id))
+        val expected = listOf(bound.ref.id, local.ref.id, privateEntry.ref.id)
+        assertEquals(expected, preview.memories.map { it.id })
+        assertEquals(listOf("Character", "Chat", "Group"), preview.memories.map { it.scope })
+        val revisions = expected.flatMap { dao.revisions(it) }
+        assertEquals(4, revisions.size)
+        assertTrue(revisions.all { dao.sources(it.id).isNotEmpty() })
+        assertTrue(personas.delete(preview))
+        assertFalse(personas.delete(preview))
+        assertEquals(otherId, personas.active().id)
+        assertTrue(expected.all { dao.get(it) == null && dao.revisions(it).isEmpty() })
+        assertTrue(revisions.all { dao.sources(it.id).isEmpty() })
+        assertEquals(2, dao.revisions(shared.ref.id).size)
+        assertEquals(otherId, dao.get(other.ref.id)?.fields?.personaId)
+    }
+
+    /** 打开确认框后新增、修改或等量替换记忆均须重新确认，活动运行也应阻止提交。 */
+    @Test
+    fun stalePersonaDeletionCannotDetachChatsOrEraseMemories() = runBlocking {
+        val personas = UserPersonaRepository(mDatabase, FileRepository(mContext, mDatabase))
+        val id = personas.active().id
+        val target = MemoryTarget.Chat(mSession)
+        val draft = MemoryDraft("Original", personaId = id)
+        suspend fun preview() = requireNotNull(personas.previewDeletion(id))
+        // 空快照不得授权后续写入，数量相同也要逐个核对主键及修订号。
+        val empty = preview()
+        val original = mMemory.save(target, draft)
+        assertFalse(personas.delete(empty))
+        val beforeEdit = preview()
+        mMemory.save(
+            target = target,
+            draft = draft.copy(body = "Edited"),
+            ref = original.ref,
+            expectedRevision = 1
+        )
+        assertFalse(personas.delete(beforeEdit))
+        mMemory.delete(target = target, ref = original.ref, expectedRevision = 2)
+        val replacement = mMemory.save(target, draft)
+        assertFalse(personas.delete(beforeEdit))
+
+        // 预览后默认指针变化或新任务占用时，不能提交任何解绑或删除。
+        val latest = preview()
+        personas.create("Other")
+        assertFalse(personas.delete(latest))
+        personas.select(id)
+        val ready = preview()
+        val conversation = ConversationRef.Single(mSession)
+        val runs = AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
+        runs.setEnabled(conversation = conversation, enabled = true)
+        runs.start(conversation = conversation, characterId = mCharA, personaId = id)
+        assertFalse(personas.delete(ready))
+        assertEquals(id, personas.active().id)
+        assertEquals(id, mChat.getSessionById(mSession)?.userPersonaId)
+        assertEquals(id, mGroupChat.getSessionById(mGroup)?.userPersonaId)
+        assertNotNull(mDatabase.getMemoryDao().get(replacement.ref.id))
+    }
+
     /** 同名卡、三表同主键、人设和局部覆盖都使用完整身份进行隔离。 */
     @Test
     fun ownerPersonaAndLocalOverrideIsolation() = runBlocking {

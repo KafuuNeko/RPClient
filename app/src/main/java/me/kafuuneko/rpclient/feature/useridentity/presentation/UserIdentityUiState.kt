@@ -56,9 +56,13 @@ sealed class UserIdentityDialogState {
     data class CreatePersona(val name: String = "") : UserIdentityDialogState()
 
     data class DeletePersona(
-        val id: Long,
+        val confirmationId: Long,
         val name: String,
         val isLast: Boolean,
+        val memoryCount: Int,
+        val characterCount: Int,
+        val chatCount: Int,
+        val groupCount: Int,
     ) : UserIdentityDialogState()
 
     data class EditDescription(

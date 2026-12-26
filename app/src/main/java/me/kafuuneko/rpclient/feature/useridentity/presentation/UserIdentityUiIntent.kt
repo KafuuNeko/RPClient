@@ -18,7 +18,7 @@ sealed class UserIdentityUiIntent {
 
     data object ShowDeletePersona : UserIdentityUiIntent()
 
-    data object ConfirmDeletePersona : UserIdentityUiIntent()
+    data class ConfirmDeletePersona(val confirmationId: Long) : UserIdentityUiIntent()
 
     data class ChangeUserName(
         val personaId: Long,

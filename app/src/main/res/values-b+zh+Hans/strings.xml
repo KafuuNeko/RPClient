@@ -1411,6 +1411,10 @@
     <string name="persona_delete">删除用户人设</string>
     <string name="persona_delete_message">删除「%1$s」？使用该人设的对话和群聊将保留原发言名，并跟随默认人设。使用该人设的故事将不再注入用户人设。</string>
     <string name="persona_delete_last_message">删除「%1$s」并新建名为「%2$s」的默认人设？已有对话和群聊将保留原发言名，使用此人设的故事将不再注入用户人设。</string>
+    <string name="persona_delete_memories">将永久删除此人设关联的 %1$d 条记忆（角色 %2$d 条、单聊 %3$d 条、群聊 %4$d 条），包括全部修订历史和证据。此操作无法撤销。</string>
+    <string name="persona_delete_with_memories">删除人设及 %1$d 条记忆</string>
+    <string name="persona_delete_changed">人设或关联数据已变化，或仍有任务运行。请重新核对后再删除。</string>
+    <string name="persona_delete_error">无法完成删除人设的操作，请重试。</string>
     <string name="persona_none">不注入用户人设</string>
 
     <!-- Prompt browser -->

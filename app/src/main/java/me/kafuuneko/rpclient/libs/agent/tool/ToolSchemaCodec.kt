@@ -4,7 +4,11 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 
-/** 显式编码 Schema 快照，不依赖 Gson 反射字段名，R8 后仍保持稳定。 */
+/**
+ * 工具参数约束与 Schema 快照之间的编解码器。
+ * - 显式编码稳定字段名，避免 R8 混淆影响已保存的定义。
+ * - 导入时检查嵌套深度、关键字和取值类型，拒绝无法执行的约束。
+ */
 object ToolSchemaCodec {
     /**
      * 严格读取用户导入的公共子集，未知关键字不能被静默丢弃。

@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
+import me.kafuuneko.rpclient.libs.room.model.PersonaDeletionPreview
 import me.kafuuneko.rpclient.libs.room.model.PersonaSelection
 
 /**
@@ -112,29 +113,51 @@ class UserPersonaRepository(
     }
 
     /**
-     * 删除默认项时启用最早创建的剩余人设；删除最后一项时新建初始人设，随解绑一并提交。
+     * 在一致的快照中确定删除影响，最后一个人设没有现成的替代项。
+     *
      * @param id 待删除的人设 ID。
-     * @return 是否删除了指定身份。
+     * @return 供确认和提交时比对的快照，人设已不存在时返回 null。
      */
-    suspend fun delete(id: Long): Boolean {
-        return mFiles.mutate {
-            // 先确定替代默认项，保证解绑和删除期间默认指针始终有效。
-            val persona = mDao.find(id) ?: return@mutate false
-            val wasDefault = mDao.active().id == id
-            if (wasDefault) {
-                val replacement =
-                    mDao.list().firstOrNull { it.id != id }?.id ?: mDao.insert(UserPersona())
-                select(replacement)
-            }
+    suspend fun previewDeletion(id: Long): PersonaDeletionPreview? = mDatabase.withTransaction {
+        val persona = mDao.find(id) ?: return@withTransaction null
+        val defaultId = mDao.active().id
+        val replacementId = if (defaultId == id) {
+            mDao.list().firstOrNull { it.id != id }?.id
+        } else defaultId
+        PersonaDeletionPreview(
+            persona = persona,
+            wasDefault = defaultId == id,
+            replacementId = replacementId,
+            memories = mDatabase.getMemoryDao().personaMemoryVersions(id),
+        )
+    }
 
-            // 会话保留原发言者姓名，故事切换为不注入；最后交还独立的头像 UUID。
-            mDao.detachChats(id, persona.name, wasDefault)
-            mDao.detachGroups(id, persona.name, wasDefault)
-            mDao.detachStories(id)
-            mDao.delete(id)
-            persona.avatarFileUuid?.let { removeFiles(listOf(it)) }
-            true
+    /**
+     * 在解绑和级联删除前复核用户确认的快照，任何变化都要求重新确认。
+     * - 逐条比较记忆身份和版本，覆盖数量相同的替换与原地修订。
+     * - 文件事务内只检查执行权，停止任务由调用方在事务外完成。
+     *
+     * @param confirmed 用户已确认的删除范围。
+     * @return 删除成功返回 true，目标消失、快照过期或出现新运行时返回 false。
+     */
+    suspend fun delete(confirmed: PersonaDeletionPreview): Boolean = mFiles.mutate {
+        val persona = confirmed.persona
+        val id = persona.id
+        // 复核和所有写入共享同一事务，预览时没有记忆也不能跳过检查。
+        if (previewDeletion(id) != confirmed) return@mutate false
+        if (mDatabase.getAgentRunDao().activeRuns().any { it.personaId == id }) return@mutate false
+
+        // 删除默认项时启用最早的剩余人设，最后一项则新建初始人设。
+        if (confirmed.wasDefault) {
+            select(confirmed.replacementId ?: mDao.insert(UserPersona()))
         }
+        // 保留会话发言名，故事停用人设，已确认的记忆、修订和证据交给外键清理。
+        mDao.detachChats(id = id, name = persona.name, wasDefault = confirmed.wasDefault)
+        mDao.detachGroups(id = id, name = persona.name, wasDefault = confirmed.wasDefault)
+        mDao.detachStories(id)
+        mDao.delete(id)
+        persona.avatarFileUuid?.let { removeFiles(listOf(it)) }
+        true
     }
 
     /**

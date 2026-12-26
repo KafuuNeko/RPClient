@@ -18,7 +18,11 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 
-/** Interactions 无存储工具链：完整有序步骤与签名保存在本机。 */
+/**
+ * 适配 Interactions 的无存储工具调用流程。
+ * - 在本机保留有序步骤及签名，续接时回放原始内容。
+ * - 按步骤编号合并参数增量并核对步骤是否完整结束。
+ */
 internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
     /**
      * 将冻结工具和已完成交换按协议原序编码。

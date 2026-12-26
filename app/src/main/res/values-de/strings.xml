@@ -1418,6 +1418,10 @@
     <string name="persona_delete">Persona löschen</string>
     <string name="persona_delete_message">%1$s löschen? Einzel- und Gruppenchats mit dieser Persona behalten den bisherigen Sprechernamen und verwenden künftig die Standardpersona. Geschichten mit dieser Persona verwenden dann keine Persona mehr.</string>
     <string name="persona_delete_last_message">%1$s löschen und eine neue Standardpersona namens %2$s erstellen? Chats behalten den bisherigen Sprechernamen. Geschichten mit dieser Persona verwenden sie danach nicht mehr.</string>
+    <string name="persona_delete_memories">Verknüpfte Erinnerungen: %1$d (Charakter: %2$d, Einzelchat: %3$d, Gruppe: %4$d). Diese Erinnerungen werden mit allen Versionen und Belegen endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.</string>
+    <string name="persona_delete_with_memories">Persona und Erinnerungen (%1$d) löschen</string>
+    <string name="persona_delete_changed">Die Persona oder ihre Daten haben sich geändert oder eine Aufgabe läuft noch. Bitte vor dem Löschen erneut prüfen.</string>
+    <string name="persona_delete_error">Die Persona konnte nicht gelöscht werden. Bitte erneut versuchen.</string>
     <string name="persona_none">Keine Persona einfügen</string>
 
     <!-- Prompt browser -->

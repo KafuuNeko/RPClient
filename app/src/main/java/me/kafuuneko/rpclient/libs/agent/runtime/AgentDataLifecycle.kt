@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.agent.runtime
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.room.model.PersonaDeletionPreview
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
@@ -43,12 +44,16 @@ class AgentDataLifecycle(
     /**
      * 删除人设前中止所有使用该实际身份的运行，覆盖跟随默认的会话。
      *
-     * @param personaId 实际使用的用户人设主键。
-     * @return 是否成功删除该人设。
+     * @param confirmed 用户确认时看到的删除范围。
+     * @return 实际删除成功返回 true，数据变化时由页面重新确认。
      */
-    suspend fun deletePersona(personaId: Long): Boolean {
-        mRuns.activeForPersona(personaId).forEach { mManager().stop(it) }
-        return mPersonas.delete(personaId)
+    suspend fun deletePersona(confirmed: PersonaDeletionPreview): Boolean {
+        val id = confirmed.persona.id
+        val active = mRuns.activeForPersona(id)
+        // 确认已过期时避免打断运行。停止过程也可能写入数据，删除事务仍须复核。
+        if (active.isNotEmpty() && mPersonas.previewDeletion(id) != confirmed) return false
+        active.forEach { mManager().stop(it) }
+        return mPersonas.delete(confirmed)
     }
 
     /**

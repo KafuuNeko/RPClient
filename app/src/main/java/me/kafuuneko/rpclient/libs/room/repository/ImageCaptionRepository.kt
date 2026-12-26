@@ -1,12 +1,27 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
 import androidx.room.withTransaction
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.ImageCaptionCache
 import me.kafuuneko.rpclient.libs.room.entity.MessageImageEntity
 import me.kafuuneko.rpclient.libs.room.model.MessageImageWithFile
 import me.kafuuneko.rpclient.libs.room.model.MessageType
+import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
 import java.util.concurrent.atomic.AtomicLong
+
+/** 手动编辑说明后仍然有效的摘要及其所属会话，空摘要也是有效的刷新结果。 */
+data class CaptionEditSummary(
+    val conversation: ConversationRef,
+    val saved: SummaryVersion,
+    val latestMessageId: Long,
+)
+
+/** 自动识图只更新附件，手动采用结果时还需交回同一事务中的摘要基线。 */
+internal data class CaptionSaveResult(
+    val image: MessageImageEntity,
+    val summary: CaptionEditSummary? = null,
+)
 
 /**
  * 消息附件描述与识图缓存仓库。
@@ -53,6 +68,7 @@ class ImageCaptionRepository(
      * @param automatic 仅在实际生成中为缺失的说明补写。
      * @param result 已采用的视觉结果，手填内容不进入共享缓存。
      * @param expectedEpoch 发起请求前的缓存版本。
+     * @return 已提交的附件及手动编辑后的摘要快照，自动补齐不触发摘要刷新。
      */
     internal suspend fun save(
         original: MessageImageWithFile,
@@ -60,7 +76,7 @@ class ImageCaptionRepository(
         automatic: Boolean,
         result: ImageCaptionCache? = null,
         expectedEpoch: Long = epoch,
-    ): MessageImageEntity = mDatabase.withTransaction {
+    ): CaptionSaveResult = mDatabase.withTransaction {
         val previous = original.image
         val current = find(previous.imageUuid)
         val caption = text.trim()
@@ -69,7 +85,7 @@ class ImageCaptionRepository(
         val sameResult =
             previous.copy(caption = caption, captionSource = MessageImageEntity.CAPTION_VISION)
         if (automatic && current?.image == sameResult) {
-            return@withTransaction current.image
+            return@withTransaction CaptionSaveResult(current.image)
         }
         check(current == original) { "Image changed during caption editing" }
         if (automatic) check(previous.caption.isBlank() && result != null)
@@ -84,7 +100,7 @@ class ImageCaptionRepository(
         )
         check(mDao.updateImage(updated) == 1)
         // 编辑采用现有消息失效路径。缓存刷新与附件保存要么同时提交，要么一起回滚。
-        if (!automatic) when (previous.messageType) {
+        val summary = if (automatic) null else when (previous.messageType) {
             MessageType.Single -> mChats.invalidateCaptionEdit(previous.messageId)
             MessageType.Group -> mGroups.invalidateCaptionEdit(previous.messageId)
         }
@@ -93,7 +109,7 @@ class ImageCaptionRepository(
             mDao.putCaption(result.copy(lastUsedAt = System.currentTimeMillis()))
             mDao.trimCaptions()
         }
-        updated
+        CaptionSaveResult(image = updated, summary = summary)
     }
 
     companion object {

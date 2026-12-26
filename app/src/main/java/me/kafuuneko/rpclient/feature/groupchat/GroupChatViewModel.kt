@@ -139,6 +139,7 @@ import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
 import me.kafuuneko.rpclient.libs.room.model.MessageWithImages
 import me.kafuuneko.rpclient.libs.room.model.SummaryDraftConflictException
 import me.kafuuneko.rpclient.libs.room.model.toSummaryVersion
+import me.kafuuneko.rpclient.libs.room.repository.CaptionEditSummary
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatData
@@ -709,9 +710,29 @@ class GroupChatViewModel :
     private val mImageRuntime by inject<MessageImageRuntime>()
     private val mImageCaptions by inject<ImageCaptionEditor>()
     private val mImageCoordinator by lazy {
-        MessageImageCoordinator(mImageRuntime, mFileRepository, mImageCaptions) { state ->
-            getOrNull<GroupChatUiState.Normal>()?.copy(imageState = state)?.setup()
-        }
+        MessageImageCoordinator(
+            mRuntime = mImageRuntime,
+            mFiles = mFileRepository,
+            mCaptions = mImageCaptions,
+            mOnCaptionSaved = ::onCaptionSaved,
+            mChanged = { state ->
+                getOrNull<GroupChatUiState.Normal>()?.copy(imageState = state)?.setup()
+            },
+        )
+    }
+
+    /**
+     * 只同步当前会话的持久化摘要，避免覆盖未提交的设置草稿。
+     *
+     * @param summary 修改历史图片说明后仍然有效的摘要和消息边界。
+     */
+    private fun onCaptionSaved(summary: CaptionEditSummary) {
+        val current = getOrNull<GroupChatUiState.Normal>() ?: return
+        if (current.page != GroupChatPage.Conversation) return
+        if (summary.conversation != ConversationRef.Group(current.sessionId)) return
+        val editor =
+            SummaryEditorState(saved = summary.saved, latestMessageId = summary.latestMessageId)
+        publishSummaryEditor(state = current, editor = editor)
     }
 
     /**
