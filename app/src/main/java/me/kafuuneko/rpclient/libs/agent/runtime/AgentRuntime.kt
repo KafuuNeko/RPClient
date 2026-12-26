@@ -160,75 +160,111 @@ class AgentRuntime(
             checkpoint.pending?.let { pending ->
                 checkpoint = completePending(token, checkpoint, pending, planner)
             }
-            val repeated = repeatsWithoutProgress(checkpoint)
-            val policy = mRuns.policy()
-            val budget = requestBudget(token, checkpoint.plan, policy)
-            val local =
-                planner.plan(checkpoint, budget, policy, repeated, retryReplyOnly = retry != null)
-            val projection = compactOnce(token, checkpoint, policy, planner, budget, local)
-            // 摘要可能耗尽最后的时间，必须以最终发送版本为准。
-            when {
-                repeated -> mRuns.noteOutcome(token, AgentRunOutcome.REPEATED_READS)
-                projection.stoppedByActiveTime -> mRuns.noteOutcome(
-                    token,
-                    AgentRunOutcome.ACTIVE_TIME_LIMIT
-                )
-            }
-            checkpoint = projection.checkpoint
-            val plan = checkpoint.plan
-            val request = projection.request.copy(runId = token.runId)
-            // 检查器、恢复和实际发送共用同一个已通过硬上限校验的版本。
-            if (checkpoint.batches.isNotEmpty()) save(token, checkpoint)
-            mComposer.recordProjection(projection)
-            val turn = try {
-                requestModel(
-                    token = token,
-                    plan = plan,
-                    request = request,
-                    inputTokens = projection.tokens
-                )
-            } catch (error: ImageRequestException) {
-                // 服务端明确拒绝视觉时只重排模型请求，不重复派发工具，也不静默丢弃用户附件。
-                if (request.exchanges.none { it.resultImages != null }) throw error
-                if (error.failure == ImageRequestFailure.Unsupported && request.base.messages.any { it.images.isNotEmpty() }) throw error
-                if (error.failure !in setOf(
-                        ImageRequestFailure.Unsupported,
-                        ImageRequestFailure.TooLarge
+            // 仅保护已结算的工具交换。等待确认和工具派发不能进入正文重试。
+            val turn: LLMToolTurn
+            val request: LLMToolGenerationRequest
+            try {
+                val projection =
+                    planNextRequest(token, checkpoint, planner, retryReplyOnly = retry != null)
+                checkpoint = projection.checkpoint
+                val plan = checkpoint.plan
+                request = projection.request.copy(runId = token.runId)
+                // 检查器、恢复和实际发送共用同一个已通过硬上限校验的版本。
+                if (checkpoint.batches.isNotEmpty()) save(token, checkpoint)
+                mComposer.recordProjection(projection)
+                turn = try {
+                    requestModel(
+                        token = token,
+                        plan = plan,
+                        request = request,
+                        inputTokens = projection.tokens
                     )
-                ) throw error
-                images.enabled = false
-                checkpoint = checkpoint.copy(batches = checkpoint.batches.map { batch ->
-                    batch.copy(exchange = batch.exchange.copy(resultImages = null))
-                })
-                continue
+                } catch (error: ImageRequestException) {
+                    // 服务端明确拒绝视觉时只重排模型请求，不重复派发工具，也不静默丢弃用户附件。
+                    if (request.exchanges.none { it.resultImages != null }) throw error
+                    if (error.failure == ImageRequestFailure.Unsupported && request.base.messages.any { it.images.isNotEmpty() }) throw error
+                    if (error.failure !in setOf(
+                            ImageRequestFailure.Unsupported,
+                            ImageRequestFailure.TooLarge
+                        )
+                    ) throw error
+                    images.enabled = false
+                    checkpoint = checkpoint.copy(batches = checkpoint.batches.map { batch ->
+                        batch.copy(exchange = batch.exchange.copy(resultImages = null))
+                    })
+                    continue
+                }
+                // 角色署名或正则清洗可能使正文变空，提交前的校验失败也须保留已生效的写入。
+                if (turn.calls.isEmpty()) {
+                    mRuns.transition(token, AgentRunState.Committing)
+                    mCommitter.commit(
+                        token = token,
+                        plan = plan,
+                        content = turn.content,
+                        reasoning = turn.reasoning,
+                        retry = retry,
+                    )
+                    return plan
+                }
+                if (request.choice == LLMToolChoice.None) throw AgentRuntimeException("tools_returned_after_finalize")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                // 只在工具已全部结算、重新请求模型时交出快照。待确认调用不能进入重试路径。
-                if (initial.pending != null || retry != null) {
+                // 免确认的写入也可能已经生效，重试时只补全正文，避免再次派发工具。
+                if (initial.pending != null || retry != null || checkpoint.hasSuccessfulExternalWrite()) {
                     // 失败清理会删除原运行的工具检查点，多次重试均沿用首次冻结的提案。
                     val proposals = retry?.proposals ?: mCommitter.pendingWrites(token.runId)
                     throw AgentResumeFailure(checkpoint, error, proposals)
                 }
                 throw error
             }
-            // 正文完成即提交消息及提案；工具调用只在非收尾轮进入待办检查点。
-            if (turn.calls.isEmpty()) {
-                mRuns.transition(token, AgentRunState.Committing)
-                mCommitter.commit(
-                    token = token,
-                    plan = plan,
-                    content = turn.content,
-                    reasoning = turn.reasoning,
-                    retry = retry,
-                )
-                return plan
-            }
-            if (request.choice == LLMToolChoice.None) throw AgentRuntimeException("tools_returned_after_finalize")
             checkpoint = prepareToolBatch(token, checkpoint, turn, request.tailInstruction)
             save(token, checkpoint)
         }
     }
+
+    /**
+     * 在工具结算后规划下一轮，临时摘要的模型请求失败时也要保留已成功的写入。
+     * @param token 当前运行令牌。
+     * @param checkpoint 已结算调用和本轮计划。
+     * @param planner 当前模型对应的请求规划器。
+     * @param retryReplyOnly 是否仅补全正文。
+     * @return 按最新额度和工具选择生成的请求。
+     */
+    private suspend fun planNextRequest(
+        token: AgentExecutionToken,
+        checkpoint: AgentRuntimeCheckpoint,
+        planner: AgentRequestPlanner,
+        retryReplyOnly: Boolean,
+    ): AgentProjection {
+        val repeated = repeatsWithoutProgress(checkpoint)
+        val policy = mRuns.policy()
+        val budget = requestBudget(token, checkpoint.plan, policy)
+        val local =
+            planner.plan(checkpoint, budget, policy, repeated, retryReplyOnly = retryReplyOnly)
+        val projection = compactOnce(token, checkpoint, policy, planner, budget, local)
+        // 摘要可能耗尽最后的时间，必须以最终发送版本为准。
+        when {
+            repeated -> mRuns.noteOutcome(token, AgentRunOutcome.REPEATED_READS)
+            projection.stoppedByActiveTime -> mRuns.noteOutcome(
+                token,
+                AgentRunOutcome.ACTIVE_TIME_LIMIT
+            )
+        }
+        return projection
+    }
+
+    /**
+     * 按调用顺序核对已结算批次中冻结的工具类型和执行结果。
+     * @return 有外部写入成功时为真，跳过或参数校验失败的调用不限制重试。
+     */
+    private fun AgentRuntimeCheckpoint.hasSuccessfulExternalWrite(): Boolean =
+        batches.any { batch ->
+            batch.effects.indices.any { index ->
+                batch.effects[index] == ToolEffect.ExternalWrite &&
+                    batch.exchange.results[index]["kind"]?.asString == "success"
+            }
+        }
 
     /** 模型返回时重新核算主动时长，整批未派发时只补协议结果，不创建空工具步骤。 */
     private suspend fun prepareToolBatch(

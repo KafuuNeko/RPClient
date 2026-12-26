@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineStart
@@ -34,10 +35,16 @@ import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.llm.model.ToolCallingSetting
 import me.kafuuneko.rpclient.libs.agent.AgentHttpServer
+import me.kafuuneko.rpclient.libs.agent.ToolFixtureServer
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.onlyTestTools
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
+import me.kafuuneko.rpclient.libs.agent.toolModelReply
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
@@ -57,6 +64,7 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
@@ -1797,6 +1805,184 @@ class AgentConversationFlowTest {
             execute(model)
         } finally {
             withContext(Dispatchers.Main) { store.clear() }
+        }
+    }
+
+    /** 单聊写入成功后遇到服务忙，手动重试应复用结果。 */
+    @Test
+    fun retryAfterExternalWriteOnlyCompletesReply() = verifyWriteRetry(group = false)
+
+    /** 群聊重试保留当前成员的工具结果，下一位仍须发言。 */
+    @Test
+    fun groupRetryAfterExternalWriteContinuesQueue() = verifyWriteRetry(group = true)
+
+    /** 模型只返回角色署名时，群聊清洗后的空正文也必须沿用已成功的写入。 */
+    @Test
+    fun groupRetryAfterSpeakerOnlyReplyKeepsExternalWrite() = verifyWriteRetry(
+        group = true,
+        failedReply = AgentHttpServer.Reply(groupReply("Agent fixture:")),
+    )
+
+    /** 参数校验拒绝的写入没有派发，重试时仍允许模型补齐参数。 */
+    @Test
+    fun retryAfterRejectedWriteAllowsCorrectedCall() =
+        verifyWriteRetry(group = false, rejectFirstCall = true)
+
+    /**
+     * 验证正文请求失败后，单聊和群聊对已成功与未派发的写入采用不同重试方式。
+     * @param group 是否通过双人群聊驱动重试。
+     * @param rejectFirstCall 是否让首次调用缺少必填参数，在派发前被拒绝。
+     * @param failedReply 工具调用后首个正文请求收到的失败响应。
+     */
+    private fun verifyWriteRetry(
+        group: Boolean,
+        rejectFirstCall: Boolean = false,
+        failedReply: AgentHttpServer.Reply = AgentHttpServer.Reply(body = "busy", status = 503),
+    ): Unit =
+        runBlocking {
+            val configs = mKoin.get<ToolConfigRepository>()
+            ToolFixtureServer { ToolFixtureServer.Reply("{}") }.use { writer ->
+                // 应用使用真实网络客户端，写入仅发往本地测试服务。
+                val endpoint = HttpToolConnection(
+                    url = writer.url.replace("tool.fixture", "127.0.0.1"),
+                    method = "POST",
+                )
+                val connection = ToolConnection(
+                    id = UUID.randomUUID().toString(),
+                    name = "Writer",
+                    configJson = HttpToolConfigCodec.encode(endpoint),
+                )
+                val tool = configs.template(readUrl = false).copy(
+                    name = "http_write_" + connection.id.take(8),
+                    connectionId = connection.id,
+                    mappingJson = """{"bindings":[{"argument":"/query","target":"body","path":"/payload/text"}]}""",
+                )
+                configs.save(connection)
+                try {
+                    // 仅启用免确认写入，确保测试经过首次运行的失败处理路径。
+                    configs.save(tool)
+                    mPolicy = mRuns.savePolicy(
+                        AgentPolicy(
+                            name = "Write retry",
+                            skipExternalConfirmation = true,
+                            toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"),
+                        )
+                    )
+                    mRuns.activatePolicy(mPolicy)
+                    writeRetryServer(
+                        name = tool.name,
+                        rejectFirstCall = rejectFirstCall,
+                        failedReply = failedReply,
+                    ).use { server ->
+                        configure(server)
+                        if (group) {
+                            retryGroupWrite(writer)
+                        } else {
+                            retrySingleWrite(writer, expectedWrites = if (rejectFirstCall) 0 else 1)
+                        }
+
+                        // 成功的工具交换须保留在正文请求中，未派发时允许重新请求工具。
+                        assertEquals(1, writer.requests.size)
+                        val retry = server.requests[2]
+                        assertEquals(rejectFirstCall, retry.has("tools"))
+                        val hasResult = retry.getAsJsonArray("messages").any { message ->
+                            message.asJsonObject["role"].asString == "tool"
+                        }
+                        assertEquals(!rejectFirstCall, hasResult)
+                    }
+                } finally {
+                    configs.deleteTool(tool.id)
+                    configs.deleteConnection(connection.id)
+                }
+            }
+        }
+
+    /**
+     * 在工具返回后模拟正文失败，缺失工具结果时模拟模型再次请求写入。
+     * @param name 客户端注册的写入工具名称。
+     * @param rejectFirstCall 首次调用是否省略必填参数。
+     * @param failedReply 首次生成正文时返回的响应。
+     * @return 由调用方关闭的本地模型服务。
+     */
+    private fun writeRetryServer(
+        name: String,
+        rejectFirstCall: Boolean,
+        failedReply: AgentHttpServer.Reply,
+    ) =
+        AgentHttpServer { index, request ->
+            // 只模拟当前发言者的重试，下一位群成员独立生成正文。
+            val retryWithTools = index == 3 && request.has("tools")
+            when {
+                index == 2 -> failedReply
+                index == 1 || retryWithTools -> {
+                    // 仅第一次参数校验失败，重试时提供完整参数。
+                    val arguments = if (index == 1 && rejectFirstCall) jsonObject()
+                    else jsonObject("query" to "write")
+                    val body = toolModelReply(
+                        protocol = LLMProviderProtocol.OpenAICompatible,
+                        name = name,
+                        arguments = arguments,
+                    )
+                    AgentHttpServer.Reply(body)
+                }
+
+                else -> AgentHttpServer.Reply(groupReply("Done."))
+            }
+        }
+
+    /**
+     * 在单聊失败弹窗出现时核对派发次数，再触发重试。
+     * @param writer 记录实际写请求的本地服务。
+     * @param expectedWrites 重试前已成功派发的请求数。
+     */
+    private suspend fun retrySingleWrite(writer: ToolFixtureServer, expectedWrites: Int) {
+        val id = mChats.createSession(
+            characterId = mCharacter,
+            title = "Retry",
+            userNote = "",
+            lorebookEntryIds = emptyList(),
+            userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+        )
+        try {
+            // 从页面正常发送，避免跳过单聊失败分类和重试目标选择。
+            mRuns.setEnabled(conversation = ConversationRef.Single(id), enabled = true)
+            withModel(::ChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                vm.emit(ChatUiIntent.Init(id.toString()))
+                withTimeout(15_000) { states.first { it.agentState.enabled } }
+                vm.emit(ChatUiIntent.ChangeInputDraft("Save item once"))
+                vm.emit(ChatUiIntent.SendMessage)
+                withTimeout(15_000) { states.first { (it.dialogState as? ChatDialogState.GenerationFailure)?.canRetry == true } }
+                assertEquals(expectedWrites, writer.requests.size)
+                vm.emit(ChatUiIntent.RetryGeneration)
+                withTimeout(15_000) { states.first { it.conversationState.messages.lastOrNull()?.content == "Done." } }
+            }
+        } finally {
+            mChats.deleteSession(id)
+        }
+    }
+
+    /**
+     * 通过群聊页面重试，等待两名成员都提交正文。
+     * @param writer 记录实际写请求的本地服务。
+     */
+    private suspend fun retryGroupWrite(writer: ToolFixtureServer) {
+        createReplyGroup()
+        withModel(::GroupChatViewModel) { vm ->
+            val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+            vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+            withTimeout(15_000) { states.first { it.agentState.enabled } }
+            vm.emit(GroupChatUiIntent.ChangeInputDraft("Save item once"))
+            vm.emit(GroupChatUiIntent.SendMessage)
+            withTimeout(15_000) { states.first { it.conversationState.generationState is GroupChatGenerationState.Failed } }
+            assertEquals(1, writer.requests.size)
+            // 队列应从失败的成员继续，保留后续发言者。
+            vm.emit(GroupChatUiIntent.RetryGeneration)
+            withTimeout(15_000) {
+                states.first { state ->
+                    state.conversationState.messages.count { item -> item.content == "Done." } == 2
+                }
+            }
         }
     }
 }

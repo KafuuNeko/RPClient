@@ -101,15 +101,7 @@ class GroupChatAgentRuntime(
         val resumed = try {
             resume().input
         } catch (error: AgentReplyFailure) {
-            val input = error.input
-            val batch = restoredBatch(
-                groupId = groupId,
-                input = input,
-                partialId = error.retry.point.partialMessageId,
-                retryCurrent = true,
-            )
-            val retry = GroupChatBatchRetry(input.groupSchedule, input.batchId, error.retry)
-            throw GroupChatAgentBatchFailure(batch, error.failure, retry)
+            throw replyBatchFailure(groupId, error)
         } catch (error: AgentPartialFailure) {
             val batch = restoredBatch(groupId, error.input, error.messageId)
             val retry = GroupChatBatchRetry(error.input.groupSchedule, error.input.batchId)
@@ -121,9 +113,35 @@ class GroupChatAgentRuntime(
     }
 
     /**
+     * 首次发言和等待恢复均保留当前成员已结算的工具交换。
+     * @param groupId 当前群聊主键。
+     * @param error 携带正文重试快照的模型请求错误。
+     * @return 包含当前成员和剩余发言队列的批次错误。
+     */
+    private suspend fun replyBatchFailure(
+        groupId: Long,
+        error: AgentReplyFailure,
+    ): GroupChatAgentBatchFailure {
+        val input = error.input
+        val batch = restoredBatch(
+            groupId = groupId,
+            input = input,
+            partialId = error.retry.point.partialMessageId,
+            retryCurrent = true,
+        )
+        // 只补全当前成员的正文，后续成员仍沿用原批次的顺序和额度。
+        val retry = GroupChatBatchRetry(
+            schedule = input.groupSchedule,
+            batchId = input.batchId,
+            reply = error.retry,
+        )
+        return GroupChatAgentBatchFailure(remaining = batch, failure = error.failure, retry = retry)
+    }
+
+    /**
      * 重建可继续执行的队列。已提交的成员跳过，残缺回复的作者仍是重试队首。
      * @param groupId 当前群聊。
-     * @param input 已回答问题所对应的冻结发言。
+     * @param input 已结算工具调用所对应的冻结发言。
      * @param partialId 断流时落库的残缺正文，成功完成时为空。
      * @param retryCurrent 已完成工具交换的角色仍待补全正文。
      * @return 按原顺序恢复的批次。
@@ -219,6 +237,8 @@ class GroupChatAgentRuntime(
             throw error
         } catch (error: AgentWaitingForUser) {
             throw error
+        } catch (error: AgentReplyFailure) {
+            throw replyBatchFailure(batch.sessionId, error)
         } catch (error: AgentPartialFailure) {
             // 保留批次身份和已发布的回答，重试只覆盖实际保存的片段。
             val partial = mGroups.getMessageById(error.messageId)
@@ -289,7 +309,7 @@ class GroupChatAgentRuntime(
     }
 }
 
-/** 失败弹窗持有本批的公开回答和累计限额。工具交换仅限原提问者补全正文时使用。 */
+/** 失败弹窗持有本批的公开回答和累计限额。工具交换仅限原发言者补全正文时使用。 */
 internal class GroupChatBatchRetry(
     val schedule: GroupChatReplySchedule,
     val batchId: String?,
