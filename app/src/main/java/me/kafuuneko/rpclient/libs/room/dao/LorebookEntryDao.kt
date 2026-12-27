@@ -63,22 +63,19 @@ interface LorebookEntryDao : MutableDao<LorebookEntry> {
     suspend fun getAllEntries(): List<LorebookEntry>
 
     /**
-     * 会话、故事选择器和生成只读取运行字段，避免把两份归档 JSON 一起装进 CursorWindow。
-     * @return 按书和条目排序的只读投影。空归档仅用于适配现有触发规则，禁止用于编辑或导出。
+     * 供会话、故事选择器和归档匹配读取条目，跳过两列可能超出游标窗口的归档数据。
+     * @return 按书和条目排序的只读投影，不可用于回写条目或导出完整世界书。
      */
-    @Query(
-        """
-        SELECT id, lorebookId, name, keywords, secondaryKeywords, constant, `order`, depth,
-               category, content, disabled, position, role, probability, ignoreBudget, scanDepth,
-               selectiveLogic, matchWholeWords, caseSensitive, useGroupScoring, `group`,
-               groupOverride, groupWeight, preventRecursion, delayUntilRecursion, sticky, cooldown,
-               delay, outletName, triggers, matchPersonaDescription, matchCharacterDescription,
-               matchCharacterPersonality, matchCharacterDepthPrompt, matchScenario, matchCreatorNotes,
-               '{}' AS extensionsJson, '{}' AS rawJson, vectorized
-        FROM lorebook_entries ORDER BY lorebookId ASC, `order` ASC, id ASC
-        """
-    )
+    @Query("$RUNTIME_ENTRY_SELECT ORDER BY lorebookId ASC, `order` ASC, id ASC")
     suspend fun getRuntimeEntries(): List<LorebookEntry>
+
+    /**
+     * 按关联 ID 读取与 [getRuntimeEntries] 相同的运行字段。
+     * @param ids 本批要读取的世界书条目 ID。
+     * @return 按条目顺序和主键排序的只读投影。
+     */
+    @Query("$RUNTIME_ENTRY_SELECT WHERE id IN (:ids) ORDER BY `order` ASC, id ASC")
+    suspend fun getRuntimeEntriesByIds(ids: List<Long>): List<LorebookEntry>
 
     /** 一次聚合所有世界书的条目数量，避免列表页对每本世界书发起独立查询。 */
     @Query(
@@ -144,20 +141,30 @@ interface LorebookEntryDao : MutableDao<LorebookEntry> {
 }
 
 /**
- * 按安全批次读取指定 ID 的世界书条目。
- *
- * Android SQLite 单条语句最多绑定 999 个参数；调用方通常使用该方法读取故事关联的
- * 全量条目，因此必须拆分列表，避免大规模世界书配置触发 SQLite bind 参数异常。
- * 返回顺序与 [getEntriesByIds] 的 `ORDER BY order, id` 保持一致。
+ * 分批读取故事关联条目的运行字段，避免大量关联超出 SQLite 的绑定参数上限。
+ * @param ids 选中的世界书条目 ID，允许重复。
+ * @return 跨批次去重并按条目顺序和主键排序的只读投影。
  */
-suspend fun LorebookEntryDao.getEntriesByIdsChunked(ids: List<Long>): List<LorebookEntry> {
+suspend fun LorebookEntryDao.getRuntimeEntriesByIdsChunked(ids: List<Long>): List<LorebookEntry> {
     val distinctIds = ids.distinct()
     if (distinctIds.isEmpty()) return emptyList()
     return distinctIds
         .chunked(SQLITE_IN_QUERY_BATCH_SIZE)
-        .flatMap { getEntriesByIds(it) }
+        .flatMap { getRuntimeEntriesByIds(it) }
         .sortedWith(compareBy<LorebookEntry> { it.order }.thenBy { it.id })
 }
+
+/** 两列空 JSON 仅用于复用条目模型，运行期查询不加载原始扩展和完整归档。 */
+private const val RUNTIME_ENTRY_SELECT = """
+    SELECT id, lorebookId, name, keywords, secondaryKeywords, constant, `order`, depth,
+           category, content, disabled, position, role, probability, ignoreBudget, scanDepth,
+           selectiveLogic, matchWholeWords, caseSensitive, useGroupScoring, `group`,
+           groupOverride, groupWeight, preventRecursion, delayUntilRecursion, sticky, cooldown,
+           delay, outletName, triggers, matchPersonaDescription, matchCharacterDescription,
+           matchCharacterPersonality, matchCharacterDepthPrompt, matchScenario, matchCreatorNotes,
+           '{}' AS extensionsJson, '{}' AS rawJson, vectorized
+    FROM lorebook_entries
+"""
 
 /** 为绑定参数留出余量，避免接近 SQLite 的 999 项上限。 */
 private const val SQLITE_IN_QUERY_BATCH_SIZE = 900

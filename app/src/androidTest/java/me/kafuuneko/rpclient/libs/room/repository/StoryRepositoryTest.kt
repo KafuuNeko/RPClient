@@ -1,10 +1,13 @@
 package me.kafuuneko.rpclient.libs.room.repository
 
+import android.net.Uri
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
+import java.io.File
 import kotlinx.coroutines.runBlocking
+import me.kafuuneko.rpclient.libs.character.LorebookCodec
 import me.kafuuneko.rpclient.libs.chat.ChatCharacterMatcher
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
@@ -119,6 +122,60 @@ class StoryRepositoryTest {
             entryId,
             mRepository.getStoryLorebookRuntimeStates(storyId).single().lorebookEntryId,
         )
+    }
+
+    /** 故事关联超大归档条目后，配置、续写候选与归档往返均只依赖运行字段。 */
+    @Test
+    fun oversizedLorebookEntrySurvivesStoryConfigurationAndArchiveRoundTrip(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val gson = Gson()
+        val books = LorebookRepository(mAppDatabase = mDatabase, mGson = gson, mContext = context)
+        // 同一扩展会保存在两列归档中，整行超过常见游标窗口，正文仍很短。
+        val extra = "x".repeat(1_230_000)
+        val draft = LorebookCodec(gson).parseLorebook(
+            """{"name":"World","entries":{"0":{"key":["topic"],"content":"Station","vectorized":true,"extensions":{"extra":"$extra"}}}}"""
+        )
+        val bookId = books.saveImport(draft)
+        val entry = books.getRuntimeLorebooks().single { it.lorebook.id == bookId }.entries.single()
+        val selections = listOf(StoryLorebookEntrySelection(entry.id))
+
+        // 创建和更新配置都会校验关联，设置与续写还需要条目正文及触发条件。
+        val storyId = mRepository.createStoryWithConfiguration(
+            title = "Novel",
+            lorebookSelections = selections,
+            characterSelections = emptyList(),
+        )
+        mRepository.updateStoryConfiguration(
+            storyId = storyId,
+            memory = "Updated",
+            summary = "",
+            authorNote = "",
+            lorebookSelections = selections,
+            characterSelections = emptyList(),
+        )
+        val candidate = mRepository.getStoryLorebookEntryCandidates(storyId).single().entry
+        assertEquals("Station", candidate.content)
+        assertEquals(listOf("topic"), candidate.getKeywordList())
+        assertTrue(candidate.vectorized)
+        assertTrue(candidate.rawJson == "{}" && candidate.extensionsJson == "{}")
+
+        // 故事归档只记录匹配提示，重导后仍须关联到同一个本地条目。
+        val archives = StoryArchiveRepository(context, mDatabase, StoryArchiveCodec(gson))
+        val file = File.createTempFile("story", ".rpstory.json", context.cacheDir)
+        try {
+            val uri = Uri.fromFile(file)
+            archives.exportArchiveToUri(storyId, uri)
+            val restored = archives.readArchiveImportFromUri(uri)
+            assertEquals("Updated", restored.memory)
+            assertEquals(storyTextHash("Station"), restored.lorebookHints.single().fingerprint)
+            val restoredId = archives.saveImport(restored, "Imported")
+            assertEquals(
+                entry.id,
+                mRepository.getStoryLorebookEntryCandidates(restoredId).single().entry.id
+            )
+        } finally {
+            file.delete()
+        }
     }
 
     @Test

@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.chat.ChatCharacterMatcher
 import me.kafuuneko.rpclient.libs.defaults.DefaultNames
 import me.kafuuneko.rpclient.libs.room.AppDatabase
-import me.kafuuneko.rpclient.libs.room.dao.getEntriesByIdsChunked
+import me.kafuuneko.rpclient.libs.room.dao.getRuntimeEntriesByIdsChunked
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
@@ -268,14 +268,14 @@ class StoryArchiveRepository(
             mCharacterDao.getCharacterById(relation.characterId)
                 ?.let { character -> relation to character }
         }
-        // 读取关联世界书条目列表并生成指纹提示
+        // 故事归档只记录书名、条目名与正文指纹，无需读取完整世界书归档。
         val lorebooks = mLorebookDao.getAllLorebooks().associateBy { it.id }
         val selectedRelations = mStoryLorebookEntryDao.getByStoryId(storyId)
         val selectedEntriesById = if (selectedRelations.isEmpty()) {
             emptyMap()
         } else {
             mLorebookEntryDao
-                .getEntriesByIdsChunked(selectedRelations.map { it.lorebookEntryId })
+                .getRuntimeEntriesByIdsChunked(selectedRelations.map { it.lorebookEntryId })
                 .associateBy { it.id }
         }
         val selectedEntries = selectedRelations.mapNotNull { relation ->

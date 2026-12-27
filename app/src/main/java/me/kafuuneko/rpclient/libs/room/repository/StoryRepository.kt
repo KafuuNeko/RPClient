@@ -5,7 +5,7 @@ import me.kafuuneko.rpclient.libs.regex.hasRegexAccess
 import androidx.room.withTransaction
 import me.kafuuneko.rpclient.libs.defaults.DefaultNames
 import me.kafuuneko.rpclient.libs.room.AppDatabase
-import me.kafuuneko.rpclient.libs.room.dao.getEntriesByIdsChunked
+import me.kafuuneko.rpclient.libs.room.dao.getRuntimeEntriesByIdsChunked
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.entity.Story
@@ -185,6 +185,11 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         }
     }
 
+    /**
+     * 读取故事设置和续写共用的世界书候选。
+     * @param storyId 目标故事 ID。
+     * @return 按故事关联顺序排列的运行条目及其时序状态。
+     */
     suspend fun getStoryLorebookEntryCandidates(
         storyId: Long,
     ): List<StoryLorebookEntryCandidate> = mAppDatabase.withTransaction {
@@ -192,7 +197,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         if (relations.isEmpty()) return@withTransaction emptyList()
         // 批量读取条目，避免按故事关联关系逐条访问世界书表。
         val entriesById = mLorebookEntryDao
-            .getEntriesByIdsChunked(relations.map { storyLorebookEntry -> storyLorebookEntry.lorebookEntryId })
+            .getRuntimeEntriesByIdsChunked(relations.map { it.lorebookEntryId })
             .associateBy { entry -> entry.id }
         // 按关联表原有顺序重建候选项，避免批量查询改变 Prompt 顺序。
         relations.mapNotNull { relation ->
@@ -830,11 +835,12 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         require(lorebookSelections.distinctBy { it.lorebookEntryId }.size == lorebookSelections.size) {
             "Story lorebook entry selections must be unique"
         }
+        // 创建和保存配置只校验关联是否存在，不读取条目的兼容归档。
         val lorebookEntryIds = lorebookSelections.map { it.lorebookEntryId }
         val existingLorebookEntryIds = if (lorebookEntryIds.isEmpty()) {
             emptySet()
         } else {
-            mLorebookEntryDao.getEntriesByIdsChunked(lorebookEntryIds)
+            mLorebookEntryDao.getRuntimeEntriesByIdsChunked(lorebookEntryIds)
                 .mapTo(mutableSetOf()) { it.id }
         }
         require(existingLorebookEntryIds.size == lorebookEntryIds.size) {
