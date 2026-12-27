@@ -1683,7 +1683,7 @@ Non riusciti: %2$d</string>
     <string name="memory_inherit_desc">Usa le memorie condivise dei personaggi collegati in questa conversazione.</string>
     <string name="memory_recall_desc">Inserisce le memorie pertinenti prima di generare risposte. Se disattivato, l\'Agent può comunque leggerle tramite strumenti.</string>
     <string name="memory_section_title">Memoria</string>
-    <string name="memory_default_auto_recall_title">Richiamo automatico nelle nuove conversazioni</string>
+    <string name="memory_default_auto_recall_title">Richiamo auto predefinito</string>
     <string name="memory_default_auto_recall_desc">Si applica alle nuove chat singole e di gruppo. Gli strumenti dell\'Agent possono comunque leggere le memorie.</string>
     <string name="memory_filter_button">Filtra</string>
     <string name="memory_filter_dialog_title">Filtra memorie</string>
@@ -1786,7 +1786,7 @@ Non riusciti: %2$d</string>
     <string name="agent_task_completed_no_tools">Agent · %1$d richieste</string>
     <string name="agent_select_all_tools">Seleziona tutto</string>
     <string name="agent_clear_all_tools">Deseleziona tutto</string>
-    <string name="agent_default_enabled_title">Attiva Agent per le nuove conversazioni</string>
+    <string name="agent_default_enabled_title">Attiva Agent predefinito</string>
 
     <!-- HTTP 工具配置 -->
     <string name="tool_settings_add_reader">Aggiungi lettore URL</string>

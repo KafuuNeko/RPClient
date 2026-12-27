@@ -1693,7 +1693,7 @@ Gagal: %2$d</string>
     <string name="memory_inherit_desc">Gunakan memori bersama dari karakter terkait dalam percakapan ini.</string>
     <string name="memory_recall_desc">Sisipkan memori relevan sebelum membuat balasan. Saat nonaktif, Agent tetap dapat membaca memori lewat alat.</string>
     <string name="memory_section_title">Memori</string>
-    <string name="memory_default_auto_recall_title">Panggil memori otomatis di percakapan baru</string>
+    <string name="memory_default_auto_recall_title">Panggil otomatis default</string>
     <string name="memory_default_auto_recall_desc">Berlaku untuk obrolan tunggal dan grup yang baru dibuat. Alat Agent tetap dapat membaca memori.</string>
     <string name="memory_filter_button">Filter</string>
     <string name="memory_filter_dialog_title">Filter memori</string>
@@ -1796,7 +1796,7 @@ Gagal: %2$d</string>
     <string name="agent_task_completed_no_tools">Agent · %1$d permintaan</string>
     <string name="agent_select_all_tools">Pilih semua</string>
     <string name="agent_clear_all_tools">Hapus semua</string>
-    <string name="agent_default_enabled_title">Aktifkan Agent untuk percakapan baru</string>
+    <string name="agent_default_enabled_title">Aktifkan Agent default</string>
 
     <!-- HTTP 工具配置 -->
     <string name="tool_settings_add_reader">Tambah pembaca URL</string>

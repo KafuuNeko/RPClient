@@ -1697,7 +1697,7 @@
     <string name="memory_inherit_desc">Gemeinsame Erinnerungen verknüpfter Charaktere in dieser Unterhaltung verwenden.</string>
     <string name="memory_recall_desc">Relevante Erinnerungen vor dem Antworten automatisch einfügen. Im deaktivierten Zustand kann der Agent weiterhin per Tool darauf zugreifen.</string>
     <string name="memory_section_title">Erinnerungen</string>
-    <string name="memory_default_auto_recall_title">Automatischer Abruf in neuen Gesprächen</string>
+    <string name="memory_default_auto_recall_title">Standardmäßig abrufen</string>
     <string name="memory_default_auto_recall_desc">Gilt für neu erstellte Einzel- und Gruppengespräche. Agent-Tools können Erinnerungen weiterhin lesen.</string>
     <string name="memory_filter_button">Filtern</string>
     <string name="memory_filter_dialog_title">Erinnerungen filtern</string>
@@ -1800,7 +1800,7 @@
     <string name="agent_task_completed_no_tools">Agent · %1$d Anfragen</string>
     <string name="agent_select_all_tools">Alle auswählen</string>
     <string name="agent_clear_all_tools">Alle abwählen</string>
-    <string name="agent_default_enabled_title">Agent für neue Gespräche aktivieren</string>
+    <string name="agent_default_enabled_title">Agent standardmäßig aktiv</string>
 
     <!-- HTTP 工具配置 -->
     <string name="tool_settings_add_reader">URL-Leser hinzufügen</string>

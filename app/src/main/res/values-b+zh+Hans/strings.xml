@@ -1688,7 +1688,7 @@
     <string name="memory_inherit_desc">对话中自动读取关联角色的通用记忆。</string>
     <string name="memory_recall_desc">生成回复前自动将相关记忆注入上下文；关闭后 Agent 仍可通过工具主动读取。</string>
     <string name="memory_section_title">记忆</string>
-    <string name="memory_default_auto_recall_title">新建会话默认自动召回记忆</string>
+    <string name="memory_default_auto_recall_title">默认自动召回</string>
     <string name="memory_default_auto_recall_desc">仅影响新建单聊与群聊；关闭后 Agent 仍可通过工具读取记忆。</string>
     <string name="memory_filter_button">筛选</string>
     <string name="memory_filter_dialog_title">筛选记忆</string>
@@ -1791,7 +1791,7 @@
     <string name="agent_task_completed_no_tools">Agent · %1$d 次请求</string>
     <string name="agent_select_all_tools">全选</string>
     <string name="agent_clear_all_tools">全不选</string>
-    <string name="agent_default_enabled_title">新会话默认启用 Agent</string>
+    <string name="agent_default_enabled_title">默认启用 Agent</string>
 
     <!-- HTTP 工具配置 -->
     <string name="tool_settings_add_reader">添加网页读取工具</string>

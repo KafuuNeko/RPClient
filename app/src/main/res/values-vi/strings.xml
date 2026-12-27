@@ -1693,7 +1693,7 @@ Thất bại: %2$d</string>
     <string name="memory_inherit_desc">Dùng ký ức chung của nhân vật liên kết trong cuộc trò chuyện này.</string>
     <string name="memory_recall_desc">Tự động chèn ký ức liên quan trước khi tạo phản hồi. Khi tắt, Agent vẫn có thể đọc ký ức qua công cụ.</string>
     <string name="memory_section_title">Ký ức</string>
-    <string name="memory_default_auto_recall_title">Mặc định tự động gợi nhớ trong hội thoại mới</string>
+    <string name="memory_default_auto_recall_title">Mặc định tự động gợi nhớ</string>
     <string name="memory_default_auto_recall_desc">Áp dụng cho trò chuyện đơn và nhóm mới tạo. Công cụ Agent vẫn có thể đọc ký ức khi tắt.</string>
     <string name="memory_filter_button">Lọc</string>
     <string name="memory_filter_dialog_title">Lọc ký ức</string>
@@ -1796,7 +1796,7 @@ Thất bại: %2$d</string>
     <string name="agent_task_completed_no_tools">Agent · %1$d yêu cầu</string>
     <string name="agent_select_all_tools">Chọn tất cả</string>
     <string name="agent_clear_all_tools">Bỏ chọn tất cả</string>
-    <string name="agent_default_enabled_title">Bật Agent mặc định cho hội thoại mới</string>
+    <string name="agent_default_enabled_title">Mặc định bật Agent</string>
 
     <!-- HTTP 工具配置 -->
     <string name="tool_settings_add_reader">Thêm công cụ đọc URL</string>

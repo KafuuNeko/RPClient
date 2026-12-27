@@ -1686,7 +1686,7 @@
     <string name="memory_inherit_desc">이 대화에서 연결된 캐릭터의 공용 기억을 자동으로 불러옵니다.</string>
     <string name="memory_recall_desc">답변 생성 전 관련 기억을 자동으로 주입합니다. 꺼져 있어도 Agent는 도구로 기억을 읽을 수 있습니다.</string>
     <string name="memory_section_title">기억</string>
-    <string name="memory_default_auto_recall_title">새 대화에서 기억 자동 회상 기본 활성화</string>
+    <string name="memory_default_auto_recall_title">기본 자동 회상</string>
     <string name="memory_default_auto_recall_desc">새로 만드는 개인 및 그룹 채팅에 적용됩니다. 꺼져 있어도 Agent 도구로 기억을 조회할 수 있습니다.</string>
     <string name="memory_filter_button">필터</string>
     <string name="memory_filter_dialog_title">기억 필터</string>
@@ -1789,7 +1789,7 @@
     <string name="agent_task_completed_no_tools">Agent · %1$d회 요청</string>
     <string name="agent_select_all_tools">모두 선택</string>
     <string name="agent_clear_all_tools">모두 해제</string>
-    <string name="agent_default_enabled_title">새 대화에서 Agent 기본 사용</string>
+    <string name="agent_default_enabled_title">기본 Agent 사용</string>
 
     <!-- HTTP 工具配置 -->
     <string name="tool_settings_add_reader">URL 읽기 추가</string>

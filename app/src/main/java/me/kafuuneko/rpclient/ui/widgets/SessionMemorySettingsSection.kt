@@ -1,8 +1,6 @@
 package me.kafuuneko.rpclient.ui.widgets
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,18 +41,16 @@ internal fun SessionMemorySettingsSection(
     onToggleAutoRecall: (Boolean) -> Unit,
     onOpenMemory: () -> Unit,
 ) {
-    // 沿用 Agent 设置分区“开关在上、分割线居中、管理入口在下”的统一卡片层次。
+    // 沿用 Agent 设置分区“开关在上、分割线居中、管理入口在下”的紧凑层次，不堆砌冗长说明。
     SettingsSection(title = stringResource(R.string.memory_section_title)) {
         SessionMemorySwitchRow(
             title = stringResource(R.string.memory_inherit),
-            subtitle = stringResource(R.string.memory_inherit_desc),
             checked = inheritCharacterMemory,
             enabled = enabled,
             onCheckedChange = onToggleInherit,
         )
         SessionMemorySwitchRow(
             title = stringResource(R.string.memory_recall),
-            subtitle = stringResource(R.string.memory_recall_desc),
             checked = autoRecallMemory,
             enabled = enabled,
             onCheckedChange = onToggleAutoRecall,
@@ -75,12 +71,11 @@ internal fun SessionMemorySettingsSection(
 @Composable
 private fun SessionMemorySwitchRow(
     title: String,
-    subtitle: String,
     checked: Boolean,
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    // 整行点击与右侧开关同步触发，副标题保留多行自然换行以免说明被截断。
+    // 整行点击与右侧开关同步触发，保持与会话页其他开关行一致的紧凑单行高度。
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -88,30 +83,17 @@ private fun SessionMemorySwitchRow(
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
+        Text(
+            text = title,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
-                color = if (enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                },
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (enabled) {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                },
-            )
-        }
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            },
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,

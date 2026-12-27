@@ -537,35 +537,19 @@ private fun PromptAndMemoryGroup(
     }
 }
 
-/** 独立的记忆分组卡片，聚合新建会话默认自动召回开关、全局召回额度与记忆目录入口。 */
+/** 独立的记忆分组卡片，聚合默认自动召回开关、全局召回额度与记忆目录入口。 */
 @Composable
 private fun MemorySettingsGroup(
     state: MainMemorySettingsState,
     emit: MainUiIntent.() -> Unit,
 ) {
-    // 当全局任一上限归零时明确提示自动召回处于全局关闭状态，避免开关造成误解。
-    val defaultRecallSubtitle = if (state.recallEnabled) {
-        stringResource(R.string.memory_default_auto_recall_desc)
-    } else {
-        stringResource(R.string.settings_memory_summary_disabled)
-    }
-    val directorySubtitle = if (state.recallEnabled) {
-        stringResource(
-            R.string.settings_memory_summary,
-            state.maxItems,
-            state.maxTokens,
-        )
-    } else {
-        stringResource(R.string.settings_memory_summary_disabled)
-    }
+    // 保持与“Agent 与工具”一致的紧凑单行排版，取值范围说明统一收拢在数值编辑弹窗内。
     RpSettingsGroup {
-        // 默认开关置于顶部，与“Agent 与工具”分区保持一致的视觉层级。
         RpSettingsSwitchTile(
             icon = Icons.Rounded.Psychology,
             iconColor = AccentEmeraldColor,
             iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
             title = stringResource(R.string.memory_default_auto_recall_title),
-            subtitle = defaultRecallSubtitle,
             checked = state.defaultAutoRecall,
             onCheckedChange = { enabled ->
                 MainUiIntent.ToggleDefaultAutoRecallMemory(enabled).emit()
@@ -577,7 +561,6 @@ private fun MemorySettingsGroup(
             iconColor = AccentIndigoColor,
             iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
             title = stringResource(R.string.memory_max_items),
-            subtitle = stringResource(R.string.memory_max_items_helper),
             value = stringResource(R.string.memory_count, state.maxItems),
             onClick = {
                 MainUiIntent.EditMemoryRecallLimitClick(MainMemoryLimitField.MaxItems).emit()
@@ -589,7 +572,6 @@ private fun MemorySettingsGroup(
             iconColor = AccentSkyColor,
             iconContainerColor = AccentSkyColor.copy(alpha = 0.14f),
             title = stringResource(R.string.memory_max_tokens),
-            subtitle = stringResource(R.string.memory_max_tokens_helper),
             value = stringResource(R.string.prompt_inspector_item_tokens, state.maxTokens),
             onClick = {
                 MainUiIntent.EditMemoryRecallLimitClick(MainMemoryLimitField.MaxTokens).emit()
@@ -601,7 +583,6 @@ private fun MemorySettingsGroup(
             iconColor = AccentVioletColor,
             iconContainerColor = AccentVioletColor.copy(alpha = 0.14f),
             title = stringResource(R.string.memory_center),
-            subtitle = directorySubtitle,
             onClick = { MainUiIntent.OpenMemoryCenter.emit() },
             trailing = { SettingsChevron() },
         )

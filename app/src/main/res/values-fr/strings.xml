@@ -1704,7 +1704,7 @@
     <string name="memory_inherit_desc">Utiliser les souvenirs partagés des personnages liés dans cette conversation.</string>
     <string name="memory_recall_desc">Injecte les souvenirs pertinents avant chaque réponse. Une fois désactivé, l\'Agent peut toujours les lire via ses outils.</string>
     <string name="memory_section_title">Mémoire</string>
-    <string name="memory_default_auto_recall_title">Rappel automatique dans les nouvelles conversations</string>
+    <string name="memory_default_auto_recall_title">Rappel auto par défaut</string>
     <string name="memory_default_auto_recall_desc">S\'applique aux nouveaux chats individuels et de groupe. Les outils de l\'Agent peuvent toujours lire les souvenirs.</string>
     <string name="memory_filter_button">Filtrer</string>
     <string name="memory_filter_dialog_title">Filtrer les souvenirs</string>
@@ -1807,7 +1807,7 @@
     <string name="agent_task_completed_no_tools">Agent · %1$d requêtes</string>
     <string name="agent_select_all_tools">Tout sélectionner</string>
     <string name="agent_clear_all_tools">Tout désélectionner</string>
-    <string name="agent_default_enabled_title">Activer Agent pour les nouvelles conversations</string>
+    <string name="agent_default_enabled_title">Activer Agent par défaut</string>
 
     <!-- HTTP 工具配置 -->
     <string name="tool_settings_add_reader">Ajouter un lecteur URL</string>

@@ -1687,7 +1687,7 @@
     <string name="memory_inherit_desc">この会話で関連キャラクターの共通記憶を自動的に参照します。</string>
     <string name="memory_recall_desc">返信生成前に関連する記憶を自動で注入します。オフでも Agent はツールで記憶を読み取れます。</string>
     <string name="memory_section_title">記憶</string>
-    <string name="memory_default_auto_recall_title">新規会話で記憶の自動呼び出しをデフォルト有効</string>
+    <string name="memory_default_auto_recall_title">デフォルトで自動呼び出し</string>
     <string name="memory_default_auto_recall_desc">新しく作成する個人・グループチャットに適用されます。オフでも Agent ツールで参照できます。</string>
     <string name="memory_filter_button">絞り込み</string>
     <string name="memory_filter_dialog_title">記憶を絞り込む</string>
@@ -1790,7 +1790,7 @@
     <string name="agent_task_completed_no_tools">Agent · %1$d 回リクエスト</string>
     <string name="agent_select_all_tools">すべて選択</string>
     <string name="agent_clear_all_tools">すべて解除</string>
-    <string name="agent_default_enabled_title">新規会話で Agent を既定で有効にする</string>
+    <string name="agent_default_enabled_title">デフォルトで Agent を有効化</string>
 
     <!-- HTTP 工具配置 -->
     <string name="tool_settings_add_reader">URL 読み取りを追加</string>

@@ -1708,7 +1708,7 @@ Falhas: %2$d</string>
     <string name="memory_inherit_desc">Usar memórias compartilhadas dos personagens vinculados nesta conversa.</string>
     <string name="memory_recall_desc">Injetar memórias relevantes antes de gerar respostas. Quando desativado, o Agent ainda pode ler memórias via ferramentas.</string>
     <string name="memory_section_title">Memória</string>
-    <string name="memory_default_auto_recall_title">Recordação automática em novas conversas</string>
+    <string name="memory_default_auto_recall_title">Recordação automática padrão</string>
     <string name="memory_default_auto_recall_desc">Aplica-se a novas conversas individuais e em grupo. As ferramentas do Agent continuam podendo ler memórias.</string>
     <string name="memory_filter_button">Filtrar</string>
     <string name="memory_filter_dialog_title">Filtrar memórias</string>
@@ -1811,7 +1811,7 @@ Falhas: %2$d</string>
     <string name="agent_task_completed_no_tools">Agent · %1$d requisições</string>
     <string name="agent_select_all_tools">Selecionar tudo</string>
     <string name="agent_clear_all_tools">Limpar tudo</string>
-    <string name="agent_default_enabled_title">Ativar Agent em novas conversas</string>
+    <string name="agent_default_enabled_title">Ativar Agent por padrão</string>
 
     <!-- HTTP 工具配置 -->
     <string name="tool_settings_add_reader">Adicionar leitor de URL</string>

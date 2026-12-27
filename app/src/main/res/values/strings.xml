@@ -1704,7 +1704,7 @@
     <string name="memory_inherit_desc">Use shared memories from linked characters in this conversation.</string>
     <string name="memory_recall_desc">Inject relevant memories before generating replies. When off, Agent can still read memories via tools.</string>
     <string name="memory_section_title">Memory</string>
-    <string name="memory_default_auto_recall_title">Auto-recall memories in new conversations</string>
+    <string name="memory_default_auto_recall_title">Auto-recall by default</string>
     <string name="memory_default_auto_recall_desc">Applies to newly created single and group chats. Agent tools can still read memories when off.</string>
     <string name="memory_filter_button">Filter</string>
     <string name="memory_filter_dialog_title">Filter memories</string>
@@ -1807,7 +1807,7 @@
     <string name="agent_task_completed_no_tools">Agent · %1$d requests</string>
     <string name="agent_select_all_tools">Select all</string>
     <string name="agent_clear_all_tools">Clear all</string>
-    <string name="agent_default_enabled_title">Enable Agent for new conversations</string>
+    <string name="agent_default_enabled_title">Enable Agent by default</string>
 
     <!-- HTTP 工具配置 -->
     <string name="tool_settings_add_reader">Add URL reader</string>
