@@ -83,14 +83,17 @@ private class AppliedDialogWindowAppearance {
     private var mSettings: DialogAppearance? = null
     private var mDensity: Float = Float.NaN
 
+    /** 判断当前窗口是否已按相同密度应用这组外观。 */
     fun matches(settings: DialogAppearance, density: Float): Boolean =
         mSettings == settings && mDensity == density
 
+    /** 在原生窗口更新完成后保存实际应用的参数。 */
     fun record(settings: DialogAppearance, density: Float) {
         mSettings = settings
         mDensity = density
     }
 
+    /** 使缓存失效，确保下次挂载时重新设置窗口属性。 */
     fun clear() {
         mSettings = null
         mDensity = Float.NaN

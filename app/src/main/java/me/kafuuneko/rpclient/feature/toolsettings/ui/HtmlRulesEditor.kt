@@ -213,6 +213,7 @@ private fun RuleInput(
     hint: String,
     onChange: (String) -> Unit,
 ) {
+    // 选择器中的空格可能改变匹配范围，原样保留用户输入。
     PageOutlinedTextField(
         value = value,
         onValueChange = onChange,

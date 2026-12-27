@@ -310,13 +310,13 @@
     <string name="extensions_json_size">%d симв.</string>
     <string name="saving">Сохранение…</string>
     <string name="delete_character_title">Удалить персонажа</string>
-    <string name="delete_character_message">Удалить «%s»? Это действие нельзя отменить.</string>
+    <string name="delete_character_message">Удалить «%s»? Общая память персонажей также будет удалена. Это действие нельзя отменить.</string>
     <string name="delete_character_with_chats_title">Связанные чаты</string>
-    <string name="delete_character_with_chats_message">Связанные личные чаты и их сообщения будут удалены навсегда. Персонажи будут удалены из групповых чатов, история которых сохранится.</string>
+    <string name="delete_character_with_chats_message">Связанные личные чаты, сообщения и память этих чатов будут удалены навсегда. Персонажи покинут группы, а их личная память в группах будет удалена. История групповых чатов, общая память групп и личная память других участников сохранятся.</string>
     <string name="delete_character_with_chats_confirm">Всё равно удалить</string>
     <string name="delete_character_failed">Не удалось удалить персонажа</string>
     <string name="delete_character_with_world_book_title">Удалить связанную книгу мира?</string>
-    <string name="delete_character_with_world_book_message">«%1$s» связан с книгой «%2$s». Удалить также эту книгу мира?</string>
+    <string name="delete_character_with_world_book_message">Персонаж «%1$s» и его общая память будут удалены. Удалить также связанную книгу мира «%2$s»?</string>
     <string name="delete_character_and_world_book">Удалить оба</string>
     <string name="delete_character_only">Только персонажа</string>
 
@@ -1373,10 +1373,10 @@
     <string name="batch_import_reading_progress">Чтение: %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Импорт: %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="one">Удалить %1$d выбранного персонажа? Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
-        <item quantity="few">Удалить выбранных персонажей (%1$d)? Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
-        <item quantity="many">Удалить выбранных персонажей (%1$d)? Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
-        <item quantity="other">Удалить выбранных персонажей (%1$d)? Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
+        <item quantity="one">Удалить %1$d выбранного персонажа? Общая память персонажей также будет удалена. Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
+        <item quantity="few">Удалить выбранных персонажей (%1$d)? Общая память персонажей также будет удалена. Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
+        <item quantity="many">Удалить выбранных персонажей (%1$d)? Общая память персонажей также будет удалена. Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
+        <item quantity="other">Удалить выбранных персонажей (%1$d)? Общая память персонажей также будет удалена. Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
     </plurals>
     <plurals name="world_book_batch_delete_message">
         <item quantity="one">Удалить %1$d выбранную книгу мира со всеми записями? Связи с персонажами будут удалены. Это действие нельзя отменить.</item>
@@ -1991,6 +1991,7 @@
     <string name="agent_protocol_failure">Модель вернула некорректный ответ инструмента. Повторите попытку.</string>
     <string name="agent_contract_changed">Во время работы изменилась конфигурация инструмента или модели.</string>
     <string name="agent_tool_execution_failed">Не удалось выполнить инструмент. Повторите попытку.</string>
+    <string name="agent_external_write_check_result">Внешнее действие уже могло быть выполнено. Прежде чем повторить попытку, проверьте результат в соответствующем сервисе.</string>
     <string name="agent_policy_global">Действует во всех чатах с агентом</string>
     <string name="agent_publish_answer">Опубликовать в группе</string>
     <string name="agent_public_answer_invalid">После применения регулярных выражений ответ пустой или слишком длинный. Измените его или ответьте приватно.</string>
@@ -2227,6 +2228,7 @@
     <string name="regex_both">Показ и запрос</string>
     <string name="regex_chain">Действующие правила</string>
     <string name="regex_inactive">Не выполняется</string>
+    <string name="regex_invalid_patterns">Неверные выражения</string>
     <string name="regex_invalid">Ошибка</string>
     <string name="regex_no_match">Нет совпадения</string>
     <string name="regex_save_failed">Не удалось сохранить изменения. Повторите попытку.</string>

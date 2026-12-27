@@ -78,10 +78,21 @@ class LorebookRepository(
     }
 
     /** 批量获取全部世界书及其条目，底层固定为一次主体查询和一次条目查询。 */
-    suspend fun getAllLorebooksWithEntries(): List<LorebookWithEntries> {
+    suspend fun getAllLorebooksWithEntries(): List<LorebookWithEntries> =
+        groupEntries(mLorebookEntryDao::getAllEntries)
+
+    /**
+     * 仅供聊天选择和生成读取，不将兼容归档带入会话。
+     * @return 保留完整搜索、排序和触发字段的只读分组。
+     */
+    suspend fun getChatLorebooks(): List<LorebookWithEntries> =
+        groupEntries(mLorebookEntryDao::getChatEntries)
+
+    /** 在同一份事务快照中组装书目与条目，空书也保留原始位置。 */
+    private suspend fun groupEntries(load: suspend () -> List<LorebookEntry>): List<LorebookWithEntries> {
         return mAppDatabase.withTransaction {
             val lorebooks = mLorebookDao.getAllLorebooks()
-            val entriesByLorebookId = mLorebookEntryDao.getAllEntries()
+            val entriesByLorebookId = load()
                 .groupBy { entry -> entry.lorebookId }
             lorebooks.map { lorebook ->
                 LorebookWithEntries(

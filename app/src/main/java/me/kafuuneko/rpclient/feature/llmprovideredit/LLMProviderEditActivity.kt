@@ -38,6 +38,7 @@ class LLMProviderEditActivity : CoreActivityWithEvent() {
 
         LLMProviderEditLayout(
             uiState = uiState,
+            editorHeaders = mViewModel::customHeadersForEditor,
             emit = { mViewModel.emit(this) },
         )
     }

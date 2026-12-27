@@ -4421,7 +4421,7 @@ class GroupChatViewModel :
         val enabledEntryIds = mGroupChatRepository
             .getSessionLorebookEntryIds(data.session)
             .toSet()
-        val lorebooksWithEntries = mLorebookRepository.getAllLorebooksWithEntries()
+        val lorebooksWithEntries = mLorebookRepository.getChatLorebooks()
         val lorebookGroups = lorebooksWithEntries.map { lorebookWithEntries ->
             val lorebook = lorebookWithEntries.lorebook
             GroupChatLorebookGroupItem(

@@ -310,13 +310,13 @@
     <string name="extensions_json_size">%d caractères</string>
     <string name="saving">Enregistrement…</string>
     <string name="delete_character_title">Supprimer le personnage</string>
-    <string name="delete_character_message">Supprimer “%s” ? Cette action est irréversible.</string>
+    <string name="delete_character_message">Supprimer “%s” ? Les souvenirs généraux des personnages seront également supprimés. Cette action est irréversible.</string>
     <string name="delete_character_with_chats_title">Discussions associées</string>
-    <string name="delete_character_with_chats_message">Les discussions individuelles associées et leurs messages seront définitivement supprimés. Les personnages seront retirés des discussions de groupe, dont l\'historique sera conservé.</string>
+    <string name="delete_character_with_chats_message">Les discussions individuelles associées, leurs messages et leurs souvenirs seront définitivement supprimés. Les personnages quitteront les groupes et y perdront leurs souvenirs privés. Les messages des groupes, les souvenirs partagés et les souvenirs privés des autres membres seront conservés.</string>
     <string name="delete_character_with_chats_confirm">Supprimer quand même</string>
     <string name="delete_character_failed">Impossible de supprimer le personnage</string>
     <string name="delete_character_with_world_book_title">Supprimer le livre d\'univers associé ?</string>
-    <string name="delete_character_with_world_book_message">“%1$s” est associé à “%2$s”. Supprimer également ce livre d\'univers ?</string>
+    <string name="delete_character_with_world_book_message">« %1$s » et ses souvenirs généraux seront supprimés. Supprimer aussi le livre d’univers associé « %2$s » ?</string>
     <string name="delete_character_and_world_book">Supprimer les deux</string>
     <string name="delete_character_only">Personnage uniquement</string>
 
@@ -1367,9 +1367,9 @@
     <string name="batch_import_reading_progress">Lecture : %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Importation : %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="one">Supprimer %1$d personnage sélectionné ? Les livres de monde associés seront conservés. Cette action est irréversible.</item>
-        <item quantity="many">Supprimer les %1$d personnages sélectionnés ? Les livres de monde associés seront conservés. Cette action est irréversible.</item>
-        <item quantity="other">Supprimer les %1$d personnages sélectionnés ? Les livres de monde associés seront conservés. Cette action est irréversible.</item>
+        <item quantity="one">Supprimer %1$d personnage sélectionné ? Les souvenirs généraux des personnages seront également supprimés. Les livres de monde associés seront conservés. Cette action est irréversible.</item>
+        <item quantity="many">Supprimer les %1$d personnages sélectionnés ? Les souvenirs généraux des personnages seront également supprimés. Les livres de monde associés seront conservés. Cette action est irréversible.</item>
+        <item quantity="other">Supprimer les %1$d personnages sélectionnés ? Les souvenirs généraux des personnages seront également supprimés. Les livres de monde associés seront conservés. Cette action est irréversible.</item>
     </plurals>
     <plurals name="world_book_batch_delete_message">
         <item quantity="one">Supprimer %1$d livre de monde sélectionné et toutes ses entrées ? Les liens avec les personnages seront supprimés. Cette action est irréversible.</item>
@@ -1979,6 +1979,7 @@
     <string name="agent_protocol_failure">Le modèle a renvoyé une réponse d’outil invalide. Réessayez.</string>
     <string name="agent_contract_changed">La configuration du modèle ou de l’outil a changé pendant ce tour.</string>
     <string name="agent_tool_execution_failed">L’exécution de l’outil a échoué. Réessayez.</string>
+    <string name="agent_external_write_check_result">L’action externe a peut-être déjà été effectuée. Vérifiez le résultat auprès du service avant de réessayer.</string>
     <string name="agent_policy_global">Actif dans toutes les conversations Agent</string>
     <string name="agent_publish_answer">Publier dans le groupe</string>
     <string name="agent_public_answer_invalid">Après application des expressions régulières, votre réponse est vide ou trop longue. Modifiez-la ou répondez en privé.</string>
@@ -2215,6 +2216,7 @@
     <string name="regex_both">Affichage et prompt</string>
     <string name="regex_chain">Règles effectives</string>
     <string name="regex_inactive">Non exécutable</string>
+    <string name="regex_invalid_patterns">Expressions non valides</string>
     <string name="regex_invalid">Invalide</string>
     <string name="regex_no_match">Aucune correspondance</string>
     <string name="regex_save_failed">Impossible d’enregistrer les modifications. Réessayez.</string>

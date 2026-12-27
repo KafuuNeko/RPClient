@@ -2,9 +2,14 @@ package me.kafuuneko.rpclient.libs.agent.connection.mcp
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import java.io.Closeable
 import java.io.EOFException
 import java.io.IOException
+import java.io.StringReader
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.ProxySelector
@@ -38,6 +43,7 @@ import okhttp3.RequestBody
 import okhttp3.Response
 import okio.BufferedSink
 import okio.BufferedSource
+import okio.utf8Size
 
 internal const val MCP_LIMIT = 1024 * 1024
 internal const val MCP_CALL_RESULT_LIMIT = 8 * 1024 * 1024
@@ -329,7 +335,13 @@ internal class McpTransport(
         private val mScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val mClosed = AtomicBoolean(false)
         private val mEndpointDeferred = CompletableDeferred<HttpUrl>()
-        private val mPending = ConcurrentHashMap<String, CompletableDeferred<JsonObject>>()
+
+        /** 事件流复用同一连接，每个等待方仍须遵守自己请求的响应预算。 */
+        private class PendingResponse(val maxBytes: Int) {
+            val result = CompletableDeferred<JsonObject>()
+        }
+
+        private val mPending = ConcurrentHashMap<String, PendingResponse>()
         private var mStreamCall: Call? = null
 
         /** 当前会话是否仍处于可收发状态。 */
@@ -398,7 +410,7 @@ internal class McpTransport(
             val postUrl = mEndpointDeferred.await()
             val isRequest = message.has("id") && message.has("method")
             val idKey = if (isRequest) canonicalIdKey(message["id"]) else null
-            val pending = if (idKey != null) CompletableDeferred<JsonObject>() else null
+            val pending = if (idKey != null) PendingResponse(maxResponseBytes) else null
             if (idKey != null && pending != null) {
                 mPending[idKey] = pending
                 // 写入等待表后复核关闭标记，消除与断流清理之间的竞态窗口。
@@ -424,7 +436,7 @@ internal class McpTransport(
                     mPending.remove(idKey)
                     return McpResponse(message = directResponse, session = null)
                 }
-                val incoming = requireNotNull(pending).await()
+                val incoming = requireNotNull(pending).result.await()
                 validateRpcResponseEnvelope(incoming, message["id"])
                 return McpResponse(message = incoming, session = null)
             } catch (error: IOException) {
@@ -472,6 +484,8 @@ internal class McpTransport(
             }
             // 按行持续解析 SSE 帧，首个 endpoint 事件确定 POST 目标，message 帧按 ID 派发。
             val data = StringBuilder()
+            var dataBytes = 0L
+            var hasData = false
             var event = ""
             var firstLine = true
             while (!mClosed.get()) {
@@ -486,28 +500,38 @@ internal class McpTransport(
                 when {
                     line.startsWith(":") -> Unit
                     line.startsWith("event:") -> event = line.substringAfter(':').trim()
-                    line.startsWith("data:") -> {
-                        val chunk = line.substringAfter(':').removePrefix(" ")
-                        if (data.length + chunk.length + 1 > MCP_CALL_RESULT_LIMIT) {
+                    line == "data" || line.startsWith("data:") -> {
+                        val chunk = line.substringAfter(':', "").removePrefix(" ")
+                        // 空的 data 行也贡献一个换行，累计值只计算相邻片段间的分隔符。
+                        dataBytes += chunk.utf8Size() + if (hasData) 1 else 0
+                        if (dataBytes > MCP_CALL_RESULT_LIMIT) {
                             throw McpException(McpErrorCode.CatalogLimitExceeded)
                         }
-                        if (data.isNotEmpty()) data.append('\n')
+                        if (hasData) data.append('\n')
                         data.append(chunk)
+                        hasData = true
                     }
 
                     line.isEmpty() -> {
-                        dispatchSseEvent(event = event, payload = data.toString())
+                        dispatchSseEvent(
+                            event = event,
+                            payload = data.toString(),
+                            bytes = dataBytes
+                        )
                         data.clear()
+                        dataBytes = 0L
+                        hasData = false
                         event = ""
                     }
                 }
             }
             if (data.isNotEmpty()) {
-                dispatchSseEvent(event = event, payload = data.toString())
+                dispatchSseEvent(event = event, payload = data.toString(), bytes = dataBytes)
             }
         }
 
-        private fun dispatchSseEvent(event: String, payload: String) {
+        /** 共享事件流中只让对应请求接收超限或协议错误，无法定位的消息不影响其他等待方。 */
+        private fun dispatchSseEvent(event: String, payload: String, bytes: Long) {
             if (payload.isBlank()) return
             if (event == "endpoint") {
                 // 解析相对或绝对 POST 地址并强制校验与初始 SSE 地址同源。
@@ -520,20 +544,55 @@ internal class McpTransport(
                 return
             }
             if (event !in setOf("", "message")) return
-            val parsed = runCatching {
-                AgentJson.parse(
-                    raw = payload,
-                    maxBytes = MCP_CALL_RESULT_LIMIT,
-                    maxDepth = 48
-                ).asJsonObject
-            }.getOrNull() ?: return
+            val parsed = try {
+                parseSseMessage(payload, MCP_CALL_RESULT_LIMIT)
+            } catch (error: McpException) {
+                val id = rejectedResponseId(payload) ?: return
+                mPending.remove(id)?.result?.completeExceptionally(error)
+                return
+            }
             if (parsed.has("method") && parsed.has("id")) {
                 mScope.launch { mOnRequest(parsed) }
             } else if (!parsed.has("method") && parsed.has("id")) {
                 val idKey = canonicalIdKey(parsed["id"])
-                mPending.remove(idKey)?.complete(parsed)
+                val pending = mPending.remove(idKey) ?: return
+                if (bytes > pending.maxBytes) {
+                    pending.result.completeExceptionally(McpException(McpErrorCode.CatalogLimitExceeded))
+                } else {
+                    pending.result.complete(parsed)
+                }
             }
         }
+
+        /**
+         * 严格解析拒绝超深结果后，仅扫描顶层标识来结束等待，绝不返回未校验的结果。
+         * 通知、服务端请求、重复标识或不完整的 JSON 均不能归属到客户端请求。
+         */
+        private fun rejectedResponseId(payload: String): String? = runCatching {
+            JsonReader(StringReader(payload)).use { reader ->
+                reader.strictness = Strictness.STRICT
+                reader.beginObject()
+                var id: String? = null
+                while (reader.hasNext()) {
+                    // 跳过载荷，不为超深或过宽的结果再次构建 JSON 树。
+                    when (reader.nextName()) {
+                        "method" -> return null
+                        "id" -> {
+                            if (id != null) return null
+                            id = when (reader.peek()) {
+                                JsonToken.NUMBER -> reader.nextString()
+                                JsonToken.STRING -> canonicalIdKey(JsonPrimitive(reader.nextString()))
+                                else -> return null
+                            }
+                        }
+
+                        else -> reader.skipValue()
+                    }
+                }
+                reader.endObject()
+                id.takeIf { reader.peek() == JsonToken.END_DOCUMENT }
+            }
+        }.getOrNull()
 
         /**
          * 向协商出的 SSE 端点提交消息，取消时同步终止底层调用。
@@ -620,7 +679,7 @@ internal class McpTransport(
                 mEndpointDeferred.completeExceptionally(error)
             }
             mPending.keys.toList().forEach { key ->
-                mPending.remove(key)?.completeExceptionally(error)
+                mPending.remove(key)?.result?.completeExceptionally(error)
             }
         }
     }
@@ -810,15 +869,7 @@ internal class McpTransport(
         ): JsonObject? {
             // 先按协议安全解析完整事件帧，将非法 JSON 或非对象载荷统一映射为协议错误。
             if (payload.isBlank() || event !in setOf("", "message")) return null
-            val parsed = runCatching {
-                AgentJson.parse(raw = payload, maxBytes = maxBytes, maxDepth = 48)
-            }.getOrElse { error ->
-                throw McpException(code = McpErrorCode.ProtocolError, cause = error)
-            }
-            if (!parsed.isJsonObject) {
-                throw McpException(McpErrorCode.ProtocolError)
-            }
-            val value = parsed.asJsonObject
+            val value = parseSseMessage(payload, maxBytes)
             if (value.has("method") && value.has("id")) {
                 onRequest(value)
                 return null
@@ -863,6 +914,12 @@ internal class McpTransport(
 
         private fun canonicalIdKey(id: JsonElement?): String =
             if (id == null) "" else AgentJson.canonical(id)
+
+        private fun parseSseMessage(payload: String, maxBytes: Int): JsonObject = try {
+            AgentJson.parse(raw = payload, maxBytes = maxBytes, maxDepth = 48).asJsonObject
+        } catch (error: Exception) {
+            throw McpException(code = McpErrorCode.ProtocolError, cause = error)
+        }
 
         private fun mapTransportError(error: IOException): IOException = when (error) {
             is McpHttpError -> error

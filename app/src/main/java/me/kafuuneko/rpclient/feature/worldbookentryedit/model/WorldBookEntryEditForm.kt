@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.worldbookentryedit.model
 
 import com.google.gson.Gson
+import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.model.strategy
@@ -99,7 +100,41 @@ data class WorldBookEntryEditForm(
     val isNew: Boolean
         get() = id == 0L
 
+    // 未完成输入时保持编辑器原有的默认选择，不覆盖文本草稿。
+    internal val currentRole get() = role.trim().toIntOrNull() ?: LorebookEntry.ROLE_SYSTEM
+    internal val currentLogic
+        get() = selectiveLogic.trim().toIntOrNull() ?: LorebookEntry.LOGIC_AND_ANY
+    internal val currentPosition
+        get() = position.trim().toIntOrNull() ?: LorebookEntry.POSITION_AT_DEPTH
+    internal val roleLabel
+        get() = roles.firstOrNull { it.first == currentRole }?.second ?: R.string.role_system
+    internal val showOutlet get() = position.trim() == LorebookEntry.POSITION_OUTLET.toString()
+
     companion object {
+        internal val roles = listOf(
+            LorebookEntry.ROLE_SYSTEM to R.string.role_system,
+            LorebookEntry.ROLE_USER to R.string.role_user,
+            LorebookEntry.ROLE_ASSISTANT to R.string.role_assistant,
+        )
+
+        internal val logicOptions = listOf(
+            LorebookEntry.LOGIC_AND_ANY to R.string.logic_and_any,
+            LorebookEntry.LOGIC_AND_ALL to R.string.logic_and_all,
+            LorebookEntry.LOGIC_NOT_ANY to R.string.logic_not_any,
+            LorebookEntry.LOGIC_NOT_ALL to R.string.logic_not_all,
+        )
+
+        internal val positions = listOf(
+            LorebookEntry.POSITION_AT_DEPTH to R.string.position_at_depth,
+            LorebookEntry.POSITION_BEFORE to R.string.position_before_char,
+            LorebookEntry.POSITION_AFTER to R.string.position_after_char,
+            LorebookEntry.POSITION_AN_TOP to R.string.position_an_top,
+            LorebookEntry.POSITION_AN_BOTTOM to R.string.position_an_bottom,
+            LorebookEntry.POSITION_EXAMPLE_TOP to R.string.position_example_top,
+            LorebookEntry.POSITION_EXAMPLE_BOTTOM to R.string.position_example_bottom,
+            LorebookEntry.POSITION_OUTLET to R.string.position_outlet,
+        )
+
         /** 回填原始关键词和策略，隐藏面板不清空字段。 */
         fun from(entry: LorebookEntry): WorldBookEntryEditForm {
             // 同时保留不可见的扩展字段供导出使用。

@@ -31,6 +31,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
 import me.kafuuneko.rpclient.libs.room.entity.McpConnection
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
+import okhttp3.Headers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -362,6 +363,67 @@ class McpClientTest {
                 server.stop(0)
             }
         }
+
+    /** 旧式多行事件按 UTF-8 字节核对每个请求的预算，深度错误要唤醒等待方。 */
+    @Test
+    fun legacySseChecksEachResponseBudgetAndTerminatesInvalidFrames(): Unit = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val workers = Executors.newCachedThreadPool()
+        server.executor = workers
+        val release = CountDownLatch(1)
+        val stream = CompletableDeferred<OutputStream>()
+        server.createContext("/events") { exchange ->
+            exchange.responseHeaders.add("Content-Type", "text/event-stream")
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.use { out ->
+                stream.complete(out)
+                out.write("event: endpoint\ndata: /post\n\n".toByteArray())
+                out.flush()
+                release.await(10, TimeUnit.SECONDS)
+            }
+        }
+        // 分两行发送中文结果，穿插畸形通知和超深响应，验证错误仅影响对应的请求。
+        server.createContext("/post") { exchange ->
+            exchange.use {
+                val id = AgentJson.parse(
+                    it.requestBody.bufferedReader().readText()
+                ).asJsonObject["id"].asInt
+                it.sendResponseHeaders(202, -1)
+                val result =
+                    if (id == 3) "[".repeat(55) + "]".repeat(55) else """{"text":"${"界".repeat(32)}"}"""
+                val event = "data: {\"jsonrpc\":\"2.0\",\"id\":$id,\ndata: \"result\":$result}\n\n"
+                val out = runBlocking { stream.await() }
+                if (id == 2) out.write("data: {broken\n\n".toByteArray())
+                out.write(event.toByteArray())
+                out.flush()
+            }
+        }
+        server.start()
+        try {
+            val binding = McpEndpoint.binding(
+                url = "http://127.0.0.1:${server.address.port}/events",
+                bearer = "", custom = "", transport = McpTransportType.LegacySse,
+            )
+            McpTransport(McpEndpoint.decode(binding)).openSseSession().use { session ->
+                suspend fun request(id: Int, limit: Int) = session.send(
+                    message = jsonObject("jsonrpc" to "2.0", "method" to "tools/list", "id" to id),
+                    headers = Headers.Builder().build(), maxResponseBytes = limit,
+                )
+
+                val limited = runCatching { request(1, 96) }.exceptionOrNull()
+                assertEquals(McpErrorCode.CatalogLimitExceeded, (limited as? McpException)?.code)
+                assertEquals(2, request(2, 256).message?.get("id")?.asInt)
+                val rejected =
+                    withTimeoutOrNull(3000) { runCatching { request(3, 256) }.exceptionOrNull() }
+                assertEquals(McpErrorCode.ProtocolError, (rejected as? McpException)?.code)
+                assertEquals(4, request(4, 256).message?.get("id")?.asInt)
+            }
+        } finally {
+            release.countDown()
+            server.stop(0)
+            workers.shutdownNow()
+        }
+    }
 
     /** 验证旧版 SSE 等待 endpoint 超时抛出结构化超时异常，而外部取消仍保持协程取消语义。 */
     @Test

@@ -62,6 +62,24 @@ interface LorebookEntryDao : MutableDao<LorebookEntry> {
     )
     suspend fun getAllEntries(): List<LorebookEntry>
 
+    /**
+     * 会话选择器和生成只读取运行字段，避免把两份归档 JSON 一起装进 CursorWindow。
+     * @return 按书和条目排序的只读投影。空归档仅用于适配现有触发规则，禁止用于编辑或导出。
+     */
+    @Query(
+        """
+        SELECT id, lorebookId, name, keywords, secondaryKeywords, constant, `order`, depth,
+               category, content, disabled, position, role, probability, ignoreBudget, scanDepth,
+               selectiveLogic, matchWholeWords, caseSensitive, useGroupScoring, `group`,
+               groupOverride, groupWeight, preventRecursion, delayUntilRecursion, sticky, cooldown,
+               delay, outletName, triggers, matchPersonaDescription, matchCharacterDescription,
+               matchCharacterPersonality, matchCharacterDepthPrompt, matchScenario, matchCreatorNotes,
+               '{}' AS extensionsJson, '{}' AS rawJson, vectorized
+        FROM lorebook_entries ORDER BY lorebookId ASC, `order` ASC, id ASC
+        """
+    )
+    suspend fun getChatEntries(): List<LorebookEntry>
+
     /** 一次聚合所有世界书的条目数量，避免列表页对每本世界书发起独立查询。 */
     @Query(
         "SELECT lorebookId, COUNT(*) AS count FROM lorebook_entries " +

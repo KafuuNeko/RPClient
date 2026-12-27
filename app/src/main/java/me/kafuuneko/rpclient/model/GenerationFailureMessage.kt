@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.model
 import android.content.Context
 import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentExternalWriteFailure
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
 import me.kafuuneko.rpclient.libs.llm.LLMProviderRequestException
@@ -40,6 +41,15 @@ internal fun Throwable.toGenerationFailurePresentation(
     context: Context,
     @StringRes fallbackMessageResId: Int,
 ): GenerationFailurePresentation? {
+    // 只替换会引导重新执行工具的操作，保留契约变更与模型配置等已有指引。
+    if (this is AgentExternalWriteFailure) {
+        val original = failure.toGenerationFailurePresentation(context, fallbackMessageResId)
+        if (original?.action != GenerationFailureAction.Retry) return original
+        return GenerationFailurePresentation(
+            message = context.getString(R.string.agent_external_write_check_result),
+            modelSettingsGuide = null,
+        )
+    }
     val failure = classifyGenerationFailure(this) ?: return null
     // 仅从已知异常包装读取厂商显示名与网络提示条件，避免展示原始异常详情。
     val providerName = when (this) {

@@ -159,12 +159,12 @@ internal class McpClient(
             }
         }
         val prompts = if (includeAuxiliary && handshakeInfo.capabilities.prompts) {
-            runCatching { listPrompts() }.getOrElse { JsonArray() }
+            optionalCatalog { listPrompts() }
         } else {
             JsonArray()
         }
         val resources = if (includeAuxiliary && handshakeInfo.capabilities.resources) {
-            runCatching { listResources() }.getOrElse { JsonArray() }
+            optionalCatalog { listResources() }
         } else {
             JsonArray()
         }
@@ -321,6 +321,15 @@ internal class McpClient(
             jsonObject("jsonrpc" to "2.0", "method" to "notifications/initialized"),
             headers("notifications/initialized"),
         )
+    }
+
+    /** 辅助目录不可用时仍允许刷新工具，取消和超时必须交还上层处理。 */
+    private suspend fun optionalCatalog(fetch: suspend () -> JsonArray): JsonArray = try {
+        fetch()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: IOException) {
+        JsonArray()
     }
 
     private suspend fun listPrompts(): JsonArray {

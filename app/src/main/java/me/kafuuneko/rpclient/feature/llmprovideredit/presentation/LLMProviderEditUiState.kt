@@ -137,7 +137,7 @@ sealed class LLMProviderEditDialogState {
 
     data object ApiKeyEditor : LLMProviderEditDialogState()
 
-    data class CustomHeadersEditor(val initialValue: String = "") : LLMProviderEditDialogState()
+    data object CustomHeadersEditor : LLMProviderEditDialogState()
 
     data class RequestBodyPatchEditor(val initialValue: String) : LLMProviderEditDialogState()
 

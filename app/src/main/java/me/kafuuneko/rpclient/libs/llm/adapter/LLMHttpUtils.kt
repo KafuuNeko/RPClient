@@ -132,7 +132,7 @@ internal fun OkHttpClient.streamLines(
         }
         try {
             val response = withCancellableNetworkIo { call.execute() }
-            response.use { response ->
+            try {
                 val body = response.body ?: throw LLMEmptyResponseException()
                 if (!response.isSuccessful) {
                     val errorBody = withCancellableNetworkIo { body.string() }
@@ -145,6 +145,11 @@ internal fun OkHttpClient.streamLines(
                 while (true) {
                     val line = withCancellableNetworkIo { body.source().readUtf8Line() } ?: break
                     emit(line)
+                }
+            } finally {
+                // 收集方可能在主线程提前停止。只保护关闭和日志落盘，网络读取仍可随时取消。
+                withContext(NonCancellable) {
+                    withContext(Dispatchers.IO) { response.close() }
                 }
             }
         } finally {
@@ -313,9 +318,11 @@ internal sealed class LLMProviderStreamPart {
  * - 流在推理阶段结束时统一补齐闭合标签。
  */
 internal class LLMStreamPartMapper(
-    private val includeReasoningInContent: Boolean,
-    private val captureReasoning: Boolean
+    includeReasoningInContent: Boolean,
+    captureReasoning: Boolean
 ) {
+    private val mIncludeReasoningInContent = includeReasoningInContent
+    private val mCaptureReasoning = captureReasoning
     private var mIsThinking = false
     private val mPendingBlankReasoning = StringBuilder()
     private var mUsage: LLMUsage? = null
@@ -362,7 +369,7 @@ internal class LLMStreamPartMapper(
     ): List<LLMStreamEvent> {
         if (part.content.isEmpty()) return emptyList()
         // 合并模式遇到有效推理才打开思考块，避免仅有空白的响应通过非空校验。
-        if (includeReasoningInContent) {
+        if (mIncludeReasoningInContent) {
             if (!mIsThinking && part.content.isBlank()) {
                 mPendingBlankReasoning.append(part.content)
                 return emptyList()
@@ -384,7 +391,7 @@ internal class LLMStreamPartMapper(
             )
         }
         // 独立推理事件保留所有分片，包括结构化捕获所需的纯空白分片。
-        if (!captureReasoning) return emptyList()
+        if (!mCaptureReasoning) return emptyList()
         return listOf(
             element = LLMStreamEvent.ReasoningDelta(
                 content = part.content,

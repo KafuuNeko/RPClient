@@ -870,7 +870,11 @@ private fun RegexGroupScriptsScreen(
                                         ),
                                     )
                                 },
-                                label = "${stringResource(R.string.enabled)} ($enabledCount)",
+                                label = stringResource(
+                                    R.string.indexed_label,
+                                    stringResource(R.string.enabled),
+                                    enabledCount
+                                ),
                             )
                             AppFilterChip(
                                 selected = state.scriptFilter == RegexScriptFilter.Disabled,
@@ -881,7 +885,11 @@ private fun RegexGroupScriptsScreen(
                                         ),
                                     )
                                 },
-                                label = "${stringResource(R.string.disabled)} ($disabledCount)",
+                                label = stringResource(
+                                    R.string.indexed_label,
+                                    stringResource(R.string.disabled),
+                                    disabledCount
+                                ),
                             )
                         }
                     }

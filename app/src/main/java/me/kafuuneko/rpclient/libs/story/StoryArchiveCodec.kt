@@ -10,18 +10,27 @@ import me.kafuuneko.rpclient.libs.defaults.DefaultNames
 
 /** `.rpstory.json` 的稳定 V2 编解码器，同时兼容缺少章节引导的历史归档。 */
 class StoryArchiveCodec(private val mGson: Gson) {
+    /** 校验故事及关联提示后生成当前版本的归档文本。 */
     fun encode(archive: StoryArchive): String {
         validateArchive(archive)
         return mGson.toJson(archive)
     }
 
+    /** 校验后直接写入调用方提供的输出流，流的关闭由调用方负责。 */
     fun encode(archive: StoryArchive, writer: Writer) {
         validateArchive(archive)
         mGson.toJson(archive, writer)
     }
 
+    /** 文本导入与文件导入共享归档兼容规则。 */
     fun decode(json: String): StoryArchive = decode(json.reader())
 
+    /**
+     * 读取支持的历史版本或当前版本，统一校验转换后的故事结构。
+     * @param reader 由调用方管理的归档输入流。
+     * @return 可用于导入的当前版本故事归档。
+     * @throws IllegalArgumentException 格式、版本或内容校验失败。
+     */
     fun decode(reader: Reader): StoryArchive {
         val root = runCatching { JsonParser.parseReader(reader).asJsonObject }
             .getOrElse { throw IllegalArgumentException("Invalid story archive") }
@@ -32,6 +41,7 @@ class StoryArchiveCodec(private val mGson: Gson) {
         require(version == LEGACY_VERSION || version == StoryArchive.VERSION) {
             "Unsupported story archive version"
         }
+        // 旧版仅需转换故事正文结构，关联角色和世界书提示沿用相同的读取规则。
         val archive = StoryArchive(
             story = when (version) {
                 LEGACY_VERSION -> decodeLegacyStory(root.requiredObject("story"))

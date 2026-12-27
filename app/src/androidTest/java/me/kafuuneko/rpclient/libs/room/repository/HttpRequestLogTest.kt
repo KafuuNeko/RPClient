@@ -5,7 +5,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.net.UnknownHostException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.createAppModules
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.AgentHttpServer
@@ -18,6 +21,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpClient
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpEndpoint
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.llm.LLMClientFactory
+import me.kafuuneko.rpclient.libs.llm.adapter.streamLines
 import me.kafuuneko.rpclient.libs.llm.embedding.EmbeddingClient
 import me.kafuuneko.rpclient.libs.llm.embedding.embeddingHeaders
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
@@ -146,6 +150,31 @@ class HttpRequestLogTest {
             mLogs.clear()
             assertTrue(mLogs.page(Long.MAX_VALUE, 10).isEmpty())
             assertEquals(raw, modelLogs.getLogOverviews(200, 10, 0).single().responsePreview)
+        }
+    }
+
+    /** 主线程收集方在终态行提前返回时，关闭动作仍须把最后一块日志和耗时写入 Room。 */
+    @Test
+    fun mainCollectorClosesStreamWithCompleteLog(): Unit = runBlocking {
+        val first = "data: start\n\n"
+        val last = "data: done\n"
+        AgentHttpServer { _, _ ->
+            AgentHttpServer.Reply(
+                body = last,
+                firstFrame = first,
+                delayMillis = 150,
+                stream = true,
+                hold = true,
+            )
+        }.use { server ->
+            // 故意不等 EOF，让首帧与尾段分别经过记录器的即时写入和关闭收尾。
+            val request = Request.Builder().url(server.baseUrl).post("{}".toRequestBody()).build()
+            withContext(Dispatchers.Main) {
+                mClient.streamLines(request).first { it == last.trimEnd() }
+            }
+            val row = mLogs.page(Long.MAX_VALUE, 10).single()
+            assertNotNull(row.durationMillis)
+            assertEquals(first + last, mLogs.detail(row.id, true, 0).body)
         }
     }
 

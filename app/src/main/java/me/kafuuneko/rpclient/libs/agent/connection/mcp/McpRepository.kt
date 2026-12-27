@@ -475,30 +475,14 @@ class McpRepository(
             currentCoroutineContext().ensureActive()
             try {
                 val terminal = client.call(tool, args)
-                runCatching { client.result(tool = tool, terminal = terminal) }.getOrElse {
-                    if (it is CancellationException) throw it
-                    ToolResult.RecoverableError(
-                        code = "mcp_invalid_result",
-                        confirmedTerminal = true,
-                    )
-                }
+                // 只有协议明确报告失败时才允许模型修正后再调用。回执校验失败由执行器保留为未知结果。
+                client.result(tool = tool, terminal = terminal)
             } catch (error: McpRpcError) {
                 ToolResult.RecoverableError(
                     code = "mcp_rpc_error",
                     hint = error.code.toString(),
                     confirmedTerminal = true,
                 )
-            } catch (error: McpException) {
-                // HTTP 200 终态响应体积超过本机读取上限时转为可恢复终态错误，避免误判为状态未知。
-                if (error.code == McpErrorCode.CatalogLimitExceeded) {
-                    ToolResult.RecoverableError(
-                        code = "mcp_result_too_large",
-                        confirmedTerminal = true,
-                    )
-                } else {
-                    evictClient(ref, client)
-                    return@operation ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)
-                }
             } catch (_: IOException) {
                 evictClient(ref, client)
                 return@operation ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)
@@ -530,14 +514,17 @@ class McpRepository(
         }
     }
 
+    /** 核准前试算和实际核准必须使用完全相同的工具集合。 */
+    private fun CompiledCatalog.approvalDigests(): Set<String> =
+        contracts.mapTo(linkedSetOf()) { it.definition.configurationDigest }
+
     /** 将当前本机快照中的全部兼容工具指纹写入已核准列表，供启用或手动核准复用。 */
     private suspend fun approveSnapshot(row: McpConnection) = withContext(NonCancellable) {
         val catalog = cached(row) ?: throw McpException(McpErrorCode.ProtocolError)
         val ref = row.credentialRef ?: throw McpException(McpErrorCode.ProtocolError)
         if (binding(row) == null) throw McpException(McpErrorCode.ProtocolError)
         val raw = readSnapshot(ref) ?: throw McpException(McpErrorCode.ProtocolError)
-        val approved =
-            catalog.contracts.mapTo(linkedSetOf()) { it.definition.configurationDigest }
+        val approved = catalog.approvalDigests()
         writeSnapshot(ref = ref, raw = raw, approvedDigests = approved)
         mSnapshots[ref] = catalog.copy(approvedDigests = approved)
     }
@@ -652,7 +639,12 @@ class McpRepository(
                                         throw McpException(McpErrorCode.ConnectionMissing)
                                     }
                                     val approved = cached(latest)?.approvedDigests.orEmpty()
-                                    writeSnapshot(ref = ref, raw = raw, approvedDigests = approved)
+                                    writeSnapshot(
+                                        ref = ref,
+                                        raw = raw,
+                                        approvedDigests = approved,
+                                        availableDigests = catalog.approvalDigests(),
+                                    )
                                     mClients.remove(ref)?.close()
                                     if (endpoint.transport == McpTransportType.StreamableHttp) {
                                         mClients[ref] = client
@@ -746,15 +738,31 @@ class McpRepository(
         return AtomicFile(File(mDirectory, ref))
     }
 
-    private fun writeSnapshot(ref: String, raw: JsonObject, approvedDigests: Set<String>) {
+    /**
+     * 在替换可用文件前，用读回时的同一组限制检查最终目录。
+     * @param ref 绑定本机连接的快照标识。
+     * @param raw 已合并辅助信息的目录。
+     * @param approvedDigests 本次实际保存的核准范围。
+     * @param availableDigests 用户以后选择全部核准时的指纹，仅供容量试算。
+     */
+    private fun writeSnapshot(
+        ref: String,
+        raw: JsonObject,
+        approvedDigests: Set<String>,
+        availableDigests: Set<String> = approvedDigests,
+    ) {
+        // 指纹长度固定，全部核准扩大列表时才需要额外校验。试算不修改实际授权。
+        if (availableDigests.size > approvedDigests.size) {
+            checkedSnapshot(raw, availableDigests)
+        }
+        val bytes = checkedSnapshot(raw, approvedDigests)
         check(mDirectory.isDirectory || mDirectory.mkdirs()) {
             "Failed to create MCP catalog directory"
         }
         val target = snapshotFile(ref)
-        raw.add(APPROVED_TOOL_DIGESTS, JsonArray().apply { approvedDigests.forEach { add(it) } })
         val stream = target.startWrite()
         try {
-            stream.write(raw.toString().toByteArray(Charsets.UTF_8))
+            stream.write(bytes)
             target.finishWrite(stream)
         } catch (error: Exception) {
             target.failWrite(stream)
@@ -762,13 +770,29 @@ class McpRepository(
         }
     }
 
+    /** 只复制根对象，让提示词、资源与核准列表一起接受字节数、深度和节点上限检查。 */
+    private fun checkedSnapshot(raw: JsonObject, approved: Set<String>): ByteArray {
+        val text = JsonObject().apply {
+            raw.entrySet().forEach { (key, value) -> add(key, value) }
+            add(APPROVED_TOOL_DIGESTS, JsonArray().apply { approved.forEach { add(it) } })
+        }.toString()
+        try {
+            parseSnapshot(text)
+        } catch (error: IllegalArgumentException) {
+            throw McpException(code = McpErrorCode.CatalogLimitExceeded, cause = error)
+        }
+        return text.toByteArray(Charsets.UTF_8)
+    }
+
+    private fun parseSnapshot(text: String): JsonObject = AgentJson.parse(
+        raw = text,
+        maxBytes = MCP_LIMIT + 4096 + MAX_APPROVAL_BYTES,
+        maxDepth = 48
+    ).asJsonObject
+
     private fun readSnapshot(ref: String): JsonObject? = runCatching {
         val text = snapshotFile(ref).openRead().bufferedReader().use { it.readText() }
-        AgentJson.parse(
-            raw = text,
-            maxBytes = MCP_LIMIT + 4096 + MAX_APPROVAL_BYTES,
-            maxDepth = 48
-        ).asJsonObject
+        parseSnapshot(text)
     }.getOrNull()
 
     private fun mergeCachedAuxiliary(ref: String, fetched: JsonObject): JsonObject {

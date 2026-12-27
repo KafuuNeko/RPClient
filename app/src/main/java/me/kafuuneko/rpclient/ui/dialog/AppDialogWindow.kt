@@ -358,6 +358,7 @@ private fun resolveDialogAvailableHeight(
 ): Int? {
     if (!decorFitsSystemWindows) return null
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        // 使用窗口边界避开内容尚未完成测量时的临时高度。
         val metrics = window.windowManager.currentWindowMetrics
         val insets = metrics.windowInsets.getInsets(
             WindowInsets.Type.systemBars() or
@@ -388,6 +389,7 @@ internal fun resolveDialogContentMaxHeight(
 ): Int {
     val verticalInset = insetPixels.coerceAtLeast(0)
     if (availableHeight != null && availableHeight > 0) {
+        // 父约束可能已含外边距，只从原始窗口可用高度扣除一次。
         val insetLimit = (availableHeight - verticalInset).coerceAtLeast(0)
         return if (constraints.hasBoundedHeight) {
             minOf(constraints.maxHeight, insetLimit)

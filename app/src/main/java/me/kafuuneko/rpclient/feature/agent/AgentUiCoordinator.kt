@@ -30,6 +30,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
 import me.kafuuneko.rpclient.libs.regex.RegexMessageSource
 import me.kafuuneko.rpclient.libs.room.entity.AgentRun
+import me.kafuuneko.rpclient.libs.room.entity.EXTERNAL_WRITE_DISPATCHED
 import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
@@ -356,7 +357,8 @@ class AgentUiCoordinator(
 
     /**
      * 持久化清理已被前台失败弹窗承接且无工具调用的孤儿失败运行，避免用户重进页面后再次看到重复卡片。
-     * - 仅当最新运行未绑定正文、处于失败态且未调用任何工具时清理；含工具调用的失败记录保留供回溯。
+     * - 仅当最新运行未绑定正文、处于失败态且没有工具调用时触发。
+     * - 同时清理同会话更早的未绑定正文的终态异常运行及其调用记录，避免旧卡重新出现。
      *
      * @param conversation 当前单聊或群聊的唯一标识。
      */
@@ -389,6 +391,7 @@ class AgentUiCoordinator(
         val invocations = mRuns.invocations(runId)
         val hasImportantSideEffect = invocations.any { invocation ->
             invocation.state == ToolInvocationState.UnknownOutcome
+                || invocation.writeDisposition == EXTERNAL_WRITE_DISPATCHED
                 || invocation.writeDisposition == ToolWriteDisposition.Committed.name
                 || invocation.proposalOutcome == ProposalOutcome.Applied.name
         }

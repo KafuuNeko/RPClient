@@ -1711,30 +1711,58 @@ private fun ImportStatsSummaryCard(stats: RegexImportStats) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (stats.enabledCount > 0) {
-                    RpTagPill(text = "${stringResource(R.string.enabled)} ${stats.enabledCount}")
+                    RpTagPill(
+                        text = stringResource(
+                            R.string.indexed_label,
+                            stringResource(R.string.enabled),
+                            stats.enabledCount
+                        )
+                    )
                 }
                 if (stats.disabledCount > 0) {
-                    RpMetaPill(text = "${stringResource(R.string.disabled)} ${stats.disabledCount}")
+                    RpMetaPill(
+                        text = stringResource(
+                            R.string.indexed_label,
+                            stringResource(R.string.disabled),
+                            stats.disabledCount
+                        )
+                    )
                 }
                 if (stats.macroCount > 0) {
                     RpMetaPill(
-                        text = "${stringResource(R.string.regex_find_macro_mode)} ${stats.macroCount}",
+                        text = stringResource(
+                            R.string.indexed_label,
+                            stringResource(R.string.regex_find_macro_mode),
+                            stats.macroCount
+                        ),
                     )
                 }
                 if (stats.inactiveCount > 0) {
                     RpMetaPill(
-                        text = "${stringResource(R.string.regex_inactive)} ${stats.inactiveCount}",
+                        text = stringResource(
+                            R.string.indexed_label,
+                            stringResource(R.string.regex_inactive),
+                            stats.inactiveCount
+                        ),
                     )
                 }
                 // 表达式校验失败与文件条目解析失败分开提示。
                 if (stats.invalidPatternCount > 0) {
                     RpMetaPill(
-                        text = "${stringResource(R.string.regex_pattern_invalid)} ${stats.invalidPatternCount}",
+                        text = stringResource(
+                            R.string.indexed_label,
+                            stringResource(R.string.regex_invalid_patterns),
+                            stats.invalidPatternCount
+                        ),
                     )
                 }
                 if (stats.invalidEntryCount > 0) {
                     RpMetaPill(
-                        text = "${stringResource(R.string.regex_invalid)} ${stats.invalidEntryCount}",
+                        text = stringResource(
+                            R.string.indexed_label,
+                            stringResource(R.string.regex_invalid),
+                            stats.invalidEntryCount
+                        ),
                     )
                 }
             }

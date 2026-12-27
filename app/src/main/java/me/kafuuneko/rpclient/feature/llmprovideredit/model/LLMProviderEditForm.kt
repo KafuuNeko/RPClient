@@ -51,8 +51,8 @@ data class LLMProviderEditForm(
     val hasExistingCustomHeaders: Boolean = false,
     /** 自定义请求头保留、替换或清除的编辑状态。 */
     val customHeadersEditMode: CredentialEditMode = CredentialEditMode.KeepExisting,
-    /** 用户配置的自定义请求头 JSON，仅在受控业务层解析。 */
-    val customHeadersJson: String = "",
+    /** 只包含字段名和统一掩码，绝不用于发送请求。 */
+    val customHeadersPreview: String = "",
     /** 合并到协议请求体的高级 JSON Patch 配置。 */
     val requestBodyPatchJson: String = "{}",
     /** 控制模型输出随机性的温度参数。 */
@@ -83,9 +83,15 @@ data class LLMProviderEditForm(
     val imageTokenEstimatorType: ImageTokenEstimatorType = ImageTokenEstimatorType.Automatic,
     val isEnabled: Boolean = true
 ) {
-    /** 校验并转换表单；敏感鉴权字段由 ViewModel 在转换时显式提供。 */
+    /**
+     * 校验并转换表单，敏感鉴权字段由 ViewModel 显式提供。
+     * @param apiKey 按用户编辑方式解析的密钥。
+     * @param customHeadersJson 保留、替换或清空后的真实请求头。
+     * @return 可用于连接测试或保存的配置，参数无效时为空。
+     */
     fun toProviderOrNull(
         apiKey: String = "",
+        customHeadersJson: String = "",
     ): LLMProvider? {
         // 先校验生成参数与扩展配置，避免保存不可发送的模型配置。
         // 不支持采样的协议会隐藏输入框，切换前尚未填完的值不能阻塞保存或连接测试。
@@ -169,7 +175,6 @@ fun LLMProviderEditForm.toComparableForm(): LLMProviderEditForm {
         topP = topP.trim(),
         maxTokens = maxTokens.trim(),
         contextTokens = contextTokens.trim(),
-        customHeadersJson = customHeadersJson.trim(),
         requestBodyPatchJson = requestBodyPatchJson.trim().ifBlank { "{}" },
     )
 }

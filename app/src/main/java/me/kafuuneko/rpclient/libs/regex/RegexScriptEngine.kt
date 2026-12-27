@@ -312,9 +312,9 @@ class RegexScriptEngine {
     private data class CompiledRegex(
         /** 当前规则编译后的正则表达式。 */
         val regex: Regex,
-        /** 当前正则脚本是否来自全局作用域。 */
+        /** g 标志控制是否继续查找后续匹配。 */
         val global: Boolean,
-        /** 世界书条目命中后继续保持激活的生成轮数。 */
+        /** y 标志要求从当前游标位置开始匹配，不跳过未匹配的字符。 */
         val sticky: Boolean
     )
 

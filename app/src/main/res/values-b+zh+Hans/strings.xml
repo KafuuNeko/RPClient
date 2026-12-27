@@ -310,13 +310,13 @@
     <string name="extensions_json_size">%d 个字符</string>
     <string name="saving">保存中…</string>
     <string name="delete_character_title">删除角色</string>
-    <string name="delete_character_message">删除“%s”？此操作无法撤销。</string>
+    <string name="delete_character_message">删除“%s”？角色的通用记忆也会删除。此操作无法撤销。</string>
     <string name="delete_character_with_chats_title">关联对话</string>
-    <string name="delete_character_with_chats_message">继续删除将永久删除角色的关联单聊及消息，并将角色移出所在群聊。群聊记录会保留。</string>
+    <string name="delete_character_with_chats_message">将永久删除关联单聊、消息和单聊记忆，并将角色移出群聊，删除其群内私有记忆。群聊记录、共享记忆和其他成员的私有记忆会保留。</string>
     <string name="delete_character_with_chats_confirm">仍要删除</string>
     <string name="delete_character_failed">无法删除角色</string>
     <string name="delete_character_with_world_book_title">同时删除关联世界书？</string>
-    <string name="delete_character_with_world_book_message">“%1$s”关联了世界书“%2$s”。是否同时删除该世界书？</string>
+    <string name="delete_character_with_world_book_message">将删除“%1$s”及其通用记忆。是否同时删除关联的世界书“%2$s”？</string>
     <string name="delete_character_and_world_book">全部删除</string>
     <string name="delete_character_only">仅删除角色</string>
 
@@ -1363,7 +1363,7 @@
     <string name="batch_import_reading_progress">正在解析 %1$d/%2$d</string>
     <string name="batch_import_saving_progress">正在导入 %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="other">删除选中的 %1$d 个角色？关联的世界书将保留。此操作无法撤销。</item>
+        <item quantity="other">删除选中的 %1$d 个角色？角色的通用记忆也会删除。关联的世界书将保留。此操作无法撤销。</item>
     </plurals>
     <plurals name="world_book_batch_delete_message">
         <item quantity="other">删除选中的 %1$d 本世界书及其全部条目？角色绑定也将解除。此操作无法撤销。</item>
@@ -1963,6 +1963,7 @@
     <string name="agent_protocol_failure">模型返回的工具响应无效，请重试。</string>
     <string name="agent_contract_changed">运行期间工具或模型配置已变更。</string>
     <string name="agent_tool_execution_failed">工具执行失败，请重试。</string>
+    <string name="agent_external_write_check_result">外部操作可能已执行，请先到对应服务核对结果。</string>
     <string name="agent_policy_global">对所有 Agent 会话生效</string>
     <string name="agent_publish_answer">公开为群聊消息</string>
     <string name="agent_public_answer_invalid">正则处理后回答为空或过长。请修改回答或取消公开。</string>
@@ -2199,6 +2200,7 @@
     <string name="regex_both">展示与提示词</string>
     <string name="regex_chain">实际生效链</string>
     <string name="regex_inactive">无法执行</string>
+    <string name="regex_invalid_patterns">无效正则</string>
     <string name="regex_invalid">无效</string>
     <string name="regex_no_match">未命中</string>
     <string name="regex_save_failed">保存失败，请重试。</string>

@@ -29,6 +29,7 @@ import me.kafuuneko.rpclient.libs.room.entity.AgentRun
 import me.kafuuneko.rpclient.libs.room.entity.AgentStep
 import me.kafuuneko.rpclient.libs.room.entity.ConversationAgentState
 import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
+import me.kafuuneko.rpclient.libs.room.entity.EXTERNAL_WRITE_DISPATCHED
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.security.CheckpointCipher
@@ -333,17 +334,24 @@ class AgentRunRepository(
      * @param token 绑定会话与运行版本的执行令牌。
      * @param invocationId 本次工具调用的唯一标识。
      * @param definition 派发前需要复核的工具契约。
+     * @param externalWrite 通过准备、确认和预算检查，即将执行外部写入。仅登记准备错误时保持关闭。
      */
     suspend fun dispatchInvocation(
         token: AgentExecutionToken,
         invocationId: String,
-        definition: ToolAuthorization
+        definition: ToolAuthorization,
+        externalWrite: Boolean = false,
     ) = mDatabase.withTransaction {
         val (run, _) = checkAuthorizedTool(token, definition)
         val invocation = requireNotNull(mDao.invocation(invocationId))
         check(invocation.runId == token.runId && invocation.state == ToolInvocationState.Prepared) { "Tool invocation is not prepared" }
         check(run.state != AgentRunState.WaitingForUser) { "Agent run is awaiting user" }
-        mDao.updateInvocation(invocation.copy(state = ToolInvocationState.Dispatching))
+        mDao.updateInvocation(
+            invocation.copy(
+                state = ToolInvocationState.Dispatching,
+                writeDisposition = if (externalWrite) EXTERNAL_WRITE_DISPATCHED else null,
+            )
+        )
     }
 
     /**
@@ -469,7 +477,10 @@ class AgentRunRepository(
             mDao.updateInvocation(
                 invocation.copy(
                     state = state,
-                    writeDisposition = writeDisposition,
+                    // 已确认失败的调用清除派发标记，外部成功不冒充本地已提交的提案。
+                    writeDisposition = if (state == ToolInvocationState.Completed) {
+                        invocation.writeDisposition ?: writeDisposition
+                    } else null,
                     awaitingKind = awaitingKind,
                     displaySummary = displaySummary?.takeUnless { definition.external }?.trim()
                         ?.take(240),

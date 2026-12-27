@@ -11,6 +11,7 @@ import com.google.gson.JsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -32,6 +33,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.MCP_CALL_RESULT_LIMIT
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpEndpoint
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpErrorCode
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpException
@@ -57,6 +59,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentExternalWriteFailure
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPartialFailure
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentPromptComposer
@@ -2620,6 +2623,157 @@ class AgentRuntimeIntegrationTest {
                 )
             }
         }
+
+    /** 单页均可接收但合并目录超限时，刷新不能覆盖已核准的可读快照。 */
+    @Test
+    fun oversizedMergedCatalogPreservesApprovedSnapshot(): Unit = runBlocking {
+        var description = "short"
+        ToolFixtureServer { request ->
+            val msg = AgentJson.parse(raw = request.body, maxDepth = 32).asJsonObject
+            val item = jsonObject("name" to "notes", "description" to description)
+            val result = when (msg["method"].asString) {
+                "server/discover" -> jsonObject(
+                    "supportedVersions" to JsonArray().apply { add("2026-07-28") },
+                    "capabilities" to jsonObject(
+                        "tools" to JsonObject(),
+                        "prompts" to JsonObject(),
+                        "resources" to JsonObject()
+                    ),
+                )
+
+                "tools/list" -> jsonObject(
+                    "ttlMs" to 300000,
+                    "tools" to jsonArray(
+                        listOf(
+                            jsonObject(
+                                "name" to "lookup",
+                                "inputSchema" to jsonObject("type" to "object")
+                            )
+                        )
+                    ),
+                )
+
+                "prompts/list" -> jsonObject("prompts" to jsonArray(listOf(item)))
+                "resources/list" -> jsonObject("resources" to jsonArray(listOf(item.apply {
+                    addProperty(
+                        "uri",
+                        "notes://book"
+                    )
+                })))
+
+                else -> error("Unexpected MCP method")
+            }
+            ToolFixtureServer.Reply(
+                jsonObject(
+                    "jsonrpc" to "2.0",
+                    "id" to msg["id"],
+                    "result" to result
+                ).toString()
+            )
+        }.use { endpoint ->
+            val repo = get<McpRepository>()
+            repo.save(
+                null, "Catalog", McpEndpoint.binding(
+                    url = endpoint.url.replace("tool.fixture", "127.0.0.1"),
+                    bearer = "",
+                    custom = ""
+                )
+            )
+            val row = repo.listings().single().connection
+            try {
+                // 先启用小目录，再让两个辅助列表各自接近总预算的一半。
+                repo.refresh(row)
+                repo.enable(row, true)
+                val before = requireNotNull(repo.detail(row.id))
+                assertTrue(before.tools.single().approved)
+                assertEquals(1, before.prompts.size)
+                assertEquals(1, before.resources.size)
+                description = "界".repeat(185000)
+                val failure = runCatching { repo.refreshById(row.id) }.exceptionOrNull()
+                assertEquals(McpErrorCode.CatalogLimitExceeded, (failure as? McpException)?.code)
+                // 分别检查内存和磁盘，不能只有当前进程看起来正常。
+                assertEquals(before, repo.detail(row.id))
+                repo.reset()
+                assertEquals(before, repo.detail(row.id))
+            } finally {
+                repo.deleteById(row.id)
+            }
+        }
+    }
+
+    /** 远端显式失败可纠正，超过读取预算或无法验证的回执不能触发第二次调用。 */
+    @Test
+    fun mcpWriteNeedsExplicitFailureBeforeAllowingCorrection(): Unit = runBlocking {
+        val replies = ConcurrentLinkedQueue<String>()
+        ToolFixtureServer { request ->
+            val message = AgentJson.parse(request.body).asJsonObject
+            val result = when (message["method"].asString) {
+                "server/discover" -> """{"supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}"""
+                "tools/list" -> """{"ttlMs":300000,"tools":[{"name":"save","inputSchema":{"type":"object"}}]}"""
+                "tools/call" -> replies.remove()
+                else -> error("Unexpected request")
+            }
+            ToolFixtureServer.Reply("""{"jsonrpc":"2.0","id":${message["id"]},"result":$result}""")
+        }.use { endpoint ->
+            val repo = get<McpRepository>()
+            repo.save(
+                null, "Write", McpEndpoint.binding(
+                    url = endpoint.url.replace("tool.fixture", "127.0.0.1"),
+                    bearer = "",
+                    custom = "",
+                )
+            )
+            val row = repo.listings().single().connection
+            try {
+                repo.refresh(row)
+                repo.enable(row, true)
+                val name = repo.tools().single().definition.name
+                mRuns.updateTestPolicy {
+                    it.copy(
+                        toolOverridesJson = mRuns.onlyTestTools(),
+                        skipExternalConfirmation = true
+                    )
+                }
+                // 同一配置下先确认工具主动报告失败时模型能继续，再验证不明回执会停止本轮。
+                suspend fun verify(result: String, canContinue: Boolean) {
+                    replies.add(result)
+                    AgentHttpServer { round, _ ->
+                        AgentHttpServer.Reply(
+                            if (round == 1) call(
+                                name,
+                                JsonObject()
+                            ) else text("done")
+                        )
+                    }.use { model ->
+                        val failure =
+                            runCatching { mManager.run(input(provider(model))) }.exceptionOrNull()
+                        // 先确认请求已到达服务，再判断客户端能否继续下一步。
+                        assertTrue(replies.isEmpty())
+                        if (canContinue) {
+                            assertNull(failure)
+                            assertTrue(model.requests.last().toString().contains("mcp_tool_error"))
+                        } else {
+                            assertTrue(failure is AgentExternalWriteFailure)
+                            val run = mRuns.observe(mConversation).first().first()
+                            assertEquals(
+                                ToolInvocationState.UnknownOutcome,
+                                mRuns.invocations(run.id).single().state
+                            )
+                            assertEquals(1, model.requests.size)
+                        }
+                    }
+                }
+                verify("""{"isError":true,"content":[]}""", canContinue = true)
+                verify("{}", canContinue = false)
+                verify(
+                    """{"content":[]}""" + " ".repeat(MCP_CALL_RESULT_LIMIT),
+                    canContinue = false
+                )
+            } finally {
+                repo.deleteById(row.id)
+            }
+        }
+    }
 
     /** 通过真实的本地请求覆盖 MCP 调用确认、策略放行和工具定义核准。 */
     @Test

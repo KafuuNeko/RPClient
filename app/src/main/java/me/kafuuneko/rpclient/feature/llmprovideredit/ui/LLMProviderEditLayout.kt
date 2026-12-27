@@ -161,6 +161,7 @@ import me.kafuuneko.rpclient.utils.tokenizeJsonSyntax
 @Composable
 fun LLMProviderEditLayout(
     uiState: LLMProviderEditUiState,
+    editorHeaders: () -> String = { "" },
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
     BackHandler(
@@ -174,7 +175,7 @@ fun LLMProviderEditLayout(
 
         is LLMProviderEditUiState.Normal -> {
             LLMProviderEditNormal(uiState, emit)
-            DialogSwitch(uiState.dialogState, emit)
+            DialogSwitch(uiState.dialogState, editorHeaders, emit)
         }
     }
 }
@@ -1380,10 +1381,10 @@ private fun CollapsibleAdvancedPanel(
                         onKeepExisting = { LLMProviderEditUiIntent.KeepExistingCustomHeaders.emit() },
                     )
 
-                    if (form.customHeadersJson.isNotBlank() && form.customHeadersJson.trim() != "{}" && form.customHeadersEditMode != CredentialEditMode.Clear) {
+                    if (form.customHeadersPreview.isNotBlank()) {
                         JsonSyntaxHighlightPreview(
                             title = stringResource(R.string.custom_headers_preview),
-                            jsonString = form.customHeadersJson,
+                            jsonString = form.customHeadersPreview,
                             onEditClick = { LLMProviderEditUiIntent.ShowCustomHeadersEditor.emit() },
                         )
                     }
@@ -1862,6 +1863,7 @@ private fun TopBarSaveButton(
 @Composable
 private fun DialogSwitch(
     dialogState: LLMProviderEditDialogState,
+    editorHeaders: () -> String,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
     when (dialogState) {
@@ -1890,10 +1892,11 @@ private fun DialogSwitch(
             )
         }
 
-        is LLMProviderEditDialogState.CustomHeadersEditor -> {
-            val editor = remember(dialogState.initialValue) {
+        LLMProviderEditDialogState.CustomHeadersEditor -> {
+            // 原始凭据只在本次弹窗组合内存在，不通过 rememberSaveable 写入系统状态。
+            val editor = remember {
                 TextFieldState(
-                    initialText = dialogState.initialValue,
+                    initialText = editorHeaders(),
                     initialSelection = TextRange.Zero
                 )
             }

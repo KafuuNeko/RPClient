@@ -306,9 +306,10 @@ class AgentRuntime(
         return AgentRequestBudget(policy, run, batch, plan.input.groupSchedule.previousActiveMillis)
     }
 
-    /** 冻结已完成交换的执行性质，后续只读回收不依赖可能被修改的工具目录。 */
+    /** 派发前冻结普通工具的契约，聚合搜索须等实际来源确定后再填入。 */
     private fun toolEffects(plan: AgentTurnPlan, turn: LLMToolTurn): List<ToolEffect?> =
         turn.calls.map { call ->
+            if (call.name == plan.search?.name) return@map null
             plan.toolNames[call.name]?.let { id ->
                 mRegistry.find(id, plan.toolDigests.getValue(id))?.definition?.effect
             }
@@ -324,6 +325,18 @@ class AgentRuntime(
         val plan = checkpoint.plan
         val effects = toolEffects(plan, pending)
 
+        // 只认客户端在聚合结果中记录的实际来源，预算试算时尚未执行的占位没有副作用。
+        fun resolvedEffects(results: List<JsonObject>): List<ToolEffect?> {
+            val search = plan.search ?: return effects
+            return pending.calls.mapIndexed { index, call ->
+                if (call.name != search.name) return@mapIndexed effects[index]
+                val source = results[index].getAsJsonObject("data")?.get("source")?.asString
+                search.sources.firstOrNull { it.key == source }?.let {
+                    if (it.read) ToolEffect.ReadOnly else ToolEffect.ExternalWrite
+                }
+            }
+        }
+
         fun completed(
             results: List<JsonObject>,
             images: Map<Int, List<LLMImageReference>>? = null
@@ -334,7 +347,8 @@ class AgentRuntime(
                     results = results,
                     instructionBefore = checkpoint.pendingInstruction,
                     resultImages = images
-                ), effects = effects
+                ),
+                effects = resolvedEffects(results),
             ),
             pending = null, pendingStepId = 0, pendingInstruction = ""
         )
@@ -552,7 +566,8 @@ class AgentRuntime(
                     ImageCaptionTemplates(it.values)
                 },
                 search = search,
-                independent = registered?.definition?.let { it.effect == ToolEffect.ReadOnly && it.parallelSafe } == true)
+                independent = search == null && definition?.effect == ToolEffect.ReadOnly && definition.parallelSafe,
+            )
         }
         // 在派发边界检查剩余时间，已经开始的调用只受单工具超时约束。
         val remaining = requestBudget(token, plan, policy).activeTimeRemaining

@@ -131,7 +131,7 @@ class ChatCreateViewModel : CoreViewModelWithEvent<ChatCreateUiIntent, ChatCreat
         // 在 IO 线程查询角色与带条目的世界书分组
         val data = withContext(Dispatchers.IO) {
             val characters = mCharacterRepository.getAllCharacters()
-            val lorebooks = mLorebookRepository.getAllLorebooksWithEntries()
+            val lorebooks = mLorebookRepository.getChatLorebooks()
             val groups = lorebooks.toChatCreateLorebookGroups()
             characters to groups
         }

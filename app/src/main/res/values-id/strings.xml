@@ -311,13 +311,13 @@ Gagal: %2$d</string>
     <string name="extensions_json_size">%d karakter</string>
     <string name="saving">Menyimpan…</string>
     <string name="delete_character_title">Hapus karakter</string>
-    <string name="delete_character_message">Hapus “%s”? Tindakan ini tidak dapat dibatalkan.</string>
+    <string name="delete_character_message">Hapus “%s”? Ingatan umum karakter juga akan dihapus. Tindakan ini tidak dapat dibatalkan.</string>
     <string name="delete_character_with_chats_title">Obrolan terkait</string>
-    <string name="delete_character_with_chats_message">Obrolan pribadi terkait dan pesannya akan dihapus permanen. Karakter akan dikeluarkan dari obrolan grup, tetapi riwayat obrolan grup akan tetap tersimpan.</string>
+    <string name="delete_character_with_chats_message">Obrolan pribadi terkait beserta pesan dan ingatannya akan dihapus permanen. Karakter akan dikeluarkan dari grup dan ingatan pribadinya di grup akan dihapus. Pesan grup, ingatan bersama, serta ingatan pribadi anggota lain tetap tersimpan.</string>
     <string name="delete_character_with_chats_confirm">Tetap hapus</string>
     <string name="delete_character_failed">Karakter tidak dapat dihapus</string>
     <string name="delete_character_with_world_book_title">Hapus buku dunia tertaut juga?</string>
-    <string name="delete_character_with_world_book_message">“%1$s” tertaut dengan “%2$s”. Hapus buku dunia tertaut juga?</string>
+    <string name="delete_character_with_world_book_message">“%1$s” dan ingatan umumnya akan dihapus. Hapus juga buku dunia tertaut “%2$s”?</string>
     <string name="delete_character_and_world_book">Hapus keduanya</string>
     <string name="delete_character_only">Hanya karakter</string>
 
@@ -1368,7 +1368,7 @@ Gagal: %2$d</string>
     <string name="batch_import_reading_progress">Membaca %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Mengimpor %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="other">Hapus %1$d karakter terpilih? Buku dunia terkait akan disimpan. Tindakan ini tidak dapat dibatalkan.</item>
+        <item quantity="other">Hapus %1$d karakter terpilih? Ingatan umum karakter juga akan dihapus. Buku dunia terkait akan disimpan. Tindakan ini tidak dapat dibatalkan.</item>
     </plurals>
     <plurals name="world_book_batch_delete_message">
         <item quantity="other">Hapus %1$d buku dunia terpilih beserta semua entrinya? Tautan karakter akan dihapus. Tindakan ini tidak dapat dibatalkan.</item>
@@ -1968,6 +1968,7 @@ Gagal: %2$d</string>
     <string name="agent_protocol_failure">Model mengembalikan respons alat yang tidak valid. Coba lagi.</string>
     <string name="agent_contract_changed">Konfigurasi alat atau model berubah selama proses ini.</string>
     <string name="agent_tool_execution_failed">Alat gagal dijalankan. Coba lagi.</string>
+    <string name="agent_external_write_check_result">Tindakan eksternal mungkin sudah dilakukan. Periksa hasilnya di layanan terkait sebelum mencoba lagi.</string>
     <string name="agent_policy_global">Berlaku untuk semua obrolan agen</string>
     <string name="agent_publish_answer">Kirim ke grup</string>
     <string name="agent_public_answer_invalid">Setelah aturan regex diterapkan, jawaban kosong atau terlalu panjang. Edit jawaban atau balas secara pribadi.</string>
@@ -2204,6 +2205,7 @@ Gagal: %2$d</string>
     <string name="regex_both">Tampilan dan prompt</string>
     <string name="regex_chain">Aturan efektif</string>
     <string name="regex_inactive">Tidak dapat dijalankan</string>
+    <string name="regex_invalid_patterns">Pola tidak valid</string>
     <string name="regex_invalid">Tidak valid</string>
     <string name="regex_no_match">Tidak cocok</string>
     <string name="regex_save_failed">Perubahan tidak dapat disimpan. Coba lagi.</string>

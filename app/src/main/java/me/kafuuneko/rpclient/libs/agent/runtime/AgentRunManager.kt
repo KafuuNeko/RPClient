@@ -31,6 +31,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
+import me.kafuuneko.rpclient.libs.room.entity.EXTERNAL_WRITE_DISPATCHED
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
@@ -468,16 +469,22 @@ class AgentRunManager(
             }
             // 旧库或旧运行的迟到收尾只能终止自身，不能撤销之后启动的新占有者。
             mRuns.abortOwned(token, terminal, outcome)
-            if (cancelled || (partial != null && point == null)) return@withContext error
+            if (cancelled) return@withContext error
 
             // 工具已结算时即使收到过正文也只补全回复，保留回答、提案及已落库的气泡。
-            if (failure is AgentResumeFailure) {
+            if (failure is AgentResumeFailure && (partial == null || point != null)) {
                 val version = point ?: AgentRetryPoint(
                     conversation = token.conversation,
                     executionEpoch = token.executionEpoch,
                     historyFingerprint = token.historyFingerprint,
                 )
                 return@withContext replyFailure(failure, version)
+            }
+            // 没有可用的正文快照时，任一步已派发的外部写入都可能被整轮重试再次执行。
+            if (outcome == null && mRuns.invocations(token.runId)
+                    .any { it.writeDisposition == EXTERNAL_WRITE_DISPATCHED }
+            ) {
+                return@withContext AgentExternalWriteFailure(error)
             }
             val messageId = point?.partialMessageId ?: return@withContext error
             AgentPartialFailure(messageId, partial.plan.input, error)
@@ -505,6 +512,10 @@ class AgentRunManager(
         )
     }
 }
+
+/** 外部写入已成功或结果不明，保留失败原因，但不能从头执行工具。 */
+internal class AgentExternalWriteFailure(val failure: Exception) :
+    IllegalStateException("Agent turn cannot replay an external write", failure)
 
 /** 待重试的是已完成工具交换后的模型请求，不能再确认或执行同一工具。 */
 internal class AgentResumeFailure(

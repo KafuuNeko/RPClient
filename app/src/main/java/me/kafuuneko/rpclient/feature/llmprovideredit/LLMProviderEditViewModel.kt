@@ -17,6 +17,7 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.model.LLMProviderEditForm
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.ProviderPreset
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.filterForSearch
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.hasUnsavedChangesFrom
+import me.kafuuneko.rpclient.feature.llmprovideredit.model.headerPreview
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.toEditForm
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.toRequestExtensionsState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditContextLimitState
@@ -95,6 +96,7 @@ class LLMProviderEditViewModel :
     private var mApiKeyReplacement: String? = null
     private var mInitialApiKey = ""
     private var mInitialCustomHeaders = ""
+    private var mReplacementCustomHeaders = ""
     private val mLocalNetworkPermissionStore by inject<LocalNetworkPermissionStore>()
     private var mLocalNetworkAccess = LocalNetworkAccess.Available
 
@@ -468,8 +470,17 @@ class LLMProviderEditViewModel :
     /** 打开自定义 HTTP Header 编辑弹窗。 */
     @UiIntentObserver(LLMProviderEditUiIntent.ShowCustomHeadersEditor::class)
     private fun onShowCustomHeadersEditor() {
-        val form = getOrNull<LLMProviderEditUiState.Normal>()?.form ?: return
-        showDialog(LLMProviderEditDialogState.CustomHeadersEditor(form.customHeadersJson))
+        showDialog(LLMProviderEditDialogState.CustomHeadersEditor)
+    }
+
+    /**
+     * 用户主动编辑时才为弹窗局部文本框提供原文，不写入页面或可恢复状态。
+     * @return 当前有效的请求头，弹窗未打开时为空。
+     */
+    internal fun customHeadersForEditor(): String {
+        val state = getOrNull<LLMProviderEditUiState.Normal>() ?: return ""
+        if (state.dialogState != LLMProviderEditDialogState.CustomHeadersEditor) return ""
+        return formatJsonPretty(state.form.resolveCustomHeaders())
     }
 
     /** 确认替换自定义 Header JSON 内容。 */
@@ -484,11 +495,12 @@ class LLMProviderEditViewModel :
             AppViewEvent.PopupToastMessageByResId(R.string.custom_headers_json_invalid).tryEmit()
             return
         }
-        val formatted = formatJsonPretty(intent.value)
+        // 只有校验通过后才替换私有草稿，预览不参与实际请求。
+        mReplacementCustomHeaders = formatJsonPretty(intent.value)
         updateForm(invalidateModelCatalog = true) {
             copy(
                 customHeadersEditMode = CredentialEditMode.Replace,
-                customHeadersJson = formatted,
+                customHeadersPreview = headerPreview(mReplacementCustomHeaders),
             )
         }
         closeDialog()
@@ -497,10 +509,11 @@ class LLMProviderEditViewModel :
     /** 清空自定义 Header。 */
     @UiIntentObserver(LLMProviderEditUiIntent.ClearCustomHeaders::class)
     private fun onClearCustomHeaders() {
+        mReplacementCustomHeaders = ""
         updateForm(invalidateModelCatalog = true) {
             copy(
                 customHeadersEditMode = CredentialEditMode.Clear,
-                customHeadersJson = "",
+                customHeadersPreview = "",
             )
         }
     }
@@ -508,11 +521,11 @@ class LLMProviderEditViewModel :
     /** 保留已持久化的自定义 Header 不变。 */
     @UiIntentObserver(LLMProviderEditUiIntent.KeepExistingCustomHeaders::class)
     private fun onKeepExistingCustomHeaders() {
-        val formatted = formatJsonPretty(mInitialCustomHeaders)
+        mReplacementCustomHeaders = ""
         updateForm(invalidateModelCatalog = true) {
             copy(
                 customHeadersEditMode = CredentialEditMode.KeepExisting,
-                customHeadersJson = formatted,
+                customHeadersPreview = headerPreview(mInitialCustomHeaders),
             )
         }
     }
@@ -890,7 +903,7 @@ class LLMProviderEditViewModel :
             baseUrl = baseUrl.trim(),
             apiKey = resolveApiKey().orEmpty().trim(),
             model = model.trim(),
-            customHeadersJson = customHeadersJson.trim(),
+            customHeadersJson = resolveCustomHeaders().trim(),
             requestBodyPatchJson = requestBodyPatchJson.trim().ifBlank { "{}" },
             imageInputSetting = imageInputSetting,
         )
@@ -912,7 +925,7 @@ class LLMProviderEditViewModel :
             baseUrl = baseUrl.trim(),
             apiKey = apiKey.trim(),
             model = model.trim(),
-            customHeadersJson = customHeadersJson.trim(),
+            customHeadersJson = resolveCustomHeaders().trim(),
             requestBodyPatchJson = requestBodyPatchJson.trim().ifBlank { "{}" },
         )
     }
@@ -977,11 +990,18 @@ class LLMProviderEditViewModel :
         }
         // 解析 API Key 凭据
         val apiKey = resolveApiKey() ?: return null
-        val provider = toProviderOrNull(apiKey = apiKey)
+        val provider = toProviderOrNull(apiKey = apiKey, customHeadersJson = resolveCustomHeaders())
         if (provider == null) {
             AppViewEvent.PopupToastMessageByResId(R.string.generation_params_invalid).tryEmit()
         }
         return provider
+    }
+
+    /** 保存、连接测试、目录和图片能力共用同一份真实配置。 */
+    private fun LLMProviderEditForm.resolveCustomHeaders(): String = when (customHeadersEditMode) {
+        CredentialEditMode.KeepExisting -> mInitialCustomHeaders
+        CredentialEditMode.Replace -> mReplacementCustomHeaders
+        CredentialEditMode.Clear -> ""
     }
 
     /** 依据当前的凭据编辑模式解析最终的 API Key 字符串。 */
@@ -1033,6 +1053,7 @@ class LLMProviderEditViewModel :
         mApiKeyReplacement = null
         mInitialApiKey = ""
         mInitialCustomHeaders = ""
+        mReplacementCustomHeaders = ""
     }
 
 }

@@ -1840,62 +1840,220 @@ class AgentConversationFlowTest {
         failedReply: AgentHttpServer.Reply = AgentHttpServer.Reply(body = "busy", status = 503),
     ): Unit =
         runBlocking {
-            val configs = mKoin.get<ToolConfigRepository>()
-            ToolFixtureServer { ToolFixtureServer.Reply("{}") }.use { writer ->
-                // 应用使用真实网络客户端，写入仅发往本地测试服务。
-                val endpoint = HttpToolConnection(
-                    url = writer.url.replace("tool.fixture", "127.0.0.1"),
-                    method = "POST",
-                )
-                val connection = ToolConnection(
-                    id = UUID.randomUUID().toString(),
-                    name = "Writer",
-                    configJson = HttpToolConfigCodec.encode(endpoint),
-                )
-                val tool = configs.template(readUrl = false).copy(
-                    name = "http_write_" + connection.id.take(8),
-                    connectionId = connection.id,
-                    mappingJson = """{"bindings":[{"argument":"/query","target":"body","path":"/payload/text"}]}""",
-                )
-                configs.save(connection)
-                try {
-                    // 仅启用免确认写入，确保测试经过首次运行的失败处理路径。
-                    configs.save(tool)
-                    mPolicy = mRuns.savePolicy(
-                        AgentPolicy(
-                            name = "Write retry",
-                            skipExternalConfirmation = true,
-                            toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}"),
-                        )
-                    )
-                    mRuns.activatePolicy(mPolicy)
-                    writeRetryServer(
-                        name = tool.name,
-                        rejectFirstCall = rejectFirstCall,
-                        failedReply = failedReply,
-                    ).use { server ->
-                        configure(server)
-                        if (group) {
-                            retryGroupWrite(writer)
-                        } else {
-                            retrySingleWrite(writer, expectedWrites = if (rejectFirstCall) 0 else 1)
-                        }
-
-                        // 成功的工具交换须保留在正文请求中，未派发时允许重新请求工具。
-                        assertEquals(1, writer.requests.size)
-                        val retry = server.requests[2]
-                        assertEquals(rejectFirstCall, retry.has("tools"))
-                        val hasResult = retry.getAsJsonArray("messages").any { message ->
-                            message.asJsonObject["role"].asString == "tool"
-                        }
-                        assertEquals(!rejectFirstCall, hasResult)
+            withWriteTool { writer, toolName ->
+                writeRetryServer(
+                    name = toolName,
+                    rejectFirstCall = rejectFirstCall,
+                    failedReply = failedReply,
+                ).use { server ->
+                    configure(server)
+                    if (group) {
+                        retryGroupWrite(writer)
+                    } else {
+                        retrySingleWrite(writer, expectedWrites = if (rejectFirstCall) 0 else 1)
                     }
-                } finally {
-                    configs.deleteTool(tool.id)
-                    configs.deleteConnection(connection.id)
+
+                    // 成功的工具交换须保留在正文请求中，未派发时允许重新请求工具。
+                    assertEquals(1, writer.requests.size)
+                    val retry = server.requests[2]
+                    assertEquals(rejectFirstCall, retry.has("tools"))
+                    val hasResult = retry.getAsJsonArray("messages").any { message ->
+                        message.asJsonObject["role"].asString == "tool"
+                    }
+                    assertEquals(!rejectFirstCall, hasResult)
                 }
             }
         }
+
+    /** GET 排在首项，显式选中的 POST 已成功时只能补正文。 */
+    @Test
+    fun postSearchAfterGetOnlyRetriesReply() = verifyMixedSearchRetry("POST")
+
+    /** POST 排在首项不能阻止实际选择 GET 的会话重新使用工具。 */
+    @Test
+    fun getSearchAfterPostAllowsToolRetry() = verifyMixedSearchRetry("GET")
+
+    /** 注册两种方法的搜索来源，始终选择按名称排序的第二项。 */
+    private fun verifyMixedSearchRetry(method: String): Unit = runBlocking {
+        val configs = mKoin.get<ToolConfigRepository>()
+        val response =
+            """{"results":[{"title":"Search result","url":"https://example.org/result"}]}"""
+        ToolFixtureServer { ToolFixtureServer.Reply(response) }.use { search ->
+            // 用请求行断言真实派发方式，防止把默认来源的读写性质套给其他来源。
+            val first = if (method == "POST") "GET" else "POST"
+            val connections = listOf(first, method).map { verb ->
+                val endpoint = HttpToolConnection(
+                    url = search.url.replace("tool.fixture", "127.0.0.1"),
+                    method = verb,
+                )
+                ToolConnection(
+                    UUID.randomUUID().toString(),
+                    verb,
+                    HttpToolConfigCodec.encode(endpoint)
+                )
+            }
+            val tools = connections.mapIndexed { index, connection ->
+                configs.template(false).copy(name = "source_$index", connectionId = connection.id)
+            }
+            try {
+                connections.forEach { configs.save(it) }
+                tools.forEach { configs.save(it) }
+                mPolicy = mRuns.savePolicy(
+                    AgentPolicy(
+                        name = "Mixed search",
+                        skipExternalConfirmation = true,
+                        toolOverridesJson = mRuns.onlyTestTools(
+                            "http.${tools[0].id}",
+                            "http.${tools[1].id}"
+                        ),
+                    )
+                )
+                mRuns.activatePolicy(mPolicy)
+                // 正文失败后核对重试请求能否再次选择工具，以及是否保留已完成的交换。
+                val body = toolModelReply(
+                    LLMProviderProtocol.OpenAICompatible, "web_search",
+                    jsonObject("query" to "result", "source" to tools.last().name),
+                )
+                AgentHttpServer { index, _ ->
+                    when (index) {
+                        1 -> AgentHttpServer.Reply(body)
+                        2 -> AgentHttpServer.Reply("busy", status = 503)
+                        else -> AgentHttpServer.Reply(groupReply("Done."))
+                    }
+                }.use { server ->
+                    configure(server)
+                    retrySingleWrite(search, expectedWrites = 1)
+                    assertEquals(method, search.requests.single().target.substringBefore(' '))
+                    val retry = server.requests[2]
+                    assertEquals(method == "GET", retry.has("tools"))
+                    assertEquals(method == "POST", retry.getAsJsonArray("messages").any {
+                        it.asJsonObject["role"].asString == "tool"
+                    })
+                }
+            } finally {
+                tools.forEach { configs.deleteTool(it.id) }
+                connections.forEach { configs.deleteConnection(it.id) }
+            }
+        }
+    }
+
+    /** 免确认写入缺少可靠回执时，单聊和群聊都不能从头派发。 */
+    @Test
+    fun unknownWriteDisablesTurnRetry(): Unit = runBlocking {
+        val receipt = ToolFixtureServer.Reply(body = "accepted", type = "text/plain")
+        withWriteTool(receipt) { writer, name ->
+            AgentHttpServer { _, _ ->
+                AgentHttpServer.Reply(
+                    toolModelReply(
+                        LLMProviderProtocol.OpenAICompatible,
+                        name,
+                        jsonObject("query" to "write")
+                    )
+                )
+            }.use { server ->
+                configure(server)
+                val context = InstrumentationRegistry.getInstrumentation().targetContext
+                val expected = context.getString(R.string.agent_external_write_check_result)
+                // 单聊必须清除原来的重试目标。
+                withSingleWrite { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                    val state =
+                        withTimeout(15_000) { states.first { it.dialogState is ChatDialogState.GenerationFailure } }
+                    val dialog = state.dialogState as ChatDialogState.GenerationFailure
+                    assertFalse(dialog.canRetry)
+                    assertEquals(expected, dialog.message)
+                }
+                assertEquals(1, writer.requests.size)
+                // 群聊虽然还有排队成员，也不能重做当前成员的写入。
+                createReplyGroup()
+                withModel(::GroupChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                    vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                    withTimeout(15_000) { states.first { it.agentState.enabled } }
+                    vm.emit(GroupChatUiIntent.ChangeInputDraft("Save item once"))
+                    vm.emit(GroupChatUiIntent.SendMessage)
+                    val state =
+                        withTimeout(15_000) { states.first { it.conversationState.generationState is GroupChatGenerationState.Failed } }
+                    assertFalse((state.conversationState.generationState as GroupChatGenerationState.Failed).canRetryReply)
+                }
+                assertEquals(2, writer.requests.size)
+                assertEquals(2, server.requests.size)
+            }
+        }
+    }
+
+    /** 用户只取消追问时，之前已生效的外部写入仍能在本轮任务中核对。 */
+    @Test
+    fun cancellingQuestionKeepsCompletedExternalWrite(): Unit = runBlocking {
+        withWriteTool { writer, name ->
+            AgentHttpServer { index, _ ->
+                val question = index > 1
+                val body = toolModelReply(
+                    protocol = LLMProviderProtocol.OpenAICompatible,
+                    name = if (question) "ask_user" else name,
+                    arguments = if (question) jsonObject("question" to "Where?") else jsonObject("query" to "write"),
+                )
+                AgentHttpServer.Reply(body)
+            }.use { server ->
+                configure(server)
+                // 真实取消入口会清理没有副作用的等待任务。
+                withSingleWrite { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                    val waiting =
+                        withTimeout(15_000) { states.first { it.agentState.question != null } }
+                    val id = requireNotNull(waiting.agentState.question).runId
+                    vm.emit(ChatUiIntent.AgentAction(AgentUiAction.Cancel))
+                    withTimeout(15_000) {
+                        states.first { state -> state.agentState.tasks.any { it.id == id && it.runState == AgentRunState.Cancelled } }
+                    }
+                    assertEquals(2, mRuns.invocations(id).size)
+                    assertEquals(1, writer.requests.size)
+                }
+            }
+        }
+    }
+
+    /** 使用真实的本地工具连接和免确认策略，结束时清理注册信息。 */
+    private suspend fun withWriteTool(
+        response: ToolFixtureServer.Reply = ToolFixtureServer.Reply("{}"),
+        block: suspend (ToolFixtureServer, String) -> Unit,
+    ) {
+        val configs = mKoin.get<ToolConfigRepository>()
+        ToolFixtureServer { response }.use { writer ->
+            // 应用使用真实网络客户端，写入仅发往本地测试服务。
+            val endpoint = HttpToolConnection(
+                url = writer.url.replace("tool.fixture", "127.0.0.1"),
+                method = "POST",
+            )
+            val connection = ToolConnection(
+                id = UUID.randomUUID().toString(),
+                name = "Writer",
+                configJson = HttpToolConfigCodec.encode(endpoint),
+            )
+            val tool = configs.template(readUrl = false).copy(
+                name = "http_write_" + connection.id.take(8),
+                connectionId = connection.id,
+                mappingJson = """{"bindings":[{"argument":"/query","target":"body","path":"/payload/text"}]}""",
+            )
+            configs.save(connection)
+            try {
+                // 仅启用免确认写入，确保测试经过首次运行的失败处理路径。
+                configs.save(tool)
+                mPolicy = mRuns.savePolicy(
+                    AgentPolicy(
+                        name = "Write retry",
+                        skipExternalConfirmation = true,
+                        toolOverridesJson = mRuns.onlyTestTools("http.${tool.id}", "ask_user"),
+                    )
+                )
+                mRuns.activatePolicy(mPolicy)
+                block(writer, tool.name)
+            } finally {
+                configs.deleteTool(tool.id)
+                configs.deleteConnection(connection.id)
+            }
+        }
+    }
 
     /**
      * 在工具返回后模拟正文失败，缺失工具结果时模拟模型再次请求写入。
@@ -1936,6 +2094,17 @@ class AgentConversationFlowTest {
      * @param expectedWrites 重试前已成功派发的请求数。
      */
     private suspend fun retrySingleWrite(writer: ToolFixtureServer, expectedWrites: Int) {
+        withSingleWrite { vm ->
+            val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+            withTimeout(15_000) { states.first { (it.dialogState as? ChatDialogState.GenerationFailure)?.canRetry == true } }
+            assertEquals(expectedWrites, writer.requests.size)
+            vm.emit(ChatUiIntent.RetryGeneration)
+            withTimeout(15_000) { states.first { it.conversationState.messages.lastOrNull()?.content == "Done." } }
+        }
+    }
+
+    /** 创建单聊并发送写入请求，供不同的失败与取消场景核对页面结果。 */
+    private suspend fun withSingleWrite(block: suspend (ChatViewModel) -> Unit) {
         val id = mChats.createSession(
             characterId = mCharacter,
             title = "Retry",
@@ -1952,10 +2121,7 @@ class AgentConversationFlowTest {
                 withTimeout(15_000) { states.first { it.agentState.enabled } }
                 vm.emit(ChatUiIntent.ChangeInputDraft("Save item once"))
                 vm.emit(ChatUiIntent.SendMessage)
-                withTimeout(15_000) { states.first { (it.dialogState as? ChatDialogState.GenerationFailure)?.canRetry == true } }
-                assertEquals(expectedWrites, writer.requests.size)
-                vm.emit(ChatUiIntent.RetryGeneration)
-                withTimeout(15_000) { states.first { it.conversationState.messages.lastOrNull()?.content == "Done." } }
+                block(vm)
             }
         } finally {
             mChats.deleteSession(id)

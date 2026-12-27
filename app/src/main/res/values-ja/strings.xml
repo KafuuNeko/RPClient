@@ -311,13 +311,13 @@
     <string name="extensions_json_size">%d 文字</string>
     <string name="saving">保存中…</string>
     <string name="delete_character_title">キャラクターを削除</string>
-    <string name="delete_character_message">「%s」を削除しますか？この操作は取り消せません。</string>
+    <string name="delete_character_message">「%s」を削除しますか？キャラクターの共通記憶も削除されます。この操作は取り消せません。</string>
     <string name="delete_character_with_chats_title">関連するチャット</string>
-    <string name="delete_character_with_chats_message">関連する個別チャットとそのメッセージは完全に削除されます。キャラクターは参加中のグループチャットから外れますが、グループチャットの履歴は保持されます。</string>
+    <string name="delete_character_with_chats_message">関連する個別チャットとそのメッセージ、記憶を完全に削除します。キャラクターはグループから退出し、グループ内の個人記憶も削除されます。グループの履歴、共有記憶、他のメンバーの個人記憶は残ります。</string>
     <string name="delete_character_with_chats_confirm">削除する</string>
     <string name="delete_character_failed">キャラクターを削除できませんでした</string>
     <string name="delete_character_with_world_book_title">関連ワールドブックも削除しますか？</string>
-    <string name="delete_character_with_world_book_message">「%1$s」は「%2$s」に関連付けられています。ワールドブックも削除しますか？</string>
+    <string name="delete_character_with_world_book_message">「%1$s」とその共通記憶が削除されます。関連するワールドブック「%2$s」も削除しますか？</string>
     <string name="delete_character_and_world_book">両方削除</string>
     <string name="delete_character_only">キャラクターのみ</string>
 
@@ -1362,7 +1362,7 @@
     <string name="batch_import_reading_progress">解析中 %1$d/%2$d</string>
     <string name="batch_import_saving_progress">インポート中 %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="other">選択した %1$d 人のキャラクターを削除しますか？関連するワールドブックは保持されます。この操作は取り消せません。</item>
+        <item quantity="other">選択した %1$d 人のキャラクターを削除しますか？キャラクターの共通記憶も削除されます。関連するワールドブックは保持されます。この操作は取り消せません。</item>
     </plurals>
     <plurals name="world_book_batch_delete_message">
         <item quantity="other">選択した %1$d 冊のワールドブックとすべてのエントリーを削除しますか？キャラクターとの関連付けも解除されます。この操作は取り消せません。</item>
@@ -1962,6 +1962,7 @@
     <string name="agent_protocol_failure">モデルのツール応答が無効です。もう一度お試しください。</string>
     <string name="agent_contract_changed">実行中にツールまたはモデルの設定が変更されました。</string>
     <string name="agent_tool_execution_failed">ツールの実行に失敗しました。もう一度お試しください。</string>
+    <string name="agent_external_write_check_result">外部操作はすでに実行された可能性があります。再試行の前に該当サービスで結果を確認してください。</string>
     <string name="agent_policy_global">すべてのエージェント会話に適用</string>
     <string name="agent_publish_answer">グループに公開</string>
     <string name="agent_public_answer_invalid">正規表現の適用後に回答が空になるか、長さの上限を超えます。回答を編集するか、非公開で回答してください。</string>
@@ -2198,6 +2199,7 @@
     <string name="regex_both">表示とプロンプト</string>
     <string name="regex_chain">有効なルール</string>
     <string name="regex_inactive">実行不可</string>
+    <string name="regex_invalid_patterns">無効な正規表現</string>
     <string name="regex_invalid">無効</string>
     <string name="regex_no_match">一致なし</string>
     <string name="regex_save_failed">変更を保存できませんでした。もう一度お試しください。</string>

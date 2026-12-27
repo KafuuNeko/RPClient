@@ -1562,6 +1562,7 @@ class ChatRepository(
     suspend fun deleteMessage(id: Long) {
         mImages.mutate {
             val message = mChatMessageDao.getMessageById(id) ?: return@mutate
+            // 删除末条非摘要消息时，先用仍可定位的原消息回滚本楼记忆。
             if (message.source != ChatMessage.Source.Summary && mChatMessageDao.getMessageCountAfterId(
                     message.sessionId,
                     id
@@ -1569,6 +1570,7 @@ class ChatRepository(
             ) {
                 mMemory.rollbackFloor(MemoryTarget.Chat(message.sessionId), id)
             }
+            // 删除源消息前，同步失效依赖这段历史的运行、场景、记忆和摘要。
             val conversation = ConversationRef.Single(message.sessionId)
             val runs = mAppDatabase.getAgentRunDao()
             runs.invalidateWaitingForHistoryChange(conversation)

@@ -307,13 +307,13 @@ Non riusciti: %2$d</string>
     <string name="extensions_json_size">%d caratteri</string>
     <string name="saving">Salvataggio in corso…</string>
     <string name="delete_character_title">Elimina personaggio</string>
-    <string name="delete_character_message">Eliminare "%s"? Questa azione non può essere annullata.</string>
+    <string name="delete_character_message">Eliminare "%s"? Verranno eliminati anche i ricordi generali dei personaggi. Questa azione non può essere annullata.</string>
     <string name="delete_character_with_chats_title">Chat associate</string>
-    <string name="delete_character_with_chats_message">Le chat individuali associate e i relativi messaggi verranno eliminati definitivamente. I personaggi verranno rimossi dalle chat di gruppo, la cui cronologia verrà conservata.</string>
+    <string name="delete_character_with_chats_message">Le chat individuali associate, i messaggi e i ricordi delle chat verranno eliminati definitivamente. I personaggi verranno rimossi dai gruppi e perderanno i loro ricordi privati nei gruppi. I messaggi di gruppo, i ricordi condivisi e quelli privati degli altri membri verranno conservati.</string>
     <string name="delete_character_with_chats_confirm">Elimina comunque</string>
     <string name="delete_character_failed">Impossibile eliminare il personaggio</string>
     <string name="delete_character_with_world_book_title">Eliminare il grimorio associato?</string>
-    <string name="delete_character_with_world_book_message">"%1$s" è associato a "%2$s". Vuoi eliminare anche il grimorio associato?</string>
+    <string name="delete_character_with_world_book_message">«%1$s» e i suoi ricordi generali verranno eliminati. Eliminare anche il grimorio associato «%2$s»?</string>
     <string name="delete_character_and_world_book">Elimina entrambi</string>
     <string name="delete_character_only">Solo personaggio</string>
     <string name="session_world_book">Grimorio della sessione</string>
@@ -1346,9 +1346,9 @@ Non riusciti: %2$d</string>
     <string name="batch_import_reading_progress">Lettura di %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Importazione di %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="one">Eliminare %1$d personaggio selezionato? I libri del mondo associati verranno mantenuti. Questa azione non può essere annullata.</item>
-        <item quantity="many">Eliminare %1$d personaggi selezionati? I libri del mondo associati verranno mantenuti. Questa azione non può essere annullata.</item>
-        <item quantity="other">Eliminare %1$d personaggi selezionati? I libri del mondo associati verranno mantenuti. Questa azione non può essere annullata.</item>
+        <item quantity="one">Eliminare %1$d personaggio selezionato? Verranno eliminati anche i ricordi generali dei personaggi. I libri del mondo associati verranno mantenuti. Questa azione non può essere annullata.</item>
+        <item quantity="many">Eliminare %1$d personaggi selezionati? Verranno eliminati anche i ricordi generali dei personaggi. I libri del mondo associati verranno mantenuti. Questa azione non può essere annullata.</item>
+        <item quantity="other">Eliminare %1$d personaggi selezionati? Verranno eliminati anche i ricordi generali dei personaggi. I libri del mondo associati verranno mantenuti. Questa azione non può essere annullata.</item>
     </plurals>
     <plurals name="world_book_batch_delete_message">
         <item quantity="one">Eliminare %1$d libro del mondo selezionato e tutte le sue voci? I collegamenti ai personaggi verranno rimossi. Questa azione non può essere annullata.</item>
@@ -1958,6 +1958,7 @@ Non riusciti: %2$d</string>
     <string name="agent_protocol_failure">Il modello ha restituito una risposta strumento non valida. Riprova.</string>
     <string name="agent_contract_changed">La configurazione dello strumento o del modello è cambiata durante il turno.</string>
     <string name="agent_tool_execution_failed">Esecuzione dello strumento non riuscita. Riprova.</string>
+    <string name="agent_external_write_check_result">L’azione esterna potrebbe essere già stata eseguita. Controlla il risultato sul servizio prima di riprovare.</string>
     <string name="agent_policy_global">Valido per tutte le chat con agente</string>
     <string name="agent_publish_answer">Pubblica nel gruppo</string>
     <string name="agent_public_answer_invalid">Dopo aver applicato le espressioni regolari, la risposta è vuota o troppo lunga. Modificala o rispondi in privato.</string>
@@ -2194,6 +2195,7 @@ Non riusciti: %2$d</string>
     <string name="regex_both">Visualizzazione e prompt</string>
     <string name="regex_chain">Regole effettive</string>
     <string name="regex_inactive">Non eseguibile</string>
+    <string name="regex_invalid_patterns">Espressioni non valide</string>
     <string name="regex_invalid">Non valido</string>
     <string name="regex_no_match">Nessuna corrispondenza</string>
     <string name="regex_save_failed">Impossibile salvare le modifiche. Riprova.</string>

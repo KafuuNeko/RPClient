@@ -758,6 +758,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         ).setup()
     }
 
+    /** 从大纲返回正文编辑页，保留当前章节草稿和光标状态。 */
     @UiIntentObserver(StoryEditorUiIntent.CloseStoryOutline::class)
     private fun onCloseStoryOutline() {
         val uiState = getOrNull<StoryEditorUiState.Normal>() ?: return
@@ -1104,6 +1105,10 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         }
     }
 
+    /**
+     * 仅切换可见设置分区，保留其他分区尚未保存的草稿。
+     * @param intent 目标设置分区。
+     */
     @UiIntentObserver(StoryEditorUiIntent.SelectSettingsSection::class)
     private fun onSelectSettingsSection(intent: StoryEditorUiIntent.SelectSettingsSection) {
         updateSettings { copy(selectedSection = intent.section) }

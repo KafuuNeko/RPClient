@@ -126,5 +126,8 @@ data class ToolInvocation(
     val proposalOutcome: String? = null,
 )
 
+/** 仅用于本机调用账本，不进入工具结果或模型历史，也不表示远端已经提交。 */
+internal const val EXTERNAL_WRITE_DISPATCHED = "ExternalWriteDispatched"
+
 /** 正文事务中持久化的提案处置，供任务历史解释写入结果。 */
 enum class ProposalOutcome { Applied, EvidenceRejected, PolicyRejected, Conflict }

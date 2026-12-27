@@ -539,6 +539,7 @@ private fun DebuggerContextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onValueChange: (String) -> Unit
 ) {
+    // 标签需要在输入框背景上留出缺口，背景和边框共用圆角。
     val shape = RoundedCornerShape(10.dp)
     PageOutlinedTextField(
         value = value,

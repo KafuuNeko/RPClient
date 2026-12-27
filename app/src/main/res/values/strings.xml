@@ -327,13 +327,13 @@
     <string name="extensions_json_size">%d chars</string>
     <string name="saving">Saving…</string>
     <string name="delete_character_title">Delete character</string>
-    <string name="delete_character_message">Delete “%s”? This cannot be undone.</string>
+    <string name="delete_character_message">Delete “%s”? General memories will also be deleted. This cannot be undone.</string>
     <string name="delete_character_with_chats_title">Linked conversations</string>
-    <string name="delete_character_with_chats_message">Any linked one-to-one chats and messages will be permanently deleted. The characters will also be removed from their group chats. Group chat history will be kept.</string>
+    <string name="delete_character_with_chats_message">Linked one-to-one chats, messages and memories will be permanently deleted. The characters will leave their groups and lose their private group memories. Group messages, shared memories and other members’ private memories will be kept.</string>
     <string name="delete_character_with_chats_confirm">Delete anyway</string>
     <string name="delete_character_failed">Could not delete the character</string>
     <string name="delete_character_with_world_book_title">Delete associated world book?</string>
-    <string name="delete_character_with_world_book_message">“%1$s” is associated with “%2$s”. Delete the associated world book too?</string>
+    <string name="delete_character_with_world_book_message">“%1$s” and their general memories will be deleted. Delete the linked world book “%2$s” too?</string>
     <string name="delete_character_and_world_book">Delete both</string>
     <string name="delete_character_only">Character only</string>
 
@@ -1373,8 +1373,8 @@
     <string name="batch_import_reading_progress">Reading %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Importing %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="one">Delete %1$d selected character? Associated world books will be kept. This cannot be undone.</item>
-        <item quantity="other">Delete %1$d selected characters? Associated world books will be kept. This cannot be undone.</item>
+        <item quantity="one">Delete %1$d selected character? General memories will also be deleted. Associated world books will be kept. This cannot be undone.</item>
+        <item quantity="other">Delete %1$d selected characters? General memories will also be deleted. Associated world books will be kept. This cannot be undone.</item>
     </plurals>
     <plurals name="world_book_batch_delete_message">
         <item quantity="one">Delete %1$d selected world book and all its entries? Character bindings will be removed. This cannot be undone.</item>
@@ -1979,6 +1979,7 @@
     <string name="agent_protocol_failure">The model returned an invalid tool response. Try again.</string>
     <string name="agent_contract_changed">The tool or model configuration changed during this run.</string>
     <string name="agent_tool_execution_failed">Tool execution failed. Try again.</string>
+    <string name="agent_external_write_check_result">The external action may have already been performed. Check the result with the service before trying again.</string>
     <string name="agent_policy_global">Active in all Agent conversations</string>
     <string name="agent_publish_answer">Publish to group</string>
     <string name="agent_public_answer_invalid">Regex rules made your answer empty or too long. Edit it or reply privately.</string>
@@ -2215,6 +2216,7 @@
     <string name="regex_both">Display and prompt</string>
     <string name="regex_chain">Effective rules</string>
     <string name="regex_inactive">Cannot run</string>
+    <string name="regex_invalid_patterns">Invalid patterns</string>
     <string name="regex_invalid">Invalid</string>
     <string name="regex_no_match">No match</string>
     <string name="regex_save_failed">Could not save the changes. Please try again.</string>

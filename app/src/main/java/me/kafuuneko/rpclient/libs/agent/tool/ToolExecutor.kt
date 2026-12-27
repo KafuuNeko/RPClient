@@ -142,10 +142,11 @@ class ToolExecutor(
         mRegistry.refresh()
         val tool = mRegistry.find(toolId = call.toolId, digest = call.definitionDigest)
         if (tool == null) {
-            return if (mRegistry.find(call.toolId) == null) {
-                ToolResult.RecoverableError(ToolErrorCode.UNKNOWN_TOOL)
-            } else {
-                ToolResult.FatalError(ToolErrorCode.TOOL_CONTRACT_CHANGED)
+            // 已向模型公布的工具可能在等待响应时被停用，允许模型改用其他工具继续回答。
+            return when {
+                mRegistry.find(call.toolId) != null -> ToolResult.FatalError(ToolErrorCode.TOOL_CONTRACT_CHANGED)
+                call.definitionDigest.isNotEmpty() -> ToolResult.RecoverableError(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)
+                else -> ToolResult.RecoverableError(ToolErrorCode.UNKNOWN_TOOL)
             }
         }
         call.search?.let { plan ->
@@ -315,7 +316,8 @@ class ToolExecutor(
             mRuns.dispatchInvocation(
                 token = token,
                 invocationId = invocation.id,
-                definition = tool.definition
+                definition = tool.definition,
+                externalWrite = action is ToolAction.ExternalWrite,
             )
             onDispatched()
         }
@@ -387,8 +389,14 @@ class ToolExecutor(
         // 写入结果超限时不能执行 commit，避免界面报错但实际已悄悄修改数据。
         val encoded = runCatching { ToolResultCodec.encode(result) }.getOrNull()
         require(encoded != null || tool.definition.effect != ToolEffect.LocalWrite) { "Local write result is too large" }
-        val accepted =
-            if (encoded == null) ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE) else result
+        // 远端已成功时只省略超限载荷，不能把本地编码失败反馈成可再次执行的错误。
+        val accepted = when {
+            encoded != null -> result
+            result is ToolResult.Success && tool.definition.effect == ToolEffect.ExternalWrite ->
+                ToolResult.Success(data = JsonObject(), truncated = true)
+
+            else -> ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE)
+        }
         val payload = JsonObject().apply {
             stagedProposal?.let { add("proposal", it) }
             addProperty("writesMemory", tool.definition.writesMemory)

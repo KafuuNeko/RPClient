@@ -311,13 +311,13 @@ Thất bại: %2$d</string>
     <string name="extensions_json_size">%d ký tự</string>
     <string name="saving">Đang lưu…</string>
     <string name="delete_character_title">Xóa nhân vật</string>
-    <string name="delete_character_message">Xóa "%s"? Thao tác này không thể hoàn tác.</string>
+    <string name="delete_character_message">Xóa "%s"? Ký ức chung của nhân vật cũng sẽ bị xóa. Thao tác này không thể hoàn tác.</string>
     <string name="delete_character_with_chats_title">Cuộc trò chuyện liên kết</string>
-    <string name="delete_character_with_chats_message">Các cuộc trò chuyện riêng được liên kết và tin nhắn trong đó sẽ bị xóa vĩnh viễn. Nhân vật sẽ bị gỡ khỏi các cuộc trò chuyện nhóm, còn lịch sử nhóm sẽ được giữ lại.</string>
+    <string name="delete_character_with_chats_message">Các cuộc trò chuyện riêng được liên kết, tin nhắn và ký ức của chúng sẽ bị xóa vĩnh viễn. Nhân vật sẽ bị xóa khỏi nhóm và mất ký ức riêng trong nhóm. Tin nhắn nhóm, ký ức chung của nhóm và ký ức riêng của các thành viên khác vẫn được giữ lại.</string>
     <string name="delete_character_with_chats_confirm">Vẫn xóa</string>
     <string name="delete_character_failed">Không thể xóa nhân vật</string>
     <string name="delete_character_with_world_book_title">Xóa luôn sách thế giới liên kết?</string>
-    <string name="delete_character_with_world_book_message">"%1$s" có liên kết với "%2$s". Bạn có muốn xóa luôn sách thế giới liên kết không?</string>
+    <string name="delete_character_with_world_book_message">“%1$s” và ký ức chung của nhân vật này sẽ bị xóa. Xóa cả sách thế giới “%2$s” được liên kết?</string>
     <string name="delete_character_and_world_book">Xóa cả hai</string>
     <string name="delete_character_only">Chỉ xóa nhân vật</string>
 
@@ -1368,7 +1368,7 @@ Thất bại: %2$d</string>
     <string name="batch_import_reading_progress">Đang phân tích %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Đang nhập %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="other">Xóa %1$d nhân vật đã chọn? Các sách thế giới liên kết sẽ được giữ lại. Không thể hoàn tác thao tác này.</item>
+        <item quantity="other">Xóa %1$d nhân vật đã chọn? Ký ức chung của nhân vật cũng sẽ bị xóa. Các sách thế giới liên kết sẽ được giữ lại. Không thể hoàn tác thao tác này.</item>
     </plurals>
     <plurals name="world_book_batch_delete_message">
         <item quantity="other">Xóa %1$d sách thế giới đã chọn và tất cả mục của chúng? Liên kết với nhân vật cũng sẽ bị xóa. Không thể hoàn tác thao tác này.</item>
@@ -1968,6 +1968,7 @@ Thất bại: %2$d</string>
     <string name="agent_protocol_failure">Mô hình trả về phản hồi công cụ không hợp lệ. Hãy thử lại.</string>
     <string name="agent_contract_changed">Cấu hình công cụ hoặc mô hình đã thay đổi trong lượt này.</string>
     <string name="agent_tool_execution_failed">Chạy công cụ thất bại. Hãy thử lại.</string>
+    <string name="agent_external_write_check_result">Thao tác bên ngoài có thể đã được thực hiện. Hãy kiểm tra kết quả ở dịch vụ tương ứng trước khi thử lại.</string>
     <string name="agent_policy_global">Áp dụng cho mọi cuộc trò chuyện dùng tác nhân</string>
     <string name="agent_publish_answer">Đăng vào nhóm</string>
     <string name="agent_public_answer_invalid">Sau khi áp dụng biểu thức chính quy, câu trả lời bị trống hoặc quá dài. Hãy sửa lại hoặc trả lời riêng.</string>
@@ -2204,6 +2205,7 @@ Thất bại: %2$d</string>
     <string name="regex_both">Hiển thị và lời nhắc</string>
     <string name="regex_chain">Quy tắc hiệu lực</string>
     <string name="regex_inactive">Không thể chạy</string>
+    <string name="regex_invalid_patterns">Biểu thức không hợp lệ</string>
     <string name="regex_invalid">Không hợp lệ</string>
     <string name="regex_no_match">Không khớp</string>
     <string name="regex_save_failed">Không thể lưu thay đổi. Vui lòng thử lại.</string>

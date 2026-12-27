@@ -72,7 +72,6 @@ import me.kafuuneko.rpclient.feature.worldbookentryedit.presentation.WorldBookEn
 import me.kafuuneko.rpclient.feature.worldbookentryedit.presentation.WorldBookEntryEditMode
 import me.kafuuneko.rpclient.feature.worldbookentryedit.presentation.WorldBookEntryEditUiIntent
 import me.kafuuneko.rpclient.feature.worldbookentryedit.presentation.WorldBookEntryEditUiState
-import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.model.WorldBookStrategy
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppPromptEditorDialog
@@ -324,11 +323,7 @@ private fun HeroHeaderPanel(
     emit: WorldBookEntryEditUiIntent.() -> Unit,
 ) {
     val enabled = loadState == WorldBookEntryEditLoadState.None
-    val roleLabel = when (form.role.trim().toIntOrNull() ?: LorebookEntry.ROLE_SYSTEM) {
-        LorebookEntry.ROLE_USER -> stringResource(R.string.role_user)
-        LorebookEntry.ROLE_ASSISTANT -> stringResource(R.string.role_assistant)
-        else -> stringResource(R.string.role_system)
-    }
+    val roleLabel = stringResource(form.roleLabel)
     val probability = form.probability.toIntOrNull() ?: 100
     val depthVal = form.depth.toIntOrNull() ?: 4
     val orderVal = form.order.toIntOrNull() ?: 100
@@ -692,7 +687,7 @@ private fun SecondaryKeywordsAndLogicPanel(
                 fontWeight = FontWeight.SemiBold,
             )
             SelectiveLogicSelector(
-                logicValue = form.selectiveLogic,
+                currentLogic = form.currentLogic,
                 enabled = enabled,
                 onLogicSelected = { text ->
                     WorldBookEntryEditUiIntent.ChangeSelectiveLogic(text).emit()
@@ -852,13 +847,13 @@ private fun PlacementPanel(
         RpSectionHeader(title = stringResource(R.string.entry_position))
 
         PositionSelector(
-            positionValue = form.position,
+            currentPosition = form.currentPosition,
             enabled = enabled,
             onPositionSelected = { text -> WorldBookEntryEditUiIntent.ChangePosition(text).emit() },
         )
 
         AnimatedVisibility(
-            visible = form.position.trim() == LorebookEntry.POSITION_OUTLET.toString(),
+            visible = form.showOutlet,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
@@ -892,7 +887,7 @@ private fun PlacementPanel(
                 fontWeight = FontWeight.SemiBold,
             )
             RoleSelector(
-                roleValue = form.role,
+                currentRole = form.currentRole,
                 enabled = enabled,
                 onRoleSelected = { text -> WorldBookEntryEditUiIntent.ChangeRole(text).emit() },
             )
@@ -1134,23 +1129,18 @@ private fun ExtensionsJsonPanel(
 /** 角色选择胶囊组。 */
 @Composable
 private fun RoleSelector(
-    roleValue: String,
+    currentRole: Int,
     enabled: Boolean,
     onRoleSelected: (String) -> Unit,
 ) {
-    val currentRole = roleValue.trim().toIntOrNull() ?: LorebookEntry.ROLE_SYSTEM
-    val roles = listOf(
-        LorebookEntry.ROLE_SYSTEM to stringResource(R.string.role_system),
-        LorebookEntry.ROLE_USER to stringResource(R.string.role_user),
-        LorebookEntry.ROLE_ASSISTANT to stringResource(R.string.role_assistant),
-    )
+    // 选项值由表单映射，文案按当前界面语言解析。
 
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        roles.forEach { (roleId, label) ->
+        WorldBookEntryEditForm.roles.forEach { (roleId, label) ->
             FilterChip(
                 selected = currentRole == roleId,
                 onClick = { if (enabled) onRoleSelected(roleId.toString()) },
@@ -1167,7 +1157,7 @@ private fun RoleSelector(
                 } else null,
                 label = {
                     Text(
-                        text = label,
+                        text = stringResource(label),
                         style = MaterialTheme.typography.labelMedium,
                     )
                 },
@@ -1179,17 +1169,11 @@ private fun RoleSelector(
 /** 次要逻辑选择器与动态人话释义。 */
 @Composable
 private fun SelectiveLogicSelector(
-    logicValue: String,
+    currentLogic: Int,
     enabled: Boolean,
     onLogicSelected: (String) -> Unit,
 ) {
-    val currentLogic = logicValue.trim().toIntOrNull() ?: LorebookEntry.LOGIC_AND_ANY
-    val logicOptions = listOf(
-        LorebookEntry.LOGIC_AND_ANY to stringResource(R.string.logic_and_any),
-        LorebookEntry.LOGIC_AND_ALL to stringResource(R.string.logic_and_all),
-        LorebookEntry.LOGIC_NOT_ANY to stringResource(R.string.logic_not_any),
-        LorebookEntry.LOGIC_NOT_ALL to stringResource(R.string.logic_not_all),
-    )
+    // 选项值由表单映射，文案按当前界面语言解析。
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FlowRow(
@@ -1197,7 +1181,7 @@ private fun SelectiveLogicSelector(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            logicOptions.forEach { (logicId, label) ->
+            WorldBookEntryEditForm.logicOptions.forEach { (logicId, label) ->
                 FilterChip(
                     selected = currentLogic == logicId,
                     onClick = { if (enabled) onLogicSelected(logicId.toString()) },
@@ -1214,7 +1198,7 @@ private fun SelectiveLogicSelector(
                     } else null,
                     label = {
                         Text(
-                            text = label,
+                            text = stringResource(label),
                             style = MaterialTheme.typography.labelMedium,
                         )
                     },
@@ -1228,26 +1212,17 @@ private fun SelectiveLogicSelector(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PositionSelector(
-    positionValue: String,
+    currentPosition: Int,
     enabled: Boolean,
     onPositionSelected: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val currentPosition = positionValue.trim().toIntOrNull() ?: LorebookEntry.POSITION_AT_DEPTH
+    // 选项值由表单映射，文案按当前界面语言解析。
 
-    val positions = listOf(
-        LorebookEntry.POSITION_AT_DEPTH to stringResource(R.string.position_at_depth),
-        LorebookEntry.POSITION_BEFORE to stringResource(R.string.position_before_char),
-        LorebookEntry.POSITION_AFTER to stringResource(R.string.position_after_char),
-        LorebookEntry.POSITION_AN_TOP to stringResource(R.string.position_an_top),
-        LorebookEntry.POSITION_AN_BOTTOM to stringResource(R.string.position_an_bottom),
-        LorebookEntry.POSITION_EXAMPLE_TOP to stringResource(R.string.position_example_top),
-        LorebookEntry.POSITION_EXAMPLE_BOTTOM to stringResource(R.string.position_example_bottom),
-        LorebookEntry.POSITION_OUTLET to stringResource(R.string.position_outlet),
+    val currentLabel = stringResource(
+        WorldBookEntryEditForm.positions.firstOrNull { it.first == currentPosition }?.second
+            ?: R.string.position_at_depth
     )
-
-    val currentLabel = positions.firstOrNull { it.first == currentPosition }?.second
-        ?: stringResource(R.string.position_at_depth)
 
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -1272,9 +1247,9 @@ private fun PositionSelector(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
-            positions.forEach { (posId, label) ->
+            WorldBookEntryEditForm.positions.forEach { (posId, label) ->
                 DropdownMenuItem(
-                    text = { Text(label) },
+                    text = { Text(stringResource(label)) },
                     onClick = {
                         onPositionSelected(posId.toString())
                         expanded = false

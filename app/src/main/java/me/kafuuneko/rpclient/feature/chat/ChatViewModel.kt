@@ -4125,7 +4125,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      * 获取数据库中全部世界书及其所有条目的聚合数据。
      */
     private suspend fun getAllLorebookEntries(): ChatLorebookEntryData {
-        val lorebooksWithEntries = mLorebookRepository.getAllLorebooksWithEntries()
+        val lorebooksWithEntries = mLorebookRepository.getChatLorebooks()
         return ChatLorebookEntryData(
             lorebooks = lorebooksWithEntries.associate { it.lorebook.id to it.lorebook },
             entries = lorebooksWithEntries.flatMap { it.entries },

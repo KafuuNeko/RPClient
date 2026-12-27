@@ -960,6 +960,7 @@ class GroupChatRepository(
         worldInfoStateJson: String? = null,
     ): GroupChatMessage? =
         mAppDatabase.withTransaction {
+            // 在同一事务内复核占位与脚本授权，避免清理或覆盖已经填入的消息。
             val current = mMessageDao.getMessageById(id) ?: return@withTransaction null
             if (current.content.isNotEmpty()) return@withTransaction null
             if (content.isBlank() || !mAppDatabase.hasRegexAccess(scripts)) {
@@ -1549,6 +1550,7 @@ class GroupChatRepository(
         }
     }
 
+    /** 在移除群聊前，按原消息主键清理图片引用和该会话所属的记忆。 */
     suspend fun deleteSession(id: Long) {
         mImages.mutate {
             mImages.deleteInTransaction(
@@ -1561,6 +1563,7 @@ class GroupChatRepository(
         }
     }
 
+    /** 获取群聊末条消息，不限定发言角色。 */
     suspend fun getLatestMessage(sessionId: Long): GroupChatMessage? {
         return mMessageDao.getLatestMessage(sessionId)
     }

@@ -39,6 +39,29 @@ class LorebookRepositoryTest {
         database.close()
     }
 
+    /** 单条归档超过游标窗口时，聊天仍可搜索和触发条目，兼容数据保留在库中。 */
+    @Test
+    fun chatReadsOversizedEntryWithoutLoadingArchives(): Unit = runBlocking {
+        val extra = "x".repeat(1_230_000)
+        val draft = LorebookCodec(Gson()).parseLorebook(
+            """{"name":"Book","entries":{"0":{"key":["topic"],"content":"abc","vectorized":true,"extensions":{"extra":"$extra"}}}}"""
+        )
+        val id = repository.saveImport(draft)
+        val entry = repository.getChatLorebooks().single { it.lorebook.id == id }.entries.single()
+        assertEquals("abc", entry.content)
+        assertEquals(listOf("topic"), entry.getKeywordList())
+        assertTrue(entry.vectorized)
+        // 单独读取两列的长度，防止回归测试本身再次把大行装入游标。
+        database.openHelper.readableDatabase.query(
+            "SELECT length(rawJson), length(extensionsJson) FROM lorebook_entries WHERE id = ?",
+            arrayOf(entry.id)
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.getLong(0) > extra.length)
+            assertTrue(cursor.getLong(1) > extra.length)
+        }
+    }
+
     /** 历史大 JSON 能从文档入口重导入；同一本书超过 ZIP 成员限制时保留原目标文件。 */
     @Test
     fun largeStandaloneExportRoundTripsAndOversizedZipLeavesDestinationIntact() = runBlocking {

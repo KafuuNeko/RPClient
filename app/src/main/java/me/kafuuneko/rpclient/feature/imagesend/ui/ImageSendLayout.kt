@@ -403,6 +403,7 @@ private fun ImageSendHelpEntry(
     title: String,
     description: String,
 ) {
+    // 标题和说明作为同一个帮助项紧邻显示，项间距由外层列表控制。
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = title,
