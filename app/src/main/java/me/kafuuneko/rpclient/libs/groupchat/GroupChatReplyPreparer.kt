@@ -223,7 +223,7 @@ class GroupChatReplyPreparer(
             .filter { it > 0L }
             .toSet()
         // 批量读取全部世界书及条目，再过滤当前会话需要的资源。
-        val lorebooksWithEntries = mLorebookRepository.getChatLorebooks()
+        val lorebooksWithEntries = mLorebookRepository.getRuntimeLorebooks()
         val lorebooks = lorebooksWithEntries.map { it.lorebook }
         val allEntries = lorebooksWithEntries.flatMap { it.entries }
         val entries = allEntries.filter { entry ->

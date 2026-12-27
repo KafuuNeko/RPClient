@@ -1481,6 +1481,7 @@
     <string name="picker_filter_all_count">全部 (%1$d)</string>
     <string name="picker_filter_selected_count">已選 (%1$d)</string>
     <string name="picker_filter_enabled_count">已啟用 (%1$d)</string>
+    <string name="picker_filter_disabled_count">已停用 (%1$d)</string>
     <string name="picker_select_character_title">選擇角色</string>
     <string name="picker_select_characters_title">選擇角色</string>
     <string name="picker_characters_total_count">共 %1$d 個角色可選</string>

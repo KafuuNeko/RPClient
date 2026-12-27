@@ -1482,6 +1482,7 @@
     <string name="picker_filter_all_count">すべて (%1$d)</string>
     <string name="picker_filter_selected_count">選択中 (%1$d)</string>
     <string name="picker_filter_enabled_count">有効 (%1$d)</string>
+    <string name="picker_filter_disabled_count">無効 (%1$d)</string>
     <string name="picker_select_character_title">キャラクターを選択</string>
     <string name="picker_select_characters_title">キャラクターを選択</string>
     <string name="picker_characters_total_count">全 %1$d 件のキャラクター</string>

@@ -1481,6 +1481,7 @@
     <string name="picker_filter_all_count">전체 (%1$d)</string>
     <string name="picker_filter_selected_count">선택됨 (%1$d)</string>
     <string name="picker_filter_enabled_count">활성화됨 (%1$d)</string>
+    <string name="picker_filter_disabled_count">비활성화됨 (%1$d)</string>
     <string name="picker_select_character_title">캐릭터 선택</string>
     <string name="picker_select_characters_title">캐릭터 선택</string>
     <string name="picker_characters_total_count">총 %1$d개의 캐릭터</string>

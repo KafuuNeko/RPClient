@@ -3200,7 +3200,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         // 读取角色关联关系与世界书
         val relations = mStoryRepository.getStoryCharacterCandidates(story.id)
             .associateBy { it.character.id }
-        val lorebooksWithEntries = mLorebookRepository.getAllLorebooksWithEntries()
+        val lorebooksWithEntries = mLorebookRepository.getRuntimeLorebooks()
         val lorebooks = lorebooksWithEntries.map { it.lorebook }
         val entriesByLorebookId = lorebooksWithEntries.associate { it.lorebook.id to it.entries }
         val lorebookNames = lorebooks.associate { it.id to it.name }

@@ -311,7 +311,7 @@ Falhas: %2$d</string>
     <string name="extensions_json_size">%d caracteres</string>
     <string name="saving">Salvando…</string>
     <string name="delete_character_title">Excluir personagem</string>
-    <string name="delete_character_message">Excluir “%s”? As memórias gerais dos personagens também serão excluídas. Esta ação não pode ser desfeita.</string>
+    <string name="delete_character_message">Excluir “%s”? As memórias gerais do personagem também serão excluídas. Esta ação não pode ser desfeita.</string>
     <string name="delete_character_with_chats_title">Conversas associadas</string>
     <string name="delete_character_with_chats_message">As conversas individuais associadas, suas mensagens e memórias serão excluídas permanentemente. Os personagens sairão dos grupos e perderão suas memórias privadas nesses grupos. As mensagens dos grupos, as memórias compartilhadas e as memórias privadas dos demais membros serão mantidas.</string>
     <string name="delete_character_with_chats_confirm">Excluir mesmo assim</string>
@@ -1371,7 +1371,7 @@ Falhas: %2$d</string>
     <string name="batch_import_reading_progress">Lendo %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Importando %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="one">Excluir %1$d personagem selecionado? As memórias gerais dos personagens também serão excluídas. Os livros de mundo associados serão mantidos. Esta ação não pode ser desfeita.</item>
+        <item quantity="one">Excluir %1$d personagem selecionado? As memórias gerais do personagem também serão excluídas. Os livros de mundo associados serão mantidos. Esta ação não pode ser desfeita.</item>
         <item quantity="many">Excluir %1$d personagens selecionados? As memórias gerais dos personagens também serão excluídas. Os livros de mundo associados serão mantidos. Esta ação não pode ser desfeita.</item>
         <item quantity="other">Excluir %1$d personagens selecionados? As memórias gerais dos personagens também serão excluídas. Os livros de mundo associados serão mantidos. Esta ação não pode ser desfeita.</item>
     </plurals>
@@ -1501,6 +1501,7 @@ Falhas: %2$d</string>
     <string name="picker_filter_all_count">Todos (%1$d)</string>
     <string name="picker_filter_selected_count">Selecionados (%1$d)</string>
     <string name="picker_filter_enabled_count">Ativados (%1$d)</string>
+    <string name="picker_filter_disabled_count">Desativados (%1$d)</string>
     <string name="picker_select_character_title">Selecionar personagem</string>
     <string name="picker_select_characters_title">Selecionar personagens</string>
     <string name="picker_characters_total_count">%1$d personagens disponíveis</string>

@@ -307,7 +307,7 @@ Non riusciti: %2$d</string>
     <string name="extensions_json_size">%d caratteri</string>
     <string name="saving">Salvataggio in corso…</string>
     <string name="delete_character_title">Elimina personaggio</string>
-    <string name="delete_character_message">Eliminare "%s"? Verranno eliminati anche i ricordi generali dei personaggi. Questa azione non può essere annullata.</string>
+    <string name="delete_character_message">Eliminare "%s"? Verranno eliminati anche i ricordi generali del personaggio. Questa azione non può essere annullata.</string>
     <string name="delete_character_with_chats_title">Chat associate</string>
     <string name="delete_character_with_chats_message">Le chat individuali associate, i messaggi e i ricordi delle chat verranno eliminati definitivamente. I personaggi verranno rimossi dai gruppi e perderanno i loro ricordi privati nei gruppi. I messaggi di gruppo, i ricordi condivisi e quelli privati degli altri membri verranno conservati.</string>
     <string name="delete_character_with_chats_confirm">Elimina comunque</string>
@@ -1346,7 +1346,7 @@ Non riusciti: %2$d</string>
     <string name="batch_import_reading_progress">Lettura di %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Importazione di %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="one">Eliminare %1$d personaggio selezionato? Verranno eliminati anche i ricordi generali dei personaggi. I libri del mondo associati verranno mantenuti. Questa azione non può essere annullata.</item>
+        <item quantity="one">Eliminare %1$d personaggio selezionato? Verranno eliminati anche i ricordi generali del personaggio. I libri del mondo associati verranno mantenuti. Questa azione non può essere annullata.</item>
         <item quantity="many">Eliminare %1$d personaggi selezionati? Verranno eliminati anche i ricordi generali dei personaggi. I libri del mondo associati verranno mantenuti. Questa azione non può essere annullata.</item>
         <item quantity="other">Eliminare %1$d personaggi selezionati? Verranno eliminati anche i ricordi generali dei personaggi. I libri del mondo associati verranno mantenuti. Questa azione non può essere annullata.</item>
     </plurals>
@@ -1476,6 +1476,7 @@ Non riusciti: %2$d</string>
     <string name="picker_filter_all_count">Tutti (%1$d)</string>
     <string name="picker_filter_selected_count">Selezionati (%1$d)</string>
     <string name="picker_filter_enabled_count">Attivati (%1$d)</string>
+    <string name="picker_filter_disabled_count">Disattivati (%1$d)</string>
     <string name="picker_select_character_title">Seleziona personaggio</string>
     <string name="picker_select_characters_title">Seleziona personaggi</string>
     <string name="picker_characters_total_count">%1$d personaggi disponibili</string>

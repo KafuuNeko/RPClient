@@ -1498,6 +1498,7 @@
     <string name="picker_filter_all_count">All (%1$d)</string>
     <string name="picker_filter_selected_count">Selected (%1$d)</string>
     <string name="picker_filter_enabled_count">Enabled (%1$d)</string>
+    <string name="picker_filter_disabled_count">Disabled (%1$d)</string>
     <string name="picker_select_character_title">Select character</string>
     <string name="picker_select_characters_title">Select characters</string>
     <string name="picker_characters_total_count">%1$d characters available</string>

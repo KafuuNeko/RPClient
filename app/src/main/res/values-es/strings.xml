@@ -310,7 +310,7 @@
     <string name="extensions_json_size">%d caracteres</string>
     <string name="saving">Guardando…</string>
     <string name="delete_character_title">Eliminar personaje</string>
-    <string name="delete_character_message">¿Eliminar «%s»? También se eliminarán los recuerdos generales de los personajes. Esta acción no se puede deshacer.</string>
+    <string name="delete_character_message">¿Eliminar «%s»? También se eliminarán los recuerdos generales del personaje. Esta acción no se puede deshacer.</string>
     <string name="delete_character_with_chats_title">Chats asociados</string>
     <string name="delete_character_with_chats_message">Se eliminarán permanentemente los chats individuales vinculados, sus mensajes y recuerdos. Los personajes saldrán de los grupos y perderán sus recuerdos privados en ellos. Se conservarán los mensajes grupales, los recuerdos compartidos y los recuerdos privados de los demás miembros.</string>
     <string name="delete_character_with_chats_confirm">Eliminar de todos modos</string>
@@ -1368,7 +1368,7 @@
     <string name="batch_import_reading_progress">Leyendo %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Importando %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="one">¿Eliminar %1$d personaje seleccionado? También se eliminarán los recuerdos generales de los personajes. Se conservarán los libros de mundo asociados. Esta acción no se puede deshacer.</item>
+        <item quantity="one">¿Eliminar %1$d personaje seleccionado? También se eliminarán los recuerdos generales del personaje. Se conservarán los libros de mundo asociados. Esta acción no se puede deshacer.</item>
         <item quantity="many">¿Eliminar %1$d personajes seleccionados? También se eliminarán los recuerdos generales de los personajes. Se conservarán los libros de mundo asociados. Esta acción no se puede deshacer.</item>
         <item quantity="other">¿Eliminar %1$d personajes seleccionados? También se eliminarán los recuerdos generales de los personajes. Se conservarán los libros de mundo asociados. Esta acción no se puede deshacer.</item>
     </plurals>
@@ -1498,6 +1498,7 @@
     <string name="picker_filter_all_count">Todos (%1$d)</string>
     <string name="picker_filter_selected_count">Seleccionados (%1$d)</string>
     <string name="picker_filter_enabled_count">Activados (%1$d)</string>
+    <string name="picker_filter_disabled_count">Desactivados (%1$d)</string>
     <string name="picker_select_character_title">Seleccionar personaje</string>
     <string name="picker_select_characters_title">Seleccionar personajes</string>
     <string name="picker_characters_total_count">%1$d personajes disponibles</string>

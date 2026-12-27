@@ -1488,6 +1488,7 @@ Thất bại: %2$d</string>
     <string name="picker_filter_all_count">Tất cả (%1$d)</string>
     <string name="picker_filter_selected_count">Đã chọn (%1$d)</string>
     <string name="picker_filter_enabled_count">Đang bật (%1$d)</string>
+    <string name="picker_filter_disabled_count">Đã tắt (%1$d)</string>
     <string name="picker_select_character_title">Chọn nhân vật</string>
     <string name="picker_select_characters_title">Chọn nhân vật</string>
     <string name="picker_characters_total_count">Có %1$d nhân vật</string>

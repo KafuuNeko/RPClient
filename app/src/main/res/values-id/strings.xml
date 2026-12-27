@@ -1488,6 +1488,7 @@ Gagal: %2$d</string>
     <string name="picker_filter_all_count">Semua (%1$d)</string>
     <string name="picker_filter_selected_count">Dipilih (%1$d)</string>
     <string name="picker_filter_enabled_count">Aktif (%1$d)</string>
+    <string name="picker_filter_disabled_count">Nonaktif (%1$d)</string>
     <string name="picker_select_character_title">Pilih karakter</string>
     <string name="picker_select_characters_title">Pilih karakter</string>
     <string name="picker_characters_total_count">%1$d karakter tersedia</string>

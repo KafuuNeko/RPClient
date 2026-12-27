@@ -310,7 +310,7 @@
     <string name="extensions_json_size">%d caractères</string>
     <string name="saving">Enregistrement…</string>
     <string name="delete_character_title">Supprimer le personnage</string>
-    <string name="delete_character_message">Supprimer “%s” ? Les souvenirs généraux des personnages seront également supprimés. Cette action est irréversible.</string>
+    <string name="delete_character_message">Supprimer “%s” ? Les souvenirs généraux du personnage seront également supprimés. Cette action est irréversible.</string>
     <string name="delete_character_with_chats_title">Discussions associées</string>
     <string name="delete_character_with_chats_message">Les discussions individuelles associées, leurs messages et leurs souvenirs seront définitivement supprimés. Les personnages quitteront les groupes et y perdront leurs souvenirs privés. Les messages des groupes, les souvenirs partagés et les souvenirs privés des autres membres seront conservés.</string>
     <string name="delete_character_with_chats_confirm">Supprimer quand même</string>
@@ -1367,7 +1367,7 @@
     <string name="batch_import_reading_progress">Lecture : %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Importation : %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="one">Supprimer %1$d personnage sélectionné ? Les souvenirs généraux des personnages seront également supprimés. Les livres de monde associés seront conservés. Cette action est irréversible.</item>
+        <item quantity="one">Supprimer %1$d personnage sélectionné ? Les souvenirs généraux du personnage seront également supprimés. Les livres de monde associés seront conservés. Cette action est irréversible.</item>
         <item quantity="many">Supprimer les %1$d personnages sélectionnés ? Les souvenirs généraux des personnages seront également supprimés. Les livres de monde associés seront conservés. Cette action est irréversible.</item>
         <item quantity="other">Supprimer les %1$d personnages sélectionnés ? Les souvenirs généraux des personnages seront également supprimés. Les livres de monde associés seront conservés. Cette action est irréversible.</item>
     </plurals>
@@ -1497,6 +1497,7 @@
     <string name="picker_filter_all_count">Tous (%1$d)</string>
     <string name="picker_filter_selected_count">Sélectionnés (%1$d)</string>
     <string name="picker_filter_enabled_count">Activés (%1$d)</string>
+    <string name="picker_filter_disabled_count">Désactivés (%1$d)</string>
     <string name="picker_select_character_title">Sélectionner un personnage</string>
     <string name="picker_select_characters_title">Sélectionner des personnages</string>
     <string name="picker_characters_total_count">%1$d personnages disponibles</string>

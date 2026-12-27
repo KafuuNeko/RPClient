@@ -82,11 +82,11 @@ class LorebookRepository(
         groupEntries(mLorebookEntryDao::getAllEntries)
 
     /**
-     * 仅供聊天选择和生成读取，不将兼容归档带入会话。
+     * 供聊天与故事选择及生成读取，不将兼容归档带入运行路径。
      * @return 保留完整搜索、排序和触发字段的只读分组。
      */
-    suspend fun getChatLorebooks(): List<LorebookWithEntries> =
-        groupEntries(mLorebookEntryDao::getChatEntries)
+    suspend fun getRuntimeLorebooks(): List<LorebookWithEntries> =
+        groupEntries(mLorebookEntryDao::getRuntimeEntries)
 
     /** 在同一份事务快照中组装书目与条目，空书也保留原始位置。 */
     private suspend fun groupEntries(load: suspend () -> List<LorebookEntry>): List<LorebookWithEntries> {

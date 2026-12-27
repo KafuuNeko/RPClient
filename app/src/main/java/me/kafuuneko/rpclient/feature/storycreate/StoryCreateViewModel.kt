@@ -550,7 +550,7 @@ class StoryCreateViewModel : CoreViewModelWithEvent<StoryCreateUiIntent, StoryCr
     /** 从数据库拉取所有世界书及其有效条目，以及全量候选角色。 */
     private suspend fun loadOptions(id: Long = -1L): StoryCreateOptions {
         val userName = mPersonas.get(id).name
-        val lorebooks = mLorebookRepository.getAllLorebooksWithEntries()
+        val lorebooks = mLorebookRepository.getRuntimeLorebooks()
         val lorebookNames = lorebooks.associate { it.lorebook.id to it.lorebook.name }
         // 构建包含条目列表的世界书分组项
         val groups = lorebooks.toStoryCreateLorebookGroups()

@@ -47,7 +47,8 @@ class LorebookRepositoryTest {
             """{"name":"Book","entries":{"0":{"key":["topic"],"content":"abc","vectorized":true,"extensions":{"extra":"$extra"}}}}"""
         )
         val id = repository.saveImport(draft)
-        val entry = repository.getChatLorebooks().single { it.lorebook.id == id }.entries.single()
+        val entry =
+            repository.getRuntimeLorebooks().single { it.lorebook.id == id }.entries.single()
         assertEquals("abc", entry.content)
         assertEquals(listOf("topic"), entry.getKeywordList())
         assertTrue(entry.vectorized)

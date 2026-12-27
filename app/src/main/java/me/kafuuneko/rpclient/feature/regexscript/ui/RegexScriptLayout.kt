@@ -871,9 +871,8 @@ private fun RegexGroupScriptsScreen(
                                     )
                                 },
                                 label = stringResource(
-                                    R.string.indexed_label,
-                                    stringResource(R.string.enabled),
-                                    enabledCount
+                                    R.string.picker_filter_enabled_count,
+                                    enabledCount,
                                 ),
                             )
                             AppFilterChip(
@@ -886,9 +885,8 @@ private fun RegexGroupScriptsScreen(
                                     )
                                 },
                                 label = stringResource(
-                                    R.string.indexed_label,
-                                    stringResource(R.string.disabled),
-                                    disabledCount
+                                    R.string.picker_filter_disabled_count,
+                                    disabledCount,
                                 ),
                             )
                         }

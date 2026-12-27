@@ -128,7 +128,7 @@ class GroupChatCreateViewModel :
         // 在 IO 线程查询候选角色与带条目的世界书分组。
         val data = withContext(Dispatchers.IO) {
             val rawCharacters = mCharacterRepository.getAllCharacters()
-            val lorebookGroups = mLorebookRepository.getChatLorebooks()
+            val lorebookGroups = mLorebookRepository.getRuntimeLorebooks()
                 .toGroupChatCreateLorebookGroups()
             rawCharacters to lorebookGroups
         }

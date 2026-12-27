@@ -310,7 +310,7 @@
     <string name="extensions_json_size">%d симв.</string>
     <string name="saving">Сохранение…</string>
     <string name="delete_character_title">Удалить персонажа</string>
-    <string name="delete_character_message">Удалить «%s»? Общая память персонажей также будет удалена. Это действие нельзя отменить.</string>
+    <string name="delete_character_message">Удалить «%s»? Общая память персонажа также будет удалена. Это действие нельзя отменить.</string>
     <string name="delete_character_with_chats_title">Связанные чаты</string>
     <string name="delete_character_with_chats_message">Связанные личные чаты, сообщения и память этих чатов будут удалены навсегда. Персонажи покинут группы, а их личная память в группах будет удалена. История групповых чатов, общая память групп и личная память других участников сохранятся.</string>
     <string name="delete_character_with_chats_confirm">Всё равно удалить</string>
@@ -1373,7 +1373,7 @@
     <string name="batch_import_reading_progress">Чтение: %1$d/%2$d</string>
     <string name="batch_import_saving_progress">Импорт: %1$d/%2$d</string>
     <plurals name="character_batch_delete_message">
-        <item quantity="one">Удалить %1$d выбранного персонажа? Общая память персонажей также будет удалена. Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
+        <item quantity="one">Удалить %1$d выбранного персонажа? Общая память персонажа также будет удалена. Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
         <item quantity="few">Удалить выбранных персонажей (%1$d)? Общая память персонажей также будет удалена. Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
         <item quantity="many">Удалить выбранных персонажей (%1$d)? Общая память персонажей также будет удалена. Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
         <item quantity="other">Удалить выбранных персонажей (%1$d)? Общая память персонажей также будет удалена. Связанные книги мира сохранятся. Это действие нельзя отменить.</item>
@@ -1508,6 +1508,7 @@
     <string name="picker_filter_all_count">Все (%1$d)</string>
     <string name="picker_filter_selected_count">Выбрано (%1$d)</string>
     <string name="picker_filter_enabled_count">Включено (%1$d)</string>
+    <string name="picker_filter_disabled_count">Выключено (%1$d)</string>
     <string name="picker_select_character_title">Выбор персонажа</string>
     <string name="picker_select_characters_title">Выбор персонажей</string>
     <string name="picker_characters_total_count">Доступно персонажей: %1$d</string>

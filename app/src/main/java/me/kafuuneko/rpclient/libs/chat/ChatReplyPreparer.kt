@@ -109,7 +109,7 @@ class ChatReplyPreparer(
         )
         // 收集并过滤当前会话已启用的世界书条目与递归扫描设置
         val enabledIds = mChatRepository.getSessionLorebookEntryIds(session).toSet()
-        val books = mLorebookRepository.getChatLorebooks()
+        val books = mLorebookRepository.getRuntimeLorebooks()
         val lorebookEntries = books.flatMap { it.entries }.filter { it.id in enabledIds }
         val activeLorebookIds = lorebookEntries.map { it.lorebookId }.toSet()
         val activeLorebooks =

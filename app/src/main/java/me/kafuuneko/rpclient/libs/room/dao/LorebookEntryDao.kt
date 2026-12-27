@@ -63,7 +63,7 @@ interface LorebookEntryDao : MutableDao<LorebookEntry> {
     suspend fun getAllEntries(): List<LorebookEntry>
 
     /**
-     * 会话选择器和生成只读取运行字段，避免把两份归档 JSON 一起装进 CursorWindow。
+     * 会话、故事选择器和生成只读取运行字段，避免把两份归档 JSON 一起装进 CursorWindow。
      * @return 按书和条目排序的只读投影。空归档仅用于适配现有触发规则，禁止用于编辑或导出。
      */
     @Query(
@@ -78,7 +78,7 @@ interface LorebookEntryDao : MutableDao<LorebookEntry> {
         FROM lorebook_entries ORDER BY lorebookId ASC, `order` ASC, id ASC
         """
     )
-    suspend fun getChatEntries(): List<LorebookEntry>
+    suspend fun getRuntimeEntries(): List<LorebookEntry>
 
     /** 一次聚合所有世界书的条目数量，避免列表页对每本世界书发起独立查询。 */
     @Query(

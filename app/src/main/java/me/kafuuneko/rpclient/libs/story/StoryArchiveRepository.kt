@@ -117,7 +117,7 @@ class StoryArchiveRepository(
                 val characters = mCharacterDao.getAllCharacters()
                 val lorebooks = mLorebookDao.getAllLorebooks()
                 val lorebookIds = lorebooks.mapTo(mutableSetOf()) { lorebook -> lorebook.id }
-                val entries = mLorebookEntryDao.getAllEntries()
+                val entries = mLorebookEntryDao.getRuntimeEntries()
                     .filter { entry -> entry.lorebookId in lorebookIds }
                 val matchedCharacters = matchCharacters(draft.characterHints, characters)
                 val matchedEntries = matchLorebookEntries(
