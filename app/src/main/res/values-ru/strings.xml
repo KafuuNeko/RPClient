@@ -1712,6 +1712,16 @@
     <string name="memory_filter_empty_title">Ничего не найдено</string>
     <string name="memory_filter_empty_desc">Попробуйте изменить запрос или сбросить активные фильтры.</string>
     <string name="memory_open_character_memory">Память персонажа</string>
+    <string name="memory_session_settings">Настройки памяти беседы</string>
+    <string name="memory_inherit_desc">Использовать общую память связанных персонажей в этой беседе.</string>
+    <string name="memory_recall_desc">Автоматически подставлять подходящие воспоминания в обычных ответах.</string>
+    <string name="memory_filter_button">Фильтр</string>
+    <string name="memory_filter_dialog_title">Фильтр воспоминаний</string>
+    <string name="memory_create_action">Новое воспоминание</string>
+    <string name="memory_empty_session_title">В этой беседе пока нет воспоминаний</string>
+    <string name="memory_empty_character_title">У персонажа пока нет общей памяти</string>
+    <string name="memory_empty_desc">Сохраняйте важные факты, предпочтения и обещания, чтобы сохранять контекст.</string>
+    <string name="memory_view_inherited_action">Унаследованные (%1$d)</string>
 
     <string name="prompt_category_agent">Агент</string>
     <string name="prompt_scope_agent">Агент</string>

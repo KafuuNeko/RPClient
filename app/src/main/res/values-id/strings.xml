@@ -1689,6 +1689,16 @@ Gagal: %2$d</string>
     <string name="memory_filter_empty_title">Tidak ada item yang cocok</string>
     <string name="memory_filter_empty_desc">Coba ubah kata pencarian atau hapus filter yang aktif.</string>
     <string name="memory_open_character_memory">Memori karakter</string>
+    <string name="memory_session_settings">Pengaturan memori percakapan</string>
+    <string name="memory_inherit_desc">Gunakan memori bersama dari karakter terkait dalam percakapan ini.</string>
+    <string name="memory_recall_desc">Panggil otomatis memori yang relevan saat balasan biasa.</string>
+    <string name="memory_filter_button">Filter</string>
+    <string name="memory_filter_dialog_title">Filter memori</string>
+    <string name="memory_create_action">Memori baru</string>
+    <string name="memory_empty_session_title">Belum ada memori di percakapan ini</string>
+    <string name="memory_empty_character_title">Belum ada memori karakter</string>
+    <string name="memory_empty_desc">Simpan fakta, preferensi, dan janji penting agar konteks jangka panjang tetap konsisten.</string>
+    <string name="memory_view_inherited_action">Lihat %1$d warisan</string>
 
     <string name="prompt_category_agent">Agen</string>
     <string name="prompt_scope_agent">Agen</string>

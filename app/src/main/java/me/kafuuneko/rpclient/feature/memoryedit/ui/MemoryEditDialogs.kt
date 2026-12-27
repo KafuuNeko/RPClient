@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -18,14 +20,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,24 +64,40 @@ import me.kafuuneko.rpclient.ui.dialog.MemoryDialogOption
 import me.kafuuneko.rpclient.ui.dialog.MemoryEntryEditorDialog
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
+import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
+import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpMetaRow
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsDivider
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsSwitchTile
+import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 
-/** 记忆编辑页互斥弹窗分发入口，复用应用级编辑与确认对话框。 */
+/** 记忆编辑页互斥弹窗分发入口，复用应用级编辑、策略配置与确认对话框。 */
 @Composable
 internal fun DialogSwitch(
     state: MemoryEditUiState.Normal,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
-    // 危险操作与表单弹窗互斥，提交期间禁用重复确认。
+    // 危险操作、筛选设置与表单弹窗互斥，提交期间禁用重复确认。
     when (val dialog = state.dialog) {
         MemoryEditDialogState.None -> Unit
+        MemoryEditDialogState.SessionSettings -> SessionSettingsDialog(
+            state = state,
+            emit = emit,
+        )
+
+        MemoryEditDialogState.Filter -> FilterDialog(
+            state = state,
+            emit = emit,
+        )
+
         is MemoryEditDialogState.Edit -> EditEntryDialog(
             state = state,
             dialog = dialog,
-            emit = emit
+            emit = emit,
         )
 
         is MemoryEditDialogState.Delete -> AppDangerDialog(
@@ -98,10 +121,194 @@ internal fun DialogSwitch(
         is MemoryEditDialogState.Promote -> PromoteDialog(
             state = state,
             dialog = dialog,
-            emit = emit
+            emit = emit,
         )
 
         is MemoryEditDialogState.Import -> ImportDialog(state = state, dialog = dialog, emit = emit)
+    }
+}
+
+@Composable
+private fun SessionSettingsDialog(
+    state: MemoryEditUiState.Normal,
+    emit: MemoryEditUiIntent.() -> Unit,
+) {
+    val settings = state.settings ?: return
+    val subtitle = state.title.ifBlank {
+        settings.characters.singleOrNull()?.name.orEmpty()
+    }.ifBlank { null }
+    // 将低频会话级继承与普通回复召回开关收拢至独立弹窗，避免长期挤占列表首屏。
+    AppDialogScaffold(
+        onDismissRequest = { MemoryEditUiIntent.DismissDialog.emit() },
+        title = stringResource(R.string.memory_session_settings),
+        subtitle = subtitle,
+        subtitleMaxLines = 1,
+        badgeIcon = Icons.Rounded.Tune,
+        compactHeader = true,
+        confirmText = stringResource(R.string.close),
+        dismissText = null,
+        onConfirm = { MemoryEditUiIntent.DismissDialog.emit() },
+    ) {
+        RpSettingsGroup {
+            // 控制当前会话是否读取关联角色的通用记忆。
+            RpSettingsSwitchTile(
+                icon = Icons.Rounded.Link,
+                iconColor = AccentIndigoColor,
+                iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
+                title = stringResource(R.string.memory_inherit),
+                subtitle = stringResource(R.string.memory_inherit_desc),
+                checked = settings.inherit,
+                enabled = !state.busy,
+                onCheckedChange = { checked ->
+                    MemoryEditUiIntent.ChangeSettings(checked, settings.recall).emit()
+                },
+            )
+            RpSettingsDivider()
+            // 控制普通对话回复时是否按全局额度自动召回相关记忆。
+            RpSettingsSwitchTile(
+                icon = Icons.Rounded.Psychology,
+                iconColor = AccentEmeraldColor,
+                iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
+                title = stringResource(R.string.memory_recall),
+                subtitle = stringResource(R.string.memory_recall_desc),
+                checked = settings.recall,
+                enabled = !state.busy,
+                onCheckedChange = { checked ->
+                    MemoryEditUiIntent.ChangeSettings(settings.inherit, checked).emit()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterDialog(
+    state: MemoryEditUiState.Normal,
+    emit: MemoryEditUiIntent.() -> Unit,
+) {
+    val filter = state.content
+    val hasAdvancedFilters = filter.advancedFilterCount > 0
+    val showPersonaFilter = state.personas.isNotEmpty() || filter.persona != -1L
+    val showAudienceFilter = state.target !is MemoryTarget.Character &&
+        (state.settings?.characters.orEmpty().isNotEmpty() || filter.audience != -1L)
+    // 将状态、人设与可见范围等低频多维筛选收拢至弹窗，改动即时生效并支持一键重置。
+    AppDialogScaffold(
+        onDismissRequest = { MemoryEditUiIntent.DismissDialog.emit() },
+        title = stringResource(R.string.memory_filter_dialog_title),
+        badgeIcon = Icons.Rounded.FilterList,
+        compactHeader = true,
+        confirmText = stringResource(R.string.close),
+        dismissText = if (hasAdvancedFilters) stringResource(R.string.reset) else null,
+        onConfirm = { MemoryEditUiIntent.DismissDialog.emit() },
+        onDismiss = if (hasAdvancedFilters) {
+            { MemoryEditUiIntent.ClearAdvancedFilters.emit() }
+        } else {
+            null
+        },
+        scrollableContent = true,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            FilterStatusSection(
+                selectedStatus = filter.status,
+                enabled = !state.busy,
+                onSelect = { status ->
+                    MemoryEditUiIntent.Filter(status, filter.persona, filter.audience).emit()
+                },
+            )
+            // 仅当存在可选用户人设或已锁定人设条件时展示人设筛选，避免无意义空选项。
+            if (showPersonaFilter) {
+                MemoryDropdownField(
+                    label = stringResource(R.string.memory_persona),
+                    selected = filter.persona,
+                    options = listOf(
+                        -1L to stringResource(R.string.memory_all),
+                        0L to stringResource(R.string.memory_any_persona),
+                    ) + state.personas.map { owner -> owner.id to owner.name },
+                    enabled = !state.busy,
+                    onSelect = { personaId ->
+                        MemoryEditUiIntent.Filter(filter.status, personaId, filter.audience).emit()
+                    },
+                )
+            }
+            // 会话范围按成员列表提供共享或成员私有可见范围筛选。
+            if (showAudienceFilter) {
+                MemoryDropdownField(
+                    label = stringResource(R.string.memory_audience),
+                    selected = filter.audience,
+                    options = listOf(
+                        -1L to stringResource(R.string.memory_all),
+                        0L to stringResource(R.string.memory_shared),
+                    ) + state.settings?.characters.orEmpty()
+                        .map { owner -> owner.id to owner.name },
+                    enabled = !state.busy,
+                    onSelect = { audienceId ->
+                        MemoryEditUiIntent.Filter(filter.status, filter.persona, audienceId).emit()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterStatusSection(
+    selectedStatus: MemoryStatus?,
+    enabled: Boolean,
+    onSelect: (MemoryStatus?) -> Unit,
+) {
+    // 记忆状态筛选采用固定四项直接点选胶囊，减少二次展开成本。
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.memory_status),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val statusOptions = listOf<MemoryStatus?>(null) + MemoryStatus.entries
+            statusOptions.forEach { option ->
+                val selected = selectedStatus == option
+                PageFilterChip(
+                    selected = selected,
+                    onClick = { onSelect(option) },
+                    enabled = enabled,
+                    shape = RoundedCornerShape(10.dp),
+                    leadingIcon = if (selected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(FilterChipDefaults.IconSize),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(
+                                if (option == null) R.string.memory_all else statusLabel(option),
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    colors = pageFilterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                )
+            }
+        }
     }
 }
 

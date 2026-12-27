@@ -1679,6 +1679,16 @@ Non riusciti: %2$d</string>
     <string name="memory_filter_empty_title">Nessun risultato</string>
     <string name="memory_filter_empty_desc">Prova a modificare la ricerca o a rimuovere i filtri attivi.</string>
     <string name="memory_open_character_memory">Memorie del personaggio</string>
+    <string name="memory_session_settings">Impostazioni memoria della conversazione</string>
+    <string name="memory_inherit_desc">Usa le memorie condivise dei personaggi collegati in questa conversazione.</string>
+    <string name="memory_recall_desc">Richiama automaticamente le memorie pertinenti nelle risposte normali.</string>
+    <string name="memory_filter_button">Filtra</string>
+    <string name="memory_filter_dialog_title">Filtra memorie</string>
+    <string name="memory_create_action">Nuova memoria</string>
+    <string name="memory_empty_session_title">Nessuna memoria in questa conversazione</string>
+    <string name="memory_empty_character_title">Nessuna memoria del personaggio</string>
+    <string name="memory_empty_desc">Salva fatti, preferenze e promesse chiave per mantenere coerente il contesto a lungo termine.</string>
+    <string name="memory_view_inherited_action">Vedi %1$d ereditate</string>
 
     <string name="prompt_category_agent">Agente</string>
     <string name="prompt_scope_agent">Agente</string>

@@ -1693,6 +1693,16 @@
     <string name="memory_filter_empty_title">Keine passenden Einträge</string>
     <string name="memory_filter_empty_desc">Passe deine Suche an oder setze die aktiven Filter zurück.</string>
     <string name="memory_open_character_memory">Charaktererinnerungen</string>
+    <string name="memory_session_settings">Erinnerungseinstellungen der Sitzung</string>
+    <string name="memory_inherit_desc">Gemeinsame Erinnerungen verknüpfter Charaktere in dieser Unterhaltung verwenden.</string>
+    <string name="memory_recall_desc">Relevante Erinnerungen bei normalen Antworten automatisch abrufen.</string>
+    <string name="memory_filter_button">Filtern</string>
+    <string name="memory_filter_dialog_title">Erinnerungen filtern</string>
+    <string name="memory_create_action">Neue Erinnerung</string>
+    <string name="memory_empty_session_title">Noch keine Erinnerungen in dieser Unterhaltung</string>
+    <string name="memory_empty_character_title">Noch keine Charaktererinnerungen</string>
+    <string name="memory_empty_desc">Speichere wichtige Fakten, Vorlieben und Versprechen für langfristig konsistenten Kontext.</string>
+    <string name="memory_view_inherited_action">%1$d geerbte ansehen</string>
 
     <string name="prompt_category_agent">Agent</string>
     <string name="prompt_scope_agent">Agent</string>

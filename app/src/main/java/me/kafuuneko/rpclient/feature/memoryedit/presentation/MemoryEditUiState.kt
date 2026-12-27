@@ -54,11 +54,29 @@ data class MemoryEditContentState(
     val status: MemoryStatus? = null,
     val persona: Long = -1,
     val audience: Long = -1,
-)
+) {
+    /** 已激活的高级筛选维度计数（状态、适用人设、可见范围），用于筛选入口角标展示。 */
+    val advancedFilterCount: Int
+        get() = listOf(
+            status != null,
+            persona != -1L,
+            audience != -1L,
+        ).count { active -> active }
 
-/** 对正文、范围、删除及导入分别确认，避免误扩大可见范围。 */
+    /** 判断当前是否启用了任意会收窄条目列表的搜索或筛选条件。 */
+    val hasActiveFilters: Boolean
+        get() = query.isNotBlank() || kind != null || pinnedOnly || advancedFilterCount > 0
+}
+
+/** 对正文、范围、删除、导入及策略配置分别确认，避免误扩大可见范围。 */
 sealed class MemoryEditDialogState {
     data object None : MemoryEditDialogState()
+
+    /** 顶栏唤起的会话记忆策略配置弹窗（继承角色通用记忆、普通回复召回记忆）。 */
+    data object SessionSettings : MemoryEditDialogState()
+
+    /** 搜索栏旁唤起的高级筛选弹窗（状态、适用人设与可见范围）。 */
+    data object Filter : MemoryEditDialogState()
 
     data class Edit(
         val entry: MemoryEditEntryItem?,

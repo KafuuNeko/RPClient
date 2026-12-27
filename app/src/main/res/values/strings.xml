@@ -1700,6 +1700,16 @@
     <string name="memory_filter_empty_title">No matching items</string>
     <string name="memory_filter_empty_desc">Try adjusting your search or clearing the active filters.</string>
     <string name="memory_open_character_memory">Character memories</string>
+    <string name="memory_session_settings">Session memory settings</string>
+    <string name="memory_inherit_desc">Use shared memories from linked characters in this conversation.</string>
+    <string name="memory_recall_desc">Automatically recall relevant memories during normal replies.</string>
+    <string name="memory_filter_button">Filter</string>
+    <string name="memory_filter_dialog_title">Filter memories</string>
+    <string name="memory_create_action">New memory</string>
+    <string name="memory_empty_session_title">No memories in this conversation yet</string>
+    <string name="memory_empty_character_title">No character memories yet</string>
+    <string name="memory_empty_desc">Save key facts, preferences, and promises to keep long-term context consistent.</string>
+    <string name="memory_view_inherited_action">View %1$d inherited</string>
 
     <string name="prompt_category_agent">Agent</string>
     <string name="prompt_scope_agent">Agent</string>

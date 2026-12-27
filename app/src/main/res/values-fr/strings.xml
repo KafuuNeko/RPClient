@@ -1700,6 +1700,16 @@
     <string name="memory_filter_empty_title">Aucun résultat</string>
     <string name="memory_filter_empty_desc">Essayez de modifier votre recherche ou d\'effacer les filtres actifs.</string>
     <string name="memory_open_character_memory">Souvenirs du personnage</string>
+    <string name="memory_session_settings">Paramètres de mémoire de la conversation</string>
+    <string name="memory_inherit_desc">Utiliser les souvenirs partagés des personnages liés dans cette conversation.</string>
+    <string name="memory_recall_desc">Rappeler automatiquement les souvenirs pertinents lors des réponses normales.</string>
+    <string name="memory_filter_button">Filtrer</string>
+    <string name="memory_filter_dialog_title">Filtrer les souvenirs</string>
+    <string name="memory_create_action">Nouveau souvenir</string>
+    <string name="memory_empty_session_title">Aucun souvenir dans cette conversation</string>
+    <string name="memory_empty_character_title">Aucun souvenir du personnage</string>
+    <string name="memory_empty_desc">Enregistrez faits, préférences et promesses clés pour préserver la cohérence à long terme.</string>
+    <string name="memory_view_inherited_action">Voir %1$d hérités</string>
 
     <string name="prompt_category_agent">Agent</string>
     <string name="prompt_scope_agent">Agent</string>

@@ -1689,6 +1689,16 @@ Thất bại: %2$d</string>
     <string name="memory_filter_empty_title">Không có mục phù hợp</string>
     <string name="memory_filter_empty_desc">Hãy thử đổi từ khóa tìm kiếm hoặc xóa các bộ lọc đang bật.</string>
     <string name="memory_open_character_memory">Ký ức nhân vật</string>
+    <string name="memory_session_settings">Cài đặt ký ức hội thoại</string>
+    <string name="memory_inherit_desc">Dùng ký ức chung của nhân vật liên kết trong cuộc trò chuyện này.</string>
+    <string name="memory_recall_desc">Tự động gợi nhớ ký ức liên quan trong các phản hồi thông thường.</string>
+    <string name="memory_filter_button">Lọc</string>
+    <string name="memory_filter_dialog_title">Lọc ký ức</string>
+    <string name="memory_create_action">Tạo ký ức</string>
+    <string name="memory_empty_session_title">Cuộc trò chuyện này chưa có ký ức</string>
+    <string name="memory_empty_character_title">Chưa có ký ức chung của nhân vật</string>
+    <string name="memory_empty_desc">Lưu lại sự kiện, sở thích và lời hứa quan trọng để giữ ngữ cảnh nhất quán.</string>
+    <string name="memory_view_inherited_action">Xem %1$d ký ức kế thừa</string>
 
     <string name="prompt_category_agent">Tác nhân</string>
     <string name="prompt_scope_agent">Tác nhân</string>

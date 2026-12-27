@@ -1682,6 +1682,16 @@
     <string name="memory_filter_empty_title">일치하는 항목이 없습니다</string>
     <string name="memory_filter_empty_desc">검색어를 변경하거나 적용된 필터를 초기화해 보세요.</string>
     <string name="memory_open_character_memory">캐릭터 기억 편집</string>
+    <string name="memory_session_settings">대화 기억 설정</string>
+    <string name="memory_inherit_desc">이 대화에서 연결된 캐릭터의 공용 기억을 자동으로 불러옵니다.</string>
+    <string name="memory_recall_desc">일반 답장 시 한도 내에서 관련 기억을 자동으로 회상합니다.</string>
+    <string name="memory_filter_button">필터</string>
+    <string name="memory_filter_dialog_title">기억 필터</string>
+    <string name="memory_create_action">새 기억</string>
+    <string name="memory_empty_session_title">이 대화에 저장된 기억이 없습니다</string>
+    <string name="memory_empty_character_title">저장된 캐릭터 기억이 없습니다</string>
+    <string name="memory_empty_desc">중요한 사실, 취향, 약속을 기록해 이후 대화에서도 일관된 맥락을 유지하세요.</string>
+    <string name="memory_view_inherited_action">상속된 기억 %1$d개 보기</string>
 
     <string name="prompt_category_agent">에이전트</string>
     <string name="prompt_scope_agent">에이전트</string>

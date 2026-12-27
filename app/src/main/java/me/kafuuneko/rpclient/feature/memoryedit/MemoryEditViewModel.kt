@@ -180,10 +180,57 @@ class MemoryEditViewModel :
             content = state.content.copy(
                 query = intent.query,
                 kind = intent.kind,
-                pinnedOnly = intent.pinnedOnly
-            )
+                pinnedOnly = intent.pinnedOnly,
+            ),
         ).setup()
         publish()
+    }
+
+    /** 清空全部搜索词与筛选条件，恢复展示当前范围的完整记忆列表。 */
+    @UiIntentObserver(MemoryEditUiIntent.ClearFilters::class)
+    private fun onClearFilters() {
+        val state = getOrNull<MemoryEditUiState.Normal>() ?: return
+        state.copy(
+            content = state.content.copy(
+                query = "",
+                kind = null,
+                pinnedOnly = false,
+                status = null,
+                persona = -1L,
+                audience = -1L,
+            ),
+        ).setup()
+        publish()
+    }
+
+    /** 仅重置高级筛选条件（状态、适用人设与可见范围），保留当前关键词与快捷分类。 */
+    @UiIntentObserver(MemoryEditUiIntent.ClearAdvancedFilters::class)
+    private fun onClearAdvancedFilters() {
+        val state = getOrNull<MemoryEditUiState.Normal>() ?: return
+        state.copy(
+            content = state.content.copy(
+                status = null,
+                persona = -1L,
+                audience = -1L,
+            ),
+        ).setup()
+        publish()
+    }
+
+    /** 打开会话记忆策略弹窗，集中管理继承与普通回复召回开关。 */
+    @UiIntentObserver(MemoryEditUiIntent.ShowSessionSettings::class)
+    private fun onShowSessionSettings() {
+        val state = getOrNull<MemoryEditUiState.Normal>() ?: return
+        if (state.target is MemoryTarget.Character || state.settings == null) return
+        dialog(MemoryEditDialogState.SessionSettings)
+    }
+
+    /** 打开高级筛选弹窗，当前范围尚无条目时忽略触发。 */
+    @UiIntentObserver(MemoryEditUiIntent.ShowFilterDialog::class)
+    private fun onShowFilterDialog() {
+        val state = getOrNull<MemoryEditUiState.Normal>() ?: return
+        if (state.content.totalCount <= 0) return
+        dialog(MemoryEditDialogState.Filter)
     }
 
     /** 按状态、人设和共享／成员视图筛选，默认全部与目录总数一致。 */

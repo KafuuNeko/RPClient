@@ -1704,6 +1704,16 @@ Falhas: %2$d</string>
     <string name="memory_filter_empty_title">Nenhum item correspondente</string>
     <string name="memory_filter_empty_desc">Tente ajustar a busca ou limpar os filtros ativos.</string>
     <string name="memory_open_character_memory">Memórias do personagem</string>
+    <string name="memory_session_settings">Configurações de memória da conversa</string>
+    <string name="memory_inherit_desc">Usar memórias compartilhadas dos personagens vinculados nesta conversa.</string>
+    <string name="memory_recall_desc">Recordar automaticamente memórias relevantes nas respostas normais.</string>
+    <string name="memory_filter_button">Filtrar</string>
+    <string name="memory_filter_dialog_title">Filtrar memórias</string>
+    <string name="memory_create_action">Nova memória</string>
+    <string name="memory_empty_session_title">Ainda não há memórias nesta conversa</string>
+    <string name="memory_empty_character_title">Ainda não há memórias do personagem</string>
+    <string name="memory_empty_desc">Salve fatos, preferências e promessas importantes para manter o contexto consistente.</string>
+    <string name="memory_view_inherited_action">Ver %1$d herdadas</string>
 
     <string name="prompt_category_agent">Agente</string>
     <string name="prompt_scope_agent">Agente</string>

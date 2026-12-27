@@ -1701,6 +1701,16 @@
     <string name="memory_filter_empty_title">No hay resultados</string>
     <string name="memory_filter_empty_desc">Prueba a ajustar la búsqueda o a limpiar los filtros activos.</string>
     <string name="memory_open_character_memory">Memorias del personaje</string>
+    <string name="memory_session_settings">Ajustes de memoria de la conversación</string>
+    <string name="memory_inherit_desc">Usar memorias compartidas de los personajes vinculados en esta conversación.</string>
+    <string name="memory_recall_desc">Recordar automáticamente memorias relevantes en las respuestas normales.</string>
+    <string name="memory_filter_button">Filtrar</string>
+    <string name="memory_filter_dialog_title">Filtrar memorias</string>
+    <string name="memory_create_action">Nueva memoria</string>
+    <string name="memory_empty_session_title">Aún no hay memorias en esta conversación</string>
+    <string name="memory_empty_character_title">Aún no hay memorias del personaje</string>
+    <string name="memory_empty_desc">Guarda hechos, preferencias y promesas clave para mantener la coherencia a largo plazo.</string>
+    <string name="memory_view_inherited_action">Ver %1$d heredadas</string>
 
     <string name="prompt_category_agent">Agente</string>
     <string name="prompt_scope_agent">Agente</string>

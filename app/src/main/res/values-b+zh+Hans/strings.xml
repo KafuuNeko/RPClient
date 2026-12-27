@@ -1684,6 +1684,16 @@
     <string name="memory_filter_empty_title">没有符合条件的结果</string>
     <string name="memory_filter_empty_desc">可尝试修改搜索词或清除当前筛选条件。</string>
     <string name="memory_open_character_memory">编辑角色记忆</string>
+    <string name="memory_session_settings">会话记忆设置</string>
+    <string name="memory_inherit_desc">对话中自动读取关联角色的通用记忆。</string>
+    <string name="memory_recall_desc">普通对话回复时按额度自动召回相关记忆。</string>
+    <string name="memory_filter_button">筛选</string>
+    <string name="memory_filter_dialog_title">筛选记忆</string>
+    <string name="memory_create_action">新建记忆</string>
+    <string name="memory_empty_session_title">本会话暂无记忆</string>
+    <string name="memory_empty_character_title">暂无角色通用记忆</string>
+    <string name="memory_empty_desc">记录关键事实、偏好与约定，帮助角色在后续对话中保持长期一致。</string>
+    <string name="memory_view_inherited_action">查看 %1$d 条继承记忆</string>
 
     <string name="prompt_category_agent">Agent</string>
     <string name="prompt_scope_agent">Agent</string>
