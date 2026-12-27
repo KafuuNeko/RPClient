@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.ui.widgets
 
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -21,8 +22,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -35,6 +41,7 @@ import kotlin.math.roundToInt
  *
  * @param state 目标容器的纵向滚动状态
  * @param color 滑块颜色
+ * @param thumbThickness 滑块宽度
  * @return 安装滚动指示器后的 Modifier
  */
 @Composable
@@ -56,7 +63,9 @@ fun Modifier.draggableScrollIndicator(
              * @param offset 目标滚动偏移量。
              */
             override suspend fun scrollTo(offset: Int) {
-                state.scrollTo(offset)
+                state.scroll(MutatePriority.UserInput) {
+                    scrollBy((offset - state.value).toFloat())
+                }
             }
         }
     }
@@ -122,11 +131,6 @@ internal fun Modifier.draggableScrollIndicator(
         )
     }.pointerInput(state, layoutDirection, density) {
         coroutineScope {
-            // 合并高频拖动位置，避免累积已经过期的滚动请求。
-            val scrollTargets = Channel<Int>(Channel.CONFLATED)
-            launch {
-                for (target in scrollTargets) state.scrollTo(target)
-            }
             awaitEachGesture {
                 val down = awaitFirstDown(
                     requireUnconsumed = false,
@@ -148,6 +152,7 @@ internal fun Modifier.draggableScrollIndicator(
 
                 val dragAnchor = down.position.y - geometry.thumbStart
                 down.consume()
+                val scrollTargets = launchScrollIndicatorDrag(scrollTo = state::scrollTo)
                 thumbDraggedState.value = true
                 try {
                     while (true) {
@@ -171,11 +176,43 @@ internal fun Modifier.draggableScrollIndicator(
                         scrollTargets.trySend(element = (targetFraction * currentGeometry.maxScrollOffset).roundToInt())
                     }
                 } finally {
+                    scrollTargets.close()
                     thumbDraggedState.value = false
                 }
             }
         }
     }
+}
+
+/**
+ * 为本次滑块拖动合并高频位置，松手关闭通道后仍处理最后一个目标。
+ *
+ * @param scrollTo 将最新目标应用到滚动容器。
+ * @param onFinished 本次目标处理完毕或手势作用域取消后的收尾动作。
+ * @return 仅供本次手势发送目标的通道，手势结束时由调用方关闭。
+ */
+internal fun <T> CoroutineScope.launchScrollIndicatorDrag(
+    scrollTo: suspend (T) -> Unit,
+    onFinished: () -> Unit = {},
+): SendChannel<T> {
+    val targets = Channel<T>(Channel.CONFLATED)
+    // 在接收第一条请求前就安装收尾逻辑，避免页面立即退出时遗留拖动状态。
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        try {
+            for (target in targets) {
+                try {
+                    scrollTo(target)
+                } catch (_: CancellationException) {
+                    // 滚动互斥锁可能只拒绝本次定位。页面或指针作用域取消时仍须退出。
+                    ensureActive()
+                }
+            }
+        } finally {
+            targets.cancel()
+            onFinished()
+        }
+    }
+    return targets
 }
 
 /** 像素滚动容器的轨道与滑块几何。 */

@@ -1,8 +1,10 @@
 package me.kafuuneko.rpclient.ui.widgets
 
+import androidx.collection.MutableIntIntMap
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyLayoutScrollScope
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
@@ -24,11 +26,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -36,7 +34,7 @@ import kotlin.math.roundToInt
  * 为纵向 Lazy 列表绘制可拖拽的滚动指示器。
  *
  * - 使用可见项目的小数索引表达列表位置，避免可变高度项目改变总像素估算。
- * - 同一列表结构内保持滑块比例稳定，项目数量或视口尺寸变化后重新计算。
+ * - 普通滚动时保持滑块长度稳定，项目数量、视口或已测量项目高度变化后重新计算。
  * - 拖动期间由指针直接控制滑块，列表重测不会反向改变手指下方的位置。
  * - 仅滑块附近拦截手势，列表其余区域继续响应常规滚动与消息操作。
  *
@@ -83,22 +81,6 @@ fun Modifier.draggableLazyListScrollIndicator(
         coroutineScope {
             val scrollScope = this
             var dragGeneration = 0L
-            // 合并高频拖动目标，避免列表依次执行已经过期的跳转请求。
-            val scrollRequests = Channel(
-                capacity = Channel.CONFLATED,
-                onUndeliveredElement = { request: LazyListScrollRequest ->
-                    request.completion?.complete(Unit)
-                },
-            )
-            launch {
-                for (request in scrollRequests) {
-                    try {
-                        state.scrollToLazyListTarget(request.target)
-                    } finally {
-                        request.completion?.complete(Unit)
-                    }
-                }
-            }
             awaitEachGesture {
                 val down = awaitFirstDown(
                     requireUnconsumed = false,
@@ -122,12 +104,22 @@ fun Modifier.draggableLazyListScrollIndicator(
                 ) return@awaitEachGesture
 
                 val dragAnchor = down.position.y - geometry.thumbStart
-                var latestTarget: LazyListScrollTarget? = null
                 val currentDragGeneration = ++dragGeneration
                 down.consume()
                 thumbDraggedState.value = true
                 draggedGeometryState.value = geometry
                 currentOnDragStateChanged.value(true)
+                val scrollTargets = scrollScope.launchScrollIndicatorDrag(
+                    scrollTo = state::scrollToLazyListTarget,
+                    onFinished = {
+                        // 旧手势的最后一次定位可能晚于下一次按下，不能重置新手势的滑块。
+                        if (dragGeneration == currentDragGeneration) {
+                            draggedGeometryState.value = null
+                            thumbDraggedState.value = false
+                            currentOnDragStateChanged.value(false)
+                        }
+                    },
+                )
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -143,42 +135,16 @@ fun Modifier.draggableLazyListScrollIndicator(
                                 geometry.thumbTravel
                             ).coerceIn(minimumValue = 0f, maximumValue = 1f)
                         draggedGeometryState.value = geometry.withScrollFraction(targetFraction)
-                        latestTarget = calculateLazyListScrollTarget(
+                        val target = calculateLazyListScrollTarget(
                             targetFraction = targetFraction,
                             totalItemsCount = geometry.totalItemsCount,
                             visibleItemSpan = geometry.visibleItemSpan,
-                        )
-                        latestTarget?.let { target ->
-                            scrollRequests.trySend(LazyListScrollRequest(target))
-                        }
+                        ) ?: continue
+                        scrollTargets.trySend(target)
                     }
                 } finally {
-                    val finalTarget = latestTarget
-                    if (finalTarget == null || !scrollScope.isActive) {
-                        draggedGeometryState.value = null
-                        thumbDraggedState.value = false
-                        currentOnDragStateChanged.value(false)
-                    } else {
-                        // 在受限手势作用域外确认最终位置，再将滑块控制权交还给列表。
-                        scrollScope.launch {
-                            val completion = CompletableDeferred<Unit>()
-                            try {
-                                scrollRequests.send(
-                                    element = LazyListScrollRequest(
-                                        target = finalTarget,
-                                        completion = completion,
-                                    ),
-                                )
-                                completion.await()
-                            } finally {
-                                if (dragGeneration == currentDragGeneration) {
-                                    draggedGeometryState.value = null
-                                    thumbDraggedState.value = false
-                                    currentOnDragStateChanged.value(false)
-                                }
-                            }
-                        }
-                    }
+                    // 关闭后仍可消费最后一个位置，收尾无需额外的确认请求。
+                    scrollTargets.close()
                 }
             }
         }
@@ -224,14 +190,6 @@ internal data class LazyListScrollTarget(
     val scrollToEnd: Boolean = false
 )
 
-/** 高频拖动请求及可选的最终位置确认。 */
-private data class LazyListScrollRequest(
-    /** 当前操作作用的目标。 */
-    val target: LazyListScrollTarget,
-    /** 异步系统操作完成后需要触发的回调。 */
-    val completion: CompletableDeferred<Unit>? = null
-)
-
 /** 与 Compose 布局对象解耦的可见项目快照。 */
 internal data class LazyListVisibleItem(
     /** 当前对象在所属有序集合中的位置。 */
@@ -257,23 +215,39 @@ internal data class LazyListItemSpaceMetrics(
 /**
  * 在列表结构稳定期间缓存可见比例。
  *
- * 可见窗口内项目高度会随滚动位置剧烈变化，因此只有项目数量或视口尺寸变化时才
- * 开启新的比例周期，避免滑块在一次滚动手势中伸缩。
+ * 仅比较两次测量中均有记录的项目，避免滚入不同高度的新项目时滑块频繁伸缩。
  */
 internal class LazyListScrollIndicatorSizeCache {
     private var mTotalItemsCount = -1
     private var mViewportSize = -1
+    private var mItemSpacing = 0
+    private val mVisibleSizes = MutableIntIntMap()
     private var mSizeFraction = 0f
 
-    /** 根据结构周期返回稳定的滑块比例。 */
-    fun resolve(metrics: LazyListItemSpaceMetrics): Float {
+    /** 内容在原位置展开或收起时，用实际测量结果更新滑块和拖动范围。 */
+    fun resolve(
+        metrics: LazyListItemSpaceMetrics,
+        visibleItems: List<LazyListVisibleItem>,
+        itemSpacing: Int,
+    ): Float {
+        // 只保存当前窗口的尺寸，避免长列表的缓存随浏览过的项目数量增长。
+        val resized = visibleItems.any { item ->
+            mVisibleSizes.getOrDefault(item.index, item.size) != item.size
+        }
+        mVisibleSizes.clear()
+        visibleItems.forEach { item -> mVisibleSizes[item.index] = item.size }
+
+        // 项数和视口都不变时，项目自身高度或间距仍会改变可滚动范围。
         if (
             metrics.totalItemsCount != mTotalItemsCount
             || metrics.viewportSize != mViewportSize
+            || itemSpacing != mItemSpacing
+            || resized
             || mSizeFraction <= 0f
         ) {
             mTotalItemsCount = metrics.totalItemsCount
             mViewportSize = metrics.viewportSize
+            mItemSpacing = itemSpacing
             mSizeFraction = (
                 metrics.visibleItemSpan / metrics.totalItemsCount.coerceAtLeast(1)
                 ).coerceIn(minimumValue = 0f, maximumValue = 1f)
@@ -290,17 +264,15 @@ private fun Density.calculateLazyListScrollIndicatorGeometry(
 ): LazyListScrollIndicatorGeometry? {
     if (!state.canScrollBackward && !state.canScrollForward) return null
     val layoutInfo = state.layoutInfo
+    val visibleItems = layoutInfo.visibleItemsInfo.map { item ->
+        LazyListVisibleItem(index = item.index, offset = item.offset, size = item.size)
+    }
+    // 定位偏移以内容起点为基准。若把上下留白也计入可用高度，短列表的滚动范围可能被算成零。
     val metrics = calculateLazyListItemSpaceMetrics(
         totalItemsCount = layoutInfo.totalItemsCount,
-        viewportStartOffset = layoutInfo.viewportStartOffset,
-        viewportEndOffset = layoutInfo.viewportEndOffset,
-        visibleItems = layoutInfo.visibleItemsInfo.map { item ->
-            LazyListVisibleItem(
-                index = item.index,
-                offset = item.offset,
-                size = item.size,
-            )
-        },
+        viewportStartOffset = layoutInfo.viewportStartOffset + layoutInfo.beforeContentPadding,
+        viewportEndOffset = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding,
+        visibleItems = visibleItems,
     ) ?: return null
 
     // 上下留白让滑块与页面边缘保持与故事正文一致的视觉距离。
@@ -312,7 +284,11 @@ private fun Density.calculateLazyListScrollIndicatorGeometry(
         a = minThumbLength,
         b = trackLength * LAZY_LIST_SCROLL_INDICATOR_MAX_THUMB_LENGTH_FRACTION,
     )
-    val stableSizeFraction = sizeCache.resolve(metrics)
+    val stableSizeFraction = sizeCache.resolve(
+        metrics = metrics,
+        visibleItems = visibleItems,
+        itemSpacing = layoutInfo.mainAxisItemSpacing,
+    )
     val thumbLength = (trackLength * stableSizeFraction)
         .coerceIn(minThumbLength, maxThumbLength)
     val thumbTravel = trackLength - thumbLength
@@ -473,30 +449,26 @@ internal fun calculateLazyListScrollTarget(
     )
 }
 
-/** 跳转到逻辑项目位置，并在目标项目测量后补齐项目内像素偏移。 */
+/** 以用户操作优先级接管惯性滚动，在同一次滚动中完成目标项定位和像素校正。 */
 private suspend fun LazyListState.scrollToLazyListTarget(target: LazyListScrollTarget) {
-    if (target.scrollToEnd) {
-        // 最后一项可能高于视口，额外消费剩余距离才能保证真正抵达列表底部。
-        scrollToItem(target.index)
-        scrollBy(Float.MAX_VALUE)
-        return
-    }
-    val visibleTarget = layoutInfo.visibleItemsInfo.firstOrNull { it.index == target.index }
-    if (visibleTarget != null) {
-        scrollToItem(
-            index = target.index,
-            scrollOffset = visibleTarget.calculateScrollOffset(target.scrollOffsetFraction),
-        )
-        return
-    }
+    scroll(MutatePriority.UserInput) {
+        val list = LazyLayoutScrollScope(state = this@scrollToLazyListTarget, scrollScope = this)
+        if (list.itemCount == 0) return@scroll
+        if (target.scrollToEnd) {
+            // 最后一项可能高于视口，额外消费剩余距离才能保证真正抵达列表底部。
+            list.snapToItem(list.itemCount - 1)
+            scrollBy(Float.MAX_VALUE)
+            return@scroll
+        }
 
-    // 未测量项目无法预知像素高度，先定位项目，再用真实尺寸细调项目内位置。
-    scrollToItem(target.index)
-    val measuredTarget = layoutInfo.visibleItemsInfo.firstOrNull { it.index == target.index }
-        ?: return
-    val scrollOffset = measuredTarget.calculateScrollOffset(target.scrollOffsetFraction)
-    if (scrollOffset > 0) {
-        scrollToItem(index = target.index, scrollOffset = scrollOffset)
+        // 拖动期间列表可能缩短。未测量项目先定位，再用真实尺寸细调项目内位置。
+        val index = target.index.coerceAtMost(list.itemCount - 1)
+        val visible = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        if (visible == null) list.snapToItem(index)
+        val measured = visible ?: layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        ?: return@scroll
+        val offset = measured.calculateScrollOffset(target.scrollOffsetFraction)
+        if (visible != null || offset > 0) list.snapToItem(index = index, offset = offset)
     }
 }
 
