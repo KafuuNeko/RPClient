@@ -1641,6 +1641,9 @@ class AgentRuntimeIntegrationTest {
     private fun toolMessages(request: JsonObject) = request.getAsJsonArray("messages")
         .map { it.asJsonObject }.filter { it["role"].asString == "tool" }
 
+    private fun toolResults(request: JsonObject) = toolMessages(request)
+        .map { AgentJson.parse(it["content"].asString).asJsonObject }
+
     /** 紧上下文首轮必须保留触发消息和工具，同时在检查器记录被裁剪的冻结草稿。 */
     @Test
     fun firstRequestReservesToolSpaceAndRetainsLatestInput(): Unit = runBlocking {
@@ -1981,25 +1984,16 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
-    /** 单条定位与最近窗口都必须显示消息生成时的群成员姓名。 */
+    /** 单条定位与最近窗口都保留原发言人和正文，图片模板也遵循关闭思考块的设置。 */
     @Test
     fun groupReadMessagesKeepsSnapshotSpeakerName(): Unit = runBlocking {
-        val group = ConversationRef.Group(
-            mGroups.createSession(
-                title = "Group",
-                characterIds = listOf(mCharacterId, mOtherId),
-                activationStrategy = GroupChatSession.ActivationStrategy.Manual,
-                allowSelfResponses = false,
-                userPersonaId = 1
-            )
-        )
-        mRuns.setEnabled(group, true)
+        val group = createAgentGroup()
         val id = mGroups.createMessage(
-            group.id,
-            GroupChatMessage.Source.Character,
-            "Here.",
-            mOtherId,
-            "Old guide"
+            sessionId = group.id,
+            source = GroupChatMessage.Source.Character,
+            content = "<think>Look for shelter.</think>Here.",
+            speakerCharacterId = mOtherId,
+            speakerNameSnapshot = "Old guide",
         )
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
@@ -2010,12 +2004,61 @@ class AgentRuntimeIntegrationTest {
                 }
             )
         }.use { server ->
-            // 最后的真实协议投影包含两次查询各自的回包。
-            mManager.run(input(provider(server)).copy(conversation = group, speakerName = "Alice"))
-            val results = server.requests.last().getAsJsonArray("messages")
-                .filter { it.asJsonObject["role"].asString == "tool" }
+            // 检查送回模型的两份正文，避免只验证数据库中的原始值。
+            val turn = input(provider(server))
+            mManager.run(
+                turn.copy(
+                    conversation = group,
+                    speakerName = "Alice",
+                    templates = turn.templates.copy(
+                        imageCaptionEnabled = true,
+                        includeThinkInContext = false
+                    ),
+                )
+            )
+            val results = toolResults(server.requests.last())
             assertEquals(2, results.size)
-            assertTrue(results.all { it.asJsonObject["content"].asString.contains("[$id Old guide]") })
+            results.forEach { result ->
+                assertEquals(
+                    "[$id Old guide]\nHere.",
+                    result.getAsJsonObject("data")["text"].asString
+                )
+            }
+        }
+    }
+
+    /** 等待回答期间改变全局开关，续跑读取单聊历史仍沿用本轮的思考块设置。 */
+    @Test
+    fun readMessagesKeepsTurnThinkSettingAfterResume(): Unit = runBlocking {
+        val content = "<think>Choose a route.</think>Ready."
+        val id = mChats.createMessage(mConversation.id, ChatMessage.Source.Char, content)
+        val previous = AppModel.includeThinkInContext
+        try {
+            // 分别验证关闭时只显示正文、开启时完整保留推理。
+            for (includeThink in listOf(false, true)) {
+                AgentHttpServer { index, _ ->
+                    AgentHttpServer.Reply(
+                        when (index) {
+                            1 -> call("ask_user", jsonObject("question" to "Which road?"))
+                            2 -> call("read_messages", jsonObject("message_id" to id))
+                            else -> text("North.")
+                        }
+                    )
+                }.use { server ->
+                    val turn = input(provider(server))
+                    val templates = turn.templates.copy(includeThinkInContext = includeThink)
+                    val started = runCatching { mManager.run(turn.copy(templates = templates)) }
+                    assertTrue(started.exceptionOrNull() is AgentWaitingForUser)
+                    // 恢复时仓库提供相反的偏好，工具应使用检查点中保存的设置。
+                    AppModel.includeThinkInContext = !includeThink
+                    mManager.resume(mConversation, answer = "North", confirmed = false)
+                    val data = toolResults(server.requests.last()).last().getAsJsonObject("data")
+                    val expected = if (includeThink) content else "Ready."
+                    assertEquals("[$id Alice]\n$expected", data["text"].asString)
+                }
+            }
+        } finally {
+            AppModel.includeThinkInContext = previous
         }
     }
 
@@ -2190,6 +2233,52 @@ class AgentRuntimeIntegrationTest {
             assertNull(mRuns.readCheckpoint(current.id))
             assertEquals(AgentRunState.Cancelled, mRuns.get(current.id)?.state)
             assertEquals(3, server.requests.size)
+        }
+    }
+
+    /** 单聊移除角色书中的一条设定后，检索和直接读取都应生效，群聊仍可使用发言人的角色书。 */
+    @Test
+    fun characterLoreFollowsSingleSelectionAndGroupSpeaker(): Unit = runBlocking {
+        val book = mDatabase.getLorebookDao().insertOrReplace(Lorebook(name = "Castle"))
+        val entries = mDatabase.getLorebookEntryDao()
+        val gate = entries.insertOrReplace(lore(book, "Castle gate"))
+        val heir = entries.insertOrReplace(lore(book, "Hidden heir"))
+        val characters = mDatabase.getCharacterDao()
+        val speaker = requireNotNull(characters.getCharacterById(mCharacterId))
+        characters.update(speaker.copy(characterLorebookId = book))
+
+        // 模拟从默认勾选的角色书中移除一条，保留同书另一条。
+        mChats.updateSessionLorebookEntryIds(mConversation.id, listOf(gate, heir))
+        mChats.updateSessionLorebookEntryIds(mConversation.id, listOf(gate))
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                when (index) {
+                    1 -> call("search_lore", jsonObject("query" to ""))
+                    2 -> call("read_lore_entry", jsonObject("id" to heir))
+                    else -> text("The gate opens.")
+                }
+            )
+        }.use { server ->
+            mManager.run(input(provider(server)))
+            val results = toolResults(server.requests.last())
+            val items = results.first().getAsJsonObject("data").getAsJsonArray("items")
+            assertEquals(listOf(gate), items.map { it.asJsonObject["id"].asLong })
+            assertEquals(ToolErrorCode.LORE_NOT_VISIBLE, results.last()["code"].asString)
+        }
+
+        // 群聊未显式选择条目，仍按发言人的角色卡补充世界书。
+        val group = createAgentGroup()
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                if (index == 1) call(
+                    "read_lore_entry",
+                    jsonObject("id" to heir)
+                ) else text("Welcome.")
+            )
+        }.use { server ->
+            mManager.run(input(provider(server)).copy(conversation = group, speakerName = "Alice"))
+            val data = toolResults(server.requests.last()).single().getAsJsonObject("data")
+            assertEquals("Hidden heir", data["text"].asString)
         }
     }
 

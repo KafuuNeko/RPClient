@@ -93,6 +93,7 @@ class AgentCheckpointCodec(
                 messageSources = input.messageSources,
                 regexExecutions = input.regexExecutions,
                 regexErrors = input.regexErrors,
+                includeThinkInContext = input.templates.includeThinkInContext,
                 imageLayout = input.templates.takeIf { it.imageCaptionEnabled }?.let {
                     ImageCaptionTemplates.layoutValues(it.values)
                 },
@@ -163,6 +164,8 @@ class AgentCheckpointCodec(
             // Gson 反序列化跳过 @Transient 字段会留下 JVM null，显式重置避免集合哈希空指针。
             drafts = saved.drafts.map { draft -> draft.copy(captionDependencies = emptySet()) },
             templates = templates.copy(
+                // 等待期间可能切换偏好，工具读取历史时仍沿用本轮的思考块设置。
+                includeThinkInContext = saved.includeThinkInContext,
                 imageCaptionEnabled = saved.imageLayout != null,
                 values = templates.values.mapValues { (type, text) -> layout[type.key] ?: text },
             ),

@@ -44,6 +44,7 @@ data class ToolCallRequest(
     val externalCandidates: Map<String, String> = emptyMap(),
     val imageTemplates: ImageCaptionTemplates? = null,
     val search: WebSearchPlan? = null,
+    val includeThinkInContext: Boolean = false,
 )
 
 /**
@@ -202,6 +203,7 @@ class ToolExecutor(
                     context = claim.context.copy(
                         externalCandidates = call.externalCandidates,
                         imageTemplates = call.imageTemplates,
+                        includeThinkInContext = call.includeThinkInContext,
                         allowPrivateNetworkAccess = claim.policy.allowPrivateNetworkAccess,
                     ),
                     skipExternalConfirmation = claim.policy.skipExternalConfirmation,

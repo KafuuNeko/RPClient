@@ -8,6 +8,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.textPage
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 import me.kafuuneko.rpclient.libs.prompt.PromptLocalImageResolver
+import me.kafuuneko.rpclient.utils.stripThinkBlocks
 
 /** read_messages 的领域读取实现，结果与重试由统一执行器管理。 */
 class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLocalDataRepository) :
@@ -37,11 +38,15 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
         val text = messages.joinToString("\n\n") { message ->
             val author = message.speaker ?: names[if (message.user) "user" else "char"].orEmpty()
             val slots = imageSlots[message.id].orEmpty()
+            val body = if (context.includeThinkInContext) {
+                message.content
+            } else {
+                message.content.stripThinkBlocks()
+            }
             // 主动翻页只能读取已有描述，不授权额外识图。没有描述时保留替代文字或缺项提示。
-            val rendered =
-                context.imageTemplates?.render(message.id, author, message.content, slots)
+            val rendered = context.imageTemplates?.render(message.id, author, body, slots)
             val cleanContent = PromptLocalImageResolver.replaceLocalImagesWithPlaceholders(
-                content = rendered ?: message.content,
+                content = rendered ?: body,
                 imageHashes = if (rendered == null) slots.map { it.hash } else emptyList(),
             )
             val attachments =

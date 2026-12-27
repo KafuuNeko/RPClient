@@ -562,6 +562,7 @@ class AgentRuntime(
                 argumentsJson = call.arguments,
                 remoteCallId = call.remoteId,
                 externalCandidates = plan.externalCandidates.orEmpty(),
+                includeThinkInContext = plan.input.templates.includeThinkInContext,
                 imageTemplates = plan.input.templates.takeIf { it.imageCaptionEnabled }?.let {
                     ImageCaptionTemplates(it.values)
                 },

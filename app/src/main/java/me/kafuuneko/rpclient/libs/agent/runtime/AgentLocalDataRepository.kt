@@ -73,10 +73,8 @@ class AgentLocalDataRepository(
             )
         }.toSet()
         val characterBooks = when (conversation) {
-            is ConversationRef.Single -> listOfNotNull(
-                mDatabase.getCharacterDao()
-                    .getCharacterById(context.characterId)?.characterLorebookId
-            ).toSet()
+            // 单聊创建时已将角色书条目加入会话，重新合并整本书会恢复用户取消的条目。
+            is ConversationRef.Single -> emptySet<Long>()
 
             is ConversationRef.Group -> {
                 val session = requireNotNull(mGroups.getSessionById(conversation.id))
