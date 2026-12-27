@@ -94,6 +94,12 @@ sealed class MainDialogState {
 
     data object SelectImpersonationOutput : MainDialogState()
 
+    /** 编辑全局自动召回额度（条数上限或 Token 上限）的数值输入弹窗。 */
+    data class EditMemoryRecallLimit(
+        val field: MainMemoryLimitField,
+        val draft: String,
+    ) : MainDialogState()
+
     data class ImportChatCharacterSelection(
         val persona: PersonaSelection = PersonaSelection(),
         /** 供界面展示或持久化的标题。 */

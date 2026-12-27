@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Image as ImageIcon
 import androidx.compose.material.icons.rounded.Http
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
@@ -70,7 +71,8 @@ import me.kafuuneko.rpclient.feature.main.presentation.MainGenerationSummaryStat
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeRecentState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeResourceState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeState
-import me.kafuuneko.rpclient.feature.main.presentation.MainMemorySummaryState
+import me.kafuuneko.rpclient.feature.main.presentation.MainMemoryLimitField
+import me.kafuuneko.rpclient.feature.main.presentation.MainMemorySettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainPage
 import me.kafuuneko.rpclient.feature.main.presentation.MainPromptMemorySummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainProviderSettingsState
@@ -106,6 +108,7 @@ import me.kafuuneko.rpclient.ui.widgets.RpSettingsDivider
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsSwitchTile
 import me.kafuuneko.rpclient.ui.widgets.RpSettingsTile
+import me.kafuuneko.rpclient.ui.widgets.RpSettingsValueTile
 import me.kafuuneko.rpclient.ui.widgets.UserAvatarView
 import me.kafuuneko.rpclient.ui.widgets.UserPersonaPicker
 import me.kafuuneko.rpclient.ui.widgets.titleRes
@@ -166,7 +169,7 @@ internal fun MainSettingsPage(
             ModelServicesGroup(state = state, emit = emit)
         }
 
-        // 提示词与上下文记忆：预设、记忆中心、摘要、世界书、上下文行为
+        // 提示词与上下文：预设、摘要、世界书、上下文行为
         item(key = "header_prompt_memory") {
             RpSectionHeader(title = stringResource(R.string.prompt_and_memory_section))
         }
@@ -180,6 +183,14 @@ internal fun MainSettingsPage(
         }
         item(key = "panel_agent") {
             AgentAndToolsGroup(state = state.agentSummaryState, emit = emit)
+        }
+
+        // 记忆：独立分区，将新建默认自动召回开关、全局召回额度与记忆中心收拢在同一卡片内
+        item(key = "header_memory") {
+            RpSectionHeader(title = stringResource(R.string.memory_section_title))
+        }
+        item(key = "panel_memory") {
+            MemorySettingsGroup(state = state.memorySettingsState, emit = emit)
         }
 
         // 对话与写作体验：收编流式输出、扮演位置、思考分离、故事预览与图片发送
@@ -453,7 +464,7 @@ private fun ModelServicesGroup(
     }
 }
 
-/** 提示词、记忆、摘要、世界书与上下文行为统一分组卡片。 */
+/** 提示词、摘要、世界书与上下文行为统一分组卡片。 */
 @Composable
 private fun PromptAndMemoryGroup(
     state: MainPromptMemorySummaryState,
@@ -462,15 +473,6 @@ private fun PromptAndMemoryGroup(
     // 汇总各独立设置页的当前配置摘要，供设置概览行直接展示。
     val activePresetLabel = state.activePromptPresetName
         ?: stringResource(R.string.prompt_template_default)
-    val memorySubtitle = if (state.memorySummaryState.maxItems > 0) {
-        stringResource(
-            R.string.settings_memory_summary,
-            state.memorySummaryState.maxItems,
-            state.memorySummaryState.maxTokens,
-        )
-    } else {
-        stringResource(R.string.settings_memory_summary_disabled)
-    }
     val summarySubtitle = formatSummaryOverview(state.summaryOverviewState)
     val worldBookSubtitle = stringResource(
         if (state.worldBookVectorRecallEnabled) {
@@ -504,16 +506,6 @@ private fun PromptAndMemoryGroup(
         )
         RpSettingsDivider()
         RpSettingsTile(
-            icon = Icons.Rounded.Psychology,
-            iconColor = AccentEmeraldColor,
-            iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
-            title = stringResource(R.string.memory_center),
-            subtitle = memorySubtitle,
-            onClick = { MainUiIntent.OpenMemoryCenter.emit() },
-            trailing = { SettingsChevron() },
-        )
-        RpSettingsDivider()
-        RpSettingsTile(
             icon = Icons.Rounded.AutoStories,
             iconColor = AccentIndigoColor,
             iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
@@ -540,6 +532,77 @@ private fun PromptAndMemoryGroup(
             title = stringResource(R.string.settings_context_behavior_title),
             subtitle = contextSubtitle,
             onClick = { MainUiIntent.OpenContextBehaviorSettings.emit() },
+            trailing = { SettingsChevron() },
+        )
+    }
+}
+
+/** 独立的记忆分组卡片，聚合新建会话默认自动召回开关、全局召回额度与记忆目录入口。 */
+@Composable
+private fun MemorySettingsGroup(
+    state: MainMemorySettingsState,
+    emit: MainUiIntent.() -> Unit,
+) {
+    // 当全局任一上限归零时明确提示自动召回处于全局关闭状态，避免开关造成误解。
+    val defaultRecallSubtitle = if (state.recallEnabled) {
+        stringResource(R.string.memory_default_auto_recall_desc)
+    } else {
+        stringResource(R.string.settings_memory_summary_disabled)
+    }
+    val directorySubtitle = if (state.recallEnabled) {
+        stringResource(
+            R.string.settings_memory_summary,
+            state.maxItems,
+            state.maxTokens,
+        )
+    } else {
+        stringResource(R.string.settings_memory_summary_disabled)
+    }
+    RpSettingsGroup {
+        // 默认开关置于顶部，与“Agent 与工具”分区保持一致的视觉层级。
+        RpSettingsSwitchTile(
+            icon = Icons.Rounded.Psychology,
+            iconColor = AccentEmeraldColor,
+            iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.memory_default_auto_recall_title),
+            subtitle = defaultRecallSubtitle,
+            checked = state.defaultAutoRecall,
+            onCheckedChange = { enabled ->
+                MainUiIntent.ToggleDefaultAutoRecallMemory(enabled).emit()
+            },
+        )
+        RpSettingsDivider()
+        RpSettingsValueTile(
+            icon = Icons.Rounded.Numbers,
+            iconColor = AccentIndigoColor,
+            iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.memory_max_items),
+            subtitle = stringResource(R.string.memory_max_items_helper),
+            value = stringResource(R.string.memory_count, state.maxItems),
+            onClick = {
+                MainUiIntent.EditMemoryRecallLimitClick(MainMemoryLimitField.MaxItems).emit()
+            },
+        )
+        RpSettingsDivider()
+        RpSettingsValueTile(
+            icon = Icons.Rounded.Memory,
+            iconColor = AccentSkyColor,
+            iconContainerColor = AccentSkyColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.memory_max_tokens),
+            subtitle = stringResource(R.string.memory_max_tokens_helper),
+            value = stringResource(R.string.prompt_inspector_item_tokens, state.maxTokens),
+            onClick = {
+                MainUiIntent.EditMemoryRecallLimitClick(MainMemoryLimitField.MaxTokens).emit()
+            },
+        )
+        RpSettingsDivider()
+        RpSettingsTile(
+            icon = Icons.Rounded.Storage,
+            iconColor = AccentVioletColor,
+            iconContainerColor = AccentVioletColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.memory_center),
+            subtitle = directorySubtitle,
+            onClick = { MainUiIntent.OpenMemoryCenter.emit() },
             trailing = { SettingsChevron() },
         )
     }
@@ -999,7 +1062,6 @@ private fun MainSettingsLayoutPreview() {
                         dimension = 1536,
                     ),
                     promptMemoryState = MainPromptMemorySummaryState(
-                        memorySummaryState = MainMemorySummaryState(maxItems = 6, maxTokens = 512),
                         summaryOverviewState = MainSummaryOverviewState(
                             autoSummaryEnabled = true,
                             triggerMessageCount = 20,
@@ -1017,6 +1079,11 @@ private fun MainSettingsLayoutPreview() {
                         enabledHttpToolCount = 2,
                         enabledMcpServerCount = 1,
                         totalMcpServerCount = 2,
+                    ),
+                    memorySettingsState = MainMemorySettingsState(
+                        defaultAutoRecall = true,
+                        maxItems = 6,
+                        maxTokens = 512,
                     ),
                     experienceState = MainExperienceSettingsState(
                         streamEnabled = true,

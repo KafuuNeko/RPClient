@@ -317,22 +317,29 @@ class AgentPromptComposer(
         return plan.withFinalizedDrafts(finalized)
     }
 
-    /** 先按授权和相关性召回，再以最终模板计量独立记忆预算。 */
+    /** 先复核自动召回开关与全局额度，再按授权和相关性以最终模板计量独立记忆预算。 */
     private suspend fun recallMemory(
         input: AgentTurnInput,
         token: AgentExecutionToken,
         scope: MacroScope
     ): AgentMemoryBlock? {
+        // 全局任一额度归零时与普通回复保持一致，直接跳过初始预注入。
+        val maxItems = AppModel.memoryRecallMaxItems.coerceAtMost(100)
+        val maxTokens = AppModel.memoryRecallMaxTokens.coerceAtMost(32768)
+        if (maxItems <= 0 || maxTokens <= 0) return null
         val templates = input.templates
+        // 仅在当前会话开启自动召回时预注入记忆；关闭后 Agent 仍可通过工具按需读取。
         val memories = mData.memories(
-            ToolExecutionContext(
+            context = ToolExecutionContext(
                 token,
                 0,
                 "prepare",
                 input.characterId,
                 input.personaId
-            )
+            ),
+            requireAutoRecall = true,
         )
+        if (memories.isEmpty()) return null
         val recentTexts = input.drafts.filter { draft ->
             draft.sources.any { it.kind == PromptSourceKind.ChatHistory }
         }.takeLast(3).map { it.content }.ifEmpty {
@@ -344,8 +351,6 @@ class AgentPromptComposer(
             (ranked + memories.filter { it.ref.table != MemoryTable.Character }).distinctBy { it.ref }
         val items = mutableListOf<String>()
         val tokenizer = mTokenizers.resolve(input.provider)
-        val maxItems = AppModel.normalMemoryMaxItems.coerceIn(1, 20)
-        val maxTokens = AppModel.normalMemoryMaxTokens.coerceIn(128, 4096)
         // 外层模板只展开一次，超长条目不会阻止后续较短的条目进入预算。
         val slot = UUID.randomUUID().toString()
         val frame = MemoryPromptRenderer.renderContext(listOf(slot), templates, scope)

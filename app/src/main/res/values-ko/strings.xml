@@ -58,7 +58,7 @@
     <string name="theme_follow_system">시스템 설정 따르기</string>
     <string name="theme_light">라이트</string>
     <string name="theme_dark">다크</string>
-    <string name="prompt_and_memory_section">프롬프트 및 컨텍스트 메모리</string>
+    <string name="prompt_and_memory_section">프롬프트 및 컨텍스트</string>
     <string name="system_and_data_section">데이터 및 시스템</string>
     <string name="model_provider">모델 구성</string>
     <string name="manage">관리</string>
@@ -1607,7 +1607,7 @@
     <string name="memory_no_characters">캐릭터를 만들거나 가져와 기억을 관리하세요.</string>
     <string name="memory_empty">해당하는 기억이 없습니다. +로 추가하세요.</string>
     <string name="memory_inherit">캐릭터 공통 기억 상속</string>
-    <string name="memory_recall">일반 답변에서 기억 참조</string>
+    <string name="memory_recall">기억 자동 회상</string>
     <string name="memory_inherited">상속된 기억 · 읽기 전용</string>
     <string name="memory_override">이 대화의 재정의 만들기</string>
     <string name="memory_all">전체</string>
@@ -1660,7 +1660,7 @@
     <string name="memory_tab_current">현재 대화 (%1$d)</string>
     <string name="memory_tab_inherited">상속됨 (%1$d)</string>
     <string name="memory_inherited_empty">상속된 캐릭터 기억이 없습니다.</string>
-    <string name="memory_inherited_disabled_hint">이 대화에서는 캐릭터 기억 상속이 꺼져 있습니다.</string>
+    <string name="memory_inherited_disabled_hint">이 대화에서는 캐릭터 기억 상속이 꺼져 있습니다. 대화 설정에서 켤 수 있습니다.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">로컬 재정의</string>
     <string name="memory_tab_characters">캐릭터 (%1$d)</string>
@@ -1684,7 +1684,10 @@
     <string name="memory_open_character_memory">캐릭터 기억 편집</string>
     <string name="memory_session_settings">대화 기억 설정</string>
     <string name="memory_inherit_desc">이 대화에서 연결된 캐릭터의 공용 기억을 자동으로 불러옵니다.</string>
-    <string name="memory_recall_desc">일반 답장 시 한도 내에서 관련 기억을 자동으로 회상합니다.</string>
+    <string name="memory_recall_desc">답변 생성 전 관련 기억을 자동으로 주입합니다. 꺼져 있어도 Agent는 도구로 기억을 읽을 수 있습니다.</string>
+    <string name="memory_section_title">기억</string>
+    <string name="memory_default_auto_recall_title">새 대화에서 기억 자동 회상 기본 활성화</string>
+    <string name="memory_default_auto_recall_desc">새로 만드는 개인 및 그룹 채팅에 적용됩니다. 꺼져 있어도 Agent 도구로 기억을 조회할 수 있습니다.</string>
     <string name="memory_filter_button">필터</string>
     <string name="memory_filter_dialog_title">기억 필터</string>
     <string name="memory_create_action">새 기억</string>
@@ -2123,8 +2126,8 @@
     <string name="settings_vector_summary_verified">%1$s · %2$s (%3$d차원)</string>
     <string name="settings_vector_summary_retest">%1$s · 재테스트 필요</string>
     <string name="settings_vector_summary_no_default">%1$d개 구성됨 · 기본값 없음</string>
-    <string name="settings_memory_summary">일반 회상 최대 %1$d개 · %2$d 토큰</string>
-    <string name="settings_memory_summary_disabled">일반 응답 기억 회상 꺼짐</string>
+    <string name="settings_memory_summary">자동 회상 최대 %1$d개 · %2$d 토큰</string>
+    <string name="settings_memory_summary_disabled">전역 자동 회상 꺼짐 (한도 0)</string>
     <string name="settings_summary_auto_messages">자동 · %1$d개 메시지마다 · %2$s</string>
     <string name="settings_summary_auto_context">자동 · 컨텍스트 %1$d%% · %2$s</string>
     <string name="settings_summary_manual">수동 · %1$s</string>

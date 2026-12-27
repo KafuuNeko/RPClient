@@ -217,14 +217,6 @@ class MemoryEditViewModel :
         publish()
     }
 
-    /** 打开会话记忆策略弹窗，集中管理继承与普通回复召回开关。 */
-    @UiIntentObserver(MemoryEditUiIntent.ShowSessionSettings::class)
-    private fun onShowSessionSettings() {
-        val state = getOrNull<MemoryEditUiState.Normal>() ?: return
-        if (state.target is MemoryTarget.Character || state.settings == null) return
-        dialog(MemoryEditDialogState.SessionSettings)
-    }
-
     /** 打开高级筛选弹窗，当前范围尚无条目时忽略触发。 */
     @UiIntentObserver(MemoryEditUiIntent.ShowFilterDialog::class)
     private fun onShowFilterDialog() {
@@ -489,21 +481,6 @@ class MemoryEditViewModel :
             characterId = requireNotNull(current.characterId),
         )
         closeDialog()
-    }
-
-    /**
-     * 立即保存会话级记忆继承与普通召回开关，与父会话设置中的未保存草稿独立。
-     *
-     * @param intent 包含最新开关状态的意图
-     */
-    @UiIntentObserver(MemoryEditUiIntent.ChangeSettings::class)
-    private fun onChangeSettings(intent: MemoryEditUiIntent.ChangeSettings) = perform { state ->
-        mRepository.updateSettings(
-            target = state.target,
-            inherit = intent.inherit,
-            recall = intent.recall,
-        )
-        subscribe(state.target)
     }
 
     /** 选择器期间锁定导入导出，避免两次结果交叉。 */

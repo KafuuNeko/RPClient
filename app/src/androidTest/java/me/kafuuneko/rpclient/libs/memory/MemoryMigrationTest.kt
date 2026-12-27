@@ -93,13 +93,13 @@ class MemoryMigrationTest {
                 assertTrue(it.moveToFirst())
                 assertEquals("group summary", it.getString(0))
             }
-            // 两种会话使用同一默认策略；已有内容不会意外开始携带跨会话资料。
+            // 两种会话默认允许继承与自动召回（无记忆时不增加内容），Agent 仍默认关闭。
             listOf("chat_sessions", "group_chat_sessions").forEach { table ->
-                db.query("SELECT inheritCharacterMemory, recallMemoryInNormalChat, agentEnabled FROM $table")
+                db.query("SELECT inheritCharacterMemory, autoRecallMemory, agentEnabled FROM $table")
                     .use {
                         assertTrue(it.moveToFirst())
                         assertEquals(1, it.getInt(0))
-                        assertEquals(0, it.getInt(1))
+                        assertEquals(1, it.getInt(1))
                         assertEquals(0, it.getInt(2))
                     }
             }

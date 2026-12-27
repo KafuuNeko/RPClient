@@ -40,9 +40,7 @@ sealed class MemoryEditUiIntent {
 
     data object ClearFilters : MemoryEditUiIntent()
     data object ClearAdvancedFilters : MemoryEditUiIntent()
-    data object ShowSessionSettings : MemoryEditUiIntent()
     data object ShowFilterDialog : MemoryEditUiIntent()
-    data class ChangeSettings(val inherit: Boolean, val recall: Boolean) : MemoryEditUiIntent()
     data object DismissDialog : MemoryEditUiIntent()
     data object ConfirmDiscard : MemoryEditUiIntent()
     data object ImportClick : MemoryEditUiIntent()

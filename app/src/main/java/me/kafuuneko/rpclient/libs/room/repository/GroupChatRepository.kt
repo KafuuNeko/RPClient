@@ -766,6 +766,7 @@ class GroupChatRepository(
                     activationStrategy = activationStrategy,
                     allowSelfResponses = allowSelfResponses,
                     includeCharacterExamples = includeCharacterExamples,
+                    autoRecallMemory = AppModel.defaultAutoRecallMemory,
                     agentEnabled = AppModel.defaultAgentEnabled,
                 ),
             )
@@ -1291,7 +1292,7 @@ class GroupChatRepository(
             session.copy(
                 enabledRegexGroupIds = current.enabledRegexGroupIds,
                 inheritCharacterMemory = current.inheritCharacterMemory,
-                recallMemoryInNormalChat = current.recallMemoryInNormalChat,
+                autoRecallMemory = current.autoRecallMemory,
                 agentEnabled = current.agentEnabled,
             )
         )

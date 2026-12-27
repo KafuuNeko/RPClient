@@ -119,13 +119,13 @@ object RegexGroupMigration : Migration(6, 7) {
         db.execSQL("ALTER TABLE `lorebooks` ADD COLUMN `vectorThreshold` REAL DEFAULT NULL")
         db.execSQL("ALTER TABLE `lorebooks` ADD COLUMN `vectorLimit` INTEGER DEFAULT NULL")
         db.execSQL("ALTER TABLE `lorebook_entries` ADD COLUMN `vectorized` INTEGER NOT NULL DEFAULT 0")
-        // 旧会话允许继承角色记忆，普通召回和工具运行仍需显式启用。
+        // 已有会话默认允许继承角色记忆与自动召回（无记忆时不注入额外内容），Agent 仍需显式启用。
         db.execSQL("ALTER TABLE `chat_sessions` ADD COLUMN `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1")
-        db.execSQL("ALTER TABLE `chat_sessions` ADD COLUMN `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `chat_sessions` ADD COLUMN `autoRecallMemory` INTEGER NOT NULL DEFAULT 1")
         db.execSQL("ALTER TABLE `chat_sessions` ADD COLUMN `agentEnabled` INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE `llm_providers` ADD COLUMN `toolCallingSetting` TEXT NOT NULL DEFAULT 'Auto'")
         db.execSQL("ALTER TABLE `group_chat_sessions` ADD COLUMN `inheritCharacterMemory` INTEGER NOT NULL DEFAULT 1")
-        db.execSQL("ALTER TABLE `group_chat_sessions` ADD COLUMN `recallMemoryInNormalChat` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `group_chat_sessions` ADD COLUMN `autoRecallMemory` INTEGER NOT NULL DEFAULT 1")
         db.execSQL("ALTER TABLE `group_chat_sessions` ADD COLUMN `agentEnabled` INTEGER NOT NULL DEFAULT 0")
         // 旧用量和图片没有可追溯的运行或识图来源。
         db.execSQL("ALTER TABLE `llm_token_usage_records` ADD COLUMN `agentRunId` TEXT DEFAULT NULL")

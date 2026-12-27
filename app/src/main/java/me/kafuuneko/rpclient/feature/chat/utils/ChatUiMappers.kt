@@ -47,6 +47,8 @@ fun ChatSession.toChatSessionItem(
         messageCount = messageCount,
         enabledLorebookEntryIds = enabledIds,
         includeCharacterExamples = includeCharacterExamples,
+        inheritCharacterMemory = inheritCharacterMemory,
+        autoRecallMemory = autoRecallMemory,
     )
 }
 
@@ -73,6 +75,8 @@ internal fun ChatSessionItem.toChatSettingsState(
         inheritedCreatorNotes = inheritedCreatorNotes,
         autoSummaryPaused = autoSummaryPaused,
         includeCharacterExamples = includeCharacterExamples,
+        inheritCharacterMemory = inheritCharacterMemory,
+        autoRecallMemory = autoRecallMemory,
     ).withCurrentAsSavedSnapshot()
 }
 

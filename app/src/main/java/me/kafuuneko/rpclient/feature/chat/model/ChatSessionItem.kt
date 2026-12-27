@@ -28,6 +28,10 @@ data class ChatSessionItem(
     val enabledLorebookEntryIds: Set<Long>,
     /** 是否允许注入当前角色卡的示例对话。 */
     val includeCharacterExamples: Boolean = true,
+    /** 当前会话是否继承关联角色的通用记忆。 */
+    val inheritCharacterMemory: Boolean = true,
+    /** 当前会话生成回复前是否自动召回记忆。 */
+    val autoRecallMemory: Boolean = true,
     /** 当前摘要是否已覆盖最新普通消息。 */
     val canResummarize: Boolean = false
 )

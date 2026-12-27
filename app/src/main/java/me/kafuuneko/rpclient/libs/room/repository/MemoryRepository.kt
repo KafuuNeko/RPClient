@@ -139,7 +139,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
                     characters = listOf(MemoryOwner(id = character.id, name = character.name)),
                     personaId = persona(session.userPersonaId),
                     inherit = session.inheritCharacterMemory,
-                    recall = session.recallMemoryInNormalChat,
+                    recall = session.autoRecallMemory,
                 )
             }
 
@@ -159,7 +159,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
                     characters = characters,
                     personaId = persona(session.userPersonaId),
                     inherit = session.inheritCharacterMemory,
-                    recall = session.recallMemoryInNormalChat,
+                    recall = session.autoRecallMemory,
                 )
             }
         }
@@ -749,7 +749,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
     /**
      * 在同一读事务中合并可见的本地记忆和未被覆盖的通用事实。
      *
-     * @param normalChat 普通回复还需复核会话的召回开关。
+     * @param requireAutoRecall 自动召回注入（普通回复与 Agent 初始构建）需复核会话的自动召回开关；工具主动读取传 false。
      * @param target 本次记忆操作的目标范围。
      * @param speakerId 本次召回的发言角色主键。
      * @param personaId 实际使用的用户人设主键。
@@ -761,11 +761,11 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
         speakerId: Long,
         personaId: Long,
         excludedMessageId: Long = 0,
-        normalChat: Boolean = false,
+        requireAutoRecall: Boolean = false,
     ): List<MemoryEntry> = mDatabase.withTransaction {
         require(target !is MemoryTarget.Character && personaId > 0) { "Invalid conversation reader" }
         val info = targetInfo(target)
-        if (normalChat && !info.recall || info.personaId != personaId || info.characters.none { it.id == speakerId }) {
+        if (requireAutoRecall && !info.recall || info.personaId != personaId || info.characters.none { it.id == speakerId }) {
             return@withTransaction emptyList()
         }
         // 当前发言者与人设的有效本地事实独立于继承开关。

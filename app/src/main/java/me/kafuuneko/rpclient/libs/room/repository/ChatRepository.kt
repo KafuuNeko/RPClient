@@ -269,7 +269,7 @@ class ChatRepository(
                 normalized.copy(
                     enabledRegexGroupIds = current.enabledRegexGroupIds,
                     inheritCharacterMemory = current.inheritCharacterMemory,
-                    recallMemoryInNormalChat = current.recallMemoryInNormalChat,
+                    autoRecallMemory = current.autoRecallMemory,
                     agentEnabled = current.agentEnabled,
                 )
             )
@@ -311,6 +311,7 @@ class ChatRepository(
                     userPersonaId = userPersonaId ?: persona.id,
                     creatorNotes = creatorNotes,
                     includeCharacterExamples = includeCharacterExamples,
+                    autoRecallMemory = AppModel.defaultAutoRecallMemory,
                     agentEnabled = AppModel.defaultAgentEnabled,
                 ),
             )
@@ -465,7 +466,7 @@ class ChatRepository(
             session.withNormalizedCreatorNotes().copy(
                 enabledRegexGroupIds = current.enabledRegexGroupIds,
                 inheritCharacterMemory = current.inheritCharacterMemory,
-                recallMemoryInNormalChat = current.recallMemoryInNormalChat,
+                autoRecallMemory = current.autoRecallMemory,
                 agentEnabled = current.agentEnabled,
             )
         )

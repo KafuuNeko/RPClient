@@ -140,6 +140,7 @@ import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.vector.VectorRecallTurn
@@ -824,6 +825,68 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     }
 
     /**
+     * 立即切换当前单聊是否继承角色通用记忆，不依赖设置页保存按钮提交。
+     *
+     * @param intent 包含目标继承状态的开关意图。
+     */
+    @UiIntentObserver(ChatUiIntent.ToggleInheritCharacterMemory::class)
+    private suspend fun onToggleInheritCharacterMemory(
+        intent: ChatUiIntent.ToggleInheritCharacterMemory,
+    ) {
+        updateSessionMemorySettings(inherit = intent.enabled, autoRecall = null)
+    }
+
+    /**
+     * 立即切换当前单聊是否在回复前自动召回记忆，关闭后 Agent 仍可通过工具主动读取。
+     *
+     * @param intent 包含目标自动召回状态的开关意图。
+     */
+    @UiIntentObserver(ChatUiIntent.ToggleAutoRecallMemory::class)
+    private suspend fun onToggleAutoRecallMemory(
+        intent: ChatUiIntent.ToggleAutoRecallMemory,
+    ) {
+        updateSessionMemorySettings(inherit = null, autoRecall = intent.enabled)
+    }
+
+    /** 将单聊记忆策略即时写入数据库并同步刷新设置状态，不影响未保存表单草稿基线。 */
+    private suspend fun updateSessionMemorySettings(
+        inherit: Boolean?,
+        autoRecall: Boolean?,
+    ) {
+        val uiState = getOrNull<ChatUiState.Normal>() ?: return
+        if (uiState.loadState != ChatLoadState.None || mIsGenerating) return
+        val sessionId = mSessionId ?: return
+        val nextInherit = inherit ?: uiState.settingsState.inheritCharacterMemory
+        val nextRecall = autoRecall ?: uiState.settingsState.autoRecallMemory
+        // 仅更新会话表中的两个记忆开关列，避免回写未提交的设置草稿。
+        try {
+            withContext(Dispatchers.IO) {
+                mMemoryRepository.updateSettings(
+                    target = MemoryTarget.Chat(sessionId),
+                    inherit = nextInherit,
+                    recall = nextRecall,
+                )
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            AppViewEvent.PopupToastMessageByResId(R.string.memory_failed).tryEmit()
+            return
+        }
+        val latest = getOrNull<ChatUiState.Normal>() ?: return
+        latest.copy(
+            session = latest.session.copy(
+                inheritCharacterMemory = nextInherit,
+                autoRecallMemory = nextRecall,
+            ),
+            settingsState = latest.settingsState.copy(
+                inheritCharacterMemory = nextInherit,
+                autoRecallMemory = nextRecall,
+            ),
+        ).setup()
+    }
+
+    /**
      * 核对宿主要打开的保存器是否仍属于当前图片。
      * @param metadata 图片准备完成时产生的元数据。
      * @return 当前宿主是否可以启动此请求。
@@ -895,6 +958,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     private var mActiveWritingToken: Any? = null
     private val mCharacterRepository by inject<CharacterRepository>()
     private val mLorebookRepository by inject<LorebookRepository>()
+    private val mMemoryRepository by inject<MemoryRepository>()
     private val mLLMRepository by inject<LLMRepository>()
     private val mProviderSelectionResolver by inject<LLMProviderSelectionResolver>()
     private val mFileRepository by inject<FileRepository>()
@@ -2049,18 +2113,31 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if (mIsGenerating || mSummaryJob?.isActive == true) return
         if (uiState.dialogState.isBlocking()) return
         val sessionId = requireNotNull(mSessionId)
-        val (agentPanel, regexSummary) = withContext(Dispatchers.IO) {
-            mAgentCoordinator.load(
-                ConversationRef.Single(sessionId),
-                mAgentPanelState,
-                settings = true,
-            ) to mRegexRepository.summary(RegexDestination(RegexOwnerType.Chat, sessionId))
+        val (agentPanel, regexSummary, freshSession) = withContext(Dispatchers.IO) {
+            Triple(
+                first = mAgentCoordinator.load(
+                    ConversationRef.Single(sessionId),
+                    mAgentPanelState,
+                    settings = true,
+                ),
+                second = mRegexRepository.summary(RegexDestination(RegexOwnerType.Chat, sessionId)),
+                third = mChatRepository.getSessionById(sessionId),
+            )
+        }
+        val syncedSession = if (freshSession != null) {
+            uiState.session.copy(
+                inheritCharacterMemory = freshSession.inheritCharacterMemory,
+                autoRecallMemory = freshSession.autoRecallMemory,
+            )
+        } else {
+            uiState.session
         }
         updateAgentPanel(agentPanel)
         uiState.copy(
             agentState = mAgentPanelState,
             page = ChatPage.Settings,
-            settingsState = uiState.session.toChatSettingsState(
+            session = syncedSession,
+            settingsState = syncedSession.toChatSettingsState(
                 inheritedCreatorNotes = uiState.character.creatorNotes,
                 summary = uiState.settingsState.summary,
             ).copy(regexSummary = regexSummary),

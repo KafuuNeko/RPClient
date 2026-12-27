@@ -86,9 +86,9 @@ class MemoryRetriever(private val mRepository: MemoryRepository) {
         )
         return prepareWithFallback(input) {
             withContext(Dispatchers.IO) {
-                // 在一次读事务中复核普通召回开关、实际读者与会话继承策略。
+                // 在一次读事务中复核自动召回开关、实际读者与会话继承策略。
                 val candidates = mRepository.recallCandidates(
-                    normalChat = true,
+                    requireAutoRecall = true,
                     target = target,
                     speakerId = speakerId,
                     personaId = personaId,

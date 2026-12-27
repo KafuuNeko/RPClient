@@ -56,7 +56,7 @@
     <string name="theme_follow_system">Segui il sistema</string>
     <string name="theme_light">Chiaro</string>
     <string name="theme_dark">Scuro</string>
-    <string name="prompt_and_memory_section">Prompt e memoria di contesto</string>
+    <string name="prompt_and_memory_section">Prompt e contesto</string>
     <string name="system_and_data_section">Dati e sistema</string>
     <string name="model_provider">Configurazione modello</string>
     <string name="manage">Gestisci</string>
@@ -1604,7 +1604,7 @@ Non riusciti: %2$d</string>
     <string name="memory_no_characters">Crea o importa un personaggio per gestire le memorie.</string>
     <string name="memory_empty">Nessuna memoria in questa vista. Usa + per aggiungerne.</string>
     <string name="memory_inherit">Eredita memorie del personaggio</string>
-    <string name="memory_recall">Richiama nelle risposte</string>
+    <string name="memory_recall">Richiamo automatico memorie</string>
     <string name="memory_inherited">Memorie ereditate · sola lettura</string>
     <string name="memory_override">Crea modifica locale</string>
     <string name="memory_all">Tutte</string>
@@ -1657,7 +1657,7 @@ Non riusciti: %2$d</string>
     <string name="memory_tab_current">Correnti (%1$d)</string>
     <string name="memory_tab_inherited">Ereditate (%1$d)</string>
     <string name="memory_inherited_empty">Nessuna memoria ereditata dal personaggio.</string>
-    <string name="memory_inherited_disabled_hint">L\'ereditarietà è disattivata per questa conversazione.</string>
+    <string name="memory_inherited_disabled_hint">L\'ereditarietà è disattivata. Puoi attivarla nelle impostazioni della conversazione.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">Modifica locale</string>
     <string name="memory_tab_characters">Personaggi (%1$d)</string>
@@ -1681,7 +1681,10 @@ Non riusciti: %2$d</string>
     <string name="memory_open_character_memory">Memorie del personaggio</string>
     <string name="memory_session_settings">Impostazioni memoria della conversazione</string>
     <string name="memory_inherit_desc">Usa le memorie condivise dei personaggi collegati in questa conversazione.</string>
-    <string name="memory_recall_desc">Richiama automaticamente le memorie pertinenti nelle risposte normali.</string>
+    <string name="memory_recall_desc">Inserisce le memorie pertinenti prima di generare risposte. Se disattivato, l\'Agent può comunque leggerle tramite strumenti.</string>
+    <string name="memory_section_title">Memoria</string>
+    <string name="memory_default_auto_recall_title">Richiamo automatico nelle nuove conversazioni</string>
+    <string name="memory_default_auto_recall_desc">Si applica alle nuove chat singole e di gruppo. Gli strumenti dell\'Agent possono comunque leggere le memorie.</string>
     <string name="memory_filter_button">Filtra</string>
     <string name="memory_filter_dialog_title">Filtra memorie</string>
     <string name="memory_create_action">Nuova memoria</string>
@@ -2120,8 +2123,8 @@ Non riusciti: %2$d</string>
     <string name="settings_vector_summary_verified">%1$s · %2$s (%3$d dim.)</string>
     <string name="settings_vector_summary_retest">%1$s · Nuovo test richiesto</string>
     <string name="settings_vector_summary_no_default">%1$d configurati · Nessun predefinito</string>
-    <string name="settings_memory_summary">Fino a %1$d elementi · %2$d token</string>
-    <string name="settings_memory_summary_disabled">Richiamo memoria normale disattivato</string>
+    <string name="settings_memory_summary">Richiamo auto: fino a %1$d elementi · %2$d token</string>
+    <string name="settings_memory_summary_disabled">Richiamo automatico globale disattivato (limite 0)</string>
     <string name="settings_summary_auto_messages">Auto · Ogni %1$d messaggi · %2$s</string>
     <string name="settings_summary_auto_context">Auto · %1$d%% contesto · %2$s</string>
     <string name="settings_summary_manual">Manuale · %1$s</string>

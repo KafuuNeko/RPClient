@@ -122,7 +122,7 @@ class ChatReplyPreparer(
         val creatorNotes = mChatRepository.getSessionCreatorNotes(session)
         val regexScripts =
             mRegexRepository.chat(sessionId, presetId = promptTemplates.presetId)
-        val recallMemory = !session.agentEnabled && session.recallMemoryInNormalChat &&
+        val recallMemory = !session.agentEnabled && session.autoRecallMemory &&
             generationMode.usesCharacterReplyTask() && summaryInstruction == null && userWritingDraft == null
         val normalMemory = if (recallMemory) recall(
             sessionId,
@@ -289,8 +289,8 @@ class ChatReplyPreparer(
         characterName = character.name,
         userName = persona.name,
         excludedMessageId = excludedMessageId ?: 0,
-        maxItems = AppModel.normalMemoryMaxItems,
-        maxTokens = AppModel.normalMemoryMaxTokens,
+        maxItems = AppModel.memoryRecallMaxItems,
+        maxTokens = AppModel.memoryRecallMaxTokens,
     )
 
     /** 与附件共用同一条事务快照，以原始消息 ID 保留预算来源及世界书楼层。 */

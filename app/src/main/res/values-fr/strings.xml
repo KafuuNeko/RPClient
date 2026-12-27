@@ -58,7 +58,7 @@
     <string name="theme_follow_system">Suivre le système</string>
     <string name="theme_light">Clair</string>
     <string name="theme_dark">Sombre</string>
-    <string name="prompt_and_memory_section">Prompt et mémoire de contexte</string>
+    <string name="prompt_and_memory_section">Prompts et contexte</string>
     <string name="system_and_data_section">Données et système</string>
     <string name="model_provider">Configurations de modèle</string>
     <string name="manage">Gérer</string>
@@ -1625,7 +1625,7 @@
     <string name="memory_no_characters">Créez ou importez un personnage pour gérer ses souvenirs.</string>
     <string name="memory_empty">Aucun souvenir dans cette vue. Utilisez + pour en ajouter.</string>
     <string name="memory_inherit">Hériter des souvenirs du personnage</string>
-    <string name="memory_recall">Rappeler dans les réponses</string>
+    <string name="memory_recall">Rappel automatique des souvenirs</string>
     <string name="memory_inherited">Souvenirs hérités · lecture seule</string>
     <string name="memory_override">Créer une variante locale</string>
     <string name="memory_all">Tous</string>
@@ -1678,7 +1678,7 @@
     <string name="memory_tab_current">Actuels (%1$d)</string>
     <string name="memory_tab_inherited">Hérités (%1$d)</string>
     <string name="memory_inherited_empty">Aucun souvenir hérité du personnage.</string>
-    <string name="memory_inherited_disabled_hint">L\'héritage est désactivé pour cette conversation.</string>
+    <string name="memory_inherited_disabled_hint">L\'héritage est désactivé. Vous pouvez l\'activer dans les paramètres de la conversation.</string>
     <string name="memory_filter_value">%1$s : %2$s</string>
     <string name="memory_override_badge">Variante locale</string>
     <string name="memory_tab_characters">Personnages (%1$d)</string>
@@ -1702,7 +1702,10 @@
     <string name="memory_open_character_memory">Souvenirs du personnage</string>
     <string name="memory_session_settings">Paramètres de mémoire de la conversation</string>
     <string name="memory_inherit_desc">Utiliser les souvenirs partagés des personnages liés dans cette conversation.</string>
-    <string name="memory_recall_desc">Rappeler automatiquement les souvenirs pertinents lors des réponses normales.</string>
+    <string name="memory_recall_desc">Injecte les souvenirs pertinents avant chaque réponse. Une fois désactivé, l\'Agent peut toujours les lire via ses outils.</string>
+    <string name="memory_section_title">Mémoire</string>
+    <string name="memory_default_auto_recall_title">Rappel automatique dans les nouvelles conversations</string>
+    <string name="memory_default_auto_recall_desc">S\'applique aux nouveaux chats individuels et de groupe. Les outils de l\'Agent peuvent toujours lire les souvenirs.</string>
     <string name="memory_filter_button">Filtrer</string>
     <string name="memory_filter_dialog_title">Filtrer les souvenirs</string>
     <string name="memory_create_action">Nouveau souvenir</string>
@@ -2141,8 +2144,8 @@
     <string name="settings_vector_summary_verified">%1$s · %2$s (%3$d dim.)</string>
     <string name="settings_vector_summary_retest">%1$s · Nouveau test requis</string>
     <string name="settings_vector_summary_no_default">%1$d configurées · Aucune par défaut</string>
-    <string name="settings_memory_summary">Jusqu\'à %1$d éléments · %2$d tokens</string>
-    <string name="settings_memory_summary_disabled">Rappel mémoire normal désactivé</string>
+    <string name="settings_memory_summary">Rappel auto : jusqu\'à %1$d éléments · %2$d tokens</string>
+    <string name="settings_memory_summary_disabled">Rappel automatique global désactivé (limite à 0)</string>
     <string name="settings_summary_auto_messages">Auto · Tous les %1$d messages · %2$s</string>
     <string name="settings_summary_auto_context">Auto · %1$d%% contexte · %2$s</string>
     <string name="settings_summary_manual">Manuel · %1$s</string>

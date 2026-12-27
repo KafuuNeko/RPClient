@@ -298,18 +298,22 @@ class MemoryRepositoryTest {
             mMemory.inherited(MemoryTarget.Chat(mSession), mCharA, 1)
                 .map { it.fields.content.body },
         )
-        // 普通召回开启且继承关闭时仍应返回本地事实；覆盖仅对匹配读者生效。
+        // 关闭自动召回时自动预注入应为空，但工具主动读取仍可见；关闭继承且开启自动召回时仅返回本地事实。
         val chat = MemoryTarget.Chat(mSession)
         val group = MemoryTarget.Group(mGroup)
-        assertTrue(mMemory.recallCandidates(chat, mCharA, 1, normalChat = true).isEmpty())
+        mMemory.updateSettings(chat, inherit = true, recall = false)
+        assertTrue(mMemory.recallCandidates(chat, mCharA, 1, requireAutoRecall = true).isEmpty())
+        assertTrue(
+            mMemory.recallCandidates(chat, mCharA, 1, requireAutoRecall = false).isNotEmpty()
+        )
         mMemory.updateSettings(chat, inherit = false, recall = true)
         assertEquals(
             listOf(local.ref),
-            mMemory.recallCandidates(chat, mCharA, 1, normalChat = true).map { it.ref })
+            mMemory.recallCandidates(chat, mCharA, 1, requireAutoRecall = true).map { it.ref })
         mMemory.updateSettings(group, inherit = true, recall = true)
         assertEquals(
             listOf("local tea"),
-            mMemory.recallCandidates(group, mCharA, 1, normalChat = true)
+            mMemory.recallCandidates(group, mCharA, 1, requireAutoRecall = true)
                 .map { it.fields.content.body })
         assertEquals(
             listOf(1, 2),
@@ -537,11 +541,11 @@ class MemoryRepositoryTest {
         val source = groupDerived("GroupMessage", groupMessage("other", otherGroup))
         val promoted = mMemory.promote(source.target, source.ref, 1, mCharA)
         // 同时验证本群证据仍会排除，防止放宽过滤时泄漏重生成前的内容。
-        val before = mMemory.recallCandidates(target, mCharA, 1, normalChat = true)
+        val before = mMemory.recallCandidates(target, mCharA, 1, requireAutoRecall = true)
         assertTrue(before.any { it.ref == local.ref })
         val regenerated = mMemory.recallCandidates(
             target = target, speakerId = mCharA, personaId = 1,
-            excludedMessageId = floor, normalChat = true,
+            excludedMessageId = floor, requireAutoRecall = true,
         )
         assertEquals(listOf(promoted.ref), regenerated.map { it.ref })
     }
@@ -894,11 +898,11 @@ class MemoryRepositoryTest {
     fun settingsArePartialAndRestoreRejectsTamperedSnapshot() = runBlocking {
         // 先单独更新会话记忆开关，再保存旧会话草稿确认不会回写开关字段。
         val draft = requireNotNull(mDatabase.getChatSessionDao().getSessionById(mSession))
-        mMemory.updateSettings(MemoryTarget.Chat(mSession), inherit = false, recall = true)
+        mMemory.updateSettings(MemoryTarget.Chat(mSession), inherit = false, recall = false)
         mChat.updateSession(draft.copy(title = "Renamed"))
         val saved = requireNotNull(mDatabase.getChatSessionDao().getSessionById(mSession))
         assertFalse(saved.inheritCharacterMemory)
-        assertTrue(saved.recallMemoryInNormalChat)
+        assertFalse(saved.autoRecallMemory)
         // 暂存库也必须拒绝不符合宿主规则的槽位，不依赖普通消息触发器。
         val entry = mMemory.save(MemoryTarget.Character(mCharA), MemoryDraft("safe"))
         val sql = mDatabase.openHelper.writableDatabase

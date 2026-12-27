@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.main.presentation.MainDialogState
+import me.kafuuneko.rpclient.feature.main.presentation.MainMemoryLimitField
 import me.kafuuneko.rpclient.feature.main.presentation.MainPage
 import me.kafuuneko.rpclient.feature.main.presentation.MainProviderSettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainSettingsState
@@ -54,6 +55,8 @@ import me.kafuuneko.rpclient.ui.dialog.AppInputDialog
 import me.kafuuneko.rpclient.ui.dialog.AppSingleChoiceDialog
 import me.kafuuneko.rpclient.ui.dialog.AppSingleChoiceOption
 import me.kafuuneko.rpclient.ui.dialog.LoadingDialog
+import me.kafuuneko.rpclient.ui.dialog.NumericEditDialog
+import me.kafuuneko.rpclient.ui.dialog.NumericEditQuickOption
 import me.kafuuneko.rpclient.ui.dialog.PrivacyNoticeDialog
 import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialog
 import me.kafuuneko.rpclient.ui.dialog.ProviderPickerDialogItem
@@ -354,11 +357,59 @@ private fun DialogSwitch(
             onSelect = { choice -> MainUiIntent.SelectImpersonationOutput(choice).emit() },
         )
 
+        is MainDialogState.EditMemoryRecallLimit -> MemoryRecallLimitDialog(
+            dialog = dialogState,
+            emit = emit,
+        )
+
         is MainDialogState.ImportChatCharacterSelection -> ImportChatCharacterDialog(
             state = dialogState,
             emit = emit,
         )
     }
+}
+
+@Composable
+private fun MemoryRecallLimitDialog(
+    dialog: MainDialogState.EditMemoryRecallLimit,
+    emit: MainUiIntent.() -> Unit,
+) {
+    // 按当前编辑字段准备标题、说明与常用快捷额度选项。
+    val title = when (dialog.field) {
+        MainMemoryLimitField.MaxItems -> stringResource(R.string.memory_max_items)
+        MainMemoryLimitField.MaxTokens -> stringResource(R.string.memory_max_tokens)
+    }
+    val subtitle = when (dialog.field) {
+        MainMemoryLimitField.MaxItems -> stringResource(R.string.memory_max_items_helper)
+        MainMemoryLimitField.MaxTokens -> stringResource(R.string.memory_max_tokens_helper)
+    }
+    val quickOptions = when (dialog.field) {
+        MainMemoryLimitField.MaxItems -> listOf(
+            NumericEditQuickOption("0", "0"),
+            NumericEditQuickOption("3", "3"),
+            NumericEditQuickOption("6", "6"),
+            NumericEditQuickOption("12", "12"),
+            NumericEditQuickOption("20", "20"),
+        )
+
+        MainMemoryLimitField.MaxTokens -> listOf(
+            NumericEditQuickOption("0", "0"),
+            NumericEditQuickOption("256", "256"),
+            NumericEditQuickOption("512", "512"),
+            NumericEditQuickOption("1024", "1024"),
+            NumericEditQuickOption("2048", "2048"),
+        )
+    }
+    NumericEditDialog(
+        title = title,
+        subtitle = subtitle,
+        value = dialog.draft,
+        decimalInput = false,
+        quickOptions = quickOptions,
+        onValueChange = { value -> MainUiIntent.ChangeMemoryRecallLimitDraft(value).emit() },
+        onConfirm = { MainUiIntent.ConfirmMemoryRecallLimit.emit() },
+        onDismiss = { MainUiIntent.DismissDialog.emit() },
+    )
 }
 
 /** 维护进度来自应用级任务，旋转页面可恢复；关闭失败后仍能重试清理。 */

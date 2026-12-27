@@ -56,9 +56,9 @@ data class ChatSession(
     @ColumnInfo(defaultValue = "1") val includeCharacterExamples: Boolean = true,
     // 正 ID 绑定具体人设，-1 随全局默认项变化。
     val userPersonaId: Long = UserPersona.FOLLOW_DEFAULT,
-    // 通用继承和普通回复召回各自保存，旧会话默认不增加记忆内容。
+    // 角色通用记忆继承与回复前自动召回开关各自保存，均默认开启。
     @ColumnInfo(defaultValue = "1") val inheritCharacterMemory: Boolean = true,
-    @ColumnInfo(defaultValue = "0") val recallMemoryInNormalChat: Boolean = false,
+    @ColumnInfo(defaultValue = "1") val autoRecallMemory: Boolean = true,
     // Agent 字段只能通过专门仓库更新，旧设置表单不得覆盖。
     @ColumnInfo(defaultValue = "0") val agentEnabled: Boolean = false,
     // 只记录主动启用的组，自动来源在请求时解析。

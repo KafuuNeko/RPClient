@@ -22,10 +22,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.NorthEast
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,31 +61,22 @@ import me.kafuuneko.rpclient.ui.dialog.MemoryDialogOption
 import me.kafuuneko.rpclient.ui.dialog.MemoryEntryEditorDialog
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
-import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpMetaRow
-import me.kafuuneko.rpclient.ui.widgets.RpSettingsDivider
-import me.kafuuneko.rpclient.ui.widgets.RpSettingsGroup
-import me.kafuuneko.rpclient.ui.widgets.RpSettingsSwitchTile
 import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 
-/** 记忆编辑页互斥弹窗分发入口，复用应用级编辑、策略配置与确认对话框。 */
+/** 记忆编辑页互斥弹窗分发入口，复用应用级编辑、筛选与确认对话框。 */
 @Composable
 internal fun DialogSwitch(
     state: MemoryEditUiState.Normal,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
-    // 危险操作、筛选设置与表单弹窗互斥，提交期间禁用重复确认。
+    // 危险操作、筛选与表单弹窗互斥，提交期间禁用重复确认。
     when (val dialog = state.dialog) {
         MemoryEditDialogState.None -> Unit
-        MemoryEditDialogState.SessionSettings -> SessionSettingsDialog(
-            state = state,
-            emit = emit,
-        )
-
         MemoryEditDialogState.Filter -> FilterDialog(
             state = state,
             emit = emit,
@@ -125,59 +113,6 @@ internal fun DialogSwitch(
         )
 
         is MemoryEditDialogState.Import -> ImportDialog(state = state, dialog = dialog, emit = emit)
-    }
-}
-
-@Composable
-private fun SessionSettingsDialog(
-    state: MemoryEditUiState.Normal,
-    emit: MemoryEditUiIntent.() -> Unit,
-) {
-    val settings = state.settings ?: return
-    val subtitle = state.title.ifBlank {
-        settings.characters.singleOrNull()?.name.orEmpty()
-    }.ifBlank { null }
-    // 将低频会话级继承与普通回复召回开关收拢至独立弹窗，避免长期挤占列表首屏。
-    AppDialogScaffold(
-        onDismissRequest = { MemoryEditUiIntent.DismissDialog.emit() },
-        title = stringResource(R.string.memory_session_settings),
-        subtitle = subtitle,
-        subtitleMaxLines = 1,
-        badgeIcon = Icons.Rounded.Tune,
-        compactHeader = true,
-        confirmText = stringResource(R.string.close),
-        dismissText = null,
-        onConfirm = { MemoryEditUiIntent.DismissDialog.emit() },
-    ) {
-        RpSettingsGroup {
-            // 控制当前会话是否读取关联角色的通用记忆。
-            RpSettingsSwitchTile(
-                icon = Icons.Rounded.Link,
-                iconColor = AccentIndigoColor,
-                iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
-                title = stringResource(R.string.memory_inherit),
-                subtitle = stringResource(R.string.memory_inherit_desc),
-                checked = settings.inherit,
-                enabled = !state.busy,
-                onCheckedChange = { checked ->
-                    MemoryEditUiIntent.ChangeSettings(checked, settings.recall).emit()
-                },
-            )
-            RpSettingsDivider()
-            // 控制普通对话回复时是否按全局额度自动召回相关记忆。
-            RpSettingsSwitchTile(
-                icon = Icons.Rounded.Psychology,
-                iconColor = AccentEmeraldColor,
-                iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
-                title = stringResource(R.string.memory_recall),
-                subtitle = stringResource(R.string.memory_recall_desc),
-                checked = settings.recall,
-                enabled = !state.busy,
-                onCheckedChange = { checked ->
-                    MemoryEditUiIntent.ChangeSettings(settings.inherit, checked).emit()
-                },
-            )
-        }
     }
 }
 

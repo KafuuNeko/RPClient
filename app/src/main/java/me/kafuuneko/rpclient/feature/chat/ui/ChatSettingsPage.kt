@@ -18,7 +18,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +42,7 @@ import me.kafuuneko.rpclient.ui.widgets.PageButton as Button
 import me.kafuuneko.rpclient.ui.widgets.PageSwitch as Switch
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.SessionMemorySettingsSection
 import me.kafuuneko.rpclient.ui.widgets.SessionRegexSettingsSection
 import me.kafuuneko.rpclient.ui.widgets.SessionWorldBookEntryItem
 import me.kafuuneko.rpclient.ui.widgets.SessionWorldBookGroupItem
@@ -97,11 +97,6 @@ internal fun ChatSettingsPage(
             item {
                 SettingsSection(title = stringResource(R.string.chat_settings_actions)) {
                     SettingsActionRow(
-                        icon = Icons.Rounded.Psychology,
-                        title = stringResource(R.string.memory_editor),
-                        onClick = { ChatUiIntent.OpenMemory.emit() },
-                    )
-                    SettingsActionRow(
                         icon = Icons.Rounded.Refresh,
                         title = stringResource(R.string.regenerate_latest_reply),
                         onClick = { ChatUiIntent.RegenerateLast.emit() },
@@ -132,6 +127,20 @@ internal fun ChatSettingsPage(
                 }
             }
             item { AgentSettingsPanel(agentState) { ChatUiIntent.AgentAction(it).emit() } }
+            item {
+                SessionMemorySettingsSection(
+                    inheritCharacterMemory = state.inheritCharacterMemory,
+                    autoRecallMemory = state.autoRecallMemory,
+                    enabled = loadState == ChatLoadState.None,
+                    onToggleInherit = { enabled ->
+                        ChatUiIntent.ToggleInheritCharacterMemory(enabled).emit()
+                    },
+                    onToggleAutoRecall = { enabled ->
+                        ChatUiIntent.ToggleAutoRecallMemory(enabled).emit()
+                    },
+                    onOpenMemory = { ChatUiIntent.OpenMemory.emit() },
+                )
+            }
             item {
                 SettingsSection(title = stringResource(R.string.session)) {
                     if (showCharacterExamplesSwitch) {

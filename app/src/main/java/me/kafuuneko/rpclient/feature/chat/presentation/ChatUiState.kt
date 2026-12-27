@@ -83,6 +83,8 @@ data class ChatSettingsState(
     val inheritedCreatorNotes: String = "",
     val includeCharacterExamples: Boolean = true,
     val autoSummaryPaused: Boolean = false,
+    val inheritCharacterMemory: Boolean = true,
+    val autoRecallMemory: Boolean = true,
     val regexSummary: RegexHostSummary = RegexHostSummary(),
     val savedSnapshot: ChatSettingsSnapshot? = null,
 ) {

@@ -171,10 +171,12 @@ object AppModel : KotprefModel() {
     // 是否把已保存消息中的 <think>...</think> 思考块继续纳入后续上下文。
     var includeThinkInContext by booleanPref(default = false)
 
-    // 普通生成最多读取的最近历史消息数；0 表示不限制并保持旧版行为。
-    // 普通记忆只使用剩余额度，配置不影响原历史预算。
-    var normalMemoryMaxItems by intPref(default = 6)
-    var normalMemoryMaxTokens by intPref(default = 512)
+    // 自动召回记忆仅复制给新建单聊与群聊；老会话与旧备份沿用原有持久化值。
+    var defaultAutoRecallMemory by booleanPref(default = true)
+
+    // 普通回复与 Agent 初始构建共用的自动召回上限；任一上限为 0 即全局关闭自动召回。
+    var memoryRecallMaxItems by intPref(default = 6)
+    var memoryRecallMaxTokens by intPref(default = 512)
 
     var maxPromptHistoryMessages by intPref(default = DEFAULT_MAX_PROMPT_HISTORY_MESSAGES)
 

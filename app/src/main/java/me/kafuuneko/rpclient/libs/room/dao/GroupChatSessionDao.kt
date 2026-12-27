@@ -24,9 +24,9 @@ interface GroupChatSessionDao : MutableDao<GroupChatSession> {
      *
      * @param id 需要更新记忆设置的会话主键。
      * @param inherit 是否继承角色范围的记忆。
-     * @param recall 是否启用普通回复的记忆召回。
+     * @param recall 是否启用回复前自动召回记忆。
      */
-    @Query("UPDATE group_chat_sessions SET inheritCharacterMemory = :inherit, recallMemoryInNormalChat = :recall WHERE id = :id")
+    @Query("UPDATE group_chat_sessions SET inheritCharacterMemory = :inherit, autoRecallMemory = :recall WHERE id = :id")
     suspend fun updateMemorySettings(id: Long, inherit: Boolean, recall: Boolean)
 
     /** 按最近活跃时间读取全部群聊。 */

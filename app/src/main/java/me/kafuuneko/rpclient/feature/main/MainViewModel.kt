@@ -44,7 +44,8 @@ import me.kafuuneko.rpclient.feature.main.presentation.MainHomeRecentState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeResourceState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeSelectionState
 import me.kafuuneko.rpclient.feature.main.presentation.MainHomeState
-import me.kafuuneko.rpclient.feature.main.presentation.MainMemorySummaryState
+import me.kafuuneko.rpclient.feature.main.presentation.MainMemoryLimitField
+import me.kafuuneko.rpclient.feature.main.presentation.MainMemorySettingsState
 import me.kafuuneko.rpclient.feature.main.presentation.MainPage
 import me.kafuuneko.rpclient.feature.main.presentation.MainPromptMemorySummaryState
 import me.kafuuneko.rpclient.feature.main.presentation.MainProviderSettingsState
@@ -1252,6 +1253,92 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     }
 
     /**
+     * 切换新建单聊与群聊默认是否开启自动召回记忆，不影响既有会话。
+     *
+     * @param intent 新建会话默认使用的自动召回记忆开关。
+     */
+    @UiIntentObserver(MainUiIntent.ToggleDefaultAutoRecallMemory::class)
+    private fun onToggleDefaultAutoRecallMemory(intent: MainUiIntent.ToggleDefaultAutoRecallMemory) {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        AppModel.defaultAutoRecallMemory = intent.enabled
+        uiState.copy(
+            settingsState = uiState.settingsState.copy(
+                memorySettingsState = uiState.settingsState.memorySettingsState.copy(
+                    defaultAutoRecall = intent.enabled,
+                ),
+            ),
+        ).setup()
+    }
+
+    /**
+     * 打开全局自动召回额度单项编辑弹窗。
+     *
+     * @param intent 指定待编辑条数或 Token 上限字段的点击意图。
+     */
+    @UiIntentObserver(MainUiIntent.EditMemoryRecallLimitClick::class)
+    private fun onEditMemoryRecallLimitClick(intent: MainUiIntent.EditMemoryRecallLimitClick) {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        if (uiState.selectedPage != MainPage.Settings || !uiState.canOpenDialog()) return
+        val memory = uiState.settingsState.memorySettingsState
+        val currentValue = when (intent.field) {
+            MainMemoryLimitField.MaxItems -> memory.maxItems
+            MainMemoryLimitField.MaxTokens -> memory.maxTokens
+        }
+        uiState.copy(
+            dialogState = MainDialogState.EditMemoryRecallLimit(
+                field = intent.field,
+                draft = currentValue.toString(),
+            ),
+        ).setup()
+    }
+
+    /**
+     * 更新自动召回额度弹窗中的输入草稿。
+     *
+     * @param intent 包含最新数字草稿原文的意图。
+     */
+    @UiIntentObserver(MainUiIntent.ChangeMemoryRecallLimitDraft::class)
+    private fun onChangeMemoryRecallLimitDraft(intent: MainUiIntent.ChangeMemoryRecallLimitDraft) {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        val dialog = uiState.dialogState as? MainDialogState.EditMemoryRecallLimit ?: return
+        uiState.copy(dialogState = dialog.copy(draft = intent.value)).setup()
+    }
+
+    /** 校验并保存全局自动召回条数或 Token 上限，非法值提示用户修正。 */
+    @UiIntentObserver(MainUiIntent.ConfirmMemoryRecallLimit::class)
+    private fun onConfirmMemoryRecallLimit() {
+        val uiState = getOrNull<MainUiState.Normal>() ?: return
+        val dialog = uiState.dialogState as? MainDialogState.EditMemoryRecallLimit ?: return
+        // 解析整数并按对应上限字段的允许区间校验。
+        val parsed = dialog.draft.trim().toIntOrNull()
+        val validRange = when (dialog.field) {
+            MainMemoryLimitField.MaxItems -> 0..MAX_MEMORY_RECALL_ITEMS
+            MainMemoryLimitField.MaxTokens -> 0..MAX_MEMORY_RECALL_TOKENS
+        }
+        if (parsed == null || parsed !in validRange) {
+            AppViewEvent.PopupToastMessageByResId(R.string.memory_limits_invalid).tryEmit()
+            return
+        }
+        // 持久化合法额度并同步刷新设置页“记忆”分区状态。
+        val current = uiState.settingsState.memorySettingsState
+        val updatedMemory = when (dialog.field) {
+            MainMemoryLimitField.MaxItems -> {
+                AppModel.memoryRecallMaxItems = parsed
+                current.copy(maxItems = parsed)
+            }
+
+            MainMemoryLimitField.MaxTokens -> {
+                AppModel.memoryRecallMaxTokens = parsed
+                current.copy(maxTokens = parsed)
+            }
+        }
+        uiState.copy(
+            dialogState = MainDialogState.None,
+            settingsState = uiState.settingsState.copy(memorySettingsState = updatedMemory),
+        ).setup()
+    }
+
+    /**
      * 切换新建单聊与群聊默认是否开启 Agent 模式，不影响既有会话。
      *
      * @param intent 新建会话默认使用的 Agent 开关。
@@ -1466,10 +1553,6 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
             vectorSummaryState = vectorSummary,
             promptMemoryState = MainPromptMemorySummaryState(
                 activePromptPresetName = mPromptPresetRepository.getActivePresetName(),
-                memorySummaryState = MainMemorySummaryState(
-                    maxItems = AppModel.normalMemoryMaxItems.coerceAtLeast(0),
-                    maxTokens = AppModel.normalMemoryMaxTokens.coerceAtLeast(0),
-                ),
                 summaryOverviewState = MainSummaryOverviewState(
                     autoSummaryEnabled = AppModel.autoSummaryEnabled,
                     summaryByContextEnabled = AppModel.summaryByContextEnabled,
@@ -1490,6 +1573,11 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
                 ),
             ),
             agentSummaryState = agentSummary,
+            memorySettingsState = MainMemorySettingsState(
+                defaultAutoRecall = AppModel.defaultAutoRecallMemory,
+                maxItems = AppModel.memoryRecallMaxItems.coerceAtLeast(0),
+                maxTokens = AppModel.memoryRecallMaxTokens.coerceAtLeast(0),
+            ),
             experienceState = MainExperienceSettingsState(
                 streamEnabled = AppModel.streamEnabled,
                 separateThinkWhenEditing = AppModel.separateThinkWhenEditing,
@@ -1648,4 +1736,8 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         content?.stripThinkBlocks()?.takeIf { it.isNotBlank() }?.toPreview(maxLength = 512)
             ?: mContext.getString(if (hasImages) R.string.message_image else R.string.no_messages_yet)
 
+    private companion object {
+        const val MAX_MEMORY_RECALL_ITEMS = 100
+        const val MAX_MEMORY_RECALL_TOKENS = 32768
+    }
 }

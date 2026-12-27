@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PersonAdd
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +71,7 @@ import me.kafuuneko.rpclient.ui.widgets.PageSwitch as Switch
 import me.kafuuneko.rpclient.ui.widgets.RpAvatar
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.RpScrollableOutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.SessionMemorySettingsSection
 import me.kafuuneko.rpclient.ui.widgets.SessionRegexSettingsSection
 import me.kafuuneko.rpclient.ui.widgets.SessionWorldBookEntryItem
 import me.kafuuneko.rpclient.ui.widgets.SessionWorldBookGroupItem
@@ -123,11 +123,6 @@ internal fun GroupChatSettingsPage(
             item {
                 SettingsSection(title = stringResource(R.string.chat_settings_actions)) {
                     SettingsActionRow(
-                        icon = Icons.Rounded.Psychology,
-                        title = stringResource(R.string.memory_editor),
-                        onClick = { emitIntent(GroupChatUiIntent.OpenMemory) },
-                    )
-                    SettingsActionRow(
                         icon = Icons.Rounded.Refresh,
                         title = stringResource(R.string.regenerate_latest_reply),
                         enabled = state.canRegenerateLatestReply,
@@ -153,6 +148,19 @@ internal fun GroupChatSettingsPage(
                 }
             }
             item { AgentSettingsPanel(agentState) { emitIntent(GroupChatUiIntent.AgentAction(it)) } }
+            item {
+                SessionMemorySettingsSection(
+                    inheritCharacterMemory = state.inheritCharacterMemory,
+                    autoRecallMemory = state.autoRecallMemory,
+                    onToggleInherit = { enabled ->
+                        emitIntent(GroupChatUiIntent.ToggleInheritCharacterMemory(enabled))
+                    },
+                    onToggleAutoRecall = { enabled ->
+                        emitIntent(GroupChatUiIntent.ToggleAutoRecallMemory(enabled))
+                    },
+                    onOpenMemory = { emitIntent(GroupChatUiIntent.OpenMemory) },
+                )
+            }
             item {
                 SettingsSection(
                     title = stringResource(R.string.group_chat_basic_settings),

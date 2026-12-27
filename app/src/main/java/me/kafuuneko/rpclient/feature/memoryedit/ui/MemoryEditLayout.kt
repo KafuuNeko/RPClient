@@ -50,7 +50,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -163,28 +162,12 @@ private fun NormalView(
             .fillMaxSize()
             .background(pageCanvasColor()),
     ) {
-        // 顶栏整合范围归属副标题，并将低频会话策略开关与导入导出收拢至右侧操作区。
+        // 顶栏整合范围归属副标题，聚焦条目新建与导入导出操作，会话策略统一在会话设置中管理。
         AppTopBar(
             title = stringResource(R.string.memory_editor),
             subtitle = resolveTopBarSubtitle(state = state),
             onBack = { MemoryEditUiIntent.Back.emit() },
             actions = {
-                if (isSessionTarget && state.settings != null) {
-                    IconButton(
-                        onClick = { MemoryEditUiIntent.ShowSessionSettings.emit() },
-                        enabled = enabled,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = stringResource(R.string.memory_session_settings),
-                            tint = if (state.settings.recall) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onBackground
-                            },
-                        )
-                    }
-                }
                 IconButton(
                     onClick = { MemoryEditUiIntent.Create.emit() },
                     enabled = enabled,
@@ -331,13 +314,12 @@ private fun LazyListScope.inheritedTabItems(
     enabled: Boolean,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
-    // 顶部横幅提示只读继承与开关状态，并附带直达策略设置与原角色通用记忆的快捷入口。
+    // 顶部横幅提示只读继承与开关状态，并附带直达原角色通用记忆的快捷入口。
     item(key = "inherited_notice") {
         InheritedNoticeBanner(
             inheritEnabled = state.settings?.inherit != false,
             characters = state.settings?.characters.orEmpty(),
             enabled = enabled,
-            onOpenSettings = { MemoryEditUiIntent.ShowSessionSettings.emit() },
             onOpenCharacter = { characterId ->
                 MemoryEditUiIntent.OpenCharacterMemory(characterId).emit()
             },
@@ -1059,7 +1041,6 @@ private fun InheritedNoticeBanner(
     inheritEnabled: Boolean,
     characters: List<MemoryEditOwnerUiModel>,
     enabled: Boolean,
-    onOpenSettings: () -> Unit,
     onOpenCharacter: (Long) -> Unit,
 ) {
     // 按会话是否开启继承开关选择提示图标与配色。
@@ -1069,7 +1050,7 @@ private fun InheritedNoticeBanner(
     } else {
         AccentAmberColor
     }
-    // 顶部提示条说明只读继承状态，并提供直达会话记忆设置或角色通用记忆的快捷入口。
+    // 顶部提示条说明只读继承状态，并提供直达关联角色通用记忆编辑器的快捷入口。
     AppSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -1108,19 +1089,11 @@ private fun InheritedNoticeBanner(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (!inheritEnabled || characters.isNotEmpty()) {
+            if (characters.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (!inheritEnabled) {
-                        BannerActionShortcutPill(
-                            icon = Icons.Rounded.Tune,
-                            text = stringResource(R.string.memory_session_settings),
-                            enabled = enabled,
-                            onClick = onOpenSettings,
-                        )
-                    }
                     val singleCharacter = characters.size == 1
                     characters.forEach { owner ->
                         CharacterMemoryShortcutPill(
@@ -1135,48 +1108,6 @@ private fun InheritedNoticeBanner(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun BannerActionShortcutPill(
-    icon: ImageVector,
-    text: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    // 继承关闭提示栏内的策略入口胶囊，采用琥珀轻强调提醒用户可一键开启。
-    AppSurface(
-        shape = RoundedCornerShape(9.dp),
-        color = AccentAmberColor.copy(alpha = 0.14f),
-        border = BorderStroke(
-            width = 0.5.dp,
-            color = AccentAmberColor.copy(alpha = 0.30f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = AccentAmberColor,
-                modifier = Modifier.size(12.dp),
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = AccentAmberColor,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

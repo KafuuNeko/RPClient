@@ -648,7 +648,7 @@ internal class BackupV3Writer(
                 .put("userPersonaId", session.getLong("userPersonaId"))
                 .put("agentEnabled", session.opt("agentEnabled"))
                 .put("inheritCharacterMemory", session.opt("inheritCharacterMemory"))
-                .put("recallMemoryInNormalChat", session.opt("recallMemoryInNormalChat"))
+                .put("autoRecallMemory", session.opt("autoRecallMemory"))
                 .put("userNameOverride", overrideState(session, "userName"))
                 .put("userDescriptionOverride", overrideState(session, "userDescription"))
         )
@@ -1448,7 +1448,7 @@ internal class BackupV3Reader(
         listOf(
             "agentEnabled",
             "inheritCharacterMemory",
-            "recallMemoryInNormalChat"
+            "autoRecallMemory"
         ).forEach { key ->
             session?.get(key)?.takeUnless { it.isJsonNull }?.let { raw ->
                 val value = when (raw.asString.lowercase()) {

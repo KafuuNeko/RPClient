@@ -147,6 +147,7 @@ import me.kafuuneko.rpclient.libs.room.repository.GroupChatMemberData
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.model.ChatWritingState
@@ -525,6 +526,64 @@ class GroupChatViewModel :
         ).tryEmit()
     }
 
+    /**
+     * 立即切换当前群聊是否继承成员角色通用记忆，不依赖设置页保存按钮提交。
+     *
+     * @param intent 包含目标继承状态的开关意图。
+     */
+    @UiIntentObserver(GroupChatUiIntent.ToggleInheritCharacterMemory::class)
+    private suspend fun onToggleInheritCharacterMemory(
+        intent: GroupChatUiIntent.ToggleInheritCharacterMemory,
+    ) {
+        updateSessionMemorySettings(inherit = intent.enabled, autoRecall = null)
+    }
+
+    /**
+     * 立即切换当前群聊是否在回复前自动召回记忆，关闭后 Agent 仍可通过工具主动读取。
+     *
+     * @param intent 包含目标自动召回状态的开关意图。
+     */
+    @UiIntentObserver(GroupChatUiIntent.ToggleAutoRecallMemory::class)
+    private suspend fun onToggleAutoRecallMemory(
+        intent: GroupChatUiIntent.ToggleAutoRecallMemory,
+    ) {
+        updateSessionMemorySettings(inherit = null, autoRecall = intent.enabled)
+    }
+
+    /** 将群聊记忆策略即时写入数据库并同步刷新设置状态，不影响未保存表单草稿基线。 */
+    private suspend fun updateSessionMemorySettings(
+        inherit: Boolean?,
+        autoRecall: Boolean?,
+    ) {
+        val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
+        if (uiState.dialogState.isBlocking() || mIsGenerating) return
+        val sessionId = mSessionId ?: return
+        val nextInherit = inherit ?: uiState.settingsState.inheritCharacterMemory
+        val nextRecall = autoRecall ?: uiState.settingsState.autoRecallMemory
+        // 仅更新群聊表中的两个记忆开关列，避免回写未提交的设置草稿。
+        try {
+            withContext(Dispatchers.IO) {
+                mMemoryRepository.updateSettings(
+                    target = MemoryTarget.Group(sessionId),
+                    inherit = nextInherit,
+                    recall = nextRecall,
+                )
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            AppViewEvent.PopupToastMessageByResId(R.string.memory_failed).tryEmit()
+            return
+        }
+        val latest = getOrNull<GroupChatUiState.Normal>() ?: return
+        latest.copy(
+            settingsState = latest.settingsState.copy(
+                inheritCharacterMemory = nextInherit,
+                autoRecallMemory = nextRecall,
+            ),
+        ).setup()
+    }
+
     /** 从失败角色恢复剩余轮次；若流式中断留下残缺回复则原位覆盖首位角色，已完成回复及用户图片继续保留。 */
     @UiIntentObserver(GroupChatUiIntent.RetryGeneration::class)
     private suspend fun onRetryGeneration() {
@@ -811,6 +870,7 @@ class GroupChatViewModel :
     private val mSpeakerSelector by inject<GroupChatSpeakerSelector>()
     private val mOutputSanitizer by inject<GroupChatOutputSanitizer>()
     private val mLorebookRepository by inject<LorebookRepository>()
+    private val mMemoryRepository by inject<MemoryRepository>()
     private val mRegexRepository by inject<RegexScriptRepository>()
     private val mRegexProcessor by inject<RegexMessageProcessor>()
     private val mContext by inject<Context>()
@@ -1200,19 +1260,34 @@ class GroupChatViewModel :
         if (uiState.page != GroupChatPage.Conversation) return
         if (uiState.dialogState.isBlocking() || mIsGenerating) return
         val sessionId = requireNotNull(mSessionId)
-        // 按当前会话读取任务面板和正则摘要，准备好后再切换页面。
-        val (agentPanel, regexSummary) = withContext(Dispatchers.IO) {
-            mAgentCoordinator.load(
-                ConversationRef.Group(sessionId),
-                mAgentPanelState,
-                settings = true,
-            ) to mRegexRepository.summary(RegexDestination(RegexOwnerType.Group, sessionId))
+        // 按当前会话读取任务面板、正则摘要与最新记忆开关，准备好后再切换页面。
+        val (agentPanel, regexSummary, freshSession) = withContext(Dispatchers.IO) {
+            Triple(
+                first = mAgentCoordinator.load(
+                    ConversationRef.Group(sessionId),
+                    mAgentPanelState,
+                    settings = true,
+                ),
+                second = mRegexRepository.summary(
+                    RegexDestination(
+                        RegexOwnerType.Group,
+                        sessionId
+                    )
+                ),
+                third = mGroupChatRepository.getSessionById(sessionId),
+            )
         }
         updateAgentPanel(agentPanel)
         uiState.copy(
             agentState = mAgentPanelState,
             page = GroupChatPage.Settings,
-            settingsState = uiState.settingsState.copy(regexSummary = regexSummary),
+            settingsState = uiState.settingsState.copy(
+                inheritCharacterMemory = freshSession?.inheritCharacterMemory
+                    ?: uiState.settingsState.inheritCharacterMemory,
+                autoRecallMemory = freshSession?.autoRecallMemory
+                    ?: uiState.settingsState.autoRecallMemory,
+                regexSummary = regexSummary,
+            ),
         ).setup()
     }
 
@@ -4517,6 +4592,8 @@ class GroupChatViewModel :
                 availableCharacters = availableCharacters,
                 lorebookGroups = lorebookGroups,
                 enabledLorebookGroups = lorebookGroups.filter { group -> group.enabledCount > 0 },
+                inheritCharacterMemory = data.session.inheritCharacterMemory,
+                autoRecallMemory = data.session.autoRecallMemory,
             ).withCurrentAsSavedSnapshot(),
             hasPromptInspection = mLastPromptInspection != null,
             providerBannerState = if (hasAvailableProvider) {

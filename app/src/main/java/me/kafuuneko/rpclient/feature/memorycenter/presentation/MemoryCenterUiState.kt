@@ -42,7 +42,7 @@ data class MemoryCenterFilterState(
     }
 }
 
-/** 目录状态包含分段切换、筛选条件、分区列表、普通召回额度及互斥弹窗。 */
+/** 目录状态包含分段切换、筛选条件与分区列表。 */
 sealed class MemoryCenterUiState {
     data object None : MemoryCenterUiState()
 
@@ -51,8 +51,6 @@ sealed class MemoryCenterUiState {
         val tabCounts: MemoryCenterTabCounts = MemoryCenterTabCounts(),
         val filter: MemoryCenterFilterState = MemoryCenterFilterState(),
         val content: MemoryCenterContentState = MemoryCenterContentState.Loading,
-        val settings: MemoryCenterSettingsState = MemoryCenterSettingsState(),
-        val dialog: MemoryCenterDialogState = MemoryCenterDialogState.None,
     ) : MemoryCenterUiState()
 
     data class Finished(val previous: MemoryCenterUiState) : MemoryCenterUiState()
@@ -69,35 +67,6 @@ sealed interface MemoryCenterContentState {
         val singleChatGroups: List<MemorySingleChatGroup> = emptyList(),
         val groupChats: List<MemoryConversationItem> = emptyList(),
     ) : MemoryCenterContentState
-}
-
-/** 普通回复的全局记忆召回额度配置。 */
-data class MemoryCenterSettingsState(
-    val maxItems: Int = 6,
-    val maxTokens: Int = 512,
-) {
-    /** 任一上限为零即代表普通回复记忆召回已关闭。 */
-    val recallEnabled: Boolean get() = maxItems > 0 && maxTokens > 0
-}
-
-/** 普通回复召回额度的可编辑项。 */
-enum class MemoryRecallLimitField {
-    MaxItems,
-    MaxTokens,
-}
-
-/** 目录页互斥弹窗状态。 */
-sealed class MemoryCenterDialogState {
-    data object None : MemoryCenterDialogState()
-
-    /** 顶栏唤起的普通回复召回额度总览弹窗。 */
-    data object RecallLimits : MemoryCenterDialogState()
-
-    /** 单项召回额度的数值输入弹窗。 */
-    data class EditLimit(
-        val field: MemoryRecallLimitField,
-        val draft: String,
-    ) : MemoryCenterDialogState()
 }
 
 /** 目录中的角色摘要项。 */

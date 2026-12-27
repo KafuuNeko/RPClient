@@ -28,11 +28,21 @@ sealed class MainVectorSummaryState {
     data class DefaultNeedsRetest(val profileName: String) : MainVectorSummaryState()
 }
 
-/** 普通回复记忆召回上限摘要。 */
-data class MainMemorySummaryState(
+/** 全局自动记忆召回额度的可编辑项。 */
+enum class MainMemoryLimitField {
+    MaxItems,
+    MaxTokens,
+}
+
+/** 设置首页“记忆”分区状态，包含新建会话默认自动召回开关与全局召回上限。 */
+data class MainMemorySettingsState(
+    val defaultAutoRecall: Boolean = true,
     val maxItems: Int = 6,
     val maxTokens: Int = 512,
-)
+) {
+    /** 任一上限为零即代表全局自动召回已关闭。 */
+    val recallEnabled: Boolean get() = maxItems > 0 && maxTokens > 0
+}
 
 /** 设置首页展示的摘要专用模型脱敏摘要。 */
 data class MainSummaryProviderOverview(
@@ -55,10 +65,9 @@ data class MainContextBehaviorSummaryState(
     val maxHistoryMessages: Int = 0,
 )
 
-/** 设置首页“提示词与上下文记忆”分区状态，仅承载概览行展示所需摘要。 */
+/** 设置首页“提示词与上下文”分区状态，仅承载概览行展示所需摘要。 */
 data class MainPromptMemorySummaryState(
     val activePromptPresetName: String? = null,
-    val memorySummaryState: MainMemorySummaryState = MainMemorySummaryState(),
     val summaryOverviewState: MainSummaryOverviewState = MainSummaryOverviewState(),
     val worldBookBudgetPercent: Int = 25,
     val worldBookVectorRecallEnabled: Boolean = false,
@@ -107,10 +116,12 @@ data class MainSettingsState(
     val totalProviderCount: Int = 0,
     /** 向量化 API 端点配置摘要。 */
     val vectorSummaryState: MainVectorSummaryState = MainVectorSummaryState.Empty,
-    /** 提示词、记忆、摘要、世界书与上下文行为分组摘要。 */
+    /** 提示词、摘要、世界书与上下文行为分组摘要。 */
     val promptMemoryState: MainPromptMemorySummaryState = MainPromptMemorySummaryState(),
     /** Agent 与工具分组状态及子入口摘要。 */
     val agentSummaryState: MainAgentSummaryState = MainAgentSummaryState(),
+    /** 记忆分组状态，承载默认自动召回开关、召回额度与目录入口。 */
+    val memorySettingsState: MainMemorySettingsState = MainMemorySettingsState(),
     /** 对话与写作体验分组状态。 */
     val experienceState: MainExperienceSettingsState = MainExperienceSettingsState(),
     /** 会话数据导入读取状态。 */

@@ -381,14 +381,19 @@ class AgentLocalDataRepository(
      * SQL 先过滤会话、人设和当前角色，不能通过物理主键读取其他成员私有记忆。
      *
      * @param context 本次调用的授权上下文。
+     * @param requireAutoRecall 是否要求会话开启自动召回开关；初始预注入传 true，工具主动检索传 false。
      * @return 当前身份与发言角色可见的记忆候选。
      */
-    suspend fun memories(context: ToolExecutionContext): List<MemoryEntry> =
+    suspend fun memories(
+        context: ToolExecutionContext,
+        requireAutoRecall: Boolean = false,
+    ): List<MemoryEntry> =
         mMemories.recallCandidates(
-            target(context),
-            context.characterId,
-            context.personaId,
-            context.token.replacingMessageId ?: 0
+            target = target(context),
+            speakerId = context.characterId,
+            personaId = context.personaId,
+            excludedMessageId = context.token.replacingMessageId ?: 0,
+            requireAutoRecall = requireAutoRecall,
         )
 
     /**

@@ -59,7 +59,7 @@
     <string name="theme_follow_system">Follow system</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
-    <string name="prompt_and_memory_section">Prompt &amp; Context Memory</string>
+    <string name="prompt_and_memory_section">Prompts &amp; Context</string>
     <string name="system_and_data_section">Data &amp; System</string>
     <string name="backup_restore_title">Backup &amp; Restore</string>
     <string name="backup_restore_security_warning">Security: RPClient-Portable-Data.zip is not encrypted. It includes API keys, custom headers, private conversations, and attached files. Anyone with the ZIP can read this data; store it securely.</string>
@@ -1625,7 +1625,7 @@
     <string name="memory_no_characters">Create or import a character to manage memories.</string>
     <string name="memory_empty">No memories match this view. Use + to add one.</string>
     <string name="memory_inherit">Inherit character memories</string>
-    <string name="memory_recall">Recall in normal replies</string>
+    <string name="memory_recall">Auto-recall memories</string>
     <string name="memory_inherited">Inherited memories · read only</string>
     <string name="memory_override">Create local override</string>
     <string name="memory_all">All</string>
@@ -1678,7 +1678,7 @@
     <string name="memory_tab_current">Current (%1$d)</string>
     <string name="memory_tab_inherited">Inherited (%1$d)</string>
     <string name="memory_inherited_empty">No inherited character memories.</string>
-    <string name="memory_inherited_disabled_hint">Inheritance is turned off for this conversation.</string>
+    <string name="memory_inherited_disabled_hint">Character memory inheritance is turned off. You can enable it in conversation settings.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">Local override</string>
     <string name="memory_tab_characters">Characters (%1$d)</string>
@@ -1702,7 +1702,10 @@
     <string name="memory_open_character_memory">Character memories</string>
     <string name="memory_session_settings">Session memory settings</string>
     <string name="memory_inherit_desc">Use shared memories from linked characters in this conversation.</string>
-    <string name="memory_recall_desc">Automatically recall relevant memories during normal replies.</string>
+    <string name="memory_recall_desc">Inject relevant memories before generating replies. When off, Agent can still read memories via tools.</string>
+    <string name="memory_section_title">Memory</string>
+    <string name="memory_default_auto_recall_title">Auto-recall memories in new conversations</string>
+    <string name="memory_default_auto_recall_desc">Applies to newly created single and group chats. Agent tools can still read memories when off.</string>
     <string name="memory_filter_button">Filter</string>
     <string name="memory_filter_dialog_title">Filter memories</string>
     <string name="memory_create_action">New memory</string>
@@ -2141,8 +2144,8 @@
     <string name="settings_vector_summary_verified">%1$s · %2$s (%3$d dims)</string>
     <string name="settings_vector_summary_retest">%1$s · Retest required</string>
     <string name="settings_vector_summary_no_default">%1$d configured · No default</string>
-    <string name="settings_memory_summary">Recall up to %1$d items · %2$d tokens</string>
-    <string name="settings_memory_summary_disabled">Normal reply recall disabled</string>
+    <string name="settings_memory_summary">Auto-recall up to %1$d items · %2$d tokens</string>
+    <string name="settings_memory_summary_disabled">Global auto-recall disabled (limit set to 0)</string>
     <string name="settings_summary_auto_messages">Auto · Every %1$d messages · %2$s</string>
     <string name="settings_summary_auto_context">Auto · %1$d%% context · %2$s</string>
     <string name="settings_summary_manual">Manual · %1$s</string>

@@ -12,6 +12,10 @@ sealed class GroupChatUiIntent {
 
     data object OpenMemory : GroupChatUiIntent()
 
+    data class ToggleInheritCharacterMemory(val enabled: Boolean) : GroupChatUiIntent()
+
+    data class ToggleAutoRecallMemory(val enabled: Boolean) : GroupChatUiIntent()
+
     data class ChangeUserName(val value: String) : GroupChatUiIntent()
     data class ChangeUserDescription(val value: String) : GroupChatUiIntent()
     data class SelectPersona(val id: Long) : GroupChatUiIntent()

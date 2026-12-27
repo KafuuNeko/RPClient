@@ -58,7 +58,7 @@
     <string name="theme_follow_system">跟隨系統</string>
     <string name="theme_light">亮色</string>
     <string name="theme_dark">暗色</string>
-    <string name="prompt_and_memory_section">提示詞與上下文記憶</string>
+    <string name="prompt_and_memory_section">提示詞與上下文</string>
     <string name="system_and_data_section">資料與系統</string>
     <string name="model_provider">模型設定</string>
     <string name="manage">管理</string>
@@ -1607,7 +1607,7 @@
     <string name="memory_no_characters">建立或匯入角色卡後即可管理記憶。</string>
     <string name="memory_empty">目前範圍沒有符合篩選的記憶，點選 + 新增。</string>
     <string name="memory_inherit">繼承角色通用記憶</string>
-    <string name="memory_recall">一般回覆召回記憶</string>
+    <string name="memory_recall">自動召回記憶</string>
     <string name="memory_inherited">本對話可繼承 · 唯讀</string>
     <string name="memory_override">建立局部覆寫</string>
     <string name="memory_all">全部</string>
@@ -1660,7 +1660,7 @@
     <string name="memory_tab_current">本對話 (%1$d)</string>
     <string name="memory_tab_inherited">繼承自角色 (%1$d)</string>
     <string name="memory_inherited_empty">暫無可繼承的角色通用記憶。</string>
-    <string name="memory_inherited_disabled_hint">目前對話已關閉繼承角色通用記憶。</string>
+    <string name="memory_inherited_disabled_hint">目前對話已關閉繼承角色通用記憶，可在對話設定中開啟。</string>
     <string name="memory_filter_value">%1$s：%2$s</string>
     <string name="memory_override_badge">局部覆寫</string>
     <string name="memory_tab_characters">角色 (%1$d)</string>
@@ -1684,7 +1684,10 @@
     <string name="memory_open_character_memory">編輯角色記憶</string>
     <string name="memory_session_settings">對話記憶設定</string>
     <string name="memory_inherit_desc">對話中自動讀取關聯角色的通用記憶。</string>
-    <string name="memory_recall_desc">一般對話回覆時依額度自動召回相關記憶。</string>
+    <string name="memory_recall_desc">產生回覆前自動將相關記憶注入上下文；關閉後 Agent 仍可透過工具主動讀取。</string>
+    <string name="memory_section_title">記憶</string>
+    <string name="memory_default_auto_recall_title">新建對話預設自動召回記憶</string>
+    <string name="memory_default_auto_recall_desc">僅影響新建單聊與群聊；關閉後 Agent 仍可透過工具讀取記憶。</string>
     <string name="memory_filter_button">篩選</string>
     <string name="memory_filter_dialog_title">篩選記憶</string>
     <string name="memory_create_action">新增記憶</string>
@@ -2123,8 +2126,8 @@
     <string name="settings_vector_summary_verified">%1$s · %2$s（%3$d 維）</string>
     <string name="settings_vector_summary_retest">%1$s · 需重新測試</string>
     <string name="settings_vector_summary_no_default">已設定 %1$d 個 · 未設預設</string>
-    <string name="settings_memory_summary">一般召回最多 %1$d 條 · %2$d Token</string>
-    <string name="settings_memory_summary_disabled">一般回覆召回已關閉</string>
+    <string name="settings_memory_summary">自動召回最多 %1$d 條 · %2$d Token</string>
+    <string name="settings_memory_summary_disabled">全域自動召回已關閉（上限為 0）</string>
     <string name="settings_summary_auto_messages">自動 · 每 %1$d 則訊息 · %2$s</string>
     <string name="settings_summary_auto_context">自動 · 上下文 %1$d%% · %2$s</string>
     <string name="settings_summary_manual">手動 · %1$s</string>

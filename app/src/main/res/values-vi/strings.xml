@@ -58,7 +58,7 @@
     <string name="theme_follow_system">Theo hệ thống</string>
     <string name="theme_light">Sáng</string>
     <string name="theme_dark">Tối</string>
-    <string name="prompt_and_memory_section">Prompt &amp; Bộ nhớ ngữ cảnh</string>
+    <string name="prompt_and_memory_section">Prompt &amp; Ngữ cảnh</string>
     <string name="system_and_data_section">Dữ liệu &amp; Hệ thống</string>
     <string name="model_provider">Cấu hình mô hình</string>
     <string name="manage">Quản lý</string>
@@ -1614,7 +1614,7 @@ Thất bại: %2$d</string>
     <string name="memory_no_characters">Tạo hoặc nhập nhân vật để quản lý ký ức.</string>
     <string name="memory_empty">Không có ký ức phù hợp. Nhấn + để thêm.</string>
     <string name="memory_inherit">Kế thừa ký ức nhân vật</string>
-    <string name="memory_recall">Dùng ký ức trong trả lời thường</string>
+    <string name="memory_recall">Tự động gợi nhớ ký ức</string>
     <string name="memory_inherited">Ký ức kế thừa · chỉ đọc</string>
     <string name="memory_override">Tạo bản ghi đè cục bộ</string>
     <string name="memory_all">Tất cả</string>
@@ -1667,7 +1667,7 @@ Thất bại: %2$d</string>
     <string name="memory_tab_current">Hiện tại (%1$d)</string>
     <string name="memory_tab_inherited">Kế thừa (%1$d)</string>
     <string name="memory_inherited_empty">Không có ký ức nhân vật kế thừa.</string>
-    <string name="memory_inherited_disabled_hint">Tính năng kế thừa đang tắt cho cuộc trò chuyện này.</string>
+    <string name="memory_inherited_disabled_hint">Kế thừa ký ức đang tắt. Bạn có thể bật trong cài đặt cuộc trò chuyện.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">Ghi đè cục bộ</string>
     <string name="memory_tab_characters">Nhân vật (%1$d)</string>
@@ -1691,7 +1691,10 @@ Thất bại: %2$d</string>
     <string name="memory_open_character_memory">Ký ức nhân vật</string>
     <string name="memory_session_settings">Cài đặt ký ức hội thoại</string>
     <string name="memory_inherit_desc">Dùng ký ức chung của nhân vật liên kết trong cuộc trò chuyện này.</string>
-    <string name="memory_recall_desc">Tự động gợi nhớ ký ức liên quan trong các phản hồi thông thường.</string>
+    <string name="memory_recall_desc">Tự động chèn ký ức liên quan trước khi tạo phản hồi. Khi tắt, Agent vẫn có thể đọc ký ức qua công cụ.</string>
+    <string name="memory_section_title">Ký ức</string>
+    <string name="memory_default_auto_recall_title">Mặc định tự động gợi nhớ trong hội thoại mới</string>
+    <string name="memory_default_auto_recall_desc">Áp dụng cho trò chuyện đơn và nhóm mới tạo. Công cụ Agent vẫn có thể đọc ký ức khi tắt.</string>
     <string name="memory_filter_button">Lọc</string>
     <string name="memory_filter_dialog_title">Lọc ký ức</string>
     <string name="memory_create_action">Tạo ký ức</string>
@@ -2130,8 +2133,8 @@ Thất bại: %2$d</string>
     <string name="settings_vector_summary_verified">%1$s · %2$s (%3$d chiều)</string>
     <string name="settings_vector_summary_retest">%1$s · Cần kiểm tra lại</string>
     <string name="settings_vector_summary_no_default">Đã cấu hình %1$d · Chưa chọn mặc định</string>
-    <string name="settings_memory_summary">Tối đa %1$d mục · %2$d token</string>
-    <string name="settings_memory_summary_disabled">Đã tắt gọi lại ký ức cho phản hồi thường</string>
+    <string name="settings_memory_summary">Tự động gợi nhớ tối đa %1$d mục · %2$d token</string>
+    <string name="settings_memory_summary_disabled">Tự động gợi nhớ toàn cục đang tắt (giới hạn 0)</string>
     <string name="settings_summary_auto_messages">Tự động · Mỗi %1$d tin nhắn · %2$s</string>
     <string name="settings_summary_auto_context">Tự động · %1$d%% ngữ cảnh · %2$s</string>
     <string name="settings_summary_manual">Thủ công · %1$s</string>

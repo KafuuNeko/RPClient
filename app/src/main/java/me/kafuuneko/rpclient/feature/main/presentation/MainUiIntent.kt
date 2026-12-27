@@ -111,6 +111,14 @@ sealed class MainUiIntent {
 
     data class ToggleDefaultAgentEnabled(val enabled: Boolean) : MainUiIntent()
 
+    data class ToggleDefaultAutoRecallMemory(val enabled: Boolean) : MainUiIntent()
+
+    data class EditMemoryRecallLimitClick(val field: MainMemoryLimitField) : MainUiIntent()
+
+    data class ChangeMemoryRecallLimitDraft(val value: String) : MainUiIntent()
+
+    data object ConfirmMemoryRecallLimit : MainUiIntent()
+
     data class ToggleDebugModeEnabled(val enabled: Boolean) : MainUiIntent()
 
     data object ConfirmEnableDebugMode : MainUiIntent()

@@ -265,7 +265,7 @@ interface MemoryDao {
                COALESCE(c.name, '') AS subtitle,
                COALESCE(mc.cnt, 0) AS memoryCount,
                s.inheritCharacterMemory AS inheritMemory,
-               s.recallMemoryInNormalChat AS recallMemory
+               s.autoRecallMemory AS recallMemory
         FROM chat_sessions s
         LEFT JOIN character c ON c.id = s.characterId
         LEFT JOIN (
@@ -296,7 +296,7 @@ interface MemoryDao {
                ) AS subtitle,
                COALESCE(mg.cnt, 0) AS memoryCount,
                g.inheritCharacterMemory AS inheritMemory,
-               g.recallMemoryInNormalChat AS recallMemory
+               g.autoRecallMemory AS recallMemory
         FROM group_chat_sessions g
         LEFT JOIN (
             SELECT groupSessionId, COUNT(*) AS cnt

@@ -157,6 +157,10 @@ data class GroupChatSettingsState(
     /** 设置页可操作的回复来自完整历史，不受当前搜索窗口影响。 */
     val canContinueLatestReply: Boolean = false,
     val canRegenerateLatestReply: Boolean = false,
+    /** 当前群聊是否继承成员角色的通用记忆（即时持久化）。 */
+    val inheritCharacterMemory: Boolean = true,
+    /** 当前群聊回复前是否自动召回记忆（即时持久化）。 */
+    val autoRecallMemory: Boolean = true,
     val regexSummary: RegexHostSummary = RegexHostSummary(),
     /** 表单上次从持久化层同步的基线快照，用于判断返回时是否存在未保存修改。 */
     val savedSnapshot: GroupChatSettingsSnapshot? = null,

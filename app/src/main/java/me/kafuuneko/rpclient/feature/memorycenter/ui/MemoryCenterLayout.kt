@@ -24,10 +24,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,7 +41,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterContentState
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterFilterState
-import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterSettingsState
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterTab
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterTabCounts
 import me.kafuuneko.rpclient.feature.memorycenter.presentation.MemoryCenterUiIntent
@@ -62,9 +59,9 @@ import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 
 /**
- * 展示角色、单聊与群聊三段式记忆目录及普通回复召回额度配置入口。
+ * 展示角色、单聊与群聊三段式记忆目录。
  *
- * @param state 页面及其弹窗的渲染状态
+ * @param state 页面渲染状态
  * @param emit 提交目录页用户操作
  * @param avatars 角色主键到已解码头像缩略图的映射
  */
@@ -86,14 +83,7 @@ fun MemoryCenterLayout(
             avatars = avatars,
         )
 
-        is MemoryCenterUiState.Normal -> {
-            NormalView(state = state, emit = emit, avatars = avatars)
-            DialogSwitch(
-                dialog = state.dialog,
-                settings = state.settings,
-                emit = emit,
-            )
-        }
+        is MemoryCenterUiState.Normal -> NormalView(state = state, emit = emit, avatars = avatars)
     }
 }
 
@@ -130,23 +120,10 @@ private fun NormalView(
             .fillMaxSize()
             .background(pageCanvasColor()),
     ) {
-        // 顶栏保持简洁，右侧将低频的普通回复召回额度配置收拢至独立弹窗入口。
+        // 顶栏保持纯粹目录标题，全局召回额度统一在主设置“记忆”分区中配置。
         AppTopBar(
             title = stringResource(R.string.memory_center),
             onBack = { MemoryCenterUiIntent.Back.emit() },
-            actions = {
-                IconButton(onClick = { MemoryCenterUiIntent.OpenRecallLimits.emit() }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = stringResource(R.string.memory_limits),
-                        tint = if (state.settings.recallEnabled) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            },
         )
         // 顶部固定三段切换栏，确保角色入口始终一步直达，不被海量对话挤压。
         MemoryCenterTabs(
@@ -593,7 +570,6 @@ private fun MemoryCenterCharactersPreview() {
                 ),
             ),
         ),
-        settings = MemoryCenterSettingsState(maxItems = 6, maxTokens = 512),
     )
     AppTheme(dynamicColor = false) {
         MemoryCenterLayout(state = previewState, emit = {})
@@ -634,7 +610,6 @@ private fun MemoryCenterSingleChatsPreview() {
                 ),
             ),
         ),
-        settings = MemoryCenterSettingsState(maxItems = 6, maxTokens = 512),
     )
     AppTheme(dynamicColor = false) {
         MemoryCenterLayout(state = previewState, emit = {})

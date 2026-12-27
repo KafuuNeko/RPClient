@@ -112,7 +112,7 @@ class GroupChatReplyPreparer(
             presetId = templates.presetId
         )
         val normalMemory =
-            if (!data.session.agentEnabled && data.session.recallMemoryInNormalChat &&
+            if (!data.session.agentEnabled && data.session.autoRecallMemory &&
                 generationMode in setOf(
                     GroupChatGenerationMode.Normal,
                     GroupChatGenerationMode.Regenerate
@@ -130,8 +130,8 @@ class GroupChatReplyPreparer(
                     userName = data.persona.name,
                     groupNames = data.members.map { it.character.name },
                     excludedMessageId = replacingReply?.id ?: 0,
-                    maxItems = AppModel.normalMemoryMaxItems,
-                    maxTokens = AppModel.normalMemoryMaxTokens,
+                    maxItems = AppModel.memoryRecallMaxItems,
+                    maxTokens = AppModel.memoryRecallMaxTokens,
                 )
             } else null
 

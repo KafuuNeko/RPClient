@@ -68,12 +68,9 @@ data class MemoryEditContentState(
         get() = query.isNotBlank() || kind != null || pinnedOnly || advancedFilterCount > 0
 }
 
-/** 对正文、范围、删除、导入及策略配置分别确认，避免误扩大可见范围。 */
+/** 对正文、范围、删除、导入及筛选分别确认，避免误扩大可见范围。 */
 sealed class MemoryEditDialogState {
     data object None : MemoryEditDialogState()
-
-    /** 顶栏唤起的会话记忆策略配置弹窗（继承角色通用记忆、普通回复召回记忆）。 */
-    data object SessionSettings : MemoryEditDialogState()
 
     /** 搜索栏旁唤起的高级筛选弹窗（状态、适用人设与可见范围）。 */
     data object Filter : MemoryEditDialogState()

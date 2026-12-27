@@ -58,7 +58,7 @@
     <string name="theme_follow_system">Ikuti sistem</string>
     <string name="theme_light">Terang</string>
     <string name="theme_dark">Gelap</string>
-    <string name="prompt_and_memory_section">Prompt &amp; Memori Konteks</string>
+    <string name="prompt_and_memory_section">Prompt &amp; Konteks</string>
     <string name="system_and_data_section">Data &amp; Sistem</string>
     <string name="model_provider">Konfigurasi Model</string>
     <string name="manage">Kelola</string>
@@ -1614,7 +1614,7 @@ Gagal: %2$d</string>
     <string name="memory_no_characters">Buat atau impor karakter untuk mengelola memori.</string>
     <string name="memory_empty">Tidak ada memori yang cocok. Gunakan + untuk menambah.</string>
     <string name="memory_inherit">Warisi memori karakter</string>
-    <string name="memory_recall">Gunakan memori dalam balasan</string>
+    <string name="memory_recall">Panggil memori otomatis</string>
     <string name="memory_inherited">Memori warisan · hanya baca</string>
     <string name="memory_override">Buat penggantian lokal</string>
     <string name="memory_all">Semua</string>
@@ -1667,7 +1667,7 @@ Gagal: %2$d</string>
     <string name="memory_tab_current">Saat ini (%1$d)</string>
     <string name="memory_tab_inherited">Warisan (%1$d)</string>
     <string name="memory_inherited_empty">Tidak ada memori karakter yang diwarisi.</string>
-    <string name="memory_inherited_disabled_hint">Pewarisan dinonaktifkan untuk percakapan ini.</string>
+    <string name="memory_inherited_disabled_hint">Pewarisan memori dinonaktifkan. Anda dapat mengaktifkannya di pengaturan percakapan.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">Penggantian lokal</string>
     <string name="memory_tab_characters">Karakter (%1$d)</string>
@@ -1691,7 +1691,10 @@ Gagal: %2$d</string>
     <string name="memory_open_character_memory">Memori karakter</string>
     <string name="memory_session_settings">Pengaturan memori percakapan</string>
     <string name="memory_inherit_desc">Gunakan memori bersama dari karakter terkait dalam percakapan ini.</string>
-    <string name="memory_recall_desc">Panggil otomatis memori yang relevan saat balasan biasa.</string>
+    <string name="memory_recall_desc">Sisipkan memori relevan sebelum membuat balasan. Saat nonaktif, Agent tetap dapat membaca memori lewat alat.</string>
+    <string name="memory_section_title">Memori</string>
+    <string name="memory_default_auto_recall_title">Panggil memori otomatis di percakapan baru</string>
+    <string name="memory_default_auto_recall_desc">Berlaku untuk obrolan tunggal dan grup yang baru dibuat. Alat Agent tetap dapat membaca memori.</string>
     <string name="memory_filter_button">Filter</string>
     <string name="memory_filter_dialog_title">Filter memori</string>
     <string name="memory_create_action">Memori baru</string>
@@ -2130,8 +2133,8 @@ Gagal: %2$d</string>
     <string name="settings_vector_summary_verified">%1$s · %2$s (%3$d dim.)</string>
     <string name="settings_vector_summary_retest">%1$s · Perlu uji ulang</string>
     <string name="settings_vector_summary_no_default">%1$d dikonfigurasi · Tanpa bawaan</string>
-    <string name="settings_memory_summary">Maks %1$d item · %2$d token</string>
-    <string name="settings_memory_summary_disabled">Penarikan memori balasan biasa nonaktif</string>
+    <string name="settings_memory_summary">Otomatis maks %1$d item · %2$d token</string>
+    <string name="settings_memory_summary_disabled">Pemanggilan otomatis global nonaktif (batas 0)</string>
     <string name="settings_summary_auto_messages">Otomatis · Setiap %1$d pesan · %2$s</string>
     <string name="settings_summary_auto_context">Otomatis · %1$d%% konteks · %2$s</string>
     <string name="settings_summary_manual">Manual · %1$s</string>

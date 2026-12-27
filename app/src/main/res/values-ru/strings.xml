@@ -58,7 +58,7 @@
     <string name="theme_follow_system">Как в системе</string>
     <string name="theme_light">Светлая</string>
     <string name="theme_dark">Тёмная</string>
-    <string name="prompt_and_memory_section">Промпты и память контекста</string>
+    <string name="prompt_and_memory_section">Промпты и контекст</string>
     <string name="system_and_data_section">Данные и система</string>
     <string name="model_provider">Конфигурации моделей</string>
     <string name="manage">Управление</string>
@@ -1637,7 +1637,7 @@
     <string name="memory_no_characters">Создайте или импортируйте персонажа для управления памятью.</string>
     <string name="memory_empty">Нет подходящих записей. Нажмите + для добавления.</string>
     <string name="memory_inherit">Наследовать память персонажа</string>
-    <string name="memory_recall">Использовать память в ответах</string>
+    <string name="memory_recall">Автоподстановка памяти</string>
     <string name="memory_inherited">Унаследованная память · только чтение</string>
     <string name="memory_override">Создать локальную замену</string>
     <string name="memory_all">Все</string>
@@ -1690,7 +1690,7 @@
     <string name="memory_tab_current">Текущие (%1$d)</string>
     <string name="memory_tab_inherited">Унаследованные (%1$d)</string>
     <string name="memory_inherited_empty">Нет унаследованных воспоминаний персонажа.</string>
-    <string name="memory_inherited_disabled_hint">Наследование отключено для этого диалога.</string>
+    <string name="memory_inherited_disabled_hint">Наследование отключено. Его можно включить в настройках беседы.</string>
     <string name="memory_filter_value">%1$s: %2$s</string>
     <string name="memory_override_badge">Локальная замена</string>
     <string name="memory_tab_characters">Персонажи (%1$d)</string>
@@ -1714,7 +1714,10 @@
     <string name="memory_open_character_memory">Память персонажа</string>
     <string name="memory_session_settings">Настройки памяти беседы</string>
     <string name="memory_inherit_desc">Использовать общую память связанных персонажей в этой беседе.</string>
-    <string name="memory_recall_desc">Автоматически подставлять подходящие воспоминания в обычных ответах.</string>
+    <string name="memory_recall_desc">Автоматически добавлять подходящие воспоминания перед ответом. При отключении Agent всё равно может читать память через инструменты.</string>
+    <string name="memory_section_title">Память</string>
+    <string name="memory_default_auto_recall_title">Автоподстановка памяти в новых беседах</string>
+    <string name="memory_default_auto_recall_desc">Влияет на новые личные и групповые чаты. Инструменты Agent всё равно могут читать память.</string>
     <string name="memory_filter_button">Фильтр</string>
     <string name="memory_filter_dialog_title">Фильтр воспоминаний</string>
     <string name="memory_create_action">Новое воспоминание</string>
@@ -2153,8 +2156,8 @@
     <string name="settings_vector_summary_verified">%1$s · %2$s (%3$d разм.)</string>
     <string name="settings_vector_summary_retest">%1$s · Нужна повторная проверка</string>
     <string name="settings_vector_summary_no_default">Настроено %1$d · Нет по умолчанию</string>
-    <string name="settings_memory_summary">До %1$d записей · %2$d токенов</string>
-    <string name="settings_memory_summary_disabled">Обычное извлечение памяти отключено</string>
+    <string name="settings_memory_summary">Автоподстановка: до %1$d записей · %2$d токенов</string>
+    <string name="settings_memory_summary_disabled">Глобальная автоподстановка отключена (лимит 0)</string>
     <string name="settings_summary_auto_messages">Авто · Каждые %1$d сообщ. · %2$s</string>
     <string name="settings_summary_auto_context">Авто · %1$d%% контекста · %2$s</string>
     <string name="settings_summary_manual">Вручную · %1$s</string>

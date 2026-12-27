@@ -11,6 +11,10 @@ sealed class ChatUiIntent {
 
     data object OpenMemory : ChatUiIntent()
 
+    data class ToggleInheritCharacterMemory(val enabled: Boolean) : ChatUiIntent()
+
+    data class ToggleAutoRecallMemory(val enabled: Boolean) : ChatUiIntent()
+
     data class SelectPersona(val id: Long) : ChatUiIntent()
 
     /** 从摘要额度提示前往全局设置。 */
