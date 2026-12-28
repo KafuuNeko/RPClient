@@ -225,6 +225,8 @@ class LorebookCodec(
         entry.addProperty("uid", uid)
         entry.add("key", parseArrayOrEmpty(keywords))
         entry.add("keysecondary", parseArrayOrEmpty(secondaryKeywords))
+        entry.syncKeywordAlias(alias = "keys", current = "key")
+        entry.syncKeywordAlias(alias = "secondary_keys", current = "keysecondary")
         entry.addProperty("comment", name)
         entry.addProperty("content", content)
         entry.addProperty("constant", constant)
@@ -311,4 +313,13 @@ class LorebookCodec(
     private fun parseObjectOrEmpty(json: String): JsonObject {
         return runCatching { JsonParser.parseString(json).asJsonObject }.getOrDefault(JsonObject())
     }
+}
+
+/**
+ * 仅同步底稿已有的另一种协议的关键词数组，避免导出已被用户删除的旧词。
+ * @param alias 待同步的另一种协议字段，原本不存在时不创建。
+ * @param current 已按当前协议写入的关键词数组字段。
+ */
+internal fun JsonObject.syncKeywordAlias(alias: String, current: String) {
+    if (get(alias)?.isJsonArray == true) add(alias, getAsJsonArray(current).deepCopy())
 }

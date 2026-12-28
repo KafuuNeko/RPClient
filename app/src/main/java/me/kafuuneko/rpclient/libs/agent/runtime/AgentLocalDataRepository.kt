@@ -91,10 +91,7 @@ class AgentLocalDataRepository(
             }
         }
         // 只加载已授权的条目和角色书，避免每次工具读取遍历整个世界书仓库。
-        val selected = ids.toList().chunked(250)
-            .flatMap { mDatabase.getLorebookEntryDao().getEntriesByIds(it) }
-        val cards =
-            characterBooks.filter { it > 0 }.flatMap { mLorebooks.getEntriesByLorebookId(it) }
+        val entries = mLorebooks.getVisibleEntries(ids, characterBooks)
         // 单聊仅替换一条回复，群聊还要排除重生成目标之后的发言。
         val boundary = context.token.replacingMessageId
         val count = when (conversation) {
@@ -112,7 +109,7 @@ class AgentLocalDataRepository(
         }
         val macros = macros(context)
         fun expand(text: String): String = renderGroupMacros(text, macros)
-        return (selected + cards).distinctBy { it.id }
+        return entries
             .filter {
                 !it.disabled && (it.constant || it.probability > 0) && (it.delay ?: 0) <= count
             }

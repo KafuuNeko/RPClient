@@ -159,6 +159,39 @@ class ScrollIndicatorTest {
         }
     }
 
+    /** 保持按压时前插一页，再向下拖动应能定位到新范围的后半段。 */
+    @Test
+    fun prependDuringDragUsesTheNewItemRange() {
+        val state = LazyListState()
+        val start = mutableStateOf(50)
+        mCompose.setContent {
+            LaunchedEffect(state) { state.scroll { delay(200) } }
+            LazyColumn(
+                modifier = mViewport.draggableLazyListScrollIndicator(state),
+                state = state,
+            ) {
+                val first = start.value
+                items(count = 102 - first, key = { it + first }) {
+                    Box(Modifier.fillMaxWidth().height(50.dp))
+                }
+            }
+        }
+        // 分开注入同一手势，确保前插完成布局后才发送后续位移。
+        mCompose.mainClock.advanceTimeBy(240)
+        val list = mCompose.onNodeWithTag("viewport")
+        list.performTouchInput {
+            down(Offset(right - 6.dp.toPx(), 22.dp.toPx()))
+            moveBy(Offset(0f, 40.dp.toPx()))
+        }
+        mCompose.runOnIdle { start.value = 0 }
+        mCompose.runOnIdle { assertEquals(102, state.layoutInfo.totalItemsCount) }
+        list.performTouchInput {
+            moveBy(Offset(0f, 155.dp.toPx()))
+            up()
+        }
+        mCompose.runOnIdle { assertTrue(state.firstVisibleItemIndex in 65..82) }
+    }
+
     /** 页面在拖动中消失时，即使收不到抬手事件也要通知宿主解除拖动。 */
     @Test
     fun removingListDuringDragReleasesThumb() {

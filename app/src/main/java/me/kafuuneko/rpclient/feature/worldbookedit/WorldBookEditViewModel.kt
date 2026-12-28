@@ -80,12 +80,7 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
         }
         // 在 IO 线程拉取指定世界书及其条目，并同步读取当前全局语义召回开关避免首帧闪烁。
         val (form, globalRecallEnabled) = withContext(Dispatchers.IO) {
-            val loadedForm = intent.lorebookId?.let { lorebookId ->
-                val lorebook =
-                    mLorebookRepository.getLorebookById(lorebookId) ?: return@let null
-                val entries = mLorebookRepository.getEntriesByLorebookId(lorebookId)
-                WorldBookEditForm.from(lorebook, entries)
-            } ?: WorldBookEditForm()
+            val loadedForm = intent.lorebookId?.let { loadForm(it) } ?: WorldBookEditForm()
             val recallEnabled =
                 runCatching { mVectors.settings().preferences.enabled }.getOrDefault(false)
             loadedForm to recallEnabled
@@ -506,14 +501,19 @@ class WorldBookEditViewModel : CoreViewModelWithEvent<WorldBookEditUiIntent, Wor
         return lorebookId
     }
 
+    /**
+     * 首次打开与返回刷新使用相同的书籍快照，不加载条目归档。
+     * @param id 正在编辑的世界书主键。
+     * @return 保留书籍扩展的编辑表单，已删除时返回空。
+     */
+    private suspend fun loadForm(id: Long): WorldBookEditForm? {
+        val book = mLorebookRepository.getBookForEditing(id) ?: return null
+        return WorldBookEditForm.from(book.lorebook, book.entries)
+    }
+
     /** 重新拉取世界书最新数据及其条目列表，并重构搜索过滤结果。 */
     private suspend fun refreshEntries(uiState: WorldBookEditUiState.Normal) {
-        val form = withContext(Dispatchers.IO) {
-            val lorebook =
-                mLorebookRepository.getLorebookById(uiState.form.id) ?: return@withContext null
-            val entries = mLorebookRepository.getEntriesByLorebookId(uiState.form.id)
-            WorldBookEditForm.from(lorebook, entries)
-        } ?: return
+        val form = withContext(Dispatchers.IO) { loadForm(uiState.form.id) } ?: return
         getOrNull<WorldBookEditUiState.Normal>()?.copy(
             form = form,
             initialForm = form,

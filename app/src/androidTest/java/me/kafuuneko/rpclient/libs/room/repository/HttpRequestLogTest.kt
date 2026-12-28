@@ -129,7 +129,7 @@ class HttpRequestLogTest {
             assertTrue(discovery.head.contains("Bearer fixture-key"))
             assertEquals(server.requests[2].body, discovery.body)
             assertEquals(vector, mLogs.detail(rows.first().id, true, 0).body)
-            assertTrue(mDatabase.getLLMRequestLogDao().getLogOverviews(32, 10, 0).isEmpty())
+            assertTrue(mDatabase.getLLMRequestLogDao().getLogOverviews(32, 10).isEmpty())
         }
     }
 
@@ -149,7 +149,7 @@ class HttpRequestLogTest {
             assertEquals(raw, mLogs.detail(id, true, 0).body)
             mLogs.clear()
             assertTrue(mLogs.page(Long.MAX_VALUE, 10).isEmpty())
-            assertEquals(raw, modelLogs.getLogOverviews(200, 10, 0).single().responsePreview)
+            assertEquals(raw, modelLogs.getLogOverviews(200, 10).single().responsePreview)
         }
     }
 

@@ -10,6 +10,7 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.character.CharacterBookImport
 import me.kafuuneko.rpclient.libs.character.LorebookCodec
@@ -19,6 +20,7 @@ import me.kafuuneko.rpclient.libs.character.LorebookArchiveReader
 import me.kafuuneko.rpclient.libs.character.inspectLorebookJson
 import me.kafuuneko.rpclient.libs.character.LorebookImportBatch
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.dao.getRuntimeEntriesByIdsChunked
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.model.LorebookWithEntries
@@ -28,7 +30,8 @@ import me.kafuuneko.rpclient.utils.toStringList
 /**
  * 世界书及条目的事务、列表字段序列化和文件导入导出仓库。
  *
- * 删除世界书时会同时解除角色卡绑定并清理其条目。
+ * - 列表、触发与索引查询按需读取字段，编辑和导出通过事务取回完整归档。
+ * - 删除世界书时同时解除角色卡绑定并清理条目。
  */
 class LorebookRepository(
     private val mAppDatabase: AppDatabase,
@@ -38,8 +41,14 @@ class LorebookRepository(
     private val mLorebookDao = mAppDatabase.getLorebookDao()
     private val mLorebookEntryDao = mAppDatabase.getLorebookEntryDao()
 
-    /** 观察所有可参与索引的正文，供状态刷新及孤立缓存回收使用。 */
-    internal fun observeVectorEntries() = mLorebookEntryDao.observeVectorEntries()
+    /**
+     * 观察所有可参与索引的正文，供状态刷新及孤立缓存回收使用。
+     * @return 初次订阅和条目变更时的索引候选快照流。
+     */
+    internal fun observeVectorEntries() =
+        mAppDatabase.invalidationTracker.createFlow("lorebook_entries").map {
+            mLorebookEntryDao.vectorEntries()
+        }
 
     /** 固定用户明确选中的书。 */
     internal suspend fun vectorEntries(book: Long) = mLorebookEntryDao.vectorEntries(book)
@@ -49,13 +58,17 @@ class LorebookRepository(
         ids.chunked(800).flatMap { mLorebookEntryDao.vectorEntries(it) }
 
     /**
-     * 获取所有世界书。
-     *
-     * @return 世界书列表。
+     * 读取列表、角色绑定和生成需要的书目。
+     * @return 不加载描述与扩展的只读书目。
      */
-    suspend fun getAllLorebooks(): List<Lorebook> {
-        return mLorebookDao.getAllLorebooks()
-    }
+    suspend fun getBookSummaries(): List<Lorebook> = mLorebookDao.getRuntimeBooks()
+
+    /**
+     * 查询单本书的绑定和索引配置，结果不能用于写回。
+     * @param id 世界书主键。
+     * @return 书籍策略，已删除时返回空。
+     */
+    internal suspend fun getBookSummary(id: Long): Lorebook? = mLorebookDao.getRuntimeBook(id)
 
     /**
      * 根据世界书 id 获取世界书详情。
@@ -68,40 +81,53 @@ class LorebookRepository(
     }
 
     /**
-     * 根据世界书 id 获取该世界书下的条目列表。
-     *
-     * @param lorebookId 世界书 id。
-     * @return 世界书条目列表。
+     * 在同一快照中读取单本世界书及完整条目，供 JSON 和角色卡导出。
+     * @param id 世界书主键。
+     * @return 包含未知扩展的世界书，书籍已删除时返回空。
      */
-    suspend fun getEntriesByLorebookId(lorebookId: Long): List<LorebookEntry> {
-        return mLorebookEntryDao.getEntriesByLorebookId(lorebookId)
+    internal suspend fun getExportBook(id: Long): LorebookWithEntries? =
+        mAppDatabase.withTransaction {
+            val book = getLorebookById(id) ?: return@withTransaction null
+            LorebookWithEntries(book, mLorebookEntryDao.getEntriesByLorebookId(id))
+        }
+
+    /**
+     * 读取编辑表单所需的完整书籍与只读条目列表。写回单条时须独立加载详情。
+     * @param id 世界书主键。
+     * @return 书籍及条目快照，书籍已删除时返回空。
+     */
+    suspend fun getBookForEditing(id: Long): LorebookWithEntries? = mAppDatabase.withTransaction {
+        val book = getLorebookById(id) ?: return@withTransaction null
+        LorebookWithEntries(book, mLorebookEntryDao.getEntrySummaries(id))
     }
 
-    /** 批量获取全部世界书及其条目，底层固定为一次主体查询和一次条目查询。 */
-    suspend fun getAllLorebooksWithEntries(): List<LorebookWithEntries> =
-        groupEntries(mLorebookEntryDao::getAllEntries)
+    /**
+     * 按 Agent 工具的可见范围读取条目，保留会话勾选优先级。
+     * @param ids 当前会话已勾选的条目。
+     * @param characterBooks 群聊本轮可见的角色书，单聊必须为空。
+     * @return 去重后的只读运行字段，不含兼容归档。
+     */
+    internal suspend fun getVisibleEntries(
+        ids: Set<Long>,
+        characterBooks: Set<Long>
+    ): List<LorebookEntry> =
+        mAppDatabase.withTransaction {
+            val selected = mLorebookEntryDao.getRuntimeEntriesByIdsChunked(ids.toList())
+            val cards = characterBooks.filter { it > 0 }
+                .flatMap { mLorebookEntryDao.getRuntimeEntriesByBook(it) }
+            (selected + cards).distinctBy { it.id }
+        }
 
     /**
      * 供聊天与故事选择及生成读取，不将兼容归档带入运行路径。
-     * @return 保留完整搜索、排序和触发字段的只读分组。
+     * @return 保留搜索、排序和触发字段的只读分组。
      */
     suspend fun getRuntimeLorebooks(): List<LorebookWithEntries> =
-        groupEntries(mLorebookEntryDao::getRuntimeEntries)
-
-    /** 在同一份事务快照中组装书目与条目，空书也保留原始位置。 */
-    private suspend fun groupEntries(load: suspend () -> List<LorebookEntry>): List<LorebookWithEntries> {
-        return mAppDatabase.withTransaction {
-            val lorebooks = mLorebookDao.getAllLorebooks()
-            val entriesByLorebookId = load()
-                .groupBy { entry -> entry.lorebookId }
-            lorebooks.map { lorebook ->
-                LorebookWithEntries(
-                    lorebook = lorebook,
-                    entries = entriesByLorebookId[lorebook.id].orEmpty(),
-                )
-            }
+        mAppDatabase.withTransaction {
+            val lorebooks = mLorebookDao.getRuntimeBooks()
+            val entries = mLorebookEntryDao.getRuntimeEntries().groupBy { it.lorebookId }
+            lorebooks.map { book -> LorebookWithEntries(book, entries[book.id].orEmpty()) }
         }
-    }
 
     /** 批量获取所有世界书的条目数量，底层只执行一条聚合查询。 */
     suspend fun getLorebookEntryCounts(): Map<Long, Int> {
@@ -248,55 +274,55 @@ class LorebookRepository(
     }
 
     /**
-     * 获取世界书条目的主要关键词列表。
+     * 获取条目的主关键词。
+     * @param id 条目主键。
+     * @return 已保存的主关键词，条目不存在时返回空列表。
      */
-    suspend fun getEntryKeywords(id: Long): List<String> {
-        val entry = getEntryById(id) ?: return emptyList()
-        return mGson.toStringList(entry.keywords)
-    }
+    suspend fun getEntryKeywords(id: Long): List<String> =
+        mGson.toStringList(mLorebookEntryDao.getKeywords(id))
 
     /**
-     * 更新世界书条目的主要关键词列表。
+     * 独立保存条目的主关键词。
+     * @param id 条目主键。
+     * @param keywords 当前主关键词列表。
+     * @return 条目存在且更新成功时为真。
      */
-    suspend fun updateEntryKeywords(id: Long, keywords: List<String>): Boolean {
-        val entry = getEntryById(id) ?: return false
-        updateEntry(entry.copy(keywords = mGson.toJsonString(keywords)))
-        return true
-    }
+    suspend fun updateEntryKeywords(id: Long, keywords: List<String>): Boolean =
+        mLorebookEntryDao.updateKeywords(id, mGson.toJsonString(keywords)) > 0
 
     /**
-     * 获取世界书条目的次要关键词列表。
+     * 获取条目的次要关键词。
+     * @param id 条目主键。
+     * @return 已保存的次要关键词，条目不存在时返回空列表。
      */
-    suspend fun getEntrySecondaryKeywords(id: Long): List<String> {
-        val entry = getEntryById(id) ?: return emptyList()
-        return mGson.toStringList(entry.secondaryKeywords)
-    }
+    suspend fun getEntrySecondaryKeywords(id: Long): List<String> =
+        mGson.toStringList(mLorebookEntryDao.getSecondaryKeywords(id))
 
     /**
-     * 更新世界书条目的次要关键词列表。
+     * 独立保存条目的次要关键词。
+     * @param id 条目主键。
+     * @param secondaryKeywords 当前次要关键词列表。
+     * @return 条目存在且更新成功时为真。
      */
-    suspend fun updateEntrySecondaryKeywords(id: Long, secondaryKeywords: List<String>): Boolean {
-        val entry = getEntryById(id) ?: return false
-        updateEntry(entry.copy(secondaryKeywords = mGson.toJsonString(secondaryKeywords)))
-        return true
-    }
+    suspend fun updateEntrySecondaryKeywords(id: Long, secondaryKeywords: List<String>): Boolean =
+        mLorebookEntryDao.updateSecondaryKeywords(id, mGson.toJsonString(secondaryKeywords)) > 0
 
     /**
-     * 获取世界书条目的分类标签列表。
+     * 获取条目的分类标签。
+     * @param id 条目主键。
+     * @return 已保存的分类标签，条目不存在时返回空列表。
      */
-    suspend fun getEntryCategory(id: Long): List<String> {
-        val entry = getEntryById(id) ?: return emptyList()
-        return mGson.toStringList(entry.category)
-    }
+    suspend fun getEntryCategory(id: Long): List<String> =
+        mGson.toStringList(mLorebookEntryDao.getCategory(id))
 
     /**
-     * 更新世界书条目的分类标签列表。
+     * 独立保存条目的分类标签。
+     * @param id 条目主键。
+     * @param category 当前分类标签列表。
+     * @return 条目存在且更新成功时为真。
      */
-    suspend fun updateEntryCategory(id: Long, category: List<String>): Boolean {
-        val entry = getEntryById(id) ?: return false
-        updateEntry(entry.copy(category = mGson.toJsonString(category)))
-        return true
-    }
+    suspend fun updateEntryCategory(id: Long, category: List<String>): Boolean =
+        mLorebookEntryDao.updateCategory(id, mGson.toJsonString(category)) > 0
 
     /**
      * 从用户选择的文档读取并解析世界书，但不写入数据库。
@@ -361,10 +387,8 @@ class LorebookRepository(
 
     /** 导出指定世界书及其条目为 SillyTavern 兼容 JSON。 */
     suspend fun exportJson(lorebookId: Long): String = withContext(Dispatchers.IO) {
-        val lorebook = getLorebookById(lorebookId) ?: error("World book not found")
-        val entries = getEntriesByLorebookId(lorebookId)
-        val codec = LorebookCodec(mGson)
-        codec.toLorebookJson(lorebook, entries)
+        val book = getExportBook(lorebookId) ?: error("World book not found")
+        LorebookCodec(mGson).toLorebookJson(book.lorebook, book.entries)
     }
 
     /**

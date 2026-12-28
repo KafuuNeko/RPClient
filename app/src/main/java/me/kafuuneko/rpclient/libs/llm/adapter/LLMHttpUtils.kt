@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
 import me.kafuuneko.rpclient.libs.llm.LLMHttpStatusException
+import me.kafuuneko.rpclient.libs.llm.LLMResponseException
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
@@ -207,6 +208,20 @@ internal fun JSONArray.joinStringFields(field: String, type: String? = null): St
 internal fun mergeReasoningContent(reasoningContent: String, content: String): String {
     if (reasoningContent.isBlank()) return content
     return "<think>\n$reasoningContent\n</think>\n\n$content".trim()
+}
+
+/**
+ * 普通增量协议允许省略结束标记，但显式错误必须交给上层中断流程处理。
+ * @param value 去掉 SSE 前缀的单帧载荷。
+ * @return 正常事件，空行或非对象帧返回空。
+ * @throws LLMResponseException 服务端报告错误，异常不携带原始载荷。
+ */
+internal fun parseContentStreamEvent(value: String): JsonObject? {
+    val json = parseStreamJsonObject(value) ?: return null
+    if (json.objectOrNull("error") != null || json.cleanString("type") == "error") {
+        throw LLMResponseException("stream_error")
+    }
+    return json
 }
 
 /** 使用纯 JVM 可测试的 Gson 解析模型服务流式 JSON 对象。 */

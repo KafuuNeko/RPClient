@@ -210,7 +210,6 @@ class GroupChatRepository(
         content: String,
         images: List<MessageImageInput>,
     ): MessageWithImages {
-        require(images.size <= MessageImagePolicy.MAX_IMAGES_PER_MESSAGE) { "A message can contain at most four images" }
         require(content.isNotBlank() || images.isNotEmpty()) { "A message cannot have empty content and no images" }
         // 附件顺序属于生成输入，变化时沿用正文编辑的失效边界。
         val prepared = images.filterIsInstance<MessageImageInput.Prepared>().map { it.value }
@@ -1215,6 +1214,9 @@ class GroupChatRepository(
         mAppDatabase.withTransaction {
             val members = mMemberDao.getMembers(sessionId)
             require(members.size > 2) { "A group chat requires at least two characters" }
+            require(members.any { it.characterId != characterId && !it.muted }) {
+                "A group chat requires at least one active member"
+            }
             if (expectedMemoryCount != null) require(
                 mMemory.privateMemoryCount(
                     sessionId,

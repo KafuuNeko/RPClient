@@ -200,6 +200,7 @@
     <string name="token_usage_source_format">Input: %1$s · Output: %2$s</string>
     <string name="token_usage_tokenizer">Tokenizer: %1$s</string>
     <string name="token_usage_host">Host: %1$s (%2$s)</string>
+    <string name="request_log_mode_line">%1$s · %2$s · %3$s</string>
     <string name="token_usage_stream">Stream</string>
     <string name="token_usage_once">Once</string>
     <string name="token_usage_cached_input">Cache read %1$s</string>
@@ -1615,7 +1616,10 @@
 
     <string name="memory_center">Character memories</string>
     <string name="memory_editor">Manage memories</string>
-    <string name="memory_count">%1$d memories</string>
+    <plurals name="memory_count">
+        <item quantity="one">%1$d memory</item>
+        <item quantity="other">%1$d memories</item>
+    </plurals>
     <string name="memory_limits">Normal reply recall limits</string>
     <string name="memory_max_items">Maximum memories</string>
     <string name="memory_max_items_helper">Range 0–100 · 0 disables recall</string>
@@ -1746,7 +1750,7 @@
     <string name="agent_collapse">Collapse task</string>
     <string name="agent_confirm_write">Confirm this memory scope change</string>
     <string name="agent_task_status">%1$s · %2$d steps</string>
-    <string name="agent_usage">%1$d requests · %2$d calls · ~%3$d Tokens</string>
+    <string name="agent_usage">Requests %1$d · Calls %2$d · Tokens ~%3$d</string>
     <string name="agent_state_running">Running</string>
     <string name="agent_state_waiting">Waiting for you</string>
     <string name="agent_state_completed">Completed</string>
@@ -1781,7 +1785,7 @@
     <string name="agent_unsupported_models">Tool calling is disabled or unsupported for: %1$s. Choose another model or disable Agent.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d enabled</string>
     <string name="agent_limits_title">Execution limits</string>
-    <string name="agent_limits_summary">%1$d rounds · %2$d calls · %3$d%%</string>
+    <string name="agent_limits_summary">Rounds %1$d · Calls %2$d · %3$d%%</string>
     <string name="agent_reset_defaults">Reset defaults</string>
     <string name="agent_scene_title">Scene state</string>
     <string name="agent_scene_revision">Rev %1$d</string>
@@ -1803,8 +1807,14 @@
     <string name="agent_tool_write_proposed">Staged</string>
     <string name="agent_tool_write_committed">Saved</string>
     <string name="agent_task_running_tool">Running · %1$s</string>
-    <string name="agent_task_completed_tools">Agent · %1$d tool calls</string>
-    <string name="agent_task_completed_no_tools">Agent · %1$d requests</string>
+    <plurals name="agent_task_completed_tools">
+        <item quantity="one">Agent · %1$d tool call</item>
+        <item quantity="other">Agent · %1$d tool calls</item>
+    </plurals>
+    <plurals name="agent_task_completed_no_tools">
+        <item quantity="one">Agent · %1$d request</item>
+        <item quantity="other">Agent · %1$d requests</item>
+    </plurals>
     <string name="agent_select_all_tools">Select all</string>
     <string name="agent_clear_all_tools">Clear all</string>
     <string name="agent_default_enabled_title">Enable Agent by default</string>
@@ -2220,7 +2230,7 @@
     <string name="regex_groups">Regex groups</string>
     <string name="regex_new_group">New group</string>
     <string name="regex_manual">Additional groups in execution order</string>
-    <string name="regex_usage">%1$d scripts · %2$d references</string>
+    <string name="regex_usage">Scripts %1$d · References %2$d</string>
     <string name="regex_shared">Changes affect all references. Copy for independent use.</string>
     <string name="regex_stream">Apply regex during streaming. Turning this off may reveal hidden text.</string>
     <string name="regex_story_hint">When enabled, global, preset, active character and extra rules may change requests and new continuations. Existing text stays intact.</string>
@@ -2242,7 +2252,10 @@
     <string name="regex_macro_escaped">Escape special characters</string>
     <string name="regex_saved_chain">Test saved settings</string>
     <string name="regex_story_test">Only new AI text can change the story. Manual edits and reasoning are excluded.</string>
-    <string name="regex_global_size">%1$d scripts · All chats</string>
+    <plurals name="regex_global_size">
+        <item quantity="one">%1$d script · All chats</item>
+        <item quantity="other">%1$d scripts · All chats</item>
+    </plurals>
     <string name="regex_references">Characters %1$d · Presets %2$d · Chats and stories %3$d</string>
     <string name="regex_preset_hint">The selected group runs when this preset is active.</string>
     <string name="regex_stream_title">Apply regex during streaming</string>
@@ -2287,7 +2300,10 @@
     <string name="regex_auth_reset_notice">Binding changed. Authorization was reset—enable it above if you trust these scripts.</string>
     <string name="regex_choose_destination">Destination group</string>
     <string name="regex_import_new_group_desc">Create an isolated group for these scripts</string>
-    <string name="regex_import_preview_title">Ready to import %1$d scripts</string>
+    <plurals name="regex_import_preview_title">
+        <item quantity="one">Ready to import %1$d script</item>
+        <item quantity="other">Ready to import %1$d scripts</item>
+    </plurals>
     <string name="regex_live_test">Live test</string>
     <string name="regex_live_test_output">Preview output</string>
     <string name="regex_live_test_placeholder">Paste sample message text here...</string>

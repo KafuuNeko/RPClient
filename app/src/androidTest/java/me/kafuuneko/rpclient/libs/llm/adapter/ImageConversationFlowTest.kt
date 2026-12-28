@@ -519,7 +519,7 @@ class ImageConversationFlowTest {
             assertEquals(R.string.image_caption_output_limit, state?.error)
             assertEquals("Manual", state?.text)
             val logs = koin.get<LLMRequestLogRepository>()
-            val latest = logs.getLogOverviews(previewLength = 128, limit = 1, offset = 0).single()
+            val latest = logs.getLogOverviews(previewLength = 128, limit = 1).single()
             assertEquals("vision", latest.model)
             val logged = requireNotNull(logs.getRequestJson(latest.id))
             assertEquals(maxTokens, JSONObject(logged).getInt("max_tokens"))

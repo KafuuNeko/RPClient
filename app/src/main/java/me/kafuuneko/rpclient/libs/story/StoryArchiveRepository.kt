@@ -57,6 +57,11 @@ class StoryArchiveRepository(
             ?: error("Cannot open story export destination")
     }
 
+    /**
+     * 将故事、章节与关联提示的同一份快照写为 UTF-8 归档。
+     * @param storyId 待导出的故事 ID。
+     * @param uri 目标文档。
+     */
     suspend fun exportArchiveToUri(storyId: Long, uri: Uri) = withContext(Dispatchers.IO) {
         val archive = mAppDatabase.withTransaction { buildArchive(storyId) }
         mContext.contentResolver.openOutputStream(uri)
@@ -65,6 +70,12 @@ class StoryArchiveRepository(
             ?: error("Cannot open story export destination")
     }
 
+    /**
+     * 将 UTF-8 文本读作单章，确认导入前不写入数据库。
+     * @param uri 源文档。
+     * @return 用于导入预览的草稿。
+     * @throws IllegalArgumentException 文件超过 16 MiB。
+     */
     suspend fun readTextImportFromUri(uri: Uri): StoryImportDraft = withContext(Dispatchers.IO) {
         val content = openLimitedInput(uri).reader(Charsets.UTF_8)
             .use { inputStreamReader -> inputStreamReader.readText() }
@@ -115,7 +126,7 @@ class StoryArchiveRepository(
             mAppDatabase.withTransaction {
                 // 读取现有角色与世界书条目进行指纹/名称关联匹配
                 val characters = mCharacterDao.getAllCharacters()
-                val lorebooks = mLorebookDao.getAllLorebooks()
+                val lorebooks = mLorebookDao.getRuntimeBooks()
                 val lorebookIds = lorebooks.mapTo(mutableSetOf()) { lorebook -> lorebook.id }
                 val entries = mLorebookEntryDao.getRuntimeEntries()
                     .filter { entry -> entry.lorebookId in lorebookIds }
@@ -269,7 +280,7 @@ class StoryArchiveRepository(
                 ?.let { character -> relation to character }
         }
         // 故事归档只记录书名、条目名与正文指纹，无需读取完整世界书归档。
-        val lorebooks = mLorebookDao.getAllLorebooks().associateBy { it.id }
+        val lorebooks = mLorebookDao.getRuntimeBooks().associateBy { it.id }
         val selectedRelations = mStoryLorebookEntryDao.getByStoryId(storyId)
         val selectedEntriesById = if (selectedRelations.isEmpty()) {
             emptyMap()

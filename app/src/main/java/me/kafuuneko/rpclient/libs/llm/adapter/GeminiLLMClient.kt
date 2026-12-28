@@ -283,7 +283,7 @@ class GeminiLLMClient(
 internal fun parseGeminiStreamParts(line: String): List<LLMProviderStreamPart> {
     if (!line.startsWith("data:")) return emptyList()
     val data = line.removePrefix("data:").trim()
-    val json = parseStreamJsonObject(data) ?: return emptyList()
+    val json = parseContentStreamEvent(data) ?: return emptyList()
     val candidate = json.arrayOrNull("candidates")
         ?.firstOrNull()
         ?.takeIf { it.isJsonObject }

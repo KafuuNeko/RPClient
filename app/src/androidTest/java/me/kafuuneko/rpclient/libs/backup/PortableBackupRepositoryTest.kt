@@ -17,6 +17,8 @@ import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
 import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
+import me.kafuuneko.rpclient.libs.story.StoryArchiveCodec
+import me.kafuuneko.rpclient.libs.story.StoryArchiveRepository
 import org.json.JSONArray
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -65,6 +67,7 @@ import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.MessageImageRepository
 import me.kafuuneko.rpclient.libs.room.repository.PageBackgroundRepository
@@ -140,6 +143,53 @@ class PortableBackupRepositoryTest {
         primary.close()
         logs.close()
         root.deleteRecursively()
+    }
+
+    /** 真实文件导入后，跨字节边界的章节和世界书必须一起通过备份替换与重开。 */
+    @Test
+    fun largeChapterAndLorebookSurviveBackupRestore(): Unit = runBlocking {
+        val gson = Gson()
+        val archives = StoryArchiveRepository(context, primary, StoryArchiveCodec(gson))
+        val stories = StoryRepository(primary)
+        val content = "文".repeat(1_048_576) + "🌙"
+        val text = File(root, "long.txt").apply { writeText(content) }
+        val draft = archives.readTextImportFromUri(Uri.fromFile(text))
+        val story = archives.saveImport(draft, "Long story")
+        val chapter = requireNotNull(stories.getStoryEditorData(story)).currentChapter
+        assertEquals(content, chapter.content)
+        assertEquals(content, stories.getChapter(story, chapter.id)?.content)
+
+        // 两类故事导出分别按章、按整书查询，不能仅修复编辑页。
+        val target = Uri.fromFile(File(root, "story.json"))
+        archives.exportArchiveToUri(story, target)
+        assertEquals(
+            content,
+            archives.readArchiveImportFromUri(target).ungroupedChapters.single().content
+        )
+        archives.exportTextToUri(story, Uri.fromFile(text), markdown = false)
+        assertTrue(text.readText().contains(content))
+
+        // 书籍扩展与条目底稿都大于常见游标窗口，同时保留未知根字段。
+        val extra = "海".repeat(720_000)
+        val source = File(root, "world.json").apply {
+            writeText("""{"name":"Sea","extensions":{"info":"$extra"},"entries":{"0":{"content":"wave","custom":42,"extensions":{"note":"$extra"}}}}""")
+        }
+        val books = LorebookRepository(primary, gson, context)
+        val bookId = books.importFromUri(Uri.fromFile(source))
+        val backup =
+            PortableBackupRepository(context, primary, BackupArchiveRepository(context, primary))
+        val zip = Uri.fromFile(File(root, "big.zip"))
+        backup.exportArchive(zip)
+        backup.restoreArchive(zip)
+        openPrimaryDatabase()
+
+        // 断言恢复库的业务值，不能仅检查文件是否生成。
+        assertEquals(content, StoryRepository(primary).getChapter(story, chapter.id)?.content)
+        val book = requireNotNull(primary.getLorebookDao().getLorebookById(bookId))
+        val entry = primary.getLorebookEntryDao().getEntriesByLorebookId(bookId).single()
+        assertEquals(extra, JSONObject(book.extensionsJson).getString("info"))
+        assertEquals(extra, JSONObject(entry.extensionsJson).getString("note"))
+        assertEquals(42, JSONObject(entry.rawJson).getInt("custom"))
     }
 
     /** 验证跨表导入在末尾失败时回滚，复制后脚本归属独立且不会自动激活。 */

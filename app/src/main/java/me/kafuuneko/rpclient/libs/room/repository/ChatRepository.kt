@@ -193,7 +193,6 @@ class ChatRepository(
         content: String,
         images: List<MessageImageInput>,
     ): MessageWithImages {
-        require(images.size <= MessageImagePolicy.MAX_IMAGES_PER_MESSAGE) { "A message can contain at most four images" }
         require(content.isNotBlank() || images.isNotEmpty()) { "A message cannot have empty content and no images" }
         // 附件顺序属于生成输入，变化时沿用正文编辑的失效边界。
         val prepared = images.filterIsInstance<MessageImageInput.Prepared>().map { it.value }
@@ -402,12 +401,13 @@ class ChatRepository(
                     worldInfoStateJson = "{}",
                 ).withNormalizedCreatorNotes(),
             )
-            // 复制前缀消息至新会话
+            // 末条历史止于分支创建时刻，防止长分支把随后发送的新消息挤出最近窗口。
+            val firstTime = createTime - branchMessages.lastIndex
             val copiedMessages = branchMessages.mapIndexed { index, message ->
                 message.copy(
                     id = 0L,
                     sessionId = branchSessionId,
-                    createTime = createTime + index,
+                    createTime = firstTime + index,
                     coveredMessageId = null,
                 )
             }
@@ -433,7 +433,7 @@ class ChatRepository(
                     data = sourceSummary.copy(
                         id = 0L,
                         sessionId = branchSessionId,
-                        createTime = createTime + copiedMessages.size,
+                        createTime = createTime,
                         coveredMessageId = copiedBoundaryId,
                     ),
                 )

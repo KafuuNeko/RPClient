@@ -211,7 +211,7 @@ private fun UsageContent(
             item { RpSectionHeader(stringResource(R.string.token_usage_model_ranking)) }
             itemsIndexed(
                 items = uiState.groups,
-                key = { _, item -> "${item.model}|${item.endpoint}" }) { index, group ->
+                key = { _, item -> item.groupKey }) { index, group ->
                 UsageGroupRankCard(index = index + 1, item = group)
             }
             item { RpSectionHeader(stringResource(R.string.token_usage_recent_requests)) }
@@ -1127,6 +1127,7 @@ private fun TokenUsageLayoutPreview() {
                 chartMode = TokenUsageChartMode.Bar,
                 groups = listOf(
                     TokenUsageGroupItem(
+                        groupKey = "gpt-4o-mini|api.openai.com|443",
                         model = "gpt-4o-mini",
                         endpoint = "api.openai.com",
                         requestCount = 28,
@@ -1137,6 +1138,7 @@ private fun TokenUsageLayoutPreview() {
                         ratio = 0.67f,
                     ),
                     TokenUsageGroupItem(
+                        groupKey = "claude-3-5-sonnet|api.anthropic.com|443",
                         model = "claude-3-5-sonnet",
                         endpoint = "api.anthropic.com",
                         requestCount = 14,

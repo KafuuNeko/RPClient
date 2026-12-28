@@ -405,7 +405,7 @@ private class ChatPromptBuildSession(
         val stateResult = mWorldBookActivator.resolveNextState(
             result = rawWorldInfo
                 .filterEntries(selectedWorldInfoIds)
-                .retainStateEntries(inspection),
+                .retainStateEntries(inspection, includeUntrackedOutlets = false),
         )
         return PromptBuildResult(
             request = finalized.request,
@@ -677,61 +677,44 @@ private class ChatPromptBuildSession(
     ): List<PromptPiece> {
         if (behavior == ExampleDialogueBehavior.Disabled) return emptyList()
         val retentionPriority = PromptRetentionPolicy.examplePriority(behavior)
-        // 示例对话以 <START> 分块，每个块作为独立的上下文预算单元。
-        val blocks = buildList {
-            worldInfo.exampleBefore.forEach { entry -> add(entry.content) }
-            // 会话开关仅控制角色卡示例，示例位置世界书继续遵循全局策略。
-            if (context.session.includeCharacterExamples) {
-                addAll(parseExampleBlocks(context.character.examplesOfDialogue))
+        val exampleSource = PromptSource(PromptSourceKind.ExampleDialogue)
+        fun source(entry: LorebookEntry) =
+            PromptSource(PromptSourceKind.WorldInfo, entry.name, entry.id)
+
+        // 只有示例正文携带世界书来源。分隔标记可能单独保留，不能据此推进冷却。
+        fun piece(role: LLMMessageRole, text: String, origin: PromptSource) = PromptPiece(
+            role = role,
+            content = text,
+            source = origin,
+            retentionPriority = retentionPriority,
+            canDrop = true,
+        )
+
+        return buildList {
+            fun appendBlock(block: String, origin: PromptSource) {
+                if (block.isBlank()) return
+                val marker = mPreferences.newExampleChatPrompt
+                if (marker.isNotBlank()) add(piece(LLMMessageRole.System, marker, exampleSource))
+                val messages = parseExampleMessages(
+                    block = block,
+                    userName = context.userName,
+                    characterName = context.character.name,
+                ).ifEmpty { listOf(ParsedExampleMessage(LLMMessageRole.System, block)) }
+                messages.forEach { add(piece(it.role, it.content, origin)) }
             }
-            worldInfo.exampleAfter.forEach { entry -> add(entry.content) }
-        }
-        return blocks
-            .filter { it.isNotBlank() }
-            .flatMap { block ->
-                buildList {
-                    val marker = mPreferences.newExampleChatPrompt
-                    if (marker.isNotBlank()) {
-                        add(
-                            element = PromptPiece(
-                                role = LLMMessageRole.System,
-                                content = marker,
-                                source = PromptSource(PromptSourceKind.ExampleDialogue),
-                                retentionPriority = retentionPriority,
-                                canDrop = true,
-                            ),
-                        )
-                    }
-                    val parsed = parseExampleMessages(
-                        block = block,
-                        userName = context.userName,
-                        characterName = context.character.name,
+
+            // 会话开关仅控制角色卡示例，世界书示例仍按全局策略和原有顺序插入。
+            worldInfo.exampleBefore.forEach { appendBlock(it.content, source(it)) }
+            if (context.session.includeCharacterExamples) {
+                parseExampleBlocks(context.character.examplesOfDialogue).forEach {
+                    appendBlock(
+                        it,
+                        exampleSource
                     )
-                    if (parsed.isEmpty()) {
-                        add(
-                            element = PromptPiece(
-                                role = LLMMessageRole.System,
-                                content = block,
-                                source = PromptSource(PromptSourceKind.ExampleDialogue),
-                                retentionPriority = retentionPriority,
-                                canDrop = true,
-                            ),
-                        )
-                    } else {
-                        parsed.forEach { message ->
-                            add(
-                                element = PromptPiece(
-                                    role = message.role,
-                                    content = message.content,
-                                    source = PromptSource(PromptSourceKind.ExampleDialogue),
-                                    retentionPriority = retentionPriority,
-                                    canDrop = true,
-                                ),
-                            )
-                        }
-                    }
                 }
             }
+            worldInfo.exampleAfter.forEach { appendBlock(it.content, source(it)) }
+        }
     }
 
     /**

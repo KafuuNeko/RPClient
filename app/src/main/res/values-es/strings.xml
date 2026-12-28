@@ -187,6 +187,7 @@
     <string name="token_usage_source_format">Entrada: %1$s · Salida: %2$s</string>
     <string name="token_usage_tokenizer">Tokenizador: %1$s</string>
     <string name="token_usage_host">Host: %1$s (%2$s)</string>
+    <string name="request_log_mode_line">%1$s · %2$s · %3$s</string>
     <string name="token_usage_stream">Streaming</string>
     <string name="token_usage_once">Única</string>
     <string name="token_usage_cached_input">Lectura de caché %1$s</string>
@@ -1616,7 +1617,11 @@
 
     <string name="memory_center">Memorias de personajes</string>
     <string name="memory_editor">Gestionar memorias</string>
-    <string name="memory_count">%1$d memorias</string>
+    <plurals name="memory_count">
+        <item quantity="one">%1$d memoria</item>
+        <item quantity="many">%1$d de memorias</item>
+        <item quantity="other">%1$d memorias</item>
+    </plurals>
     <string name="memory_limits">Límites de memoria en respuestas</string>
     <string name="memory_max_items">Máximo de memorias</string>
     <string name="memory_max_items_helper">Rango 0–100 · 0 desactiva la recuperación</string>
@@ -1747,7 +1752,7 @@
     <string name="agent_collapse">Contraer tarea</string>
     <string name="agent_confirm_write">Confirmar cambio de alcance de memoria</string>
     <string name="agent_task_status">%1$s · %2$d pasos</string>
-    <string name="agent_usage">%1$d solicitudes · %2$d llamadas · ~%3$d Tokens</string>
+    <string name="agent_usage">Solicitudes %1$d · Llamadas %2$d · Tokens ~%3$d</string>
     <string name="agent_state_running">En ejecución</string>
     <string name="agent_state_waiting">Esperando tu respuesta</string>
     <string name="agent_state_completed">Completado</string>
@@ -1782,7 +1787,7 @@
     <string name="agent_unsupported_models">Las llamadas a herramientas están desactivadas o no se admiten en: %1$s. Elige otro modelo o desactiva Agent.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d activas</string>
     <string name="agent_limits_title">Límites de ejecución</string>
-    <string name="agent_limits_summary">%1$d rondas · %2$d llamadas · %3$d%%</string>
+    <string name="agent_limits_summary">Rondas %1$d · Llamadas %2$d · %3$d%%</string>
     <string name="agent_reset_defaults">Restablecer valores</string>
     <string name="agent_scene_title">Estado de escena</string>
     <string name="agent_scene_revision">Rev. %1$d</string>
@@ -1804,8 +1809,16 @@
     <string name="agent_tool_write_proposed">Propuesto</string>
     <string name="agent_tool_write_committed">Guardado</string>
     <string name="agent_task_running_tool">Ejecutando · %1$s</string>
-    <string name="agent_task_completed_tools">Agent · %1$d llamadas</string>
-    <string name="agent_task_completed_no_tools">Agent · %1$d solicitudes</string>
+    <plurals name="agent_task_completed_tools">
+        <item quantity="one">Agent · %1$d llamada</item>
+        <item quantity="many">Agent · %1$d de llamadas</item>
+        <item quantity="other">Agent · %1$d llamadas</item>
+    </plurals>
+    <plurals name="agent_task_completed_no_tools">
+        <item quantity="one">Agent · %1$d solicitud</item>
+        <item quantity="many">Agent · %1$d de solicitudes</item>
+        <item quantity="other">Agent · %1$d solicitudes</item>
+    </plurals>
     <string name="agent_select_all_tools">Seleccionar todo</string>
     <string name="agent_clear_all_tools">Quitar todo</string>
     <string name="agent_default_enabled_title">Activar Agent por defecto</string>
@@ -2221,7 +2234,7 @@
     <string name="regex_groups">Grupos de regex</string>
     <string name="regex_new_group">Nuevo grupo</string>
     <string name="regex_manual">Grupos extra por orden de ejecución</string>
-    <string name="regex_usage">%1$d scripts · %2$d referencias</string>
+    <string name="regex_usage">Scripts %1$d · Referencias %2$d</string>
     <string name="regex_shared">Los cambios afectan a todas las referencias. Copia para usar por separado.</string>
     <string name="regex_stream">Aplicar regex durante la transmisión. Al desactivar puede verse texto oculto.</string>
     <string name="regex_story_hint">Las reglas globales, de preajuste, personajes activos y extras se aplican a solicitudes y continuaciones. Se conserva el texto anterior.</string>
@@ -2243,7 +2256,11 @@
     <string name="regex_macro_escaped">Escapar caracteres especiales</string>
     <string name="regex_saved_chain">Probar ajustes guardados</string>
     <string name="regex_story_test">Solo se modifica la continuación. Se excluyen la edición manual y el razonamiento.</string>
-    <string name="regex_global_size">%1$d scripts · Todos los chats</string>
+    <plurals name="regex_global_size">
+        <item quantity="one">%1$d script · Todos los chats</item>
+        <item quantity="many">%1$d de scripts · Todos los chats</item>
+        <item quantity="other">%1$d scripts · Todos los chats</item>
+    </plurals>
     <string name="regex_references">Personajes %1$d · Ajustes %2$d · Chats e historias %3$d</string>
     <string name="regex_preset_hint">El grupo se ejecuta al activar este ajuste.</string>
     <string name="regex_stream_title">Aplicar regex durante la transmisión</string>
@@ -2288,7 +2305,11 @@
     <string name="regex_auth_reset_notice">Vínculo cambiado. La autorización se restableció; actívala arriba si confías en estos scripts.</string>
     <string name="regex_choose_destination">Grupo de destino</string>
     <string name="regex_import_new_group_desc">Crear un grupo independiente para estos scripts</string>
-    <string name="regex_import_preview_title">Listo para importar %1$d scripts</string>
+    <plurals name="regex_import_preview_title">
+        <item quantity="one">Listo para importar %1$d script</item>
+        <item quantity="many">Listo para importar %1$d de scripts</item>
+        <item quantity="other">Listo para importar %1$d scripts</item>
+    </plurals>
     <string name="regex_live_test">Prueba en vivo</string>
     <string name="regex_live_test_output">Vista previa</string>
     <string name="regex_live_test_placeholder">Pega texto de ejemplo aquí...</string>

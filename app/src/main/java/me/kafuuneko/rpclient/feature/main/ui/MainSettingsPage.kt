@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -561,7 +562,7 @@ private fun MemorySettingsGroup(
             iconColor = AccentIndigoColor,
             iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
             title = stringResource(R.string.memory_max_items),
-            value = stringResource(R.string.memory_count, state.maxItems),
+            value = pluralStringResource(R.plurals.memory_count, state.maxItems, state.maxItems),
             onClick = {
                 MainUiIntent.EditMemoryRecallLimitClick(MainMemoryLimitField.MaxItems).emit()
             },

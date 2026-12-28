@@ -140,7 +140,7 @@ class VectorIndexManager internal constructor(
             val config = mVectors.settings()
             revision = config.revision
             if (!config.ready || !config.preferences.autoIndex) return
-            if (mBooks.getLorebookById(book)?.vectorEnabled == false) return
+            if (mBooks.getBookSummary(book)?.vectorEnabled == false) return
             // 从列表直接启用时没有编辑器草稿，只读取这一条正文。
             val text =
                 content ?: mBooks.vectorEntries(listOf(entry)).singleOrNull()?.content ?: return
@@ -222,7 +222,7 @@ class VectorIndexManager internal constructor(
             // 排队期间可能撤回自动索引授权，或单独关闭了本书。
             if (request.automatic) {
                 if (!snapshot.preferences.autoIndex) return
-                if (mBooks.getLorebookById(book)?.vectorEnabled == false) return
+                if (mBooks.getBookSummary(book)?.vectorEnabled == false) return
             }
             report(status)
             mVectors.checkCurrent(snapshot, query = false)

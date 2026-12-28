@@ -404,7 +404,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         latestTime: Long = System.currentTimeMillis(),
     ): Boolean = mAppDatabase.withTransaction {
         val story = mStoryDao.getStory(storyId) ?: return@withTransaction false
-        val chapter = mStoryChapterDao.getById(chapterId)
+        val chapter = mStoryChapterDao.getPosition(chapterId)
             ?.takeIf { chapter -> chapter.storyId == storyId }
             ?: return@withTransaction false
         // 更新章节标题
@@ -429,7 +429,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         latestTime: Long = System.currentTimeMillis(),
     ): Boolean = mAppDatabase.withTransaction {
         val story = mStoryDao.getStory(storyId) ?: return@withTransaction false
-        val chapter = mStoryChapterDao.getById(chapterId)
+        val chapter = mStoryChapterDao.getPosition(chapterId)
             ?.takeIf { chapter -> chapter.storyId == storyId }
             ?: return@withTransaction false
         val siblings = mStoryChapterDao.getByContainer(storyId, chapter.volumeId)
@@ -497,7 +497,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         latestTime: Long = System.currentTimeMillis(),
     ): Boolean = mAppDatabase.withTransaction {
         val story = mStoryDao.getStory(storyId) ?: return@withTransaction false
-        val allChapters = mStoryChapterDao.getByStoryId(storyId)
+        val allChapters = mStoryChapterDao.getPositions(storyId)
         val existingIds = allChapters.map { chapter -> chapter.id }.toSet()
         val availableVolumeIds =
             mStoryVolumeDao.getByStoryId(storyId).map { storyVolume -> storyVolume.id }.toSet()
@@ -534,7 +534,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         latestTime: Long = System.currentTimeMillis(),
     ): Boolean = mAppDatabase.withTransaction {
         val story = mStoryDao.getStory(storyId) ?: return@withTransaction false
-        val chapter = mStoryChapterDao.getById(chapterId)
+        val chapter = mStoryChapterDao.getPosition(chapterId)
             ?.takeIf { chapter -> chapter.storyId == storyId }
             ?: return@withTransaction false
         validateVolume(storyId, volumeId)
@@ -560,7 +560,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         val index =
             ordered.indexOfFirst { storyChapterOverview -> storyChapterOverview.id == chapterId }
         if (index < 0) return@withTransaction null
-        val chapter = mStoryChapterDao.getById(chapterId) ?: return@withTransaction null
+        val chapter = ordered[index]
         // 确定删除后回退激活的相邻章节
         val fallback = ordered.getOrNull(index - 1) ?: ordered[index + 1]
         check(mStoryChapterDao.deleteById(chapterId, storyId) == 1)
@@ -579,7 +579,7 @@ class StoryRepository(private val mAppDatabase: AppDatabase) {
         latestTime: Long = System.currentTimeMillis(),
     ): StoryChapterWriteResult? = mAppDatabase.withTransaction {
         val story = mStoryDao.getStory(storyId) ?: return@withTransaction null
-        val chapter = mStoryChapterDao.getById(chapterId)
+        val chapter = mStoryChapterDao.getPosition(chapterId)
             ?.takeIf { chapter -> chapter.storyId == storyId && chapter.contentRevision == expectedChapterRevision }
             ?: return@withTransaction null
         // 乐观锁原子更新章节可编辑内容与版本号

@@ -495,6 +495,25 @@ class MessageImageLifecycleTest {
         }
     }
 
+    /** 分支创建后同一毫秒发送的消息也必须进入最近历史。 */
+    @Test
+    fun immediateInputStaysAtEndOfBranchedHistory() = runBlocking {
+        val dao = database.getChatMessageDao()
+        val old = ChatMessage(
+            sessionId = sessionId,
+            createTime = 1L,
+            source = ChatMessage.Source.User,
+            content = "old"
+        )
+        val ids = dao.insertOrReplaceAll(List(12) { old.copy(createTime = it.toLong()) })
+        val branch = chat.createBranchSession(sessionId, ids.last(), "branch", createTime = 1000L)
+        val latest =
+            dao.insertOrReplace(old.copy(sessionId = branch, createTime = 1000L, content = "new"))
+        val window =
+            dao.getLatestMessagesAfterId(sessionId = branch, coveredMessageId = 0L, limit = 1)
+        assertEquals(latest, window.single().id)
+    }
+
     @Test
         /** 验证分支拥有独立引用，删除源会话后仍可读取原图。 */
     fun branchOwnsIndependentReferencesAndSurvivesSourceDeletion() = runBlocking {

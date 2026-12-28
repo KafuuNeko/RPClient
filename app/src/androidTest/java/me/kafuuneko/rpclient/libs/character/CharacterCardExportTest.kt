@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.character
 
+import me.kafuuneko.rpclient.feature.worldbookedit.model.WorldBookEditForm
+import me.kafuuneko.rpclient.feature.worldbookentryedit.model.WorldBookEntryEditForm
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import android.content.Context
 import android.content.ContextWrapper
@@ -89,6 +91,64 @@ class CharacterCardExportTest {
     fun tearDown() {
         mDatabase.close()
         mDirectory.deleteRecursively()
+    }
+
+    /** 同一本书在元数据与条目编辑后，独立、打包和嵌入式导出均保留第三方字段。 */
+    @Test
+    fun oversizedBookRetainsExtensionsAcrossEditsAndExports(): Unit = runBlocking {
+        val books = LorebookRepository(mDatabase, mGson, mContext)
+        val extra = "星".repeat(720_000)
+        val file = File(mDirectory, "world.json").apply {
+            writeText("""{"name":"Sky","extensions":{"info":"$extra"},"entries":{"0":{"content":"moon","custom":42,"extensions":{"note":"$extra"}}}}""")
+        }
+        val id = books.saveImport(books.readImportItemsFromUri(Uri.fromFile(file)).drafts.single())
+        val snapshot = requireNotNull(books.getBookForEditing(id))
+        assertEquals("{}", snapshot.entries.single().rawJson)
+        assertEquals("", snapshot.entries.single().content)
+        val form = WorldBookEditForm.from(snapshot.lorebook, snapshot.entries)
+        books.saveLorebook(form.copy(name = "Night").toLorebook())
+
+        // 详情允许修改兼容字段，未修改时底稿和扩展都须原样保留。
+        val entry = requireNotNull(books.getEntryById(form.entries.single().id))
+        val edited = WorldBookEntryEditForm.from(entry).copy(content = "sun")
+        books.saveEntry(requireNotNull(edited.toLorebookEntryOrNull()))
+        assertTrue(books.updateEntryKeywords(entry.id, listOf("night")))
+        val reloaded = requireNotNull(books.getEntryById(entry.id))
+        assertEquals(listOf("night"), reloaded.getKeywordList())
+        assertEquals(entry.rawJson, reloaded.rawJson)
+        assertEquals(entry.extensionsJson, reloaded.extensionsJson)
+        assertEquals("sun", reloaded.content)
+
+        // 分页导出和 ZIP 包都要能通过正式导入入口重新读取。
+        val zip = Uri.fromFile(File(mDirectory, "books.zip"))
+        books.exportToUri(id, Uri.fromFile(file))
+        books.exportArchiveToUri(listOf(id), zip)
+        for (uri in listOf(Uri.fromFile(file), zip)) {
+            val parsed = books.readImportItemsFromUri(uri).drafts.single()
+            assertEquals("Night", parsed.lorebook.name)
+            assertEquals(
+                extra,
+                JsonParser.parseString(parsed.lorebook.extensionsJson).asJsonObject["info"].asString
+            )
+            val exported = parsed.entries.single()
+            assertEquals("sun", exported.content)
+            assertEquals(42, JsonParser.parseString(exported.rawJson).asJsonObject["custom"].asInt)
+            assertEquals(
+                extra,
+                JsonParser.parseString(exported.extensionsJson).asJsonObject["note"].asString
+            )
+        }
+
+        // 角色卡编码不能使用丢弃归档的列表投影。
+        val card =
+            CharacterCardMapper(mGson).parseCharacter("""{"name":"Star","description":"Sky"}""")
+        val character = mCharacters.saveCharacter(card.character.copy(characterLorebookId = id))
+        val json = JsonParser.parseString(mCards.exportJson(character)).asJsonObject
+        val embedded = json.getAsJsonObject("data").getAsJsonObject("character_book")
+        val embeddedEntry = embedded.getAsJsonArray("entries").single().asJsonObject
+        assertEquals(extra, embedded.getAsJsonObject("extensions")["info"].asString)
+        assertEquals(extra, embeddedEntry.getAsJsonObject("extensions")["note"].asString)
+        assertEquals(42, embeddedEntry["custom"].asInt)
     }
 
     /** JPEG 原头像转换为 PNG 后仍保持像素尺寸、内容与最新角色卡元数据。 */

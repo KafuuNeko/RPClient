@@ -187,6 +187,7 @@
     <string name="token_usage_source_format">입력: %1$s · 출력: %2$s</string>
     <string name="token_usage_tokenizer">Tokenizer: %1$s</string>
     <string name="token_usage_host">호스트: %1$s (%2$s)</string>
+    <string name="request_log_mode_line">%1$s · %2$s · %3$s</string>
     <string name="token_usage_stream">스트리밍</string>
     <string name="token_usage_once">단일</string>
     <string name="token_usage_cached_input">캐시 읽기 %1$s</string>
@@ -1597,7 +1598,9 @@
 
     <string name="memory_center">캐릭터 기억 관리</string>
     <string name="memory_editor">기억 관리</string>
-    <string name="memory_count">기억 %1$d개</string>
+    <plurals name="memory_count">
+        <item quantity="other">기억 %1$d개</item>
+    </plurals>
     <string name="memory_limits">일반 답변 기억 한도</string>
     <string name="memory_max_items">최대 기억 수</string>
     <string name="memory_max_items_helper">범위 0–100 · 0이면 불러오기 끔</string>
@@ -1785,8 +1788,12 @@
     <string name="agent_tool_write_proposed">대기 중</string>
     <string name="agent_tool_write_committed">저장됨</string>
     <string name="agent_task_running_tool">실행 중 · %1$s</string>
-    <string name="agent_task_completed_tools">Agent · 도구 %1$d회 호출</string>
-    <string name="agent_task_completed_no_tools">Agent · %1$d회 요청</string>
+    <plurals name="agent_task_completed_tools">
+        <item quantity="other">Agent · 도구 %1$d회 호출</item>
+    </plurals>
+    <plurals name="agent_task_completed_no_tools">
+        <item quantity="other">Agent · %1$d회 요청</item>
+    </plurals>
     <string name="agent_select_all_tools">모두 선택</string>
     <string name="agent_clear_all_tools">모두 해제</string>
     <string name="agent_default_enabled_title">기본 Agent 사용</string>
@@ -2224,7 +2231,9 @@
     <string name="regex_macro_escaped">특수 문자 이스케이프</string>
     <string name="regex_saved_chain">저장한 설정 테스트</string>
     <string name="regex_story_test">새로 생성된 이어쓰기만 본문에 반영합니다. 직접 편집과 추론은 제외됩니다.</string>
-    <string name="regex_global_size">%1$d개 · 모든 채팅</string>
+    <plurals name="regex_global_size">
+        <item quantity="other">%1$d개 · 모든 채팅</item>
+    </plurals>
     <string name="regex_references">캐릭터 %1$d · 프리셋 %2$d · 채팅 및 스토리 %3$d</string>
     <string name="regex_preset_hint">이 프리셋이 활성화되면 선택한 그룹이 실행됩니다.</string>
     <string name="regex_stream_title">스트리밍 중 정규식 적용</string>
@@ -2269,7 +2278,9 @@
     <string name="regex_auth_reset_notice">연결이 변경되어 승인이 초기화되었습니다. 신뢰할 수 있다면 위에서 다시 켜세요.</string>
     <string name="regex_choose_destination">대상 그룹</string>
     <string name="regex_import_new_group_desc">이 스크립트들을 위한 새 그룹 만들기</string>
-    <string name="regex_import_preview_title">%1$d개의 스크립트를 가져올 수 있음</string>
+    <plurals name="regex_import_preview_title">
+        <item quantity="other">%1$d개의 스크립트를 가져올 수 있음</item>
+    </plurals>
     <string name="regex_live_test">실시간 테스트</string>
     <string name="regex_live_test_output">결과 미리보기</string>
     <string name="regex_live_test_placeholder">테스트할 예시 텍스트를 붙여넣으세요...</string>

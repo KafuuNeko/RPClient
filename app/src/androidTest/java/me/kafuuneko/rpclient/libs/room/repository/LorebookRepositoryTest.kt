@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.feature.worldbookedit.model.WorldBookEditForm
 import me.kafuuneko.rpclient.libs.character.LorebookArchiveLimitException
@@ -61,6 +62,27 @@ class LorebookRepositoryTest {
             assertTrue(cursor.getLong(0) > extra.length)
             assertTrue(cursor.getLong(1) > extra.length)
         }
+    }
+
+    /** 正文本身超过窗口且结尾恰好为整块时，运行、向量、详情必须取得相同原文。 */
+    @Test
+    fun largeContentSurvivesRuntimeAndVectorReads(): Unit = runBlocking {
+        val content = "文".repeat(786_432)
+        val draft = LorebookCodec(Gson()).parseLorebook(
+            """{"entries":{"1":{"key":["topic"],"content":"$content","vectorized":true}}}"""
+        )
+        val book = repository.saveImport(draft)
+        val current = repository.getRuntimeLorebooks().single().entries.single()
+        assertEquals(content, current.content)
+        assertEquals("{}", current.rawJson)
+
+        // 观察、构建、发布复核分别走全量、按书、按主键的向量投影。
+        assertEquals(content, repository.observeVectorEntries().first().single().content)
+        assertEquals(content, repository.vectorEntries(book).single().content)
+        assertEquals(content, repository.vectorEntries(listOf(current.id)).single().content)
+        val selected = repository.getVisibleEntries(setOf(current.id), setOf(book))
+        assertEquals(content, selected.single().content)
+        assertEquals(content, repository.getEntryById(current.id)?.content)
     }
 
     /** 历史大 JSON 能从文档入口重导入；同一本书超过 ZIP 成员限制时保留原目标文件。 */

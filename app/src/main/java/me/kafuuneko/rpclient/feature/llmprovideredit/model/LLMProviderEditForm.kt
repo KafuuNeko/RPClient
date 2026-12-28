@@ -94,14 +94,13 @@ data class LLMProviderEditForm(
         customHeadersJson: String = "",
     ): LLMProvider? {
         // 先校验生成参数与扩展配置，避免保存不可发送的模型配置。
-        // 不支持采样的协议会隐藏输入框，切换前尚未填完的值不能阻塞保存或连接测试。
-        val parsedTemperature = temperature.toFloatOrNull()
-            ?: DEFAULT_TEMPERATURE.takeUnless { protocol.supportsSampling } ?: return null
-        val parsedTopP =
-            topP.toFloatOrNull() ?: DEFAULT_TOP_P.takeUnless { protocol.supportsSampling }
-            ?: return null
+        // 未发送的采样参数允许留空。仍保留有效草稿，重新启用时沿用原值。
         val sendsTemperature = protocol.supportsSampling && sendTemperature
         val sendsTopP = protocol.supportsSampling && sendTopP
+        val parsedTemperature = temperature.toFloatOrNull()
+            ?: DEFAULT_TEMPERATURE.takeUnless { sendsTemperature } ?: return null
+        val parsedTopP = topP.toFloatOrNull()
+            ?: DEFAULT_TOP_P.takeUnless { sendsTopP } ?: return null
         val parsedMaxTokens = maxTokens.toIntOrNull() ?: return null
         val parsedContextTokens = contextTokens.toIntOrNull() ?: return null
         val capabilities = LLMProviderCapabilities.forProtocol(protocol)

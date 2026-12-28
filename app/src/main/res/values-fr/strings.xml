@@ -187,6 +187,7 @@
     <string name="token_usage_source_format">Entrée : %1$s · Sortie : %2$s</string>
     <string name="token_usage_tokenizer">Tokenizer : %1$s</string>
     <string name="token_usage_host">Hôte : %1$s (%2$s)</string>
+    <string name="request_log_mode_line">%1$s · %2$s · %3$s</string>
     <string name="token_usage_stream">Streaming</string>
     <string name="token_usage_once">Unique</string>
     <string name="token_usage_cached_input">Lecture du cache %1$s</string>
@@ -1615,7 +1616,11 @@
 
     <string name="memory_center">Souvenirs des personnages</string>
     <string name="memory_editor">Gérer les souvenirs</string>
-    <string name="memory_count">%1$d souvenirs</string>
+    <plurals name="memory_count">
+        <item quantity="one">%1$d souvenir</item>
+        <item quantity="many">%1$d de souvenirs</item>
+        <item quantity="other">%1$d souvenirs</item>
+    </plurals>
     <string name="memory_limits">Limites de rappel des réponses</string>
     <string name="memory_max_items">Nombre maximal</string>
     <string name="memory_max_items_helper">Plage 0–100 · 0 désactive le rappel</string>
@@ -1746,7 +1751,7 @@
     <string name="agent_collapse">Réduire la tâche</string>
     <string name="agent_confirm_write">Confirmer le changement de portée mémoire</string>
     <string name="agent_task_status">%1$s · %2$d étapes</string>
-    <string name="agent_usage">%1$d requêtes · %2$d appels · ~%3$d Tokens</string>
+    <string name="agent_usage">Requêtes %1$d · Appels %2$d · Tokens ~%3$d</string>
     <string name="agent_state_running">En cours</string>
     <string name="agent_state_waiting">En attente de votre réponse</string>
     <string name="agent_state_completed">Terminé</string>
@@ -1781,7 +1786,7 @@
     <string name="agent_unsupported_models">Les appels d’outils sont désactivés ou non pris en charge pour : %1$s. Choisissez un autre modèle ou désactivez Agent.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d actifs</string>
     <string name="agent_limits_title">Limites d’exécution</string>
-    <string name="agent_limits_summary">%1$d tours · %2$d appels · %3$d%%</string>
+    <string name="agent_limits_summary">Tours %1$d · Appels %2$d · %3$d%%</string>
     <string name="agent_reset_defaults">Valeurs par défaut</string>
     <string name="agent_scene_title">État de scène</string>
     <string name="agent_scene_revision">Rév. %1$d</string>
@@ -1803,8 +1808,16 @@
     <string name="agent_tool_write_proposed">Proposé</string>
     <string name="agent_tool_write_committed">Enregistré</string>
     <string name="agent_task_running_tool">Exécution · %1$s</string>
-    <string name="agent_task_completed_tools">Agent · %1$d appels d’outils</string>
-    <string name="agent_task_completed_no_tools">Agent · %1$d requêtes</string>
+    <plurals name="agent_task_completed_tools">
+        <item quantity="one">Agent · %1$d appel d’outil</item>
+        <item quantity="many">Agent · %1$d d’appels d’outils</item>
+        <item quantity="other">Agent · %1$d appels d’outils</item>
+    </plurals>
+    <plurals name="agent_task_completed_no_tools">
+        <item quantity="one">Agent · %1$d requête</item>
+        <item quantity="many">Agent · %1$d de requêtes</item>
+        <item quantity="other">Agent · %1$d requêtes</item>
+    </plurals>
     <string name="agent_select_all_tools">Tout sélectionner</string>
     <string name="agent_clear_all_tools">Tout désélectionner</string>
     <string name="agent_default_enabled_title">Activer Agent par défaut</string>
@@ -2220,7 +2233,7 @@
     <string name="regex_groups">Groupes regex</string>
     <string name="regex_new_group">Nouveau groupe</string>
     <string name="regex_manual">Groupes ajoutés par ordre d’exécution</string>
-    <string name="regex_usage">%1$d scripts · %2$d références</string>
+    <string name="regex_usage">Scripts %1$d · Références %2$d</string>
     <string name="regex_shared">Les changements affectent toutes les références. Copiez pour un usage distinct.</string>
     <string name="regex_stream">Appliquer les regex en direct. La désactivation peut révéler du texte masqué.</string>
     <string name="regex_story_hint">Les règles globales, du préréglage, des personnages actifs et ajoutées traitent les requêtes et les suites. Le texte existant reste intact.</string>
@@ -2242,7 +2255,11 @@
     <string name="regex_macro_escaped">Échapper les caractères spéciaux</string>
     <string name="regex_saved_chain">Tester les paramètres enregistrés</string>
     <string name="regex_story_test">Seule la suite générée modifie le récit. Les modifications manuelles et le raisonnement sont exclus.</string>
-    <string name="regex_global_size">%1$d scripts · Toutes les discussions</string>
+    <plurals name="regex_global_size">
+        <item quantity="one">%1$d script · Toutes les discussions</item>
+        <item quantity="many">%1$d de scripts · Toutes les discussions</item>
+        <item quantity="other">%1$d scripts · Toutes les discussions</item>
+    </plurals>
     <string name="regex_references">Personnages %1$d · Préréglages %2$d · Discussions et récits %3$d</string>
     <string name="regex_preset_hint">Le groupe sélectionné s’exécute quand ce préréglage est actif.</string>
     <string name="regex_stream_title">Appliquer les regex pendant le streaming</string>
@@ -2287,7 +2304,11 @@
     <string name="regex_auth_reset_notice">Liaison modifiée. L\'autorisation a été réinitialisée ; réactivez-la ci-dessus si vous faites confiance à ces scripts.</string>
     <string name="regex_choose_destination">Groupe de destination</string>
     <string name="regex_import_new_group_desc">Créer un groupe dédié pour ces scripts</string>
-    <string name="regex_import_preview_title">Prêt à importer %1$d scripts</string>
+    <plurals name="regex_import_preview_title">
+        <item quantity="one">Prêt à importer %1$d script</item>
+        <item quantity="many">Prêt à importer %1$d de scripts</item>
+        <item quantity="other">Prêt à importer %1$d scripts</item>
+    </plurals>
     <string name="regex_live_test">Test en direct</string>
     <string name="regex_live_test_output">Aperçu du résultat</string>
     <string name="regex_live_test_placeholder">Collez un extrait de message ici...</string>

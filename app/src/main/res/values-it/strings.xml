@@ -185,6 +185,7 @@
     <string name="token_usage_source_format">Input: %1$s · Output: %2$s</string>
     <string name="token_usage_tokenizer">Tokenizer: %1$s</string>
     <string name="token_usage_host">Host: %1$s (%2$s)</string>
+    <string name="request_log_mode_line">%1$s · %2$s · %3$s</string>
     <string name="token_usage_stream">Streaming</string>
     <string name="token_usage_once">Singolo</string>
     <string name="token_usage_cached_input">Lettura cache %1$s</string>
@@ -1594,7 +1595,11 @@ Non riusciti: %2$d</string>
 
     <string name="memory_center">Memorie dei personaggi</string>
     <string name="memory_editor">Gestisci memorie</string>
-    <string name="memory_count">%1$d memorie</string>
+    <plurals name="memory_count">
+        <item quantity="one">%1$d memoria</item>
+        <item quantity="many">%1$d di memorie</item>
+        <item quantity="other">%1$d memorie</item>
+    </plurals>
     <string name="memory_limits">Limiti di richiamo nelle risposte</string>
     <string name="memory_max_items">Memorie massime</string>
     <string name="memory_max_items_helper">Intervallo 0–100 · 0 disattiva il richiamo</string>
@@ -1725,7 +1730,7 @@ Non riusciti: %2$d</string>
     <string name="agent_collapse">Comprimi attività</string>
     <string name="agent_confirm_write">Conferma la modifica di ambito della memoria</string>
     <string name="agent_task_status">%1$s · %2$d passaggi</string>
-    <string name="agent_usage">%1$d richieste · %2$d chiamate · ~%3$d Token</string>
+    <string name="agent_usage">Richieste %1$d · Chiamate %2$d · Token ~%3$d</string>
     <string name="agent_state_running">In esecuzione</string>
     <string name="agent_state_waiting">In attesa della tua risposta</string>
     <string name="agent_state_completed">Completato</string>
@@ -1760,7 +1765,7 @@ Non riusciti: %2$d</string>
     <string name="agent_unsupported_models">Le chiamate agli strumenti sono disattivate o non supportate per: %1$s. Scegli un altro modello o disattiva Agent.</string>
     <string name="agent_tools_enabled_count">%1$d / %2$d attivi</string>
     <string name="agent_limits_title">Limiti di esecuzione</string>
-    <string name="agent_limits_summary">%1$d turni · %2$d chiamate · %3$d%%</string>
+    <string name="agent_limits_summary">Turni %1$d · Chiamate %2$d · %3$d%%</string>
     <string name="agent_reset_defaults">Ripristina predefiniti</string>
     <string name="agent_scene_title">Stato della scena</string>
     <string name="agent_scene_revision">Rev. %1$d</string>
@@ -1782,8 +1787,16 @@ Non riusciti: %2$d</string>
     <string name="agent_tool_write_proposed">Proposto</string>
     <string name="agent_tool_write_committed">Salvato</string>
     <string name="agent_task_running_tool">In esecuzione · %1$s</string>
-    <string name="agent_task_completed_tools">Agent · %1$d chiamate</string>
-    <string name="agent_task_completed_no_tools">Agent · %1$d richieste</string>
+    <plurals name="agent_task_completed_tools">
+        <item quantity="one">Agent · %1$d chiamata</item>
+        <item quantity="many">Agent · %1$d di chiamate</item>
+        <item quantity="other">Agent · %1$d chiamate</item>
+    </plurals>
+    <plurals name="agent_task_completed_no_tools">
+        <item quantity="one">Agent · %1$d richiesta</item>
+        <item quantity="many">Agent · %1$d di richieste</item>
+        <item quantity="other">Agent · %1$d richieste</item>
+    </plurals>
     <string name="agent_select_all_tools">Seleziona tutto</string>
     <string name="agent_clear_all_tools">Deseleziona tutto</string>
     <string name="agent_default_enabled_title">Attiva Agent predefinito</string>
@@ -2199,7 +2212,7 @@ Non riusciti: %2$d</string>
     <string name="regex_groups">Gruppi regex</string>
     <string name="regex_new_group">Nuovo gruppo</string>
     <string name="regex_manual">Gruppi aggiuntivi in ordine di esecuzione</string>
-    <string name="regex_usage">%1$d script · %2$d riferimenti</string>
+    <string name="regex_usage">Script %1$d · Riferimenti %2$d</string>
     <string name="regex_shared">Le modifiche si applicano a tutti i riferimenti. Copia per uso separato.</string>
     <string name="regex_stream">Applica regex durante lo streaming. Disattivando puoi vedere testo nascosto.</string>
     <string name="regex_story_hint">Le regole globali, del preset, dei personaggi attivi ed extra elaborano richieste e continuazioni. Il testo esistente resta intatto.</string>
@@ -2221,7 +2234,11 @@ Non riusciti: %2$d</string>
     <string name="regex_macro_escaped">Escape dei caratteri speciali</string>
     <string name="regex_saved_chain">Prova le impostazioni salvate</string>
     <string name="regex_story_test">Solo il nuovo testo generato modifica la storia. Modifiche manuali e ragionamento sono esclusi.</string>
-    <string name="regex_global_size">%1$d script · Tutte le chat</string>
+    <plurals name="regex_global_size">
+        <item quantity="one">%1$d script · Tutte le chat</item>
+        <item quantity="many">%1$d di script · Tutte le chat</item>
+        <item quantity="other">%1$d script · Tutte le chat</item>
+    </plurals>
     <string name="regex_references">Personaggi %1$d · Preset %2$d · Chat e storie %3$d</string>
     <string name="regex_preset_hint">Il gruppo selezionato viene eseguito quando questo preset è attivo.</string>
     <string name="regex_stream_title">Applica regex durante lo streaming</string>
@@ -2266,7 +2283,11 @@ Non riusciti: %2$d</string>
     <string name="regex_auth_reset_notice">Collegamento cambiato. L\'autorizzazione è stata azzerata: riattivala sopra se ti fidi di questi script.</string>
     <string name="regex_choose_destination">Gruppo di destinazione</string>
     <string name="regex_import_new_group_desc">Crea un gruppo separato per questi script</string>
-    <string name="regex_import_preview_title">Pronto a importare %1$d script</string>
+    <plurals name="regex_import_preview_title">
+        <item quantity="one">Pronto a importare %1$d script</item>
+        <item quantity="many">Pronto a importare %1$d di script</item>
+        <item quantity="other">Pronto a importare %1$d script</item>
+    </plurals>
     <string name="regex_live_test">Test in tempo reale</string>
     <string name="regex_live_test_output">Anteprima risultato</string>
     <string name="regex_live_test_placeholder">Incolla qui un testo di esempio...</string>

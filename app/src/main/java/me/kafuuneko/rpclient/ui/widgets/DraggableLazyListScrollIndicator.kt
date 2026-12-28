@@ -137,7 +137,8 @@ fun Modifier.draggableLazyListScrollIndicator(
                         draggedGeometryState.value = geometry.withScrollFraction(targetFraction)
                         val target = calculateLazyListScrollTarget(
                             targetFraction = targetFraction,
-                            totalItemsCount = geometry.totalItemsCount,
+                            // 手势期间可能前插历史，项数随布局更新，触点锚点保持不变。
+                            totalItemsCount = state.layoutInfo.totalItemsCount,
                             visibleItemSpan = geometry.visibleItemSpan,
                         ) ?: continue
                         scrollTargets.trySend(target)
@@ -163,8 +164,6 @@ private data class LazyListScrollIndicatorGeometry(
     val thumbLength: Float,
     /** 滚动位置相对完整内容范围的比例。 */
     val scrollFraction: Float,
-    /** 惰性列表当前包含的项目总数。 */
-    val totalItemsCount: Int,
     /** 当前视口内可见项目覆盖的有效跨度。 */
     val visibleItemSpan: Float
 ) {
@@ -224,7 +223,13 @@ internal class LazyListScrollIndicatorSizeCache {
     private val mVisibleSizes = MutableIntIntMap()
     private var mSizeFraction = 0f
 
-    /** 内容在原位置展开或收起时，用实际测量结果更新滑块和拖动范围。 */
+    /**
+     * 内容在原位置展开或收起时，用实际测量结果更新滑块和拖动范围。
+     * @param metrics 当前布局的项数、视口与可见跨度。
+     * @param visibleItems 当前窗口中各项的测量结果。
+     * @param itemSpacing 项间距，单位为像素。
+     * @return 滑块所占比例，范围为 0 到 1。
+     */
     fun resolve(
         metrics: LazyListItemSpaceMetrics,
         visibleItems: List<LazyListVisibleItem>,
@@ -308,7 +313,6 @@ private fun Density.calculateLazyListScrollIndicatorGeometry(
         thumbStart = trackStart + listScrollFraction * thumbTravel,
         thumbLength = thumbLength,
         scrollFraction = listScrollFraction,
-        totalItemsCount = metrics.totalItemsCount,
         visibleItemSpan = stableVisibleItemSpan,
     )
 }

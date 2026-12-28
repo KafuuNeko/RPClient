@@ -313,6 +313,8 @@ class CharacterCardMapper(
         entry.addProperty("comment", name)
         entry.addProperty("selective", getSecondaryKeywordList().isNotEmpty())
         entry.add("secondary_keys", parseArrayOrEmpty(secondaryKeywords))
+        entry.syncKeywordAlias(alias = "key", current = "keys")
+        entry.syncKeywordAlias(alias = "keysecondary", current = "secondary_keys")
         entry.addProperty("constant", constant)
         entry.addProperty(
             "position",

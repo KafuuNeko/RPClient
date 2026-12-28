@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,7 +115,7 @@ internal fun RegexGroupInfo.displayLabel(duplicateNames: Set<String>): String = 
 /** 组规则条数与引用数摘要文案。 */
 @Composable
 internal fun RegexGroupInfo.usageText(size: Int = this.size): String =
-    if (id == 0L) stringResource(R.string.regex_global_size, size)
+    if (id == 0L) pluralStringResource(R.plurals.regex_global_size, size, size)
     else stringResource(R.string.regex_usage, size, references)
 
 /**
@@ -230,7 +231,11 @@ internal fun RegexSessionSettingsScreen(
                             icon = Icons.Rounded.Public,
                             sourceLabel = stringResource(R.string.regex_scope_global),
                             groupName = stringResource(R.string.regex_scope_global),
-                            detail = stringResource(R.string.regex_global_size, globalSize),
+                            detail = pluralStringResource(
+                                R.plurals.regex_global_size,
+                                globalSize,
+                                globalSize
+                            ),
                             onClick = { emit(RegexScriptUiIntent.OpenGroup(0L)) },
                         )
 
@@ -891,7 +896,7 @@ internal fun GroupSharedSummaryBanner(
     if (group.id == 0L) {
         StatusNoticeBanner(
             icon = Icons.Rounded.Public,
-            text = stringResource(R.string.regex_global_size, scriptCount),
+            text = pluralStringResource(R.plurals.regex_global_size, scriptCount, scriptCount),
             isError = false,
         )
         return
@@ -1701,7 +1706,11 @@ private fun ImportStatsSummaryCard(stats: RegexImportStats) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = stringResource(R.string.regex_import_preview_title, stats.totalValidCount),
+                text = pluralStringResource(
+                    R.plurals.regex_import_preview_title,
+                    stats.totalValidCount,
+                    stats.totalValidCount
+                ),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
             )

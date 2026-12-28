@@ -188,6 +188,7 @@
     <string name="token_usage_source_format">入力：%1$s · 出力：%2$s</string>
     <string name="token_usage_tokenizer">Tokenizer: %1$s</string>
     <string name="token_usage_host">ホスト: %1$s (%2$s)</string>
+    <string name="request_log_mode_line">%1$s · %2$s · %3$s</string>
     <string name="token_usage_stream">ストリーミング</string>
     <string name="token_usage_once">単発</string>
     <string name="token_usage_cached_input">キャッシュ読み取り %1$s</string>
@@ -1598,7 +1599,9 @@
 
     <string name="memory_center">キャラクターの記憶</string>
     <string name="memory_editor">記憶を管理</string>
-    <string name="memory_count">%1$d 件の記憶</string>
+    <plurals name="memory_count">
+        <item quantity="other">%1$d 件の記憶</item>
+    </plurals>
     <string name="memory_limits">通常返信の記憶上限</string>
     <string name="memory_max_items">最大件数</string>
     <string name="memory_max_items_helper">範囲 0–100 · 0 で呼び出しを無効化</string>
@@ -1786,8 +1789,12 @@
     <string name="agent_tool_write_proposed">保留中</string>
     <string name="agent_tool_write_committed">保存済み</string>
     <string name="agent_task_running_tool">実行中 · %1$s</string>
-    <string name="agent_task_completed_tools">Agent · ツール %1$d 回呼び出し</string>
-    <string name="agent_task_completed_no_tools">Agent · %1$d 回リクエスト</string>
+    <plurals name="agent_task_completed_tools">
+        <item quantity="other">Agent · ツール %1$d 回呼び出し</item>
+    </plurals>
+    <plurals name="agent_task_completed_no_tools">
+        <item quantity="other">Agent · %1$d 回リクエスト</item>
+    </plurals>
     <string name="agent_select_all_tools">すべて選択</string>
     <string name="agent_clear_all_tools">すべて解除</string>
     <string name="agent_default_enabled_title">デフォルトで Agent を有効化</string>
@@ -2225,7 +2232,9 @@
     <string name="regex_macro_escaped">特殊文字をエスケープ</string>
     <string name="regex_saved_chain">保存済みの設定をテスト</string>
     <string name="regex_story_test">新しい続きだけが本文に反映されます。手動編集と推論は対象外です。</string>
-    <string name="regex_global_size">%1$d 件 · 全チャット</string>
+    <plurals name="regex_global_size">
+        <item quantity="other">%1$d 件 · 全チャット</item>
+    </plurals>
     <string name="regex_references">キャラクター %1$d · プリセット %2$d · チャットと物語 %3$d</string>
     <string name="regex_preset_hint">このプリセットが有効な間、選択したグループが実行されます。</string>
     <string name="regex_stream_title">ストリーミング中に正規表現を適用</string>
@@ -2270,7 +2279,9 @@
     <string name="regex_auth_reset_notice">設定先を変更したため許可がリセットされました。信頼できる場合は上のスイッチをオンにしてください。</string>
     <string name="regex_choose_destination">保存先グループ</string>
     <string name="regex_import_new_group_desc">これらのスクリプト用に新しいグループを作成</string>
-    <string name="regex_import_preview_title">%1$d 件のスクリプトをインポート可能</string>
+    <plurals name="regex_import_preview_title">
+        <item quantity="other">%1$d 件のスクリプトをインポート可能</item>
+    </plurals>
     <string name="regex_live_test">リアルタイムテスト</string>
     <string name="regex_live_test_output">出力プレビュー</string>
     <string name="regex_live_test_placeholder">サンプルテキストを貼り付け...</string>

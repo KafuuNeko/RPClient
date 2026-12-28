@@ -20,6 +20,7 @@ import me.kafuuneko.rpclient.libs.json.JsonExportRepository
 import me.kafuuneko.rpclient.libs.json.PreparedJsonExport
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.room.repository.LLMRequestLogRepository
+import me.kafuuneko.rpclient.libs.room.repository.RequestLogBoundary
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -50,7 +51,7 @@ class RequestLogViewModel : CoreViewModelWithEvent<RequestLogUiIntent, RequestLo
     @UiIntentObserver(RequestLogUiIntent.Init::class)
     private suspend fun onInit() {
         if (!isStateOf<RequestLogUiState.None>()) return
-        val page = loadLogPage(offset = 0)
+        val page = loadLogPage()
         RequestLogUiState.Normal(
             logs = page.items,
             canLoadMore = page.canLoadMore,
@@ -63,8 +64,9 @@ class RequestLogViewModel : CoreViewModelWithEvent<RequestLogUiIntent, RequestLo
         val uiState = getOrNull<RequestLogUiState.Normal>() ?: return
         if (!uiState.canLoadMore || uiState.isLoadingMore) return
 
+        val last = uiState.logs.lastOrNull() ?: return
         uiState.copy(isLoadingMore = true).setup()
-        val page = loadLogPage(offset = uiState.logs.size)
+        val page = loadLogPage(RequestLogBoundary(createTime = last.createTime, id = last.id))
         val latest = getOrNull<RequestLogUiState.Normal>() ?: return
         latest.copy(
             logs = uiState.logs + page.items,
@@ -241,13 +243,17 @@ class RequestLogViewModel : CoreViewModelWithEvent<RequestLogUiIntent, RequestLo
         uiState.copy(dialogState = RequestLogDialogState.None).setup()
     }
 
-    /** 在 IO 线程读取一批轻量日志摘要，多取一条用于判断是否还有下一页。 */
-    private suspend fun loadLogPage(offset: Int): RequestLogPage {
+    /**
+     * 在 IO 线程读取一批轻量日志摘要，多取一条用于判断是否还有下一页。
+     * @param before 上页末条记录的排他边界，空表示刷新首页。
+     * @return 本页可见记录及是否可继续加载。
+     */
+    private suspend fun loadLogPage(before: RequestLogBoundary? = null): RequestLogPage {
         return withContext(Dispatchers.IO) {
             val overviews = mLLMRequestLogRepository.getLogOverviews(
                 previewLength = JSON_PREVIEW_LENGTH,
                 limit = PAGE_SIZE + 1,
-                offset = offset,
+                before = before,
             )
             RequestLogPage(
                 items = overviews.take(PAGE_SIZE)

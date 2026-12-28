@@ -7,6 +7,8 @@ import android.util.Base64
 import androidx.sqlite.db.SupportSQLiteDatabase
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.BLOB_KEY
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFormat.TABLE_ROWS_KEY
+import me.kafuuneko.rpclient.libs.room.TEXT_CHUNK_BYTES
+import me.kafuuneko.rpclient.libs.room.readChunkedText
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -14,6 +16,13 @@ import java.io.File
 /** 编解码业务结构与无损数据行，排除可重建的搜索数据并校验暂存库完整性。 */
 internal object BackupDatabaseCodec {
     private const val MAX_PRUNE_ROUNDS = 8
+
+    // 这些表都以 id 为主键，列为非空 TEXT。备份还需原始扩展，不能使用运行时空值投影。
+    private val mChunkedColumns = mapOf(
+        "story_chapters" to setOf("content", "continuationGuidance"),
+        "lorebooks" to setOf("extensionsJson", "description"),
+        "lorebook_entries" to setOf("content", "extensionsJson", "rawJson"),
+    )
 
     /** 保留 Room 所需的空表与约束定义，FTS 影子表和运行期搜索维护触发器不参与导出。 */
     fun schemaJson(db: SupportSQLiteDatabase): JSONObject {
@@ -88,7 +97,14 @@ internal object BackupDatabaseCodec {
         type == "trigger" && (name.startsWith("search_source_") || name.startsWith("search_meta_") ||
             name.startsWith("agent_") || name.startsWith("memory_"))
 
-    /** 按可选条件读取原始行，保留整数、浮点数、空值和 BLOB 类型。 */
+    /**
+     * 按可选条件读取原始行，保留整数、浮点数、空值和 BLOB 类型。
+     * @param db 当前备份快照。
+     * @param table 快照中的业务表名。
+     * @param whereColumn 等值筛选列，为空时读取整表。
+     * @param value 筛选列的绑定值。
+     * @return 匹配的完整记录，保留原始列名。
+     */
     fun readRows(
         db: SupportSQLiteDatabase,
         table: String,
@@ -98,12 +114,24 @@ internal object BackupDatabaseCodec {
         queryRows(db, table, whereColumn, value) { put(it) }
     }
 
-    /** 逐行读取业务表，避免整表载入内存。 */
+    /**
+     * 逐行读取业务表，避免整表载入内存。
+     * @param db 当前备份快照。
+     * @param table 快照中的业务表名。
+     * @param action 在游标前进前消费一条已补全的记录。
+     */
     fun forEachRow(db: SupportSQLiteDatabase, table: String, action: (JSONObject) -> Unit) {
         queryRows(db, table, null, null, action)
     }
 
-    /** 两种导出入口共用同一投影与正文读取策略，所有值通过绑定参数传递。 */
+    /**
+     * 两种导出入口共用同一投影与正文读取策略，所有值通过绑定参数传递。
+     * @param db 当前备份快照。
+     * @param table 快照中的业务表名。
+     * @param whereColumn 等值筛选列，为空时读取整表。
+     * @param value 筛选列的绑定值。
+     * @param action 在游标前进前消费一条已补全的记录。
+     */
     private fun queryRows(
         db: SupportSQLiteDatabase,
         table: String,
@@ -112,10 +140,73 @@ internal object BackupDatabaseCodec {
         action: (JSONObject) -> Unit
     ) {
         val suffix = if (whereColumn == null) "" else " WHERE " + quote(whereColumn) + " = ?"
-        val sql = "SELECT * FROM " + quote(table) + suffix
+        val chunked = mChunkedColumns[table].orEmpty()
+        val projection = if (chunked.isEmpty()) "*" else db.chunkedProjection(table, chunked)
+        val sql = "SELECT $projection FROM " + quote(table) + suffix
         val arguments: Array<Any?> = if (whereColumn == null) emptyArray() else arrayOf(value)
         db.query(sql, arguments).use { cursor ->
-            while (cursor.moveToNext()) action(rowJson(cursor))
+            // 在同一备份快照内补全大字段，续读失败必须中止整个导出。
+            if (chunked.isEmpty()) {
+                while (cursor.moveToNext()) action(rowJson(cursor))
+                return
+            }
+            val idIndex = cursor.getColumnIndexOrThrow("id")
+            while (cursor.moveToNext()) {
+                val row = JSONObject()
+                for (index in 0 until cursor.columnCount) {
+                    val name = cursor.getColumnName(index)
+                    val field = if (name in chunked) {
+                        val id = cursor.getLong(idIndex)
+                        readChunkedText(cursor.getBlob(index)) { start ->
+                            db.readTextPart(table, name, id, start)
+                        }
+                    } else cursorValue(cursor, index)
+                    row.put(name, field)
+                }
+                action(row)
+            }
+        }
+    }
+
+    /**
+     * 从实际库结构生成列清单，兼容不同版本的快照，未分块的字段保留原始类型。
+     * @param table 当前快照中的表名。
+     * @param chunked 此表需要按字节分块的文本列。
+     * @return 保留列名和顺序的查询投影。
+     */
+    private fun SupportSQLiteDatabase.chunkedProjection(
+        table: String,
+        chunked: Set<String>
+    ): String {
+        val columns = query("PRAGMA table_info(${quote(table)})").use { schema ->
+            buildList { while (schema.moveToNext()) add(schema.getString(1)) }
+        }
+        return columns.joinToString { name ->
+            val column = quote(name)
+            if (name in chunked) "substr(CAST($column AS BLOB), 1, $TEXT_CHUNK_BYTES) AS $column"
+            else column
+        }
+    }
+
+    /**
+     * 续读同一主键的非空文本列，不能把记录缺失误判为文本结束。
+     * @param table 归档所属的表。
+     * @param column 要续读的文本列。
+     * @param id 当前记录主键。
+     * @param start 从一开始的字节偏移。
+     * @return 下一个片段，空片段表示已到末尾。
+     */
+    private fun SupportSQLiteDatabase.readTextPart(
+        table: String,
+        column: String,
+        id: Long,
+        start: Int,
+    ): ByteArray? {
+        val sql = "SELECT substr(CAST(${quote(column)} AS BLOB), ?, $TEXT_CHUNK_BYTES) " +
+            "FROM ${quote(table)} WHERE id = ?"
+        return query(sql, arrayOf<Any>(start, id)).use { part ->
+            check(part.moveToFirst())
+            part.getBlob(0)
         }
     }
 

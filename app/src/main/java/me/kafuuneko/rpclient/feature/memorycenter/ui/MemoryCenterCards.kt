@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -117,7 +118,8 @@ internal fun CharacterMemoryCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val countLabel = stringResource(R.string.memory_count, item.count)
+                    val countLabel =
+                        pluralStringResource(R.plurals.memory_count, item.count, item.count)
                     if (item.count > 0) {
                         RpTagPill(text = countLabel)
                     } else {
@@ -283,7 +285,11 @@ internal fun ConversationMemoryCard(
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val countLabel = stringResource(R.string.memory_count, item.memoryCount)
+                    val countLabel = pluralStringResource(
+                        R.plurals.memory_count,
+                        item.memoryCount,
+                        item.memoryCount
+                    )
                     if (item.memoryCount > 0) {
                         RpTagPill(text = countLabel)
                     } else {
@@ -385,7 +391,13 @@ internal fun SingleChatGroupHeader(
             overflow = TextOverflow.Ellipsis,
         )
         if (group.totalMemoryCount > 0) {
-            RpTagPill(text = stringResource(R.string.memory_count, group.totalMemoryCount))
+            RpTagPill(
+                text = pluralStringResource(
+                    R.plurals.memory_count,
+                    group.totalMemoryCount,
+                    group.totalMemoryCount
+                )
+            )
         }
         Text(
             text = stringResource(R.string.session_group_count, group.sessions.size),

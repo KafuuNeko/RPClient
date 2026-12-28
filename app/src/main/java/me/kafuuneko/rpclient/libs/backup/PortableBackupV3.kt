@@ -165,19 +165,24 @@ internal class BackupV3Writer(
     /** 按功能写出快照，再输出尚未被功能文档接管的表。 */
     suspend fun writeAll() {
         stage("characters") { writeCharacters() }
-        stage("worldbooks") { writeWorldbooks() }
+        val loreHints = stage("worldbooks") { writeWorldbooks() }
         stage("regex scripts") { writeRegex() }
-        stage("stories") { writeStories() }
+        stage("stories") { writeStories(loreHints) }
         stage("chats") { writeChats() }
         stage("group chats") { writeGroups() }
         stage("other tables") { writeOtherTables() }
     }
 
-    /** 记录阶段开始，失败时在异常信息里带上阶段名，页面详情能直接看出卡在哪一步。 */
-    private suspend fun stage(name: String, block: suspend () -> Unit) {
+    /**
+     * 记录阶段开始，失败时在异常信息里带上阶段名，页面详情能直接看出卡在哪一步。
+     * @param name 写入日志的阶段名称。
+     * @param block 读取当前快照并写入对应文档的操作。
+     * @return 后续阶段可复用的结果。
+     */
+    private suspend fun <T> stage(name: String, block: suspend () -> T): T {
         mReport.info("Exporting $name")
         try {
-            block()
+            return block()
         } catch (error: Exception) {
             throw IllegalStateException(
                 "Export failed while writing $name: ${error.message}",
@@ -219,9 +224,15 @@ internal class BackupV3Writer(
         names.filter { it in mTables }.forEach { mOwned.add(it) }
     }
 
-    /** 从当前快照读取指定表；旧结构中不存在的表按空集合处理。 */
-    private fun rows(table: String): List<JSONObject> {
-        return if (table in mTables) BackupDatabaseCodec.readRows(mDatabase, table)
+    /**
+     * 从当前快照读取指定表；旧结构中不存在的表按空集合处理。
+     * @param table 快照表名。
+     * @param column 可选的等值筛选列。
+     * @param id 筛选列对应的主键或外键。
+     * @return 范围内已还原大字段的业务行。
+     */
+    private fun rows(table: String, column: String? = null, id: Long? = null): List<JSONObject> {
+        return if (table in mTables) BackupDatabaseCodec.readRows(mDatabase, table, column, id)
             .objects() else emptyList()
     }
 
@@ -248,8 +259,6 @@ internal class BackupV3Writer(
      */
     private fun writeCharacters() {
         own("character")
-        val books = rows("lorebooks").associateBy { it.optLong("id") }
-        val entriesByBook = rows("lorebook_entries").groupBy { it.optLong("lorebookId") }
         val scriptsByGroup = rows("regex_entries")
             .sortedWith(compareBy<JSONObject> { it.optInt("sortOrder") }.thenBy { it.optLong("rowId") })
             .groupBy { it.getLong("groupId") }
@@ -258,11 +267,18 @@ internal class BackupV3Writer(
             val id = row.optLong("id")
             item("character $id '${row.optString("name")}'") {
                 val character = entity(row, Character::class.java)
-                val bookRow = books[row.optLong("characterLorebookId")]
+                val bookRow = character.characterLorebookId.takeIf { it > 0 }
+                    ?.let { rows("lorebooks", "id", it).singleOrNull() }
                 val lorebook = bookRow?.let { entity(it, Lorebook::class.java) }
-                val entries = bookRow?.let { entriesByBook[it.optLong("id")] }.orEmpty()
-                    .sortedWith(compareBy<JSONObject> { it.optInt("order") }.thenBy { it.optLong("id") })
-                    .map { entity(it, LorebookEntry::class.java) }
+                val entries =
+                    bookRow?.let { rows("lorebook_entries", "lorebookId", it.getLong("id")) }
+                        .orEmpty()
+                        .sortedWith(compareBy<JSONObject> { it.optInt("order") }.thenBy {
+                            it.optLong(
+                                "id"
+                            )
+                        })
+                        .map { entity(it, LorebookEntry::class.java) }
                 val scripts = character.regexGroupId?.let { scriptsByGroup[it] }.orEmpty()
                     .map { entity(it, RegexScriptEntity::class.java).toDomain() }
                 val card = JSONObject(mCardMapper.toV2Json(character, lorebook, entries, scripts))
@@ -287,28 +303,43 @@ internal class BackupV3Writer(
         mReport.info("characters: ${characters.size}")
     }
 
-    /** 写出世界书及条目来源 ID，供恢复阶段回填关联。 */
-    private fun writeWorldbooks() {
+    /**
+     * 逐书写出世界书及条目来源 ID，供恢复阶段回填关联。
+     * @return 故事引用的名称和指纹，避免为生成提示再次读取归档列。
+     */
+    private fun writeWorldbooks(): Map<Long, StoryLorebookHint> {
+        val hints = mutableMapOf<Long, StoryLorebookHint>()
         own("lorebooks", "lorebook_entries")
-        // 先固定当前快照的条目集合，后续按世界书分组写出。
-        val allEntries = rows("lorebook_entries")
-        val books = rows("lorebooks")
-        books.forEach { bookRow ->
+        // 逐书释放归档，避免所有书的底稿与扩展同时驻留内存。
+        val linked =
+            rows("story_lorebook_entries").mapTo(mutableSetOf()) { it.getLong("lorebookEntryId") }
+        var entryCount = 0
+        var bookCount = 0
+        if ("lorebooks" !in mTables) return emptyMap()
+        BackupDatabaseCodec.forEachRow(mDatabase, "lorebooks") { bookRow ->
+            bookCount++
             val id = bookRow.optLong("id")
             val lorebook = entity(bookRow, Lorebook::class.java)
-            val entryRows = allEntries
-                .filter { it.optLong("lorebookId") == id }
+            val entryRows = rows("lorebook_entries", "lorebookId", id)
                 .sortedWith(compareBy<JSONObject> { it.optInt("order") }.thenBy { it.optLong("id") })
+            entryCount += entryRows.size
             val entries = entryRows.map { entity(it, LorebookEntry::class.java) }
             val doc = JSONObject(mLorebookCodec.toLorebookJson(lorebook, entries))
             // 酒馆世界书的条目键是序号；这里记录“序号 -> 条目主键”，新增或删除条目不影响其他条目。
             val entryIds = JSONObject()
             val entryCategories = JSONObject()
-            entryRows.forEachIndexed { index, row ->
+            entries.forEachIndexed { index, entry ->
                 val key = index.toString()
-                entryIds.put(key, row.optLong("id"))
+                if (entry.id in linked) {
+                    hints[entry.id] = StoryLorebookHint(
+                        lorebookName = lorebook.name,
+                        entryName = entry.name,
+                        fingerprint = storyTextHash(entry.content),
+                    )
+                }
+                entryIds.put(key, entry.id)
                 // 本地分类不属于酒馆协议，与来源 ID 使用相同条目键，保留原始分类 JSON。
-                entryCategories.put(key, row.getString("category"))
+                entryCategories.put(key, entry.category)
             }
             doc.put(
                 BackupV3.SIDECAR,
@@ -323,7 +354,8 @@ internal class BackupV3Writer(
                 doc.toString(2)
             )
         }
-        mReport.info("worldbooks: ${books.size}, entries: ${allEntries.size}")
+        mReport.info("worldbooks: $bookCount, entries: $entryCount")
+        return hints
     }
 
     /** 完整备份按组保存一次，空组和未被引用的组也保留。 */
@@ -378,8 +410,11 @@ internal class BackupV3Writer(
         writeText(file, mRegexCodec.toJson(scripts, pretty = true))
     }
 
-    /** 写出故事、分卷和章节正文，将本地修订信息及关系存入 sidecar。 */
-    private fun writeStories() {
+    /**
+     * 写出故事、分卷和章节正文，将本地修订信息及关系存入 sidecar。
+     * @param loreHints 按条目主键索引的世界书匹配提示，只包含故事引用的条目。
+     */
+    private fun writeStories(loreHints: Map<Long, StoryLorebookHint>) {
         own(
             "stories",
             "story_volumes",
@@ -389,21 +424,18 @@ internal class BackupV3Writer(
         )
         // 同一读事务内准备各级关系，正文顺序按原有排序规则确定。
         val volumeRows = rows("story_volumes")
-        val chapterRows = rows("story_chapters")
         val characterRows = rows("story_characters")
         val loreRows = rows("story_lorebook_entries")
         val characters = rows("character").associate { row ->
             row.optLong("id") to entity(row, Character::class.java)
         }
-        val lorebookEntries = rows("lorebook_entries").associateBy { it.optLong("id") }
-        val lorebooks = rows("lorebooks").associateBy { it.optLong("id") }
         val orderBy = compareBy<JSONObject> { it.optInt("sortOrder") }.thenBy { it.optLong("id") }
         val stories = rows("stories")
 
         stories.forEach { story ->
             val id = story.optLong("id")
             val volumes = volumeRows.filter { it.optLong("storyId") == id }.sortedWith(orderBy)
-            val chapters = chapterRows.filter { it.optLong("storyId") == id }.sortedWith(orderBy)
+            val chapters = rows("story_chapters", "storyId", id).sortedWith(orderBy)
             val ungrouped = chapters.filter { it.isNull("volumeId") }
             val archivedVolumes = volumes.map { volume ->
                 val inVolume = chapters.filter {
@@ -441,14 +473,7 @@ internal class BackupV3Writer(
             val lorebookHints = loreRows
                 .filter { it.optLong("storyId") == id }
                 .mapNotNull { relation ->
-                    val entry = lorebookEntries[relation.optLong("lorebookEntryId")]
-                        ?: return@mapNotNull null
-                    val book = lorebooks[entry.optLong("lorebookId")]
-                    StoryLorebookHint(
-                        lorebookName = book?.optString("name").orEmpty(),
-                        entryName = entry.optString("name"),
-                        fingerprint = storyTextHash(entry.optString("content"))
-                    )
+                    loreHints[relation.optLong("lorebookEntryId")]
                 }
             // 菜单级格式承载正文与匹配提示，本地标识另外记录。
             val archive = StoryArchive(

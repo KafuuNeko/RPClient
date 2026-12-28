@@ -1128,7 +1128,7 @@ class MultimodalImageIntegrationTest {
                 assertEquals("ok", content)
                 // 非流式正文无需额外采集，可在保存时开启；流式必须有完整的采集起点。
                 val expectedLogs = if (!stream && enableDuringRequest) 1 else 0
-                assertEquals(expectedLogs, logs.getLogOverviews(24, 50, 0).size)
+                assertEquals(expectedLogs, logs.getLogOverviews(24, 50).size)
             }
     }
 
@@ -1241,7 +1241,7 @@ class MultimodalImageIntegrationTest {
                                 .size
                                 .toLong(),
                         )
-                        val logId = logs.getLogOverviews(previewLength = 10, limit = 1, offset = 0)
+                        val logId = logs.getLogOverviews(previewLength = 10, limit = 1)
                             .single().id
                         assertFalse(logs.getRequestJson(logId)!!.contains(encoded))
                         assertTrue(

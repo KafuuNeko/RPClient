@@ -187,6 +187,7 @@
     <string name="token_usage_source_format">輸入：%1$s · 輸出：%2$s</string>
     <string name="token_usage_tokenizer">Tokenizer：%1$s</string>
     <string name="token_usage_host">Host：%1$s (%2$s)</string>
+    <string name="request_log_mode_line">%1$s · %2$s · %3$s</string>
     <string name="token_usage_stream">串流</string>
     <string name="token_usage_once">單次</string>
     <string name="token_usage_cached_input">快取讀取 %1$s</string>
@@ -1597,7 +1598,9 @@
 
     <string name="memory_center">角色記憶管理</string>
     <string name="memory_editor">管理記憶</string>
-    <string name="memory_count">%1$d 條記憶</string>
+    <plurals name="memory_count">
+        <item quantity="other">%1$d 條記憶</item>
+    </plurals>
     <string name="memory_limits">一般回覆召回額度</string>
     <string name="memory_max_items">最多筆數</string>
     <string name="memory_max_items_helper">範圍 0–100 · 0 表示關閉召回</string>
@@ -1785,8 +1788,12 @@
     <string name="agent_tool_write_proposed">待核驗</string>
     <string name="agent_tool_write_committed">已儲存</string>
     <string name="agent_task_running_tool">正在呼叫 · %1$s</string>
-    <string name="agent_task_completed_tools">Agent · 呼叫 %1$d 次工具</string>
-    <string name="agent_task_completed_no_tools">Agent · %1$d 次請求</string>
+    <plurals name="agent_task_completed_tools">
+        <item quantity="other">Agent · 呼叫 %1$d 次工具</item>
+    </plurals>
+    <plurals name="agent_task_completed_no_tools">
+        <item quantity="other">Agent · %1$d 次請求</item>
+    </plurals>
     <string name="agent_select_all_tools">全選</string>
     <string name="agent_clear_all_tools">全不選</string>
     <string name="agent_default_enabled_title">預設啟用 Agent</string>
@@ -2224,7 +2231,9 @@
     <string name="regex_macro_escaped">跳脫特殊字元</string>
     <string name="regex_saved_chain">測試已儲存的設定</string>
     <string name="regex_story_test">僅新續寫會寫入正文，手動編輯和推理不執行正則。</string>
-    <string name="regex_global_size">%1$d 條規則 · 所有對話生效</string>
+    <plurals name="regex_global_size">
+        <item quantity="other">%1$d 條規則 · 所有對話生效</item>
+    </plurals>
     <string name="regex_references">角色 %1$d · 預設 %2$d · 對話、群聊與故事 %3$d</string>
     <string name="regex_preset_hint">啟用此預設時會自動執行所選組。</string>
     <string name="regex_stream_title">串流顯示時套用正則</string>
@@ -2269,7 +2278,9 @@
     <string name="regex_auth_reset_notice">已更換綁定組，原授權已自動重設。確認規則安全後請重新開啟上方開關。</string>
     <string name="regex_choose_destination">目標正則組</string>
     <string name="regex_import_new_group_desc">為本次匯入建立獨立的新正則組</string>
-    <string name="regex_import_preview_title">預檢通過：共 %1$d 條腳本</string>
+    <plurals name="regex_import_preview_title">
+        <item quantity="other">預檢通過：共 %1$d 條腳本</item>
+    </plurals>
     <string name="regex_live_test">即時測試</string>
     <string name="regex_live_test_output">即時結果</string>
     <string name="regex_live_test_placeholder">貼上範例訊息文字，修改正則時將即時預覽效果…</string>

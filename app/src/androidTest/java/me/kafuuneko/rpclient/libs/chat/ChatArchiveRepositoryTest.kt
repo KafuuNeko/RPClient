@@ -34,6 +34,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -90,24 +91,71 @@ class ChatArchiveRepositoryTest {
         directory.deleteRecursively()
     }
 
+    private fun chatRepository() = ChatRepository(
+        mAppDatabase = database,
+        mMemory = MemoryRepository(database),
+        mPersonas = UserPersonaRepository(database, files),
+        mGson = Gson(),
+        mImages = MessageImageRepository(
+            mDatabase = database,
+            mFiles = files,
+        ),
+        mScenes = SceneStateRepository(
+            database,
+            AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+        ),
+    )
+
+    /** 外部消息超过本机新图上限时应能编辑原文和重排原图，不能重复引用同一附件。 */
+    @Test
+    fun importedImagesAboveUploadLimitRemainEditable(): Unit = runBlocking {
+        val chats = chatRepository()
+        val bytes = imageBytes(Bitmap.CompressFormat.PNG)
+        val image = ChatArchiveImage("image/png", Base64.getEncoder().encodeToString(bytes))
+        val imported = repository.saveImport(
+            archive = archive().copy(
+                messages = listOf(
+                    ChatArchiveMessage(
+                        createTime = 1_000,
+                        role = ChatArchiveMessageRole.User,
+                        content = "before",
+                        images = List(5) { image },
+                    )
+                ),
+                summary = null,
+            ),
+            characterId = characterId,
+        )
+        // 相同字节在导入时产生独立所有权，正文编辑不能重建或丢弃其中任一引用。
+        val message = chats.getAllChatMessagesBySessionId(imported.sessionId).single()
+        val originals = chats.getMessagesWithImages(listOf(message.id)).single().images
+        val inputs = originals.map { MessageImageInput.Existing(it.image.imageUuid) }
+        assertEquals(5, inputs.size)
+        val saved = chats.editMessageWithImages(imported.sessionId, message.id, "after", inputs)
+        assertEquals(originals, saved.images)
+        val reversed =
+            chats.editMessageWithImages(imported.sessionId, message.id, "after", inputs.reversed())
+        assertEquals(inputs.reversed().map { it.uuid }, reversed.images.map { it.image.imageUuid })
+        val error = runCatching {
+            chats.editMessageWithImages(
+                imported.sessionId,
+                message.id,
+                "invalid",
+                inputs + inputs.first()
+            )
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertEquals(
+            "after",
+            chats.getAllChatMessagesBySessionId(imported.sessionId).single().content
+        )
+    }
+
     /** 导入图片后分支保留角色及附件顺序，任一侧删除都不能破坏另一侧的共享文件。 */
     @Test
     fun importedImagesBranchWithIndependentReferencesForEveryRole() = runBlocking {
         val bytes = imageBytes(Bitmap.CompressFormat.PNG)
-        val chats = ChatRepository(
-            mAppDatabase = database,
-            mMemory = MemoryRepository(database),
-            mPersonas = UserPersonaRepository(database, files),
-            mGson = Gson(),
-            mImages = MessageImageRepository(
-                mDatabase = database,
-                mFiles = files,
-            ),
-            mScenes = SceneStateRepository(
-                database,
-                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
-            ),
-        )
+        val chats = chatRepository()
         for (role in ChatArchiveMessageRole.entries) for (deleteSourceFirst in listOf(
             true,
             false

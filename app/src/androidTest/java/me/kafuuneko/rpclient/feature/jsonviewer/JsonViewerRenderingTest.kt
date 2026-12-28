@@ -316,7 +316,9 @@ class JsonViewerRenderingTest {
         val sample = RequestLogItem(
             id = 1L,
             title = "Sample / model",
-            subtitle = "10-24 12:00:00 · stream",
+            createTime = 0L,
+            protocolName = "OpenAICompatible",
+            isStreaming = true,
             requestPreview = """{"model":"sample","stream":true}""",
             responsePreview = """{"content":"Synthetic response"}""",
         )

@@ -14,6 +14,39 @@ import org.junit.Test
 class LorebookCodecTest {
     private val codec = LorebookCodec(Gson())
 
+    /** 跨格式导出后，两个协议的关键词都反映最新编辑，同时保留未知扩展。 */
+    @Test
+    fun editedKeywordsReplaceAliasesInBothDirections() {
+        val draft = codec.parseLorebook(
+            """{"name":"Book","entries":{"0":{"key":["old"],"keysecondary":["removed"],"extensions":{"extra":true}}}}"""
+        )
+        val mapper = CharacterCardMapper(Gson())
+        val character = mapper.parseCharacter("""{"name":"Alice","first_mes":"Hello"}""").character
+        val updated =
+            draft.entries.single().copy(keywords = """["new"]""", secondaryKeywords = "[]")
+        val json = mapper.toV2Json(character, draft.lorebook, listOf(updated))
+        val card = JsonParser.parseString(json).asJsonObject.getAsJsonObject("data")
+            .getAsJsonObject("character_book")
+        val embedded = card.getAsJsonArray("entries").single().asJsonObject
+        assertEquals("new", embedded.getAsJsonArray("key").single().asString)
+        assertEquals(0, embedded.getAsJsonArray("keysecondary").size())
+
+        // 再从角色卡回到独立格式，清空主词、替换次词。
+        val imported = requireNotNull(mapper.parseCharacter(json).embeddedLorebook)
+        val changed =
+            imported.entries.single().copy(keywords = "[]", secondaryKeywords = """["second"]""")
+        val book = JsonParser.parseString(
+            codec.toLorebookJson(
+                imported.lorebook,
+                listOf(changed)
+            )
+        ).asJsonObject
+        val entry = book.getAsJsonObject("entries").getAsJsonObject("0")
+        assertEquals(0, entry.getAsJsonArray("keys").size())
+        assertEquals("second", entry.getAsJsonArray("secondary_keys").single().asString)
+        assertTrue(entry.getAsJsonObject("extensions")["extra"].asBoolean)
+    }
+
     /** 清空高级设置后，独立世界书和角色卡内嵌世界书都不能复活历史值。 */
     @Test
     fun clearedOptionsOverrideHistoricalFieldsInBothWorldbookFormats() {

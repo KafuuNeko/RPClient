@@ -23,6 +23,7 @@ import me.kafuuneko.rpclient.feature.chat.ChatViewModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatDialogState
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiIntent
+import me.kafuuneko.rpclient.feature.chat.presentation.ChatPage
 import me.kafuuneko.rpclient.feature.chat.presentation.ChatUiState
 import me.kafuuneko.rpclient.feature.groupchat.GroupChatViewModel
 import me.kafuuneko.rpclient.feature.groupchat.model.GroupChatGenerationState
@@ -461,6 +462,95 @@ class AgentConversationFlowTest {
             } finally {
                 mKoin.get<AgentRunManager>().stop(conversation)
                 mChats.deleteSession(id)
+            }
+        }
+    }
+
+    /** 设置页续写在返回正文前就应退出设置，不能继续改动已使用的正则授权。 */
+    @Test
+    fun continuingFromSettingsLeavesSettingsBeforeTheReplyArrives(): Unit = runBlocking {
+        val release = CountDownLatch(1)
+        AgentHttpServer { _, _ ->
+            check(release.await(20, TimeUnit.SECONDS))
+            AgentHttpServer.Reply(groupReply("continued"))
+        }.use { fixture ->
+            configure(fixture)
+            val session = mChats.createSession(
+                characterId = mCharacter,
+                title = "Settings",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            try {
+                mChats.createMessage(session, ChatMessage.Source.Char, "Previous")
+                withModel(::ChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                    vm.emit(ChatUiIntent.Init(session.toString()))
+                    withTimeout(15_000) { states.first() }
+                    vm.emit(ChatUiIntent.OpenChatSettings)
+                    withTimeout(15_000) { states.first { it.page == ChatPage.Settings } }
+                    // 阻塞服务端响应，避免请求已结束后才观察到会话页。
+                    vm.emit(ChatUiIntent.ContinueLast)
+                    val active = withTimeout(15_000) {
+                        states.first { it.conversationState.generationState == ChatGenerationState.Requesting }
+                    }
+                    assertEquals(ChatPage.Conversation, active.page)
+                    release.countDown()
+                    withTimeout(15_000) { states.first { it.conversationState.generationState == ChatGenerationState.Idle } }
+                    assertEquals(1, fixture.requests.size)
+                }
+            } finally {
+                release.countDown()
+                mChats.deleteSession(session)
+            }
+        }
+    }
+
+    /** 指定成员发言被拒绝时，保留原提问，不能先撤销任务再检查工具能力。 */
+    @Test
+    fun rejectedGroupSpeakerLeavesOriginalQuestionActive(): Unit = runBlocking {
+        server().use { fixture ->
+            configure(fixture)
+            createReplyGroup()
+            val conversation = ConversationRef.Group(mGroup)
+            val models = mKoin.get<LLMRepository>()
+            val original = requireNotNull(models.getProviderById(mProvider))
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                withTimeout(15_000) { states.first() }
+                vm.emit(GroupChatUiIntent.ChangeInputDraft("Ask me."))
+                vm.emit(GroupChatUiIntent.SendMessage)
+                val waiting = withTimeout(15_000) {
+                    states.first {
+                        it.agentState.question != null && !it.agentState.running &&
+                            it.conversationState.generationState == GroupChatGenerationState.Idle
+                    }
+                }
+                // 等待实际的准入失败事件，防止误读意图尚未执行时的旧任务。
+                models.saveProvider(original.copy(toolCallingSetting = ToolCallingSetting.Disabled))
+                withTimeout(15_000) {
+                    val failure = async(start = CoroutineStart.UNDISPATCHED) {
+                        vm.viewEventFlow.first { wrapper ->
+                            var rejected = false
+                            wrapper.consumeIfNotHandled {
+                                rejected = it is AppViewEvent.PopupToastMessage ||
+                                    it is AppViewEvent.PopupToastMessageByResId
+                            }
+                            rejected
+                        }
+                    }
+                    vm.emit(GroupChatUiIntent.SelectSpeaker(mOtherCharacter))
+                    failure.await()
+                }
+                assertEquals(
+                    requireNotNull(waiting.agentState.question).runId,
+                    mRuns.active(conversation)?.id
+                )
+                assertEquals(1, fixture.requests.size)
+                models.saveProvider(original)
+                mKoin.get<AgentRunManager>().stop(conversation)
             }
         }
     }

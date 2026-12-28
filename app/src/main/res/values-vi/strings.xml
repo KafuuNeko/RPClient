@@ -187,6 +187,7 @@
     <string name="token_usage_source_format">Đầu vào: %1$s · Đầu ra: %2$s</string>
     <string name="token_usage_tokenizer">Tokenizer: %1$s</string>
     <string name="token_usage_host">Host: %1$s (%2$s)</string>
+    <string name="request_log_mode_line">%1$s · %2$s · %3$s</string>
     <string name="token_usage_stream">Luồng</string>
     <string name="token_usage_once">Một lần</string>
     <string name="token_usage_cached_input">Đọc bộ nhớ đệm %1$s</string>
@@ -1604,7 +1605,9 @@ Thất bại: %2$d</string>
 
     <string name="memory_center">Ký ức nhân vật</string>
     <string name="memory_editor">Quản lý ký ức</string>
-    <string name="memory_count">%1$d ký ức</string>
+    <plurals name="memory_count">
+        <item quantity="other">%1$d ký ức</item>
+    </plurals>
     <string name="memory_limits">Giới hạn ký ức cho trả lời thường</string>
     <string name="memory_max_items">Số ký ức tối đa</string>
     <string name="memory_max_items_helper">Phạm vi 0–100 · 0 để tắt gọi lại</string>
@@ -1792,8 +1795,12 @@ Thất bại: %2$d</string>
     <string name="agent_tool_write_proposed">Chờ xác minh</string>
     <string name="agent_tool_write_committed">Đã lưu</string>
     <string name="agent_task_running_tool">Đang gọi · %1$s</string>
-    <string name="agent_task_completed_tools">Agent · %1$d lần gọi công cụ</string>
-    <string name="agent_task_completed_no_tools">Agent · %1$d yêu cầu</string>
+    <plurals name="agent_task_completed_tools">
+        <item quantity="other">Agent · %1$d lần gọi công cụ</item>
+    </plurals>
+    <plurals name="agent_task_completed_no_tools">
+        <item quantity="other">Agent · %1$d yêu cầu</item>
+    </plurals>
     <string name="agent_select_all_tools">Chọn tất cả</string>
     <string name="agent_clear_all_tools">Bỏ chọn tất cả</string>
     <string name="agent_default_enabled_title">Mặc định bật Agent</string>
@@ -2231,7 +2238,9 @@ Thất bại: %2$d</string>
     <string name="regex_macro_escaped">Thoát ký tự đặc biệt</string>
     <string name="regex_saved_chain">Thử cài đặt đã lưu</string>
     <string name="regex_story_test">Chỉ phần viết tiếp mới thay đổi nội dung. Bỏ qua chỉnh sửa thủ công và suy luận.</string>
-    <string name="regex_global_size">%1$d tập lệnh · Mọi cuộc trò chuyện</string>
+    <plurals name="regex_global_size">
+        <item quantity="other">%1$d tập lệnh · Mọi cuộc trò chuyện</item>
+    </plurals>
     <string name="regex_references">Nhân vật %1$d · Cài sẵn %2$d · Trò chuyện và truyện %3$d</string>
     <string name="regex_preset_hint">Nhóm đã chọn sẽ chạy khi bật cài đặt sẵn này.</string>
     <string name="regex_stream_title">Áp dụng regex khi truyền phát</string>
@@ -2276,7 +2285,9 @@ Thất bại: %2$d</string>
     <string name="regex_auth_reset_notice">Đã đổi nhóm gắn nên quyền đã đặt lại. Hãy bật lại ở trên nếu bạn tin cậy các quy tắc này.</string>
     <string name="regex_choose_destination">Nhóm đích</string>
     <string name="regex_import_new_group_desc">Tạo một nhóm riêng cho các kịch bản này</string>
-    <string name="regex_import_preview_title">Sẵn sàng nhập %1$d kịch bản</string>
+    <plurals name="regex_import_preview_title">
+        <item quantity="other">Sẵn sàng nhập %1$d kịch bản</item>
+    </plurals>
     <string name="regex_live_test">Thử trực tiếp</string>
     <string name="regex_live_test_output">Xem trước kết quả</string>
     <string name="regex_live_test_placeholder">Dán văn bản mẫu vào đây...</string>

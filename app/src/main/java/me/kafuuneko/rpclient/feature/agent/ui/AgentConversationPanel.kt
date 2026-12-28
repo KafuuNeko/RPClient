@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -465,12 +466,14 @@ private fun agentTaskHeaderSummary(task: AgentTaskItem): String {
     }
     if (task.runState == AgentRunState.Completed) {
         return if (task.toolCalls > 0) {
-            stringResource(R.string.agent_task_completed_tools, task.toolCalls)
-        } else {
-            stringResource(
-                R.string.agent_task_completed_no_tools,
-                task.modelRequests.coerceAtLeast(1)
+            pluralStringResource(
+                R.plurals.agent_task_completed_tools,
+                task.toolCalls,
+                task.toolCalls
             )
+        } else {
+            val requests = task.modelRequests.coerceAtLeast(1)
+            pluralStringResource(R.plurals.agent_task_completed_no_tools, requests, requests)
         }
     }
     return stringResource(

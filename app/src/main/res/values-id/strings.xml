@@ -187,6 +187,7 @@
     <string name="token_usage_source_format">Input: %1$s · Output: %2$s</string>
     <string name="token_usage_tokenizer">Tokenizer: %1$s</string>
     <string name="token_usage_host">Host: %1$s (%2$s)</string>
+    <string name="request_log_mode_line">%1$s · %2$s · %3$s</string>
     <string name="token_usage_stream">Streaming</string>
     <string name="token_usage_once">Sekali</string>
     <string name="token_usage_cached_input">Pembacaan cache %1$s</string>
@@ -1604,7 +1605,9 @@ Gagal: %2$d</string>
 
     <string name="memory_center">Memori karakter</string>
     <string name="memory_editor">Kelola memori</string>
-    <string name="memory_count">%1$d memori</string>
+    <plurals name="memory_count">
+        <item quantity="other">%1$d memori</item>
+    </plurals>
     <string name="memory_limits">Batas memori balasan biasa</string>
     <string name="memory_max_items">Memori maksimum</string>
     <string name="memory_max_items_helper">Rentang 0–100 · 0 menonaktifkan pemanggilan</string>
@@ -1792,8 +1795,12 @@ Gagal: %2$d</string>
     <string name="agent_tool_write_proposed">Diusulkan</string>
     <string name="agent_tool_write_committed">Tersimpan</string>
     <string name="agent_task_running_tool">Menjalankan · %1$s</string>
-    <string name="agent_task_completed_tools">Agent · %1$d panggilan alat</string>
-    <string name="agent_task_completed_no_tools">Agent · %1$d permintaan</string>
+    <plurals name="agent_task_completed_tools">
+        <item quantity="other">Agent · %1$d panggilan alat</item>
+    </plurals>
+    <plurals name="agent_task_completed_no_tools">
+        <item quantity="other">Agent · %1$d permintaan</item>
+    </plurals>
     <string name="agent_select_all_tools">Pilih semua</string>
     <string name="agent_clear_all_tools">Hapus semua</string>
     <string name="agent_default_enabled_title">Aktifkan Agent default</string>
@@ -2231,7 +2238,9 @@ Gagal: %2$d</string>
     <string name="regex_macro_escaped">Escape karakter khusus</string>
     <string name="regex_saved_chain">Uji pengaturan tersimpan</string>
     <string name="regex_story_test">Hanya kelanjutan baru yang mengubah cerita. Edit manual dan penalaran tidak diproses.</string>
-    <string name="regex_global_size">%1$d skrip · Semua obrolan</string>
+    <plurals name="regex_global_size">
+        <item quantity="other">%1$d skrip · Semua obrolan</item>
+    </plurals>
     <string name="regex_references">Karakter %1$d · Preset %2$d · Obrolan dan cerita %3$d</string>
     <string name="regex_preset_hint">Grup yang dipilih berjalan saat preset ini aktif.</string>
     <string name="regex_stream_title">Terapkan regex saat streaming</string>
@@ -2276,7 +2285,9 @@ Gagal: %2$d</string>
     <string name="regex_auth_reset_notice">Ikatan berubah. Izin direset—aktifkan kembali di atas jika Anda memercayai skrip ini.</string>
     <string name="regex_choose_destination">Grup tujuan</string>
     <string name="regex_import_new_group_desc">Buat grup terpisah untuk skrip ini</string>
-    <string name="regex_import_preview_title">Siap mengimpor %1$d skrip</string>
+    <plurals name="regex_import_preview_title">
+        <item quantity="other">Siap mengimpor %1$d skrip</item>
+    </plurals>
     <string name="regex_live_test">Uji langsung</string>
     <string name="regex_live_test_output">Pratinjau hasil</string>
     <string name="regex_live_test_placeholder">Tempel teks contoh di sini...</string>

@@ -8,10 +8,8 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonSyntaxException
 import com.google.gson.Strictness
 import me.kafuuneko.rpclient.libs.character.vectorStrategy
-import me.kafuuneko.rpclient.libs.room.ChunkSource
-import okio.buffer
-
-private const val CHUNK_BYTES = 256 * 1024
+import me.kafuuneko.rpclient.libs.room.TEXT_CHUNK_BYTES
+import me.kafuuneko.rpclient.libs.room.chunkedTextReader
 
 /**
  * v6 → v7 在 Room 创建同版本的其他业务表和策略列后，显式回填导入标记。
@@ -35,8 +33,8 @@ class WorldBookVectorMigration : AutoMigrationSpec {
             db.query(
                 """
                 SELECT id,
-                       substr(CAST(rawJson AS BLOB), 1, $CHUNK_BYTES),
-                       substr(CAST(extensionsJson AS BLOB), 1, $CHUNK_BYTES)
+                       substr(CAST(rawJson AS BLOB), 1, $TEXT_CHUNK_BYTES),
+                       substr(CAST(extensionsJson AS BLOB), 1, $TEXT_CHUNK_BYTES)
                 FROM lorebook_entries WHERE id > ? AND constant = 0 ORDER BY id LIMIT 128
                 """.trimIndent(),
                 arrayOf(last),
@@ -95,27 +93,19 @@ class WorldBookVectorMigration : AutoMigrationSpec {
         first: ByteArray?,
     ): JsonObject? {
         if (first == null) return null
-        if (first.size < CHUNK_BYTES) {
+        if (first.size < TEXT_CHUNK_BYTES) {
             return mJson.fromJson(first.decodeToString(), JsonObject::class.java)
         }
 
-        // SQLite 的 substr 偏移从 1 开始，长度恰好为整块时还需读取一次空切片。
-        var exhausted = false
-        val source = ChunkSource { index ->
-            if (index == 0) return@ChunkSource first
-            if (exhausted) return@ChunkSource null
+        // 与编辑、导出共用分块边界，序列化格式仍按升级时的严格规则解析。
+        return chunkedTextReader(first) { start ->
             query(
-                "SELECT substr(CAST($column AS BLOB), ?, $CHUNK_BYTES) FROM lorebook_entries WHERE id = ?",
-                arrayOf<Any>(index * CHUNK_BYTES + 1, id),
+                "SELECT substr(CAST($column AS BLOB), ?, $TEXT_CHUNK_BYTES) FROM lorebook_entries WHERE id = ?",
+                arrayOf<Any>(start, id),
             ).use { part ->
                 check(part.moveToFirst())
-                val bytes = part.getBlob(0)
-                exhausted = bytes == null || bytes.size < CHUNK_BYTES
-                bytes?.takeIf { it.isNotEmpty() }
+                part.getBlob(0)
             }
-        }
-        // 沿用完整的严格校验，避免跳过损坏的第三方字段后误开启策略。
-        return source.buffer().inputStream().reader()
-            .use { mJson.fromJson(it, JsonObject::class.java) }
+        }.use { mJson.fromJson(it, JsonObject::class.java) }
     }
 }

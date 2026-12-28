@@ -1485,7 +1485,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
         return MainHomeState(
             resourceState = MainHomeResourceState(
                 totalCharacters = characters.size,
-                totalWorldBooks = mLorebookRepository.getAllLorebooks().size,
+                totalWorldBooks = mLorebookRepository.getBookSummaries().size,
             ),
             recentState = MainHomeRecentState.RecentContent(
                 selectedContentTab = mLastContentTab,
@@ -1517,7 +1517,7 @@ class MainViewModel : CoreViewModelWithEvent<MainUiIntent, MainUiState>(
     private suspend fun buildRecentCharactersState(): MainHomeState = MainHomeState(
         resourceState = MainHomeResourceState(
             totalCharacters = mCharacterRepository.countCharacters(),
-            totalWorldBooks = mLorebookRepository.getAllLorebooks().size,
+            totalWorldBooks = mLorebookRepository.getBookSummaries().size,
         ),
         recentState = MainHomeRecentState.RecentCharacters(
             characters = mCharacterRepository.getRecentCharacters().map { it.toUiModel() }),

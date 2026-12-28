@@ -145,7 +145,7 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
         if (!isStateOf<CharacterEditUiState.None>()) return
         // 在 IO 线程并发查询候选世界书列表与提供商列表
         val (lorebooks, providers) = withContext(Dispatchers.IO) {
-            mLorebookRepository.getAllLorebooks() to mLLMRepository.getAllProviders()
+            mLorebookRepository.getBookSummaries() to mLLMRepository.getAllProviders()
         }
         // 若传入角色 ID 则查询角色实体详情
         val character = intent.characterId?.let { id ->
@@ -212,7 +212,7 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
         val currentId = getOrNull<CharacterEditUiState.Normal>()?.form?.id ?: 0L
         val (lorebooks, providers, regexSummary) = withContext(Dispatchers.IO) {
             Triple(
-                mLorebookRepository.getAllLorebooks(),
+                mLorebookRepository.getBookSummaries(),
                 mLLMRepository.getAllProviders(),
                 if (currentId > 0L) {
                     mRegexRepository.summary(RegexDestination(RegexOwnerType.Character, currentId))
@@ -640,7 +640,7 @@ class CharacterEditViewModel : CoreViewModelWithEvent<CharacterEditUiIntent, Cha
             .takeIf { it != 0L }
             ?.let { lorebookId ->
                 withContext(Dispatchers.IO) {
-                    mLorebookRepository.getLorebookById(lorebookId)
+                    mLorebookRepository.getBookSummary(lorebookId)
                 }
             }
         uiState.copy(

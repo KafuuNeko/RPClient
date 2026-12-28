@@ -451,7 +451,7 @@ class WorldBookListViewModel : CoreViewModelWithEvent<WorldBookListUiIntent, Wor
         val generation = ++mRefreshGeneration
         val items = withContext(Dispatchers.IO) {
             val counts = mLorebookRepository.getLorebookEntryCounts()
-            mLorebookRepository.getAllLorebooks().map { book ->
+            mLorebookRepository.getBookSummaries().map { book ->
                 WorldBookListItem.from(book, counts[book.id] ?: 0)
             }
         }

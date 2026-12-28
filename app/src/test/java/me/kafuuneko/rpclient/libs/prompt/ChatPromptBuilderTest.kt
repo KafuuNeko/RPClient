@@ -405,6 +405,36 @@ class ChatPromptBuilderTest {
         assertTrue(second.request.messages.any { it.content.contains("regexed lore") })
     }
 
+    /** 示例位置的解析消息和原文都推进冷却，续写跳过的主提示出口不推进。 */
+    @Test
+    fun onlyIncludedExamplesAndOutletsEnterCooldown() {
+        val entries = listOf(
+            lorebookEntry(91L, 100, 0, "Char: BEFORE_LORE", LorebookEntry.POSITION_EXAMPLE_TOP),
+            lorebookEntry(92L, 100, 0, "AFTER_LORE", LorebookEntry.POSITION_EXAMPLE_BOTTOM),
+            lorebookEntry(93L, 100, 0, "OUTLET_LORE", LorebookEntry.POSITION_OUTLET, "rules"),
+        ).map { it.copy(cooldown = 5) }
+        val input = context(
+            character = context().character.copy(systemPrompt = "{{outlet::rules}}"),
+            entries = entries,
+            generationMode = PromptGenerationMode.Continue,
+        )
+        val first = builder.buildWithMetadata(context = input)
+        val text = first.request.messages.joinToString { it.content }
+        assertTrue(text.contains("BEFORE_LORE") && text.contains("AFTER_LORE"))
+        assertFalse(text.contains("OUTLET_LORE"))
+
+        // 普通回复重新包含主提示，只应取回上一轮没有使用的出口。
+        val next = builder.buildWithMetadata(
+            context = input.copy(
+                session = input.session.copy(worldInfoStateJson = first.worldInfoStateJson),
+                generationMode = PromptGenerationMode.Normal,
+            )
+        )
+        val second = next.request.messages.joinToString { it.content }
+        assertFalse(second.contains("BEFORE_LORE") || second.contains("AFTER_LORE"))
+        assertTrue(second.contains("OUTLET_LORE"))
+    }
+
     @Test
     fun disabledWorldInfoExamplesDoNotConsumeBudgetOrAdvanceState() {
         val example = lorebookEntry(

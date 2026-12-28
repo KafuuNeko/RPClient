@@ -14,6 +14,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.room.RequestLogDatabase
+import me.kafuuneko.rpclient.libs.room.entity.LLMRequestLog
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,6 +48,33 @@ class LLMRequestLogRepositoryTest {
         AppModel.debugLogAutoPruneEnabled = previousAutoPrune
     }
 
+    /** 同毫秒页边界与后台新日志并存时，不能重复或跳过旧记录。 */
+    @Test
+    fun insertsBetweenPagesDoNotShiftTheLastVisibleLog() = runBlocking {
+        val log = LLMRequestLog(
+            createTime = 10L,
+            providerName = "fixture",
+            providerType = LLMProviderType.Custom,
+            protocol = LLMProviderProtocol.OpenAICompatible,
+            model = "model",
+            isStreaming = false,
+            requestJson = "{}",
+            responseJson = "{}",
+        )
+        val dao = database.getLLMRequestLogDao()
+        val ids = dao.insertOrReplaceAll(listOf(log.copy(createTime = 9L), log, log, log))
+        val first = repository.getLogOverviews(previewLength = 8, limit = 2)
+        // 新记录比已显示页更新，继续滚动只应读到其余旧日志。
+        dao.insertOrReplace(log.copy(createTime = 11L))
+        val last = first.last()
+        val next = repository.getLogOverviews(
+            previewLength = 8,
+            limit = 2,
+            before = RequestLogBoundary(createTime = last.createTime, id = last.id),
+        )
+        assertEquals(ids.reversed(), (first + next).map { it.id })
+    }
+
     @Test
     fun saveReadAndDelete_persistsRawRequestAndResponse() = runBlocking {
         val sentinel = "PRIVATE_SENTINEL_92f1"
@@ -66,7 +94,7 @@ class LLMRequestLogRepositoryTest {
             responseJson = responseJson,
         )
 
-        val logs = repository.getLogOverviews(previewLength = 24, limit = 50, offset = 0)
+        val logs = repository.getLogOverviews(previewLength = 24, limit = 50)
         assertTrue(id > 0)
         assertEquals(1, logs.size)
         assertEquals(requestJson.take(24), logs.single().requestPreview)
@@ -75,7 +103,7 @@ class LLMRequestLogRepositoryTest {
         assertEquals(responseJson, repository.getResponseJson(id))
 
         repository.deleteAll()
-        assertTrue(repository.getLogOverviews(previewLength = 24, limit = 50, offset = 0).isEmpty())
+        assertTrue(repository.getLogOverviews(previewLength = 24, limit = 50).isEmpty())
         assertEquals(null, repository.getRequestJson(id))
         assertEquals(null, repository.getResponseJson(id))
     }
@@ -99,7 +127,7 @@ class LLMRequestLogRepositoryTest {
         )
 
         assertEquals(0L, id)
-        assertTrue(repository.getLogOverviews(previewLength = 24, limit = 50, offset = 0).isEmpty())
+        assertTrue(repository.getLogOverviews(previewLength = 24, limit = 50).isEmpty())
     }
 
     /** 普通模式不求值日志正文，已取消的调用也不能进入挂起的收尾阶段。 */
@@ -127,7 +155,7 @@ class LLMRequestLogRepositoryTest {
         job.join()
         assertTrue(returned)
         assertEquals(false, serialized)
-        assertTrue(repository.getLogOverviews(previewLength = 24, limit = 50, offset = 0).isEmpty())
+        assertTrue(repository.getLogOverviews(previewLength = 24, limit = 50).isEmpty())
     }
 
     /** 调试开启时仍能在取消后的收尾阶段求值并保存已采集正文。 */
@@ -150,7 +178,7 @@ class LLMRequestLogRepositoryTest {
             })
         }
         job.join()
-        val saved = repository.getLogOverviews(previewLength = 24, limit = 50, offset = 0).single()
+        val saved = repository.getLogOverviews(previewLength = 24, limit = 50).single()
         assertEquals(1, serializations)
         assertEquals("[{\"content\":\"partial\"}]", repository.getResponseJson(saved.id))
     }
@@ -171,7 +199,7 @@ class LLMRequestLogRepositoryTest {
         val id = repository.saveLog(provider, "model", false, request, request)
         assertEquals(request, repository.getRequestJson(id))
         assertEquals(request, repository.getResponseJson(id))
-        val preview = repository.getLogOverviews(previewLength = 16, limit = 1, offset = 0).single()
+        val preview = repository.getLogOverviews(previewLength = 16, limit = 1).single()
         val prefix = request.substring(0, request.offsetByCodePoints(0, 16))
         assertEquals(prefix, preview.requestPreview)
         assertEquals(prefix, preview.responsePreview)
@@ -214,7 +242,7 @@ class LLMRequestLogRepositoryTest {
             )
         }
         val overviews =
-            repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
+            repository.getLogOverviews(previewLength = 64, limit = total + 10)
         assertEquals(LLMRequestLogRepository.MAX_RETAINED_LOGS, overviews.size)
         // 最早的 5 条应被淘汰，最新写入的 150 条保持倒序存在。
         assertEquals(
@@ -240,7 +268,7 @@ class LLMRequestLogRepositoryTest {
         }
         assertEquals(0, repository.pruneOldLogsIfEnabled())
         val overviews =
-            repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
+            repository.getLogOverviews(previewLength = 64, limit = total + 10)
         assertEquals(total, overviews.size)
     }
 
@@ -262,7 +290,7 @@ class LLMRequestLogRepositoryTest {
         AppModel.debugLogAutoPruneEnabled = true
         val deletedCount = repository.pruneOldLogsIfEnabled()
         val overviews =
-            repository.getLogOverviews(previewLength = 64, limit = total + 10, offset = 0)
+            repository.getLogOverviews(previewLength = 64, limit = total + 10)
         assertEquals(5, deletedCount)
         assertEquals(LLMRequestLogRepository.MAX_RETAINED_LOGS, overviews.size)
         assertEquals(

@@ -2241,7 +2241,14 @@ class AgentRuntimeIntegrationTest {
     fun characterLoreFollowsSingleSelectionAndGroupSpeaker(): Unit = runBlocking {
         val book = mDatabase.getLorebookDao().insertOrReplace(Lorebook(name = "Castle"))
         val entries = mDatabase.getLorebookEntryDao()
-        val gate = entries.insertOrReplace(lore(book, "Castle gate"))
+        // 两列同时保存同一扩展，整行超过窗口，工具仅能依赖可见范围内的运行字段。
+        val extra = """{"thirdParty":"${"x".repeat(1_230_000)}"}"""
+        val gate = entries.insertOrReplace(
+            lore(book, "Castle gate").copy(
+                extensionsJson = extra,
+                rawJson = """{"extensions":$extra}"""
+            )
+        )
         val heir = entries.insertOrReplace(lore(book, "Hidden heir"))
         val characters = mDatabase.getCharacterDao()
         val speaker = requireNotNull(characters.getCharacterById(mCharacterId))

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
+import me.kafuuneko.rpclient.libs.llm.LLMResponseException
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
 import me.kafuuneko.rpclient.libs.llm.requireNonEmptyContent
 import org.junit.Assert.assertEquals
@@ -13,6 +14,32 @@ import org.junit.Test
 
 /** 验证 OpenAI Compatible、Anthropic 与 Gemini 旧流式解析器保留纯换行与纯空白增量。 */
 class StreamPartParserTest {
+    /** 先收到正文也不能把显式错误当作正常结束，缺少结束标记本身仍允许。 */
+    @Test
+    fun explicitErrorsAfterContentInterruptAllContentStreams() {
+        val cases = listOf(
+            ::parseOpenAIStreamParts to """data: {"choices":[{"delta":{"content":"partial"}}]}""",
+            ::parseAnthropicStreamParts to """data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"partial"}}""",
+            ::parseGeminiStreamParts to """data: {"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}""",
+        )
+        for ((parser, line) in cases) {
+            val mapper =
+                LLMStreamPartMapper(includeReasoningInContent = false, captureReasoning = false)
+            val events = parser(line).flatMap(mapper::map)
+            assertEquals(
+                "partial",
+                events.filterIsInstance<LLMStreamEvent.Delta>().single().content
+            )
+            // 校验错误对象和仅带事件类型的错误帧，均不透传服务端原文。
+            val error = assertThrows(LLMResponseException::class.java) {
+                parser("""data: {"error":{"message":"provider data"}}""")
+            }
+            assertEquals("stream_error", error.code)
+            assertThrows(LLMResponseException::class.java) { parser("""data: {"type":"error"}""") }
+            assertTrue(parser("""data: {"error":null}""").isEmpty())
+        }
+    }
+
     @Test
     fun openAIStreamPartsPreserveNewlineAndWhitespaceDeltas() {
         val mapper =

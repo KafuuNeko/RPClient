@@ -270,7 +270,7 @@ internal fun parseOpenAIStreamParts(line: String): List<LLMProviderStreamPart> {
     if (data == "[DONE]") {
         return listOf(LLMProviderStreamPart.Finished(rawChunk = line))
     }
-    val json = parseStreamJsonObject(data) ?: return emptyList()
+    val json = parseContentStreamEvent(data) ?: return emptyList()
     val actualModel = json.cleanString("model")
     val usage = json.openAIUsage()
     val choice = json.arrayOrNull("choices")

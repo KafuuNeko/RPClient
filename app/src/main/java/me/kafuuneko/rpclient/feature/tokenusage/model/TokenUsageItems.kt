@@ -61,6 +61,8 @@ data class TokenUsageTrendPoint(
 
 /** 按实际模型和 API Host 聚合的展示项。 */
 data class TokenUsageGroupItem(
+    /** 与数据库分组一致，展示时折叠的默认端口仍参与身份判定。 */
+    val groupKey: String,
     /** 当前配置或请求使用的模型名称。 */
     val model: String,
     /** 脱敏后用于统计的模型服务端点。 */
@@ -124,6 +126,7 @@ data class TokenUsageRecordItem(
 /** 将模型分组统计与已计算的用量占比转换为展示项。 */
 internal fun LLMTokenUsageGroup.toUiModel(ratio: Float): TokenUsageGroupItem {
     return TokenUsageGroupItem(
+        groupKey = "$effectiveModel|$apiHost|$apiPort",
         model = effectiveModel,
         endpoint = formatEndpoint(apiHost, apiPort),
         requestCount = requestCount,

@@ -122,6 +122,19 @@ class GroupChatRepositoryBranchTest {
         mDirectory.deleteRecursively()
     }
 
+    /** 唯一未禁言成员不能被移除，其他成员恢复发言后同一操作可以成功。 */
+    @Test
+    fun removalRequiresAnActiveSpeakerToRemain() = runBlocking {
+        mRepository.updateMemberMuted(mSessionId, mCharacterIds.last(), muted = true)
+        val active = mCharacterIds.first()
+        val rejected = runCatching { mRepository.removeMember(mSessionId, active) }
+        assertTrue(rejected.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(3, mRepository.getMembers(mSessionId).size)
+        mRepository.updateMemberMuted(mSessionId, mCharacterIds.last(), muted = false)
+        mRepository.removeMember(mSessionId, active)
+        assertEquals(2, mRepository.getMembers(mSessionId).size)
+    }
+
     /** 对分支的成员、正文、摘要和配置写入不会改变源群聊，源删除也不截断分支。 */
     @Test
     fun branchCopiesPrefixAndKeepsChangesIndependent() = runBlocking {

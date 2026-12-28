@@ -26,13 +26,24 @@ class LLMRequestLogRepository(
 ) {
     private val mLLMRequestLogDao = mRequestLogDatabase.getLLMRequestLogDao()
 
-    /** 按最新优先读取列表摘要，不把完整原始载荷带入页面状态。 */
+    /**
+     * 从已展示的末条记录继续向前读取。按时间和主键同时定位，后台插入不移动分页边界。
+     * @param previewLength 请求和响应的预览长度。
+     * @param limit 本次最多返回的记录数。
+     * @param before 上一页最后展示的排序键，首页为空。
+     * @return 时间和主键降序的日志摘要。
+     */
     suspend fun getLogOverviews(
         previewLength: Int,
         limit: Int,
-        offset: Int,
+        before: RequestLogBoundary? = null,
     ): List<LLMRequestLogOverview> {
-        return mLLMRequestLogDao.getLogOverviews(previewLength, limit, offset)
+        return mLLMRequestLogDao.getLogOverviews(
+            previewLength = previewLength,
+            limit = limit,
+            beforeTime = before?.createTime,
+            beforeId = before?.id,
+        )
     }
 
     /** 按需读取单条日志的完整请求 JSON。 */
@@ -144,3 +155,6 @@ class LLMRequestLogRepository(
         private const val MAX_READ_BYTES = 16_777_216
     }
 }
+
+/** 同一毫秒内多次请求仍按唯一日志主键稳定翻页。 */
+data class RequestLogBoundary(val createTime: Long, val id: Long)

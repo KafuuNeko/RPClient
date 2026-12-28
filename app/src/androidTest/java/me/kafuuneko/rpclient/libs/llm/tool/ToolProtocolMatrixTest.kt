@@ -317,7 +317,7 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
             client.generateToolTurn(request())
             client.streamToolTurn(request()).toList()
             assertTrue(runCatching { client.streamToolTurn(request()).toList() }.isFailure)
-            val overviews = logs.getLogOverviews(previewLength = 200, limit = 10, offset = 0)
+            val overviews = logs.getLogOverviews(previewLength = 200, limit = 10)
             assertEquals(3, overviews.size)
             assertEquals(1, overviews.count { !it.isStreaming })
             assertEquals(2, overviews.count { it.isStreaming })

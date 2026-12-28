@@ -217,12 +217,12 @@ class CharacterCardRepository(
         val regexScripts = mRegexRepository.getScripts(
             target = RegexScriptTarget(RegexScriptScope.Character, character.id),
         )
+        val book = character.characterLorebookId.takeIf { it > 0 }
+            ?.let { mLorebookRepository.getExportBook(it) }
         return mMapper.toV2Json(
             character = character,
-            lorebook = character.characterLorebookId.takeIf { id -> id != 0L }
-                ?.let { id -> mLorebookRepository.getLorebookById(id) },
-            entries = character.characterLorebookId.takeIf { id -> id != 0L }
-                ?.let { id -> mLorebookRepository.getEntriesByLorebookId(id) }.orEmpty(),
+            lorebook = book?.lorebook,
+            entries = book?.entries.orEmpty(),
             regexScripts = regexScripts,
         )
     }

@@ -326,7 +326,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     @UiIntentObserver(ChatUiIntent.OpenRegexGroups::class)
     private fun onOpenRegexGroups() {
         val state = getOrNull<ChatUiState.Normal>() ?: return
-
+        if (mIsGenerating) return
         AppViewEvent.StartActivity(
             RegexScriptActivity::class.java,
             RegexScriptActivity.extras(RegexOwnerType.Chat, state.session.id)
@@ -3156,7 +3156,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             triggerUserMessageId = latestMessage.id.takeIf { isLastUser },
         )
         mRetryTarget = target
-        launchReply(target, templates, page = uiState.page)
+        // 设置已保存，和正常发送一样回到对话页，避免生成中继续编辑本轮正则绑定。
+        launchReply(target = target, templates = templates)
     }
 
     /**

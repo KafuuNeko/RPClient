@@ -187,6 +187,7 @@
     <string name="token_usage_source_format">Вход: %1$s · Выход: %2$s</string>
     <string name="token_usage_tokenizer">Токенизатор: %1$s</string>
     <string name="token_usage_host">Хост: %1$s (%2$s)</string>
+    <string name="request_log_mode_line">%1$s · %2$s · %3$s</string>
     <string name="token_usage_stream">Потоковый</string>
     <string name="token_usage_once">Одиночный</string>
     <string name="token_usage_cached_input">Чтение кэша %1$s</string>
@@ -1627,7 +1628,12 @@
 
     <string name="memory_center">Память персонажей</string>
     <string name="memory_editor">Управление памятью</string>
-    <string name="memory_count">Записей: %1$d</string>
+    <plurals name="memory_count">
+        <item quantity="one">%1$d запись</item>
+        <item quantity="few">%1$d записи</item>
+        <item quantity="many">%1$d записей</item>
+        <item quantity="other">%1$d записей</item>
+    </plurals>
     <string name="memory_limits">Лимиты памяти в ответах</string>
     <string name="memory_max_items">Максимум записей</string>
     <string name="memory_max_items_helper">Диапазон 0–100 · 0 отключает выборку</string>
@@ -1758,7 +1764,7 @@
     <string name="agent_collapse">Свернуть задачу</string>
     <string name="agent_confirm_write">Подтвердить изменение области памяти</string>
     <string name="agent_task_status">%1$s · %2$d шагов</string>
-    <string name="agent_usage">%1$d запросов · %2$d вызовов · ~%3$d токенов</string>
+    <string name="agent_usage">Запросов %1$d · Вызовов %2$d · Токенов ~%3$d</string>
     <string name="agent_state_running">Выполняется</string>
     <string name="agent_state_waiting">Ожидание ответа</string>
     <string name="agent_state_completed">Завершено</string>
@@ -1815,8 +1821,18 @@
     <string name="agent_tool_write_proposed">Ожидает проверки</string>
     <string name="agent_tool_write_committed">Сохранено</string>
     <string name="agent_task_running_tool">Выполняется · %1$s</string>
-    <string name="agent_task_completed_tools">Agent · %1$d вызовов</string>
-    <string name="agent_task_completed_no_tools">Agent · %1$d запросов</string>
+    <plurals name="agent_task_completed_tools">
+        <item quantity="one">Agent · %1$d вызов</item>
+        <item quantity="few">Agent · %1$d вызова</item>
+        <item quantity="many">Agent · %1$d вызовов</item>
+        <item quantity="other">Agent · %1$d вызовов</item>
+    </plurals>
+    <plurals name="agent_task_completed_no_tools">
+        <item quantity="one">Agent · %1$d запрос</item>
+        <item quantity="few">Agent · %1$d запроса</item>
+        <item quantity="many">Agent · %1$d запросов</item>
+        <item quantity="other">Agent · %1$d запросов</item>
+    </plurals>
     <string name="agent_select_all_tools">Выбрать все</string>
     <string name="agent_clear_all_tools">Снять все</string>
     <string name="agent_default_enabled_title">Включать Agent по умолчанию</string>
@@ -2254,7 +2270,12 @@
     <string name="regex_macro_escaped">Экранировать спецсимволы</string>
     <string name="regex_saved_chain">Проверить сохранённые настройки</string>
     <string name="regex_story_test">Изменяется только новое продолжение. Правки вручную и рассуждения исключены.</string>
-    <string name="regex_global_size">%1$d скриптов · Все чаты</string>
+    <plurals name="regex_global_size">
+        <item quantity="one">%1$d скрипт · Все чаты</item>
+        <item quantity="few">%1$d скрипта · Все чаты</item>
+        <item quantity="many">%1$d скриптов · Все чаты</item>
+        <item quantity="other">%1$d скриптов · Все чаты</item>
+    </plurals>
     <string name="regex_references">Персонажи %1$d · Пресеты %2$d · Чаты и истории %3$d</string>
     <string name="regex_preset_hint">Выбранная группа работает, пока активен этот пресет.</string>
     <string name="regex_stream_title">Применять regex при потоковом выводе</string>
@@ -2299,7 +2320,12 @@
     <string name="regex_auth_reset_notice">Привязка изменена, разрешение сброшено. Включите его выше, если доверяете этим правилам.</string>
     <string name="regex_choose_destination">Целевая группа</string>
     <string name="regex_import_new_group_desc">Создать отдельную группу для этих скриптов</string>
-    <string name="regex_import_preview_title">Готово к импорту скриптов: %1$d</string>
+    <plurals name="regex_import_preview_title">
+        <item quantity="one">Готово к импорту скриптов: %1$d</item>
+        <item quantity="few">Готово к импорту скриптов: %1$d</item>
+        <item quantity="many">Готово к импорту скриптов: %1$d</item>
+        <item quantity="other">Готово к импорту скриптов: %1$d</item>
+    </plurals>
     <string name="regex_live_test">Живой тест</string>
     <string name="regex_live_test_output">Предпросмотр результата</string>
     <string name="regex_live_test_placeholder">Вставьте пример текста сообщения...</string>

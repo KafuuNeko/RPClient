@@ -62,6 +62,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.RpInfoCard
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
+import me.kafuuneko.rpclient.utils.formatTimestamp
 
 /** LLM 请求日志列表与清理确认对话框的 Compose 入口。 */
 @Composable
@@ -195,7 +196,12 @@ private fun RequestLogCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = log.subtitle,
+                        text = stringResource(
+                            R.string.request_log_mode_line,
+                            log.createTime.formatTimestamp("MM-dd HH:mm:ss"),
+                            log.protocolName,
+                            stringResource(if (log.isStreaming) R.string.token_usage_stream else R.string.token_usage_once),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
                     )
@@ -328,7 +334,9 @@ private fun RequestLogLayoutPreview() {
                     element = RequestLogItem(
                         id = 1L,
                         title = "ChatGPT / gpt-4o-mini",
-                        subtitle = "05-12 01:20:00 · OpenAICompatible · once",
+                        createTime = 0L,
+                        protocolName = "OpenAICompatible",
+                        isStreaming = false,
                         requestPreview = """{"model":"gpt-4o-mini","messages":[]}""",
                         responsePreview = """{"choices":[{"message":{"content":"Hello"}}]}""",
                     ),

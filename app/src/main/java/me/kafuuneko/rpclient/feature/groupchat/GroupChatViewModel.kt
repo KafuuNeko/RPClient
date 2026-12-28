@@ -2854,6 +2854,12 @@ class GroupChatViewModel :
                 .tryEmit()
             return
         }
+        // 与禁言规则保持一致，先检查发言资格，再查询私有记忆或停止等待任务。
+        if (state.members.none { it.id != intent.characterId && !it.muted }) {
+            AppViewEvent.PopupToastMessageByResId(R.string.group_chat_keep_one_active_member)
+                .tryEmit()
+            return
+        }
         // 读取清理范围失败时保留表单，避免异常终止后续 Intent 消费。
         val count = try {
             withContext(Dispatchers.IO) {
@@ -3573,10 +3579,6 @@ class GroupChatViewModel :
             allowAuto = !isSettingsRetry && generationMode != GroupChatGenerationMode.Continue,
         )
         val agent = try {
-            // 发送已在消费草稿前处理旧等待，重生成等入口在此处理。
-            if (!fromSend && batchRetry == null) {
-                mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
-            }
             val session =
                 requireNotNull(mGroupChatRepository.getSessionById(sessionId)) { "Group no longer exists" }
             mAgentBatchEnabled =
@@ -3592,6 +3594,11 @@ class GroupChatViewModel :
                 truncateFingerprint = truncateFingerprint,
             )
             check(batchRetry == null || mAgentBatchEnabled) { "Agent disabled before retry" }
+            // 发送已在消费草稿时替换等待。其他新批次必须先通过准入，拒绝发言时保留原提问。
+            if (!fromSend && batchRetry == null) {
+                if (mAgentBatchEnabled) mAgentRuntime.requireToolSpeakers(speakers)
+                mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
+            }
             if (mAgentBatchEnabled) mAgentRuntime.start(batch, schedule, batchRetry) else null
         } catch (error: CancellationException) {
             throw error

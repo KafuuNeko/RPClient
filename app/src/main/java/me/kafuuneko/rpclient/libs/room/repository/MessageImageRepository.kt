@@ -41,7 +41,11 @@ class MessageImageRepository(
         sessionId: Long,
         inputs: List<MessageImageInput>,
     ): Boolean {
-        require(inputs.size <= MessageImagePolicy.MAX_IMAGES_PER_MESSAGE) { "A message can contain at most four images" }
+        // 外部归档可带更多原图。只保留、移除或重排已有附件时，仍在下方校验归属和唯一性。
+        require(
+            inputs.size <= MessageImagePolicy.MAX_IMAGES_PER_MESSAGE ||
+                inputs.all { it is MessageImageInput.Existing }
+        ) { "Too many image attachments" }
         validateOwner(key, sessionId)
         val old = mImages.getByMessage(key.messageType, key.messageId)
         val oldUuids = old.map { it.imageUuid }.toSet()

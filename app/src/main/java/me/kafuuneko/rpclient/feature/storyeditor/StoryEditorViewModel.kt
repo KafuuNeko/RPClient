@@ -2825,7 +2825,7 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         val characterCandidates = mStoryRepository.getStoryCharacterCandidates(story.id)
         // 加载故事关联的世界书条目与世界书映射字典
         val entries = mStoryRepository.getStoryLorebookEntryCandidates(story.id)
-        val lorebooks = mLorebookRepository.getAllLorebooks()
+        val lorebooks = mLorebookRepository.getBookSummaries()
         val candidateLorebookIds = entries.mapTo(mutableSetOf()) { it.entry.lorebookId }
         val candidateLorebooks = lorebooks
             .filter { it.id in candidateLorebookIds }
