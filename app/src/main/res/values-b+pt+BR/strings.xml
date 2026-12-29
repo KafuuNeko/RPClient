@@ -755,6 +755,7 @@ Falhas: %2$d</string>
     <string name="no_group_chats_desc">Crie um elenco e inicie uma história compartilhada</string>
     <string name="group_chat_select_two_characters">Selecione pelo menos dois personagens</string>
     <string name="group_chat_select_speaker">Selecione primeiro quem irá falar</string>
+    <string name="group_chat_input_filtered">A entrada foi limpa pelas regras de regex</string>
     <string name="group_chat_keep_one_active_member">Pelo menos um membro deve permanecer ativo</string>
     <string name="group_chat_not_found">Chat em grupo não encontrado</string>
     <string name="group_chat_delete_content_description">Excluir chat em grupo</string>
@@ -837,6 +838,7 @@ Falhas: %2$d</string>
     <string name="prompt_inspector_omitted_detail">%1$d tokens · %2$s</string>
     <string name="prompt_inspector_final_messages">Ordem final das mensagens</string>
     <string name="prompt_inspector_item_tokens">%1$d tokens</string>
+    <string name="prompt_inspector_omitted_count">%1$d itens</string>
     <string name="prompt_inspector_image_meta">[Imagem %1$d] %2$d × %3$d · %4$s · %5$d bytes · ~%6$d tokens (estimado)</string>
     <string name="prompt_inspector_unavailable">Gere uma resposta antes de abrir o Inspetor de Prompt</string>
     <string name="prompt_trimmed_warning">Algumas seções do prompt foram removidas para não ultrapassar o limite de contexto. Abra o Inspetor de Prompt para mais detalhes.</string>

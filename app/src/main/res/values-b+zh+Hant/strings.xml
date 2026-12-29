@@ -678,6 +678,7 @@
     <string name="no_group_chats_desc">選擇成員，開始一段共同故事</string>
     <string name="group_chat_select_two_characters">請至少選擇兩個角色</string>
     <string name="group_chat_select_speaker">請先選擇一名可發言角色</string>
+    <string name="group_chat_input_filtered">輸入內容已被正規表示式規則清空</string>
     <string name="group_chat_keep_one_active_member">至少需要保留一名活躍成員</string>
     <string name="group_chat_not_found">找不到群聊</string>
     <string name="group_chat_delete_content_description">刪除群聊</string>
@@ -759,6 +760,7 @@
     <string name="prompt_inspector_omitted_detail">%1$d Token · %2$s</string>
     <string name="prompt_inspector_final_messages">最終訊息順序</string>
     <string name="prompt_inspector_item_tokens">%1$d Token</string>
+    <string name="prompt_inspector_omitted_count">%1$d 筆</string>
     <string name="prompt_inspector_image_meta">[圖片 %1$d] %2$d × %3$d · %4$s · %5$d 位元組 · ~%6$d Token（預估）</string>
     <string name="prompt_inspector_unavailable">請先產生一次回覆，再開啟 Prompt 檢查器</string>
     <string name="prompt_trimmed_warning">部分 Prompt 區段已為符合上下文限制而移除。開啟 Prompt 檢查器查看詳情。</string>

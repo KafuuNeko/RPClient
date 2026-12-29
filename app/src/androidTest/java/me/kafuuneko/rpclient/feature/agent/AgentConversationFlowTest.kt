@@ -46,6 +46,7 @@ import me.kafuuneko.rpclient.libs.agent.onlyTestTools
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.toolModelReply
+import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.media.MessageImageAction
@@ -553,6 +554,116 @@ class AgentConversationFlowTest {
                 mKoin.get<AgentRunManager>().stop(conversation)
             }
         }
+    }
+
+    /** 续写由上次发言的纯文本成员接手，图片能力不足时不得撤销其他成员的提问。 */
+    @Test
+    fun rejectedContinuationKeepsWaitingImageQuestion() = withWaitingImageQuestion { vm, fixture ->
+        val conversation = ConversationRef.Group(mGroup)
+        val runId = requireNotNull(mRuns.active(conversation)).id
+        vm.emit(GroupChatUiIntent.ContinueLast)
+        val failed = withTimeout(15_000) {
+            vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>().first {
+                it.conversationState.generationState is GroupChatGenerationState.Failed
+            }
+        }
+        val failure = failed.conversationState.generationState as GroupChatGenerationState.Failed
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertEquals(context.getString(R.string.image_error_unsupported), failure.message)
+        assertEquals(runId, mRuns.active(conversation)?.id)
+        assertEquals(1, fixture.requests.size)
+    }
+
+    /** 空框接话没有整批受保护的触发图片，历史窗口只保留上一位成员的文字时允许纯文本成员接话。 */
+    @Test
+    fun emptySendChecksImageOnlyForFirstSpeaker() = withWaitingImageQuestion { vm, fixture ->
+        vm.emit(GroupChatUiIntent.SendMessage)
+        withTimeout(15_000) {
+            vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>().first {
+                it.conversationState.generationState == GroupChatGenerationState.Idle &&
+                    it.agentState.tasks.count { task -> task.messageId != null && !task.active } == 2
+            }
+        }
+        assertEquals(3, fixture.requests.size)
+        assertTrue(fixture.requests[1].toString().contains("data:image/"))
+        assertFalse(fixture.requests[2].toString().contains("data:image/"))
+        assertEquals(mOtherCharacter, mGroups.getLatestCharacterMessage(mGroup)?.speakerCharacterId)
+    }
+
+    /**
+     * 让首位成员就图片提问，再恢复上一位纯文本发言者，供续写和空框接话共用相同历史。
+     *
+     * @param verify 在提问仍有效且两名成员均可发言时校验页面操作与实际请求。
+     */
+    private fun withWaitingImageQuestion(
+        verify: suspend (GroupChatViewModel, AgentHttpServer) -> Unit,
+    ): Unit = runBlocking {
+        server().use { fixture ->
+            configure(fixture)
+            createReplyGroup()
+            val models = mKoin.get<LLMRepository>()
+            val original = requireNotNull(models.getProviderById(mProvider))
+            val textProvider = models.saveProvider(
+                original.copy(
+                    id = 0,
+                    name = "Text only",
+                    model = "fixture-text",
+                    imageInputSetting = ImageInputSetting.Unsupported,
+                )
+            )
+            val previousCaption = AppModel.imageCaptionEnabled
+            try {
+                // 新图发送时只选中首位成员，避免纯文本成员在初次发送时就拦截整批。
+                AppModel.imageCaptionEnabled = false
+                AppModel.maxPromptHistoryMessages = 1
+                val characters = mKoin.get<CharacterRepository>()
+                val other = requireNotNull(characters.getCharacterById(mOtherCharacter))
+                characters.saveCharacterWithLLMProvider(other, textProvider)
+                mGroups.createMessage(
+                    sessionId = mGroup,
+                    source = GroupChatMessage.Source.Character,
+                    content = "Show me the lantern.",
+                    speakerCharacterId = other.id,
+                    speakerNameSnapshot = other.name,
+                )
+                mGroups.updateMemberMuted(mGroup, other.id, muted = true)
+                withModel(::GroupChatViewModel) { vm ->
+                    prepareWaitingImageQuestion(vm)
+                    assertTrue(fixture.requests.single().toString().contains("data:image/"))
+                    verify(vm, fixture)
+                }
+            } finally {
+                AppModel.imageCaptionEnabled = previousCaption
+                mKoin.get<AgentRunManager>().stop(ConversationRef.Group(mGroup))
+                models.deleteProvider(textProvider)
+            }
+        }
+    }
+
+    /**
+     * 从群聊页面发图，等提问挂起后解除纯文本成员的禁言。
+     *
+     * @param vm 尚未初始化的群聊页面。
+     */
+    private suspend fun prepareWaitingImageQuestion(vm: GroupChatViewModel) {
+        val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+        vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+        withTimeout(15_000) { states.first() }
+        attachGroupImage(vm)
+        vm.emit(GroupChatUiIntent.SendMessage)
+        val waiting = withTimeout(15_000) {
+            states.first {
+                it.agentState.question != null && !it.agentState.running &&
+                    it.conversationState.generationState == GroupChatGenerationState.Idle
+            }
+        }
+        // 确认解除禁言后原提问仍有效，后续操作才能验证同一条等待记录。
+        vm.emit(GroupChatUiIntent.ToggleMemberMuted(mOtherCharacter))
+        withTimeout(15_000) { states.first { state -> state.members.none { it.muted } } }
+        assertEquals(
+            requireNotNull(waiting.agentState.question).runId,
+            mRuns.active(ConversationRef.Group(mGroup))?.id,
+        )
     }
 
     /** 关闭 Agent 的预算提示后，同类后台失败保持静默，切回普通聊天仍可再次提示。 */
@@ -1679,6 +1790,32 @@ class AgentConversationFlowTest {
         }
     }
 
+    /**
+     * 通过群聊图片选择流程准备真实附件，等草稿导入结束后再释放临时文件。
+     *
+     * @param vm 已完成会话初始化的群聊页面。
+     */
+    private suspend fun attachGroupImage(vm: GroupChatViewModel) {
+        val directory = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val image = File.createTempFile("agent-lantern", ".png", directory)
+        try {
+            val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+            image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            vm.emit(GroupChatUiIntent.ImageAction(MessageImageAction.Choose()))
+            val picked = MessageImageAction.Picked(listOf(Uri.fromFile(image)))
+            vm.emit(GroupChatUiIntent.ImageAction(picked))
+            // 选择结果异步导入，文件在草稿就绪前仍由图片协调器读取。
+            withTimeout(15_000) {
+                vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>().first {
+                    it.imageState.draft.size == 1 && !it.imageState.loadState.isBusy
+                }
+            }
+        } finally {
+            image.delete()
+        }
+    }
+
     private fun groupAnswerFlow(publish: Boolean): Unit = runBlocking {
         server().use { server ->
             configure(server)
@@ -1715,28 +1852,7 @@ class AgentConversationFlowTest {
                 vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
                 withTimeout(15_000) { states.first() }
                 // 在只有一条历史的窗口里，恢复后的第二位成员仍应收到触发消息的原图。
-                val directory = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
-                val image = File.createTempFile("agent-lantern", ".png", directory)
-                try {
-                    val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
-                    image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    bitmap.recycle()
-                    vm.emit(GroupChatUiIntent.ImageAction(MessageImageAction.Choose()))
-                    vm.emit(
-                        GroupChatUiIntent.ImageAction(
-                            MessageImageAction.Picked(
-                                listOf(
-                                    Uri.fromFile(
-                                        image
-                                    )
-                                )
-                            )
-                        )
-                    )
-                    withTimeout(15_000) { states.first { it.imageState.draft.size == 1 && !it.imageState.loadState.isBusy } }
-                } finally {
-                    image.delete()
-                }
+                attachGroupImage(vm)
                 vm.emit(GroupChatUiIntent.ChangeInputDraft("Bring the blue lantern."))
                 vm.emit(GroupChatUiIntent.SendMessage)
                 val waiting =

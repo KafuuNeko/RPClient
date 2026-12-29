@@ -826,6 +826,9 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
     /**
      * 随消息事务撤回本楼层或截断区间内的暂存成果。恢复旧正文时版本号仍递增。
      *
+     * - 只撤回本地工具生成的修订，若还有独立编辑则恢复到最近的保留版本。
+     * - 恢复旧版前复核其来源有效性，若原为生效态且已无有效证据则改为失效态，避免记忆包导出失败。
+     *
      * @param target 本次记忆操作的目标范围。
      * @param floor 本次操作所依据的消息楼层。
      * @param truncate 是否同时撤回指定楼层之后的修订。
@@ -845,7 +848,18 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
                 check(mDao.delete(row.id, current) == 1)
             } else if (retained.fields.revision != current) {
                 val now = System.currentTimeMillis()
-                val content = retained.fields.content
+                // 复核保留版本的来源有效性，防止被早期编辑撤回证据的生效记忆恢复后失去有效依据。
+                val sources = mDao.sources(retained.id).map { it.fields }
+                val previous = retained.fields.content
+                val content = if (
+                    previous.status == MemoryStatus.Active.name &&
+                    sources.none { it.valid }
+                ) {
+                    previous.copy(status = MemoryStatus.Invalidated.name)
+                } else {
+                    previous
+                }
+                // 推进主表版本并追加恢复修订，确保主表和历史快照的状态保持一致。
                 check(updateContent(row.id, current, content, now) == 1)
                 val restored = row.fields.copy(
                     currentRevision = current + 1,
@@ -856,7 +870,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
                     row.id,
                     restored,
                     retained.effectiveAfterMessageId,
-                    mDao.sources(retained.id).map { it.fields },
+                    sources,
                     retained.fields.origin,
                     retained.fields.overrideCharacterMemoryUuid
                 )

@@ -163,11 +163,14 @@ class MemoryWriteService(
             "proposalId" to proposal["proposalId"].asString,
             "nextRevision" to (proposal["expectedRevision"]?.asLong ?: 0L) + 1L,
         )
-        for (key in listOf("table", "memoryId", "visibility")) proposal[key]?.let {
-            preview.add(
-                key,
-                it
-            )
+        // 更新已有记忆沿用原可见范围，仅新建提案回显传入的 visibility 字段。
+        if (!hasMemoryId(proposal)) {
+            proposal["visibility"]?.takeUnless { it.isJsonNull }?.let { visibility ->
+                preview.add("visibility", visibility)
+            }
+        }
+        for (key in listOf("table", "memoryId")) {
+            proposal[key]?.let { value -> preview.add(key, value) }
         }
         return LocalChangePlan(
             ToolResult.Success(preview, ToolWriteDisposition.Proposed),

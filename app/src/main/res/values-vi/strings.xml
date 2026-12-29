@@ -755,6 +755,7 @@ Thất bại: %2$d</string>
     <string name="no_group_chats_desc">Tạo dàn nhân vật và bắt đầu câu chuyện chung</string>
     <string name="group_chat_select_two_characters">Chọn ít nhất hai nhân vật</string>
     <string name="group_chat_select_speaker">Vui lòng chọn nhân vật phát ngôn trước</string>
+    <string name="group_chat_input_filtered">Nội dung nhập đã bị quy tắc regex xóa trống</string>
     <string name="group_chat_keep_one_active_member">Phải giữ lại ít nhất một thành viên hoạt động</string>
     <string name="group_chat_not_found">Không tìm thấy trò chuyện nhóm</string>
     <string name="group_chat_delete_content_description">Xóa trò chuyện nhóm</string>
@@ -836,6 +837,7 @@ Thất bại: %2$d</string>
     <string name="prompt_inspector_omitted_detail">%1$d token · %2$s</string>
     <string name="prompt_inspector_final_messages">Thứ tự tin nhắn cuối cùng</string>
     <string name="prompt_inspector_item_tokens">%1$d token</string>
+    <string name="prompt_inspector_omitted_count">%1$d mục</string>
     <string name="prompt_inspector_image_meta">[Hình ảnh %1$d] %2$d × %3$d · %4$s · %5$d byte · ~%6$d token (ước tính)</string>
     <string name="prompt_inspector_unavailable">Tạo phản hồi trước khi mở Trình kiểm tra Prompt</string>
     <string name="prompt_trimmed_warning">Một số phần Prompt đã bị loại bỏ để nằm trong giới hạn ngữ cảnh. Mở Trình kiểm tra Prompt để xem chi tiết.</string>

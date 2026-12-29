@@ -19,6 +19,8 @@ internal sealed class GenerationOutput {
         val messageId: Long,
         /** 目标消息的角色来源，用于匹配持久化前正则与提交校验。 */
         val source: ChatMessage.Source = ChatMessage.Source.Char,
+        /** 是否为针对已有完整回复的重生成操作，用于区分服务异常保留旧文与普通残片重试。 */
+        val regenerating: Boolean = false,
     ) : GenerationOutput()
 }
 

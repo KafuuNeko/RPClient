@@ -754,6 +754,7 @@
     <string name="no_group_chats_desc">Cree un elenco e inicie una historia compartida</string>
     <string name="group_chat_select_two_characters">Seleccione al menos dos personajes</string>
     <string name="group_chat_select_speaker">Seleccione primero un hablante activo</string>
+    <string name="group_chat_input_filtered">Las reglas de expresiones regulares vaciaron la entrada</string>
     <string name="group_chat_keep_one_active_member">Debe quedar al menos un miembro activo</string>
     <string name="group_chat_not_found">Chat grupal no encontrado</string>
     <string name="group_chat_delete_content_description">Eliminar chat grupal</string>
@@ -836,6 +837,7 @@
     <string name="prompt_inspector_omitted_detail">%1$d tokens · %2$s</string>
     <string name="prompt_inspector_final_messages">Orden final de mensajes</string>
     <string name="prompt_inspector_item_tokens">%1$d tokens</string>
+    <string name="prompt_inspector_omitted_count">%1$d elementos</string>
     <string name="prompt_inspector_image_meta">[Imagen %1$d] %2$d × %3$d · %4$s · %5$d bytes · ~%6$d tokens (estimado)</string>
     <string name="prompt_inspector_unavailable">Genere una respuesta antes de abrir el Inspector de prompt</string>
     <string name="prompt_trimmed_warning">Se eliminaron algunas secciones del prompt para no superar el límite de contexto. Abra el Inspector de prompt para ver detalles.</string>

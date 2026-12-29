@@ -92,8 +92,9 @@ class VectorIndexManager internal constructor(
                     val failure = when {
                         config.needsRetest -> VectorFailure.Dimension
                         !config.ready -> VectorFailure.Changed
-                        missing.isEmpty() -> state?.error
-                        else -> state?.error ?: errors.firstOrNull()
+                        else -> state?.error ?: items.firstNotNullOfOrNull { item ->
+                            state?.failed?.get(item)
+                        }
                     }
                     VectorIndexStatus(
                         ready = items.size - missing.size,
@@ -110,7 +111,12 @@ class VectorIndexManager internal constructor(
         }.flowOn(Dispatchers.IO)
     }
 
-    /** 切换默认项前统计目标空间缺少正文的世界书数量，不进行网络请求。 */
+    /**
+     * 切换默认配置前统计目标向量空间中缺少缓存正文的世界书数量，不发起网络请求。
+     *
+     * @param profile 待评估的目标向量配置快照。
+     * @return 目标空间至少存在一条未索引非空条目的世界书数量。
+     */
     internal suspend fun pendingBooks(profile: VectorProfile): Int = withContext(Dispatchers.IO) {
         val target = VectorSettings(profile = profile)
         val entries = mBooks.observeVectorEntries().first().filter { it.content.isNotBlank() }
@@ -119,7 +125,17 @@ class VectorIndexManager internal constructor(
         entries.filterNot { it.second in ready }.map { it.first }.distinct().size
     }
 
-    /** 准备单本或多本手动操作，只记录用户选中的条目与目的地。 */
+    /**
+     * 冻结单本或多本手动建索引时的默认连接版本与条目指纹快照。
+     *
+     * - 仅保存世界书条目主键与内容哈希，不将正文带入确认弹窗状态。
+     * - 增量更新（`rebuild = false`）会跳过已有缓存指纹，重建（`rebuild = true`）则会重新请求所有非空条目。
+     *
+     * @param books 用户选择的世界书主键集合。
+     * @param rebuild 是否忽略已有缓存并强制重新请求所有非空条目的向量。
+     * @return 待确认的任务快照，包含当前配置版本、目标地址和条目指纹。
+     * @throws VectorException 当前默认向量配置未就绪或缺少连接配置时抛出。
+     */
     internal suspend fun prepare(books: Set<Long>, rebuild: Boolean): VectorIndexRequest =
         withContext(Dispatchers.IO) {
             val config = mVectors.settings()
@@ -133,7 +149,17 @@ class VectorIndexManager internal constructor(
             VectorIndexRequest(config.revision, profile.url, entries, rebuild)
         }
 
-    /** 仅处理用户保存的这一条，导入、修改关键词和切换默认模型均不触发补建。 */
+    /**
+     * 仅对用户刚刚保存的单条世界书正文触发增量补建。
+     *
+     * - 导入世界书、仅修改触发关键词或切换默认模型均不触发本入口。
+     * - 未开启自动索引、该世界书已关闭向量召回或正文为空时静默跳过。
+     * - 除协程取消外，捕获内部异常并记为本地存储错误，避免阻断用户正文保存流程。
+     *
+     * @param book 所属世界书主键。
+     * @param entry 本次保存的条目主键。
+     * @param content 编辑器传入的当前正文；从列表直接启用时为空，将按主键从仓库读取。
+     */
     internal suspend fun afterSave(book: Long, entry: Long, content: String? = null) {
         var revision = ""
         try {
@@ -161,7 +187,14 @@ class VectorIndexManager internal constructor(
         }
     }
 
-    /** 串行提交每本书的批次；排队中的任务也能按书取消。 */
+    /**
+     * 按世界书粒度排队并串行执行向量构建任务。
+     *
+     * - 整库恢复阶段（`mRestoring` 为真）会直接忽略新请求，防止写入即将替换的数据库。
+     * - 每本世界书独立登记协程句柄，支持通过 [cancel] 精准取消单本书而不影响其余排队任务。
+     *
+     * @param request 冻结了配置版本、目标条目指纹及增量/重建标志的索引任务请求。
+     */
     @Synchronized
     internal fun start(request: VectorIndexRequest) {
         if (mRestoring) return
@@ -192,7 +225,11 @@ class VectorIndexManager internal constructor(
         mJobs.filterValues { it == book }.keys.forEach { it.cancel() }
     }
 
-    /** 暂存归档通过校验后关闭入口，等待索引退出再撤权。 */
+    /**
+     * 整库恢复通过校验后关闭新索引入口，等待全部在途任务退出并撤销空间授权。
+     *
+     * - 退出过程中若发生异常，会恢复接收状态并将异常继续抛给恢复流程。
+     */
     suspend fun beforeRestore() {
         val running = synchronized(this) {
             mRestoring = true

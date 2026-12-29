@@ -447,6 +447,7 @@ private fun ScopeDialog(
                 personaId = dialog.personaId,
                 privateId = dialog.privateId,
                 enabled = !state.busy,
+                audienceEnabled = !state.busy && dialog.canChangeAudience,
                 onChange = { persona, privateId ->
                     MemoryEditUiIntent.ChangeScope(persona, privateId).emit()
                 },
@@ -590,6 +591,7 @@ private fun ScopeFields(
     personaId: Long?,
     privateId: Long?,
     enabled: Boolean,
+    audienceEnabled: Boolean = enabled,
     onChange: (Long?, Long?) -> Unit,
 ) {
     // 适用人设下拉字段，空值表示不限人设。
@@ -609,7 +611,7 @@ private fun ScopeFields(
             options = listOf(null to stringResource(R.string.memory_shared)) +
                 state.settings?.characters.orEmpty()
                     .map { owner -> owner.id as Long? to owner.name },
-            enabled = enabled,
+            enabled = audienceEnabled,
             onSelect = { chosen -> onChange(personaId, chosen) },
         )
     }

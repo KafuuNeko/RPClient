@@ -179,8 +179,10 @@ internal fun describeHttpBody(log: HttpRequestLog, response: Boolean): HttpBodyD
 
     val mediaType = header("Content-Type")?.toMediaTypeOrNull()
     val encoding = header("Content-Encoding")?.lowercase(Locale.US)
+    val isPdf = mediaType?.type == "application" && mediaType.subtype == "pdf"
     val binary = mediaType?.type in setOf("image", "audio", "video")
         || mediaType?.subtype == "octet-stream"
+        || isPdf
         || encoding !in listOf(null, "identity", "gzip", "deflate")
     return HttpBodyDescriptor(
         mediaType = mediaType,

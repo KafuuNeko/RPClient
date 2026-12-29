@@ -121,7 +121,9 @@ data class PromptOmittedItem(
     /** 当前文本或 Prompt 项估算得到的 Token 数。 */
     val tokenCount: Int,
     /** 当前状态或取舍产生的原因。 */
-    val reason: PromptOmissionReason
+    val reason: PromptOmissionReason,
+    /** 未逐条展开计量的额外超限候选条数，大于零时检查器优先展示条数而非 Token。 */
+    val omittedCount: Int = 0,
 )
 
 /** Token 统计的可信度策略。 */
@@ -277,8 +279,12 @@ data class PromptInspection(
             )
     }
 
+    /** 汇总逐条遗漏与条数上限汇总遗漏的总条数，供检查器标题与页签徽标统一使用。 */
+    val omittedCount: Int
+        get() = omittedItems.sumOf { item -> if (item.omittedCount > 0) item.omittedCount else 1 }
+
     val hasOmissions: Boolean
-        get() = omittedItems.isNotEmpty()
+        get() = omittedCount > 0
 }
 
 /** 由已记录的来源投影出的状态，检查时不访问索引或网络。 */

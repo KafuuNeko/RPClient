@@ -81,6 +81,19 @@ class HttpLogDetailStreamingTest {
         )
         assertTrue(corruptPreview.binary)
         assertEquals("", corruptPreview.body)
+
+        // PDF 应直接归类为二进制响应，避免调试预览尝试按 UTF-8 文本解码。
+        val pdfBytes = "%PDF-1.7\n".toByteArray(Charsets.US_ASCII)
+        val pdfLog = sampleLog(responseHeaders = "Content-Type: application/pdf\r\n")
+        val pdfPreview = readHttpLogPreview(
+            log = pdfLog,
+            response = true,
+            maxChars = 64,
+            rawBytes = pdfBytes.size.toLong(),
+            chunk = { index -> if (index == 0) pdfBytes else null },
+        )
+        assertTrue(pdfPreview.binary)
+        assertEquals("", pdfPreview.body)
     }
 
     @Test

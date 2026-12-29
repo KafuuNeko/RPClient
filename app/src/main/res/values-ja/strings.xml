@@ -663,6 +663,7 @@
     <string name="no_group_chats_desc">メンバーを選んで物語を始めましょう</string>
     <string name="group_chat_select_two_characters">2人以上のキャラクターを選択してください</string>
     <string name="group_chat_select_speaker">先に有効な発言者を選択してください</string>
+    <string name="group_chat_input_filtered">正規表現ルールにより入力が空になりました</string>
     <string name="group_chat_keep_one_active_member">少なくとも1人を有効にしてください</string>
     <string name="group_chat_not_found">グループチャットが見つかりません</string>
     <string name="group_chat_delete_content_description">グループチャットを削除</string>
@@ -744,6 +745,7 @@
     <string name="prompt_inspector_omitted_detail">%1$d トークン · %2$s</string>
     <string name="prompt_inspector_final_messages">最終メッセージ順</string>
     <string name="prompt_inspector_item_tokens">%1$d トークン</string>
+    <string name="prompt_inspector_omitted_count">%1$d 件</string>
     <string name="prompt_inspector_image_meta">[画像 %1$d] %2$d × %3$d · %4$s · %5$d バイト · 約 %6$d トークン（推定）</string>
     <string name="prompt_inspector_unavailable">プロンプトインスペクターを開く前に返信を生成してください</string>
     <string name="prompt_trimmed_warning">コンテキスト制限内に収めるため、一部のプロンプトセクションが削除されました。詳細はプロンプトインスペクターで確認してください。</string>

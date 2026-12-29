@@ -328,6 +328,40 @@ class WorldBookVectorTest {
         assertFalse(mRepository.settings().preferences.enabled)
     }
 
+    /** 已有缓存的条目手动重建返回 413 输入错误时，旧向量继续保留，但状态必须报告失败且撤销完成标记。 */
+    @Test
+    fun manualRebuildInputErrorIsNotMaskedByExistingCache() = runBlocking {
+        authorize()
+        val book = mBooks.createLorebook("rebuild-failure")
+        val item = entry(book, "harbor")
+        start(book)
+        withTimeout(8000) { mIndex.statuses().first { it[book]?.completed == true } }
+
+        // 模拟手动重建时服务端返回 413，状态需保留旧缓存同时暴露本次输入错误。
+        mCode = 413
+        mIndex.start(mIndex.prepare(setOf(book), rebuild = true))
+        val failedStatus = withTimeout(8000) {
+            mIndex.statuses().first { statuses ->
+                val status = statuses[book] ?: return@first false
+                !status.running && status.failure == VectorFailure.Input
+            }.getValue(book)
+        }
+        assertEquals(1, failedStatus.ready)
+        assertEquals(0, failedStatus.failed)
+        assertFalse(failedStatus.completed)
+
+        // 修改条目正文后指纹变化，不应沿用旧内容的重建失败标记。
+        mBooks.updateEntryContent(item.id, "updated harbor")
+        val editedStatus = withTimeout(8000) {
+            mIndex.statuses().first { statuses ->
+                val status = statuses[book] ?: return@first false
+                status.pending == 1 && status.failure == null
+            }.getValue(book)
+        }
+        assertEquals(0, editedStatus.ready)
+        assertFalse(editedStatus.completed)
+    }
+
     /** 超长条目不上传，查询期间关闭开关或切换空间均不能使用旧响应。 */
     @Test
     fun changesWhileInFlightDiscardOldResults() = runBlocking {

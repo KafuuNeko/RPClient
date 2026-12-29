@@ -773,6 +773,7 @@
     <string name="no_group_chats_desc">Create a cast and start a shared story</string>
     <string name="group_chat_select_two_characters">Select at least two characters</string>
     <string name="group_chat_select_speaker">Select an active speaker first</string>
+    <string name="group_chat_input_filtered">Input was cleared by regex rules</string>
     <string name="group_chat_keep_one_active_member">At least one member must remain active</string>
     <string name="group_chat_not_found">Group chat not found</string>
     <string name="group_chat_delete_content_description">Delete group chat</string>
@@ -855,6 +856,7 @@
     <string name="prompt_inspector_omitted_detail">%1$d tokens · %2$s</string>
     <string name="prompt_inspector_final_messages">Final message order</string>
     <string name="prompt_inspector_item_tokens">%1$d tokens</string>
+    <string name="prompt_inspector_omitted_count">%1$d items</string>
     <string name="prompt_inspector_image_meta">[Image %1$d] %2$d × %3$d · %4$s · %5$d bytes · ~%6$d tokens (estimated)</string>
     <string name="prompt_inspector_unavailable">Generate a reply before opening Prompt Inspector</string>
     <string name="prompt_trimmed_warning">Some Prompt sections were removed to stay within the context limit. Open Prompt Inspector for details.</string>

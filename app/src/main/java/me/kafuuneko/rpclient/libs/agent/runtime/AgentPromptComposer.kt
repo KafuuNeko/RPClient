@@ -280,7 +280,8 @@ class AgentPromptComposer(
         ).map(render).filter(String::isNotBlank).joinToString("\n\n")
         // 组装固定系统前缀、当前剧情状态与去重后的可见记忆上下文。
         val scene = mScenes.forGeneration(input.conversation, input.replacingMessageId)
-        val memory = recallMemory(input, token, scope)
+        val skippedMemories = mutableListOf<PromptOmittedItem>()
+        val memory = recallMemory(input, token, scope, skippedMemories)
         val prefixSources = mutableListOf<List<PromptSource>>()
         val fixedPrefix = buildList {
             fun appendSystem(content: String?, kind: PromptSourceKind) {
@@ -311,17 +312,30 @@ class AgentPromptComposer(
         val plan = input.copy(
             request = request,
             messageSources = prefixSources + input.messageSources,
+            omittedItems = input.omittedItems + skippedMemories,
         ).turnPlan(fixedPrefix.size).copy(memory = memory)
         if (recap == null || input.drafts.isEmpty()) return plan
         val finalized = finalizeDrafts(plan, listOf(recap) + input.drafts)
         return plan.withFinalizedDrafts(finalized)
     }
 
-    /** 先复核自动召回开关与全局额度，再按授权和相关性以最终模板计量独立记忆预算。 */
+    /**
+     * 先复核自动召回开关与全局额度，再按授权和相关性以最终模板计量独立记忆预算。
+     *
+     * - 超过独立 Token 上限的候选记录来源与估算 Token，供 Prompt 检查器展示。
+     * - 触达条数上限时保留提前退出，仅汇总剩余候选条数，避免为诊断额外渲染与计量全部剩余记忆。
+     *
+     * @param input 本轮冻结的基础请求与预设快照。
+     * @param token 当前运行令牌。
+     * @param scope 记忆模板展开使用的宏作用域。
+     * @param skipped 收集因独立记忆预算被跳过的诊断记录。
+     * @return 最终可预注入的记忆块；无可选记忆时返回空。
+     */
     private suspend fun recallMemory(
         input: AgentTurnInput,
         token: AgentExecutionToken,
-        scope: MacroScope
+        scope: MacroScope,
+        skipped: MutableList<PromptOmittedItem>,
     ): AgentMemoryBlock? {
         // 全局任一额度归零时与普通回复保持一致，直接跳过初始预注入。
         val maxItems = AppModel.memoryRecallMaxItems.coerceAtMost(100)
@@ -355,7 +369,7 @@ class AgentPromptComposer(
         val slot = UUID.randomUUID().toString()
         val frame = MemoryPromptRenderer.renderContext(listOf(slot), templates, scope)
         if (frame.isBlank()) return null
-        for (entry in candidates) {
+        for ((index, entry) in candidates.withIndex()) {
             val fact = entry.fields.content.body
             val visibility = if (entry.ref.table == MemoryTable.Group) {
                 if (entry.privateCharacterId == null) " shared" else " private"
@@ -371,8 +385,34 @@ class AgentPromptComposer(
             )
             if (item.isBlank()) continue
             val candidate = frame.replace(slot, (items + item).joinToString("\n"))
-            if (tokenizer.countText(candidate) <= maxTokens) items += item
-            if (items.size == maxItems) break
+            // 超过独立 Token 预算时记录条目来源与估算成本，并继续尝试后续较短条目。
+            if (tokenizer.countText(candidate) > maxTokens) {
+                skipped += PromptOmittedItem(
+                    source = PromptSource(
+                        kind = PromptSourceKind.Memory,
+                        referenceId = entry.ref.id,
+                        memoryTable = entry.ref.table.name,
+                        revision = entry.fields.currentRevision,
+                    ),
+                    tokenCount = tokenizer.countText(item),
+                    reason = PromptOmissionReason.MemoryBudget,
+                )
+                continue
+            }
+            items += item
+            // 达到条数上限时提前退出，仅记录剩余未处理候选条数以控制诊断开销。
+            if (items.size == maxItems) {
+                val remainingCandidates = candidates.size - index - 1
+                if (remainingCandidates > 0) {
+                    skipped += PromptOmittedItem(
+                        source = PromptSource(PromptSourceKind.Memory),
+                        tokenCount = 0,
+                        reason = PromptOmissionReason.MemoryBudget,
+                        omittedCount = remainingCandidates,
+                    )
+                }
+                break
+            }
         }
         return if (items.isEmpty()) null else AgentMemoryBlock(frame, slot, items)
     }

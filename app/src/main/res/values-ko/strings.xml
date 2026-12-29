@@ -662,6 +662,7 @@
     <string name="no_group_chats_desc">멤버를 선택하고 함께 이야기를 시작하세요</string>
     <string name="group_chat_select_two_characters">캐릭터를 두 명 이상 선택하세요</string>
     <string name="group_chat_select_speaker">먼저 활성 발화자를 선택하세요</string>
+    <string name="group_chat_input_filtered">정규식 규칙에 의해 입력이 비워졌습니다</string>
     <string name="group_chat_keep_one_active_member">최소 한 명은 활성 상태여야 합니다</string>
     <string name="group_chat_not_found">그룹 채팅을 찾을 수 없습니다</string>
     <string name="group_chat_delete_content_description">그룹 채팅 삭제</string>
@@ -743,6 +744,7 @@
     <string name="prompt_inspector_omitted_detail">%1$d 토큰 · %2$s</string>
     <string name="prompt_inspector_final_messages">최종 메시지 순서</string>
     <string name="prompt_inspector_item_tokens">%1$d 토큰</string>
+    <string name="prompt_inspector_omitted_count">%1$d개</string>
     <string name="prompt_inspector_image_meta">[이미지 %1$d] %2$d × %3$d · %4$s · %5$d 바이트 · ~%6$d 토큰 (추정)</string>
     <string name="prompt_inspector_unavailable">프롬프트 검사기를 열기 전에 응답을 생성하세요</string>
     <string name="prompt_trimmed_warning">컨텍스트 제한에 맞추기 위해 일부 프롬프트 섹션이 제거되었습니다. 자세한 내용은 프롬프트 검사기에서 확인하세요.</string>

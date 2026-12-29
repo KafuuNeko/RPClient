@@ -1088,6 +1088,79 @@ class ToolProtocolContractTest {
         assertTrue(error is LLMToolProtocolException && error.code == "provider_error")
     }
 
+    /** 兼容网关同帧空白推理占位应回退至非空白别名，分片缺少 index 时须按既定顺序匹配并拒绝多调用歧义。 */
+    @Test
+    fun compatibleReasoningAliasAndFallbackIndexOrderingMatchProtocolRules() {
+        val codec = OpenAICompatibleToolCodec()
+        // 非流式与流式均应跳过纯空白 reasoning_content 并读取 reasoning 别名。
+        val reply = parseObject(
+            """{"choices":[{"finish_reason":"stop","message":{"content":"Answer","reasoning_content":" ","reasoning":"Actual thought"}}]}"""
+        )
+        assertEquals("Actual thought", codec.decode(reply, "model").reasoning)
+
+        val frame = parseObject(
+            """{"choices":[{"finish_reason":"stop","delta":{"content":"Answer","reasoning_content":" ","reasoning":"Actual thought"}}]}"""
+        )
+        val reasoningStream = codec.stream()
+        val previewEvents = reasoningStream.preview("", frame)
+        assertTrue(
+            previewEvents.contains(
+                LLMToolStreamEvent.Preview(text = "Actual thought", reasoning = true),
+            ),
+        )
+        reasoningStream.accept("", frame)
+        assertEquals("Actual thought", reasoningStream.finish("model").reasoning)
+
+        // 兼容驼峰 reasoningContent 字段的流式预览与聚合。
+        val camelFrame = parseObject(
+            """{"choices":[{"finish_reason":"stop","delta":{"content":"Done","reasoningContent":"Camel thought"}}]}"""
+        )
+        val camelStream = codec.stream()
+        assertTrue(
+            camelStream.preview("", camelFrame).contains(
+                LLMToolStreamEvent.Preview(text = "Camel thought", reasoning = true),
+            ),
+        )
+        camelStream.accept("", camelFrame)
+        assertEquals("Camel thought", camelStream.finish("model").reasoning)
+
+        // 流式分片缺 index 时：单调用可安全续接，新增 ID 追加新槽位，按 ID 可回填已有调用，多调用缺 ID 必须报歧义。
+        val callStream = codec.stream()
+        callStream.accept(
+            "",
+            parseObject("""{"choices":[{"delta":{"tool_calls":[{"id":"c1","function":{"name":"lookup","arguments":"{\"q\":"}}]}}]}""")
+        )
+        callStream.accept(
+            "",
+            parseObject("""{"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"\"a\"}"}}]}}]}""")
+        )
+        callStream.accept(
+            "",
+            parseObject("""{"choices":[{"delta":{"tool_calls":[{"id":"c2","function":{"name":"lookup","arguments":"{\"q\":"}}]}}]}""")
+        )
+        callStream.accept(
+            "",
+            parseObject("""{"choices":[{"delta":{"tool_calls":[{"id":"c2","function":{"arguments":"\"b\"}"}}]}}]}""")
+        )
+        val ambiguousError = runCatching {
+            callStream.accept(
+                "",
+                parseObject("""{"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"x"}}]}}]}""")
+            )
+        }.exceptionOrNull()
+        assertTrue(ambiguousError is LLMToolProtocolException && ambiguousError.code == "ambiguous_call_delta")
+        callStream.accept(
+            "",
+            parseObject("""{"choices":[{"finish_reason":"tool_calls","delta":{}}]}""")
+        )
+        val turn = callStream.finish("model").requireValidToolTurn()
+        assertEquals(listOf("c1", "c2"), turn.calls.map { call -> call.remoteId })
+        assertEquals(
+            listOf("""{"q":"a"}""", """{"q":"b"}"""),
+            turn.calls.map { call -> call.arguments },
+        )
+    }
+
     private fun provider(protocol: LLMProviderProtocol) = LLMProviderConfig(
         "Fixture",
         LLMProviderType.Custom,

@@ -276,10 +276,10 @@ private fun PromptInspectorMainView(
                         inspection.items.size,
                     )
 
-                    PromptInspectorTab.Overview -> if (inspection.omittedItems.isNotEmpty()) {
+                    PromptInspectorTab.Overview -> if (inspection.hasOmissions) {
                         stringResource(
                             R.string.prompt_inspector_tab_overview_omitted,
-                            inspection.omittedItems.size,
+                            inspection.omittedCount,
                         )
                     } else {
                         stringResource(R.string.prompt_inspector_tab_overview)
@@ -477,7 +477,7 @@ private fun PromptInspectorOverviewTab(inspection: PromptInspection) {
                 RoleTokenDistributionCard(items = inspection.items)
             }
         }
-        if (inspection.omittedItems.isNotEmpty()) {
+        if (inspection.hasOmissions) {
             item(key = "omitted_header") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -493,7 +493,7 @@ private fun PromptInspectorOverviewTab(inspection: PromptInspection) {
                     Text(
                         text = stringResource(
                             R.string.prompt_inspector_omitted_title,
-                            inspection.omittedItems.size,
+                            inspection.omittedCount,
                         ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
@@ -750,15 +750,24 @@ private fun OmittedItemCard(item: PromptOmittedItem) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.width(8.dp))
+                // 汇总条数上限遗漏与逐条估算 Token 的遗漏分开展示，避免以 0 Token 误导排查。
+                val badgeText = if (item.omittedCount > 0) {
+                    stringResource(
+                        R.string.prompt_inspector_omitted_count,
+                        item.omittedCount,
+                    )
+                } else {
+                    stringResource(
+                        R.string.prompt_inspector_item_tokens,
+                        item.tokenCount,
+                    )
+                }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
                 ) {
                     Text(
-                        text = stringResource(
-                            R.string.prompt_inspector_item_tokens,
-                            item.tokenCount
-                        ),
+                        text = badgeText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.error,

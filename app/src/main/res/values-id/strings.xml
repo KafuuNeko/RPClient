@@ -755,6 +755,7 @@ Gagal: %2$d</string>
     <string name="no_group_chats_desc">Buat daftar pemeran dan mulai cerita bersama</string>
     <string name="group_chat_select_two_characters">Pilih setidaknya dua karakter</string>
     <string name="group_chat_select_speaker">Pilih pembicara aktif terlebih dahulu</string>
+    <string name="group_chat_input_filtered">Input dikosongkan oleh aturan regex</string>
     <string name="group_chat_keep_one_active_member">Setidaknya satu anggota harus tetap aktif</string>
     <string name="group_chat_not_found">Obrolan grup tidak ditemukan</string>
     <string name="group_chat_delete_content_description">Hapus obrolan grup</string>
@@ -836,6 +837,7 @@ Gagal: %2$d</string>
     <string name="prompt_inspector_omitted_detail">%1$d token · %2$s</string>
     <string name="prompt_inspector_final_messages">Urutan pesan akhir</string>
     <string name="prompt_inspector_item_tokens">%1$d token</string>
+    <string name="prompt_inspector_omitted_count">%1$d item</string>
     <string name="prompt_inspector_image_meta">[Gambar %1$d] %2$d × %3$d · %4$s · %5$d bita · ~%6$d token (perkiraan)</string>
     <string name="prompt_inspector_unavailable">Hasilkan balasan sebelum membuka Pemeriksa Prompt</string>
     <string name="prompt_trimmed_warning">Beberapa bagian Prompt dihapus agar tetap berada dalam batas konteks. Buka Pemeriksa Prompt untuk detailnya.</string>

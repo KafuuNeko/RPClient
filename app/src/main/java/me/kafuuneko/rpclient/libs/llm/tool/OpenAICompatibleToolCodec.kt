@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.parseOpenAIUsage
+import me.kafuuneko.rpclient.libs.llm.adapter.reasoningContent
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
@@ -130,7 +131,8 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             choice.required("finish_reason"),
             response.cleanString("model").ifEmpty { model },
             parseOpenAIUsage(response.toString()),
-            message.cleanString("reasoning_content").ifEmpty { message.cleanString("reasoning") })
+            message.reasoningContent(),
+        )
     }
 
     /**
@@ -159,7 +161,7 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
                 data.objects("choices").firstOrNull()?.objectOrNull("delta") ?: return emptyList()
             return previews(
                 delta.cleanString("content"),
-                delta.cleanString("reasoning_content").ifEmpty { delta.cleanString("reasoning") },
+                delta.reasoningContent(),
                 delta.toolCalls().isNotEmpty()
             )
         }
@@ -183,10 +185,9 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             delta.cleanString("refusal").takeIf { it.isNotEmpty() }
                 ?.let { throw LLMToolProtocolException("refusal") }
             mMessage.append("content", delta.cleanString("content"))
-            for (field in listOf("reasoning_content", "reasoning")) mMessage.append(
-                field,
-                delta.cleanString(field)
-            )
+            for (field in listOf("reasoning_content", "reasoning", "reasoningContent")) {
+                mMessage.append(field, delta.cleanString(field))
+            }
             delta.toolCalls().forEach { mergeCall(it) }
             choice.cleanString("finish_reason").takeIf { it.isNotEmpty() }
                 ?.let {
@@ -195,13 +196,25 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
                 }
         }
 
+        /**
+         * 将流式工具调用分片合并到对应调用，避免并行调用的参数相互混入。
+         *
+         * @param delta 当前帧中单个工具调用的增量。
+         * @throws LLMToolProtocolException 分片归属不明、索引越界、调用 ID 冲突或参数超限时抛出。
+         */
         private fun mergeCall(delta: JsonObject) {
             val id = delta.cleanString("id")
+            // 优先使用显式索引，其次按调用 ID 匹配；均缺失时仅允许单调用安全回退，多调用存在歧义则拒绝。
             val index = delta.intOrNull("index")
-                ?: mCalls.entries.firstOrNull { id.isNotEmpty() && it.value.cleanString("id") == id }?.key
-                ?: if (mCalls.isEmpty()) 0 else if (mCalls.size == 1 && id.isEmpty()) mCalls.firstKey() else if (id.isNotEmpty()) mCalls.lastKey() + 1 else throw LLMToolProtocolException(
-                    "ambiguous_call_delta"
-                )
+                ?: mCalls.entries.firstOrNull { (_, call) ->
+                    id.isNotEmpty() && call.cleanString("id") == id
+                }?.key
+                ?: when {
+                    mCalls.isEmpty() -> 0
+                    mCalls.size == 1 && id.isEmpty() -> mCalls.firstKey()
+                    id.isNotEmpty() -> mCalls.lastKey() + 1
+                    else -> throw LLMToolProtocolException("ambiguous_call_delta")
+                }
             if (index !in 0..19) throw LLMToolProtocolException("invalid_call_index")
             val call = mCalls.getOrPut(index) {
                 jsonObject(

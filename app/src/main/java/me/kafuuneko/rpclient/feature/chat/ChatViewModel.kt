@@ -18,6 +18,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -623,6 +624,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             GenerationOutput.Update(
                 messageId = target.targetMessageId,
                 source = outputSource,
+                regenerating = target.generationMode == PromptGenerationMode.Regenerate,
             )
         } else {
             GenerationOutput.Create(source = outputSource)
@@ -3425,6 +3427,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
 
     /**
      * 在不可取消的收尾阶段提交已接收的正文，并在中断时保留重试目标。
+     *
+     * - 重生成过程中遇到服务端或网络异常（协程未取消）时直接返回，保留原回复及关联楼层状态。
+     * - 主动停止或普通生成的非空残片继续沿用原位落库规则。
+     *
      * @param snapshot 停止收集时的原始增量和消息归属。
      * @param completed 是否正常收到了流的终态。
      */
@@ -3434,6 +3440,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     ) {
         var committedMessageId: Long? = null
         try {
+            // 重生成遇到服务或网络异常（非主动停止取消）时保留原回复，避免残片覆盖旧正文并回滚楼层记忆与剧情。
+            val update = snapshot.output as? GenerationOutput.Update
+            if (!completed && update?.regenerating == true && currentCoroutineContext().isActive) {
+                return
+            }
             committedMessageId = withContext(NonCancellable + Dispatchers.IO) {
                 // Source 处理可能清空正文，校验必须在替换后执行。
                 val content =

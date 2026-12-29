@@ -663,6 +663,7 @@
     <string name="no_group_chats_desc">Erstelle eine Gruppe und beginne eine gemeinsame Geschichte</string>
     <string name="group_chat_select_two_characters">Wähle mindestens zwei Charaktere</string>
     <string name="group_chat_select_speaker">Wähle zuerst einen aktiven Sprecher</string>
+    <string name="group_chat_input_filtered">Die Eingabe wurde durch Regex-Regeln geleert</string>
     <string name="group_chat_keep_one_active_member">Mindestens ein Mitglied muss aktiv bleiben</string>
     <string name="group_chat_not_found">Gruppenchat nicht gefunden</string>
     <string name="group_chat_delete_content_description">Gruppenchat löschen</string>
@@ -745,6 +746,7 @@
     <string name="prompt_inspector_omitted_detail">%1$d Tokens · %2$s</string>
     <string name="prompt_inspector_final_messages">Endgültige Nachrichtenreihenfolge</string>
     <string name="prompt_inspector_item_tokens">%1$d Tokens</string>
+    <string name="prompt_inspector_omitted_count">%1$d Einträge</string>
     <string name="prompt_inspector_image_meta">[Bild %1$d] %2$d × %3$d · %4$s · %5$d Bytes · ~%6$d Tokens (geschätzt)</string>
     <string name="prompt_inspector_unavailable">Generiere eine Antwort, bevor du den Prompt-Inspektor öffnest</string>
     <string name="prompt_trimmed_warning">Einige Prompt-Abschnitte wurden entfernt, um im Kontextlimit zu bleiben. Öffne den Prompt-Inspektor für Details.</string>

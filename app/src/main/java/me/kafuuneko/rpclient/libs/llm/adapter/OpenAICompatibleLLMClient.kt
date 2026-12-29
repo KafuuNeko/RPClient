@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.llm.adapter
 import com.google.gson.JsonObject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.takeWhile
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMClient
@@ -121,16 +122,18 @@ class OpenAICompatibleLLMClient(
                     captureReasoning = request.captureReasoning,
                 )
                 runCatching {
-                    // 逐行消费 SSE 数据流
+                    // 逐行消费 SSE 数据流，收到明确终态后立即结束收集，不等待服务端关闭响应体。
                     mOkHttpClient.streamLines(
                         request = httpRequest.request,
                         onConnected = { emit(LLMStreamEvent.Connected) },
-                    ).collect { line ->
+                    ).takeWhile { line ->
                         rawChunks?.append(line)
-                        parseOpenAIStreamParts(line).forEach { part ->
+                        val parts = parseOpenAIStreamParts(line)
+                        parts.forEach { part ->
                             partMapper.map(part).forEach { event -> emit(event) }
                         }
-                    }
+                        parts.none { part -> part is LLMProviderStreamPart.Finished && part.terminal }
+                    }.collect {}
                     // 兼容未发送完成块便直接关闭连接的模型服务
                     partMapper.finish().forEach { event -> emit(event) }
                 }.onSuccess {
@@ -321,7 +324,7 @@ private fun JsonObject.openAIUsage(): LLMUsage? {
 }
 
 /** 兼容流式推理字段别名：优先读取非空白推理，各字段均无实质内容时再保留空白或换行分片。 */
-private fun JsonObject.reasoningContent(): String {
+internal fun JsonObject.reasoningContent(): String {
     val candidates = listOf(
         cleanString("reasoning_content"),
         cleanString("reasoning"),

@@ -92,7 +92,11 @@ sealed class MemoryEditDialogState {
         val entry: MemoryEditEntryItem,
         val personaId: Long?,
         val privateId: Long?,
-    ) : MemoryEditDialogState()
+    ) : MemoryEditDialogState() {
+        /** 群聊局部覆盖记录的受众须锁定为源角色，普通记忆与单聊覆盖仍允许调整。 */
+        val canChangeAudience: Boolean
+            get() = entry.target !is MemoryTarget.Group || entry.overrideCharacterMemoryId == null
+    }
 
     data class Promote(
         val entry: MemoryEditEntryItem,

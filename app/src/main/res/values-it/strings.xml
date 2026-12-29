@@ -731,6 +731,7 @@ Non riusciti: %2$d</string>
     <string name="no_group_chats_desc">Crea un cast e inizia una storia condivisa</string>
     <string name="group_chat_select_two_characters">Seleziona almeno due personaggi</string>
     <string name="group_chat_select_speaker">Seleziona prima un interlocutore attivo</string>
+    <string name="group_chat_input_filtered">L\'input è stato svuotato dalle regole regex</string>
     <string name="group_chat_keep_one_active_member">Almeno un membro deve rimanere attivo</string>
     <string name="group_chat_not_found">Chat di gruppo non trovata</string>
     <string name="group_chat_delete_content_description">Elimina chat di gruppo</string>
@@ -813,6 +814,7 @@ Non riusciti: %2$d</string>
     <string name="prompt_inspector_omitted_detail">%1$d token · %2$s</string>
     <string name="prompt_inspector_final_messages">Ordine messaggi finale</string>
     <string name="prompt_inspector_item_tokens">%1$d token</string>
+    <string name="prompt_inspector_omitted_count">%1$d elementi</string>
     <string name="prompt_inspector_image_meta">[Immagine %1$d] %2$d × %3$d · %4$s · %5$d byte · ~%6$d token (stimato)</string>
     <string name="prompt_inspector_unavailable">Genera una risposta prima di aprire l\'Ispettore Prompt</string>
     <string name="prompt_trimmed_warning">Alcune sezioni del prompt sono state rimosse per rispettare il limite di contesto. Apri l\'Ispettore Prompt per i dettagli.</string>

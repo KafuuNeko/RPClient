@@ -40,6 +40,24 @@ object HttpToolResultCodec {
         fun failure(code: String, detail: String? = null) =
             ToolResult.RecoverableError(code, detail, payload.status)
         if (statusError != null && mapping.errorPath == null) return failure(statusError)
+        // 默认响应映射的自定义写入端点返回空 201 时视作创建成功，避免误判为未知结果。
+        val hasDefaultResponseMapping = mapping == HttpToolMapping(
+            body = mapping.body,
+            bindings = mapping.bindings,
+        )
+        if (method in ToolHttpMethod.writes &&
+            payload.status == 201 &&
+            !payload.metadataOnly &&
+            payload.text.isBlank() &&
+            hasDefaultResponseMapping
+        ) {
+            return ToolResult.Success(untrusted().apply {
+                addProperty(
+                    "httpStatus",
+                    payload.status
+                )
+            })
+        }
         // 显式格式可处理错误标注的 MIME；自动模式不猜测 HTML 页面结构。
         val type = when (mapping.format) {
             ResponseFormat.Auto -> payload.contentType

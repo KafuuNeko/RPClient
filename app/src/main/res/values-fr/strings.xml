@@ -662,6 +662,7 @@
     <string name="no_group_chats_desc">Créez un groupe et commencez une histoire partagée</string>
     <string name="group_chat_select_two_characters">Sélectionnez au moins deux personnages</string>
     <string name="group_chat_select_speaker">Sélectionnez d’abord un intervenant actif</string>
+    <string name="group_chat_input_filtered">La saisie a été vidée par les règles regex</string>
     <string name="group_chat_keep_one_active_member">Au moins un membre doit rester actif</string>
     <string name="group_chat_not_found">Discussion de groupe introuvable</string>
     <string name="group_chat_delete_content_description">Supprimer la discussion de groupe</string>
@@ -745,6 +746,7 @@
     <string name="prompt_inspector_omitted_detail">%1$d tokens · %2$s</string>
     <string name="prompt_inspector_final_messages">Ordre final des messages</string>
     <string name="prompt_inspector_item_tokens">%1$d tokens</string>
+    <string name="prompt_inspector_omitted_count">%1$d éléments</string>
     <string name="prompt_inspector_image_meta">[Image %1$d] %2$d × %3$d · %4$s · %5$d octets · ~%6$d tokens (estimé)</string>
     <string name="prompt_inspector_unavailable">Générez une réponse avant d’ouvrir l’inspecteur de prompt</string>
     <string name="prompt_trimmed_warning">Certaines sections du prompt ont été retirées pour rester dans la limite de contexte. Ouvrez l’inspecteur de prompt pour les détails.</string>

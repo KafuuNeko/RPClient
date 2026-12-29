@@ -286,8 +286,9 @@ class HttpLogInterceptor(private val mLogs: HttpRequestLogRepository) : Intercep
             /** 关闭响应源并结束尚未收尾的记录。 */
             override fun close() {
                 try {
-                    // 部分客户端只查状态码。对未读的普通错误正文做限时收尾，不等待事件流或已取消的请求。
-                    if (!mClosed && !mRead && !mStream && !mCancelled()) drainUnread()
+                    // 部分客户端只查状态码。仅对未读的错误响应正文做限时收尾，避免误读成功探测正文。
+                    val isUnreadError = !mRead && (mLog.status ?: 0) >= 400
+                    if (!mClosed && isUnreadError && !mStream && !mCancelled()) drainUnread()
                     super.close()
                 } finally {
                     finish(if (mCancelled()) "Canceled" else null)

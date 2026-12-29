@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.llm.adapter
 import com.google.gson.JsonObject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.takeWhile
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMClient
@@ -120,16 +121,19 @@ class AnthropicMessagesLLMClient(
                     captureReasoning = request.captureReasoning,
                 )
                 runCatching {
+                    // 收到协议明确终态后立即结束收集，不继续等待服务端关闭响应体。
                     mOkHttpClient.streamLines(
                         request = httpRequest.request,
                         onConnected = { emit(LLMStreamEvent.Connected) },
-                    ).collect { line ->
+                    ).takeWhile { line ->
                         // 限制流式响应日志大小，并清除图片 Base64 等内容
                         rawChunks?.append(line)
-                        parseAnthropicStreamParts(line).forEach { part ->
+                        val parts = parseAnthropicStreamParts(line)
+                        parts.forEach { part ->
                             partMapper.map(part).forEach { event -> emit(event) }
                         }
-                    }
+                        parts.none { part -> part is LLMProviderStreamPart.Finished && part.terminal }
+                    }.collect {}
                     // 兼容未发送 message_stop 便关闭连接的代理服务
                     partMapper.finish().forEach { event -> emit(event) }
                 }.onSuccess {

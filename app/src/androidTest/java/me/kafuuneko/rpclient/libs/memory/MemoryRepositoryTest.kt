@@ -435,6 +435,73 @@ class MemoryRepositoryTest {
         assertNull(mDatabase.getMemoryDao().get(derived.ref.id))
     }
 
+    /** 连续修订的记忆在先后编辑两版来源后，回滚应失效旧版并保持记忆包可导出。 */
+    @Test
+    fun rollbackFloorInvalidatesRestoredRevisionWhenEarlierEvidenceWasRevoked() = runBlocking {
+        val target = MemoryTarget.Chat(mSession)
+        val firstMessageId = message("first fact evidence")
+        val secondMessageId = message("second fact evidence")
+        val firstSource = MemorySourceFields(
+            revisionId = 0,
+            sourceKind = "ChatMessage",
+            confidence = "Observed",
+            sourceKey = "single/$mSession/$firstMessageId",
+            chatMessageId = firstMessageId,
+            fingerprint = MemoryRestoreValidator.fingerprint("first fact evidence"),
+            quote = "first fact evidence",
+            createdAt = 1,
+        )
+        val secondSource = MemorySourceFields(
+            revisionId = 0,
+            sourceKind = "ChatMessage",
+            confidence = "Observed",
+            sourceKey = "single/$mSession/$secondMessageId",
+            chatMessageId = secondMessageId,
+            fingerprint = MemoryRestoreValidator.fingerprint("second fact evidence"),
+            quote = "second fact evidence",
+            createdAt = 2,
+        )
+        // 连续两次通过 Agent 在对应楼层写入并修订同一记忆。
+        val created = mMemory.saveAgent(
+            target = target,
+            draft = MemoryDraft("fact v1"),
+            ref = null,
+            expectedRevision = 0,
+            evidence = listOf(firstSource),
+            floorMessageId = firstMessageId,
+        )
+        mMemory.saveAgent(
+            target = target,
+            draft = MemoryDraft("fact v2"),
+            ref = created.ref,
+            expectedRevision = 1,
+            evidence = listOf(secondSource),
+            floorMessageId = secondMessageId,
+        )
+        assertTrue(mMemory.exportPackage(target).isNotBlank())
+
+        suspend fun isFactRecalled() = mMemory.recallCandidates(
+            target = target,
+            speakerId = mCharA,
+            personaId = 1,
+            requireAutoRecall = true,
+        ).any { it.ref == created.ref }
+
+        // 较早的来源被编辑后，当前版本仍有独立证据，应继续参与召回。
+        mChat.updateMessageContent(firstMessageId, "edited first message")
+        assertTrue(isFactRecalled())
+        assertTrue(mMemory.exportPackage(target).isNotBlank())
+
+        // 编辑尾楼触发回滚，恢复的版本已无有效证据，应退出召回且不影响导出。
+        mChat.updateMessageContent(secondMessageId, "edited second message")
+        assertEquals(
+            "Invalidated",
+            mDatabase.getMemoryDao().get(created.ref.id)?.fields?.content?.status,
+        )
+        assertTrue(mMemory.exportPackage(target).isNotBlank())
+        assertFalse(isFactRecalled())
+    }
+
     /** 角色范围不混入会话备份，移出成员只级联当前群的私有记录。 */
     @Test
     fun memberRemovalPreservesSharedAndOtherScopes() = runBlocking {

@@ -416,7 +416,7 @@ class MemoryEditViewModel :
         dialog(
             current.copy(
                 personaId = intent.personaId,
-                privateId = intent.privateId,
+                privateId = if (current.canChangeAudience) intent.privateId else current.privateId,
             ),
         )
     }

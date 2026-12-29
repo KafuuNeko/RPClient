@@ -96,6 +96,7 @@ import me.kafuuneko.rpclient.libs.groupchat.model.toGroupChatMessageSource
 import me.kafuuneko.rpclient.libs.groupchat.toSpeakerHistory
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
+import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
 import me.kafuuneko.rpclient.libs.llm.LocalNetworkAccess
@@ -2074,6 +2075,11 @@ class GroupChatViewModel :
             // 执行用户输入端 Source 正则
             val input = applySourceRegex(initialData, rawInput)
             val isUserInput = rawInput.isNotBlank() || images.isNotEmpty()
+            // 有原文输入但经 Source 正则清空且无附件时提示用户，避免误走空框接话并丢失草稿或等待提问。
+            if (isUserInput && input.isBlank() && images.isEmpty()) {
+                AppViewEvent.PopupToastMessageByResId(R.string.group_chat_input_filtered).tryEmit()
+                return
+            }
             // 确定激活文本（若有用户输入使用用户输入，否则使用上一条消息）
             val activationText = if (isUserInput) {
                 input
@@ -2116,6 +2122,9 @@ class GroupChatViewModel :
                     showUnsupportedModels(error)
                     return
                 }
+                if (!isUserInput) {
+                    checkWaitingImage(sessionId, speakers)
+                }
             }
             clearReplyRetry()
             // 若有用户输入则持久化一条 User 消息；保护只属于本次选出的角色。
@@ -2123,7 +2132,7 @@ class GroupChatViewModel :
                 sessionId = sessionId, speakers = speakers, triggerUserMessageId = triggerId,
                 initialPersona = initialData.persona, fromSend = true,
             )
-            if (isUserInput && (input.isNotBlank() || images.isNotEmpty())) {
+            if (isUserInput) {
                 mImageCoordinator.submitWithRewrites { finalInputs, hashRewrites ->
                     val finalContent = MarkdownImageUri.rewriteLocalHashes(input, hashRewrites)
                     // 提交期间独占会话，阻止另一页面同时恢复即将被替换的旧提问。
@@ -3597,6 +3606,11 @@ class GroupChatViewModel :
             // 发送已在消费草稿时替换等待。其他新批次必须先通过准入，拒绝发言时保留原提问。
             if (!fromSend && batchRetry == null) {
                 if (mAgentBatchEnabled) mAgentRuntime.requireToolSpeakers(speakers)
+                val needsLatestMessage = generationMode == GroupChatGenerationMode.Normal ||
+                    generationMode == GroupChatGenerationMode.Continue
+                if (needsLatestMessage && triggerUserMessageId == null && replacingReply == null) {
+                    checkWaitingImage(sessionId, speakers)
+                }
                 mAgentCoordinator.replaceWaiting(ConversationRef.Group(sessionId))
             }
             if (mAgentBatchEnabled) mAgentRuntime.start(batch, schedule, batchRetry) else null
@@ -3767,29 +3781,25 @@ class GroupChatViewModel :
                     total = total,
                 ),
             )
-            // 分发执行流式或非流式大模型调用
+            // 分发执行流式或非流式大模型调用，并在收尾统一清洗其他角色台词与应用 Source 正则。
             val streaming = AppModel.streamEnabled
-            collectGroupResponse(sessionId, prepared, streaming) { content ->
-                mStreamingContent = content
-                if (streaming) updateStreamingState(content)
+            try {
+                collectGroupResponse(sessionId, prepared, streaming) { content ->
+                    mStreamingContent = content
+                    if (streaming) updateStreamingState(content)
+                }
+            } finally {
+                val speakerName = speaker.character.name
+                mStreamingContent = mOutputSanitizer.sanitize(
+                    content = mStreamingContent,
+                    currentSpeakerName = speakerName,
+                    otherSpeakerNames = data.members
+                        .map { it.character.name }
+                        .filterNot { it == speakerName },
+                    trimOtherSpeakers = data.session.trimOtherSpeakers,
+                )
+                applyStreamingAiRegex()
             }
-            // 清洗模型可能冒充其他成员发言的内容并应用截断策略
-            val sanitizedPart = mOutputSanitizer.sanitize(
-                content = mStreamingContent,
-                currentSpeakerName = speaker.character.name,
-                otherSpeakerNames = data.members
-                    .map { it.character.name }
-                    .filterNot { it == speaker.character.name },
-                trimOtherSpeakers = data.session.trimOtherSpeakers,
-            )
-            // 执行持久化前的 Source 阶段正则
-            val regexedPart = mRegexProcessor.applyAiResponse(
-                input = sanitizedPart,
-                scripts = mStreamingRegexScripts,
-                macros = mStreamingRegexMacros,
-            )
-            mStreamingContent = regexedPart
-            mStreamingRegexApplied = true
             // 持久化最终内容并更新世界书激活快照
             persistCompletedReply(batch, batchId, prepared.result.worldInfoStateJson)
             // 刷新 UI
@@ -3816,8 +3826,9 @@ class GroupChatViewModel :
     ) {
         val content = mStreamingContent
         val fingerprint = batch.truncateFingerprint
-        // 纯推理或被 Source 清空的回复不能覆盖旧楼层，也不能触发历史截断。
-        if (batch.replacingReply != null && content.stripThinkBlocks().isBlank()) {
+        // 纯推理、清洗后为空或被 Source 清空的回复一律视为失败，阻止自动批次继续推进并清空残片缓冲。
+        if (content.stripThinkBlocks().isBlank()) {
+            mStreamingContent = ""
             throw LLMEmptyResponseException()
         }
         if (fingerprint == null) {
@@ -3962,6 +3973,30 @@ class GroupChatViewModel :
             "Could not replace the latest group reply"
         }
         return persistedMessage
+    }
+
+    /**
+     * 在撤销既有 Agent 等待提问前，核对首位发言成员对末条用户原图的视觉支持。
+     *
+     * - 仅在存在等待提问且未启用图片描述时查询，不扫描历史消息或未选中成员。
+     * - 末条消息为普通用户消息且含附件时，复用 [GroupChatReplyPreparer.requireImages] 执行校验。
+     *
+     * @param sessionId 当前群聊会话主键。
+     * @param speakers 本次拟发言的成员列表。
+     * @throws ImageRequestException 当首位发言成员不支持图片输入或消息不存在时抛出。
+     */
+    private suspend fun checkWaitingImage(
+        sessionId: Long,
+        speakers: List<GroupChatMemberData>,
+    ) {
+        if (mAgentPanelState.question == null || AppModel.imageCaptionEnabled) return
+        val userId = withContext(Dispatchers.IO) {
+            mGroupChatRepository.getLatestMessage(sessionId)
+                ?.takeIf { it.source == GroupChatMessage.Source.User }
+                ?.id
+        } ?: return
+        // 只有首位成员必带末条原图，后续成员按各自实际保留的历史校验。
+        mReplyPreparer.requireImages(sessionId, speakers.take(1), userId)
     }
 
     private fun resetStreamingReply() {

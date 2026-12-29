@@ -255,5 +255,19 @@ class HttpRequestLogTest {
             assertNotNull(row.durationMillis)
             assertEquals("raw error", mLogs.detail(row.id, true, 0).body)
         }
+        // 未被业务读取的 2xx 成功探测响应关闭时不得由日志拦截器补读正文。
+        ToolFixtureServer {
+            ToolFixtureServer.Reply(
+                body = "unread success body",
+                status = 200,
+            )
+        }.use { server ->
+            val url = server.url.replace("tool.fixture", "127.0.0.1")
+            mClient.newCall(Request.Builder().url(url).build()).execute().close()
+            val row = mLogs.page(Long.MAX_VALUE, 10).first()
+            assertEquals(200, row.status)
+            assertNotNull(row.durationMillis)
+            assertEquals("", mLogs.detail(row.id, true, 0).body)
+        }
     }
 }

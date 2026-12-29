@@ -18,9 +18,11 @@ import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConnection
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolMapping
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.connection.ResponseFormat
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpException
+import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
 import me.kafuuneko.rpclient.libs.agent.connection.ToolJsonPointer
 import me.kafuuneko.rpclient.libs.agent.connection.ToolNetworkPolicy
@@ -547,5 +549,70 @@ class HttpToolBoundaryTest {
         assertThrows(ToolConfigValidationException::class.java) {
             ToolConfigCodec.validateBindings(unknownArgTool, "GET")
         }
+    }
+
+    /** 默认响应映射的自定义写入端点返回空 201 时视作成功，显式映射或空 200 仍按解析失败处理。 */
+    @Test
+    fun empty201OnDefaultWriteMappingSucceedsWhileCustomMappingOr200Fails() {
+        val defaultMapping = HttpToolMapping()
+        val emptyCreated = ToolHttpPayload(text = "", contentType = "", status = 201)
+        val blankCreated =
+            ToolHttpPayload(text = " \n ", contentType = "application/json", status = 201)
+
+        // 默认响应映射的 POST / PUT 返回空或纯空白 201 应返回明确成功回执。
+        val postResult = HttpToolResultCodec.map(
+            payload = emptyCreated,
+            mapping = defaultMapping,
+            offset = 0,
+            method = ToolHttpMethod.Post,
+        ) as ToolResult.Success
+        assertEquals(201, postResult.data["httpStatus"].asInt)
+        assertTrue(postResult.data["untrusted"].asBoolean)
+
+        val putResult = HttpToolResultCodec.map(
+            payload = blankCreated,
+            mapping = defaultMapping,
+            offset = 0,
+            method = ToolHttpMethod.Put,
+        ) as ToolResult.Success
+        assertEquals(201, putResult.data["httpStatus"].asInt)
+
+        // 显式指定响应路径、显式 JSON 格式、只读 GET 或空 200 仍应失败，不放宽未知结果保护。
+        assertTrue(
+            HttpToolResultCodec.map(
+                payload = emptyCreated,
+                mapping = HttpToolMapping(responsePath = "/id"),
+                offset = 0,
+                method = ToolHttpMethod.Post,
+            ) is ToolResult.RecoverableError,
+        )
+        assertTrue(
+            HttpToolResultCodec.map(
+                payload = emptyCreated,
+                mapping = HttpToolMapping(format = ResponseFormat.Json),
+                offset = 0,
+                method = ToolHttpMethod.Post,
+            ) is ToolResult.RecoverableError,
+        )
+        assertTrue(
+            HttpToolResultCodec.map(
+                payload = emptyCreated,
+                mapping = defaultMapping,
+                offset = 0,
+                method = ToolHttpMethod.Get,
+            ) is ToolResult.RecoverableError,
+        )
+        assertTrue(
+            HttpToolResultCodec.map(
+                payload = ToolHttpPayload(
+                    text = "",
+                    contentType = "application/json",
+                    status = 200
+                ),
+                mapping = defaultMapping,
+                offset = 0,
+                method = ToolHttpMethod.Post,
+            ) is ToolResult.RecoverableError,
+        )
     }
 }

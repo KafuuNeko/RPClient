@@ -85,9 +85,21 @@ class EmbeddingClient(shared: OkHttpClient) {
     private val mJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
 
     /**
-     * 发送完整批次。只有查询自己的超时可降级，外部取消交还生成任务。
-     * @param expected 测试时校验指定维度，其他请求使用已验证维度。
-     * @return 与输入顺序相同的单位向量。
+     * 发送完整批次的向量化请求，并返回与输入顺序一致的单位向量列表。
+     *
+     * - 仅实时召回查询（`query = true`）启用短超时并转换为 [VectorFailure.Timeout] 供上层降级；外部协程取消始终原样抛出。
+     * - 请求体中的 `dimensions` 用于要求服务端降维，`expected` 用于校验实际返回维度是否与当前向量空间一致。
+     *
+     * @param url 完整的 Embeddings 接口地址。
+     * @param model 目标向量模型标识。
+     * @param dimensions 随请求发送的可选目标维度；为空时不附带 `dimensions` 字段。
+     * @param headers 已组装认证与自定义项的 HTTP 请求头。
+     * @param texts 待向量化的非空文本列表，返回结果严格保持该顺序。
+     * @param expected 解码阶段要求匹配的向量维度；连通性测试可为空以探测服务端默认维度，其他调用使用已校验维度。
+     * @param query 是否属于聊天前的实时召回查询，决定是否启用短超时保护。
+     * @return 与 [texts] 一一对应的单位长度向量列表。
+     * @throws VectorException 当 HTTP 状态异常、响应过大或格式非法、维度失配或查询超时时抛出分类失败。
+     * @throws CancellationException 当外部调用协程被取消时原样传播。
      */
     internal suspend fun embed(
         url: String, model: String, dimensions: Int?, headers: Headers,
