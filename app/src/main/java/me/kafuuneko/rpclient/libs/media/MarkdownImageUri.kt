@@ -4,6 +4,7 @@ import me.kafuuneko.rpclient.model.MessageContentPart
 import me.kafuuneko.rpclient.utils.MarkdownBlock
 import me.kafuuneko.rpclient.utils.MarkdownInline
 import me.kafuuneko.rpclient.utils.MarkdownParser
+import me.kafuuneko.rpclient.utils.forEachImage
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
@@ -207,23 +208,25 @@ object MarkdownImageUri {
                     collectInlineHashes(MarkdownParser.parseInline(item.content), target)
                 }
 
-                // 表格单元格只展示图片替代文本，附件仍需留在附件区展示。
-                is MarkdownBlock.Table, is MarkdownBlock.Code, MarkdownBlock.Divider -> Unit
+                // 超出网格容量的表格只显示替代文字，原图仍应保留在附件区。
+                is MarkdownBlock.Table -> if (block.rendersGrid) {
+                    block.allRows.forEach { row ->
+                        row.forEach { cell ->
+                            if ("![" in cell) collectInlineHashes(
+                                MarkdownParser.parseInline(cell),
+                                target
+                            )
+                        }
+                    }
+                }
+
+                is MarkdownBlock.Code, MarkdownBlock.Divider -> Unit
             }
         }
     }
 
     private fun collectInlineHashes(parts: List<MarkdownInline>, target: MutableSet<String>) {
-        parts.forEach { part ->
-            when (part) {
-                is MarkdownInline.Image -> recordLocalHash(part.destination, target)
-                is MarkdownInline.Strong -> collectInlineHashes(part.content, target)
-                is MarkdownInline.Emphasis -> collectInlineHashes(part.content, target)
-                is MarkdownInline.Strikethrough -> collectInlineHashes(part.content, target)
-                is MarkdownInline.Link -> collectInlineHashes(part.content, target)
-                is MarkdownInline.Text, is MarkdownInline.Code -> Unit
-            }
-        }
+        parts.forEachImage { recordLocalHash(it.destination, target) }
     }
 
     private fun recordLocalHash(destination: String, target: MutableSet<String>) {

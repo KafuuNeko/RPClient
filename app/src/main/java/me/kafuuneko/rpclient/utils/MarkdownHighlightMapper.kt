@@ -153,11 +153,11 @@ internal object MarkdownHighlightMapper {
                 addText(visibleInlineText(item.content), index)
             }
 
-            // 表格复用列表项坐标记录行优先的单元格下标，单元格内图片按替代文本展示。
+            // 按行优先记录单元格下标，网格中的空描述图片也要计入行内占位符。
             is MarkdownBlock.Table -> block.allRows.forEachIndexed { rowIndex, row ->
                 row.forEachIndexed { column, cell ->
                     addText(
-                        text = visibleInlineText(cell, includeImageAlt = true),
+                        text = visibleInlineText(cell, table = block),
                         item = block.cellIndex(row = rowIndex, column = column),
                     )
                 }
@@ -238,7 +238,7 @@ internal object MarkdownHighlightMapper {
 
     private fun visibleInlineText(
         source: String,
-        includeImageAlt: Boolean = false,
+        table: MarkdownBlock.Table? = null,
     ): String = buildString {
         fun appendParts(parts: List<MarkdownInline>) {
             parts.forEach { part ->
@@ -249,7 +249,9 @@ internal object MarkdownHighlightMapper {
                     is MarkdownInline.Emphasis -> appendParts(part.content)
                     is MarkdownInline.Strikethrough -> appendParts(part.content)
                     is MarkdownInline.Link -> appendParts(part.content)
-                    is MarkdownInline.Image -> if (includeImageAlt) append(part.alt)
+                    is MarkdownInline.Image -> if (table != null) {
+                        append(if (table.rendersGrid) part.inlineText else part.alt)
+                    }
                 }
             }
         }

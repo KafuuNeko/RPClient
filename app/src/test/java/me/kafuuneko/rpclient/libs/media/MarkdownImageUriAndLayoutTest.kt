@@ -195,4 +195,35 @@ class MarkdownImageUriAndLayoutTest {
             "<details><details>![img](rpclient://image/$hash)\n```\n![](rpclient://image/$codeHash)\n```\n</details></details>"
         assertEquals(setOf(hash), MarkdownImageUri.extractReferencedLocalHashes(source))
     }
+
+    /** 表头和嵌套样式中的图片参与附件去重，行内代码、截掉的列与分段文本保留附件。 */
+    @Test
+    fun tableHidesOnlyImagesActuallyRenderedInsideTheGrid() {
+        val headerHash = "a".repeat(64)
+        val bodyHash = "b".repeat(64)
+        val ignoredHash = "c".repeat(64)
+        val header = "|![表头](rpclient://image/$headerHash)|名称|\n|---|---|\n"
+        val body = "|**![](rpclient://image/$bodyHash)**|`![](rpclient://image/$ignoredHash)`|" +
+            "![](rpclient://image/$ignoredHash)|"
+
+        // 进入分段模式后整张表格仅展示替代文字，附件区接管所有本地图片。
+        assertEquals(
+            setOf(headerHash, bodyHash),
+            MarkdownImageUri.extractReferencedLocalHashes(header + body),
+        )
+        val longTable = header + body + "\n|" + "甲".repeat(70_000) + "|"
+        assertTrue(MarkdownImageUri.extractReferencedLocalHashes(longTable).isEmpty())
+    }
+
+    /** 网格按真实图片数量限制加载，行内代码和转义的图片语法不占用额度。 */
+    @Test
+    fun tableImageLimitCountsOnlyRenderedImages() {
+        val hash = "a".repeat(64)
+        val image = "![](rpclient://image/$hash)"
+        val header = "|图片|示例|\n|---|---|\n"
+        val row = "|**$image**|`$image` \\$image|\n"
+        val table = header + row.repeat(24)
+        assertEquals(setOf(hash), MarkdownImageUri.extractReferencedLocalHashes(table))
+        assertTrue(MarkdownImageUri.extractReferencedLocalHashes(table + row).isEmpty())
+    }
 }

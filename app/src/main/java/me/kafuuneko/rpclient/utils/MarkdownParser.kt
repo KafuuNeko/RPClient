@@ -42,8 +42,37 @@ internal sealed class MarkdownBlock {
         /** 按展示顺序遍历表头和数据行，避免搜索和高亮为短行分配空单元格。 */
         val allRows: Sequence<List<String>> get() = sequenceOf(header) + rows.asSequence()
 
+        /** 渲染和附件去重必须共用同一判断，分段文本中的替代文字不能隐藏附件。 */
+        val rendersGrid: Boolean = fitsGrid()
+
         /** 保留缺列对应的下标，使短行之后的高亮与网格坐标一致。 */
         fun cellIndex(row: Int, column: Int): Int = row * header.size + column
+
+        /** 网格一次组合全部单元格，分别限制补齐后的格数、实际文本量和图片加载数量。 */
+        private fun fitsGrid(): Boolean {
+            if (header.size.toLong() * (rows.size + 1L) > MAX_GRID_CELLS) return false
+            var remainingChars = MAX_GRID_CHARS
+            var remainingImages = MAX_GRID_IMAGES
+            for (row in allRows) {
+                for (cell in row) {
+                    if (cell.length > MAX_CELL_CHARS || cell.length > remainingChars) return false
+                    remainingChars -= cell.length
+                    // 只解析可能含图的单元格，代码示例和转义标记不占用图片额度。
+                    if ("![" in cell) {
+                        MarkdownParser.parseInline(cell).forEachImage { remainingImages-- }
+                        if (remainingImages < 0) return false
+                    }
+                }
+            }
+            return true
+        }
+
+        private companion object {
+            const val MAX_GRID_CELLS = 1_024
+            const val MAX_GRID_CHARS = 65_536
+            const val MAX_CELL_CHARS = 1_024
+            const val MAX_GRID_IMAGES = 24
+        }
     }
 
     data object Divider : MarkdownBlock()
@@ -120,7 +149,24 @@ internal sealed class MarkdownInline {
         val alt: String,
         val destination: String,
         val title: String? = null,
-    ) : MarkdownInline()
+    ) : MarkdownInline() {
+        /** 空描述也要为行内图片预留一个对象替代字符，后续文字的高亮坐标才与布局一致。 */
+        val inlineText: String get() = alt.ifEmpty { "\uFFFC" }
+    }
+}
+
+/** 遍历行内样式和链接中的实际图片，供表格容量检查与消息附件去重共用。 */
+internal fun List<MarkdownInline>.forEachImage(action: (MarkdownInline.Image) -> Unit) {
+    for (part in this) {
+        when (part) {
+            is MarkdownInline.Image -> action(part)
+            is MarkdownInline.Strong -> part.content.forEachImage(action)
+            is MarkdownInline.Emphasis -> part.content.forEachImage(action)
+            is MarkdownInline.Strikethrough -> part.content.forEachImage(action)
+            is MarkdownInline.Link -> part.content.forEachImage(action)
+            is MarkdownInline.Text, is MarkdownInline.Code -> Unit
+        }
+    }
 }
 
 /** 行内列表项的标记与正文。 */

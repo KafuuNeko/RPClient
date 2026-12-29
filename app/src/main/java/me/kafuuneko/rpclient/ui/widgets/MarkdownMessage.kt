@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -70,6 +72,8 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
@@ -412,6 +416,19 @@ internal fun MarkdownBlockContent(
             strongColor = strongColor,
             headerColor = blockColor,
             highlightedRangesByCell = highlightedRangesByItem,
+            imageContent = { image ->
+                MarkdownImageCard(
+                    alt = image.alt,
+                    destination = image.destination,
+                    contentColor = textColor,
+                    containerColor = blockColor,
+                    localImageUuidsByHash = localImageUuidsByHash,
+                    onLocalImageClick = onLocalImageClick,
+                    onRemoteImageClick = onRemoteImageClick,
+                    onImageMeasured = onImageMeasured,
+                    thumbnail = true,
+                )
+            },
         )
 
         MarkdownBlock.Divider -> Box(
@@ -686,6 +703,8 @@ private fun MarkdownInlineText(
  * - 本地图片先校验哈希是否属于当前消息附件，不匹配时直接展示缺失占位，不访问文件仓库；
  * - 复用 [AdaptiveImageLayout] 的单图比例约束、超长图顶部对齐与「长图」角标，保持与消息附件一致的视觉语言；
  * - 使用 Coil 3 [SubcomposeAsyncImage] 异步加载，按目标显示像素采样兼顾清晰度与 GPU 纹理安全上限。
+ *
+ * @param thumbnail 表格缩略图按行内占位尺寸采样并完整展示，普通正文按自然比例布局。
  */
 @Composable
 private fun MarkdownImageCard(
@@ -697,6 +716,7 @@ private fun MarkdownImageCard(
     onLocalImageClick: ((String) -> Unit)?,
     onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)?,
     onImageMeasured: ((String, MessageImageSize) -> Unit)?,
+    thumbnail: Boolean = false,
 ) {
     val target = remember(destination) { MarkdownImageUri.parse(destination) }
     val shape = RoundedCornerShape(10.dp)
@@ -755,9 +775,20 @@ private fun MarkdownImageCard(
                 size = measuredSize,
                 maxWidth = maxWidth,
             )
-            // 按气泡物理宽度与 2 倍高度上限请求采样，既保证 9:20 / 1:4 竖图清晰又严守纹理安全上限。
-            val requestWidthPx = with(density) { maxWidth.roundToPx() }.coerceIn(720, 1080)
-            val requestHeightPx = (requestWidthPx * 2).coerceIn(1440, 2160)
+            // 表格中的图片按占位区采样，避免同时解码多张气泡尺寸的图片。
+            val widthPx = with(density) { maxWidth.roundToPx() }
+            val requestWidthPx =
+                if (thumbnail) widthPx.coerceIn(1, 512) else widthPx.coerceIn(720, 1080)
+            val requestHeightPx = if (thumbnail) {
+                with(density) { maxHeight.roundToPx() }.coerceIn(1, 512)
+            } else {
+                requestWidthPx * 2
+            }
+            val imageModifier = if (thumbnail) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier.size(width = layout.width, height = layout.height)
+            }
             val request = remember(platformContext, requestData, requestWidthPx, requestHeightPx) {
                 ImageRequest.Builder(platformContext)
                     .data(requestData)
@@ -770,8 +801,7 @@ private fun MarkdownImageCard(
                 SubcomposeAsyncImage(
                     model = request,
                     contentDescription = alt.ifBlank { stringResource(R.string.message_image) },
-                    modifier = Modifier
-                        .size(width = layout.width, height = layout.height)
+                    modifier = imageModifier
                         .clip(shape)
                         .background(containerColor)
                         .border(width = 0.5.dp, color = borderColor, shape = shape),
@@ -854,14 +884,14 @@ private fun MarkdownImageCard(
                         ) {
                             imageScope.SubcomposeAsyncImageContent(
                                 modifier = Modifier.fillMaxSize(),
-                                alignment = if (layout.isVerticallyCropped) {
+                                alignment = if (!thumbnail && layout.isVerticallyCropped) {
                                     Alignment.TopCenter
                                 } else {
                                     Alignment.Center
                                 },
-                                contentScale = ContentScale.Crop,
+                                contentScale = if (thumbnail) ContentScale.Fit else ContentScale.Crop,
                             )
-                            if (layout.isLongPortrait) {
+                            if (!thumbnail && layout.isLongPortrait) {
                                 LongImageBadge(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
@@ -1281,35 +1311,26 @@ private fun MarkdownListBlock(
     }
 }
 
-// 网格会一次组合全部单元格，按补齐后的格数限制节点开销，文本另设单格和整表上限。
-private const val MAX_TABLE_GRID_CELLS = 1_024
-private const val MAX_TABLE_GRID_CHARS = 65_536
 private const val MAX_TABLE_TEXT_CHARS = 1_024
 private const val MAX_TABLE_TEXT_ROWS = 32
 private const val TABLE_CELL_SEPARATOR = " | "
 
-/** 按实际内容检查文本长度，空缺列只计入布局开销。 */
-private fun MarkdownBlock.Table.fitsGrid(): Boolean {
-    if (header.size.toLong() * (rows.size + 1L) > MAX_TABLE_GRID_CELLS) return false
-    var remaining = MAX_TABLE_GRID_CHARS
-    for (row in allRows) {
-        for (cell in row) {
-            if (cell.length > MAX_TABLE_TEXT_CHARS || cell.length > remaining) return false
-            remaining -= cell.length
-        }
-    }
-    return true
-}
+/** 单元格文字和按出现顺序注册的图片共用同一组占位符下标。 */
+private data class TableCellContent(
+    val text: AnnotatedString,
+    val images: List<MarkdownInline.Image>,
+)
 
 /**
  * 渲染 GFM 表格，普通表格按列自适应宽度，超出网格容量时分段展示实际内容。
  *
- * - 两种布局共用行内样式、图片替代文本和高亮坐标。
+ * - 网格内的图片参与行内排版，分段文本保留图片替代文字。
  * - 只为容量范围内的表格补齐尾列，超宽时整体横向滚动。
  *
  * @param block 待渲染的表格。
  * @param headerColor 表头底色，数据行以其半透明色做斑马纹。
  * @param highlightedRangesByCell 按单元格下标组织的可见文本高亮范围。
+ * @param imageContent 复用当前消息的图片加载权限与预览回调。
  */
 @Composable
 private fun MarkdownTableBlock(
@@ -1320,17 +1341,28 @@ private fun MarkdownTableBlock(
     strongColor: Color,
     headerColor: Color,
     highlightedRangesByCell: Map<Int, List<IntRange>>,
+    imageContent: @Composable (MarkdownInline.Image) -> Unit,
 ) {
     val highlightColor = MaterialTheme.colorScheme.primary
     val bodyStyle = MaterialTheme.typography.bodyMedium
     val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
-    val cellText = remember(
-        color, narrationColor, linkColor, strongColor, highlightColor, highlightedRangesByCell,
+    val rendersGrid = block.rendersGrid
+    val cellContent = remember(
+        color,
+        narrationColor,
+        linkColor,
+        strongColor,
+        highlightColor,
+        highlightedRangesByCell,
+        rendersGrid,
     ) {
         { index: Int, source: String ->
-            buildAnnotatedString {
+            val images =
+                if (rendersGrid && "![" in source) mutableListOf<MarkdownInline.Image>() else null
+            val text = buildAnnotatedString {
                 appendMarkdownInline(
-                    parts = MarkdownParser.parseInline(source).withImageAltText(),
+                    parts = MarkdownParser.parseInline(source),
+                    inlineImages = images,
                     textColor = color,
                     narrationColor = narrationColor,
                     linkColor = linkColor,
@@ -1341,12 +1373,14 @@ private fun MarkdownTableBlock(
                 foreground = highlightColor,
                 background = highlightColor.copy(alpha = 0.16f),
             )
+            TableCellContent(text = text, images = images.orEmpty())
         }
     }
     // 在创建任何单元格节点之前切换布局，长文本不进入固定行高测量。
-    val fitsGrid = remember(block) { block.fitsGrid() }
-    if (!fitsGrid) {
-        val chunks = remember(block, cellText) { block.textChunks(cellText) }
+    if (!rendersGrid) {
+        val chunks = remember(block, cellContent) {
+            block.textChunks { index, source -> cellContent(index, source).text }
+        }
         Column(modifier = Modifier.fillMaxWidth()) {
             chunks.forEach { text -> Text(text = text, style = bodyStyle, color = color) }
         }
@@ -1379,7 +1413,13 @@ private fun MarkdownTableBlock(
                     val index = block.cellIndex(row = row, column = column)
                     val source = cells.getOrElse(column) { "" }
                     MarkdownTableCell(
-                        text = remember(index, source, cellText) { cellText(index, source) },
+                        content = remember(index, source, cellContent) {
+                            cellContent(
+                                index,
+                                source
+                            )
+                        },
+                        imageContent = imageContent,
                         style = if (row == 0) headerStyle else bodyStyle,
                         alignment = alignment,
                         color = color,
@@ -1444,7 +1484,8 @@ private fun MarkdownBlock.Table.textChunks(
 /** 同行单元格共享高度，内线跟随逻辑结束侧，外框由表格的圆角描边负责。 */
 @Composable
 private fun MarkdownTableCell(
-    text: AnnotatedString,
+    content: TableCellContent,
+    imageContent: @Composable (MarkdownInline.Image) -> Unit,
     style: TextStyle,
     alignment: MarkdownTableAlignment,
     color: Color,
@@ -1487,7 +1528,8 @@ private fun MarkdownTableCell(
     ) {
         Text(
             modifier = Modifier.fillMaxWidth(),
-            text = text,
+            text = content.text,
+            inlineContent = tableInlineImages(content.images, imageContent),
             style = style,
             color = color,
             textAlign = when (alignment) {
@@ -1554,27 +1596,53 @@ private fun MarkdownTableLayout(
     }
 }
 
-/** 表格单元格不承载图片卡片，递归把图片节点替换为替代文本并保留外层样式。 */
-private fun List<MarkdownInline>.withImageAltText(): List<MarkdownInline> = map { part ->
-    when (part) {
-        is MarkdownInline.Image -> MarkdownInline.Text(part.alt)
-        is MarkdownInline.Strong -> MarkdownInline.Strong(part.content.withImageAltText())
-        is MarkdownInline.Emphasis -> MarkdownInline.Emphasis(part.content.withImageAltText())
-        is MarkdownInline.Strikethrough -> MarkdownInline.Strikethrough(part.content.withImageAltText())
-        is MarkdownInline.Link -> part.copy(content = part.content.withImageAltText())
-        is MarkdownInline.Text, is MarkdownInline.Code -> part
+/** 固定图片占位区参与文字固有尺寸计算，图片加载完成后不改变整行的高度。 */
+@Composable
+private fun tableInlineImages(
+    images: List<MarkdownInline.Image>,
+    imageContent: @Composable (MarkdownInline.Image) -> Unit,
+): Map<String, InlineTextContent> {
+    if (images.isEmpty()) return emptyMap()
+    val density = LocalDensity.current
+    return remember(images, density, imageContent) {
+        val placeholder = with(density) {
+            Placeholder(
+                width = 144.dp.toSp(),
+                height = 112.dp.toSp(),
+                placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
+            )
+        }
+        // 每张图片使用独立下标，同一单元格中的重复地址也保留各自的说明。
+        images.indices.associate { index ->
+            index.toString() to InlineTextContent(placeholder) { imageContent(images[index]) }
+        }
     }
 }
 
-/** 将纯 Markdown 行内模型映射为带有 Compose 样式的 AnnotatedString。 */
+/**
+ * 将行内节点及其嵌套样式写入同一段 Compose 文本。
+ * @param inlineImages 接收表格中的行内图片，分段文本不提供该列表，仅写入替代文字。
+ */
 private fun AnnotatedString.Builder.appendMarkdownInline(
     parts: List<MarkdownInline>,
     textColor: Color,
     narrationColor: Color,
     linkColor: Color,
     strongColor: Color,
+    inlineImages: MutableList<MarkdownInline.Image>? = null,
 ) {
-    // 解析器已经完成语法判断，这里只把纯模型映射为 Compose 样式。
+    // 嵌套强调和链接沿用同一张图片列表，确保占位符下标在单元格内唯一。
+    fun appendChildren(children: List<MarkdownInline>) {
+        appendMarkdownInline(
+            parts = children,
+            textColor = textColor,
+            narrationColor = narrationColor,
+            linkColor = linkColor,
+            strongColor = strongColor,
+            inlineImages = inlineImages,
+        )
+    }
+
     parts.forEach { part ->
         when (part) {
             is MarkdownInline.Text -> append(part.content)
@@ -1593,13 +1661,7 @@ private fun AnnotatedString.Builder.appendMarkdownInline(
                     fontWeight = FontWeight.Bold,
                 ),
             ) {
-                appendMarkdownInline(
-                    part.content,
-                    textColor,
-                    narrationColor,
-                    linkColor,
-                    strongColor
-                )
+                appendChildren(part.content)
             }
 
             is MarkdownInline.Emphasis -> withStyle(
@@ -1608,37 +1670,19 @@ private fun AnnotatedString.Builder.appendMarkdownInline(
                     color = narrationColor,
                 ),
             ) {
-                appendMarkdownInline(
-                    part.content,
-                    textColor,
-                    narrationColor,
-                    linkColor,
-                    strongColor
-                )
+                appendChildren(part.content)
             }
 
             is MarkdownInline.Strikethrough -> withStyle(
                 style = SpanStyle(textDecoration = TextDecoration.LineThrough),
             ) {
-                appendMarkdownInline(
-                    part.content,
-                    textColor,
-                    narrationColor,
-                    linkColor,
-                    strongColor
-                )
+                appendChildren(part.content)
             }
 
             is MarkdownInline.Link -> {
                 val start = length
-                appendMarkdownInline(
-                    parts = part.content,
-                    textColor = textColor,
-                    narrationColor = narrationColor,
-                    linkColor = linkColor,
-                    strongColor = strongColor,
-                )
-                // 仅标记实际可见的标签字符，图片仍交给独立卡片处理预览。
+                appendChildren(part.content)
+                // 仅标记实际可见的标签字符。
                 if (part.url != null && start < length) {
                     val style =
                         SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
@@ -1650,7 +1694,15 @@ private fun AnnotatedString.Builder.appendMarkdownInline(
                 }
             }
 
-            is MarkdownInline.Image -> Unit
+            is MarkdownInline.Image -> if (inlineImages == null) {
+                append(part.alt)
+            } else {
+                appendInlineContent(
+                    id = inlineImages.size.toString(),
+                    alternateText = part.inlineText
+                )
+                inlineImages += part
+            }
         }
     }
 }

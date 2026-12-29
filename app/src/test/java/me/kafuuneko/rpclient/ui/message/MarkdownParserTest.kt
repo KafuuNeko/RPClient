@@ -525,4 +525,15 @@ class MarkdownParserTest {
             ranges,
         )
     }
+
+    /** 无说明图片占用一个行内位置，搜索内容不应混入图片地址和布局占位字符。 */
+    @Test
+    fun tableBlankImageAltDoesNotShiftFollowingHighlight() {
+        val source = "|名称|图片|\n|---|---|\n|图标|![](https://example.org/a)尾字|"
+        assertEquals("名称 图片\n图标 尾字", SearchTextCodec.project(source))
+        assertEquals(
+            listOf(MarkdownHighlightRange(0, 3, 1, 3)),
+            MarkdownHighlightMapper.findRanges(MarkdownParser.parseBlocks(source), "尾字"),
+        )
+    }
 }
