@@ -660,6 +660,7 @@ class AgentRuntimeIntegrationTest {
 
     @Test
     fun proposedSceneAndMemoryCommitOnlyWithAcceptedFinalEvidence(): Unit = runBlocking {
+        loadDirectly("get_scene_state", "read_messages")
         val evidence = "The party reaches the gate."
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
@@ -908,6 +909,7 @@ class AgentRuntimeIntegrationTest {
     /** 同一长输入先验证默认配额允许调用，再用仅够正文的自定义配额验证降级。 */
     @Test
     fun longInputCanUseToolsAndLowTokenQuotaStillFinishes(): Unit = runBlocking {
+        loadDirectly("calculate")
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
                 if (index == 1) call(
@@ -1048,6 +1050,7 @@ class AgentRuntimeIntegrationTest {
 
     @Test
     fun limitsReserveAToolFreeFinalRequestAndFreezePrefix(): Unit = runBlocking {
+        loadDirectly("calculate")
         mRuns.updateTestPolicy {
             it.copy(maxToolRounds = 1, maxModelRequests = 3)
         }
@@ -1201,6 +1204,7 @@ class AgentRuntimeIntegrationTest {
     /** 协议终态先保留原始坏参数，执行器反馈后允许模型修正并提交截断正文。 */
     @Test
     fun invalidArgumentsCanBeCorrectedBeforeATruncatedFinalReply(): Unit = runBlocking {
+        loadDirectly("calculate")
         AgentHttpServer { index, _ ->
             val response = when (index) {
                 1 -> call("calculate", JsonObject()).replace(
@@ -1221,6 +1225,7 @@ class AgentRuntimeIntegrationTest {
 
     @Test
     fun excessCallsReturnResultsAndFinishTheReply(): Unit = runBlocking {
+        loadDirectly("calculate")
         mRuns.updateTestPolicy { it.copy(maxToolCalls = 1) }
         val response =
             AgentJson.parse(call("calculate", jsonObject("expression" to "2+3"))).asJsonObject
@@ -1251,6 +1256,7 @@ class AgentRuntimeIntegrationTest {
     /** 中文长文的实际协议页可以继续读取，且两轮后仍有空间生成正文。 */
     @Test
     fun longMessageFitsContextAndKeepsItsCursor(): Unit = runBlocking {
+        loadDirectly("read_messages")
         val content = "旅人踏过结冰的山路，遇见守夜的灰狼。".repeat(290)
         val id = mChats.createMessage(mConversation.id, ChatMessage.Source.User, content)
         val source = "[$id ${mDatabase.getUserPersonaDao().get(1).name}]\n$content"
@@ -1374,6 +1380,7 @@ class AgentRuntimeIntegrationTest {
     /** 模型返回新工具时已超时，五种协议都必须保留原调用和配对结果。 */
     @Test
     fun lateModelCallsArePairedWithoutOpeningAToolStep(): Unit = runBlocking {
+        loadDirectly("calculate")
         mRuns.updateTestPolicy { it.copy(maxActiveMillis = 1000) }
         for (protocol in LLMProviderProtocol.entries) {
             val streaming = protocol == LLMProviderProtocol.OpenAICompatible
@@ -1644,6 +1651,94 @@ class AgentRuntimeIntegrationTest {
     private fun toolResults(request: JsonObject) = toolMessages(request)
         .map { AgentJson.parse(it["content"].asString).asJsonObject }
 
+    /** 固定首轮就调用指定函数的模型脚本，独立于默认常驻名单。 */
+    private suspend fun loadDirectly(vararg ids: String) {
+        val configs = get<ToolConfigRepository>()
+        ids.forEach { configs.saveOverride(it, """{"resident":true}""") }
+    }
+
+    private fun offeredNames(request: JsonObject) = request.getAsJsonArray("tools")
+        .map { it.asJsonObject.getAsJsonObject("function")["name"].asString }
+
+    /** 真实请求既能检索常驻工具又能按需激活，设置页计量与首轮协议一致。 */
+    @Test
+    fun builtinsAreDiscoveredForOneRunAndMeteredOnTheWire(): Unit = runBlocking {
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                when (index) {
+                    1 -> call(ToolDiscovery.ID, jsonObject("query" to "search_chat"))
+                    2 -> call(ToolDiscovery.ID, jsonObject("query" to "get_current_time"))
+                    3 -> call("get_current_time", jsonObject("timezone" to "UTC"))
+                    4 -> call(ToolDiscovery.ID, jsonObject("query" to "wait"))
+                    5 -> call("wait", jsonObject("seconds" to 1))
+                    else -> text("Time checked.")
+                }
+            )
+        }.use { server ->
+            val llm = provider(server)
+            mManager.run(input(llm))
+            val first = server.requests.first()
+            val names = offeredNames(first)
+            assertFalse("get_current_time" in names)
+            assertTrue(first.getAsJsonArray("tools").toString().contains("get_current_time"))
+            assertEquals(names, offeredNames(server.requests[1]))
+            val found = toolResults(server.requests[1]).single().getAsJsonObject("data")
+                .getAsJsonArray("tools")
+            assertEquals("search_chat", found.single().asJsonObject["name"].asString)
+            assertEquals(names + "get_current_time", offeredNames(server.requests[2]))
+            assertEquals(
+                "UTC",
+                toolResults(server.requests[3]).last().getAsJsonObject("data")["timezone"].asString
+            )
+
+            // 最后一次工具机会可执行上轮发现的等待，但不再提供检索。
+            val lastTools = offeredNames(server.requests[4])
+            assertTrue("wait" in lastTools && ToolDiscovery.ID !in lastTools)
+            val pause = toolResults(server.requests[5]).last().getAsJsonObject("data")
+            assertTrue(pause["completed"].asBoolean)
+            assertEquals(1, pause["requested_seconds"].asInt)
+
+            // 新运行清除发现结果，首轮声明包含索引与发现器，不包含本机执行元数据。
+            mManager.run(input(llm))
+            assertEquals(names, offeredNames(server.requests.last()))
+            val usage = requireNotNull(get<ToolSettingsEditor>().content().builtinUsage)
+            assertEquals(6, usage.residentCount)
+            assertEquals(11, usage.onDemandCount)
+            val wire = jsonObject("tools" to first["tools"]).toString()
+            assertEquals(get<PromptTokenizerRegistry>().resolve(llm).countText(wire), usage.tokens)
+        }
+    }
+
+    /** 批量改动只覆盖声明方式，恢复默认后保留自定义名称和策略限制。 */
+    @Test
+    fun builtinResidencySettingsPreserveOtherOverrides(): Unit = runBlocking {
+        val editor = get<ToolSettingsEditor>()
+        val configs = get<ToolConfigRepository>()
+        val draft = requireNotNull(editor.builtin("wait"))
+        assertEquals(false, draft.resident)
+        assertEquals(null, editor.builtin(ToolDiscovery.ID)?.resident)
+        editor.saveBuiltinDraft(draft.copy(resident = true, displayName = "Pause"))
+        suspend fun usage() = requireNotNull(editor.content().builtinUsage)
+        assertEquals(7, usage().residentCount)
+        configs.setBuiltinResidency(true)
+        val all = usage()
+        assertEquals(17, all.residentCount)
+        assertEquals(0, all.onDemandCount)
+
+        // 关闭发现器的策略需要回退到直接声明，不会使已授权的工具消失。
+        configs.setBuiltinResidency(false)
+        assertEquals(0, usage().residentCount)
+        assertTrue(usage().tokens in 1 until all.tokens)
+        mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools("wait")) }
+        assertFalse(usage().discoveryEnabled)
+        assertEquals(1, usage().residentCount)
+        configs.setBuiltinResidency(null)
+        val restored = requireNotNull(editor.builtin("wait"))
+        assertEquals(false, restored.resident)
+        assertEquals("Pause", restored.displayName)
+        assertEquals(true, editor.builtin("search_chat")?.resident)
+    }
+
     /** 紧上下文首轮必须保留触发消息和工具，同时在检查器记录被裁剪的冻结草稿。 */
     @Test
     fun firstRequestReservesToolSpaceAndRetainsLatestInput(): Unit = runBlocking {
@@ -1677,7 +1772,13 @@ class AgentRuntimeIntegrationTest {
             assertTrue(
                 sent.getAsJsonArray("messages").all { it.asJsonObject["role"].asString == "user" })
             assertTrue(sent.toString().contains("Latest gate question"))
-            assertEquals(15, sent.getAsJsonArray("tools").size())
+            assertEquals(
+                setOf(
+                    "search_lore", "search_chat", "search_memory", "upsert_memory",
+                    "update_scene_state", "ask_user", ToolDiscovery.ID
+                ),
+                offeredNames(sent).toSet()
+            )
             assertTrue(plan.omittedItems.any { it.source.referenceId in 1L..40L })
         }
     }
@@ -1987,6 +2088,7 @@ class AgentRuntimeIntegrationTest {
     /** 单条定位与最近窗口都保留原发言人和正文，图片模板也遵循关闭思考块的设置。 */
     @Test
     fun groupReadMessagesKeepsSnapshotSpeakerName(): Unit = runBlocking {
+        loadDirectly("read_messages")
         val group = createAgentGroup()
         val id = mGroups.createMessage(
             sessionId = group.id,
@@ -2030,6 +2132,7 @@ class AgentRuntimeIntegrationTest {
     /** 等待回答期间改变全局开关，续跑读取单聊历史仍沿用本轮的思考块设置。 */
     @Test
     fun readMessagesKeepsTurnThinkSettingAfterResume(): Unit = runBlocking {
+        loadDirectly("read_messages")
         val content = "<think>Choose a route.</think>Ready."
         val id = mChats.createMessage(mConversation.id, ChatMessage.Source.Char, content)
         val previous = AppModel.includeThinkInContext
@@ -2239,6 +2342,7 @@ class AgentRuntimeIntegrationTest {
     /** 单聊移除角色书中的一条设定后，检索和直接读取都应生效，群聊仍可使用发言人的角色书。 */
     @Test
     fun characterLoreFollowsSingleSelectionAndGroupSpeaker(): Unit = runBlocking {
+        loadDirectly("read_lore_entry")
         val book = mDatabase.getLorebookDao().insertOrReplace(Lorebook(name = "Castle"))
         val entries = mDatabase.getLorebookEntryDao()
         // 两列同时保存同一扩展，整行超过窗口，工具仅能依赖可见范围内的运行字段。
@@ -3934,6 +4038,7 @@ class AgentRuntimeIntegrationTest {
                 editor.saveBuiltinDraft(
                     draft.copy(
                         displayName = "Custom Note",
+                        resident = true,
                         editableDefaults = draft.editableDefaults.map { it.copy(value = "pinned") },
                     ),
                 )
@@ -3965,7 +4070,7 @@ class AgentRuntimeIntegrationTest {
             }
         }
 
-    /** 等待期间仅修改展示名不影响冷启动恢复；修改执行契约后冷启动必须拒绝续跑，畸形剧情 JSON 保持可恢复错误。 */
+    /** 等待期间修改展示名和常驻方式不影响冷启动恢复；修改执行契约后冷启动必须拒绝续跑，畸形剧情 JSON 保持可恢复错误。 */
     @Test
     fun waitingRunSurvivesDisplayNameRenameButRejectsContractChangeAfterColdRestart(): Unit =
         runBlocking {
@@ -4001,7 +4106,7 @@ class AgentRuntimeIntegrationTest {
             assertTrue(malformedResult is ToolResult.RecoverableError)
             mRuns.finish(prepToken, AgentRunState.Completed)
 
-            // 等待期间仅修改内置展示名，新建冷容器恢复仍须成功续跑。
+            // 等待期间改为按需加载，新建冷容器恢复仍须使用已发起的提问。
             AgentHttpServer { index, _ ->
                 AgentHttpServer.Reply(
                     if (index == 1) {
@@ -4013,7 +4118,10 @@ class AgentRuntimeIntegrationTest {
             }.use { server ->
                 val llm = provider(server)
                 assertTrue(runCatching { mManager.run(input(llm)) }.exceptionOrNull() is AgentWaitingForUser)
-                configurations.saveOverride("ask_user", """{"displayName":"Ask Prompt"}""")
+                configurations.saveOverride(
+                    "ask_user",
+                    """{"displayName":"Ask Prompt","resident":false}"""
+                )
                 configurations.saveOverride("search_memory", """{"defaults":{"limit":5}}""")
                 val coldRenameApp = koinApplication {
                     androidContext(mContext)
@@ -4040,7 +4148,8 @@ class AgentRuntimeIntegrationTest {
                 }
             }
 
-            // 等待期间修改生效默认参数会改变执行指纹，冷启动恢复必须拒绝以新契约续跑。
+            // 恢复常驻后发起新提问，修改说明会改变执行指纹，冷启动必须拒绝以新契约续跑。
+            configurations.saveOverride("ask_user", "{}")
             AgentHttpServer { index, _ ->
                 AgentHttpServer.Reply(
                     if (index == 1) {
@@ -4410,6 +4519,7 @@ class AgentRuntimeIntegrationTest {
     /** 跨轮保留有用的实际骰点，但不回填私聊提问、骰子理由或原生调用 ID。 */
     @Test
     fun nextReplyRecallsOnlyRedactedOutcomesFromVisibleHistory(): Unit = runBlocking {
+        loadDirectly("roll_dice")
         AgentHttpServer { index, _ ->
             val response = when (index) {
                 1 -> call("ask_user", jsonObject("question" to "HIDDEN_QUESTION"))
@@ -4463,6 +4573,7 @@ class AgentRuntimeIntegrationTest {
     /** 玩家改写角色台词后，后续 Prompt 不再以旧工具产物解释这条回复。 */
     @Test
     fun editingAReplyInvalidatesItsToolHistoryWithoutDeletingTheRun(): Unit = runBlocking {
+        loadDirectly("roll_dice")
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
                 if (index == 1) call("roll_dice", jsonObject("notation" to "1d1+4"))

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -33,6 +35,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiInt
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
+import me.kafuuneko.rpclient.ui.widgets.PageSwitch
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpTagPill
 
@@ -68,6 +71,9 @@ internal fun BuiltinEditorDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            dialog.resident?.let { resident ->
+                BuiltinResidentSwitch(resident, busy, emit)
+            }
             BuiltinOriginalDescription(originalDescription = dialog.originalDescription)
 
             BuiltinDescriptionFields(dialog = dialog, busy = busy, emit = emit)
@@ -249,5 +255,38 @@ private fun BuiltinDefaultFields(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+/** 使用整行开关，保存弹窗前不改变已生效的加载方式。 */
+@Composable
+private fun BuiltinResidentSwitch(
+    resident: Boolean,
+    busy: Boolean,
+    emit: ToolSettingsUiIntent.() -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().toggleable(
+            value = resident,
+            enabled = !busy,
+            role = Role.Switch,
+            onValueChange = { ToolSettingsUiIntent.ChangeBuiltinResident(it).emit() }
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 说明与开关合并为一个可访问的操作目标。
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.tool_settings_resident),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                stringResource(R.string.tool_settings_resident_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        PageSwitch(checked = resident, enabled = !busy, onCheckedChange = null)
     }
 }

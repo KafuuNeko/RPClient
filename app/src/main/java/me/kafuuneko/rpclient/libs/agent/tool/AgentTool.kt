@@ -27,6 +27,8 @@ data class AgentToolDefinition(
     override val external: Boolean = false,
     override val configurationDigest: String = "",
     override val mcpCatalogApproved: Boolean = false,
+    /** 仅影响内置工具的声明时机，不写入执行指纹。 */
+    val resident: Boolean = true,
 ) : ToolAuthorization {
     override val isLocalRead: Boolean get() = effect == ToolEffect.ReadOnly && !external
 }

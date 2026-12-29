@@ -5,6 +5,7 @@ import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinDefaultDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinParamDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolListItem
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolUsage
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HtmlDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HtmlFieldDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpBindingDraft
@@ -31,14 +32,21 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideData
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.builtinToolDescription
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
+import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
+import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
+import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 
 
 /**
@@ -51,6 +59,9 @@ class ToolSettingsEditor(
     private val mCredentials: ToolCredentialRepository,
     private val mCatalog: ToolCatalog,
     private val mToolStatus: ToolConfigurationStatus,
+    private val mRuns: AgentRunRepository,
+    private val mModels: LLMRepository,
+    private val mTokenizers: PromptTokenizerRegistry,
 ) {
     /**
      * 读取内置工具的可编辑部分，不允许更换底层执行器。
@@ -96,6 +107,8 @@ class ToolSettingsEditor(
             toolId = definition.toolId,
             defaultLabelRes = defaultLabelRes,
             originalDescription = definition.description,
+            resident = (override.resident
+                ?: definition.resident).takeUnless { id == ToolDiscovery.ID },
             displayName = override.displayName,
             description = override.description,
             usageHint = override.usageHint,
@@ -289,8 +302,8 @@ class ToolSettingsEditor(
 
     /** @return 未产生 IO 的稀疏覆写 JSON，编辑预览与保存共用。 */
     private fun encodeBuiltin(draft: ToolSettingsDialogState.BuiltinEditor): String {
-        val properties =
-            mCatalog.find(draft.toolId)?.specification?.prompt?.parameters?.properties.orEmpty()
+        val spec = mCatalog.find(draft.toolId)?.specification
+        val properties = spec?.prompt?.parameters?.properties.orEmpty()
         // 按目标参数类型解析可编辑默认值，字符串字段直接使用原文而非要求用户输入 JSON 引号。
         val defaults = draft.editableDefaults.filter { it.value.isNotBlank() }.associate { field ->
             val parsed = if (properties[field.key]?.type == ToolSchema.Type.String) {
@@ -313,6 +326,7 @@ class ToolSettingsEditor(
             .filterValues { it.isNotEmpty() }
         return BuiltinToolOverrideCodec.encode(
             data = BuiltinToolOverrideData(
+                resident = draft.resident?.takeUnless { it == spec?.defaultResident },
                 displayName = draft.displayName.trim(),
                 description = draft.description.trim(),
                 usageHint = draft.usageHint.trim(),
@@ -379,20 +393,23 @@ class ToolSettingsEditor(
         }
         // 内置工具按统一顺序展示本地化默认名、自定义名及简要描述。
         val overrides = mConfigurations.overrides().associate { it.toolId to it.configJson }
-        val builtinItems = mCatalog.registrations.map { registration ->
+        val definitions = mCatalog.registrations.map { registration ->
+            val id = registration.specification.toolId
+            mCatalog.resolve(id, overrides[id]).definition
+        }
+        val builtinItems = mCatalog.registrations.zip(definitions) { registration, definition ->
             val id = registration.specification.toolId
             val group = registration.specification.group
             val overrideData = overrides[id]?.let {
                 runCatching { BuiltinToolOverrideCodec.decode(it) }.getOrNull()
             }
-            val effectiveDescription =
-                mCatalog.resolve(id = id, raw = overrides[id]).definition.description
             BuiltinToolListItem(
                 id = id,
                 defaultLabelRes = registration.labelRes,
                 customDisplayName = overrideData?.displayName?.takeIf { it.isNotBlank() },
                 group = group,
-                descriptionPreview = effectiveDescription,
+                descriptionPreview = definition.description,
+                resident = definition.resident.takeUnless { id == ToolDiscovery.ID },
                 customized = id in overrides,
             )
         }
@@ -403,6 +420,28 @@ class ToolSettingsEditor(
             },
             connections = connectionItems,
             builtins = builtinItems,
+            builtinUsage = builtinUsage(definitions),
+        )
+    }
+
+    /** 只估算当前策略可见的内置声明，使用所选模型的协议与本地分词器。 */
+    private suspend fun builtinUsage(definitions: List<AgentToolDefinition>): BuiltinToolUsage {
+        val permissions = mRuns.toolPermissions(mRuns.policy())
+        val available = definitions.filter(permissions::allows)
+        val index = ToolDiscovery.builtinIndex(available)
+        val initial =
+            ToolDiscovery.initialBuiltins(available).map { ToolDiscovery.withIndex(it, index) }
+        val resident = initial.count { it.toolId != ToolDiscovery.ID }
+
+        // 没有选中模型时使用通用协议及项目的离线估算器，不带入服务端配置或凭据。
+        val provider = mModels.getSelectedProvider()
+        val protocol = provider?.protocol ?: LLMProviderProtocol.OpenAICompatible
+        val text = ToolWireRequest.declarationText(protocol, initial)
+        return BuiltinToolUsage(
+            residentCount = resident,
+            onDemandCount = available.count { it.toolId != ToolDiscovery.ID } - resident,
+            tokens = if (text.isEmpty()) 0 else mTokenizers.resolve(provider).countText(text),
+            discoveryEnabled = permissions.isEnabled(ToolDiscovery.ID),
         )
     }
 

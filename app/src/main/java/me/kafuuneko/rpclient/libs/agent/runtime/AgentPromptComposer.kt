@@ -210,11 +210,8 @@ class AgentPromptComposer(
                 message.images
             )
         }.toMutableList()
-        // 按冻结指纹拼接本轮暴露给模型的工具契约快照。
-        val definitions =
-            request.tools.joinToString("\n") {
-                ToolRegistry.snapshot(it)
-            }
+        // 计量协议实际声明，避免把本机指纹和执行属性计作模型输入。
+        val definitions = ToolWireRequest.declarationText(input.provider.protocol, request.tools)
         if (definitions.isNotEmpty()) items.add(
             PromptInspectionItem(
                 items.size,
@@ -484,6 +481,7 @@ class AgentPromptComposer(
      * @param policy 选取工具时生效的应用策略。
      * @param history 本轮即将发送的工具交换历史。
      * @param limit 扣除回复与后续交换预留后的输入上限。
+     * @param canDiscover 剩余请求和调用次数是否允许先发现再执行。
      * @param costHistory 回收旧页后的计量副本，不能用于提取候选名称。
      * @return 绑定已选契约指纹的发言计划。
      */
@@ -492,15 +490,14 @@ class AgentPromptComposer(
         policy: AgentPolicy,
         history: List<LLMToolExchange>,
         limit: Int = plan.window - EXCHANGE_RESERVE,
+        canDiscover: Boolean = true,
         costHistory: () -> List<LLMToolExchange> = { history },
     ): AgentTurnPlan {
         val permissions = mRuns.toolPermissions(policy)
         val readyMcp =
             if (plan.externalCandidates == null) mMcp.prepare(permissions::allows) else emptySet()
         mRegistry.refresh()
-        val authorized = mRegistry.available(permissions::allows).filterNot {
-            policy.memoryReadOnly && it.definition.writesMemory
-        }
+        val authorized = mRegistry.available(permissions::allows)
         // 首次请求冻结全部外部工具指纹，发现和恢复时不接纳同名替换的契约。
         val frozen = if (plan.externalCandidates != null) plan else plan.copy(
             externalCandidates = authorized.filter {
@@ -511,15 +508,17 @@ class AgentPromptComposer(
         )
         val catalog = ToolDiscovery.catalog(authorized, frozen.externalCandidates.orEmpty())
         // 目录试排保留近况，允许旧历史和低相关记忆为外部工具让位。
-        val floor by lazy { requiredPlan(frozen, keepRecent = true) }
+        val indexed =
+            frozen.copy(builtinIndex = ToolDiscovery.builtinIndex(catalog.map { it.definition }))
+        val floor by lazy { requiredPlan(indexed, keepRecent = true) }
         val measured by lazy(costHistory)
-        val selected = ToolDiscovery.select(catalog, history) { tools ->
+        val selected = ToolDiscovery.select(catalog, history, canDiscover) { tools ->
             val candidate = floor.withTools(tools)
             val projected =
                 measured.mapLatest { ToolDiscovery.offeredResults(it, candidate.toolNames.keys) }
             inputTokens(candidate, request(candidate).copy(exchanges = projected)) <= limit
         }
-        return frozen.withTools(selected)
+        return indexed.withTools(selected)
     }
 
     /** 请求的名称与指纹取自同一组已选契约，供执行与恢复校验。 */
@@ -544,7 +543,8 @@ class AgentPromptComposer(
             if (choice == LLMToolChoice.None) emptyList() else plan.toolDigests.map { (id, digest) ->
                 val base = mRegistry.find(id, digest)?.definition
                     ?: throw AgentRuntimeException(ToolErrorCode.TOOL_CONTRACT_CHANGED)
-                plan.search?.takeIf { it.sources.first().id == id }?.definition(base) ?: base
+                plan.search?.takeIf { it.sources.first().id == id }?.definition(base)
+                    ?: ToolDiscovery.withIndex(base, plan.builtinIndex)
             }
         // 仅在发送投影合并前缀，检查点中的分段索引继续用于压缩与恢复。
         val base = plan.input.request

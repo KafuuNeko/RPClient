@@ -1,7 +1,9 @@
 package me.kafuuneko.rpclient.libs.llm.tool
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.llm.adapter.OpenAIResponsesResponseCodec
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
@@ -23,6 +25,17 @@ import me.kafuuneko.rpclient.utils.jsonObject
  * - 增量片段仅供预览，最终工具参数以完成事件为准。
  */
 internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
+    /** 直接复用发送时的字段顺序和参数约束。 */
+    override fun declarations(tools: List<AgentToolDefinition>): JsonArray =
+        jsonArray(tools.map {
+            functionDefinition(it).apply {
+                addProperty(
+                    "type",
+                    "function"
+                )
+            }
+        })
+
     /**
      * 将冻结工具和已完成交换按协议原序编码。
      *
@@ -66,17 +79,7 @@ internal class OpenAIResponsesToolCodec : ToolProtocolCodec {
                 "content" to request.tailInstruction
             )
         )
-        payload.add(
-            "tools",
-            jsonArray(request.tools.map {
-                functionDefinition(it).apply {
-                    addProperty(
-                        "type",
-                        "function"
-                    )
-                }
-            })
-        )
+        payload.add("tools", declarations(request.tools))
         payload.add(
             "tool_choice", when (val choice = request.choice) {
                 LLMToolChoice.Auto -> JsonPrimitive("auto")

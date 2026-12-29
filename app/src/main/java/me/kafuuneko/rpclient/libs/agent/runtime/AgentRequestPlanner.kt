@@ -71,9 +71,10 @@ internal class AgentRequestPlanner(
         if (limit <= 0) return reply(reason)
 
         // 保留原始命中直到最终目录确定；只有目录需要试排时才估算可回收的旧结果。
-        val selected = mComposer.selectTools(plan, policy, initial.exchanges, limit) {
-            reducedHistory(initial, minimumReply = false)
-        }
+        val selected =
+            mComposer.selectTools(plan, policy, initial.exchanges, limit, budget.canDiscover) {
+                reducedHistory(initial, minimumReply = false)
+            }
         if (selected.toolDigests.isEmpty() && !ToolWireRequest.hasHostedTools(plan.input.provider.toConfig())) {
             return reply(if (selected.externalCandidates.isNullOrEmpty()) AgentRequestDecision.NoTools else reason)
         }

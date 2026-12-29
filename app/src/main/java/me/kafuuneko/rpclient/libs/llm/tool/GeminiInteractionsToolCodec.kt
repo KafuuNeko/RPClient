@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.llm.tool
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.llm.adapter.GeminiInteractionsResponseCodec
 import me.kafuuneko.rpclient.libs.llm.adapter.arrayOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
@@ -24,6 +25,17 @@ import me.kafuuneko.rpclient.utils.jsonObject
  * - 按步骤编号合并参数增量并核对步骤是否完整结束。
  */
 internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
+    /** 直接复用发送时的字段顺序和参数约束。 */
+    override fun declarations(tools: List<AgentToolDefinition>): JsonArray =
+        jsonArray(tools.map {
+            jsonObject(
+                "type" to "function",
+                "name" to it.name,
+                "description" to it.description,
+                "parameters" to wireSchema(it.parameters)
+            )
+        })
+
     /**
      * 将冻结工具和已完成交换按协议原序编码。
      *
@@ -82,17 +94,7 @@ internal class GeminiInteractionsToolCodec : ToolProtocolCodec {
                 )
             )
         )
-        payload.add(
-            "tools",
-            jsonArray(request.tools.map {
-                jsonObject(
-                    "type" to "function",
-                    "name" to it.name,
-                    "description" to it.description,
-                    "parameters" to wireSchema(it.parameters)
-                )
-            })
-        )
+        payload.add("tools", declarations(request.tools))
         val config = payload.objectOrNull("generation_config")
             ?: JsonObject().also { payload.add("generation_config", it) }
         config.add(

@@ -7,11 +7,13 @@ import com.google.gson.JsonPrimitive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.SanitizingHtmlTextExtractor
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
+import me.kafuuneko.rpclient.libs.agent.model.AgentToolPermissions
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
@@ -35,6 +37,8 @@ import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAuthorizationRevokedException
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailability
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailabilityState
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.time.GetCurrentTimeTool
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.time.WaitTool
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EditableDefaultSpec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
@@ -42,7 +46,12 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolRegistration
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolSpecification
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
+import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
 import me.kafuuneko.rpclient.libs.prompt.tool.ToolPromptSpec
+import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
+import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,7 +93,7 @@ class ToolArchitectureTest {
             val encoded = ToolSchemaCodec.encode(definition.parameters)
             assertEquals(definition.parameters, ToolSchemaCodec.decode(encoded.toString()))
         }
-        assertEquals(16, definitions.size)
+        assertEquals(18, definitions.size)
         assertTrue(definitions.any { it.name == "read_summary" })
         assertFalse(definitions.any { it.name == "correct_memory" })
         definitions.forEach { tool ->
@@ -103,6 +112,115 @@ class ToolArchitectureTest {
         assertEquals(setOf("changes"), scene.required)
     }
 
+    /** 常驻覆写仅改变首轮声明，不影响已开始的调用或发现器本身。 */
+    @Test
+    fun residencyDoesNotChangeExecutionOrGrantPermissions() {
+        val catalog = BuiltinToolRegistrations.catalog
+        val original = catalog.resolve("search_memory", null).definition
+        val deferred = catalog.resolve("search_memory", """{"resident":false}""").definition
+        assertTrue(original.resident)
+        assertFalse(deferred.resident)
+        assertEquals(ToolRegistry.snapshot(original), ToolRegistry.snapshot(deferred))
+        assertThrows(ToolConfigValidationException::class.java) {
+            catalog.resolve("search_memory", """{"resident":"false"}""")
+        }
+        assertThrows(ToolConfigValidationException::class.java) {
+            catalog.resolve(ToolDiscovery.ID, """{"resident":false}""")
+        }
+
+        // 只读策略下即使手工常驻，写入工具也不得进入首轮或检索范围。
+        val permissions =
+            AgentToolPermissions(AgentPolicy(memoryReadOnly = true), catalog.defaultToolIds)
+        assertFalse(
+            permissions.allows(
+                catalog.resolve(
+                    "upsert_memory",
+                    """{"resident":true}"""
+                ).definition
+            )
+        )
+    }
+
+    /** 同时命中常驻与按需工具时不重复声明，小型外部目录仍可直发。 */
+    @Test
+    fun builtinDiscoveryRespectsHistoryAndAvailability() {
+        val definitions =
+            BuiltinToolRegistrations.catalog.registrations.map { it.specification.definition() }
+        val external = definition().copy(toolId = "http.a", name = "lookup", external = true)
+        val tools = ToolRegistry((definitions + external).map(::readTool)).available { true }
+        val initial = ToolDiscovery.select(tools, emptyList()) { true }
+        assertEquals(8, initial.size)
+        assertTrue(initial.none { it.definition.name == "wait" })
+        assertTrue(ToolDiscovery.builtinIndex(definitions).contains("wait"))
+        assertFalse(ToolDiscovery.builtinIndex(definitions).contains("search_memory"))
+        val noDiscovery = tools.filterNot { it.definition.toolId == ToolDiscovery.ID }
+        assertEquals(noDiscovery, ToolDiscovery.select(noDiscovery, emptyList()) { true })
+
+        // 最后一次工具机会仍可调用已发现的函数，并对权限变化和剩余窗口重新校验。
+        val matches =
+            jsonArray(listOf(jsonObject("name" to "wait"), jsonObject("name" to "search_memory")))
+        val turn = LLMToolTurn(
+            "",
+            listOf(LLMToolCall(ToolDiscovery.ID, "{}")),
+            JsonArray(),
+            "tool_calls",
+            "model"
+        )
+        val history = listOf(
+            LLMToolExchange(
+                turn, listOf(
+                    jsonObject(
+                        "kind" to "success", "data" to jsonObject("tools" to matches)
+                    )
+                )
+            )
+        )
+        val last = ToolDiscovery.select(tools, history, canDiscover = false) { true }
+            .map { it.definition.name }
+        assertEquals(1, last.count { it == "search_memory" })
+        assertTrue("wait" in last && "lookup" in last && ToolDiscovery.ID !in last)
+        assertEquals(
+            initial,
+            ToolDiscovery.select(
+                tools,
+                history
+            ) { rows -> rows.none { it.definition.name == "wait" } })
+        assertEquals(
+            initial,
+            ToolDiscovery.select(
+                tools.filterNot { it.definition.name == "wait" },
+                history
+            ) { true })
+    }
+
+    /** 时区非法或主动时间不足时允许纠正，取消协程无需等待计时结束。 */
+    @Test
+    fun timeToolsRespectZoneCancellationAndBudget(): Unit = runBlocking {
+        val catalog = BuiltinToolRegistrations.catalog
+        val clock = GetCurrentTimeTool(catalog.resolve("get_current_time", null))
+        val wait = WaitTool(catalog.resolve("wait", null))
+        suspend fun time(zone: String) =
+            (clock.prepare(mContext, jsonObject("timezone" to zone)) as ToolAction.Read).execute()
+
+        val utc = (time("UTC") as ToolResult.Success).data
+        assertEquals("UTC", utc["timezone"].asString)
+        assertEquals(
+            utc["date"].asString + "T" + utc["time"].asString + "Z",
+            utc["datetime"].asString
+        )
+        assertTrue(time("Invalid/Zone") is ToolResult.RecoverableError)
+
+        // 通过和真实执行器相同的延迟动作触发取消。
+        suspend fun pause(millis: Long) = (wait.prepare(
+            mContext.copy(availableMillis = millis), jsonObject("seconds" to 1)
+        ) as ToolAction.Read).execute()
+        assertTrue(pause(999) is ToolResult.RecoverableError)
+        assertNull(withTimeoutOrNull(100) { pause(2000) })
+        val completed = pause(2000) as ToolResult.Success
+        assertTrue(completed.data["completed"].asBoolean)
+        assertEquals(1, completed.data["requested_seconds"].asInt)
+    }
+
     @Test
     fun displayNameNeverChangesExecutionDigestButDefaultsDo() {
         val catalog = BuiltinToolRegistrations.catalog
@@ -117,7 +235,7 @@ class ToolArchitectureTest {
         ).definition
         val renamed = catalog.resolve(
             "search_memory",
-            """{"displayName":"B","defaults":{"limit":3}}"""
+            """{"displayName":"B","resident":false,"defaults":{"limit":3}}"""
         ).definition
         val changed = catalog.resolve(
             "search_memory",

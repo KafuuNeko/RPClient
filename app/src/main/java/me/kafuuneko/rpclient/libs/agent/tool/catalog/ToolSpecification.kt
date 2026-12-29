@@ -31,12 +31,14 @@ data class ToolSpecification(
     val effect: ToolEffect = ToolEffect.ReadOnly,
     val writesMemory: Boolean = false,
     val defaultEnabled: Boolean = true,
+    val defaultResident: Boolean = false,
     val editableDefaults: List<EditableDefaultSpec> = emptyList(),
 ) {
     /** @return 保持既有版本、模型函数名及执行性质的原始契约。 */
     fun definition(): AgentToolDefinition = AgentToolDefinition(
         toolId = toolId, name = toolId, contractVersion = 1,
         description = prompt.description, parameters = prompt.parameters,
+        resident = defaultResident,
         effect = effect, parallelSafe = effect == ToolEffect.ReadOnly, writesMemory = writesMemory,
     )
 }

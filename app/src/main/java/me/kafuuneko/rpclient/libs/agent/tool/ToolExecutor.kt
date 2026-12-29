@@ -62,14 +62,14 @@ class ToolExecutor(
      *
      * @param token 绑定会话与运行版本的执行令牌。
      * @param calls 本轮按原始顺序排列的调用。
-     * @param shouldSkipNewCall 主动时长耗尽后只允许回放和恢复已登记的调用。
+     * @param remainingMillis 本批剩余主动时长，耗尽后只允许回放和恢复已登记的调用。
      * @param beforeExternalWrite 仅在新写入派发前，使用已完成的结果复核收尾预算。
      * @return 与原调用顺序对应的执行结果。
      */
     suspend fun executeBatch(
         token: AgentExecutionToken,
         calls: List<ToolCallRequest>,
-        shouldSkipNewCall: () -> Boolean = { false },
+        remainingMillis: () -> Long = { Long.MAX_VALUE },
         beforeExternalWrite: suspend (List<ToolResult>) -> Unit = {},
     ): List<ToolResult> = coroutineScope {
         require(calls.map { it.ordinal }
@@ -79,15 +79,16 @@ class ToolExecutor(
             mRuns.invocations(token.runId).mapTo(hashSetOf()) { it.stepId to it.ordinal }
 
         fun skip(call: ToolCallRequest): Boolean {
-            if (!shouldSkipNewCall()) return false
+            if (remainingMillis() > 0L) return false
             val count = call.search?.sources?.size ?: 1
             return (call.ordinal until call.ordinal + count).none { (call.stepId to it) in persisted }
         }
 
         val results = mutableListOf<ToolResult>()
-        suspend fun dispatch(call: ToolCallRequest) = execute(token, call, ::skip) {
-            beforeExternalWrite(results)
-        }
+        suspend fun dispatch(call: ToolCallRequest) =
+            execute(token, call, ::skip, remainingMillis) {
+                beforeExternalWrite(results)
+            }
 
         var index = 0
         // 只合并相邻、明确声明独立的确定性读取，不将写入越过前序调用调度。
@@ -130,6 +131,7 @@ class ToolExecutor(
      * - 取消时先完成本地记录收尾，再向上层传递取消信号。
      * @param token 当前运行的执行凭证。
      * @param call 模型给出的工具请求。
+     * @param remainingMillis 包含同批前序调用耗时的实时余量。
      * @param shouldSkip 聚合搜索切换来源时也按实际序号检查新派发资格。
      * @param beforeExternalWrite 实际派发外部写入前的确认步骤。
      * @return 本次调用的成功、可恢复错误或终止结果。
@@ -138,6 +140,7 @@ class ToolExecutor(
         token: AgentExecutionToken,
         call: ToolCallRequest,
         shouldSkip: (ToolCallRequest) -> Boolean = { false },
+        remainingMillis: () -> Long = { Long.MAX_VALUE },
         beforeExternalWrite: suspend () -> Unit
     ): ToolResult {
         mRegistry.refresh()
@@ -158,7 +161,7 @@ class ToolExecutor(
             ) { attempt ->
                 // 某个来源执行期间可能已用完时间，不再自动请求下一个新来源。
                 if (shouldSkip(attempt)) activeTimeLimitResult
-                else execute(token, attempt, shouldSkip, beforeExternalWrite)
+                else execute(token, attempt, shouldSkip, remainingMillis, beforeExternalWrite)
             }
         }
         if (!tool.handler.isEnabled()) return ToolResult.FatalError(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)
@@ -201,6 +204,10 @@ class ToolExecutor(
                     invocation = claim.invocation,
                     arguments = arguments,
                     context = claim.context.copy(
+                        availableMillis = minOf(
+                            claim.policy.toolTimeoutMillis,
+                            remainingMillis().coerceAtLeast(0L)
+                        ),
                         externalCandidates = call.externalCandidates,
                         imageTemplates = call.imageTemplates,
                         includeThinkInContext = call.includeThinkInContext,

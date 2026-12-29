@@ -58,10 +58,19 @@ data class ToolSettingsContentState(
     val searchPresets: List<SearchPresetItem> = emptyList(),
     val connections: List<ToolConnectionListItem> = emptyList(),
     val builtins: List<BuiltinToolListItem> = emptyList(),
+    val builtinUsage: BuiltinToolUsage? = null,
 ) {
     val builtinGroups: Map<ToolGroup, List<BuiltinToolListItem>> =
         builtins.groupBy { it.group }.toSortedMap()
 }
+
+/** 当前策略下首轮内置工具的声明开销，数量不含自动管理的发现入口。 */
+data class BuiltinToolUsage(
+    val residentCount: Int,
+    val onDemandCount: Int,
+    val tokens: Int,
+    val discoveryEnabled: Boolean,
+)
 
 /** 快捷模板只展示来源名称，选择时按稳定的预置工具 ID 查找。 */
 data class SearchPresetItem(val id: String, val name: String)
@@ -121,6 +130,7 @@ data class BuiltinToolListItem(
     val customDisplayName: String? = null,
     val group: ToolGroup = ToolGroup.Utility,
     val descriptionPreview: String = "",
+    val resident: Boolean? = null,
     val customized: Boolean = false,
 )
 
@@ -204,6 +214,7 @@ sealed interface ToolSettingsDialogState {
         val toolId: String,
         @param:StringRes val defaultLabelRes: Int,
         val originalDescription: String,
+        val resident: Boolean? = null,
         val displayName: String = "",
         val description: String = "",
         val usageHint: String = "",

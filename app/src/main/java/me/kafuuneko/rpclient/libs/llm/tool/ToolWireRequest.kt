@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.llm.adapter.GeminiInteractionsRequestCodec
 import me.kafuuneko.rpclient.libs.llm.adapter.ImageContentCodec
 import me.kafuuneko.rpclient.libs.llm.adapter.OpenAIResponsesRequestCodec
@@ -33,6 +34,15 @@ import me.kafuuneko.rpclient.utils.jsonObject
 
 /** Agent 请求投影与真实发送共用编码器，预算包含工具、系统指令及原生续接。 */
 internal object ToolWireRequest {
+    /**
+     * 仅计量客户端声明，排除本机契约指纹、托管工具和请求正文。
+     * @param protocol 模型使用的请求协议。
+     * @param tools 本轮工具声明，包含动态补充的发现器说明。
+     * @return 用于本地分词的工具字段，未声明工具时返回空字符串。
+     */
+    fun declarationText(protocol: LLMProviderProtocol, tools: List<AgentToolDefinition>): String =
+        if (tools.isEmpty()) "" else jsonObject("tools" to codec(protocol).declarations(tools)).toString()
+
     /**
      * 补丁中存在待验证的托管工具时，模型可能在本轮调用工具。
      *

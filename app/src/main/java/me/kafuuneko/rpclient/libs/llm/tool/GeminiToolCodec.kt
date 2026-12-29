@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.llm.tool
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.llm.adapter.booleanOrFalse
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.geminiUsage
@@ -22,6 +23,23 @@ import me.kafuuneko.rpclient.utils.jsonObject
  * - 按到达顺序合并流式内容，无调用 ID 时按出现顺序回传结果。
  */
 internal class GeminiToolCodec : ToolProtocolCodec {
+    /** 直接复用发送时的字段顺序和参数约束。 */
+    override fun declarations(tools: List<AgentToolDefinition>): JsonArray =
+        if (tools.isEmpty()) JsonArray() else jsonArray(
+            listOf(
+                jsonObject(
+                    "functionDeclarations" to jsonArray(
+                        tools.map {
+                            jsonObject(
+                                "name" to it.name,
+                                "description" to it.description,
+                                "parametersJsonSchema" to wireSchema(it.parameters)
+                            )
+                        })
+                )
+            )
+        )
+
     /**
      * 将冻结工具和已完成交换按协议原序编码。
      *
@@ -59,23 +77,7 @@ internal class GeminiToolCodec : ToolProtocolCodec {
             )
         }
         appendUserText(contents, request.tailInstruction)
-        payload.add(
-            "tools",
-            if (request.tools.isEmpty()) JsonArray() else jsonArray(
-                listOf(
-                    jsonObject(
-                        "functionDeclarations" to jsonArray(
-                            request.tools.map {
-                                jsonObject(
-                                    "name" to it.name,
-                                    "description" to it.description,
-                                    "parametersJsonSchema" to wireSchema(it.parameters)
-                                )
-                            })
-                    )
-                )
-            )
-        )
+        payload.add("tools", declarations(request.tools))
         val config = when (val choice = request.choice) {
             LLMToolChoice.Auto -> jsonObject("mode" to "AUTO")
             LLMToolChoice.None -> jsonObject("mode" to "NONE")

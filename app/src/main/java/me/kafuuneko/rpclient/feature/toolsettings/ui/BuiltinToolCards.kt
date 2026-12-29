@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolListItem
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolUsage
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.ui.agent.titleRes
@@ -148,6 +150,9 @@ private fun BuiltinToolRowBody(
                 fontWeight = if (item.customized) FontWeight.Bold else FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            item.resident?.let { resident ->
+                RpTagPill(text = stringResource(if (resident) R.string.tool_settings_resident else R.string.tool_settings_on_demand))
+            }
             if (item.customized) {
                 RpTagPill(text = stringResource(R.string.tool_settings_customized_badge))
             }
@@ -167,6 +172,53 @@ private fun BuiltinToolRowBody(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/** 展示策略生效后的首轮估算，批量按钮只调整全局内置工具的加载方式。 */
+@Composable
+internal fun BuiltinUsageCard(
+    usage: BuiltinToolUsage,
+    busy: Boolean,
+    emit: ToolSettingsUiIntent.() -> Unit,
+) {
+    RpSettingsGroup {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                stringResource(R.string.tool_settings_resident_tokens, usage.tokens),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                stringResource(
+                    R.string.tool_settings_resident_counts,
+                    usage.residentCount,
+                    usage.onDemandCount
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            // 禁用发现器时直接注入全部已授权工具，列表徽标仍保留用户的加载偏好。
+            Text(
+                stringResource(if (usage.discoveryEnabled) R.string.tool_settings_resident_scope else R.string.tool_settings_discovery_disabled),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(
+                    R.string.tool_settings_resident_all to true,
+                    R.string.tool_settings_on_demand_all to false,
+                    R.string.tool_settings_residency_reset to null
+                ).forEach { (label, setting) ->
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { ToolSettingsUiIntent.SetAllBuiltinResidency(setting).emit() },
+                    ) { Text(stringResource(label)) }
+                }
+            }
         }
     }
 }

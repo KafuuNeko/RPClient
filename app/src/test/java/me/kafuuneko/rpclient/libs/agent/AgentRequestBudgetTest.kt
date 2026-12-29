@@ -32,6 +32,36 @@ class AgentRequestBudgetTest {
     )
     private val mBatch = AgentBatchUsage(requests = 1, tokens = 150, activeMillis = 1500)
 
+    /** 检索后仍须能执行工具和生成正文，群聊剩余请求同样限制发现。 */
+    @Test
+    fun discoveryRequiresTwoToolOpportunitiesAndAReply() {
+        val run = mRun.copy(activeMillis = 0, modelRequests = mPolicy.maxModelRequests - 3)
+        assertTrue(AgentRequestBudget(mPolicy, run, null).canDiscover)
+        assertFalse(
+            AgentRequestBudget(
+                mPolicy,
+                run.copy(modelRequests = run.modelRequests + 1),
+                null
+            ).canDiscover
+        )
+        assertFalse(
+            AgentRequestBudget(
+                mPolicy,
+                run.copy(toolRounds = mPolicy.maxToolRounds - 1),
+                null
+            ).canDiscover
+        )
+        assertFalse(
+            AgentRequestBudget(
+                mPolicy,
+                run.copy(toolCalls = mPolicy.maxToolCalls - 1),
+                null
+            ).canDiscover
+        )
+        val batch = mBatch.copy(requests = mPolicy.maxGroupModelRequests - 2)
+        assertFalse(AgentRequestBudget(mPolicy, run, batch).canDiscover)
+    }
+
     /** 同时耗尽多个限额时，只报告真正先关闭工具的原因。 */
     @Test
     fun requestAndToolQuotasTakePriorityOverElapsedTime() {

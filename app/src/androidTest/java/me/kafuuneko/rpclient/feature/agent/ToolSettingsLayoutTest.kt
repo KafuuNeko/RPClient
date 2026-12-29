@@ -16,11 +16,14 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolListItem
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.BuiltinToolUsage
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolConnectionListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsContentState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsTab
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiState
 import me.kafuuneko.rpclient.feature.toolsettings.ui.ToolSettingsLayout
@@ -37,6 +40,40 @@ class ToolSettingsLayoutTest {
     @get:Rule
     val rule = createComposeRule()
     private val mContext = InstrumentationRegistry.getInstrumentation().targetContext
+
+    /** 常驻统计随状态展示，批量按钮和单项开关分别派发设置与草稿意图。 */
+    @Test
+    fun builtinUsageAndResidencyControls() {
+        val item = BuiltinToolListItem("wait", R.string.agent_tool_wait, resident = false)
+        val content = ToolSettingsContentState(
+            tab = ToolSettingsTab.Builtins,
+            builtins = listOf(item),
+            builtinUsage = BuiltinToolUsage(0, 1, 120, true)
+        )
+        val state = mutableStateOf(ToolSettingsUiState.Normal(content = content))
+        val actions = mutableListOf<ToolSettingsUiIntent>()
+        rule.setContent {
+            AppTheme(dynamicColor = false) {
+                ToolSettingsLayout(uiState = state.value, emit = { actions.add(this) })
+            }
+        }
+        rule.onNodeWithText(mContext.getString(R.string.tool_settings_resident_tokens, 120))
+            .assertIsDisplayed()
+        rule.onNodeWithText(mContext.getString(R.string.tool_settings_resident_all)).performClick()
+        assertEquals(ToolSettingsUiIntent.SetAllBuiltinResidency(true), actions.single())
+
+        // 整行可以切换，但只有点击保存才会真正写入。
+        rule.runOnIdle {
+            state.value = state.value.copy(
+                dialog = ToolSettingsDialogState.BuiltinEditor(
+                    toolId = item.id, defaultLabelRes = item.defaultLabelRes,
+                    originalDescription = "Pause", resident = false
+                )
+            )
+        }
+        rule.onNodeWithText(mContext.getString(R.string.tool_settings_resident_hint)).performClick()
+        assertEquals(ToolSettingsUiIntent.ChangeBuiltinResident(true), actions.last())
+    }
 
     /** 回环地址和已授权的设备不显示额外引导。 */
     @Test

@@ -77,6 +77,11 @@ class ToolProtocolContractTest {
                 .map { it.asString })
         LLMProviderProtocol.entries.forEach { protocol ->
             val encoded = ToolWireRequest.encode(provider(protocol), mRequest, false) { it.uuid }
+            // 设置页的估算必须覆盖真实协议中的整个工具数组。
+            assertEquals(
+                jsonObject("tools" to parseObject(encoded).getAsJsonArray("tools")).toString(),
+                ToolWireRequest.declarationText(protocol, mRequest.tools)
+            )
             assertTrue(encoded.contains("lookup"))
             assertTrue(encoded.contains("required"))
         }

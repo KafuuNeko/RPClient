@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.libs.llm.tool
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.llm.adapter.anthropicUsage
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
@@ -22,6 +23,16 @@ import me.kafuuneko.rpclient.utils.jsonObject
  * - 按内容块索引拼接参数，区分客户端工具与服务端托管工具。
  */
 internal class AnthropicToolCodec : ToolProtocolCodec {
+    /** 直接复用发送时的字段顺序和参数约束。 */
+    override fun declarations(tools: List<AgentToolDefinition>): JsonArray =
+        jsonArray(tools.map {
+            jsonObject(
+                "name" to it.name,
+                "description" to it.description,
+                "input_schema" to wireSchema(it.parameters)
+            )
+        })
+
     /**
      * 将冻结工具和已完成交换按协议原序编码。
      *
@@ -59,16 +70,7 @@ internal class AnthropicToolCodec : ToolProtocolCodec {
             )
         }
         appendInstruction(messages, request.tailInstruction)
-        payload.add(
-            "tools",
-            jsonArray(request.tools.map {
-                jsonObject(
-                    "name" to it.name,
-                    "description" to it.description,
-                    "input_schema" to wireSchema(it.parameters)
-                )
-            })
-        )
+        payload.add("tools", declarations(request.tools))
         payload.add(
             "tool_choice", when (val choice = request.choice) {
                 LLMToolChoice.Auto -> jsonObject("type" to "auto")

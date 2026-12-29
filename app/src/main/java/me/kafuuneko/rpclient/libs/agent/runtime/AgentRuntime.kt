@@ -577,7 +577,7 @@ class AgentRuntime(
         val results = mExecutor.executeBatch(
             token = token,
             calls = calls,
-            shouldSkipNewCall = { elapsedMillis() >= remaining },
+            remainingMillis = { remaining - elapsedMillis() },
             beforeExternalWrite = beforeExternalWrite,
         )
         mRuns.addActiveTime(token, elapsedMillis())

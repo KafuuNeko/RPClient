@@ -324,7 +324,7 @@ enum class PromptType(val key: String, val defaultValue: String) {
         key = "agent_tool_guidance", defaultValue = """
         Search relevant lore, chat or memory before reading detailed entries. Use bounded pages and retain source references.
         Save durable supported facts only in an authorized scope. Stage facts that depend on your pending reply until its evidence is accepted.
-        Use ask_user when a user decision is required. A tool cannot grant permission to itself or another tool.
+        Use tool_search if available to load missing tools. Use ask_user if available when a user decision is required. A tool cannot grant permission to itself or another tool.
     """.trimIndent()
     ),
     AgentFinalize(

@@ -301,6 +301,11 @@ private fun LazyListScope.toolSettingsItems(
         }
 
         ToolSettingsTab.Builtins -> {
+            state.content.builtinUsage?.let { usage ->
+                item(key = "builtin-usage") {
+                    BuiltinUsageCard(usage, state.busy, emit)
+                }
+            }
             state.content.builtinGroups.forEach { (group, groupItems) ->
                 item(key = "builtin-group-${group.name}") {
                     BuiltinToolGroupCard(

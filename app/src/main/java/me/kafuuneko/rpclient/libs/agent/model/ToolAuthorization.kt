@@ -24,6 +24,8 @@ data class ToolExecutionContext(
     val imageTemplates: ImageCaptionTemplates? = null,
     val allowPrivateNetworkAccess: Boolean = false,
     val includeThinkInContext: Boolean = false,
+    /** 派发时取单工具超时和本批剩余主动时间的较小值。 */
+    val availableMillis: Long = Long.MAX_VALUE,
 )
 
 /** 确认与普通提问分别处理，不能把 ask_user 的回答当作外部写入授权。 */

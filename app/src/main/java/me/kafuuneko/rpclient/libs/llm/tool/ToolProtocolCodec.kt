@@ -26,6 +26,13 @@ import me.kafuuneko.rpclient.utils.jsonObject
 /** 五协议只负责线格式，工具处理器与运行状态机不依赖协议名称。 */
 internal interface ToolProtocolCodec {
     /**
+     * 设置和检查器按同一协议计量工具声明。
+     * @param tools 按发送顺序排列的客户端工具。
+     * @return 直接用于请求的工具数组。
+     */
+    fun declarations(tools: List<AgentToolDefinition>): JsonArray
+
+    /**
      * 将工具与交换链追加到已编码的基础请求，不改变冻结消息前缀。
      *
      * @param payload 待补充协议字段的请求对象。

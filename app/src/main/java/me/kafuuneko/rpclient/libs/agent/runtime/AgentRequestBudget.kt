@@ -41,6 +41,10 @@ internal class AgentRequestBudget(
     val remaining = minOf(mRunTokens, mBatchTokens)
     val requests = minOf(mRunRequests, mBatchRequests)
 
+    // 至少留出发现、实际执行、最终回复三个请求，避免发现后只能收尾。
+    val canDiscover = requests >= 3 && policy.maxToolRounds - run.toolRounds >= 2 &&
+        policy.maxToolCalls - run.toolCalls >= 2
+
     // 正常用完工具机会时，即使最后一次调用跨过时限也不提示提前收尾。
     private val mQuotaStopReason = when {
         mRunRequests < 2 -> AgentRequestDecision.RunLimit

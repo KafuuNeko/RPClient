@@ -13,6 +13,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.requireConfig
 import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.room.AppDatabase
@@ -252,6 +253,22 @@ class ToolConfigRepository(
      */
     suspend fun saveOverride(id: String, raw: String) = mutate {
         persistOverride(id, validateOverride(id, raw))
+    }
+
+    /**
+     * 在同一事务内批量切换内置工具的加载方式，保留已有说明及默认参数。
+     * @param resident 常驻或按需，空值仅恢复加载方式的默认设置。
+     */
+    suspend fun setBuiltinResidency(resident: Boolean?) = mutate {
+        val overrides = mDao.overrides().associate { it.toolId to it.configJson }
+        mCatalog.registrations.forEach { registration ->
+            val spec = registration.specification
+            if (spec.toolId == ToolDiscovery.ID) return@forEach
+            val value = ToolConfigCodec.parse(overrides[spec.toolId] ?: "{}")
+            if (resident == null || resident == spec.defaultResident) value.remove("resident")
+            else value.addProperty("resident", resident)
+            persistOverride(spec.toolId, validateOverride(spec.toolId, value.toString()))
+        }
     }
 
     /** 按工具规格校验覆盖，返回同一对象供保存或导入复用。 */

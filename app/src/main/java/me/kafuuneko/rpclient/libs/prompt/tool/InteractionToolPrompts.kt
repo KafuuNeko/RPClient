@@ -5,7 +5,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 /** 用户提问工具的模型说明与参数契约，文本不参与宏展开。 */
 object InteractionToolPrompts {
     val SearchTools = ToolPromptSpec(
-        description = "Find configured external tools by purpose or name. Use an empty query to browse. Returned tools become callable with their schemas on the next turn.",
+        description = "Find available tools by purpose or exact name. Use an empty query to browse. Returned tools become callable with their schemas on the next turn.",
         parameters = objectSchema(
             "query" to string(0, 200).copy(description = "Tool name or task keywords."),
             "offset" to integer(

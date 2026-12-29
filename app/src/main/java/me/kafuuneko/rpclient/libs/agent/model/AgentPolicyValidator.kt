@@ -126,6 +126,7 @@ internal class AgentToolPermissions(
     policy: AgentPolicy,
     private val mDefaultToolIds: Set<String>,
 ) {
+    private val mMemoryReadOnly = policy.memoryReadOnly
     private val mOverrides = AgentPolicyValidator.toolOverrides(policy.toolOverridesJson)
     private val mMcpGrants = AgentPolicyValidator.mcpGrants(policy)
 
@@ -163,5 +164,6 @@ internal class AgentToolPermissions(
      * @param tool 本次调用的工具授权信息。
      * @return 既有策略权限，也有当前契约的核准。
      */
-    fun allows(tool: ToolAuthorization): Boolean = isEnabled(tool.toolId) && isReviewed(tool)
+    fun allows(tool: ToolAuthorization): Boolean = isEnabled(tool.toolId) && isReviewed(tool) &&
+        !(mMemoryReadOnly && tool.writesMemory)
 }

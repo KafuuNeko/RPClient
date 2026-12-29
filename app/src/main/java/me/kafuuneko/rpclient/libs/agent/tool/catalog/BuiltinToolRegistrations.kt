@@ -19,12 +19,15 @@ import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.ReadMemoryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.SearchMemoryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.GetSceneStateTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.UpdateSceneStateTool
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.time.GetCurrentTimeTool
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.time.WaitTool
 import me.kafuuneko.rpclient.libs.prompt.tool.ChatToolPrompts
 import me.kafuuneko.rpclient.libs.prompt.tool.InteractionToolPrompts
 import me.kafuuneko.rpclient.libs.prompt.tool.LoreToolPrompts
 import me.kafuuneko.rpclient.libs.prompt.tool.MathToolPrompts
 import me.kafuuneko.rpclient.libs.prompt.tool.MemoryToolPrompts
 import me.kafuuneko.rpclient.libs.prompt.tool.SceneToolPrompts
+import me.kafuuneko.rpclient.libs.prompt.tool.TimeToolPrompts
 
 /** 内置工具唯一注册入口；新增项同时接入策略、配置、展示和运行工厂。 */
 object BuiltinToolRegistrations {
@@ -38,6 +41,7 @@ object BuiltinToolRegistrations {
                 "search_lore",
                 LoreToolPrompts.SearchLore,
                 ToolGroup.Lore,
+                defaultResident = true,
                 effect = ToolEffect.ReadOnly,
                 editableDefaults = mPageDefaults,
             ),
@@ -59,6 +63,7 @@ object BuiltinToolRegistrations {
                 "search_chat",
                 ChatToolPrompts.SearchChat,
                 ToolGroup.Chat,
+                defaultResident = true,
                 effect = ToolEffect.ReadOnly,
             ),
             order = 20, labelRes = R.string.agent_tool_search_chat,
@@ -89,6 +94,7 @@ object BuiltinToolRegistrations {
                 "search_memory",
                 MemoryToolPrompts.SearchMemory,
                 ToolGroup.Memory,
+                defaultResident = true,
                 effect = ToolEffect.ReadOnly,
                 editableDefaults = mPageDefaults,
             ),
@@ -110,6 +116,7 @@ object BuiltinToolRegistrations {
                 "upsert_memory",
                 MemoryToolPrompts.UpsertMemory,
                 ToolGroup.Memory,
+                defaultResident = true,
                 effect = ToolEffect.LocalWrite,
                 writesMemory = true,
             ),
@@ -181,6 +188,26 @@ object BuiltinToolRegistrations {
         ),
         ToolRegistration(
             specification = ToolSpecification(
+                "wait",
+                TimeToolPrompts.Wait,
+                ToolGroup.Utility,
+                effect = ToolEffect.NonDeterministicRead,
+            ),
+            order = 112, labelRes = R.string.agent_tool_wait,
+            factory = { config, _ -> WaitTool(config) },
+        ),
+        ToolRegistration(
+            specification = ToolSpecification(
+                "get_current_time",
+                TimeToolPrompts.GetCurrentTime,
+                ToolGroup.Utility,
+                effect = ToolEffect.NonDeterministicRead,
+            ),
+            order = 114, labelRes = R.string.agent_tool_get_current_time,
+            factory = { config, _ -> GetCurrentTimeTool(config) },
+        ),
+        ToolRegistration(
+            specification = ToolSpecification(
                 "get_scene_state",
                 SceneToolPrompts.GetSceneState,
                 ToolGroup.Scene,
@@ -194,6 +221,7 @@ object BuiltinToolRegistrations {
                 "update_scene_state",
                 SceneToolPrompts.UpdateSceneState,
                 ToolGroup.Scene,
+                defaultResident = true,
                 effect = ToolEffect.LocalWrite,
             ),
             order = 130, labelRes = R.string.agent_tool_update_scene_state,
@@ -205,6 +233,7 @@ object BuiltinToolRegistrations {
                 "ask_user",
                 InteractionToolPrompts.AskUser,
                 ToolGroup.Interaction,
+                defaultResident = true,
                 effect = ToolEffect.NonDeterministicRead,
             ),
             order = 140, labelRes = R.string.agent_tool_ask_user,

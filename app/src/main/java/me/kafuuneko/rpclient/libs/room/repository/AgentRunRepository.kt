@@ -323,8 +323,7 @@ class AgentRunRepository(
     ): Pair<AgentRun, AgentPolicy> {
         val run = checkAuthorized(token, verifyHistory = true)
         val policy = policy()
-        val memoryBlocked = definition.writesMemory && policy.memoryReadOnly
-        if (memoryBlocked || !toolPermissions(policy).allows(definition)) throw AgentAuthorizationException()
+        if (!toolPermissions(policy).allows(definition)) throw AgentAuthorizationException()
         return run to policy
     }
 
@@ -815,7 +814,12 @@ class AgentRunRepository(
     ): List<ToolInvocation> {
         // 限定已授权工具和当前回复范围，空集合不能退化成全表查询。
         val enabled =
-            (enabledTools(policy()) intersect mDefaultToolIds) - setOf("ask_user", "tool_search")
+            (enabledTools(policy()) intersect mDefaultToolIds) - setOf(
+                "ask_user",
+                "tool_search",
+                "wait",
+                "get_current_time"
+            )
         if (messageIds.isEmpty() || enabled.isEmpty()) return emptyList()
         return mDao.recentReplyInvocations(
             token.conversation.key,

@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.parseToolConfig
 import me.kafuuneko.rpclient.libs.agent.model.requireConfig
+import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
 
@@ -17,16 +18,18 @@ data class BuiltinToolOverrideData(
     val usageHint: String = "",
     val parameterDescriptions: Map<String, String> = emptyMap(),
     val defaults: Map<String, JsonElement> = emptyMap(),
+    val resident: Boolean? = null,
 )
 
 /**
- * 内置工具稀疏覆盖，只改变说明和契约允许的可选默认值。
+ * 内置工具稀疏覆盖，允许修改加载偏好、说明和契约允许的可选默认值。
  * - 参数类型、必填性、执行性质及模型函数名不能被编辑器覆盖。
  * - 缺省参数与显式 null 分别处理，默认值不覆盖模型的明确输入。
  * - 仅解析配置，不创建处理器或覆盖实时可用性策略。
  */
 object BuiltinToolOverrideCodec {
     private val ALLOWED_KEYS = setOf(
+        "resident",
         "displayName",
         "description",
         "usageHint",
@@ -50,13 +53,17 @@ object BuiltinToolOverrideCodec {
             value,
             specification.editableDefaults
         )
-        // 展示元数据不参与兼容性判断，空白覆盖仍回退原始模型说明。
-        val execution = value.deepCopy().apply { remove("displayName") }
-        if (isEmpty(execution)) return EffectiveToolConfig(original)
+        // 展示名与声明时机不影响参数和执行行为，不能让等待中的调用丢失契约。
         val data = decodeObject(value)
+        val configured = original.copy(resident = data.resident ?: original.resident)
+        val execution = value.deepCopy().apply {
+            remove("displayName")
+            remove("resident")
+        }
+        if (isEmpty(execution)) return EffectiveToolConfig(configured)
         val description =
             builtinToolDescription(original.description, data.description, data.usageHint)
-        val definition = original.copy(
+        val definition = configured.copy(
             description = description,
             parameters = original.parameters.copy(properties = original.parameters.properties.mapValues { (key, child) ->
                 child.copy(description = data.parameterDescriptions[key]?.takeIf { it.isNotBlank() }
@@ -89,6 +96,7 @@ object BuiltinToolOverrideCodec {
             ?.associate { (key, item) -> key to item.deepCopy() }
             .orEmpty()
         return BuiltinToolOverrideData(
+            resident = value["resident"]?.asBoolean,
             displayName = value["displayName"]?.asString.orEmpty(),
             description = value["description"]?.asString.orEmpty(),
             usageHint = value["usageHint"]?.asString.orEmpty(),
@@ -105,6 +113,7 @@ object BuiltinToolOverrideCodec {
      */
     fun encode(data: BuiltinToolOverrideData): String = JsonObject().apply {
         // 仅序列化非空覆盖项，保持稀疏结构便于恢复默认。
+        data.resident?.let { addProperty("resident", it) }
         data.displayName.trim().takeIf { it.isNotEmpty() }?.let { addProperty("displayName", it) }
         data.description.trim().takeIf { it.isNotEmpty() }?.let { addProperty("description", it) }
         data.usageHint.trim().takeIf { it.isNotEmpty() }?.let { addProperty("usageHint", it) }
@@ -137,7 +146,7 @@ object BuiltinToolOverrideCodec {
         val hasParamDesc = value.getAsJsonObject("parameterDescriptions")?.entrySet()
             ?.any { (_, text) -> text.isJsonPrimitive && text.asJsonPrimitive.isString && text.asString.isNotBlank() } == true
         val hasDefaults = value.getAsJsonObject("defaults")?.size()?.let { it > 0 } == true
-        return !hasText && !hasParamDesc && !hasDefaults
+        return !value.has("resident") && !hasText && !hasParamDesc && !hasDefaults
     }
 
     /**
@@ -189,6 +198,14 @@ object BuiltinToolOverrideCodec {
             ToolErrorCode.INVALID_OVERRIDE,
             "Invalid built-in override",
         )
+        // 发现入口由目录按需提供，禁止导入会让入口隐藏自身的配置。
+        value["resident"]?.let {
+            requireConfig(
+                id != ToolDiscovery.ID && it.isJsonPrimitive && it.asJsonPrimitive.isBoolean,
+                ToolErrorCode.INVALID_OVERRIDE,
+                "Invalid built-in loading option",
+            )
+        }
         // 校验文本说明字段类型与长度上限。
         listOf("displayName", "description", "usageHint").forEach { key ->
             if (value.has(key)) {

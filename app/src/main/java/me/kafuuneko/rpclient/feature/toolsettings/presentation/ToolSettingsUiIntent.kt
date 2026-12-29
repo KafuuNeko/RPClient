@@ -95,6 +95,8 @@ sealed interface ToolSettingsUiIntent {
     // 内置工具覆写
     data class EditBuiltin(val toolId: String) : ToolSettingsUiIntent
     data class ResetBuiltinOverride(val toolId: String) : ToolSettingsUiIntent
+    data class ChangeBuiltinResident(val resident: Boolean) : ToolSettingsUiIntent
+    data class SetAllBuiltinResidency(val resident: Boolean?) : ToolSettingsUiIntent
     data class ChangeBuiltinDisplayName(val value: String) : ToolSettingsUiIntent
     data class ChangeBuiltinDescription(val value: String) : ToolSettingsUiIntent
     data class ChangeBuiltinUsageHint(val value: String) : ToolSettingsUiIntent

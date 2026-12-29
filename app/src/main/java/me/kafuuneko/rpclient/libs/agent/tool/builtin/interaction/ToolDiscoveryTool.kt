@@ -7,7 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 
-/** 外部工具发现入口，结果由统一工具账本保存与回放。 */
+/** 内置和外部工具的发现入口，结果由统一工具账本保存与回放。 */
 class ToolDiscoveryTool(
     config: EffectiveToolConfig,
     private val mDiscovery: ToolDiscovery,

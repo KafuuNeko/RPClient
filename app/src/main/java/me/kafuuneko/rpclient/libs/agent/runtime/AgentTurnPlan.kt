@@ -68,6 +68,8 @@ data class AgentTurnPlan(
     val toolNames: Map<String, String> = emptyMap(),
     val externalCandidates: Map<String, String>? = null,
     val search: WebSearchPlan? = null,
+    /** 只用于本次声明，恢复时按最新权限重算。 */
+    val builtinIndex: String = "",
     val memory: AgentMemoryBlock? = null,
     /** 仅恢复群聊提问时使用，和角色宏从同一份成员与人设快照构造。 */
     val publicAnswerMacros: Map<String, String>? = null,
