@@ -1,12 +1,19 @@
 package me.kafuuneko.rpclient.libs.media
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.os.Build
 import android.util.LruCache
+import coil3.Image
 import coil3.ImageLoader
 import coil3.PlatformContext
+import coil3.asImage
 import coil3.decode.DataSource
+import coil3.decode.DecodeResult
+import coil3.decode.DecodeUtils
+import coil3.decode.Decoder
 import coil3.decode.ImageSource
 import coil3.disk.DiskCache
 import coil3.fetch.FetchResult
@@ -18,11 +25,17 @@ import coil3.key.Keyer
 import coil3.map.Mapper
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.ImageRequest
 import coil3.request.Options
 import coil3.request.crossfade
+import coil3.request.maxBitmapSize
+import coil3.size.Size
+import coil3.svg.isSvg
+import com.caverock.androidsvg.SVG
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import me.kafuuneko.rpclient.libs.llm.ImageRequestException
@@ -33,6 +46,63 @@ import okio.Buffer
 import okio.Path.Companion.toOkioPath
 
 private const val FIREFOX_VERSION = "162.0"
+private const val TABLE_IMAGE_MAX_PIXELS = 512
+
+/** 表格按图片自然尺寸布局，单独缓存以免复用正文或预览按容器放大的位图。 */
+internal fun ImageRequest.Builder.tableImage(): ImageRequest.Builder =
+    size(Size.ORIGINAL)
+        .maxBitmapSize(Size(width = TABLE_IMAGE_MAX_PIXELS, height = TABLE_IMAGE_MAX_PIXELS))
+        .memoryCacheKeyExtra("markdown", "table")
+        .decoderFactory(TableSvgDecoderFactory)
+
+/** SVG 绘制分辨率随屏幕密度变化，行内排版始终使用文档声明的尺寸。 */
+private class TableSvgImage(image: Image, val naturalSize: MessageImageSize) : Image by image
+
+/** 位图直接使用解码尺寸，SVG 还原为转换成高分辨率位图之前的尺寸。 */
+internal val Image.markdownSize: MessageImageSize
+    get() = (this as? TableSvgImage)?.naturalSize ?: MessageImageSize(width, height)
+
+/** 沿用 Coil 的 SVG 识别和 AndroidSVG 解析，分开计算行内尺寸和物理像素。 */
+private object TableSvgDecoderFactory : Decoder.Factory {
+    /** 只接管表格中的 SVG，其他格式继续使用原有解码器。 */
+    override fun create(
+        result: SourceFetchResult,
+        options: Options,
+        imageLoader: ImageLoader
+    ): Decoder? {
+        if (result.mimeType != "image/svg+xml" && !DecodeUtils.isSvg(result.source.source())) return null
+        return Decoder {
+            val svg = result.source.source().inputStream().use(SVG::getFromInputStream)
+            render(svg = svg, density = options.context.resources.displayMetrics.density)
+        }
+    }
+
+    private fun render(svg: SVG, density: Float): DecodeResult {
+        // 优先保留声明的显示尺寸，仅有 viewBox 的文件按其画布比例排版。
+        val viewBox = svg.documentViewBox
+        val width = svg.documentWidth.takeIf { it > 0f } ?: viewBox?.width() ?: 300f
+        val height = svg.documentHeight.takeIf { it > 0f } ?: viewBox?.height() ?: 150f
+        require(width.isFinite() && height.isFinite() && width > 0f && height > 0f) {
+            "Invalid SVG dimensions"
+        }
+        val naturalSize = MessageImageSize(
+            width = width.roundToInt().coerceAtLeast(1),
+            height = height.roundToInt().coerceAtLeast(1),
+        )
+        // 只提高栅格化清晰度，限制解码内存，避免高密度屏幕上小图发虚或布局尺寸翻倍。
+        val scale = minOf(density, TABLE_IMAGE_MAX_PIXELS / maxOf(width, height))
+        val bitmap = Bitmap.createBitmap(
+            (width * scale).roundToInt().coerceAtLeast(1),
+            (height * scale).roundToInt().coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888,
+        )
+        if (viewBox == null) svg.setDocumentViewBox(0f, 0f, width, height)
+        svg.setDocumentWidth("100%")
+        svg.setDocumentHeight("100%")
+        svg.renderToCanvas(Canvas(bitmap))
+        return DecodeResult(image = TableSvgImage(bitmap.asImage(), naturalSize), isSampled = true)
+    }
+}
 
 /**
  * 专用于在线图片加载与导出的 OkHttp 客户端包装，避免污染 LLM 调试日志或携带业务凭据。

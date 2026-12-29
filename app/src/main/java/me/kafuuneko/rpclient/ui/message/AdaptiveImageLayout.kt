@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.ui.message
 
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.libs.media.MessageImageSize
 
@@ -49,6 +50,24 @@ internal object AdaptiveImageLayout {
     /** 未知尺寸占位框默认宽度与高度（4:3 舒适比例）。 */
     val PLACEHOLDER_WIDTH = 216.dp
     val PLACEHOLDER_HEIGHT = 162.dp
+
+    /**
+     * 表格行内图片按自然尺寸排版，每个图像像素对应一个 dp，超过列宽或单图高度上限才等比缩小。
+     * @param size 解码后的有效尺寸。
+     * @param maxWidth 扣除单元格水平内边距后的最大宽度。
+     * @return 行内占位尺寸，极端比例的短边至少保留一个 dp。
+     */
+    fun tableImageSize(size: MessageImageSize, maxWidth: Dp): DpSize {
+        val scale = minOf(
+            maxWidth / size.width,
+            SINGLE_MAX_HEIGHT / size.height,
+            1.dp,
+        )
+        return DpSize(
+            width = (scale * size.width).coerceAtLeast(1.dp),
+            height = (scale * size.height).coerceAtLeast(1.dp),
+        )
+    }
 
     /**
      * 根据原始图片尺寸与气泡可用最大宽/高，计算单图的展示布局参数。

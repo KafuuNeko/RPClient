@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.media
 
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.model.MessageContentPart
 import me.kafuuneko.rpclient.ui.message.AdaptiveImageLayout
@@ -114,6 +115,19 @@ class MarkdownImageUriAndLayoutTest {
         )
         assertFalse(panorama.isVerticallyCropped)
         assertFalse(panorama.isLongPortrait)
+    }
+
+    /** 表格里的小图不放大，横图受列宽限制，竖图受单图高度限制，两者都不裁切。 */
+    @Test
+    fun tableImagesOnlyShrinkToFitAvailableSpace() {
+        fun layout(width: Int, height: Int) = AdaptiveImageLayout.tableImageSize(
+            size = MessageImageSize(width, height),
+            maxWidth = 200.dp,
+        )
+
+        assertEquals(DpSize(32.dp, 16.dp), layout(32, 16))
+        assertEquals(DpSize(200.dp, 50.dp), layout(800, 200))
+        assertEquals(DpSize(60.dp, 300.dp), layout(120, 600))
     }
 
     @Test

@@ -88,6 +88,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,13 +97,14 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import coil3.request.ImageRequest
 import coil3.size.Scale
-import coil3.size.Size
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.media.MarkdownImageSizeCache
 import me.kafuuneko.rpclient.libs.media.MarkdownImageTarget
 import me.kafuuneko.rpclient.libs.media.MarkdownImageUri
 import me.kafuuneko.rpclient.libs.media.MessageImageSize
 import me.kafuuneko.rpclient.libs.media.ScopedLocalImageRequest
+import me.kafuuneko.rpclient.libs.media.markdownSize
+import me.kafuuneko.rpclient.libs.media.tableImage
 import me.kafuuneko.rpclient.ui.message.AdaptiveImageLayout
 import me.kafuuneko.rpclient.ui.message.LongImageBadge
 import me.kafuuneko.rpclient.ui.theme.AppTheme
@@ -416,7 +418,7 @@ internal fun MarkdownBlockContent(
             strongColor = strongColor,
             headerColor = blockColor,
             highlightedRangesByCell = highlightedRangesByItem,
-            imageContent = { image ->
+            imageContent = { image, onThumbnailSize ->
                 MarkdownImageCard(
                     alt = image.alt,
                     destination = image.destination,
@@ -426,7 +428,7 @@ internal fun MarkdownBlockContent(
                     onLocalImageClick = onLocalImageClick,
                     onRemoteImageClick = onRemoteImageClick,
                     onImageMeasured = onImageMeasured,
-                    thumbnail = true,
+                    onThumbnailSize = onThumbnailSize,
                 )
             },
         )
@@ -704,7 +706,7 @@ private fun MarkdownInlineText(
  * - 复用 [AdaptiveImageLayout] 的单图比例约束、超长图顶部对齐与「长图」角标，保持与消息附件一致的视觉语言；
  * - 使用 Coil 3 [SubcomposeAsyncImage] 异步加载，按目标显示像素采样兼顾清晰度与 GPU 纹理安全上限。
  *
- * @param thumbnail 表格缩略图按行内占位尺寸采样并完整展示，普通正文按自然比例布局。
+ * @param onThumbnailSize 表格按解码尺寸更新行内占位，失败时传入 null 为重试按钮留出空间。
  */
 @Composable
 private fun MarkdownImageCard(
@@ -716,13 +718,15 @@ private fun MarkdownImageCard(
     onLocalImageClick: ((String) -> Unit)?,
     onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)?,
     onImageMeasured: ((String, MessageImageSize) -> Unit)?,
-    thumbnail: Boolean = false,
+    onThumbnailSize: ((MessageImageSize?) -> Unit)? = null,
 ) {
     val target = remember(destination) { MarkdownImageUri.parse(destination) }
+    val thumbnail = onThumbnailSize != null
     val shape = RoundedCornerShape(10.dp)
     val borderColor = contentColor.copy(alpha = 0.14f)
     DisableSelection {
         if (target == null) {
+            SideEffect { onThumbnailSize?.invoke(null) }
             MarkdownImageErrorCard(
                 message = alt.ifBlank { stringResource(R.string.image_unsupported_source) },
                 contentColor = contentColor,
@@ -738,6 +742,7 @@ private fun MarkdownImageCard(
             is MarkdownImageTarget.RemoteUrl -> null
         }
         if (target is MarkdownImageTarget.LocalHash && resolvedLocalUuid == null) {
+            SideEffect { onThumbnailSize?.invoke(null) }
             MarkdownImageErrorCard(
                 message = alt.ifBlank { stringResource(R.string.image_missing) },
                 contentColor = contentColor,
@@ -757,12 +762,7 @@ private fun MarkdownImageCard(
                 is MarkdownImageTarget.RemoteUrl -> target
             }
         }
-        val cacheKey = remember(target) {
-            when (target) {
-                is MarkdownImageTarget.LocalHash -> "hash:${target.sha256}"
-                is MarkdownImageTarget.RemoteUrl -> target.url
-            }
-        }
+        val cacheKey = remember(target, thumbnail) { target.imageCacheKey(thumbnail) }
         var measuredSize by remember(cacheKey) {
             mutableStateOf(MarkdownImageSizeCache.get(cacheKey))
         }
@@ -771,48 +771,46 @@ private fun MarkdownImageCard(
         val density = LocalDensity.current
 
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val layout = AdaptiveImageLayout.calculateSingle(
-                size = measuredSize,
-                maxWidth = maxWidth,
-            )
-            // 表格中的图片按占位区采样，避免同时解码多张气泡尺寸的图片。
-            val widthPx = with(density) { maxWidth.roundToPx() }
-            val requestWidthPx =
-                if (thumbnail) widthPx.coerceIn(1, 512) else widthPx.coerceIn(720, 1080)
-            val requestHeightPx = if (thumbnail) {
-                with(density) { maxHeight.roundToPx() }.coerceIn(1, 512)
-            } else {
-                requestWidthPx * 2
+            val layout = if (thumbnail) null else {
+                AdaptiveImageLayout.calculateSingle(size = measuredSize, maxWidth = maxWidth)
             }
-            val imageModifier = if (thumbnail) {
-                Modifier.fillMaxSize()
-            } else {
-                Modifier.size(width = layout.width, height = layout.height)
+            // 表格以原始尺寸为准，限制大图解码开销，避免占位区反过来驱动图片缩放和重复请求。
+            val widthPx = if (thumbnail) null else {
+                with(density) { maxWidth.roundToPx() }.coerceIn(720, 1080)
             }
-            val request = remember(platformContext, requestData, requestWidthPx, requestHeightPx) {
-                ImageRequest.Builder(platformContext)
+            val request = remember(platformContext, requestData, widthPx) {
+                val builder = ImageRequest.Builder(platformContext)
                     .data(requestData)
-                    .size(Size(width = requestWidthPx, height = requestHeightPx))
                     .scale(Scale.FIT)
-                    .build()
+                if (widthPx == null) {
+                    builder.tableImage()
+                } else {
+                    builder.size(width = widthPx, height = widthPx * 2)
+                }
+                builder.build()
             }
 
             key(cacheKey, resolvedLocalUuid, retryToken) {
                 SubcomposeAsyncImage(
                     model = request,
                     contentDescription = alt.ifBlank { stringResource(R.string.message_image) },
-                    modifier = imageModifier
-                        .clip(shape)
-                        .background(containerColor)
-                        .border(width = 0.5.dp, color = borderColor, shape = shape),
+                    modifier = if (layout == null) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .size(width = layout.width, height = layout.height)
+                            .clip(shape)
+                            .background(containerColor)
+                            .border(width = 0.5.dp, color = borderColor, shape = shape)
+                    },
+                    onError = { onThumbnailSize?.invoke(null) },
                     onSuccess = { state ->
-                        val imageWidth = state.result.image.width
-                        val imageHeight = state.result.image.height
-                        if (imageWidth > 0 && imageHeight > 0) {
-                            val resolved =
-                                MessageImageSize(width = imageWidth, height = imageHeight)
+                        val resolved = state.result.image.markdownSize
+                        if (resolved.width > 0 && resolved.height > 0) {
                             MarkdownImageSizeCache.put(cacheKey, resolved)
-                            if (measuredSize != resolved) {
+                            if (onThumbnailSize != null) {
+                                onThumbnailSize(resolved)
+                            } else {
                                 measuredSize = resolved
                             }
                             onImageMeasured?.invoke(destination, resolved)
@@ -823,6 +821,14 @@ private fun MarkdownImageCard(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
                         ) {
+                            if (thumbnail) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = contentColor.copy(alpha = 0.72f),
+                                )
+                                return@Box
+                            }
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -884,14 +890,14 @@ private fun MarkdownImageCard(
                         ) {
                             imageScope.SubcomposeAsyncImageContent(
                                 modifier = Modifier.fillMaxSize(),
-                                alignment = if (!thumbnail && layout.isVerticallyCropped) {
+                                alignment = if (layout?.isVerticallyCropped == true) {
                                     Alignment.TopCenter
                                 } else {
                                     Alignment.Center
                                 },
                                 contentScale = if (thumbnail) ContentScale.Fit else ContentScale.Crop,
                             )
-                            if (!thumbnail && layout.isLongPortrait) {
+                            if (layout?.isLongPortrait == true) {
                                 LongImageBadge(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
@@ -1314,12 +1320,19 @@ private fun MarkdownListBlock(
 private const val MAX_TABLE_TEXT_CHARS = 1_024
 private const val MAX_TABLE_TEXT_ROWS = 32
 private const val TABLE_CELL_SEPARATOR = " | "
+private val TABLE_MAX_COLUMN_WIDTH = 240.dp
+private val TABLE_CELL_PADDING = 10.dp
+private val TABLE_IMAGE_MAX_WIDTH = TABLE_MAX_COLUMN_WIDTH - TABLE_CELL_PADDING * 2
+private val TABLE_IMAGE_LOADING_SIZE = DpSize(width = 24.dp, height = 24.dp)
+private val TABLE_IMAGE_ERROR_SIZE = DpSize(width = 144.dp, height = 112.dp)
 
 /** 单元格文字和按出现顺序注册的图片共用同一组占位符下标。 */
 private data class TableCellContent(
     val text: AnnotatedString,
     val images: List<MarkdownInline.Image>,
 )
+
+private typealias TableImageContent = @Composable (MarkdownInline.Image, (MessageImageSize?) -> Unit) -> Unit
 
 /**
  * 渲染 GFM 表格，普通表格按列自适应宽度，超出网格容量时分段展示实际内容。
@@ -1341,7 +1354,7 @@ private fun MarkdownTableBlock(
     strongColor: Color,
     headerColor: Color,
     highlightedRangesByCell: Map<Int, List<IntRange>>,
-    imageContent: @Composable (MarkdownInline.Image) -> Unit,
+    imageContent: TableImageContent,
 ) {
     val highlightColor = MaterialTheme.colorScheme.primary
     val bodyStyle = MaterialTheme.typography.bodyMedium
@@ -1485,7 +1498,7 @@ private fun MarkdownBlock.Table.textChunks(
 @Composable
 private fun MarkdownTableCell(
     content: TableCellContent,
-    imageContent: @Composable (MarkdownInline.Image) -> Unit,
+    imageContent: TableImageContent,
     style: TextStyle,
     alignment: MarkdownTableAlignment,
     color: Color,
@@ -1523,7 +1536,7 @@ private fun MarkdownTableCell(
                     )
                 }
             }
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = TABLE_CELL_PADDING, vertical = 7.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
@@ -1552,7 +1565,7 @@ private fun MarkdownTableLayout(
     columnCount: Int,
     modifier: Modifier = Modifier,
     minColumnWidth: Dp = 48.dp,
-    maxColumnWidth: Dp = 240.dp,
+    maxColumnWidth: Dp = TABLE_MAX_COLUMN_WIDTH,
     content: @Composable () -> Unit,
 ) {
     Layout(content = content, modifier = modifier) { measurables, _ ->
@@ -1596,26 +1609,53 @@ private fun MarkdownTableLayout(
     }
 }
 
-/** 固定图片占位区参与文字固有尺寸计算，图片加载完成后不改变整行的高度。 */
+/** 表格使用原图尺寸，正文按气泡宽度采样，两种尺寸不能相互覆盖。 */
+private fun MarkdownImageTarget.imageCacheKey(thumbnail: Boolean): String {
+    val key = when (this) {
+        is MarkdownImageTarget.LocalHash -> "hash:$sha256"
+        is MarkdownImageTarget.RemoteUrl -> url
+    }
+    return if (thumbnail) "table:$key" else key
+}
+
+/** 每张图片的自然尺寸分别参与文字固有尺寸计算，行高和列宽由实际内容决定。 */
 @Composable
 private fun tableInlineImages(
     images: List<MarkdownInline.Image>,
-    imageContent: @Composable (MarkdownInline.Image) -> Unit,
+    imageContent: TableImageContent,
 ): Map<String, InlineTextContent> {
     if (images.isEmpty()) return emptyMap()
     val density = LocalDensity.current
-    return remember(images, density, imageContent) {
-        val placeholder = with(density) {
-            Placeholder(
-                width = 144.dp.toSp(),
-                height = 112.dp.toSp(),
-                placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
+    return images.indices.associate { index ->
+        val image = images[index]
+        // 滚动返回时沿用已知的宽高比，首次加载只为进度指示器预留一行。
+        var size by remember(image.destination) {
+            val key = MarkdownImageUri.parse(image.destination)?.imageCacheKey(thumbnail = true)
+            val cached = key?.let(MarkdownImageSizeCache::get)
+            mutableStateOf(
+                cached?.let { AdaptiveImageLayout.tableImageSize(it, TABLE_IMAGE_MAX_WIDTH) }
+                    ?: TABLE_IMAGE_LOADING_SIZE,
             )
         }
-        // 每张图片使用独立下标，同一单元格中的重复地址也保留各自的说明。
-        images.indices.associate { index ->
-            index.toString() to InlineTextContent(placeholder) { imageContent(images[index]) }
+        val content = remember(image, size, density, imageContent) {
+            val placeholder = with(density) {
+                Placeholder(
+                    width = size.width.toSp(),
+                    height = size.height.toSp(),
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
+                )
+            }
+            InlineTextContent(placeholder) {
+                imageContent(image) { measured ->
+                    size = if (measured == null) {
+                        TABLE_IMAGE_ERROR_SIZE
+                    } else {
+                        AdaptiveImageLayout.tableImageSize(measured, TABLE_IMAGE_MAX_WIDTH)
+                    }
+                }
+            }
         }
+        index.toString() to content
     }
 }
 

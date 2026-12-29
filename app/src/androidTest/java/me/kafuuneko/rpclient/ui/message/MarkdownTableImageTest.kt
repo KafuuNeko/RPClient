@@ -5,13 +5,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -68,7 +74,12 @@ class MarkdownTableImageTest {
     /** 从回环服务加载标准图片语法，图文混排可点击，原始 HTML 保持文本。 */
     @Test
     fun webImageOpensPreviewAndPreservesSurroundingText() {
-        assertTableImage(path = "image.png", contentType = "image/png", bytes = png())
+        assertTableImage(
+            path = "image.png",
+            contentType = "image/png",
+            bytes = png(),
+            expectedSize = DpSize(96.dp, 48.dp),
+        )
     }
 
     /** 徽章服务的地址没有文件扩展名，带字符集的 SVG 响应也要能解码并打开预览。 */
@@ -84,10 +95,48 @@ class MarkdownTableImageTest {
             path = "badge/Markdown-Table_Image-blue",
             contentType = "image/svg+xml;charset=utf-8",
             bytes = svg.toByteArray(),
+            expectedSize = DpSize(146.dp, 20.dp),
         )
     }
 
-    private fun assertTableImage(path: String, contentType: String, bytes: ByteArray) {
+    /** SVG 画布坐标可以大于声明的宽高，小图标仍应使用声明尺寸。 */
+    @Test
+    fun smallSvgIconPreservesDeclaredSize() {
+        val svg = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 64 64">
+                <circle cx="32" cy="32" r="32" fill="#007ec6"/>
+            </svg>
+        """.trimIndent()
+        assertTableImage(
+            path = "icon.svg",
+            contentType = "image/svg+xml",
+            bytes = svg.toByteArray(),
+            expectedSize = DpSize(16.dp, 16.dp),
+        )
+    }
+
+    /** 未声明尺寸的 SVG 从 viewBox 取得比例，不能套用方形占位。 */
+    @Test
+    fun svgWithOnlyViewBoxPreservesAspectRatio() {
+        val svg = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 32">
+                <rect width="80" height="32" fill="#007ec6"/>
+            </svg>
+        """.trimIndent()
+        assertTableImage(
+            path = "inline",
+            contentType = "image/svg+xml",
+            bytes = svg.toByteArray(),
+            expectedSize = DpSize(80.dp, 32.dp),
+        )
+    }
+
+    private fun assertTableImage(
+        path: String,
+        contentType: String,
+        bytes: ByteArray,
+        expectedSize: DpSize,
+    ) {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             val url = "http://127.0.0.1:${server.localPort}/$path"
             val loaded = AtomicReference<String>()
@@ -109,8 +158,18 @@ class MarkdownTableImageTest {
             compose.waitUntil(8_000) { loaded.get() == url }
             compose.onNodeWithText("前徽章后", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithText("<img src=\"$url\">", useUnmergedTree = true).assertIsDisplayed()
-            compose.onNodeWithContentDescription("徽章", useUnmergedTree = true)
-                .assertIsDisplayed().performTouchInput { click(center) }
+            // 实测行内节点边界，避免图片虽然等比绘制，外层仍保留整块固定尺寸。
+            val image = compose.onNodeWithContentDescription("徽章", useUnmergedTree = true)
+            val bounds = image.getUnclippedBoundsInRoot()
+            assertEquals(expectedSize.width.value, bounds.width.value, 1f)
+            assertEquals(expectedSize.height.value, bounds.height.value, 1f)
+            // 所有测试图片的中心均为蓝色，解码成功但绘制为空时不能通过。
+            compose.waitUntil(3_000) {
+                val pixels = image.captureToImage().toPixelMap()
+                val center = pixels[pixels.width / 2, pixels.height / 2]
+                center.blue - center.red > 0.4f
+            }
+            image.assertIsDisplayed().performTouchInput { click(center) }
             compose.runOnIdle { assertEquals(url to "徽章", clicked.get()) }
         }
     }
