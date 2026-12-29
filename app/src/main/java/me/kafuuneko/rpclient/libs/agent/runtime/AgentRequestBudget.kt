@@ -97,4 +97,15 @@ internal class AgentRequestBudget(
         if (mRunRequests <= 0 || cost > mRunTokens) throw AgentCostLimitException()
         if (mBatchRequests <= 0 || cost > mBatchTokens) throw AgentCostLimitException(group = true)
     }
+
+    companion object {
+        /**
+         * 判断策略限额是否足够完成“发现工具、执行工具、输出正文”最短链路。
+         *
+         * @param policy 当前生效的 Agent 策略。
+         * @return 为假时首轮无法启用按需发现，运行期和设置页均回退为直接声明。
+         */
+        fun allowsDiscovery(policy: AgentPolicy): Boolean =
+            policy.maxModelRequests >= 3 && policy.maxToolRounds >= 2 && policy.maxToolCalls >= 2
+    }
 }

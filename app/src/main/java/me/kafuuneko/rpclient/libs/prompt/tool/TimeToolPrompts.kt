@@ -7,7 +7,7 @@ object TimeToolPrompts {
         parameters = objectSchema(
             "seconds" to integer(
                 1,
-                30
+                25
             ).copy(description = "Whole seconds, subject to the remaining run and tool time limits."),
             "reason" to string(1, 200).copy(description = "Optional purpose of this pause."),
             required = setOf("seconds"),

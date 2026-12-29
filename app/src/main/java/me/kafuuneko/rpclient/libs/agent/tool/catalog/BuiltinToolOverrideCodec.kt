@@ -45,7 +45,8 @@ object BuiltinToolOverrideCodec {
      */
     fun resolve(specification: ToolSpecification, raw: String?): EffectiveToolConfig {
         val original = specification.definition()
-        if (raw == null) return EffectiveToolConfig(original)
+        val discoveryTerms = specification.discoveryTerms
+        if (raw == null) return EffectiveToolConfig(original, discoveryTerms = discoveryTerms)
         val value = parseToolConfig(raw)
         validateForSchema(
             specification.toolId,
@@ -60,7 +61,9 @@ object BuiltinToolOverrideCodec {
             remove("displayName")
             remove("resident")
         }
-        if (isEmpty(execution)) return EffectiveToolConfig(configured)
+        if (isEmpty(execution)) {
+            return EffectiveToolConfig(configured, discoveryTerms = discoveryTerms)
+        }
         val description =
             builtinToolDescription(original.description, data.description, data.usageHint)
         val definition = configured.copy(
@@ -72,8 +75,9 @@ object BuiltinToolOverrideCodec {
             configurationDigest = AgentJson.digest(AgentJson.canonical(execution)),
         )
         return EffectiveToolConfig(
-            definition,
-            execution.getAsJsonObject("defaults")?.deepCopy() ?: JsonObject()
+            definition = definition,
+            defaults = execution.getAsJsonObject("defaults")?.deepCopy() ?: JsonObject(),
+            discoveryTerms = discoveryTerms,
         )
     }
 
@@ -96,7 +100,7 @@ object BuiltinToolOverrideCodec {
             ?.associate { (key, item) -> key to item.deepCopy() }
             .orEmpty()
         return BuiltinToolOverrideData(
-            resident = value["resident"]?.asBoolean,
+            resident = value["resident"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean,
             displayName = value["displayName"]?.asString.orEmpty(),
             description = value["description"]?.asString.orEmpty(),
             usageHint = value["usageHint"]?.asString.orEmpty(),
@@ -133,12 +137,12 @@ object BuiltinToolOverrideCodec {
     }.toString()
 
     /**
-     * 判断覆写对象是否未包含任何有效自定义项，避免保存空白记录误标为已自定义。
+     * 判断覆写对象除常驻偏好外，是否包含自定义名称、说明或默认参数。
      *
-     * @param value 需要判断是否含有效覆写的 JSON 对象。
-     * @return 是否没有需要单独保存的覆写内容。
+     * @param value 需要检查的内置工具覆写 JSON 对象。
+     * @return 是否存在面向内容或参数的自定义覆写。
      */
-    fun isEmpty(value: JsonObject): Boolean {
+    fun hasContentOverride(value: JsonObject): Boolean {
         val hasText = listOf("displayName", "description", "usageHint").any { key ->
             value[key]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                 ?.asString?.isNotBlank() == true
@@ -146,8 +150,16 @@ object BuiltinToolOverrideCodec {
         val hasParamDesc = value.getAsJsonObject("parameterDescriptions")?.entrySet()
             ?.any { (_, text) -> text.isJsonPrimitive && text.asJsonPrimitive.isString && text.asString.isNotBlank() } == true
         val hasDefaults = value.getAsJsonObject("defaults")?.size()?.let { it > 0 } == true
-        return !value.has("resident") && !hasText && !hasParamDesc && !hasDefaults
+        return hasText || hasParamDesc || hasDefaults
     }
+
+    /**
+     * 判断覆写对象是否未包含任何有效自定义项，避免保存空白记录误标为已自定义。
+     *
+     * @param value 需要判断是否含有效覆写的 JSON 对象。
+     * @return 是否没有需要单独保存的覆写内容。
+     */
+    fun isEmpty(value: JsonObject): Boolean = !value.has("resident") && !hasContentOverride(value)
 
     /**
      * 结合内置工具真实 Schema 执行完整校验，供保存、导入与整库恢复共享。

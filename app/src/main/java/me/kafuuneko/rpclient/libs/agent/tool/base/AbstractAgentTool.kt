@@ -19,6 +19,7 @@ abstract class AbstractAgentTool(
     private val mAvailability: ToolAvailability = ToolAvailability.Always,
 ) : AgentTool {
     final override val definition: AgentToolDefinition = config.definition
+    override val discoveryTerms: List<String> = config.discoveryTerms
     private val mDefaults = config.defaults.deepCopy()
 
     /**

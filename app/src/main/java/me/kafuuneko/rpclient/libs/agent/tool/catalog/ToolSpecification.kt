@@ -33,6 +33,8 @@ data class ToolSpecification(
     val defaultEnabled: Boolean = true,
     val defaultResident: Boolean = false,
     val editableDefaults: List<EditableDefaultSpec> = emptyList(),
+    /** 仅用于本地工具发现的别名与多语言关键词，不进入模型声明或执行指纹。 */
+    val discoveryTerms: List<String> = emptyList(),
 ) {
     /** @return 保持既有版本、模型函数名及执行性质的原始契约。 */
     fun definition(): AgentToolDefinition = AgentToolDefinition(
@@ -46,7 +48,8 @@ data class ToolSpecification(
 /** 工厂输入的冻结投影；工具基类会再次隔离可变 JSON，避免共享调用参数。 */
 data class EffectiveToolConfig(
     val definition: AgentToolDefinition,
-    val defaults: JsonObject = JsonObject()
+    val defaults: JsonObject = JsonObject(),
+    val discoveryTerms: List<String> = emptyList(),
 )
 
 /** 运行工厂的稳定领域依赖，不含当前会话、参数或凭据。 */

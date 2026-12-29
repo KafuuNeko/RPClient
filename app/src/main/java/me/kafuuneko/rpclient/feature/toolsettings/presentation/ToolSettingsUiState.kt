@@ -70,6 +70,9 @@ data class BuiltinToolUsage(
     val onDemandCount: Int,
     val tokens: Int,
     val discoveryEnabled: Boolean,
+    val allResident: Boolean = false,
+    val allOnDemand: Boolean = false,
+    val isDefaultResidency: Boolean = false,
 )
 
 /** 快捷模板只展示来源名称，选择时按稳定的预置工具 ID 查找。 */

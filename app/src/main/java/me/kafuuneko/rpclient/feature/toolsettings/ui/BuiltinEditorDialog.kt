@@ -8,31 +8,37 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
+import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 import me.kafuuneko.rpclient.ui.widgets.PageSwitch
@@ -72,7 +78,11 @@ internal fun BuiltinEditorDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             dialog.resident?.let { resident ->
-                BuiltinResidentSwitch(resident, busy, emit)
+                BuiltinResidentSwitch(
+                    resident = resident,
+                    busy = busy,
+                    emit = emit,
+                )
             }
             BuiltinOriginalDescription(originalDescription = dialog.originalDescription)
 
@@ -258,35 +268,75 @@ private fun BuiltinDefaultFields(
     }
 }
 
-/** 使用整行开关，保存弹窗前不改变已生效的加载方式。 */
+/** 单行圆角常驻开关，视觉底板与下方默认说明保持一致，保存前仅更新草稿。 */
 @Composable
 private fun BuiltinResidentSwitch(
     resident: Boolean,
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().toggleable(
-            value = resident,
-            enabled = !busy,
-            role = Role.Switch,
-            onValueChange = { ToolSettingsUiIntent.ChangeBuiltinResident(it).emit() }
-        ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val shape = RoundedCornerShape(12.dp)
+    AppSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
     ) {
-        // 说明与开关合并为一个可访问的操作目标。
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.tool_settings_resident),
-                style = MaterialTheme.typography.titleSmall
+        // 图标、文案与开关合为同一圆角可访问操作目标，避免水波纹溢成硬直角。
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .toggleable(
+                    value = resident,
+                    enabled = !busy,
+                    role = Role.Switch,
+                    onValueChange = { checked ->
+                        ToolSettingsUiIntent.ChangeBuiltinResident(checked).emit()
+                    },
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Bolt,
+                contentDescription = null,
+                tint = if (resident) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(18.dp),
             )
             Text(
-                stringResource(R.string.tool_settings_resident_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = stringResource(R.string.tool_settings_resident),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            PageSwitch(
+                checked = resident,
+                enabled = !busy,
+                onCheckedChange = null,
             )
         }
-        PageSwitch(checked = resident, enabled = !busy, onCheckedChange = null)
+    }
+}
+
+@Preview(showBackground = true, widthDp = 390)
+@Composable
+private fun BuiltinEditorDialogPreview() {
+    AppTheme(darkTheme = true, dynamicColor = false) {
+        BuiltinEditorDialog(
+            dialog = ToolSettingsDialogState.BuiltinEditor(
+                toolId = "search_lore",
+                defaultLabelRes = R.string.agent_tool_search_lore,
+                originalDescription = "Search enabled lore entries for this conversation.",
+                resident = true,
+            ),
+            busy = false,
+            emit = {},
+        )
     }
 }

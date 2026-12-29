@@ -7,12 +7,16 @@ import com.google.gson.JsonPrimitive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.SanitizingHtmlTextExtractor
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
+import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
+import me.kafuuneko.rpclient.libs.agent.connection.WebToolSession
+import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyLimits
 import me.kafuuneko.rpclient.libs.agent.model.AgentToolPermissions
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
@@ -39,6 +43,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailability
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailabilityState
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.time.GetCurrentTimeTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.time.WaitTool
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EditableDefaultSpec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
@@ -139,6 +144,61 @@ class ToolArchitectureTest {
                 ).definition
             )
         )
+        // 纯常驻覆写不视为内容自定义，但仍须保留为非空覆写记录。
+        val residentOnly = ToolConfigCodec.parse("""{"resident":false}""")
+        assertFalse(BuiltinToolOverrideCodec.isEmpty(residentOnly))
+        assertFalse(BuiltinToolOverrideCodec.hasContentOverride(residentOnly))
+        assertTrue(
+            BuiltinToolOverrideCodec.hasContentOverride(
+                ToolConfigCodec.parse("""{"resident":false,"displayName":"Memory"}""")
+            )
+        )
+    }
+
+    /** 发现器支持忽略大小写、多函数名精确命中、本地多语言别名及空浏览优先展示按需项。 */
+    @Test
+    fun discoveryMatchingSupportsExactListsAliasesAndOnDemandFirstBrowse() {
+        val builtins = BuiltinToolRegistrations.catalog.registrations
+            .filterNot { it.specification.toolId == ToolDiscovery.ID }
+            .map { reg ->
+                readTool(
+                    definition = reg.specification.definition(),
+                    discoveryTerms = reg.specification.discoveryTerms,
+                )
+            }
+        val external =
+            readTool(definition().copy(toolId = "http.a", name = "lookup", external = true))
+        val available = ToolRegistry(builtins + external).available { true }
+
+        // 空查询浏览时，未默认加载的按需内置工具和外部工具排在常驻工具之前。
+        val browsed = ToolDiscovery.findMatches(available, "")
+        val firstResidentIndex =
+            browsed.indexOfFirst { !it.definition.external && it.definition.resident }
+        val lastOnDemandIndex =
+            browsed.indexOfLast { it.definition.external || !it.definition.resident }
+        assertTrue(firstResidentIndex > lastOnDemandIndex)
+
+        // 单个及多个精确函数名忽略大小写命中，不受下划线分词干扰。
+        assertEquals(
+            listOf("get_current_time"),
+            ToolDiscovery.findMatches(available, "GET_CURRENT_TIME").map { it.definition.name },
+        )
+        assertEquals(
+            listOf("roll_dice", "calculate"),
+            ToolDiscovery.findMatches(available, "roll_dice, CALCULATE").map { it.definition.name },
+        )
+
+        // 英文同义词及中文关键词经本地 discoveryTerms 命中对应工具。
+        assertEquals(
+            listOf("calculate"),
+            ToolDiscovery.findMatches(available, "math").map { it.definition.name },
+        )
+        assertTrue(
+            "roll_dice" in ToolDiscovery.findMatches(available, "掷骰子")
+                .map { it.definition.name })
+        assertTrue(
+            "get_current_time" in ToolDiscovery.findMatches(available, "当前时间")
+                .map { it.definition.name })
     }
 
     /** 同时命中常驻与按需工具时不重复声明，小型外部目录仍可直发。 */
@@ -191,9 +251,25 @@ class ToolArchitectureTest {
                 tools.filterNot { it.definition.name == "wait" },
                 history
             ) { true })
+
+        // 首轮配额不足以先发现再执行且全部设为按需时，直接回退声明可用工具，不能空手收尾。
+        val allOnDemand = ToolRegistry(
+            definitions.map { definition ->
+                readTool(
+                    if (definition.toolId == ToolDiscovery.ID) definition else definition.copy(
+                        resident = false
+                    )
+                )
+            }
+        ).available { true }
+        val directFallback =
+            ToolDiscovery.select(allOnDemand, emptyList(), canDiscover = false) { true }
+                .map { it.definition.name }
+        assertEquals(definitions.size - 1, directFallback.size)
+        assertTrue("wait" in directFallback && ToolDiscovery.ID !in directFallback)
     }
 
-    /** 时区非法或主动时间不足时允许纠正，取消协程无需等待计时结束。 */
+    /** 时区非法或主动时间不足时允许纠正，取消协程无需等待计时结束，等待后失效网页缓存。 */
     @Test
     fun timeToolsRespectZoneCancellationAndBudget(): Unit = runBlocking {
         val catalog = BuiltinToolRegistrations.catalog
@@ -202,23 +278,53 @@ class ToolArchitectureTest {
         suspend fun time(zone: String) =
             (clock.prepare(mContext, jsonObject("timezone" to zone)) as ToolAction.Read).execute()
 
-        val utc = (time("UTC") as ToolResult.Success).data
+        val utcResult = time(" UTC ") as ToolResult.Success
+        val utc = utcResult.data
         assertEquals("UTC", utc["timezone"].asString)
         assertEquals(
             utc["date"].asString + "T" + utc["time"].asString + "Z",
             utc["datetime"].asString
         )
+        assertTrue(utcResult.displaySummary?.contains("(UTC)") == true)
         assertTrue(time("Invalid/Zone") is ToolResult.RecoverableError)
+        assertTrue(time("   ") is ToolResult.RecoverableError)
 
-        // 通过和真实执行器相同的延迟动作触发取消。
-        suspend fun pause(millis: Long) = (wait.prepare(
-            mContext.copy(availableMillis = millis), jsonObject("seconds" to 1)
+        // Schema 上限必须兼容默认工具超时策略，不能在默认策略下必然报错。
+        val maxSeconds =
+            wait.definition.parameters.properties.getValue("seconds").maximum!!.toLong()
+        val defaultAvailable = (AgentPolicyLimits.ToolSeconds.storedDefault - 1_000L) / 1_000L
+        assertTrue(maxSeconds <= defaultAvailable)
+
+        // 通过和真实执行器相同的延迟动作触发取消，完成后刷新本轮网页缓存并产出摘要。
+        suspend fun pause(millis: Long, reason: String? = null) = (wait.prepare(
+            mContext.copy(availableMillis = millis),
+            if (reason == null) jsonObject("seconds" to 1) else jsonObject(
+                "seconds" to 1,
+                "reason" to reason
+            ),
         ) as ToolAction.Read).execute()
         assertTrue(pause(999) is ToolResult.RecoverableError)
         assertNull(withTimeoutOrNull(100) { pause(2000) })
-        val completed = pause(2000) as ToolResult.Success
+
+        val session = WebToolSession()
+        var loads = 0
+        suspend fun readCached() = session.read("k", "https://example.invalid/job") {
+            loads++
+            ToolHttpPayload(
+                status = 200,
+                finalUrl = "https://example.invalid/job",
+                contentType = "text/plain",
+                text = "v$loads"
+            )
+        }
+        assertEquals("v1", readCached().text)
+        assertEquals("v1", readCached().text)
+        val completed =
+            withContext(session) { pause(2000, reason = "poll job") } as ToolResult.Success
         assertTrue(completed.data["completed"].asBoolean)
         assertEquals(1, completed.data["requested_seconds"].asInt)
+        assertEquals("poll job · 1s", completed.displaySummary)
+        assertEquals("v2", readCached().text)
     }
 
     @Test
@@ -565,8 +671,12 @@ class ToolArchitectureTest {
             parallelSafe = true
         )
 
-    private fun readTool(definition: AgentToolDefinition): AgentTool =
-        object : AbstractReadTool(EffectiveToolConfig(definition)) {
+    private fun readTool(
+        definition: AgentToolDefinition,
+        discoveryTerms: List<String> = emptyList(),
+    ): AgentTool =
+        object :
+            AbstractReadTool(EffectiveToolConfig(definition, discoveryTerms = discoveryTerms)) {
             override suspend fun read(
                 context: ToolExecutionContext,
                 arguments: JsonObject

@@ -142,11 +142,14 @@ class ToolSettingsViewModel :
         state.copy(content = state.content.copy(tab = intent.tab)).setup()
     }
 
-    /** 从详情页返回后刷新策略列表。 */
+    /** 从详情页或其他页面返回后，仅按当前分区按需刷新策略或内置工具估算。 */
     @UiIntentObserver(ToolSettingsUiIntent.Resume::class)
     private fun onResume() {
-        if (ready()?.content?.tab != ToolSettingsTab.Policy) return
-        perform { reload() }
+        when (ready()?.content?.tab) {
+            ToolSettingsTab.Policy -> perform { reloadPolicies() }
+            ToolSettingsTab.Builtins -> perform { reloadBuiltinUsage() }
+            else -> Unit
+        }
     }
 
     /** 用内置默认值打开新建草稿。 */
@@ -179,7 +182,7 @@ class ToolSettingsViewModel :
     @UiIntentObserver(ToolSettingsUiIntent.ActivatePolicy::class)
     private fun onActivatePolicy(intent: ToolSettingsUiIntent.ActivatePolicy) = perform {
         withContext(Dispatchers.IO) { mRuns.activatePolicy(intent.id) }
-        reload()
+        reloadPolicies()
     }
 
     /**
@@ -926,11 +929,21 @@ class ToolSettingsViewModel :
      * @param intent 全部常驻、全部按需或恢复内置默认偏好。
      */
     @UiIntentObserver(ToolSettingsUiIntent.SetAllBuiltinResidency::class)
-    private fun onSetAllBuiltinResidency(intent: ToolSettingsUiIntent.SetAllBuiltinResidency) =
+    private fun onSetAllBuiltinResidency(intent: ToolSettingsUiIntent.SetAllBuiltinResidency) {
+        val usage = ready()?.content?.builtinUsage
+        // 策略关闭发现器或目标状态已生效时跳过无意义事务写入。
+        if (usage != null) {
+            val noOp = !usage.discoveryEnabled ||
+                (intent.resident == true && usage.allResident) ||
+                (intent.resident == false && usage.allOnDemand) ||
+                (intent.resident == null && usage.isDefaultResidency)
+            if (noOp) return
+        }
         perform {
             withContext(Dispatchers.IO) { mConfigurations.setBuiltinResidency(intent.resident) }
             reload()
         }
+    }
 
     /**
      * 更新内置工具自定义显示名称草稿。
@@ -1025,7 +1038,7 @@ class ToolSettingsViewModel :
             is ToolSettingsDialogState.DeletePolicy -> {
                 withContext(Dispatchers.IO) { mRuns.deletePolicy(dialog.item.id) }
                 closeDialog()
-                reload()
+                reloadPolicies()
             }
 
             is ToolSettingsDialogState.Delete -> {
@@ -1285,6 +1298,26 @@ class ToolSettingsViewModel :
         })
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
         state.copy(content = content.copy(tab = state.content.tab)).setup()
+    }
+
+    /** 只刷新策略分区，避免策略页触发无关的连接检测与分词估算。 */
+    private suspend fun reloadPolicies() {
+        val current = getOrNull<ToolSettingsUiState.Normal>() ?: return
+        val items = withContext(Dispatchers.IO) {
+            policyItems(
+                builtins = current.content.builtins,
+                httpTools = current.content.tools,
+            )
+        }
+        val latest = getOrNull<ToolSettingsUiState.Normal>() ?: return
+        latest.copy(content = latest.content.copy(policies = items)).setup()
+    }
+
+    /** 只刷新内置工具的首轮开销估算，同步策略或选中模型的变化。 */
+    private suspend fun reloadBuiltinUsage() {
+        val usage = withContext(Dispatchers.IO) { mEditor.builtinUsage() }
+        val latest = getOrNull<ToolSettingsUiState.Normal>() ?: return
+        latest.copy(content = latest.content.copy(builtinUsage = usage)).setup()
     }
 
     /** 汇总策略启用状态、当前可见工具授权数量及核心运行限额摘要。 */

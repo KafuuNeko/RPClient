@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
+import java.util.Locale
 import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.rankToolResults
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
@@ -28,14 +29,8 @@ class ToolDiscovery(
         val permissions = mRuns.toolPermissions(mRuns.policy())
         val available = catalog(registry.available(permissions::allows), candidates)
             .filterNot { it.definition.toolId == ID }
-        // 优先匹配工具本身。仅在无匹配时查连接名，避免同一服务下的无关工具挤占预算。
-        val name = query.trim()
-        val matches = available.filter { it.definition.name == name }.ifEmpty {
-            available.rankToolResults(query) {
-                listOf(it.definition.name, it.definition.description) +
-                    it.search?.sources.orEmpty().map { source -> source.key }
-            }
-        }.ifEmpty { available.rankToolResults(query) { it.handler.discoveryTerms } }
+        // 优先匹配工具本身，仅在无匹配时查本地别名与连接名，避免无关工具挤占分页预算。
+        val matches = findMatches(available, query)
         val start = offset.coerceAtMost(matches.size)
         val results = matches.drop(start).take(MAX_ACTIVE_EXTERNAL)
         val next = (start + results.size).takeIf { it < matches.size }
@@ -130,6 +125,48 @@ class ToolDiscovery(
             return if (resident.size + 1 == builtins.size) resident else resident + discovery
         }
 
+        private val MULTI_NAME_SEPARATORS = Regex("[\\s,;]+")
+
+        /**
+         * 对已授权目录执行精确匹配、描述排序与本地别名兜底。
+         * - 空查询浏览优先列出按需工具和外部工具，常驻工具保留在末尾。
+         * - 单个或多个精确函数名均忽略大小写并优先命中。
+         *
+         * @param available 已过滤权限且排除发现器自身的候选目录。
+         * @param query 模型传入的查询文本。
+         * @return 按相关性排列的匹配工具列表。
+         */
+        internal fun findMatches(
+            available: List<RegisteredAgentTool>,
+            query: String,
+        ): List<RegisteredAgentTool> {
+            val phrase = query.trim()
+            // 浏览空目录时优先展示尚未默认加载的按需工具与外部工具，减少翻页轮次。
+            if (phrase.isEmpty()) {
+                return available.sortedBy { !it.definition.external && it.definition.resident }
+            }
+            val singleExact =
+                available.filter { it.definition.name.equals(phrase, ignoreCase = true) }
+            if (singleExact.isNotEmpty()) return singleExact
+
+            // 支持模型一次按多个精确函数名加载（如逗号或空格分隔），避免下划线分词干扰。
+            val tokens = phrase.split(MULTI_NAME_SEPARATORS).filter(String::isNotBlank)
+            if (tokens.size > 1) {
+                val byLowerName =
+                    available.associateBy { it.definition.name.lowercase(Locale.ROOT) }
+                val multiExact =
+                    tokens.mapNotNull { byLowerName[it.lowercase(Locale.ROOT)] }.distinct()
+                if (multiExact.size == tokens.distinctBy { it.lowercase(Locale.ROOT) }.size) {
+                    return multiExact
+                }
+            }
+            // 先按工具名称、说明和聚合搜索源排序，未命中时再回落至本地多语言同义词和连接名。
+            return available.rankToolResults(phrase) {
+                listOf(it.definition.name, it.definition.description) +
+                    it.search?.sources.orEmpty().map { source -> source.key }
+            }.ifEmpty { available.rankToolResults(phrase) { it.handler.discoveryTerms } }
+        }
+
         /** 优先按最近发现顺序激活，最后一次工具机会只保留能立即执行的工具。 */
         internal fun select(
             tools: List<RegisteredAgentTool>,
@@ -139,11 +176,25 @@ class ToolDiscovery(
         ): List<RegisteredAgentTool> {
             val discovery = tools.firstOrNull { it.definition.toolId == ID }
             val external = tools.filter { it.definition.external }
+            if (discovery == null) {
+                val directBuiltins = tools.filterNot { it.definition.external }
+                return fitCandidates(directBuiltins, external, fits)
+            }
+            // 首轮限额本身不足以先发现再执行时，回退为按预算直接声明，常驻工具优先保留。
+            if (!canDiscover && history.isEmpty()) {
+                val resident = tools.filter {
+                    !it.definition.external && it.definition.toolId != ID && it.definition.resident
+                }
+                val deferred = tools.filter {
+                    !it.definition.external && it.definition.toolId != ID && !it.definition.resident
+                }
+                return fitCandidates(resident, deferred + external, fits)
+            }
+
             val initial =
                 initialBuiltins(tools.map { it.definition }).mapTo(hashSetOf()) { it.toolId }
             val direct =
                 tools.filter { it.definition.toolId in initial && (canDiscover || it != discovery) }
-            if (discovery == null) return fitCandidates(direct, external, fits)
 
             // 小型外部目录仍可直发，已发现的内置工具不能因外部目录较小而丢失。
             val activated = activatedTools(tools, history)
@@ -154,6 +205,7 @@ class ToolDiscovery(
                 val local = activated.filterNot { it.definition.external }
                 val selected = fitCandidates(direct, local, fits)
                 if (fits(selected + external)) return selected + external
+                if (!canDiscover) return fitCandidates(selected, external, fits)
             }
 
             // 大型外部目录可能单独需要发现器。给最新命中重新试排，不重复加入常驻工具。

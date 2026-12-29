@@ -42,6 +42,11 @@ internal class WebToolSession(
         mCooling.add(id)
     }
 
+    /** 等待真实时间流逝后清空页缓存，确保后续重读网页获取最新状态。 */
+    fun clearPages() {
+        mPages.clear()
+    }
+
     /**
      * 按原始地址重用分页快照，已授权的调用方才能访问。
      *

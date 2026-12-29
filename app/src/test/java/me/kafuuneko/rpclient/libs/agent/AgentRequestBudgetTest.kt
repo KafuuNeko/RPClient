@@ -60,6 +60,10 @@ class AgentRequestBudgetTest {
         )
         val batch = mBatch.copy(requests = mPolicy.maxGroupModelRequests - 2)
         assertFalse(AgentRequestBudget(mPolicy, run, batch).canDiscover)
+        assertTrue(AgentRequestBudget.allowsDiscovery(mPolicy))
+        assertFalse(AgentRequestBudget.allowsDiscovery(mPolicy.copy(maxToolRounds = 1)))
+        assertFalse(AgentRequestBudget.allowsDiscovery(mPolicy.copy(maxToolCalls = 1)))
+        assertFalse(AgentRequestBudget.allowsDiscovery(mPolicy.copy(maxModelRequests = 2)))
     }
 
     /** 同时耗尽多个限额时，只报告真正先关闭工具的原因。 */

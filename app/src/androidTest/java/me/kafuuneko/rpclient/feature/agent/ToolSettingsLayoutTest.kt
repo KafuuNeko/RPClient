@@ -62,6 +62,24 @@ class ToolSettingsLayoutTest {
         rule.onNodeWithText(mContext.getString(R.string.tool_settings_resident_all)).performClick()
         assertEquals(ToolSettingsUiIntent.SetAllBuiltinResidency(true), actions.single())
 
+        // 策略关闭按需加载时隐藏批量操作按钮，仅展示直接加载状态徽章。
+        rule.runOnIdle {
+            state.value = state.value.copy(
+                content = content.copy(
+                    builtinUsage = BuiltinToolUsage(
+                        residentCount = 1,
+                        onDemandCount = 0,
+                        tokens = 120,
+                        discoveryEnabled = false,
+                    ),
+                ),
+            )
+        }
+        rule.onNodeWithText(mContext.getString(R.string.tool_settings_discovery_disabled, 1))
+            .assertIsDisplayed()
+        rule.onNodeWithText(mContext.getString(R.string.tool_settings_resident_all))
+            .assertDoesNotExist()
+
         // 整行可以切换，但只有点击保存才会真正写入。
         rule.runOnIdle {
             state.value = state.value.copy(
@@ -71,7 +89,7 @@ class ToolSettingsLayoutTest {
                 )
             )
         }
-        rule.onNodeWithText(mContext.getString(R.string.tool_settings_resident_hint)).performClick()
+        rule.onNodeWithText(mContext.getString(R.string.tool_settings_resident)).performClick()
         assertEquals(ToolSettingsUiIntent.ChangeBuiltinResident(true), actions.last())
     }
 

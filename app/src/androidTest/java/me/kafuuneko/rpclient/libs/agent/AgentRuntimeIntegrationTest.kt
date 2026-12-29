@@ -1721,13 +1721,19 @@ class AgentRuntimeIntegrationTest {
         suspend fun usage() = requireNotNull(editor.content().builtinUsage)
         assertEquals(7, usage().residentCount)
         configs.setBuiltinResidency(true)
-        val all = usage()
+        val contentAll = editor.content()
+        val all = requireNotNull(contentAll.builtinUsage)
         assertEquals(17, all.residentCount)
         assertEquals(0, all.onDemandCount)
+        assertTrue(all.allResident)
+        // 仅切换常驻偏好不应让未改说明的工具在列表中显示为已自定义。
+        assertFalse(contentAll.builtins.first { it.id == "calculate" }.customized)
+        assertTrue(contentAll.builtins.first { it.id == "wait" }.customized)
 
         // 关闭发现器的策略需要回退到直接声明，不会使已授权的工具消失。
         configs.setBuiltinResidency(false)
         assertEquals(0, usage().residentCount)
+        assertTrue(usage().allOnDemand)
         assertTrue(usage().tokens in 1 until all.tokens)
         mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools("wait")) }
         assertFalse(usage().discoveryEnabled)
@@ -1737,6 +1743,7 @@ class AgentRuntimeIntegrationTest {
         assertEquals(false, restored.resident)
         assertEquals("Pause", restored.displayName)
         assertEquals(true, editor.builtin("search_chat")?.resident)
+        assertTrue(usage().isDefaultResidency)
     }
 
     /** 紧上下文首轮必须保留触发消息和工具，同时在检查器记录被裁剪的冻结草稿。 */

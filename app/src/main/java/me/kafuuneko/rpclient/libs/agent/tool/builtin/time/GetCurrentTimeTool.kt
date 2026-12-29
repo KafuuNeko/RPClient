@@ -21,25 +21,29 @@ class GetCurrentTimeTool(config: EffectiveToolConfig) : AbstractReadTool(config)
      * @return 同一时刻的当地日期、时间、星期、时区及偏移。
      */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
+        // 清理可选时区首尾空白，避免模型误带空格时产生无谓重试。
         val zone = try {
-            arguments["timezone"]?.asString?.let { ZoneId.of(it) } ?: ZoneId.systemDefault()
+            arguments["timezone"]?.asString?.trim()?.let { ZoneId.of(it) } ?: ZoneId.systemDefault()
         } catch (_: DateTimeException) {
             return ToolResult.RecoverableError(
-                ToolErrorCode.INVALID_TOOL_ARGUMENTS,
-                "Invalid time zone ID."
+                code = ToolErrorCode.INVALID_TOOL_ARGUMENTS,
+                hint = "Invalid time zone ID.",
             )
         }
         // 同一时区在夏令时切换前后可能具有不同偏移。
         val now = ZonedDateTime.now(zone).withNano(0)
+        val date = now.toLocalDate().toString()
+        val time = now.format(DateTimeFormatter.ISO_LOCAL_TIME)
         return ToolResult.Success(
-            jsonObject(
+            data = jsonObject(
                 "datetime" to now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
-                "date" to now.toLocalDate().toString(),
-                "time" to now.format(DateTimeFormatter.ISO_LOCAL_TIME),
+                "date" to date,
+                "time" to time,
                 "weekday" to now.dayOfWeek.name,
                 "timezone" to zone.id,
                 "utc_offset" to now.offset.id,
-            )
+            ),
+            displaySummary = "$date $time (${zone.id})",
         )
     }
 }

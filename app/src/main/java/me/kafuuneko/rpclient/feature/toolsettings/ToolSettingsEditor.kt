@@ -32,6 +32,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentRequestBudget
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
@@ -400,6 +401,9 @@ class ToolSettingsEditor(
         val builtinItems = mCatalog.registrations.zip(definitions) { registration, definition ->
             val id = registration.specification.toolId
             val group = registration.specification.group
+            val overrideObject = overrides[id]?.let {
+                runCatching { ToolConfigCodec.parse(it) }.getOrNull()
+            }
             val overrideData = overrides[id]?.let {
                 runCatching { BuiltinToolOverrideCodec.decode(it) }.getOrNull()
             }
@@ -410,7 +414,8 @@ class ToolSettingsEditor(
                 group = group,
                 descriptionPreview = definition.description,
                 resident = definition.resident.takeUnless { id == ToolDiscovery.ID },
-                customized = id in overrides,
+                // 仅调整常驻偏好不标为已自定义，避免批量切换后满屏亮起内容覆写徽章。
+                customized = overrideObject?.let(BuiltinToolOverrideCodec::hasContentOverride) == true,
             )
         }
         return ToolSettingsContentState(
@@ -424,14 +429,37 @@ class ToolSettingsEditor(
         )
     }
 
+    /** 仅重算当前策略与所选模型下的内置工具首轮开销，供内置页签返回刷新复用。 */
+    suspend fun builtinUsage(): BuiltinToolUsage {
+        val overrides = mConfigurations.overrides().associate { it.toolId to it.configJson }
+        val definitions = mCatalog.registrations.map { registration ->
+            val id = registration.specification.toolId
+            mCatalog.resolve(id, overrides[id]).definition
+        }
+        return builtinUsage(definitions)
+    }
+
     /** 只估算当前策略可见的内置声明，使用所选模型的协议与本地分词器。 */
     private suspend fun builtinUsage(definitions: List<AgentToolDefinition>): BuiltinToolUsage {
-        val permissions = mRuns.toolPermissions(mRuns.policy())
+        val policy = mRuns.policy()
+        val permissions = mRuns.toolPermissions(policy)
+        // 策略禁用发现器或限额不足以完成“发现-执行-回复”链路时，运行期回退为直接声明。
+        val discoveryAvailable = permissions.isEnabled(ToolDiscovery.ID) &&
+            AgentRequestBudget.allowsDiscovery(policy)
         val available = definitions.filter(permissions::allows)
-        val index = ToolDiscovery.builtinIndex(available)
+        val effective = if (discoveryAvailable) {
+            available
+        } else {
+            available.filterNot { it.toolId == ToolDiscovery.ID }
+        }
+        val index = ToolDiscovery.builtinIndex(effective)
         val initial =
-            ToolDiscovery.initialBuiltins(available).map { ToolDiscovery.withIndex(it, index) }
+            ToolDiscovery.initialBuiltins(effective).map { ToolDiscovery.withIndex(it, index) }
         val resident = initial.count { it.toolId != ToolDiscovery.ID }
+        val editable = definitions.filterNot { it.toolId == ToolDiscovery.ID }
+        val defaultMap = mCatalog.registrations.associate {
+            it.specification.toolId to it.specification.defaultResident
+        }
 
         // 没有选中模型时使用通用协议及项目的离线估算器，不带入服务端配置或凭据。
         val provider = mModels.getSelectedProvider()
@@ -441,7 +469,10 @@ class ToolSettingsEditor(
             residentCount = resident,
             onDemandCount = available.count { it.toolId != ToolDiscovery.ID } - resident,
             tokens = if (text.isEmpty()) 0 else mTokenizers.resolve(provider).countText(text),
-            discoveryEnabled = permissions.isEnabled(ToolDiscovery.ID),
+            discoveryEnabled = discoveryAvailable,
+            allResident = editable.isNotEmpty() && editable.all { it.resident },
+            allOnDemand = editable.isNotEmpty() && editable.none { it.resident },
+            isDefaultResidency = editable.all { it.resident == defaultMap[it.toolId] },
         )
     }
 
