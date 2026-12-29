@@ -57,9 +57,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -79,6 +82,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -102,6 +106,7 @@ import me.kafuuneko.rpclient.utils.MarkdownHighlightMapper
 import me.kafuuneko.rpclient.utils.MarkdownHighlightRange
 import me.kafuuneko.rpclient.utils.MarkdownInline
 import me.kafuuneko.rpclient.utils.MarkdownParser
+import me.kafuuneko.rpclient.utils.MarkdownTableAlignment
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** 将 Compose 文本的网页点击交给当前页面的意图入口，拒绝非网页协议。 */
@@ -120,7 +125,7 @@ internal class MarkdownUriHandler(private val mOnOpen: (String) -> Unit) : UriHa
 /**
  * 渲染聊天消息支持的轻量 Markdown 子集，支持标准图片语法（在线 HTTP/HTTPS 与本地 `rpclient://image/<sha256>`）。
  *
- * 解析器不执行 HTML；支持角色动作/心理描写（斜体弱化）、对白、代码块、引用、列表与自适应图片渲染。
+ * 解析器不执行 HTML；支持角色动作/心理描写（斜体弱化）、对白、代码块、引用、列表、表格与自适应图片渲染。
  * 单条正文使用独立选择容器，避免选择跨越消息边界。
  *
  * @param content 待解析和渲染的 Markdown 消息正文
@@ -396,6 +401,16 @@ internal fun MarkdownBlockContent(
             onLocalImageClick = onLocalImageClick,
             onRemoteImageClick = onRemoteImageClick,
             onImageMeasured = onImageMeasured,
+        )
+
+        is MarkdownBlock.Table -> MarkdownTableBlock(
+            block = block,
+            color = textColor,
+            narrationColor = narrationColor,
+            linkColor = linkColor,
+            strongColor = strongColor,
+            headerColor = blockColor,
+            highlightedRangesByCell = highlightedRangesByItem,
         )
 
         MarkdownBlock.Divider -> Box(
@@ -1265,6 +1280,172 @@ private fun MarkdownListBlock(
     }
 }
 
+/**
+ * 渲染 GFM 表格：列宽按单元格内容自适应并设上限，超宽时整体横向滚动。
+ *
+ * - 单元格只渲染文字样式，图片按替代文本展示，保证列宽可以通过固有尺寸计算；
+ * - 高亮范围按 [MarkdownBlock.Table.cells] 的行优先下标分发到各单元格。
+ *
+ * @param block 待渲染的表格。
+ * @param headerColor 表头底色，数据行以其半透明色做斑马纹。
+ * @param highlightedRangesByCell 按单元格下标组织的可见文本高亮范围。
+ */
+@Composable
+private fun MarkdownTableBlock(
+    block: MarkdownBlock.Table,
+    color: Color,
+    narrationColor: Color,
+    linkColor: Color,
+    strongColor: Color,
+    headerColor: Color,
+    highlightedRangesByCell: Map<Int, List<IntRange>>,
+) {
+    val highlightBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    val highlightForeground = MaterialTheme.colorScheme.primary
+    val columnCount = block.alignments.size
+    val cells = remember(block) { block.cells }
+    val rowCount = cells.size / columnCount
+    val gridColor = color.copy(alpha = 0.14f)
+    val stripeColor = headerColor.copy(alpha = headerColor.alpha * 0.5f)
+    val shape = RoundedCornerShape(12.dp)
+    val bodyStyle = MaterialTheme.typography.bodyMedium
+    val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
+
+    // 滚动容器占满可用宽度，表格本身保持内容宽度，窄表不被强行拉伸。
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+    ) {
+        MarkdownTableLayout(
+            columnCount = columnCount,
+            modifier = Modifier
+                .clip(shape)
+                .border(width = 0.5.dp, color = gridColor, shape = shape),
+        ) {
+            cells.forEachIndexed { index, cell ->
+                val row = index / columnCount
+                val column = index % columnCount
+                val background = when {
+                    row == 0 -> headerColor
+                    row % 2 == 0 -> stripeColor
+                    else -> Color.Transparent
+                }
+                val text = remember(cell, color, narrationColor, linkColor, strongColor) {
+                    buildAnnotatedString {
+                        appendMarkdownInline(
+                            parts = MarkdownParser.parseInline(cell).withImageAltText(),
+                            textColor = color,
+                            narrationColor = narrationColor,
+                            linkColor = linkColor,
+                            strongColor = strongColor,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .background(background)
+                        .drawBehind {
+                            // 每个单元格只绘制右侧与底部内线，外框由圆角描边负责。
+                            val stroke = 0.5.dp.toPx().coerceAtLeast(1f)
+                            if (column < columnCount - 1) {
+                                val x = size.width - stroke / 2
+                                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), stroke)
+                            }
+                            if (row < rowCount - 1) {
+                                val y = size.height - stroke / 2
+                                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), stroke)
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        modifier = Modifier.fillMaxWidth(),
+                        text = text.withHighlightRanges(
+                            ranges = highlightedRangesByCell[index].orEmpty(),
+                            foreground = highlightForeground,
+                            background = highlightBackground,
+                        ),
+                        style = if (row == 0) headerStyle else bodyStyle,
+                        color = color,
+                        textAlign = when (block.alignments[column]) {
+                            MarkdownTableAlignment.Start -> TextAlign.Start
+                            MarkdownTableAlignment.Center -> TextAlign.Center
+                            MarkdownTableAlignment.End -> TextAlign.End
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 按行优先顺序排列单元格的网格布局，同列等宽、同行等高。
+ *
+ * 列宽取该列单元格最大固有宽度并限制在 [minColumnWidth]..[maxColumnWidth]，超过上限的内容在列内换行；
+ * 行高取该行单元格在最终列宽下的最大高度，使每个单元格只以固定尺寸测量一次，背景与分隔线可铺满整格。
+ */
+@Composable
+private fun MarkdownTableLayout(
+    columnCount: Int,
+    modifier: Modifier = Modifier,
+    minColumnWidth: Dp = 48.dp,
+    maxColumnWidth: Dp = 240.dp,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, _ ->
+        val minWidth = minColumnWidth.roundToPx()
+        val maxWidth = maxColumnWidth.roundToPx()
+        val rowCount = (measurables.size + columnCount - 1) / columnCount
+        val columnWidths = IntArray(columnCount) { minWidth }
+        measurables.forEachIndexed { index, measurable ->
+            val column = index % columnCount
+            val preferred =
+                measurable.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(maxWidth)
+            columnWidths[column] = maxOf(columnWidths[column], preferred)
+        }
+        val rowHeights = IntArray(rowCount)
+        measurables.forEachIndexed { index, measurable ->
+            val row = index / columnCount
+            val height = measurable.minIntrinsicHeight(columnWidths[index % columnCount])
+            rowHeights[row] = maxOf(rowHeights[row], height)
+        }
+        val placeables = measurables.mapIndexed { index, measurable ->
+            measurable.measure(
+                Constraints.fixed(
+                    width = columnWidths[index % columnCount],
+                    height = rowHeights[index / columnCount],
+                ),
+            )
+        }
+        layout(width = columnWidths.sum(), height = rowHeights.sum()) {
+            var y = 0
+            for (row in 0 until rowCount) {
+                var x = 0
+                for (column in 0 until columnCount) {
+                    placeables.getOrNull(row * columnCount + column)?.placeRelative(x, y)
+                    x += columnWidths[column]
+                }
+                y += rowHeights[row]
+            }
+        }
+    }
+}
+
+/** 表格单元格不承载图片卡片，递归把图片节点替换为替代文本并保留外层样式。 */
+private fun List<MarkdownInline>.withImageAltText(): List<MarkdownInline> = map { part ->
+    when (part) {
+        is MarkdownInline.Image -> MarkdownInline.Text(part.alt)
+        is MarkdownInline.Strong -> MarkdownInline.Strong(part.content.withImageAltText())
+        is MarkdownInline.Emphasis -> MarkdownInline.Emphasis(part.content.withImageAltText())
+        is MarkdownInline.Strikethrough -> MarkdownInline.Strikethrough(part.content.withImageAltText())
+        is MarkdownInline.Link -> part.copy(content = part.content.withImageAltText())
+        is MarkdownInline.Text, is MarkdownInline.Code -> part
+    }
+}
+
 /** 将纯 Markdown 行内模型映射为带有 Compose 样式的 AnnotatedString。 */
 private fun AnnotatedString.Builder.appendMarkdownInline(
     parts: List<MarkdownInline>,
@@ -1394,5 +1575,25 @@ private fun MarkdownCodeBlockPreview() {
                 )
             }
         }
+    }
+}
+
+@Preview(widthDp = 360, showBackground = true)
+@Composable
+private fun MarkdownTablePreview() {
+    // 固定主题配色，检查对齐、长文本换行与超宽表格的横向滚动。
+    AppTheme(dynamicColor = false) {
+        MarkdownMessageText(
+            content = """
+                角色属性如下：
+                | 属性 | 数值 | 说明 |
+                | :--- | :---: | ---: |
+                | **力量** | 12 | 近战伤害加成，影响负重上限与攻击后摇 |
+                | *敏捷* | 18 | `闪避` |
+                | 智力 | 9 |
+            """.trimIndent(),
+            isUser = false,
+            modifier = Modifier.padding(16.dp),
+        )
     }
 }

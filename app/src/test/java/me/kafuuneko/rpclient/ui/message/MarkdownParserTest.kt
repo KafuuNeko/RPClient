@@ -6,6 +6,7 @@ import me.kafuuneko.rpclient.utils.MarkdownHighlightRange
 import me.kafuuneko.rpclient.utils.MarkdownInline
 import me.kafuuneko.rpclient.utils.MarkdownListItem
 import me.kafuuneko.rpclient.utils.MarkdownParser
+import me.kafuuneko.rpclient.utils.MarkdownTableAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -425,5 +426,72 @@ class MarkdownParserTest {
         val example = MarkdownParser.parseBlocks(literal).single() as MarkdownBlock.Details
         assertEquals(false, example.defaultOpen)
         assertEquals(true, example.content.endsWith(" text"))
+    }
+
+    /** 表头可打断段落，分隔行决定对齐，数据行补齐或截断列数并在无竖线行前结束。 */
+    @Test
+    fun tableInterruptsParagraphAndNormalizesRows() {
+        val source = """
+            属性如下：
+            | 名称 | 数值 | 备注 |
+            |:---|:---:|---:|
+            | **力量** | 12 | `a\|b` |
+            | 敏捷 | 18 |
+            智力 | 9 | 高 | 多余
+            后续正文
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                MarkdownBlock.Paragraph("属性如下："),
+                MarkdownBlock.Table(
+                    header = listOf("名称", "数值", "备注"),
+                    alignments = listOf(
+                        MarkdownTableAlignment.Start,
+                        MarkdownTableAlignment.Center,
+                        MarkdownTableAlignment.End,
+                    ),
+                    rows = listOf(
+                        listOf("**力量**", "12", "`a|b`"),
+                        listOf("敏捷", "18", ""),
+                        listOf("智力", "9", "高"),
+                    ),
+                ),
+                MarkdownBlock.Paragraph("后续正文"),
+            ),
+            MarkdownParser.parseBlocks(source),
+        )
+    }
+
+    /** 分隔行缺失、列数不符或表头是标题时不构成表格，流式写到一半的表格保持普通段落。 */
+    @Test
+    fun incompleteOrMismatchedTableStaysParagraph() {
+        assertEquals(
+            listOf(MarkdownBlock.Paragraph("| a | b |\n|---|")),
+            MarkdownParser.parseBlocks("| a | b |\n|---|"),
+        )
+        assertEquals(
+            listOf(MarkdownBlock.Paragraph("| a | b |\n| -- | x |")),
+            MarkdownParser.parseBlocks("| a | b |\n| -- | x |"),
+        )
+        assertEquals(
+            MarkdownBlock.Heading(1, "标题 | 列"),
+            MarkdownParser.parseBlocks("# 标题 | 列\n|---|---|").first(),
+        )
+    }
+
+    /** 搜索高亮按行优先单元格下标定位，可跨越表头与数据行。 */
+    @Test
+    fun highlightMapsIntoTableCells() {
+        val blocks = MarkdownParser.parseBlocks("| 名称 | 数值 |\n|---|---|\n| **力量** | 12 |")
+        val ranges = MarkdownHighlightMapper.findRanges(blocks, "力量 12")
+
+        assertEquals(
+            listOf(
+                MarkdownHighlightRange(0, 2, 0, 2),
+                MarkdownHighlightRange(0, 3, 0, 2),
+            ),
+            ranges,
+        )
     }
 }

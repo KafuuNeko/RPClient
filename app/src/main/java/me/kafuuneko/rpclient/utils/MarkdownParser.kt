@@ -27,8 +27,27 @@ internal sealed class MarkdownBlock {
         val children: List<MarkdownBlock> = emptyList(),
     ) : MarkdownBlock()
 
+    /**
+     * GFM 管道表格，单元格保留未解析的行内 Markdown。
+     *
+     * @param header 表头单元格，数量即列数。
+     * @param alignments 各列的水平对齐方式，与表头数量一致。
+     * @param rows 数据行，已按列数补齐或截断。
+     */
+    data class Table(
+        val header: List<String>,
+        val alignments: List<MarkdownTableAlignment>,
+        val rows: List<List<String>>,
+    ) : MarkdownBlock() {
+        /** 按表头到数据行的行优先顺序展开单元格，下标由渲染与高亮映射共用。 */
+        val cells: List<String> get() = header + rows.flatten()
+    }
+
     data object Divider : MarkdownBlock()
 }
+
+/** 表格列的水平对齐方式，由分隔行中冒号的位置决定，未声明时按起始侧对齐。 */
+internal enum class MarkdownTableAlignment { Start, Center, End }
 
 /** 将规范化后的块文本映射回精确的 UTF-16 原文区间。 */
 internal data class MarkdownSourceSpan(val sourceStart: Int, val textStart: Int, val length: Int) {
@@ -161,6 +180,7 @@ internal object MarkdownParser {
     private val mHeadingRegex = Regex("""^(#{1,6})\s+(.+)$""")
     private val mUnorderedListRegex = Regex("""^\s*[-*+]\s+(.+)$""")
     private val mOrderedListRegex = Regex("""^\s*(\d+)[.)]\s+(.+)$""")
+    private val mTableDelimiterCell = Regex("""^:?-+:?$""")
 
     /**
      * 顺序切分消息支持的块级 Markdown。
@@ -339,6 +359,7 @@ internal object MarkdownParser {
                 line.isDivider() -> ParsedBlock(MarkdownBlock.Divider, index + 1)
                 trimmed.startsWith(">") -> parseQuoteBlock(lines, index, checkCancelled)
                 line.isListLine() -> parseListBlock(lines, index, checkCancelled)
+                isTableStart(lines, index) -> parseTable(lines, index, nestingDepth, checkCancelled)
                 else -> parseStandaloneImage(lines[index], index)
                     ?: parseHeading(lines[index], index)
                     ?: parseParagraph(
@@ -801,11 +822,107 @@ internal object MarkdownParser {
             val line = lines[index]
             if (line.text.isBlank() || line.text.startsMarkdownBlock()) break
             if (nestingDepth < MAX_DETAILS_NESTING && mDetailsStart.containsMatchIn(line.text.trimStart())) break
+            // 与 GFM 一致，表头行可直接打断上方段落，兼容模型常见的“说明文字 + 换行 + 表格”写法。
+            if (index > startIndex && isTableStart(lines, index)) break
             text.appendLine(line, end = line.text.trimEnd().length)
             index++
         }
         val source = text.build(trim = true)
         return ParsedBlock(MarkdownBlock.Paragraph(source.text), index, source)
+    }
+
+    /** 表头行与紧随其后的分隔行列数一致时才构成表格，流式输出中分隔行未写完前保持段落。 */
+    private fun isTableStart(lines: List<SourceLine>, index: Int): Boolean {
+        // 先用分隔行快速排除绝大多数正文行，再确认表头不是标题等其他块级语法。
+        val alignments =
+            lines.getOrNull(index + 1)?.text?.let(::parseTableAlignments) ?: return false
+        val headerLine = lines[index].text
+        if (headerLine.startsMarkdownBlock()) return false
+        val header = splitTableRow(headerLine) ?: return false
+        return header.isNotEmpty() && header.size == alignments.size
+    }
+
+    /**
+     * 从表头行开始解析表格，数据行在空行、其他块级起点或不含竖线的行前结束。
+     * - 不含竖线的行在 GFM 中仍会并入表格，这里交给后续段落，避免模型紧跟表格的正文被吞进单元格。
+     */
+    private fun parseTable(
+        lines: List<SourceLine>,
+        startIndex: Int,
+        nestingDepth: Int,
+        checkCancelled: () -> Unit,
+    ): ParsedBlock {
+        val header = requireNotNull(splitTableRow(lines[startIndex].text))
+        val alignments = requireNotNull(parseTableAlignments(lines[startIndex + 1].text))
+        val rows = mutableListOf<List<String>>()
+        var index = startIndex + 2
+        while (index < lines.size) {
+            checkCancelled()
+            val text = lines[index].text
+            if (text.isBlank() || text.startsMarkdownBlock()) break
+            if (nestingDepth < MAX_DETAILS_NESTING && mDetailsStart.containsMatchIn(text.trimStart())) break
+            val cells = splitTableRow(text) ?: break
+            // 单元格数量与表头不一致时按 GFM 规则补空或丢弃多余列。
+            rows += List(header.size) { column -> cells.getOrElse(column) { "" } }
+            index++
+        }
+        return ParsedBlock(MarkdownBlock.Table(header, alignments, rows), index)
+    }
+
+    /**
+     * 按未转义的竖线拆分表格行，忽略首尾竖线并去除单元格两侧空白。
+     * - `\|` 在表格层面还原为字面竖线，因此行内代码中的竖线同样需要转义。
+     *
+     * @param line 待拆分的原始行。
+     * @return 单元格文本；行内不含未转义竖线时返回 null。
+     */
+    private fun splitTableRow(line: String): List<String>? {
+        val trimmed = line.trim()
+        val cells = mutableListOf<String>()
+        val cell = StringBuilder()
+        var hasPipe = false
+        var endsWithPipe = false
+        var index = 0
+        while (index < trimmed.length) {
+            val character = trimmed[index]
+            endsWithPipe = false
+            if (character == '\\' && trimmed.getOrNull(index + 1) == '|') {
+                cell.append('|')
+                index += 2
+                continue
+            }
+            if (character == '|') {
+                hasPipe = true
+                endsWithPipe = true
+                cells += cell.toString().trim()
+                cell.clear()
+            } else {
+                cell.append(character)
+            }
+            index++
+        }
+        if (!hasPipe) return null
+        cells += cell.toString().trim()
+        if (trimmed.startsWith('|')) cells.removeAt(0)
+        if (endsWithPipe) cells.removeAt(cells.lastIndex)
+        return cells
+    }
+
+    /** 解析形如 `| :--- | :---: | ---: |` 的分隔行，任一单元格不合法时返回 null。 */
+    private fun parseTableAlignments(line: String): List<MarkdownTableAlignment>? {
+        if ('-' !in line) return null
+        val cells = splitTableRow(line) ?: return null
+        if (cells.isEmpty()) return null
+        return cells.map { cell ->
+            if (!mTableDelimiterCell.matches(cell)) return null
+            val start = cell.startsWith(':')
+            val end = cell.endsWith(':')
+            when {
+                start && end -> MarkdownTableAlignment.Center
+                end -> MarkdownTableAlignment.End
+                else -> MarkdownTableAlignment.Start
+            }
+        }
     }
 
     private fun parseDelimited(

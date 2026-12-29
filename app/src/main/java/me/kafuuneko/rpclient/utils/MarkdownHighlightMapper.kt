@@ -153,6 +153,11 @@ internal object MarkdownHighlightMapper {
                 addText(visibleInlineText(item.content), index)
             }
 
+            // 表格复用列表项坐标记录行优先的单元格下标，单元格内图片按替代文本展示。
+            is MarkdownBlock.Table -> block.cells.forEachIndexed { index, cell ->
+                addText(visibleInlineText(cell, includeImageAlt = true), index)
+            }
+
             is MarkdownBlock.Details -> {
                 addText(visibleInlineText(block.summary))
                 block.children.forEachIndexed { index, child ->
@@ -226,7 +231,10 @@ internal object MarkdownHighlightMapper {
         return VisibleDocument(visible.toString(), locations)
     }
 
-    private fun visibleInlineText(source: String): String = buildString {
+    private fun visibleInlineText(
+        source: String,
+        includeImageAlt: Boolean = false,
+    ): String = buildString {
         fun appendParts(parts: List<MarkdownInline>) {
             parts.forEach { part ->
                 when (part) {
@@ -236,7 +244,7 @@ internal object MarkdownHighlightMapper {
                     is MarkdownInline.Emphasis -> appendParts(part.content)
                     is MarkdownInline.Strikethrough -> appendParts(part.content)
                     is MarkdownInline.Link -> appendParts(part.content)
-                    is MarkdownInline.Image -> Unit
+                    is MarkdownInline.Image -> if (includeImageAlt) append(part.alt)
                 }
             }
         }

@@ -207,7 +207,8 @@ object MarkdownImageUri {
                     collectInlineHashes(MarkdownParser.parseInline(item.content), target)
                 }
 
-                is MarkdownBlock.Code, MarkdownBlock.Divider -> Unit
+                // 表格单元格只展示图片替代文本，附件仍需留在附件区展示。
+                is MarkdownBlock.Table, is MarkdownBlock.Code, MarkdownBlock.Divider -> Unit
             }
         }
     }
