@@ -56,7 +56,7 @@ object SearchTextCodec {
                     )
                 }
 
-                is MarkdownBlock.Table -> (listOf(block.header) + block.rows).joinToString("\n") { row ->
+                is MarkdownBlock.Table -> block.allRows.joinToString("\n") { row ->
                     row.joinToString(" ") { cell -> inlineText(cell) }
                 }
 

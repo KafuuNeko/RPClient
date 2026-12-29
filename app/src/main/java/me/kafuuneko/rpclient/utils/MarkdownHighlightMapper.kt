@@ -154,8 +154,13 @@ internal object MarkdownHighlightMapper {
             }
 
             // 表格复用列表项坐标记录行优先的单元格下标，单元格内图片按替代文本展示。
-            is MarkdownBlock.Table -> block.cells.forEachIndexed { index, cell ->
-                addText(visibleInlineText(cell, includeImageAlt = true), index)
+            is MarkdownBlock.Table -> block.allRows.forEachIndexed { rowIndex, row ->
+                row.forEachIndexed { column, cell ->
+                    addText(
+                        text = visibleInlineText(cell, includeImageAlt = true),
+                        item = block.cellIndex(row = rowIndex, column = column),
+                    )
+                }
             }
 
             is MarkdownBlock.Details -> {

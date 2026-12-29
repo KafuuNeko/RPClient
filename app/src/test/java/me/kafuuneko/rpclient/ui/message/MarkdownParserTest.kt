@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.ui.message
 
+import me.kafuuneko.rpclient.libs.search.SearchTextCodec
 import me.kafuuneko.rpclient.utils.MarkdownBlock
 import me.kafuuneko.rpclient.utils.MarkdownHighlightMapper
 import me.kafuuneko.rpclient.utils.MarkdownHighlightRange
@@ -428,7 +429,7 @@ class MarkdownParserTest {
         assertEquals(true, example.content.endsWith(" text"))
     }
 
-    /** 表头可打断段落，分隔行决定对齐，数据行补齐或截断列数并在无竖线行前结束。 */
+    /** 表头可打断段落，分隔行决定对齐，短行保留原长，多余列截断。 */
     @Test
     fun tableInterruptsParagraphAndNormalizesRows() {
         val source = """
@@ -441,6 +442,7 @@ class MarkdownParserTest {
             后续正文
         """.trimIndent()
 
+        // 解析阶段只保留输入中的列，后续正文仍按独立段落显示。
         assertEquals(
             listOf(
                 MarkdownBlock.Paragraph("属性如下："),
@@ -453,7 +455,7 @@ class MarkdownParserTest {
                     ),
                     rows = listOf(
                         listOf("**力量**", "12", "`a|b`"),
-                        listOf("敏捷", "18", ""),
+                        listOf("敏捷", "18"),
                         listOf("智力", "9", "高"),
                     ),
                 ),
@@ -461,6 +463,34 @@ class MarkdownParserTest {
             ),
             MarkdownParser.parseBlocks(source),
         )
+    }
+
+    /** 短行不能按宽表头扩展存储和索引，最后一行的高亮仍需对应正确的网格坐标。 */
+    @Test
+    fun sparseTableKeepsSearchLinearAndHighlightInItsColumn() {
+        val source = "|a".repeat(64) + "|\n" + "|-".repeat(64) + "|\n" +
+            "|x|\n".repeat(511) + "|末行|**目标**|"
+        val blocks = MarkdownParser.parseBlocks(source)
+        val table = blocks.single() as MarkdownBlock.Table
+        assertEquals(513, table.rows.sumOf { it.size })
+
+        // 搜索只连接实际内容，但高亮坐标要跳过前面每行省略的尾列。
+        val expected = List(64) { "a" }.joinToString(" ") + "\n" + "x\n".repeat(511) + "末行 目标"
+        assertEquals(expected, SearchTextCodec.project(source))
+        assertEquals(
+            listOf(MarkdownHighlightRange(0, 512 * 64 + 1, 0, 2)),
+            MarkdownHighlightMapper.findRanges(blocks, "目标"),
+        )
+    }
+
+    /** 显式空单元格占列，转义的末尾竖线属于正文，超出列数的内容不进入索引。 */
+    @Test
+    fun tableKeepsExplicitEmptyCellsAndEscapedTrailingPipe() {
+        val source = "|A|B|C|\n|-|-|-|\n||x||多余|\n末行|y\\|\n下一段\\|"
+        val blocks = MarkdownParser.parseBlocks(source)
+        val table = blocks.first() as MarkdownBlock.Table
+        assertEquals(listOf(listOf("", "x", ""), listOf("末行", "y|")), table.rows)
+        assertEquals(MarkdownBlock.Paragraph("下一段\\|"), blocks.last())
     }
 
     /** 分隔行缺失、列数不符或表头是标题时不构成表格，流式写到一半的表格保持普通段落。 */
@@ -484,10 +514,11 @@ class MarkdownParserTest {
     @Test
     fun highlightMapsIntoTableCells() {
         val blocks = MarkdownParser.parseBlocks("| 名称 | 数值 |\n|---|---|\n| **力量** | 12 |")
-        val ranges = MarkdownHighlightMapper.findRanges(blocks, "力量 12")
+        val ranges = MarkdownHighlightMapper.findRanges(blocks, "数值 力量 12")
 
         assertEquals(
             listOf(
+                MarkdownHighlightRange(0, 1, 0, 2),
                 MarkdownHighlightRange(0, 2, 0, 2),
                 MarkdownHighlightRange(0, 3, 0, 2),
             ),

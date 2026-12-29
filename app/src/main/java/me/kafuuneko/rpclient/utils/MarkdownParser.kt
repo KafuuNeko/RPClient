@@ -32,15 +32,18 @@ internal sealed class MarkdownBlock {
      *
      * @param header 表头单元格，数量即列数。
      * @param alignments 各列的水平对齐方式，与表头数量一致。
-     * @param rows 数据行，已按列数补齐或截断。
+     * @param rows 数据行，只保留实际写出的列，缺失的尾列由网格布局补空。
      */
     data class Table(
         val header: List<String>,
         val alignments: List<MarkdownTableAlignment>,
         val rows: List<List<String>>,
     ) : MarkdownBlock() {
-        /** 按表头到数据行的行优先顺序展开单元格，下标由渲染与高亮映射共用。 */
-        val cells: List<String> get() = header + rows.flatten()
+        /** 按展示顺序遍历表头和数据行，避免搜索和高亮为短行分配空单元格。 */
+        val allRows: Sequence<List<String>> get() = sequenceOf(header) + rows.asSequence()
+
+        /** 保留缺列对应的下标，使短行之后的高亮与网格坐标一致。 */
+        fun cellIndex(row: Int, column: Int): Int = row * header.size + column
     }
 
     data object Divider : MarkdownBlock()
@@ -861,9 +864,8 @@ internal object MarkdownParser {
             val text = lines[index].text
             if (text.isBlank() || text.startsMarkdownBlock()) break
             if (nestingDepth < MAX_DETAILS_NESTING && mDetailsStart.containsMatchIn(text.trimStart())) break
-            val cells = splitTableRow(text) ?: break
-            // 单元格数量与表头不一致时按 GFM 规则补空或丢弃多余列。
-            rows += List(header.size) { column -> cells.getOrElse(column) { "" } }
+            // 短行保留原长，避免少量输入因宽表头被放大为行数与列数的乘积。
+            rows += splitTableRow(line = text, maxColumns = header.size) ?: break
             index++
         }
         return ParsedBlock(MarkdownBlock.Table(header, alignments, rows), index)
@@ -874,37 +876,37 @@ internal object MarkdownParser {
      * - `\|` 在表格层面还原为字面竖线，因此行内代码中的竖线同样需要转义。
      *
      * @param line 待拆分的原始行。
+     * @param maxColumns 数据行最多保留表头规定的列数，表头与分隔行需完整计数。
      * @return 单元格文本；行内不含未转义竖线时返回 null。
      */
-    private fun splitTableRow(line: String): List<String>? {
+    private fun splitTableRow(line: String, maxColumns: Int = Int.MAX_VALUE): List<String>? {
+        if ('|' !in line) return null
         val trimmed = line.trim()
         val cells = mutableListOf<String>()
         val cell = StringBuilder()
-        var hasPipe = false
-        var endsWithPipe = false
-        var index = 0
+        // 最左侧的竖线仅表示行边界，连续的第二个竖线才产生空首列。
+        val leadingPipe = trimmed.startsWith('|')
+        var index = if (leadingPipe) 1 else 0
         while (index < trimmed.length) {
             val character = trimmed[index]
-            endsWithPipe = false
+            // 转义竖线属于当前单元格，出现在行末时也要保留。
             if (character == '\\' && trimmed.getOrNull(index + 1) == '|') {
                 cell.append('|')
                 index += 2
                 continue
             }
             if (character == '|') {
-                hasPipe = true
-                endsWithPipe = true
                 cells += cell.toString().trim()
+                if (cells.size == maxColumns) return cells
                 cell.clear()
             } else {
                 cell.append(character)
             }
             index++
         }
-        if (!hasPipe) return null
-        cells += cell.toString().trim()
-        if (trimmed.startsWith('|')) cells.removeAt(0)
-        if (endsWithPipe) cells.removeAt(cells.lastIndex)
+        // 末尾边界不再生成额外空列，只有转义竖线的普通正文不属于表格。
+        if (!leadingPipe && cells.isEmpty()) return null
+        if (cell.isNotEmpty()) cells += cell.toString().trim()
         return cells
     }
 

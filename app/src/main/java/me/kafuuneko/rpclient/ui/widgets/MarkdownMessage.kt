@@ -84,6 +84,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.LocalPlatformContext
@@ -1280,11 +1281,31 @@ private fun MarkdownListBlock(
     }
 }
 
+// 网格会一次组合全部单元格，按补齐后的格数限制节点开销，文本另设单格和整表上限。
+private const val MAX_TABLE_GRID_CELLS = 1_024
+private const val MAX_TABLE_GRID_CHARS = 65_536
+private const val MAX_TABLE_TEXT_CHARS = 1_024
+private const val MAX_TABLE_TEXT_ROWS = 32
+private const val TABLE_CELL_SEPARATOR = " | "
+
+/** 按实际内容检查文本长度，空缺列只计入布局开销。 */
+private fun MarkdownBlock.Table.fitsGrid(): Boolean {
+    if (header.size.toLong() * (rows.size + 1L) > MAX_TABLE_GRID_CELLS) return false
+    var remaining = MAX_TABLE_GRID_CHARS
+    for (row in allRows) {
+        for (cell in row) {
+            if (cell.length > MAX_TABLE_TEXT_CHARS || cell.length > remaining) return false
+            remaining -= cell.length
+        }
+    }
+    return true
+}
+
 /**
- * 渲染 GFM 表格：列宽按单元格内容自适应并设上限，超宽时整体横向滚动。
+ * 渲染 GFM 表格，普通表格按列自适应宽度，超出网格容量时分段展示实际内容。
  *
- * - 单元格只渲染文字样式，图片按替代文本展示，保证列宽可以通过固有尺寸计算；
- * - 高亮范围按 [MarkdownBlock.Table.cells] 的行优先下标分发到各单元格。
+ * - 两种布局共用行内样式、图片替代文本和高亮坐标。
+ * - 只为容量范围内的表格补齐尾列，超宽时整体横向滚动。
  *
  * @param block 待渲染的表格。
  * @param headerColor 表头底色，数据行以其半透明色做斑马纹。
@@ -1300,17 +1321,42 @@ private fun MarkdownTableBlock(
     headerColor: Color,
     highlightedRangesByCell: Map<Int, List<IntRange>>,
 ) {
-    val highlightBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-    val highlightForeground = MaterialTheme.colorScheme.primary
-    val columnCount = block.alignments.size
-    val cells = remember(block) { block.cells }
-    val rowCount = cells.size / columnCount
+    val highlightColor = MaterialTheme.colorScheme.primary
+    val bodyStyle = MaterialTheme.typography.bodyMedium
+    val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
+    val cellText = remember(
+        color, narrationColor, linkColor, strongColor, highlightColor, highlightedRangesByCell,
+    ) {
+        { index: Int, source: String ->
+            buildAnnotatedString {
+                appendMarkdownInline(
+                    parts = MarkdownParser.parseInline(source).withImageAltText(),
+                    textColor = color,
+                    narrationColor = narrationColor,
+                    linkColor = linkColor,
+                    strongColor = strongColor,
+                )
+            }.withHighlightRanges(
+                ranges = highlightedRangesByCell[index].orEmpty(),
+                foreground = highlightColor,
+                background = highlightColor.copy(alpha = 0.16f),
+            )
+        }
+    }
+    // 在创建任何单元格节点之前切换布局，长文本不进入固定行高测量。
+    val fitsGrid = remember(block) { block.fitsGrid() }
+    if (!fitsGrid) {
+        val chunks = remember(block, cellText) { block.textChunks(cellText) }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            chunks.forEach { text -> Text(text = text, style = bodyStyle, color = color) }
+        }
+        return
+    }
+
+    val columnCount = block.header.size
     val gridColor = color.copy(alpha = 0.14f)
     val stripeColor = headerColor.copy(alpha = headerColor.alpha * 0.5f)
     val shape = RoundedCornerShape(12.dp)
-    val bodyStyle = MaterialTheme.typography.bodyMedium
-    val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
-
     // 滚动容器占满可用宽度，表格本身保持内容宽度，窄表不被强行拉伸。
     Box(
         modifier = Modifier
@@ -1323,61 +1369,133 @@ private fun MarkdownTableBlock(
                 .clip(shape)
                 .border(width = 0.5.dp, color = gridColor, shape = shape),
         ) {
-            cells.forEachIndexed { index, cell ->
-                val row = index / columnCount
-                val column = index % columnCount
+            block.allRows.forEachIndexed { row, cells ->
                 val background = when {
                     row == 0 -> headerColor
                     row % 2 == 0 -> stripeColor
                     else -> Color.Transparent
                 }
-                val text = remember(cell, color, narrationColor, linkColor, strongColor) {
-                    buildAnnotatedString {
-                        appendMarkdownInline(
-                            parts = MarkdownParser.parseInline(cell).withImageAltText(),
-                            textColor = color,
-                            narrationColor = narrationColor,
-                            linkColor = linkColor,
-                            strongColor = strongColor,
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .background(background)
-                        .drawBehind {
-                            // 每个单元格只绘制右侧与底部内线，外框由圆角描边负责。
-                            val stroke = 0.5.dp.toPx().coerceAtLeast(1f)
-                            if (column < columnCount - 1) {
-                                val x = size.width - stroke / 2
-                                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), stroke)
-                            }
-                            if (row < rowCount - 1) {
-                                val y = size.height - stroke / 2
-                                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), stroke)
-                            }
-                        }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(
-                        modifier = Modifier.fillMaxWidth(),
-                        text = text.withHighlightRanges(
-                            ranges = highlightedRangesByCell[index].orEmpty(),
-                            foreground = highlightForeground,
-                            background = highlightBackground,
-                        ),
+                block.alignments.forEachIndexed { column, alignment ->
+                    val index = block.cellIndex(row = row, column = column)
+                    val source = cells.getOrElse(column) { "" }
+                    MarkdownTableCell(
+                        text = remember(index, source, cellText) { cellText(index, source) },
                         style = if (row == 0) headerStyle else bodyStyle,
+                        alignment = alignment,
                         color = color,
-                        textAlign = when (block.alignments[column]) {
-                            MarkdownTableAlignment.Start -> TextAlign.Start
-                            MarkdownTableAlignment.Center -> TextAlign.Center
-                            MarkdownTableAlignment.End -> TextAlign.End
-                        },
+                        background = background,
+                        gridColor = gridColor,
+                        drawEnd = column < columnCount - 1,
+                        drawBottom = row < block.rows.size,
                     )
                 }
             }
         }
+    }
+}
+
+/**
+ * 将超大表格按行合并为有界文本块，保留行内样式与链接，避免为每格创建布局节点。
+ *
+ * @param cellText 根据行优先下标和原始内容生成单元格的可见文本。
+ * @return 按展示顺序排列的文本块。
+ */
+private fun MarkdownBlock.Table.textChunks(
+    cellText: (Int, String) -> AnnotatedString,
+): List<AnnotatedString> = buildList {
+    var buffer = AnnotatedString.Builder()
+    fun flush() {
+        if (buffer.length > 0) add(buffer.toAnnotatedString())
+        buffer = AnnotatedString.Builder()
+    }
+
+    // 以换行和竖线区分实际行列，不补齐短行，避免宽表头放大文本量。
+    allRows.forEachIndexed { rowIndex, row ->
+        if (rowIndex > 0) {
+            if (buffer.length >= MAX_TABLE_TEXT_CHARS || rowIndex % MAX_TABLE_TEXT_ROWS == 0) {
+                flush()
+            } else {
+                buffer.append('\n')
+            }
+        }
+        row.forEachIndexed cell@{ column, source ->
+            if (column > 0) {
+                // 连续空列也会写入分隔符，需独立检查剩余空间。
+                if (buffer.length + TABLE_CELL_SEPARATOR.length > MAX_TABLE_TEXT_CHARS) flush()
+                buffer.append(TABLE_CELL_SEPARATOR)
+            }
+            if (source.isEmpty()) return@cell
+            val text = cellText(cellIndex(row = rowIndex, column = column), source)
+            // 单格也可能超过布局上限，切分时保留跨段样式且不拆开 UTF-16 代理对。
+            var start = 0
+            while (start < text.length) {
+                if (buffer.length >= MAX_TABLE_TEXT_CHARS - 1) flush()
+                val count = minOf(MAX_TABLE_TEXT_CHARS - buffer.length, text.length - start)
+                var end = start + count
+                if (end < text.length && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
+                buffer.append(text, start, end)
+                start = end
+            }
+        }
+    }
+    flush()
+}
+
+/** 同行单元格共享高度，内线跟随逻辑结束侧，外框由表格的圆角描边负责。 */
+@Composable
+private fun MarkdownTableCell(
+    text: AnnotatedString,
+    style: TextStyle,
+    alignment: MarkdownTableAlignment,
+    color: Color,
+    background: Color,
+    gridColor: Color,
+    drawEnd: Boolean,
+    drawBottom: Boolean,
+) {
+    Box(
+        modifier = Modifier
+            .background(background)
+            .drawBehind {
+                // placeRelative 会镜像列的位置，竖线必须同步移到 RTL 单元格的左侧。
+                val stroke = 0.5.dp.toPx().coerceAtLeast(1f)
+                if (drawEnd) {
+                    val x = if (layoutDirection == LayoutDirection.Rtl) {
+                        stroke / 2
+                    } else {
+                        size.width - stroke / 2
+                    }
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(x, 0f),
+                        end = Offset(x, size.height),
+                        strokeWidth = stroke
+                    )
+                }
+                if (drawBottom) {
+                    val y = size.height - stroke / 2
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = stroke
+                    )
+                }
+            }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            modifier = Modifier.fillMaxWidth(),
+            text = text,
+            style = style,
+            color = color,
+            textAlign = when (alignment) {
+                MarkdownTableAlignment.Start -> TextAlign.Start
+                MarkdownTableAlignment.Center -> TextAlign.Center
+                MarkdownTableAlignment.End -> TextAlign.End
+            },
+        )
     }
 }
 
@@ -1399,6 +1517,7 @@ private fun MarkdownTableLayout(
         val minWidth = minColumnWidth.roundToPx()
         val maxWidth = maxColumnWidth.roundToPx()
         val rowCount = (measurables.size + columnCount - 1) / columnCount
+        // 先确定同列共享的宽度，换行后的高度依赖该宽度。
         val columnWidths = IntArray(columnCount) { minWidth }
         measurables.forEachIndexed { index, measurable ->
             val column = index % columnCount
@@ -1412,6 +1531,7 @@ private fun MarkdownTableLayout(
             val height = measurable.minIntrinsicHeight(columnWidths[index % columnCount])
             rowHeights[row] = maxOf(rowHeights[row], height)
         }
+        // 固定同行高度，避免短文本的底色和分隔线只覆盖部分行高。
         val placeables = measurables.mapIndexed { index, measurable ->
             measurable.measure(
                 Constraints.fixed(
