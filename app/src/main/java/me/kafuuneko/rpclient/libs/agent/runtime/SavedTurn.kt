@@ -48,6 +48,7 @@ internal data class SavedTurn(
     val regexErrors: List<RegexExecutionError> = emptyList(),
     val search: WebSearchPlan?,
     val memory: AgentMemoryBlock?,
+    val rollbackRevisionLimit: Long?,
     val includeThinkInContext: Boolean,
     val imageLayout: Map<String, String>? = null,
 )

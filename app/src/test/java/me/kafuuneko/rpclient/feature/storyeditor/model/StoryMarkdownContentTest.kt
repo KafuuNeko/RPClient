@@ -74,6 +74,7 @@ class StoryMarkdownContentTest {
     /** 展示正则可缩短、等长替换、改写前缀后增长或清空尾部。 */
     @Test
     fun rewrittenStreamMatchesFullParseAndRetainsEmptyTail() {
+        // 同一流式任务连续改写尾部，空串之后仍可能收到新的正文。
         val draft = StoryDraftSnapshot(1L, "原文")
         val token = Any()
         var preview = StoryMarkdownContent.parse(draft) {}
@@ -88,6 +89,7 @@ class StoryMarkdownContentTest {
         )) {
             val tail = StoryStreamingTail(token, draft.content.length, text)
             preview = preview.append(tail) {}
+            // 每帧都应与完整解析一致，重复推送同一帧时还应复用已有结果。
             val full = StoryMarkdownContent.parse(draft.copy(content = draft.content + text)) {}
             assertEquals(full.items, preview.items)
             assertEquals(tail, preview.tail)

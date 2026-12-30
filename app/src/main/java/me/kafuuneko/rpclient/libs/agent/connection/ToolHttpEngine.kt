@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
 import javax.net.SocketFactory
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -45,6 +47,13 @@ data class ToolHttpPayload(
     val metadataOnly: Boolean = false,
     internal val imageBytes: ByteArray? = null,
 )
+
+/** 一次手工测试的写入派发标记。跨跳共享，网络线程只记录是否开始发送，不保存请求内容。 */
+internal class HttpWriteDispatch : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<HttpWriteDispatch>
+
+    val started = AtomicBoolean(false)
+}
 
 /**
  * 工具专用 HTTP 传输，独立于允许内网模型的 Provider 客户端。
@@ -290,11 +299,13 @@ class ToolHttpEngine(
             } ?: request
             // 无正文 DELETE 无法标记一次性请求体，在日志拦截器之前拒绝同一跳的重发。
             val sent = AtomicBoolean(false)
+            val dispatch = continuation.context[HttpWriteDispatch]
             client.newBuilder().apply {
                 networkInterceptors().add(0, Interceptor { chain ->
                     if (!sent.compareAndSet(false, true)) {
                         throw ToolHttpException(ToolErrorCode.HTTP_NETWORK_ERROR)
                     }
+                    dispatch?.started?.set(true)
                     chain.proceed(chain.request())
                 })
             }.build().newCall(hop)

@@ -98,20 +98,16 @@ internal fun validationErrorResource(error: Exception): Int {
     }
 }
 
-/** 将工具真机测试返回的可恢复错误码映射为本地化状态提示。 */
+/**
+ * 将工具测试返回的可恢复错误映射为本地化提示。
+ * @param code 已结合实际派发状态判断的错误码。
+ * @return 测试弹窗应展示的字符串资源。
+ */
 @StringRes
-internal fun testErrorResource(code: String, isWrite: Boolean): Int {
-    // 远端可能已处理写入，连接中断、响应损坏或映射失败都不能推断写入未发生。
-    if (isWrite && code in setOf(
-            ToolErrorCode.HTTP_NETWORK_ERROR, ToolErrorCode.HTTP_TIMEOUT,
-            ToolErrorCode.HTTP_INVALID_RESPONSE, ToolErrorCode.HTTP_STATUS_ERROR,
-            ToolErrorCode.HTTP_INVALID_JSON, ToolErrorCode.HTTP_MAPPING_MISSING,
-            ToolErrorCode.HTTP_UNSUPPORTED_CONTENT, ToolErrorCode.HTTP_UNSUPPORTED_ENCODING,
-            ToolErrorCode.HTTP_RESPONSE_TOO_LARGE, ToolErrorCode.HTTP_ITEM_TOO_LARGE,
-            ToolErrorCode.HTTP_CURSOR_TOO_LARGE,
-        )
-    ) return R.string.tool_settings_test_write_unknown
+internal fun testErrorResource(code: String): Int {
+    // 由测试调用器按实际派发状态判断结果是否明确，避免新错误码遗漏写入提示。
     return when (code) {
+        ToolErrorCode.TOOL_OUTCOME_UNKNOWN -> R.string.tool_settings_test_write_unknown
         ToolErrorCode.HTTP_NEEDS_CONFIGURATION -> R.string.tool_settings_needs_configuration
         ToolErrorCode.HTTP_AUTH_REQUIRED -> R.string.tool_settings_test_auth_failed
         ToolErrorCode.HTTP_RATE_LIMITED -> R.string.tool_settings_test_rate_limited
@@ -128,13 +124,28 @@ internal fun testErrorResource(code: String, isWrite: Boolean): Int {
     }
 }
 
-/** 与搜索调度共用链接过滤和文本裁剪，只预览首批可用条目。 */
-internal fun searchPreview(response: ToolResult.Success, allowPrivate: Boolean): ToolResult {
+/**
+ * 与搜索调度共用链接过滤和文本裁剪，只预览首批可用条目。
+ * @param response 已收到的远端响应。
+ * @param allowPrivate 当前策略是否允许本地地址。
+ * @param isWrite 本次搜索是否通过写入方法发送。
+ * @return 搜索预览或映射错误，已发送的写入沿用结果核对提示。
+ */
+internal fun searchPreview(
+    response: ToolResult.Success,
+    allowPrivate: Boolean,
+    isWrite: Boolean = false
+): ToolResult {
+    // 远端已经返回结果，不能把本地过滤失败解释成写入未执行。
     val items = response.data.getAsJsonArray("items")
     val hits = items.mapNotNull {
         if (it.isJsonObject) compactSearchHit(it.asJsonObject, allowPrivate) else null
     }
-    if (!items.isEmpty && hits.isEmpty()) return ToolResult.RecoverableError(ToolErrorCode.HTTP_MAPPING_MISSING)
+    if (!items.isEmpty && hits.isEmpty()) return ToolResult.RecoverableError(
+        code = if (isWrite) ToolErrorCode.TOOL_OUTCOME_UNKNOWN else ToolErrorCode.HTTP_MAPPING_MISSING,
+        httpStatus = response.data["httpStatus"]?.asInt,
+    )
+    // 只保留首批可展示的搜索条目，内部元数据不进入预览。
     val data = JsonObject().apply {
         response.data["httpStatus"]?.let { add("httpStatus", it) }
         add("items", JsonArray().apply { hits.take(5).forEach { add(it) } })

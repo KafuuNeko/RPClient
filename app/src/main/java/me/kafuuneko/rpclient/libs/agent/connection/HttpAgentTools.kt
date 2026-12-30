@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
 import com.google.gson.JsonObject
+import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.requireConfig
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
@@ -10,6 +11,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailabilityState
+import me.kafuuneko.rpclient.libs.agent.tool.isWriteOutcomeUnknown
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 
@@ -131,12 +133,21 @@ class HttpAgentTools(
             ToolAvailabilityState.Revoked -> ToolResult.FatalError(ToolErrorCode.TOOL_AUTHORIZATION_REVOKED)
             ToolAvailabilityState.NeedsConfiguration -> ToolResult.RecoverableError(ToolErrorCode.HTTP_NEEDS_CONFIGURATION)
             ToolAvailabilityState.Ready -> try {
-                mInvoker.plan(
+                val request = mInvoker.plan(
                     tool = tool,
                     connection = connection,
                     arguments = parsed,
                     allowPrivateNetworkAccess = allowPrivateNetworkAccess
-                ).execute()
+                )
+                // 草稿和已保存工具都以实际派发为界，发送前的校验失败仍保留具体原因。
+                val dispatch = HttpWriteDispatch()
+                val result = withContext(dispatch) { request.execute() }
+                if (dispatch.started.get() && result.isWriteOutcomeUnknown()) {
+                    ToolResult.RecoverableError(
+                        code = ToolErrorCode.TOOL_OUTCOME_UNKNOWN,
+                        httpStatus = (result as? ToolResult.RecoverableError)?.httpStatus,
+                    )
+                } else result
             } catch (error: ToolPreparationException) {
                 ToolResult.RecoverableError(code = error.code, hint = error.hint)
             }

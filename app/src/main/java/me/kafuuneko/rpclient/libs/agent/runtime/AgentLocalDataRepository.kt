@@ -372,6 +372,10 @@ class AgentLocalDataRepository(
         }.asReversed()
     }
 
+    /** 在重生成首次召回前记录修订边界，后续只对回滚范围内的候选检查此边界。 */
+    internal suspend fun latestMemoryRevisionId(): Long =
+        mDatabase.getMemoryDao().latestRevisionId()
+
     /**
      * SQL 先过滤会话、人设和当前角色，不能通过物理主键读取其他成员私有记忆。
      *

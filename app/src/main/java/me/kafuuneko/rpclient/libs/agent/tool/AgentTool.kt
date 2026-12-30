@@ -72,6 +72,10 @@ sealed interface ToolResult {
     ) : ToolResult
 }
 
+/** 外部写入派发后，只有成功或协议明确确认的失败才有确定结果。 */
+internal fun ToolResult.isWriteOutcomeUnknown(): Boolean =
+    this !is ToolResult.Success && !(this is ToolResult.RecoverableError && confirmedTerminal)
+
 /**
  * 准备阶段与副作用阶段分开，支持结果先落检查点后短事务提交。
  * - 本地写入的 commit 只能访问本地事务数据，禁止网络、文件 IO 或长计算。

@@ -63,6 +63,11 @@ sealed class ChatUiState {
     data class Finished(val previous: ChatUiState) : ChatUiState()
 
     companion object {
+        /**
+         * 在单聊页面退出过渡期间保留最后一帧，重复结束时避免嵌套渲染。
+         * @param previous 发起退出时的页面状态。
+         * @return 已有结束状态或包裹当前画面的结束状态。
+         */
         fun finished(previous: ChatUiState): ChatUiState {
             if (previous is Finished) return previous
             return Finished(previous)

@@ -243,7 +243,15 @@ class ToolExecutor(
 
     /**
      * 在事务外准备与执行，只有本地 commit 进入持久化短事务。
+     * @param token 本轮执行授权。
+     * @param tool 已解析的工具契约和处理器。
+     * @param invocation 当前调用的持久化记录。
+     * @param arguments 通过契约校验的调用参数。
+     * @param context 本次工具使用的会话和授权快照。
      * @param skipExternalConfirmation 本次调用领取执行权时的联网确认策略。
+     * @param beforeExternalWrite 真实写入前的剩余额度复核。
+     * @param onDispatched 登记派发后启用中断保护。
+     * @return 已保存的工具结果，或需要终止运行的未知写入结果。
      */
     private suspend fun executePrepared(
         token: AgentExecutionToken,
@@ -256,7 +264,16 @@ class ToolExecutor(
         onDispatched: () -> Unit,
     ): ToolResult {
         val action = try {
-            tool.handler.prepare(context = context, arguments = arguments)
+            val prepared = tool.handler.prepare(context = context, arguments = arguments)
+            // 重新准备仍要执行当前授权和可见性检查，但确认仅适用于原卡片绑定的提案。
+            if (invocation.confirmationGranted && tool.definition.writesMemory && prepared is ToolAction.LocalWrite) {
+                val confirmed = mRuns.readCheckpoint(runId = token.runId, slot = invocation.id)
+                    ?.getAsJsonObject("proposal")
+                if (confirmed == null || confirmed != prepared.stagedProposal) {
+                    throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
+                }
+            }
+            prepared
         } catch (error: ToolPreparationException) {
             // 准备失败也发布确定结果，恢复不能因后续状态变更把旧错误重新执行成写入。
             if (!tool.definition.isLocalRead) {
@@ -275,49 +292,19 @@ class ToolExecutor(
             )
         }
         validateAction(definition = tool.definition, action = action)
-        // 策略免确认直接走派发流程，单次确认记录只由玩家操作写入。
-        val externalConfirmation = when {
-            skipExternalConfirmation || invocation.confirmationGranted -> null
-            action is ToolAction.ExternalWrite -> Triple(
-                first = action.destinationHost,
-                second = action.parameterSummary,
-                third = ToolUserRequestKind.ExternalWriteConfirmation
-            )
-
-            action is ToolAction.ExternalRead && mRuns.get(token.runId)?.untrustedExternalOutput == true ->
-                Triple(
-                    first = action.destinationHost,
-                    second = action.parameterSummary,
-                    third = ToolUserRequestKind.ExternalReadConfirmation
-                )
-
-            else -> null
-        }
-        if (externalConfirmation != null) {
-            val request = ToolResult.AwaitingUser(
-                question = "",
-                kind = externalConfirmation.third,
-                details = JsonObject().apply {
-                    addProperty("toolName", tool.definition.name)
-                    addProperty("destinationHost", externalConfirmation.first)
-                    add("parameters", confirmationSummary(externalConfirmation.second))
-                },
-            )
-            return saveResult(token = token, tool = tool, invocation = invocation, result = request)
-        }
-        if (action is ToolAction.LocalWrite && action.confirmation != null && !invocation.confirmationGranted) {
-            return saveResult(
-                token = token,
-                tool = tool,
-                invocation = invocation,
-                result = action.confirmation
-            )
-        }
-        if (action is ToolAction.AwaitingUser) return saveResult(
+        // 等待中的本地写入只冻结确认依据，成功派发后才具备待提交状态。
+        val request = userRequest(
+            invocation = invocation,
+            action = action,
+            toolName = tool.definition.name,
+            skipExternalConfirmation = skipExternalConfirmation,
+        )
+        if (request != null) return saveResult(
             token = token,
             tool = tool,
             invocation = invocation,
-            result = action.result
+            result = request,
+            stagedProposal = (action as? ToolAction.LocalWrite)?.stagedProposal,
         )
         // 用户确认后可能换过策略。回放和拒绝不经过此处，也不会产生第二次写入。
         if (action is ToolAction.ExternalWrite) beforeExternalWrite()
@@ -337,9 +324,7 @@ class ToolExecutor(
             is ToolAction.LocalWrite -> action.result
             is ToolAction.AwaitingUser -> error("Unexpected waiting action")
         }
-        if (action is ToolAction.ExternalWrite && result !is ToolResult.Success &&
-            !(result is ToolResult.RecoverableError && result.confirmedTerminal)
-        ) {
+        if (action is ToolAction.ExternalWrite && result.isWriteOutcomeUnknown()) {
             // 请求已发出后的失败无法证明远端没有提交，终止并保留 UnknownOutcome，禁止自动重发。
             mRuns.markUnknown(invocation.id)
             return ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)
@@ -352,6 +337,56 @@ class ToolExecutor(
             result = result,
             stagedProposal = (action as? ToolAction.LocalWrite)?.stagedProposal,
             commit = commit
+        )
+    }
+
+    /**
+     * 按动作决定是否暂停等待，联网免确认策略不影响本地写入和普通提问。
+     * @param invocation 已登记的调用及玩家确认状态。
+     * @param action 通过契约检查的本轮动作。
+     * @param toolName 外部调用确认卡展示的工具名。
+     * @param skipExternalConfirmation 当前策略是否允许免除联网确认。
+     * @return 需要保存的等待请求，允许继续派发时为空。
+     */
+    private suspend fun userRequest(
+        invocation: ToolInvocation,
+        action: ToolAction,
+        toolName: String,
+        skipExternalConfirmation: Boolean,
+    ): ToolResult.AwaitingUser? {
+        // 普通提问始终交给玩家，本地确认只能由该次调用的授权解除。
+        if (action is ToolAction.AwaitingUser) return action.result
+        if (invocation.confirmationGranted) return null
+        if (action is ToolAction.LocalWrite) return action.confirmation
+        if (skipExternalConfirmation) return null
+
+        // 读取过不可信资料后，再次对外发送参数同样需要确认。
+        val (host, parameters, kind) = when (action) {
+            is ToolAction.ExternalWrite -> Triple(
+                first = action.destinationHost,
+                second = action.parameterSummary,
+                third = ToolUserRequestKind.ExternalWriteConfirmation,
+            )
+
+            is ToolAction.ExternalRead -> {
+                if (mRuns.get(invocation.runId)?.untrustedExternalOutput != true) return null
+                Triple(
+                    first = action.destinationHost,
+                    second = action.parameterSummary,
+                    third = ToolUserRequestKind.ExternalReadConfirmation,
+                )
+            }
+
+            else -> return null
+        }
+        return ToolResult.AwaitingUser(
+            question = "",
+            kind = kind,
+            details = JsonObject().apply {
+                addProperty("toolName", toolName)
+                addProperty("destinationHost", host)
+                add("parameters", confirmationSummary(parameters))
+            },
         )
     }
 

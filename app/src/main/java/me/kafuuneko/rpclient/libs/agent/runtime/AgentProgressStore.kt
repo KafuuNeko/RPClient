@@ -30,6 +30,9 @@ class AgentProgressStore {
     private val mValues = ConcurrentHashMap<String, ActiveProgressState>()
     private val mLatestRecentRunIds = ConcurrentHashMap<String, String>()
 
+    /** 持有近期运行索引的会话数，用于核对索引是否随预览一起释放。 */
+    internal val recentConversationCount: Int get() = mLatestRecentRunIds.size
+
     // 活动任务独立保存。已完成预览只保留近期结果，不再持有正则和宏配置。
     private val mRecent = object : LruCache<RecentProgressKey, AgentProgress>(RECENT_CACHE_BYTES) {
         /**
@@ -41,6 +44,22 @@ class AgentProgressStore {
          */
         override fun sizeOf(key: RecentProgressKey, value: AgentProgress): Int =
             ((value.text.length + value.reasoning.length) * 2).coerceAtLeast(MIN_ENTRY_BYTES)
+
+        /**
+         * 淘汰或恢复运行时只清理仍指向该运行的索引，同一键更新时保留索引。
+         * @param evicted 是否因容量限制移除。
+         * @param key 被移除的会话和运行。
+         * @param oldValue 原预览。
+         * @param newValue 同一运行的替代预览，彻底移除时为空。
+         */
+        override fun entryRemoved(
+            evicted: Boolean,
+            key: RecentProgressKey,
+            oldValue: AgentProgress,
+            newValue: AgentProgress?,
+        ) {
+            if (newValue == null) mLatestRecentRunIds.remove(key.conversationKey, key.runId)
+        }
     }
     private val mPublishedAt = ConcurrentHashMap<String, Long>()
     private val mSignals = MutableStateFlow(0L)
@@ -169,9 +188,9 @@ class AgentProgressStore {
         mPublishedAt.remove(key)
         val value = mValues[key] ?: return
         val snapshot = value.toProgress().copy(scripts = emptyList(), macros = emptyMap())
-        // 先写入近期缓存再移除活动条目，确保并发观察者不会读到短暂空值。
-        mRecent.put(RecentProgressKey(conversationKey = key, runId = value.runId), snapshot)
+        // 超大条目可能在 put 返回前就被淘汰。先登记索引，转移期间仍由活动条目提供预览。
         mLatestRecentRunIds[key] = value.runId
+        mRecent.put(RecentProgressKey(conversationKey = key, runId = value.runId), snapshot)
         mValues.remove(key, value)
         mSignals.update { it + 1 }
     }

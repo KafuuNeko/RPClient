@@ -19,6 +19,7 @@ class WorldBookActivatorTest {
     /** 相同优先级沿用编辑器主键升序，深度分组和出口均不可反转。 */
     @Test
     fun tiedEntriesKeepAscendingIdsAcrossInjectionGroups() {
+        // 各注入位置都混入优先级更高的大主键，防止仅按主键排序也能通过。
         val entries = listOf(
             LorebookEntry.POSITION_BEFORE,
             LorebookEntry.POSITION_AT_DEPTH,
@@ -33,8 +34,9 @@ class WorldBookActivatorTest {
                     .copy(position = position, outletName = "sample")
             }
         }
+        // 分组后的最终注入顺序应同时满足优先级和同序主键规则。
         val result = activator.activateStructured(
-            context(
+            context = context(
                 messages = emptyList(),
                 currentUserMessage = null,
                 entries = entries

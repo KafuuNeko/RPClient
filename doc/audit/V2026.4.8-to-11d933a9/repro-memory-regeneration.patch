@@ -1,0 +1,106 @@
+--- a/app/src/androidTest/java/me/kafuuneko/rpclient/libs/agent/AgentRuntimeIntegrationTest.kt
++++ b/app/src/androidTest/java/me/kafuuneko/rpclient/libs/agent/AgentRuntimeIntegrationTest.kt
+@@ -2757,6 +2757,103 @@
+         }
+     }
+
++    /** 重生成回滚预览后，确认前的手动修改应使原提案失效。 */
++    @Test
++    fun reviewRegenerationBeforeConfirmation() = reviewRegenerationConflict("waiting")
++
++    /** 重生成提案已暂存，最终正文抵达前手动编辑。 */
++    @Test
++    fun reviewRegenerationAfterConfirmation() = reviewRegenerationConflict("final")
++
++    /** 无并发编辑时应复制回滚预览的正文。 */
++    @Test
++    fun reviewRegenerationControl() = reviewRegenerationConflict("none")
++
++    /** 暂存修改后玩家编辑，接受新回复时应保留手工正文。 */
++    @Test
++    fun reviewRegenerationUpdate() = reviewRegenerationConflict("update")
++
++    /** 使用真实的首轮工具更新，比较重生成的预览、回复和角色副本。 */
++    private fun reviewRegenerationConflict(stage: String): Unit = runBlocking {
++        val memories = get<MemoryRepository>()
++        val target = MemoryTarget.Chat(mConversation.id)
++        val source = memories.save(target, MemoryDraft("Original"))
++        mRuns.updateTestPolicy {
++            it.copy(
++                toolOverridesJson = mRuns.onlyTestTools(
++                    "upsert_memory",
++                    "promote_memory_scope",
++                    "ask_user"
++                )
++            )
++        }
++        // 首轮使用模型写入，使本楼重生成有可撤回的修订。
++        AgentHttpServer { index, _ ->
++            AgentHttpServer.Reply(
++                if (index == 1) updateMemory(
++                    source.ref.id,
++                    "First"
++                ) else text("Old reply")
++            )
++        }.use { server -> mManager.run(input(provider(server))) }
++        val latest = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
++        val head = memories.observeEntries(target).first().single()
++        assertEquals("First", head.fields.content.body)
++        assertEquals(2L, head.fields.currentRevision)
++        suspend fun edit() = memories.save(target, MemoryDraft("Manual"), source.ref, 2)
++
++        // 单独验证普通修改也会使用同一个回滚版本号，提问只为稳定分隔两次写入。
++        if (stage == "update") {
++            AgentHttpServer { index, _ ->
++                val response = when (index) {
++                    1 -> updateMemory(id = source.ref.id, body = "Rewritten", revision = 3)
++                    2 -> call("ask_user", jsonObject("question" to "Continue?"))
++                    else -> text("New reply")
++                }
++                AgentHttpServer.Reply(response)
++            }.use { server ->
++                val attempt = input(provider(server)).copy(replacingMessageId = latest.id)
++                assertTrue(runCatching { mManager.run(attempt) }.exceptionOrNull() is AgentWaitingForUser)
++                val waiting = requireNotNull(mManager.waiting(mConversation))
++                edit()
++                mManager.resume(mConversation, "Continue", false)
++                val outcome = mRuns.invocations(waiting.runId).map { it.proposalOutcome }
++                assertEquals(
++                    "New reply",
++                    mChats.getLatestMessageBySessionId(mConversation.id)?.content
++                )
++                val current = memories.observeEntries(target).first().single()
++                assertEquals("outcome=$outcome", "Manual", current.fields.content.body)
++            }
++            return@runBlocking
++        }
++
++        // 重生成只包含提升操作，实际回滚前允许玩家手动编辑同一条目。
++        AgentHttpServer { index, _ ->
++            if (index == 2 && stage == "final") runBlocking { edit() }
++            val response =
++                if (index == 1) call("promote_memory_scope", memoryIdentity(source.ref.id, 3))
++                else text("New reply")
++            AgentHttpServer.Reply(response)
++        }.use { server ->
++            val attempt = input(provider(server)).copy(replacingMessageId = latest.id)
++            assertTrue(runCatching { mManager.run(attempt) }.exceptionOrNull() is AgentWaitingForUser)
++            val waiting = requireNotNull(mManager.waiting(mConversation))
++            assertEquals("Original", waiting.result.details["excerpt"].asString)
++            if (stage == "waiting") edit()
++            mManager.resume(mConversation, "", true)
++            // 正文始终提交，发生编辑冲突时不得复制新正文。
++            val copies = memories.observeEntries(MemoryTarget.Character(mCharacterId)).first()
++            val outcome = mRuns.invocations(waiting.runId).map { it.proposalOutcome }
++            assertEquals("New reply", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
++            val expected = if (stage == "none") listOf("Original") else emptyList()
++            assertEquals(
++                "stage=$stage outcome=$outcome",
++                expected,
++                copies.map { it.fields.content.body })
++        }
++    }
++
+     private fun memoryIdentity(id: Long, revision: Long = 1) = jsonObject(
+         "memoryId" to id, "table" to "Chat", "expectedRevision" to revision
+     )

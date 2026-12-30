@@ -12,6 +12,9 @@ import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -27,6 +30,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsEditor
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolHeadersMode
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
+import me.kafuuneko.rpclient.feature.toolsettings.testErrorResource
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
@@ -109,6 +113,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.memory.MemoryDraft
+import me.kafuuneko.rpclient.libs.memory.MemoryEntry
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 import me.kafuuneko.rpclient.libs.prompt.model.AgentRequestDecision
@@ -2757,12 +2762,250 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
-    private fun memoryIdentity(id: Long, revision: Long = 1) = jsonObject(
-        "memoryId" to id, "table" to "Chat", "expectedRevision" to revision
+    /** 确认前保存的真实版本与回滚预估版本同号，不能沿用旧确认。 */
+    @Test
+    fun regenerationRejectsEditBeforeConfirmation() = runBlocking {
+        verifyRegeneratedPromotion(mConversation, ManualEdit.BeforeConfirmation)
+    }
+
+    /** 确认到最终回复之间的编辑必须由提交事务拦截。 */
+    @Test
+    fun regenerationRejectsEditAfterConfirmation() = runBlocking {
+        verifyRegeneratedPromotion(mConversation, ManualEdit.AfterConfirmation)
+    }
+
+    /** 无并发编辑时允许提升回滚后的原始正文。 */
+    @Test
+    fun regenerationPromotesRetainedRevision() = runBlocking {
+        verifyRegeneratedPromotion(mConversation, ManualEdit.None)
+    }
+
+    /** 群聊截断还会回滚目标气泡之后的工具写入。 */
+    @Test
+    fun groupTruncationRejectsEditAfterConfirmation() = runBlocking {
+        verifyRegeneratedPromotion(createAgentGroup(), ManualEdit.AfterConfirmation)
+    }
+
+    /** 群聊的历史截断和新回复必须与有效提升共同提交。 */
+    @Test
+    fun groupTruncationPromotesRetainedRevision() = runBlocking {
+        verifyRegeneratedPromotion(createAgentGroup(), ManualEdit.None)
+    }
+
+    private enum class ManualEdit { None, BeforeConfirmation, AfterConfirmation }
+
+    /**
+     * 通过首轮实际工具调用制造可回滚的修订，保证原版仍有独立来源。
+     * @param conversation 运行工具的会话。
+     * @return 已经被首轮回复修改的记忆。
+     */
+    private suspend fun seedRegeneration(conversation: ConversationRef): MemoryEntry {
+        val memories = get<MemoryRepository>()
+        val target = when (conversation) {
+            is ConversationRef.Single -> MemoryTarget.Chat(conversation.id)
+            is ConversationRef.Group -> MemoryTarget.Group(conversation.id)
+        }
+        val source = memories.save(target, MemoryDraft("Original"))
+        mRuns.updateTestPolicy {
+            it.copy(
+                toolOverridesJson = mRuns.onlyTestTools(
+                    "upsert_memory",
+                    "promote_memory_scope",
+                    "ask_user",
+                    "read_memory",
+                    "invalidate_memory"
+                )
+            )
+        }
+        // 让实际提交器将工具修订绑定至旧回复，避免测试自行模拟回滚记录。
+        AgentHttpServer { index, _ ->
+            val response = if (index == 1) {
+                updateMemory(id = source.ref.id, body = "First", table = target.table.name)
+            } else text("Old reply")
+            AgentHttpServer.Reply(response)
+        }.use { server ->
+            mManager.run(
+                input(provider(server)).copy(
+                    conversation = conversation,
+                    speakerName = "Alice"
+                )
+            )
+        }
+        // 后续手工保存和重生成都将产生版本号相同的下一版。
+        val head = memories.observeEntries(target).first().single()
+        assertEquals("First", head.fields.content.body)
+        assertEquals(2L, head.fields.currentRevision)
+        return head
+    }
+
+    /**
+     * 验证提升确认绑定回滚来源，且单条冲突不会撤销回复或独立提案。
+     * @param conversation 重生成所在的会话。
+     * @param edit 手工保存发生的阶段。
+     */
+    private suspend fun verifyRegeneratedPromotion(
+        conversation: ConversationRef,
+        edit: ManualEdit
+    ) {
+        val memories = get<MemoryRepository>()
+        // 群聊从更早的气泡截断，单聊只替换产生工具修订的那条回复。
+        val groupFloor = if (conversation is ConversationRef.Group) {
+            val id = mGroups.createMessage(
+                sessionId = conversation.id,
+                source = GroupChatMessage.Source.Character,
+                content = "Earlier",
+                speakerCharacterId = mCharacterId,
+                speakerNameSnapshot = "Alice",
+            )
+            requireNotNull(mGroups.getMessageById(id))
+        } else null
+        val source = seedRegeneration(conversation)
+        val target = source.target
+        val id = source.ref.id
+        val other = memories.save(target, MemoryDraft("Independent"))
+        val floor =
+            groupFloor?.id ?: requireNotNull(mChats.getLatestMessageBySessionId(conversation.id)).id
+        val fingerprint = groupFloor?.let { requireNotNull(mGroups.regenerationVersion(it)) }
+        suspend fun saveEdit() = memories.save(target, MemoryDraft("Manual"), source.ref, 2)
+
+        // 回滚预览只允许复制原始正文。确认后的编辑发生在下一次模型请求中。
+        AgentHttpServer { index, _ ->
+            if (index == 2 && edit == ManualEdit.AfterConfirmation) runBlocking { saveEdit() }
+            val response = when (index) {
+                1 -> call(
+                    name = "promote_memory_scope",
+                    args = memoryIdentity(id = id, revision = 3, table = target.table.name)
+                )
+
+                2 -> updateMemory(
+                    id = other.ref.id,
+                    body = "Independent update",
+                    table = target.table.name
+                )
+
+                else -> text("New reply")
+            }
+            AgentHttpServer.Reply(response)
+        }.use { server ->
+            val attempt = input(provider(server)).copy(
+                conversation = conversation, speakerName = "Alice", replacingMessageId = floor,
+                groupSchedule = GroupChatReplySchedule(truncateFingerprint = fingerprint),
+            )
+            assertTrue(runCatching { mManager.run(attempt) }.exceptionOrNull() is AgentWaitingForUser)
+            val waiting = requireNotNull(mManager.waiting(conversation))
+            assertEquals("Original", waiting.result.details["excerpt"].asString)
+            if (edit == ManualEdit.BeforeConfirmation) saveEdit()
+            mManager.resume(conversation = conversation, answer = "", confirmed = true)
+            if (edit == ManualEdit.BeforeConfirmation) {
+                val result = toolResults(server.requests[1]).last()
+                assertEquals(ToolErrorCode.MEMORY_REVISION_CONFLICT, result["code"].asString)
+            }
+            val outcome = if (edit == ManualEdit.None) "Applied" else "Conflict"
+            assertEquals(
+                listOf(outcome, "Applied"),
+                mRuns.invocations(waiting.runId).map { it.proposalOutcome })
+        }
+        // 检查实际落库的正文和两个记忆范围，不能仅依据工具回执判断成功。
+        val reply =
+            if (groupFloor == null) mChats.getLatestMessageBySessionId(conversation.id)?.content
+            else mDatabase.getGroupChatMessageDao().getMessages(conversation.id).single().content
+        assertEquals("New reply", reply)
+        val copies = memories.observeEntries(MemoryTarget.Character(mCharacterId)).first()
+        val entries = memories.observeEntries(target).first().associateBy { it.ref }
+        assertEquals(
+            if (edit == ManualEdit.None) listOf("Original") else emptyList(),
+            copies.map { it.fields.content.body })
+        assertEquals(
+            if (edit == ManualEdit.None) "Original" else "Manual",
+            entries.getValue(source.ref).fields.content.body
+        )
+        assertEquals("Independent update", entries.getValue(other.ref).fields.content.body)
+    }
+
+    /** 在读工具和首次提案之间挂起，恢复后不得用旧的预估版号覆盖手工编辑。 */
+    @Test
+    fun regenerationRejectsEditBetweenReadAndFirstProposal(): Unit = runBlocking {
+        val memories = get<MemoryRepository>()
+        val source = seedRegeneration(mConversation)
+        val target = source.target
+        val id = source.ref.id
+        val old = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
+        // 读取回滚预览后等待玩家，确保恢复时尚无任何已暂存的记忆提案。
+        AgentHttpServer { index, _ ->
+            val response = when (index) {
+                1 -> call("read_memory", jsonObject("memoryId" to id, "table" to "Chat"))
+                2 -> call("ask_user", jsonObject("question" to "Continue?"))
+                3 -> updateMemory(id = id, body = "Rewritten", revision = 3)
+                else -> text("New reply")
+            }
+            AgentHttpServer.Reply(response)
+        }.use { server ->
+            val attempt = input(provider(server)).copy(replacingMessageId = old.id)
+            assertTrue(runCatching { mManager.run(attempt) }.exceptionOrNull() is AgentWaitingForUser)
+            val read = toolResults(server.requests[1]).last().getAsJsonObject("data")
+            assertEquals("Original", read["text"].asString)
+            assertEquals(3L, read["revision"].asLong)
+            memories.save(target, MemoryDraft("Manual"), source.ref, 2)
+            mManager.resume(conversation = mConversation, answer = "Continue", confirmed = false)
+            // 提案在准备时即应报告过期，独立回复仍然落库。
+            assertEquals("New reply", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+            assertEquals(
+                "Manual",
+                memories.observeEntries(target).first().single().fields.content.body
+            )
+            assertEquals(
+                ToolErrorCode.MEMORY_REVISION_CONFLICT,
+                toolResults(server.requests.last()).last()["code"].asString
+            )
+        }
+    }
+
+    /** 暂存更新和依赖它的作废均应失效，后续读取应显示手工正文。 */
+    @Test
+    fun regenerationRejectsStaleMutationChain(): Unit = runBlocking {
+        val memories = get<MemoryRepository>()
+        val source = seedRegeneration(mConversation)
+        val target = source.target
+        val id = source.ref.id
+        val old = requireNotNull(mChats.getLatestMessageBySessionId(mConversation.id))
+        // 提问会挂起本轮，恢复后再读取同一条目，检查暂存提案是否遮盖了新正文。
+        AgentHttpServer { index, _ ->
+            val response = when (index) {
+                1 -> updateMemory(id = id, body = "Rewritten", revision = 3)
+                2 -> call("invalidate_memory", memoryIdentity(id = id, revision = 4))
+                3 -> call("ask_user", jsonObject("question" to "Continue?"))
+                4 -> call("read_memory", jsonObject("memoryId" to id, "table" to "Chat"))
+                else -> text("New reply")
+            }
+            AgentHttpServer.Reply(response)
+        }.use { server ->
+            val attempt = input(provider(server)).copy(replacingMessageId = old.id)
+            assertTrue(runCatching { mManager.run(attempt) }.exceptionOrNull() is AgentWaitingForUser)
+            val waiting = requireNotNull(mManager.waiting(mConversation))
+            memories.save(target, MemoryDraft("Manual"), source.ref, 2)
+            mManager.resume(conversation = mConversation, answer = "Continue", confirmed = false)
+
+            // 写入冲突不能回滚重生成回复，后继作废也不能跳过父提案生效。
+            val read = toolResults(server.requests.last()).last().getAsJsonObject("data")
+            assertEquals("Manual", read["text"].asString)
+            assertFalse(read["proposed"].asBoolean)
+            assertEquals(
+                listOf("Conflict", "Conflict"),
+                mRuns.invocations(waiting.runId).mapNotNull { it.proposalOutcome })
+            assertEquals("New reply", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+            assertEquals(
+                "Manual",
+                memories.observeEntries(target).first().single().fields.content.body
+            )
+        }
+    }
+
+    private fun memoryIdentity(id: Long, revision: Long = 1, table: String = "Chat") = jsonObject(
+        "memoryId" to id, "table" to table, "expectedRevision" to revision
     )
 
-    private fun updateMemory(id: Long, body: String, revision: Long = 1) =
-        call("upsert_memory", memoryIdentity(id, revision).apply {
+    private fun updateMemory(id: Long, body: String, revision: Long = 1, table: String = "Chat") =
+        call("upsert_memory", memoryIdentity(id = id, revision = revision, table = table).apply {
             addProperty("kind", "fact")
             addProperty("body", body)
         })
@@ -3893,6 +4136,87 @@ class AgentRuntimeIntegrationTest {
         assertFalse(before == empty)
         mDatabase.getChatMessageDao().insertOrReplace(message.copy(id = id, content = "caption"))
         assertFalse(empty == database.historyFingerprint(mConversation))
+    }
+
+    /** 已保存工具与草稿都以实际派发为界，响应错误不能引导用户重复写入。 */
+    @Test
+    fun writeTestsDistinguishDispatchFromValidationAndReadErrors(): Unit = runBlocking {
+        // 每次显式操作只提供一次响应，额外派发会反映在请求计数中。
+        val replies = ConcurrentLinkedQueue<() -> ToolFixtureServer.Reply>()
+        ToolFixtureServer { replies.remove().invoke() }.use { server ->
+            val configs = get<ToolConfigRepository>()
+            val http = get<HttpAgentTools>()
+            val config = HttpToolConnection(url = server.url, method = "POST")
+            val connection = ToolConnection(
+                id = UUID.randomUUID().toString(),
+                name = "Writer",
+                configJson = HttpToolConfigCodec.encode(config),
+            )
+            val tool = configs.template(readUrl = false).copy(
+                connectionId = connection.id, name = "test_writer", mappingJson = "{}",
+            )
+            configs.save(connection)
+            configs.save(tool)
+            val digest =
+                AgentJson.digest(requireNotNull(configs.connection(connection.id)).configJson)
+            val arguments = jsonObject("query" to "sample")
+            for (draft in listOf(false, true)) {
+                suspend fun execute(input: JsonObject) = if (draft) {
+                    http.preview(
+                        draft = tool, connectionDigest = digest,
+                        arguments = input, allowPrivateNetworkAccess = false,
+                    )
+                } else http.test(id = tool.id, arguments = input)
+
+                // 缺少必填参数时应在本地拒绝，不得冒充已发送的请求。
+                val count = server.requests.size
+                val rejected = runCatching { execute(JsonObject()) }.exceptionOrNull()
+                assertEquals(
+                    ToolErrorCode.INVALID_TEST_ARGUMENTS,
+                    (rejected as ToolConfigValidationException).code
+                )
+                assertEquals(count, server.requests.size)
+                // 跳转缺失 Location 和断连都在取得完整载荷之前失败。
+                for (status in listOf(429, 302, 503, null)) {
+                    replies.add {
+                        if (status == null) error("Close connection without a response")
+                        ToolFixtureServer.Reply(body = "{}", status = status)
+                    }
+                    val error = execute(arguments) as ToolResult.RecoverableError
+                    assertEquals(status?.takeUnless { it == 302 }, error.httpStatus)
+                    assertEquals(
+                        R.string.tool_settings_test_write_unknown,
+                        testErrorResource(error.code)
+                    )
+                }
+                // 服务端收齐写入后再取消，下一次显式执行仍能正常识别空正文创建成功。
+                val received = CompletableDeferred<Unit>()
+                val release = CountDownLatch(1)
+                replies.add {
+                    received.complete(Unit)
+                    release.await(5, TimeUnit.SECONDS)
+                    ToolFixtureServer.Reply("{}")
+                }
+                val pending = async { execute(arguments) }
+                try {
+                    withTimeout(5_000) { received.await() }
+                    pending.cancelAndJoin()
+                    assertTrue(pending.isCancelled)
+                } finally {
+                    release.countDown()
+                }
+                replies.add { ToolFixtureServer.Reply(body = "", status = 201) }
+                assertTrue(execute(arguments) is ToolResult.Success)
+                assertEquals(count + 6, server.requests.size)
+            }
+            // 同一连接切换为读取后，限流提示应恢复具体原因。
+            val readConfig = HttpToolConfigCodec.encode(HttpToolConnection(server.url))
+            configs.save(connection.copy(configJson = readConfig))
+            replies.add { ToolFixtureServer.Reply(body = "{}", status = 429) }
+            val read = http.test(id = tool.id, arguments = arguments) as ToolResult.RecoverableError
+            assertEquals(R.string.tool_settings_test_rate_limited, testErrorResource(read.code))
+            assertTrue(replies.isEmpty())
+        }
     }
 
     /** POST 搜索按显式映射传递服务端游标，保留写入确认与本地偏移拦截。 */

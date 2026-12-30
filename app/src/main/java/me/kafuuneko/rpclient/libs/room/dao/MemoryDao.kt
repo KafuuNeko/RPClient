@@ -26,6 +26,13 @@ interface MemoryDao {
     suspend fun hasMemories(): Boolean
 
     /**
+     * 读取重生成开始前的修订边界。修订主键自增，不受系统时钟回拨或同毫秒保存影响。
+     * @return 当前最大修订主键，没有修订时为零。
+     */
+    @Query("SELECT COALESCE(MAX(id), 0) FROM memory_revisions")
+    suspend fun latestRevisionId(): Long
+
+    /**
      * 按人设外键的级联范围读取版本，包含失效条目和群内私有条目。
      *
      * @param personaId 待删除的人设主键。

@@ -17,6 +17,8 @@ data class AgentExecutionToken(
     val historyFingerprint: String,
     val executionEpoch: Long,
     val replacingMessageId: Long? = null,
+    /** 仅随重生成工具派发，限制本轮可作为回滚依据的修订主键。 */
+    val rollbackRevisionLimit: Long? = null,
 )
 
 /**

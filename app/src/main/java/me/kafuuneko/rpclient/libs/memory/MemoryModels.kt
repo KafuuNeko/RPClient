@@ -30,6 +30,12 @@ data class MemoryRef(val table: MemoryTable, val id: Long)
 enum class MemoryKind { fact, event, preference, promise, relationship, clue }
 enum class MemoryStatus { Active, Disputed, Invalidated }
 
+/** 重生成预览的实际来源。预计恢复后的版本号可能与并发编辑撞号，不能用它代替这两项。 */
+data class MemoryRollbackSource(
+    val headRevision: Long,
+    val retainedRevisionId: Long,
+)
+
 /** 跨表共用的只读条目，不暴露 DAO 或页面状态。 */
 data class MemoryEntry(
     val ref: MemoryRef,
@@ -37,6 +43,7 @@ data class MemoryEntry(
     val privateCharacterId: Long?,
     val overrideCharacterMemoryId: Long?,
     val fields: MemoryFields,
+    val rollbackSource: MemoryRollbackSource? = null,
 )
 
 /** 用户提交的内容与范围；普通修改不允许隐式改变条目身份。 */

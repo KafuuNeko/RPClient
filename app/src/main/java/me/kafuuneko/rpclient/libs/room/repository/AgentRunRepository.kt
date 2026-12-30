@@ -354,7 +354,7 @@ class AgentRunRepository(
     }
 
     /**
-     * 用户明确确认后重新准备外部写入或外发读取；此入口只能由用户操作调用。
+     * 用户明确确认后重新准备本地写入或外部调用。此入口只能由用户操作调用。
      *
      * @param token 绑定会话与运行版本的执行令牌。
      * @param invocationId 本次工具调用的唯一标识。
@@ -372,7 +372,7 @@ class AgentRunRepository(
                     ToolUserRequestKind.LocalWriteConfirmation.name
                 )
             ) { "Tool invocation is not awaiting confirmation" }
-            // 清空等待检查点引用并恢复工具执行阶段，使执行器放行单次真实派发。
+            // 保留等待检查点供执行器核对原始提案，实际派发结果将覆盖该槽位。
             mDao.updateInvocation(
                 invocation.copy(
                     state = ToolInvocationState.Prepared,

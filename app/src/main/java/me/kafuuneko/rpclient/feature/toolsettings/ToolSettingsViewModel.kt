@@ -1230,8 +1230,9 @@ class ToolSettingsViewModel :
             allowPrivateNetworkAccess = allowPrivate
         )
         return if (test.search && response is ToolResult.Success) searchPreview(
-            response,
-            allowPrivate
+            response = response,
+            allowPrivate = allowPrivate,
+            isWrite = test.isWrite,
         ) else response
     }
 
@@ -1421,7 +1422,7 @@ class ToolSettingsViewModel :
                 dialog = test.copy(
                     running = false,
                     passed = false,
-                    statusRes = testErrorResource(code = result.code, isWrite = test.isWrite),
+                    statusRes = testErrorResource(code = result.code),
                     preview = "",
                     httpStatus = result.httpStatus,
                     resultBytes = null,

@@ -71,6 +71,8 @@ data class AgentTurnPlan(
     /** 只用于本次声明，恢复时按最新权限重算。 */
     val builtinIndex: String = "",
     val memory: AgentMemoryBlock? = null,
+    /** 重生成开始时的修订主键上限，预注入关闭时工具也可能先读后写。 */
+    val rollbackRevisionLimit: Long? = null,
     /** 仅恢复群聊提问时使用，和角色宏从同一份成员与人设快照构造。 */
     val publicAnswerMacros: Map<String, String>? = null,
 )

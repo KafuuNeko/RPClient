@@ -43,6 +43,22 @@ internal fun extractMemoryKey(body: JsonObject): Pair<String, Long>? {
 }
 
 /**
+ * 提取回滚预览的持久化来源，供规划、后续工具读取和最终回滚前复核。
+ * @return 按表和主键索引的本地检查点字段，不进入模型可见的记忆视图。
+ */
+internal fun List<MemoryEntry>.rollbackSources(): Map<Pair<String, Long>, JsonObject> = buildMap {
+    for (entry in this@rollbackSources) {
+        val source = entry.rollbackSource ?: continue
+        val identity = jsonObject(
+            "uuid" to entry.fields.uuid,
+            "headRevision" to source.headRevision,
+            "retainedRevisionId" to source.retainedRevisionId,
+        )
+        put(entry.ref.table.name to entry.ref.id, identity)
+    }
+}
+
+/**
  * 记忆写入领域服务，同时承担准备、叠加预览和最终回复提案提交。
  * - 不持有当前调用状态，不自行开启跨网络或检查点 IO 的事务。
  * - 所有变更随最终消息一起提交。
@@ -67,11 +83,13 @@ class MemoryWriteService(
      * 在已提交的记忆之上按顺序预演本轮提案，供后续工具读取。
      * @param entries 当前会话允许读取的记忆。
      * @param proposals 尚未提交的本轮操作。
+     * @param sources 与预览一起读取的回滚来源。
      * @return 带提案标记和预览版本的临时记忆列表。
      */
     private fun memoryView(
         entries: List<MemoryEntry>,
-        proposals: List<JsonObject>
+        proposals: List<JsonObject>,
+        sources: Map<Pair<String, Long>, JsonObject> = entries.rollbackSources(),
     ): List<JsonObject> {
         // 先加载数据库内当前会话可见的已提交记忆快照。
         val view = entries.map { entry ->
@@ -95,7 +113,8 @@ class MemoryWriteService(
                 if (key in stale) return@forEach
                 val current = view.firstOrNull { extractMemoryKey(it) == key }
                 val expected = proposal["expectedRevision"]?.takeUnless { it.isJsonNull }?.asLong
-                if (current == null || current["revision"].asLong != expected) {
+                val sourceChanged = proposal["rollbackSource"] != sources[key]
+                if (sourceChanged || current == null || current["revision"].asLong != expected) {
                     stale.add(key)
                     return@forEach
                 }
@@ -158,8 +177,20 @@ class MemoryWriteService(
                 reuseDuplicate(context, proposal, entries, proposals)?.let { return it }
             }
             val entry = extractMemoryKey(proposal)?.let { key ->
-                val visible =
-                    memoryView(entries, proposals).firstOrNull { extractMemoryKey(it) == key }
+                val sources = entries.rollbackSources()
+                val visible = memoryView(
+                    entries = entries,
+                    proposals = proposals,
+                    sources = sources,
+                ).firstOrNull { extractMemoryKey(it) == key }
+                sources[key]?.let { source ->
+                    // 本轮开始后才保存的保留修订可能与先前读到的回滚预估版本同号。
+                    val limit = context.token.rollbackRevisionLimit
+                    if (limit != null && source["retainedRevisionId"].asLong > limit) {
+                        throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
+                    }
+                    proposal.add("rollbackSource", source)
+                }
                 bindParent(proposal, key, visible, proposals)
                 visible
             }

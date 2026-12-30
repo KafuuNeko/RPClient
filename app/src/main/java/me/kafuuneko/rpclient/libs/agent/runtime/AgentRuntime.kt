@@ -599,7 +599,7 @@ class AgentRuntime(
         val start = System.nanoTime()
         fun elapsedMillis() = (System.nanoTime() - start) / 1_000_000
         val results = mExecutor.executeBatch(
-            token = token,
+            token = token.copy(rollbackRevisionLimit = plan.rollbackRevisionLimit),
             calls = calls,
             remainingMillis = { remaining - elapsedMillis() },
             beforeExternalWrite = beforeExternalWrite,

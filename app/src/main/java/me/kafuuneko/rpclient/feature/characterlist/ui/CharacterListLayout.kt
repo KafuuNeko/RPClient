@@ -346,9 +346,8 @@ private fun CharacterExportFormatDialog(
         },
         scrollingDescription = state.regexGroups.map { group ->
             stringResource(
-                R.string.regex_export_group,
-                group.name + " #" + group.id,
-                group.size,
+                id = R.string.regex_export_group,
+                formatArgs = arrayOf<Any>(group.name + " #" + group.id, group.size),
             )
         }.joinToString("\n").ifEmpty { null },
         badgeIcon = Icons.Rounded.FileUpload,

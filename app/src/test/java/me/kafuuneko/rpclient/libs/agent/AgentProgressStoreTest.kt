@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.joinReasoningSegments
@@ -223,13 +225,14 @@ class AgentProgressStoreTest {
     @Test
     fun recentEvictionPreservesActiveRunsAcrossConversations() {
         val store = AgentProgressStore()
+        // 活动运行不占用近期缓存，其他会话的连续完成不应挤掉它。
         store.complete(
             conversation = mSingle,
             runId = "live",
             text = "writing",
             reasoning = "live thought"
         )
-        for (id in 1L..33L) {
+        for (id in 1L..1000L) {
             val group = ConversationRef.Group(groupId = id)
             store.complete(
                 conversation = group,
@@ -239,15 +242,52 @@ class AgentProgressStoreTest {
             )
             store.release(conversation = group)
         }
-        assertNull(store.get(conversation = ConversationRef.Group(groupId = 1L), runId = "done"))
+        // 淘汰预览必须同时释放会话索引，避免短预览的数量限制只作用于正文。
+        assertEquals(32, store.recentConversationCount)
+        assertNull(store.get(conversation = ConversationRef.Group(groupId = 968L), runId = "done"))
         assertEquals(
-            "thought 33",
+            "thought 969",
             store.get(
-                conversation = ConversationRef.Group(groupId = 33L),
+                conversation = ConversationRef.Group(groupId = 969L),
                 runId = "done"
             )?.reasoning
         )
         assertEquals("live thought", store.get(conversation = mSingle, runId = "live")?.reasoning)
+    }
+
+    /** 淘汰同会话的旧运行不能清除新运行的订阅入口。 */
+    @Test
+    fun evictingOlderRunKeepsLatestConversationPreview(): Unit = runBlocking {
+        val store = AgentProgressStore()
+        store.complete(conversation = mSingle, runId = "old", text = "", reasoning = "old")
+        store.release(mSingle)
+        // 填满缓存后再结束同一会话的新运行，让本次写入恰好淘汰旧运行。
+        for (id in 1L..31L) {
+            val group = ConversationRef.Group(groupId = id)
+            store.complete(conversation = group, runId = "done", text = "", reasoning = "done")
+            store.release(group)
+        }
+        store.complete(conversation = mSingle, runId = "new", text = "", reasoning = "new")
+        store.release(mSingle)
+        // 按运行查询和按会话订阅使用不同的入口，二者都应看到正确的结果。
+        assertNull(store.get(conversation = mSingle, runId = "old"))
+        assertEquals("new", store.observe(mSingle).first()?.runId)
+        assertEquals(32, store.recentConversationCount)
+    }
+
+    /** 超出全部预算的单条预览在写入时立即淘汰，不能留下索引。 */
+    @Test
+    fun oversizedPreviewReleasesConversationIndex() {
+        val store = AgentProgressStore()
+        store.complete(
+            conversation = mSingle,
+            runId = "oversized",
+            text = "x".repeat(1024 * 1024),
+            reasoning = "extra",
+        )
+        store.release(mSingle)
+        assertNull(store.get(conversation = mSingle, runId = "oversized"))
+        assertEquals(0, store.recentConversationCount)
     }
 
     @Test

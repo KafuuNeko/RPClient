@@ -90,6 +90,7 @@ class AgentCheckpointCodec(
                 worldBookNames = input.worldBookNames,
                 search = plan.search?.takeIf { search -> contracts.any { it.name == search.name } },
                 memory = plan.memory,
+                rollbackRevisionLimit = plan.rollbackRevisionLimit,
                 messageSources = input.messageSources,
                 regexExecutions = input.regexExecutions,
                 regexErrors = input.regexErrors,
@@ -195,6 +196,7 @@ class AgentCheckpointCodec(
             toolNames = saved.contracts.associate { it.name to it.id },
             search = saved.search,
             memory = saved.memory,
+            rollbackRevisionLimit = saved.rollbackRevisionLimit,
             publicAnswerMacros = groupMacros?.forCharacter(),
         )
         return AgentRuntimeCheckpoint(

@@ -121,6 +121,21 @@ class HtmlExtractionTest {
         assertFalse(text.contains("httpStatus"))
     }
 
+    /** 搜索结果在本地被全部过滤时，已发送的写请求仍需核对远端结果。 */
+    @Test
+    fun filteredSearchPreviewPreservesWriteUncertainty() {
+        val result = extract(
+            """<main><article><h2>Local</h2><a href="http://127.0.0.1/internal"></a></article></main>"""
+        ) as ToolResult.Success
+        val read = searchPreview(response = result, allowPrivate = false, isWrite = false)
+        val write = searchPreview(response = result, allowPrivate = false, isWrite = true)
+        assertEquals(ToolErrorCode.HTTP_MAPPING_MISSING, (read as ToolResult.RecoverableError).code)
+        assertEquals(
+            ToolErrorCode.TOOL_OUTCOME_UNKNOWN,
+            (write as ToolResult.RecoverableError).code
+        )
+    }
+
     /** 用不同页面结构验证预置的请求绑定、标题与网址配对，以及摘要范围。 */
     @Test
     fun searchPresetsExtractOnlyResultLinks() {

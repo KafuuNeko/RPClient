@@ -278,6 +278,8 @@ class AgentPromptComposer(
         // 组装固定系统前缀、当前剧情状态与去重后的可见记忆上下文。
         val scene = mScenes.forGeneration(input.conversation, input.replacingMessageId)
         val skippedMemories = mutableListOf<PromptOmittedItem>()
+        // 玩家可能在模型看到预览之后、首次提出修改之前保存同号修订，等待恢复也沿用此边界。
+        val rollbackRevisionLimit = input.replacingMessageId?.let { mData.latestMemoryRevisionId() }
         val memory = recallMemory(input, token, scope, skippedMemories)
         val prefixSources = mutableListOf<List<PromptSource>>()
         val fixedPrefix = buildList {
@@ -310,7 +312,8 @@ class AgentPromptComposer(
             request = request,
             messageSources = prefixSources + input.messageSources,
             omittedItems = input.omittedItems + skippedMemories,
-        ).turnPlan(fixedPrefix.size).copy(memory = memory)
+        ).turnPlan(fixedPrefix.size)
+            .copy(memory = memory, rollbackRevisionLimit = rollbackRevisionLimit)
         if (recap == null || input.drafts.isEmpty()) return plan
         val finalized = finalizeDrafts(plan, listOf(recap) + input.drafts)
         return plan.withFinalizedDrafts(finalized)

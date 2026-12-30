@@ -10,6 +10,7 @@ import me.kafuuneko.rpclient.libs.memory.MemoryEntry
 import me.kafuuneko.rpclient.libs.memory.MemoryPackage
 import me.kafuuneko.rpclient.libs.memory.MemoryPackageCodec
 import me.kafuuneko.rpclient.libs.memory.MemoryRef
+import me.kafuuneko.rpclient.libs.memory.MemoryRollbackSource
 import me.kafuuneko.rpclient.libs.memory.MemoryStatus
 import me.kafuuneko.rpclient.libs.memory.MemoryTable
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
@@ -830,11 +831,16 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
                 ) return@mapNotNull null
                 val version =
                     if (previous.fields.revision == entry.fields.currentRevision) previous.fields.revision else entry.fields.currentRevision + 1
+                // 与预览正文在同一事务读取，避免用户编辑后再查到另一个版本作为提案依据。
                 entry.copy(
                     fields = entry.fields.copy(
                         content = previous.fields.content,
                         currentRevision = version
-                    )
+                    ),
+                    rollbackSource = MemoryRollbackSource(
+                        headRevision = entry.fields.currentRevision,
+                        retainedRevisionId = previous.id,
+                    ),
                 )
             }
             eligible(target).filterNot { it.ref.id in replaced } + projected

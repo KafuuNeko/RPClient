@@ -6,6 +6,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryOperation
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.extractMemoryKey
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.rollbackSources
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalRegistry
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
 import me.kafuuneko.rpclient.libs.llm.adapter.mergeReasoningContent
@@ -159,8 +160,6 @@ class AgentReplyCommitter(
         truncate: suspend () -> Unit = {},
     ) {
         mRuns.completeReply(token) {
-            truncate()
-            val id = persistBody(input, accepted)
             val context = ToolExecutionContext(
                 token = token,
                 stepId = 0,
@@ -168,6 +167,13 @@ class AgentReplyCommitter(
                 characterId = input.characterId,
                 personaId = input.personaId,
             )
+            // 截断或原位替换会删除旧修订。必须在同一事务内先固定实际来源，再按提案逐条比较。
+            val sources =
+                if (token.replacingMessageId != null && proposals.any { it.writesMemory }) {
+                    mData.memories(context).rollbackSources()
+                } else emptyMap()
+            truncate()
+            val id = persistBody(input, accepted)
             // 提案可能来自挂起前的工具调用，写入时应用同一份当前全局策略。
             val policy = mRuns.policy()
             val enabledTools = mRuns.enabledTools(policy)
@@ -181,6 +187,7 @@ class AgentReplyCommitter(
 
                 // 先验证显式依赖，并按目标拦截缺少依赖字段的旧检查点。
                 val outcome = when {
+                    memoryKey != null && body["rollbackSource"] != sources[memoryKey] -> ProposalOutcome.Conflict
                     dependsOn != null && dependsOn !in appliedProposals -> ProposalOutcome.Conflict
                     memoryKey != null && memoryKey in failedMemoryMutations -> ProposalOutcome.Conflict
                     proposal.toolId !in enabledTools || policy.memoryReadOnly && proposal.writesMemory ->
