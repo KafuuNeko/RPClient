@@ -19,7 +19,10 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.storyeditor.model.StoryEditorDocument
+import me.kafuuneko.rpclient.feature.storyeditor.model.StoryStreamingTail
 import me.kafuuneko.rpclient.feature.storyeditor.ui.StoryEditText
+import me.kafuuneko.rpclient.feature.storyeditor.ui.StoryNativeScroll
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.room.entity.StoryChapter
 import me.kafuuneko.rpclient.libs.room.repository.StoryRepository
@@ -37,6 +40,25 @@ class StoryEditorPlatformTest {
 
     private val mContext get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val mStories get() = GlobalContext.get().get<StoryRepository>()
+
+    /** 流式正则每次改写后，原生编辑框都应精确显示原稿和当前尾部。 */
+    @Test
+    fun rewrittenStreamReplacesOnlyTheTemporaryTail() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val draft =
+                StoryEditorDocument(storyId = 1, chapterId = 1, content = "原文", syncVersion = 1)
+            val editor = StoryEditText(mContext, draft.chapterId, null, StoryNativeScroll(), {}, {})
+            val token = Any()
+            // 同一草稿版本连续经历缩短、改写、清空和重新增长。
+            for (text in listOf("初始正文", "短", "改", "更长的尾部", "", "新", "新段落")) {
+                val tail = StoryStreamingTail(token, draft.content.length, text)
+                editor.sync(draft.copy(streamingTail = tail), editable = false, viewport = null)
+                assertEquals(draft.content + text, editor.text.toString())
+            }
+            editor.sync(draft, editable = true, viewport = null)
+            assertEquals(draft.content, editor.text.toString())
+        }
+    }
 
     /** 填充值不进入正文，合法的手动输入仍能保存到当前章节。 */
     @Test

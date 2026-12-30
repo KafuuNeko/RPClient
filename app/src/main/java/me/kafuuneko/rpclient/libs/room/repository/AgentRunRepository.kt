@@ -473,9 +473,16 @@ class AgentRunRepository(
             // 处理器写入与完成标记同一事务，取消或冲突时整批回滚。
             mDao.saveCheckpoint(checkpoint)
             commit()
+            // 恢复确认时若源版本已变，准备阶段即被拒绝，不会再进入正文的提案循环。
+            val confirmationConflict = definition.writesMemory && invocation.confirmationGranted &&
+                state == ToolInvocationState.Failed &&
+                payload.getAsJsonObject("result")?.get("code")?.asString in setOf(
+                ToolErrorCode.MEMORY_REVISION_CONFLICT, ToolErrorCode.MEMORY_NOT_VISIBLE
+            )
             mDao.updateInvocation(
                 invocation.copy(
                     state = state,
+                    proposalOutcome = if (confirmationConflict) ProposalOutcome.Conflict.name else invocation.proposalOutcome,
                     // 已确认失败的调用清除派发标记，外部成功不冒充本地已提交的提案。
                     writeDisposition = if (state == ToolInvocationState.Completed) {
                         invocation.writeDisposition ?: writeDisposition

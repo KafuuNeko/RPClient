@@ -400,8 +400,10 @@ private fun StatusCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            // 忙碌状态展示进度指示条
-            if (state.busy) {
+            // 等待重启时仍锁定操作，但文件传输已经结束。
+            if (state.loadState == BackupRestoreLoadState.Exporting ||
+                state.loadState == BackupRestoreLoadState.Restoring
+            ) {
                 PageLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             // 状态文字与动态适配的语义图标展示

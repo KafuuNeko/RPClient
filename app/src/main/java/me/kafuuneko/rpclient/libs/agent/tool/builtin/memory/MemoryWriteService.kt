@@ -12,7 +12,6 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.base.LocalChangePlan
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
-import me.kafuuneko.rpclient.libs.memory.MemoryConflictException
 import me.kafuuneko.rpclient.libs.memory.MemoryDraft
 import me.kafuuneko.rpclient.libs.memory.MemoryEntry
 import me.kafuuneko.rpclient.libs.memory.MemoryKind
@@ -28,6 +27,19 @@ import me.kafuuneko.rpclient.utils.jsonObject
 /** 记忆操作的持久化身份，类名变化不改变检查点编码。 */
 enum class MemoryOperation(val id: String) {
     Upsert("upsert_memory"), Invalidate("invalidate_memory"), Promote("promote_memory_scope")
+}
+
+/**
+ * 提取已持久化条目的身份，预览与最终提交共用同一判定。
+ * @param body 记忆提案或预览条目。
+ * @return 表名和正整数主键，新建及不完整身份返回空。
+ */
+internal fun extractMemoryKey(body: JsonObject): Pair<String, Long>? {
+    val id =
+        body["memoryId"]?.takeUnless { it.isJsonNull }?.asLong?.takeIf { it > 0 } ?: return null
+    val table = body["table"]?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+        ?: return null
+    return table to id
 }
 
 /**
@@ -73,15 +85,24 @@ class MemoryWriteService(
                 "proposed" to false
             )
         }.toMutableList()
-        // 按执行顺序叠加本轮未提交提案，显式标记 proposed 与预览修订号。
+        // 前序修改过期后，后续提案即使碰巧与手工版本同号也不能继续叠加。
+        val stale = mutableSetOf<Pair<String, Long>>()
         proposals.forEach { proposal ->
             val operation = proposal["operation"].asString
-            if (operation !in operations || operation == MemoryOperation.Promote.id
-            ) return@forEach
-            val old = view.firstOrNull {
-                it["memoryId"] == proposal["memoryId"] && it["table"] == proposal["table"] && proposal.has(
-                    "memoryId"
-                )
+            if (operation !in operations || operation == MemoryOperation.Promote.id) return@forEach
+            val key = extractMemoryKey(proposal)
+            val old = if (key != null) {
+                if (key in stale) return@forEach
+                val current = view.firstOrNull { extractMemoryKey(it) == key }
+                val expected = proposal["expectedRevision"]?.takeUnless { it.isJsonNull }?.asLong
+                if (current == null || current["revision"].asLong != expected) {
+                    stale.add(key)
+                    return@forEach
+                }
+                current
+            } else {
+                if (hasMemoryId(proposal) || operation != MemoryOperation.Upsert.id) return@forEach
+                null
             }
             val next = old?.deepCopy() ?: jsonObject(
                 "kind" to proposal["kind"].asString,
@@ -93,7 +114,7 @@ class MemoryWriteService(
                 "status",
                 if (operation == MemoryOperation.Invalidate.id) MemoryStatus.Invalidated.name else MemoryStatus.Active.name
             )
-            next.addProperty("revision", (proposal["expectedRevision"]?.asLong ?: 0) + 1)
+            next.addProperty("revision", (old?.get("revision")?.asLong ?: 0L) + 1L)
             next.addProperty("proposed", true)
             proposal["proposalId"]?.let { next.add("proposalId", it.deepCopy()) }
             if (old != null) view.remove(old)
@@ -136,9 +157,12 @@ class MemoryWriteService(
             if (operation == MemoryOperation.Upsert && !hasMemoryId(proposal)) {
                 reuseDuplicate(context, proposal, entries, proposals)?.let { return it }
             }
-            val entry = if (hasMemoryId(proposal)) memoryView(entries, proposals).firstOrNull {
-                it["memoryId"] == proposal["memoryId"] && it["table"] == proposal["table"]
-            } else null
+            val entry = extractMemoryKey(proposal)?.let { key ->
+                val visible =
+                    memoryView(entries, proposals).firstOrNull { extractMemoryKey(it) == key }
+                bindParent(proposal, key, visible, proposals)
+                visible
+            }
             validateMemoryWrite(proposal, entry)
             val confirmation = promotionConfirmation(entry, operation)
             return staged(proposal, confirmation)
@@ -153,6 +177,36 @@ class MemoryWriteService(
         }
     }
 
+    /**
+     * 只允许沿实际看到的预览继续操作，防止恢复时把同版本的手工正文当成已确认正文。
+     * @param proposal 待规划的修改或提升。
+     * @param key 已有记忆的表名与主键。
+     * @param entry 当前可见快照。
+     * @param proposals 本轮已暂存的提案。
+     * @throws ToolPreparationException 前序修改已失效，不能沿其预览版本继续操作。
+     */
+    private fun bindParent(
+        proposal: JsonObject,
+        key: Pair<String, Long>,
+        entry: JsonObject?,
+        proposals: List<JsonObject>
+    ) {
+        val parent = proposals.lastOrNull {
+            val operation = it["operation"].asString
+            operation in operations && operation != MemoryOperation.Promote.id && extractMemoryKey(
+                it
+            ) == key
+        } ?: return
+        val parentId = parent["proposalId"]?.takeUnless { it.isJsonNull }?.asString
+        if (parentId == null || entry?.get("proposalId")
+                ?.takeUnless { it.isJsonNull }?.asString != parentId
+        ) {
+            throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
+        }
+        proposal.addProperty("dependsOn", parentId)
+    }
+
+    /** 提升回执只标明复制来源，更新与作废才预报下一修订号。 */
     private fun staged(
         proposal: JsonObject,
         confirmation: ToolResult.AwaitingUser? = null
@@ -161,8 +215,14 @@ class MemoryWriteService(
         val preview = jsonObject(
             "staged" to true, "action" to proposal["operation"].asString,
             "proposalId" to proposal["proposalId"].asString,
-            "nextRevision" to (proposal["expectedRevision"]?.asLong ?: 0L) + 1L,
         )
+        // 提升只创建角色副本，不消耗源条目的版本。
+        if (proposal["operation"].asString == MemoryOperation.Promote.id) {
+            preview.addProperty("sourceRevision", proposal["expectedRevision"].asLong)
+            preview.addProperty("createsCharacterCopy", true)
+        } else {
+            preview.addProperty("nextRevision", (proposal["expectedRevision"]?.asLong ?: 0L) + 1L)
+        }
         // 更新已有记忆沿用原可见范围，仅新建提案回显传入的 visibility 字段。
         if (!hasMemoryId(proposal)) {
             proposal["visibility"]?.takeUnless { it.isJsonNull }?.let { visibility ->
@@ -190,7 +250,7 @@ class MemoryWriteService(
             it["operation"] == proposal["operation"] && it["body"] == proposal["body"] &&
                 it["kind"] == proposal["kind"] && privateReader(context, it) == privateId &&
                 (it["sourceMessageId"]?.asLong ?: 0L) == (proposal["sourceMessageId"]?.asLong
-                ?: 0L) && !it.has("memoryId")
+                ?: 0L) && !hasMemoryId(it)
         }
         if (duplicate != null) return staged(duplicate)
         entries.firstOrNull { entry ->
@@ -311,25 +371,22 @@ class MemoryWriteService(
         val start = exact?.let(source.content::indexOf)
         val operation = proposal["operation"].asString
         // 引用只能来自当前可见集；写入继承条目必须显式提升授权，不能跨表偷偷改通用记忆。
-        val existing = proposal["memoryId"]?.asLong?.takeIf { it > 0 }?.let { id ->
+        val key = extractMemoryKey(proposal)
+        if (key == null && (hasMemoryId(proposal) || operation != MemoryOperation.Upsert.id)) return false
+        val existing = key?.let { (table, id) ->
             mData.memories(context.copy(token = context.token.copy(replacingMessageId = null)))
-                .firstOrNull { it.ref.id == id && it.ref.table.name == proposal["table"]?.asString }
+                .firstOrNull { it.ref.id == id && it.ref.table.name == table }
                 ?: return false
         }
         if (existing != null && existing.fields.currentRevision != proposal["expectedRevision"].asLong) return false
         if (operation == MemoryOperation.Promote.id) {
             requireNotNull(existing)
-            try {
-                mMemories.promote(
-                    existing.target,
-                    existing.ref,
-                    proposal["expectedRevision"].asLong,
-                    context.characterId
-                )
-            } catch (_: MemoryConflictException) {
-                return false
-            }
-            return true
+            return mMemories.tryPromote(
+                target = existing.target,
+                ref = existing.ref,
+                expectedRevision = proposal["expectedRevision"].asLong,
+                characterId = context.characterId
+            ) != null
         }
         require(existing == null || existing.target == mData.target(context)) { "Inherited memory is read only" }
         val body =

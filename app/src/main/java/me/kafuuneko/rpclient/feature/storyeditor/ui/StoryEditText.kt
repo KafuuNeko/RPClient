@@ -315,9 +315,17 @@ internal class StoryEditText(
         }
         val followEnd =
             old == null || scrollMetrics().let { it.maxOffset - it.offset <= height / 8 }
-        val unchangedLength = if (old?.token === tail.token) old.text.length else 0
-        if (unchangedLength == 0) removeTail()
-        // 同一流的片段只增长，视图即使略过了中间的状态也能补齐尾巴。
+        // 正则改写时仅替换变化的后缀，避免短暂清空整段导致滚动跳动。
+        val unchangedLength = when {
+            old != null && tail.extendsTail(old) -> old.text.length
+            old?.token === tail.token && old.start == tail.start ->
+                old.text.commonPrefixWith(tail.text).length
+
+            else -> {
+                removeTail()
+                0
+            }
+        }
         text.replace(
             tail.start + unchangedLength,
             length(),

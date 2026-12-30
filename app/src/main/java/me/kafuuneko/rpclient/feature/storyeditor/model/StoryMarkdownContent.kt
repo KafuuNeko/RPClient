@@ -73,8 +73,15 @@ internal class StoryMarkdownContent(
         next: StoryStreamingTail,
         checkCancelled: () -> Unit,
     ): StoryMarkdownContent {
+        if (tail == next) return this
+        // 独立调用时也不能把旧尾部的偏移套在正则改写后的文本上。
+        if (tail != null && !next.extendsTail(tail)) {
+            return parse(draft, checkCancelled).append(next, checkCancelled)
+        }
         val previousLength = tail?.text?.length ?: 0
-        if (next.text.length == previousLength) return this
+        if (previousLength == 0 && next.text.isEmpty()) {
+            return StoryMarkdownContent(draft, mBlocks, next)
+        }
         val firstNew = next.text.getOrNull(previousLength)
         val beforeNew =
             if (previousLength == 0) draft.content.lastOrNull() else next.text[previousLength - 1]

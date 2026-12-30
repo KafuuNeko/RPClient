@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
@@ -105,6 +106,24 @@ class ChatArchiveRepositoryTest {
             AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
         ),
     )
+
+    /** 便携导入按创建时的本地偏好设置召回，始终保持 Agent 关闭。 */
+    @Test
+    fun importedSessionUsesLocalRecallPreference() = runBlocking {
+        val original = AppModel.defaultAutoRecallMemory
+        try {
+            for (enabled in listOf(false, true)) {
+                AppModel.defaultAutoRecallMemory = enabled
+                val imported = repository.saveImport(archive(), characterId)
+                val session =
+                    requireNotNull(database.getChatSessionDao().getSessionById(imported.sessionId))
+                assertEquals(enabled, session.autoRecallMemory)
+                assertFalse(session.agentEnabled)
+            }
+        } finally {
+            AppModel.defaultAutoRecallMemory = original
+        }
+    }
 
     /** 外部消息超过本机新图上限时应能编辑原文和重排原图，不能重复引用同一附件。 */
     @Test

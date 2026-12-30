@@ -71,6 +71,30 @@ class HttpRequestLogTest {
         mDatabase.close()
     }
 
+    /** 被阻止的自动重发不得产生额外的调试日志。 */
+    @Test
+    fun blockedWriteRetriesNeverCreatePhantomLogs() = runBlocking {
+        val http = mApp.koin.get<ToolHttpEngine>()
+        ToolFixtureServer {
+            ToolFixtureServer.Reply(
+                "busy",
+                status = 503,
+                retryAfter = 0
+            )
+        }.use { server ->
+            val url = server.url.replace("tool.fixture", "127.0.0.1")
+            val post = HttpToolConnection(url = url, method = "POST")
+            assertEquals(503, http.execute(post, emptyMap(), body = "{}").status)
+            val delete = post.copy(method = "DELETE")
+            assertTrue(runCatching { http.execute(delete, emptyMap(), body = null) }.isFailure)
+            // 每次业务请求只对应一次真实传输及其原始失败响应。
+            assertEquals(2, server.requests.size)
+            val rows = mLogs.page(Long.MAX_VALUE, 10)
+            assertEquals(listOf(503, 503), rows.map { it.status })
+            assertEquals("busy", mLogs.detail(rows.last().id, true, 0).body)
+        }
+    }
+
     /** 同一客户端切换开关，验证原始认证、回显和向量没有被协议层过滤。 */
     @Test
     fun debugSwitchCoversSearchMcpAndEmbeddings(): Unit = runBlocking {

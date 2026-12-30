@@ -71,6 +71,30 @@ class StoryMarkdownContentTest {
         assertSame(original.items[0], complete.items[0])
     }
 
+    /** 展示正则可缩短、等长替换、改写前缀后增长或清空尾部。 */
+    @Test
+    fun rewrittenStreamMatchesFullParseAndRetainsEmptyTail() {
+        val draft = StoryDraftSnapshot(1L, "原文")
+        val token = Any()
+        var preview = StoryMarkdownContent.parse(draft) {}
+        for (text in listOf(
+            "\n\n初始正文",
+            "\n\n短",
+            "\n\n改",
+            "\n\n**更长**",
+            "",
+            "新",
+            "新段落"
+        )) {
+            val tail = StoryStreamingTail(token, draft.content.length, text)
+            preview = preview.append(tail) {}
+            val full = StoryMarkdownContent.parse(draft.copy(content = draft.content + text)) {}
+            assertEquals(full.items, preview.items)
+            assertEquals(tail, preview.tail)
+            assertSame(preview, preview.append(tail) { error("Unexpected reparse") })
+        }
+    }
+
     @Test
     fun preservesEmphasisAndSourceHighlightsAcrossASliceBoundary() {
         val marked = "甲".repeat(3_000)

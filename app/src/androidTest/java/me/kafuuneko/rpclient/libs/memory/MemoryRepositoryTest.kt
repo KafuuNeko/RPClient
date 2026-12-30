@@ -357,6 +357,25 @@ class MemoryRepositoryTest {
         )
     }
 
+    /** 人工编辑保留冲突异常，工具提交则以空值处理已失效的来源。 */
+    @Test
+    fun promotionConflictsRespectTheCallerTransaction() = runBlocking {
+        val target = MemoryTarget.Chat(mSession)
+        val entry = mMemory.save(target, MemoryDraft("original"))
+        suspend fun assertConflict(revision: Long) {
+            assertNull(mMemory.tryPromote(target, entry.ref, revision, mCharA))
+            val failure = runCatching { mMemory.promote(target, entry.ref, revision, mCharA) }
+            assertTrue(failure.exceptionOrNull() is MemoryConflictException)
+        }
+
+        // 依次覆盖过期版本、重复提升和已被删除的原条目。
+        assertConflict(2)
+        mMemory.promote(target, entry.ref, 1, mCharA)
+        assertConflict(1)
+        mMemory.delete(target, entry.ref, 1)
+        assertConflict(1)
+    }
+
     /** 并发版本及证据插入失败都不能推进主表或留下半个修订。 */
     @Test
     fun compareAndSetAndEvidenceFailureAreAtomic() = runBlocking {
@@ -383,6 +402,92 @@ class MemoryRepositoryTest {
             mDatabase.getMemoryDao().get(first.ref.id)?.fields?.content?.body,
         )
         assertEquals(listOf(2L, 1L), mMemory.history(target, first.ref).map { it.fields.revision })
+    }
+
+    /** 删除中间楼层只清除失据正文，保留同一受众的独立历史及覆盖关系。 */
+    @Test
+    fun deletingMiddleMessageRetainsInactiveManualHistory() = runBlocking {
+        val target = MemoryTarget.Chat(mSession)
+        val base = mMemory.save(MemoryTarget.Character(mCharA), MemoryDraft("General"))
+        val boundary = message("before")
+        val original = mMemory.save(
+            target, MemoryDraft(
+                "Manual", kind = MemoryKind.clue, importance = 71, pinned = true,
+                personaId = 1, overrideCharacterMemoryId = base.ref.id
+            )
+        )
+        val floor = message("changed")
+        val evidence = listOf(chatEvidence(floor, "changed"))
+        mMemory.saveAgent(
+            target, MemoryDraft("Derived", personaId = 1, overrideCharacterMemoryId = base.ref.id),
+            original.ref, 1, evidence, floor
+        )
+        val only = mMemory.saveAgent(target, MemoryDraft("Only"), null, 0, evidence, floor)
+        message("later")
+
+        // 同楼仅有消息依据的事实删除，有独立来源的旧版保留且不参与召回。
+        mChat.deleteMessage(floor)
+        assertNull(mDatabase.getMemoryDao().get(only.ref.id))
+        val history = mMemory.history(target, original.ref)
+        assertEquals(listOf(3L, 1L), history.map { it.fields.revision })
+        val head = history.first()
+        assertEquals(
+            original.fields.content.copy(status = MemoryStatus.Invalidated.name),
+            head.fields.content
+        )
+        assertEquals(boundary, head.effectiveAfterMessageId)
+        assertEquals(base.fields.uuid, head.fields.overrideCharacterMemoryUuid)
+        assertEquals("UserEdit", head.fields.origin)
+        assertTrue(head.sources.single().valid)
+        assertTrue(mMemory.recallCandidates(target, mCharA, 1).none { it.ref == original.ref })
+        MemoryRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
+        assertFalse(mMemory.exportPackage(target).contains("Derived"))
+    }
+
+    /** 切换人设或私有读者后，删除当前唯一证据不能把旧读者正文发布到新范围。 */
+    @Test
+    fun deletingMiddleMessageNeverRestoresAcrossAudiences() = runBlocking {
+        val target = MemoryTarget.Chat(mSession)
+        val floor = message("changed")
+        for (privateId in listOf(null, mCharA)) {
+            val original =
+                mMemory.save(target, MemoryDraft("Private history", privateCharacterId = privateId))
+            mMemory.saveAgent(
+                target, MemoryDraft("Derived", privateCharacterId = privateId),
+                original.ref, 1, listOf(chatEvidence(floor, "changed")), floor
+            )
+            // 分别仅改变人设或仅改变私有受众，使旧版只有一个字段不匹配。
+            mMemory.changeScope(
+                target,
+                original.ref,
+                2,
+                personaId = if (privateId == null) 1L else null,
+                privateId = null
+            )
+        }
+        message("later")
+        mChat.deleteMessage(floor)
+        assertTrue(mMemory.observeEntries(target).first().isEmpty())
+        MemoryRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
+    }
+
+    /** 删除末楼仍执行原有楼层回滚，独立旧版可恢复为生效状态。 */
+    @Test
+    fun deletingLastMessageStillRollsBackToActiveHistory() = runBlocking {
+        val target = MemoryTarget.Chat(mSession)
+        val original = mMemory.save(target, MemoryDraft("Original"))
+        val floor = message("changed")
+        mMemory.saveAgent(
+            target, MemoryDraft("Derived"), original.ref, 1,
+            listOf(chatEvidence(floor, "changed")), floor
+        )
+        mChat.deleteMessage(floor)
+        assertEquals(
+            original.fields.content,
+            mMemory.history(target, original.ref).first().fields.content
+        )
+        assertEquals(original.ref, mMemory.recallCandidates(target, mCharA, 1).single().ref)
+        MemoryRestoreValidator.validate(mDatabase.openHelper.writableDatabase)
     }
 
     /** 元数据不会生成独立确认；真正确认后的跨会话事实在删除来源时仍可保留。 */

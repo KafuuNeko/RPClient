@@ -9,6 +9,7 @@ import java.net.SocketTimeoutException
 import java.net.URLEncoder
 import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
 import javax.net.SocketFactory
@@ -23,11 +24,14 @@ import okhttp3.Callback
 import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 
 /**
  * 一次有界响应；不会把认证头、Cookie 或底层 Response 暴露给调用者。
@@ -279,7 +283,22 @@ class ToolHttpEngine(
         remainingNanos: Long,
         readUrl: Boolean,
     ): HopResult = suspendCancellableCoroutine { continuation ->
-        val call = client.newCall(request)
+        // 每次显式跳转重新建立发送约束，读取请求沿用原客户端策略。
+        val call = if (request.method in ToolHttpMethod.writes) {
+            val hop = request.body?.let { body ->
+                request.newBuilder().method(request.method, OneShotRequestBody(body)).build()
+            } ?: request
+            // 无正文 DELETE 无法标记一次性请求体，在日志拦截器之前拒绝同一跳的重发。
+            val sent = AtomicBoolean(false)
+            client.newBuilder().apply {
+                networkInterceptors().add(0, Interceptor { chain ->
+                    if (!sent.compareAndSet(false, true)) {
+                        throw ToolHttpException(ToolErrorCode.HTTP_NETWORK_ERROR)
+                    }
+                    chain.proceed(chain.request())
+                })
+            }.build().newCall(hop)
+        } else client.newCall(request)
         call.timeout().timeout(remainingNanos, TimeUnit.NANOSECONDS)
         continuation.invokeOnCancellation { call.cancel() }
         // 回调线程负责完整读取与关闭；异常不携带服务端文本或 URL。
@@ -330,6 +349,24 @@ class ToolHttpEngine(
                 )
             }
         })
+    }
+
+    /** 限制 OkHttp 自动重发，显式同源跳转仍从原请求获取可复用的正文。 */
+    private class OneShotRequestBody(private val mDelegate: RequestBody) : RequestBody() {
+        /** 让自动重试直接返回本跳的真实响应。 */
+        override fun isOneShot() = true
+
+        /** 保留原始媒体类型。 */
+        override fun contentType() = mDelegate.contentType()
+
+        /** 保留原始长度，避免改变传输编码。 */
+        override fun contentLength() = mDelegate.contentLength()
+
+        /** 沿用底层双工约定。 */
+        override fun isDuplex() = mDelegate.isDuplex()
+
+        /** 仅在网络层实际发送时写入正文。 */
+        override fun writeTo(sink: BufferedSink) = mDelegate.writeTo(sink)
     }
 
     /** 每次跳转均保留仅检查元数据的请求意图。 */

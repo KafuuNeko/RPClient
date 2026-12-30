@@ -97,7 +97,7 @@ class PortableBackupRepository(
             }
         }
 
-    /** v3 清单只描述格式，不再记录校验和：用户可以直接编辑、删除或新增归档内的文件。 */
+    /** 可编辑归档的清单只描述格式，不再记录校验和：用户可以直接编辑、删除或新增归档内的文件。 */
     private fun writeManifest(stage: File) {
         val manifest = JSONObject()
             .put("format", FORMAT)
@@ -109,8 +109,10 @@ class PortableBackupRepository(
             .put(
                 "notes",
                 "Edit files in place: characters/ (Character Card V2), worldbooks/ (SillyTavern lorebook), " +
-                    "regex/global-scripts.json, regex/groups.json, regex/groups/, regex/bindings.json, stories/ (.rpstory.json), chats/ (SillyTavern JSONL). Each file can also be " +
-                    "imported by the matching menu. The rpclient_backup key keeps local database ids. " +
+                    "stories/ (.rpstory.json), chats/ (SillyTavern JSONL). These files can also be imported by the matching menu. " +
+                    "Only non-empty regex script files (regex/global-scripts.json or files under regex/groups/) can be imported separately. " +
+                    "Empty groups, regex/groups.json and regex/bindings.json require a full restore. " +
+                    "The rpclient_backup key keeps local database ids. " +
                     "Unencrypted backup. May contain API keys. Request logs stay on the device."
             )
         writeText(File(stage, "manifest.json"), manifest.toString(2))
@@ -146,7 +148,7 @@ class PortableBackupRepository(
     /**
      * 校验并恢复可移植或兼容旧版归档；成功后调用方必须重启应用。
      * @param source 用户确认恢复的 ZIP 文档。
-     * @throws BackupRestoreException 数据库关闭后的失败，携带重启和回滚状态。
+     * @throws BackupRestoreException 索引停机后的失败，携带重启和回滚状态。
      */
     suspend fun restoreArchive(source: Uri, report: BackupReport = BackupReport()) =
         withContext(Dispatchers.IO) {
@@ -316,24 +318,24 @@ class PortableBackupRepository(
             report
         )
         mVectorIndex?.beforeRestore()
-        mAgentLifecycle?.beforeRestore()
-        BackupDataReplacer.replace(
-            rollback, listOf(
-                BackupReplacement(
-                    stagedPrimary,
-                    mContext.getDatabasePath(PRIMARY_DB),
-                    isDatabase = true
-                ),
-                BackupReplacement(stagedPrefs, File(mContext.dataDir, "shared_prefs")),
-                BackupReplacement(
-                    stagedRepository,
-                    mContext.getDir("repository", Context.MODE_PRIVATE)
-                ),
-                BackupReplacement(stagedFiles, mContext.filesDir)
-            )
-        ) {
-            mDatabase.close()
+        finishRestoreAfterIndexStop(mAgentLifecycle) {
+            BackupDataReplacer.replace(
+                rollback, listOf(
+                    BackupReplacement(
+                        stagedPrimary,
+                        mContext.getDatabasePath(PRIMARY_DB),
+                        isDatabase = true
+                    ),
+                    BackupReplacement(stagedPrefs, File(mContext.dataDir, "shared_prefs")),
+                    BackupReplacement(
+                        stagedRepository,
+                        mContext.getDir("repository", Context.MODE_PRIVATE)
+                    ),
+                    BackupReplacement(stagedFiles, mContext.filesDir)
+                )
+            ) {
+                mDatabase.close()
+            }
         }
-        mAgentLifecycle?.afterRestore()
     }
 }

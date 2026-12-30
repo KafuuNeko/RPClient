@@ -228,6 +228,56 @@ class ToolHttpEngineTest {
         }
     }
 
+    /** 服务端允许立即重试时，每种带体写入都只建连一次并保留实际错误。 */
+    @Test
+    fun writesNeverReplayAnImmediateRetryResponse() = runBlocking {
+        for (method in listOf("POST", "PUT", "PATCH", "DELETE")) {
+            val attempts = CopyOnWriteArrayList<InetSocketAddress>()
+            val http = ToolHttpEngine(mSocketFactory = FixtureSocketFactory { attempts.add(it) })
+            Fixture { Reply("busy", status = 503, retryAfter = 0) }.use { server ->
+                val config = HttpToolConnection(url = server.localUrl, method = method)
+                val payload = http.execute(config, emptyMap(), body = "{}")
+                assertEquals(503, payload.status)
+                assertEquals("busy", payload.text)
+                val error = HttpToolResultCodec.map(
+                    payload,
+                    HttpToolMapping(),
+                    0
+                ) as ToolResult.RecoverableError
+                assertEquals(503, error.httpStatus)
+                assertEquals(1, attempts.size)
+                assertEquals("$method / HTTP/1.1", server.requests.single().first)
+            }
+        }
+
+        // 无正文请求无法利用一次性正文标记，重试必须在发出第二条请求行之前失败。
+        Fixture { Reply("busy", status = 503, retryAfter = 0) }.use { server ->
+            expect(ToolErrorCode.HTTP_NETWORK_ERROR) {
+                val config = HttpToolConnection(url = server.localUrl, method = "DELETE")
+                ToolHttpEngine().execute(config, emptyMap(), body = null)
+            }
+            assertEquals("DELETE / HTTP/1.1", server.requests.single().first)
+        }
+    }
+
+    /** 显式同源跳转允许复用原正文，新跳拥有独立的发送标记。 */
+    @Test
+    fun sameOriginWriteRedirectsCanSendTheNextHop() = runBlocking {
+        for (status in listOf(307, 308)) {
+            Fixture { index ->
+                if (index == 1) Reply("", status = status, location = "/next") else Reply("ok")
+            }.use { server ->
+                val config = HttpToolConnection(url = server.localUrl, method = "POST")
+                val result = ToolHttpEngine().execute(config, emptyMap(), body = "{}")
+                assertEquals(200, result.status)
+                assertEquals(
+                    listOf("POST / HTTP/1.1", "POST /next HTTP/1.1"),
+                    server.requests.map { it.first })
+                assertTrue(server.requests.all { it.second["content-length"] == "2" })
+            }
+        }
+    }
+
     @Test
     fun unsafeSchemesAndCrossOriginWriteRedirectsNeverDispatch(): Unit = runBlocking {
         // 写入确认绑定固定目标，跨源跳转不能继承原确认。
@@ -529,6 +579,7 @@ class ToolHttpEngineTest {
         val compressed: ByteArray? = null,
         val encoding: String? = null,
         val hold: Boolean = false,
+        val retryAfter: Int? = null,
     )
 
     private class Fixture(private val respond: (Int) -> Reply) : AutoCloseable {
@@ -546,7 +597,8 @@ class ToolHttpEngineTest {
                     mClients.add(socket)
                     socket.soTimeout = 5000
                     val input = socket.getInputStream().bufferedReader()
-                    val first = input.readLine()
+                    // 无正文写入可能在建连后被拦截，空连接不算服务端收到的请求。
+                    val first = input.readLine()?.takeIf { it.isNotBlank() } ?: return@use
                     val headers = mutableMapOf<String, String>()
                     while (true) {
                         val line = input.readLine() ?: break
@@ -561,6 +613,7 @@ class ToolHttpEngineTest {
                     val response = buildString {
                         append("HTTP/1.1 ${reply.status} Fixture\r\nContent-Type: ${reply.contentType}\r\nConnection: close\r\n")
                         reply.location?.let { append("Location: $it\r\n") }
+                        reply.retryAfter?.let { append("Retry-After: $it\r\n") }
                         reply.encoding?.let { append("Content-Encoding: $it\r\n") }
                         append("Content-Length: ${if (reply.hold) 100 else bytes.size}\r\n\r\n")
                     }

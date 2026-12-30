@@ -20,7 +20,8 @@ internal class ToolFixtureServer(private val respond: (Request) -> Reply) : Auto
         val body: String,
         val type: String = "application/json",
         val status: Int = 200,
-        val binary: ByteArray? = null
+        val binary: ByteArray? = null,
+        val retryAfter: Int? = null,
     )
 
     private val mListener = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
@@ -49,7 +50,8 @@ internal class ToolFixtureServer(private val respond: (Request) -> Reply) : Auto
                 val reply = respond(request)
                 val bytes = reply.binary ?: reply.body.toByteArray()
                 client.getOutputStream().apply {
-                    write("HTTP/1.1 ${reply.status} Fixture\r\nContent-Type: ${reply.type}\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                    val retry = reply.retryAfter?.let { "Retry-After: $it\r\n" }.orEmpty()
+                    write("HTTP/1.1 ${reply.status} Fixture\r\n${retry}Content-Type: ${reply.type}\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
                     write(bytes)
                     flush()
                 }

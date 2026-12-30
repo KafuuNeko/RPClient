@@ -2592,6 +2592,205 @@ class AgentRuntimeIntegrationTest {
         assertTrue(execute("get_scene_state", JsonObject()) is ToolResult.Success)
     }
 
+    /** 提升遇到重复事实、过期版本或已删来源时仅拒绝提案，正文和运行一起提交。 */
+    @Test
+    fun promotionConflictNeverRollsBackTheFinalReply() = runBlocking {
+        val memories = get<MemoryRepository>()
+        val target = MemoryTarget.Chat(mConversation.id)
+        mRuns.updateTestPolicy {
+            it.copy(
+                toolOverridesJson = mRuns.onlyTestTools(
+                    "promote_memory_scope",
+                    "upsert_memory"
+                )
+            )
+        }
+        for (conflict in listOf("duplicate", "stale", "deleted")) {
+            val entry = memories.save(target, MemoryDraft("Original $conflict"))
+            val reply = "Completed $conflict"
+            AgentHttpServer { index, _ ->
+                if (index == 1) {
+                    AgentHttpServer.Reply(
+                        call(
+                            "promote_memory_scope",
+                            memoryIdentity(entry.ref.id)
+                        )
+                    )
+                } else if (index == 2 && conflict == "duplicate") {
+                    // 独立提升失败不消耗源版本，也不能阻止后续编辑。
+                    AgentHttpServer.Reply(updateMemory(entry.ref.id, "Next"))
+                } else {
+                    // 已确认且暂存成功后才改变数据库，覆盖最终回复的嵌套事务路径。
+                    runBlocking {
+                        when (conflict) {
+                            "duplicate" -> memories.promote(target, entry.ref, 1, mCharacterId)
+                            "stale" -> memories.save(target, MemoryDraft("Edited"), entry.ref, 1)
+                            "deleted" -> memories.delete(target, entry.ref, 1)
+                        }
+                    }
+                    AgentHttpServer.Reply(text(reply))
+                }
+            }.use { server ->
+                assertTrue(runCatching { mManager.run(input(provider(server))) }.exceptionOrNull() is AgentWaitingForUser)
+                val run = requireNotNull(mManager.waiting(mConversation))
+                mManager.resume(mConversation, "", true)
+                val expected = if (conflict == "duplicate") listOf(
+                    "Conflict",
+                    "Applied"
+                ) else listOf("Conflict")
+                assertEquals(expected, mRuns.invocations(run.runId).map { it.proposalOutcome })
+                assertEquals(AgentRunState.Completed, mRuns.get(run.runId)?.state)
+                assertEquals(reply, mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+            }
+        }
+    }
+
+    private fun memoryIdentity(id: Long, revision: Long = 1) = jsonObject(
+        "memoryId" to id, "table" to "Chat", "expectedRevision" to revision
+    )
+
+    private fun updateMemory(id: Long, body: String, revision: Long = 1) =
+        call("upsert_memory", memoryIdentity(id, revision).apply {
+            addProperty("kind", "fact")
+            addProperty("body", body)
+        })
+
+    /** 等待确认期间手工改到相同版本，恢复时不能把新正文当成原预览。 */
+    @Test
+    fun staleParentBlocksPromotionDuringConfirmation() = runBlocking {
+        verifyPromotionChain(editWhileWaiting = true, editAfterConfirmation = false)
+    }
+
+    /** 确认后在最终流式回复阶段改库，由提交事务再次拦截。 */
+    @Test
+    fun staleParentBlocksPromotionAfterConfirmation() = runBlocking {
+        verifyPromotionChain(editWhileWaiting = false, editAfterConfirmation = true)
+    }
+
+    /** 无并发编辑时，先提交修改，再提升该版本并继续编辑源条目。 */
+    @Test
+    fun promotionPreservesTheSourceRevision() = runBlocking {
+        verifyPromotionChain(editWhileWaiting = false, editAfterConfirmation = false)
+    }
+
+    /** 用相同的模型脚本区分规划冲突、提交冲突与正常提升。 */
+    private suspend fun verifyPromotionChain(
+        editWhileWaiting: Boolean,
+        editAfterConfirmation: Boolean
+    ) {
+        val memories = get<MemoryRepository>()
+        val target = MemoryTarget.Chat(mConversation.id)
+        val source = memories.save(target, MemoryDraft("Original"))
+        val other = memories.save(target, MemoryDraft("Independent"))
+        val conflict = editWhileWaiting || editAfterConfirmation
+        mRuns.updateTestPolicy {
+            it.copy(
+                toolOverridesJson = mRuns.onlyTestTools(
+                    "upsert_memory",
+                    "promote_memory_scope"
+                )
+            )
+        }
+        suspend fun edit() = memories.save(target, MemoryDraft("Manual"), source.ref, 1)
+
+        // 目标和独立条目交错提交，保证单条冲突不会导致其他修改被撤销。
+        AgentHttpServer { index, _ ->
+            val response = when (index) {
+                1 -> updateMemory(source.ref.id, "Proposed")
+                2 -> call("promote_memory_scope", memoryIdentity(source.ref.id, 2))
+                3 -> updateMemory(other.ref.id, "Independent update")
+                4 -> if (!conflict) updateMemory(source.ref.id, "Later", 2) else text("Done")
+                else -> text("Done")
+            }
+            if (index == 4 && editAfterConfirmation) runBlocking { edit() }
+            streamReply(response)
+        }.use { server ->
+            val initial = input(provider(server)).copy(streaming = true)
+            assertTrue(runCatching { mManager.run(initial) }.exceptionOrNull() is AgentWaitingForUser)
+            val waiting = requireNotNull(mManager.waiting(mConversation))
+            assertEquals("Proposed", waiting.result.details["excerpt"].asString)
+            if (editWhileWaiting) edit()
+            mManager.resume(mConversation, "", true)
+
+            // 重新准备时过期返回确定的版本错误，已成功暂存的提升只报告源版本。
+            val result = toolResults(server.requests[2]).last()
+            if (editWhileWaiting) {
+                assertEquals(ToolErrorCode.MEMORY_REVISION_CONFLICT, result["code"].asString)
+            } else {
+                val data = result.getAsJsonObject("data")
+                assertFalse(data.has("nextRevision"))
+                assertEquals(2L, data["sourceRevision"].asLong)
+                assertTrue(data["createsCharacterCopy"].asBoolean)
+            }
+            val expected = if (conflict) listOf("Conflict", "Conflict", "Applied")
+            else List(4) { "Applied" }
+            assertEquals(expected, mRuns.invocations(waiting.runId).map { it.proposalOutcome })
+            assertEquals(AgentRunState.Completed, mRuns.get(waiting.runId)?.state)
+            assertEquals("Done", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+        // 角色副本只保存用户看到的版本，失败时保留手工编辑。
+        val copies = memories.observeEntries(MemoryTarget.Character(mCharacterId)).first()
+        if (conflict) assertTrue(copies.isEmpty())
+        else assertEquals("Proposed", copies.single().fields.content.body)
+        val entries = memories.observeEntries(target).first().associateBy { it.ref }
+        assertEquals(
+            if (conflict) "Manual" else "Later",
+            entries.getValue(source.ref).fields.content.body
+        )
+        assertEquals("Independent update", entries.getValue(other.ref).fields.content.body)
+    }
+
+    /** 等待期间删除已暂存作废的目标，后续搜索正常，按主键读取只报告不可见。 */
+    @Test
+    fun deletedInvalidationTargetDoesNotBreakSearchOrReply() = runBlocking {
+        val memories = get<MemoryRepository>()
+        val target = MemoryTarget.Chat(mConversation.id)
+        val entry = memories.save(target, MemoryDraft("Removed"))
+        memories.save(target, MemoryDraft("Survivor"))
+        mRuns.updateTestPolicy {
+            it.copy(
+                toolOverridesJson = mRuns.onlyTestTools(
+                    "invalidate_memory",
+                    "ask_user",
+                    "search_memory",
+                    "read_memory"
+                )
+            )
+        }
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(
+                when (index) {
+                    1 -> call("invalidate_memory", memoryIdentity(entry.ref.id))
+                    2 -> call("ask_user", jsonObject("question" to "Continue?"))
+                    3 -> call("search_memory", jsonObject("query" to ""))
+                    4 -> call(
+                        "read_memory",
+                        jsonObject("memoryId" to entry.ref.id, "table" to "Chat")
+                    )
+
+                    else -> text("Continued")
+                }
+            )
+        }.use { server ->
+            assertTrue(runCatching { mManager.run(input(provider(server))) }.exceptionOrNull() is AgentWaitingForUser)
+            val waiting = requireNotNull(mManager.waiting(mConversation))
+            memories.delete(target, entry.ref, 1)
+            mManager.resume(mConversation, "Yes", false)
+
+            // 不得生成缺少身份的临时记忆，也不能因缺少 kind 中断回复。
+            val search = toolResults(server.requests[3]).last()
+            assertTrue(search.toString().contains("Survivor"))
+            assertFalse(search.toString().contains("Removed"))
+            assertEquals(
+                ToolErrorCode.MEMORY_NOT_VISIBLE,
+                toolResults(server.requests[4]).last()["code"].asString
+            )
+            assertEquals("Conflict", mRuns.invocations(waiting.runId).first().proposalOutcome)
+            assertEquals(AgentRunState.Completed, mRuns.get(waiting.runId)?.state)
+            assertEquals("Continued", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+        }
+    }
+
     @Test
     fun decliningConfirmationContinuesInCharacterWithoutApplyingThePromotion(): Unit = runBlocking {
         mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools("promote_memory_scope")) }

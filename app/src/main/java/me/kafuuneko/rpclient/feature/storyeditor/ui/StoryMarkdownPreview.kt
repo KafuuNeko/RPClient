@@ -171,7 +171,7 @@ private fun StoryMarkdownParsingEffect(
                 tail == null -> base
                 parsed.tail == tail -> parsed
                 else -> withContext(Dispatchers.Default) {
-                    val reusable = parsed.takeIf { it.tail?.token === tail.token } ?: base
+                    val reusable = parsed.takeIf { tail.extendsTail(it.tail) } ?: base
                     reusable.append(tail) { ensureActive() }
                 }
             }

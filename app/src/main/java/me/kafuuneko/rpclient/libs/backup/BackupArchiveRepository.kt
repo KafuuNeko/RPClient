@@ -3,7 +3,9 @@ package me.kafuuneko.rpclient.libs.backup
 import android.content.Context
 import android.net.Uri
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.backup.BackupArchiveFiles.extractArchive
@@ -70,23 +72,23 @@ class BackupArchiveRepository(
             BackupDatabaseValidator.preparePrimaryForRestore(mContext, stagedDatabase, stagedPrefs)
             stagedRepository.mkdirs()
             mVectorIndex?.beforeRestore()
-            mAgentLifecycle?.beforeRestore()
-            BackupDataReplacer.replace(
-                rollback = rollbackRoot,
-                replacements = listOf(
-                    BackupReplacement(
-                        source = stagedDatabase,
-                        target = mContext.getDatabasePath(DATABASE_NAME),
-                        isDatabase = true,
+            finishRestoreAfterIndexStop(mAgentLifecycle) {
+                BackupDataReplacer.replace(
+                    rollback = rollbackRoot,
+                    replacements = listOf(
+                        BackupReplacement(
+                            source = stagedDatabase,
+                            target = mContext.getDatabasePath(DATABASE_NAME),
+                            isDatabase = true,
+                        ),
+                        BackupReplacement(stagedPrefs, File(mContext.dataDir, "shared_prefs")),
+                        BackupReplacement(
+                            stagedRepository,
+                            mContext.getDir("repository", Context.MODE_PRIVATE)
+                        ),
                     ),
-                    BackupReplacement(stagedPrefs, File(mContext.dataDir, "shared_prefs")),
-                    BackupReplacement(
-                        stagedRepository,
-                        mContext.getDir("repository", Context.MODE_PRIVATE)
-                    ),
-                ),
-            ) { mDatabase.close() }
-            mAgentLifecycle?.afterRestore()
+                ) { mDatabase.close() }
+            }
         } finally {
             stageRoot.deleteRecursively()
         }
@@ -94,7 +96,34 @@ class BackupArchiveRepository(
 
 }
 
-/** 数据库连接已关闭后的恢复错误，调用方必须按标志重启以重建连接。 */
+/**
+ * 索引成功停机后，完整执行 Agent 停机、替库和本地清理，任一环节失败都不能恢复页面读写。
+ * @param lifecycle 管理运行和本地检查点的生命周期。
+ * @param replace 包括准备回滚目录和关闭数据库在内的替换操作。
+ * @throws BackupRestoreException 停机后的非取消异常，保留原始原因供报告分类。
+ */
+internal suspend fun finishRestoreAfterIndexStop(
+    lifecycle: AgentDataLifecycle?,
+    replace: () -> Unit,
+): Unit = withContext(NonCancellable) {
+    try {
+        lifecycle?.beforeRestore()
+        replace()
+        lifecycle?.afterRestore()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        // 替换器已报告的回滚状态必须原样保留。
+        if (error is BackupRestoreException && error.restartRequired) throw error
+        throw BackupRestoreException(
+            message = "Restore interrupted after shutdown",
+            restartRequired = true,
+            cause = error,
+        )
+    }
+}
+
+/** 恢复过程的停机错误，调用方必须按标志重启以重建连接和后台服务。 */
 class BackupRestoreException(
     message: String,
     val restartRequired: Boolean,

@@ -2406,8 +2406,10 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
                 token = active.token,
                 start = active.target.start,
                 text = prepareStoryContinuationText(
-                    active.sourceContent, if (!AppModel.streamRegexEnabled) it
-                    else active.transformContinuation(it, RegexExecutionMode.Markdown)
+                    sourceContent = active.sourceContent,
+                    continuation = if (AppModel.streamRegexEnabled) {
+                        active.transformContinuation(it, RegexExecutionMode.Markdown)
+                    } else it
                 ),
             )
         }
@@ -2544,7 +2546,10 @@ class StoryEditorViewModel : CoreViewModelWithEvent<StoryEditorUiIntent, StoryEd
         // 每次尝试都从原文开始，避免重复插入时对上次的替换结果再次执行 Source。
         val sanitizedResult = mStoryOutputSanitizer.sanitize(active.partialText)
         val processed = active.transformContinuation(sanitizedResult, RegexExecutionMode.Source)
-        val result = prepareStoryContinuationText(active.sourceContent, processed)
+        val result = prepareStoryContinuationText(
+            sourceContent = active.sourceContent,
+            continuation = processed
+        )
         // 空结果按失败处理
         if (result.isBlank()) {
             clearStreamingPreview()

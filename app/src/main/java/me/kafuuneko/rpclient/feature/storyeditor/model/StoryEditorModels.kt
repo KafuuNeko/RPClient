@@ -43,8 +43,16 @@ internal data class StoryDraftSnapshot(val version: Long, val content: String)
 /** 从指定草稿版本到当前版本的外部增量更新。 */
 data class StoryDocumentUpdate(val previousVersion: Long, val patch: StoryTextPatch)
 
-/** 流式写作对原稿的暂时追加；同一任务中该文本只增长。 */
-data class StoryStreamingTail(val token: Any, val start: Int, val text: String)
+/** 流式写作对原稿的暂时追加，展示正则可能改写已经显示的部分。 */
+data class StoryStreamingTail(val token: Any, val start: Int, val text: String) {
+    /**
+     * 判断是否可沿用上一帧的完整尾部。
+     * @param old 已显示或解析的尾部。
+     * @return 任务、起点一致且旧文本仍为前缀时可复用。
+     */
+    fun extendsTail(old: StoryStreamingTail?): Boolean =
+        old != null && token === old.token && start == old.start && text.startsWith(old.text)
+}
 
 /** 章节结构页中的轻量章节项；正文只通过 [StoryEditorDocument] 交给编辑器。 */
 data class StoryChapterOutlineItem(

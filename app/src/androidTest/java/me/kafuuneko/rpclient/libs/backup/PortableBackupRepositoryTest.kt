@@ -22,6 +22,7 @@ import me.kafuuneko.rpclient.libs.story.StoryArchiveRepository
 import org.json.JSONArray
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -38,6 +39,7 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.appearance.BackgroundPage
@@ -78,6 +80,7 @@ import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.room.withTestPersonas
 import me.kafuuneko.rpclient.libs.search.SearchDatabaseCallback
 import me.kafuuneko.rpclient.libs.search.SearchTextCodec
+import me.kafuuneko.rpclient.libs.vector.WorldBookVectorDatabase
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -85,6 +88,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -1370,6 +1374,106 @@ class PortableBackupRepositoryTest {
         assertNull(restored.getFileEntity(personaAvatar))
         assertEquals(1, primary.getFileDao().countByHash(hash))
         assertArrayEquals(bytes, requireNotNull(restored.getFile(characterAvatar)).readBytes())
+    }
+
+    /** 新旧格式都必须覆盖停机、替换初始化及替换成功后的清理失败。 */
+    @Test
+    fun shutdownFailuresRequireRestartForBothArchiveFormats() = runBlocking {
+        // 同一份隔离主库分别导出可编辑归档和旧 SQLite 快照。
+        val portable = File(root, "portable.zip")
+        PortableBackupRepository(context, primary, BackupArchiveRepository(context, primary))
+            .exportArchive(Uri.fromFile(portable))
+        primary.close()
+        val directory = File(root, "legacy")
+        val snapshot = File(directory, "database/primary.sqlite")
+        context.getDatabasePath("primary.sqlite").copyTo(snapshot)
+        File(directory, "manifest.json").writeText(
+            JSONObject()
+                .put("format", "rpclient-backup").put("version", 1)
+                .put("databaseSha256", BackupArchiveFiles.sha256(snapshot)).toString()
+        )
+        val legacy = File(root, "legacy.zip")
+        zipDirectory(directory, legacy)
+
+        // 每轮都重建 Room 和后台管理器，避免上一轮停机状态干扰测试。
+        for (archive in listOf(portable, legacy)) {
+            for (stage in RestoreFailure.entries) {
+                openPrimaryDatabase()
+                try {
+                    verifyShutdownFailure(archive, stage, legacy = archive == legacy)
+                } finally {
+                    primary.close()
+                }
+            }
+        }
+    }
+
+    private enum class RestoreFailure { Before, Replace, After }
+
+    /** 在真实生命周期中注入失败，核验重启标记、原始原因及数据库关闭时机。 */
+    private suspend fun verifyShutdownFailure(
+        archive: File,
+        stage: RestoreFailure,
+        legacy: Boolean
+    ) {
+        primary.openHelper.writableDatabase
+        val failure = IOException("Restore fixture")
+        var calls = 0
+        val application = koinApplication {
+            androidContext(context)
+            modules(createAppModules(), module {
+                single<AppDatabase> { primary }
+                single<RequestLogDatabase> { logs }
+                single {
+                    AgentDataLifecycle({
+                        // 生命周期只在进入停机和完成清理时分别取一次管理器。
+                        calls++
+                        if (stage == RestoreFailure.Before || calls == 2) throw failure
+                        if (stage == RestoreFailure.Replace) {
+                            // 仅删除本测试刚校验的暂存文件，让替换器在关库前的预检失败。
+                            val prefix = if (legacy) "backup-restore-" else "portable-restore-"
+                            val directory = context.cacheDir.listFiles().orEmpty()
+                                .single { it.name.startsWith(prefix) }
+                            val path = if (legacy) "database/primary.sqlite" else "primary.sqlite"
+                            check(File(directory, path).delete())
+                        }
+                        get<AgentRunManager>()
+                    }, get(), get(), get(), get(), get(), get(), get(), get())
+                }
+            })
+        }
+        try {
+            // 直接调用两种格式的公开入口，避免旧包被上层重复解压。
+            val uri = Uri.fromFile(archive)
+            val error = runCatching {
+                if (legacy) application.koin.get<BackupArchiveRepository>().restoreArchive(uri)
+                else application.koin.get<PortableBackupRepository>().restoreArchive(uri)
+            }.exceptionOrNull()
+            assertTrue("$stage: $error", error is BackupRestoreException && error.restartRequired)
+            assertEquals(if (stage == RestoreFailure.After) 2 else 1, calls)
+            if (stage == RestoreFailure.Replace) {
+                assertEquals("Restore source is missing.", error?.cause?.message)
+            } else {
+                assertSame(failure, error?.cause)
+                assertTrue(
+                    BackupReport().statusMessage(requireNotNull(error))
+                        .contains("File read or write failed")
+                )
+            }
+            assertEquals(stage != RestoreFailure.After, primary.isOpen)
+        } finally {
+            application.koin.get<AgentApplicationScope>().scope.cancel()
+            application.koin.get<WorldBookVectorDatabase>().close()
+            application.close()
+        }
+    }
+
+    /** 已标明回滚状态的异常不应被重新包装而丢失诊断。 */
+    @Test
+    fun shutdownPreservesExistingRestartException() = runBlocking {
+        val original = BackupRestoreException("Fixture rollback", restartRequired = true)
+        val failure = runCatching { finishRestoreAfterIndexStop(null) { throw original } }
+        assertSame(original, failure.exceptionOrNull())
     }
 
     /** 替换中途失败时，回滚快照必须包含关闭前仍位于 WAL 的已提交数据。 */

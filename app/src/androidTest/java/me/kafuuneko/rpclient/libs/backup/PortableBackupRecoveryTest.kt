@@ -9,6 +9,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
+import com.google.gson.JsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
@@ -19,17 +20,30 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.chat.ChatArchive
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveCodec
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveImage
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveMessage
 import me.kafuuneko.rpclient.libs.chat.ChatArchiveMessageRole
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
+import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
+import me.kafuuneko.rpclient.libs.memory.MemoryDraft
+import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
+import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.room.AppDatabase
+import me.kafuuneko.rpclient.libs.room.entity.AgentRun
 import me.kafuuneko.rpclient.libs.room.entity.Character
+import me.kafuuneko.rpclient.libs.room.entity.CharacterLLMProviderAssociation
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.ChatSession
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
+import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.entity.MemorySourceFields
 import me.kafuuneko.rpclient.libs.room.entity.Lorebook
 import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.entity.MessageImageEntity
@@ -38,8 +52,11 @@ import me.kafuuneko.rpclient.libs.room.entity.StoryChapter
 import me.kafuuneko.rpclient.libs.room.entity.StoryCharacter
 import me.kafuuneko.rpclient.libs.room.entity.StoryLorebookEntry
 import me.kafuuneko.rpclient.libs.room.model.MessageType
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ContentSearchRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
+import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.libs.room.withTestPersonas
 import me.kafuuneko.rpclient.libs.search.SearchDatabaseCallback
 import me.kafuuneko.rpclient.libs.search.SearchIndexState
@@ -241,6 +258,11 @@ class PortableBackupRecoveryTest {
         }
         db.execSQL("UPDATE stories SET regexEnabled=1")
         val (archive, dir) = editableArchive()
+        // 单独导入脚本不能恢复空组或重建绑定，清单必须明确区分。
+        val notes = JSONObject(File(dir, "manifest.json").readText()).getString("notes")
+        assertTrue(notes.contains("Only non-empty regex script files"))
+        assertTrue(notes.contains("Empty groups, regex/groups.json and regex/bindings.json require a full restore"))
+        assertTrue(notes.contains("rpclient_backup") && notes.contains("May contain API keys"))
         val group = File(dir, "regex/groups/1.json")
         group.delete()
         db.execSQL("UPDATE regex_groups SET name='unchanged' WHERE id=1")
@@ -275,6 +297,183 @@ class PortableBackupRecoveryTest {
         val story = requireNotNull(mPrimary.getStoryDao().getStory(9))
         assertTrue(story.regexEnabled)
         assertEquals("[10,1]", story.enabledRegexGroupIds)
+    }
+
+    /** 权威记忆要求唯一的原始宿主，缺失和歧义都必须在关闭现库之前失败。 */
+    @Test
+    fun replacementCardCannotAdoptDeletedOrAmbiguousMemoryOwner() = runBlocking {
+        mPrimary.getCharacterDao().insertOrReplace(character())
+        MemoryRepository(mPrimary).save(MemoryTarget.Character(5), MemoryDraft("Private"))
+        val (archive, unpacked) = editableArchive()
+        val original = File(unpacked, "characters").listFiles()!!.single()
+        val copy = File(original.parentFile, "copy.json")
+        original.copyTo(copy)
+        // 先复制带原始 ID 的卡片，再删掉原卡及复制卡的本地标识。
+        assertHostRejected(archive, unpacked)
+        original.delete()
+        stripCardIdentity(copy)
+        assertHostRejected(archive, unpacked)
+        assertEquals("Alice", mPrimary.getCharacterDao().getCharacterById(5L)?.name)
+        assertEquals(1L, scalar("SELECT COUNT(*) FROM memories"))
+    }
+
+    /** 缺失会话、消息主键重复及无来源的新消息均不可接管旧证据。 */
+    @Test
+    fun memoryEvidenceRequiresUniqueOriginalChatAndMessage() = runBlocking {
+        mPrimary.getCharacterDao().insertOrReplace(character())
+        seedChat()
+        val source = MemorySourceFields(
+            revisionId = 0, sourceKind = "ChatMessage", confidence = "Observed",
+            sourceKey = "single/15/20", chatMessageId = 20,
+            fingerprint = MemoryRestoreValidator.fingerprint("Original message"),
+            quote = "Original message", createdAt = 1
+        )
+        MemoryRepository(mPrimary).saveAgent(
+            MemoryTarget.Chat(15), MemoryDraft("Fact"), null,
+            0, listOf(source), 20
+        )
+        val (archive, unpacked) = editableArchive()
+        val chat = File(unpacked, "chats").listFiles()!!.single()
+        val lines = chat.readLines().map(::JSONObject)
+        // 原始会话保留时，消息的重复或缺失也必须先于主键重分配被发现。
+        writeLines(chat, lines + lines.last())
+        assertHostRejected(archive, unpacked)
+        lines.last().remove(BackupV3.SIDECAR)
+        writeLines(chat, lines)
+        assertHostRejected(archive, unpacked)
+        chat.delete()
+        writeChat(unpacked, "replacement.jsonl", "New chat")
+        assertHostRejected(archive, unpacked)
+        assertEquals(1L, scalar("SELECT COUNT(*) FROM memory_sources"))
+    }
+
+    /** 校验失败必须保留现库连接和内容，不可进入停机流程。 */
+    private suspend fun assertHostRejected(archive: File, unpacked: File) {
+        pack(unpacked, archive)
+        val failure =
+            runCatching { repository().restoreArchive(Uri.fromFile(archive)) }.exceptionOrNull()
+        assertTrue(
+            failure is IllegalArgumentException && failure.message.orEmpty().contains("memory host")
+        )
+        assertTrue(mPrimary.isOpen)
+    }
+
+    /** 复制可单独导入的角色卡，模拟新增文档不带本地身份的情况。 */
+    private fun stripCardIdentity(file: File) {
+        val card = JSONObject(file.readText())
+        card.remove(BackupV3.SIDECAR)
+        file.writeText(card.toString())
+    }
+
+    /** 删卡删聊允许清除派生状态，幸存群聊的历史运行仅解除角色关联。 */
+    @Test
+    fun newDocumentsSkipReferencedIdsAndNeverInheritDerivedState() = runBlocking {
+        mPrimary.getCharacterDao().insertOrReplace(character())
+        seedChat()
+        seedGroup()
+        val provider = mPrimary.getLLMProviderDao().insertOrReplace(
+            LLMProvider(
+                name = "Model",
+                providerType = LLMProviderType.Custom,
+                protocol = LLMProviderProtocol.OpenAICompatible,
+                baseUrl = "https://example.org",
+                model = "fixture"
+            )
+        )
+        mPrimary.getCharacterLLMProviderAssociationDao().insertOrReplace(
+            CharacterLLMProviderAssociation(characterId = 5, llmProviderId = provider)
+        )
+        seedAgentHistory(ConversationRef.Single(15), 20)
+        seedAgentHistory(ConversationRef.Group(1), 1)
+
+        // 移除卡片和单聊的本地标识，保留群聊文件与所有通用表。
+        val (archive, unpacked) = editableArchive()
+        val original = File(unpacked, "characters").listFiles()!!.single()
+        val replacement = File(original.parentFile, "replacement.json")
+        original.copyTo(replacement)
+        original.delete()
+        stripCardIdentity(replacement)
+        File(unpacked, "chats").listFiles()!!.single().delete()
+        writeChat(unpacked, "new.jsonl", "New chat")
+        restore(archive, unpacked)
+
+        // 新增行全部避开引用上界，旧单聊状态级联清理，群聊历史和剧情保留。
+        assertEquals(6L, scalar("SELECT id FROM character"))
+        assertEquals(16L, scalar("SELECT id FROM chat_sessions WHERE characterId = 6"))
+        assertEquals(21L, scalar("SELECT id FROM chat_messages WHERE sessionId = 16"))
+        assertEquals(0L, scalar("SELECT COUNT(*) FROM character_llm_provider_associations"))
+        assertEquals(0L, scalar("SELECT COUNT(*) FROM memories"))
+        assertEquals(
+            0L,
+            scalar("SELECT COUNT(*) FROM conversation_agent_states WHERE chatId IS NOT NULL")
+        )
+        assertEquals(
+            0L,
+            scalar("SELECT COUNT(*) FROM scene_states WHERE conversationKey = 'single/15'")
+        )
+        assertEquals(
+            1L,
+            scalar("SELECT COUNT(*) FROM scene_states WHERE conversationKey = 'group/1'")
+        )
+        assertEquals(1L, scalar("SELECT COUNT(*) FROM agent_runs"))
+        assertEquals(
+            1L,
+            scalar("SELECT COUNT(*) FROM agent_runs WHERE conversationKey = 'group/1' AND characterId IS NULL")
+        )
+    }
+
+    /** 群聊手编空主键按新文档处理，原卡合法改名仍保留身份。 */
+    @Test
+    fun nullAndZeroGroupIdsAreAllocatedAfterOldAgentReferences() = runBlocking {
+        mPrimary.getCharacterDao().insertOrReplace(character())
+        seedGroup()
+        seedAgentHistory(ConversationRef.Group(1), 1)
+        val (archive, unpacked) = editableArchive()
+        val card = File(unpacked, "characters").listFiles()!!.single()
+        val document = JSONObject(card.readText())
+        document.getJSONObject("data").put("name", "Renamed")
+        card.writeText(document.toString())
+
+        // 原群聊及消息消失，显式 null 和零都不能被当作旧主键参与正则绑定。
+        val group = File(unpacked, "group-chats").listFiles()!!.single()
+        val lines = group.readLines().map(::JSONObject)
+        lines.first().getJSONObject("row").put("id", JSONObject.NULL)
+        lines.last().getJSONObject("row").put("id", 0)
+        writeLines(group, lines)
+        restore(archive, unpacked)
+        assertEquals("Renamed", mPrimary.getCharacterDao().getCharacterById(5L)?.name)
+        assertEquals(2L, scalar("SELECT id FROM group_chat_sessions"))
+        assertEquals(2L, scalar("SELECT id FROM group_chat_messages WHERE sessionId = 2"))
+        assertEquals(0L, scalar("SELECT COUNT(*) FROM agent_runs"))
+        assertEquals(0L, scalar("SELECT COUNT(*) FROM scene_states"))
+    }
+
+    /** 创建包含消息边界和角色归属的会话派生数据。 */
+    private suspend fun seedAgentHistory(conversation: ConversationRef, messageId: Long) {
+        val runs = AgentRunRepository(mPrimary, BuiltinToolRegistrations.catalog.defaultToolIds)
+        runs.setEnabled(conversation, enabled = true)
+        SceneStateRepository(mPrimary, runs).update(
+            conversation,
+            0,
+            listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
+            messageId
+        )
+        // 即使归档中的旧消息不再存在，也要保留它曾经占用的编号。
+        mPrimary.getAgentRunDao().insertRun(
+            AgentRun(
+                id = conversation.key,
+                conversationKey = conversation.key,
+                activeConversationKey = null,
+                state = AgentRunState.Completed,
+                characterId = 5,
+                personaId = 1,
+                historyFingerprint = "fixture",
+                executionEpoch = 1,
+                createdAt = 1,
+                updatedAt = 1,
+                messageId = messageId
+            )
+        )
     }
 
     /** 删除明确绑定的角色后，聊天必须随之移除，不能回退到唯一同名角色。 */

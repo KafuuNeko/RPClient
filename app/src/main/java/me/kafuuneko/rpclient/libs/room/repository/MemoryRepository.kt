@@ -508,17 +508,40 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
      * @param expectedRevision 期望的当前修订号
      * @param characterId 提升后的目标角色主键 ID
      * @return 新创建的角色通用记忆条目
+     * @throws MemoryConflictException 源已变化或目标已存在同一事实。
      */
     suspend fun promote(
         target: MemoryTarget,
         ref: MemoryRef,
         expectedRevision: Long,
         characterId: Long,
-    ): MemoryEntry = mDatabase.withTransaction {
-        // 校验原条目版本、会话成员合法性及私有受众不得跨角色泄露。
+    ): MemoryEntry = tryPromote(target, ref, expectedRevision, characterId)
+        ?: throw MemoryConflictException()
+
+    /**
+     * 在回复事务内尝试提升，预期冲突以空值返回，避免嵌套事务标记整轮回滚。
+     * @param target 原会话范围。
+     * @param ref 已确认的源条目。
+     * @param expectedRevision 用户看到的源版本。
+     * @param characterId 目标角色。
+     * @return 新的角色记忆，源已变化或同一事实已存在时为空。
+     */
+    internal suspend fun tryPromote(
+        target: MemoryTarget,
+        ref: MemoryRef,
+        expectedRevision: Long,
+        characterId: Long,
+    ): MemoryEntry? = mDatabase.withTransaction {
+        // 删除、归属变化和版本失配都只使当前提案失效。
+        val source = mDao.get(ref.id)?.entry() ?: return@withTransaction null
+        if (source.target != target || source.ref != ref) return@withTransaction null
+        if (source.fields.currentRevision != expectedRevision) return@withTransaction null
+
+        // 受众越权仍属于非法操作，不能按普通版本冲突放行。
         val info = targetInfo(target)
-        val source = owned(target, ref)
-        if (source.fields.currentRevision != expectedRevision) throw MemoryConflictException()
+        require(source.fields.personaId == null || source.fields.personaId == info.personaId) {
+            "Memory persona does not match conversation"
+        }
         require(target !is MemoryTarget.Character && info.characters.any { it.id == characterId }) {
             "Invalid promotion target"
         }
@@ -543,7 +566,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
                 fields.subjectKey,
                 fields.factKey
             )
-        ) throw MemoryConflictException()
+        ) return@withTransaction null
         val id = insertEntry(destination, null, null, fields)
         // 提升确认仅扩大范围，仍复制实际正文证据，不能替代正文的独立确认。
         val evidence = currentSources(source).map {
@@ -912,18 +935,56 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
                 mDao.invalidateSources(chat, group, summary)
             }
         }
-        // 编辑后保留失效来源的外键，之后删除原消息时仍能清理无支持的正文。
         affected.values.forEach { entry ->
+            // 硬删除时先清除所有失据快照，包括已失效的当前版本。
+            if (hardDelete) mDao.pruneUnsupportedRevisions(entry.ref.id)
             val remaining = currentSources(entry)
-            if (remaining.none { it.valid }) {
-                if (hardDelete) {
-                    mDao.delete(entry.ref.id, entry.fields.currentRevision)
-                } else if (entry.fields.content.status != MemoryStatus.Invalidated.name) {
+            if (remaining.any { it.valid }) return@forEach
+            if (!hardDelete) {
+                // 编辑仍保留来源外键，以便后续删除原消息时定位派生正文。
+                if (entry.fields.content.status != MemoryStatus.Invalidated.name) {
                     invalidateUnsupported(entry, remaining)
                 }
+                return@forEach
             }
-            if (hardDelete) mDao.pruneUnsupportedRevisions(entry.ref.id)
+            // 只允许同一人设、同一私有读者的独立历史成为新头，不能透过范围变更泄露正文。
+            val kept = mDao.revisions(entry.ref.id).firstOrNull {
+                it.fields.snapshotPersonaId == entry.fields.personaId &&
+                    it.fields.snapshotPrivateCharacterId == entry.privateCharacterId
+            }
+            if (kept == null) {
+                mDao.delete(entry.ref.id, entry.fields.currentRevision)
+            } else {
+                restoreAsInactiveHead(entry, kept)
+            }
         }
+    }
+
+    /**
+     * 以仍有独立证据的旧版建立失效头，保留历史但不自动召回旧事实。
+     * @param entry 当前正文已失去来源的条目。
+     * @param kept 通过受众校验的最近保留修订。
+     */
+    private suspend fun restoreAsInactiveHead(entry: MemoryEntry, kept: MemoryRevisionEntity) {
+        // 正文和元数据取自同一快照，版本仍沿主行递增。
+        val content = kept.fields.content.copy(status = MemoryStatus.Invalidated.name)
+        val sources = mDao.sources(kept.id).map { it.fields }.filter { it.valid }
+        val now = System.currentTimeMillis()
+        val current = entry.fields.currentRevision
+        check(updateContent(entry.ref.id, current, content, now) == 1)
+        // 沿用旧版生效边界、来源及覆盖身份，保持分支和记忆包中可见的历史一致。
+        appendRevision(
+            id = entry.ref.id,
+            fields = entry.fields.copy(
+                content = content,
+                currentRevision = current + 1,
+                updatedAt = now
+            ),
+            boundary = kept.effectiveAfterMessageId,
+            sources = sources,
+            origin = kept.fields.origin,
+            overrideUuid = kept.fields.overrideCharacterMemoryUuid,
+        )
     }
 
     /**

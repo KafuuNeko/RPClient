@@ -8,6 +8,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.defaults.DefaultNames
 import me.kafuuneko.rpclient.libs.llm.ImageRequestException
 import me.kafuuneko.rpclient.libs.media.MessageImageRuntime
@@ -330,6 +331,7 @@ class ChatArchiveRepository(
                 creatorNotes = archive.creatorNotes,
                 worldInfoStateJson = "{}",
                 autoSummaryPaused = archive.autoSummaryPaused,
+                autoRecallMemory = AppModel.defaultAutoRecallMemory,
                 includeCharacterExamples = archive.includeCharacterExamples,
             ).withNormalizedCreatorNotes(),
         )

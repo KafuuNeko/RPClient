@@ -853,6 +853,8 @@ internal class BackupV3Reader(
      */
     fun readPrimary(): Map<String, List<JSONObject>> {
         readRowFiles()
+        // 图片关系和旧授权会在解析文档时被重建，先保留原表中的引用上界。
+        val reserved = historicalIds()
         if (mHasPersonas) {
             // 新版完整备份必须自带默认指针，包括没有会话的空库。
             require(mDefaultPersona.getLong("id") > 0)
@@ -864,8 +866,10 @@ internal class BackupV3Reader(
         readChats()
         readGroups()
         resolveGroupImages()
+        // 正则绑定同样依赖原始主键，必须在读取绑定前剔除手编的空主键。
+        validateOriginalHosts()
         readRegex()
-        resolveIds()
+        resolveIds(reserved)
         mLinks.forEach { it.child.put(it.field, it.parent.getLong("id")) }
         mTables.forEach { (table, list) -> mReport.info("rows to restore: $table = ${list.size}") }
         return mTables
@@ -1702,9 +1706,120 @@ internal class BackupV3Reader(
         }
     }
 
-    /** 重复主键视为复制出的新条目并重新分配；缺少主键的新增行从当前最大值之后顺序分配。 */
-    private fun resolveIds() {
-        // 保留首次出现的有效标识；重复和缺失标识统一从最大值之后分配。
+    /** 手工新增的行可能显式带有空值或零，不能把它们当成已有宿主。 */
+    private fun JSONObject.originalId(column: String): Long? =
+        if (isNull(column)) null else optLong(column, 0L).takeIf { it > 0L }
+
+    /** 权威记忆必须能唯一追溯至原文档，不能由重新分配的主键补齐外键。 */
+    private fun validateOriginalHosts() {
+        // 在去重和分配之前统计来源，保留重复信息以识别歧义。
+        val hosts = listOf(
+            "character", "chat_sessions", "group_chat_sessions",
+            "chat_messages", "group_chat_messages", "group_chat_summaries"
+        )
+        val originals = hosts.associateWith { table ->
+            val counts = mutableMapOf<Long, Int>()
+            for (row in mTables[table].orEmpty()) {
+                val id = row.originalId("id")
+                if (id == null) row.remove("id") else counts[id] = (counts[id] ?: 0) + 1
+            }
+            counts
+        }
+
+        fun JSONObject.requireOriginal(column: String, table: String) {
+            val id = originalId(column) ?: return
+            require(originals.getValue(table)[id] == 1) {
+                "Missing or ambiguous memory host in $table."
+            }
+        }
+
+        // 正文、历史受众和证据来源均属于权威数据，缺失时必须在替库前拒绝。
+        mTables["memories"].orEmpty().forEach { row ->
+            row.requireOriginal("characterId", "character")
+            row.requireOriginal("privateCharacterId", "character")
+            row.requireOriginal("chatSessionId", "chat_sessions")
+            row.requireOriginal("groupSessionId", "group_chat_sessions")
+        }
+        mTables["memory_revisions"].orEmpty().forEach {
+            it.requireOriginal("snapshotPrivateCharacterId", "character")
+        }
+        mTables["memory_sources"].orEmpty().forEach { row ->
+            row.requireOriginal("chatMessageId", "chat_messages")
+            row.requireOriginal("groupMessageId", "group_chat_messages")
+            row.requireOriginal("groupSummaryId", "group_chat_summaries")
+        }
+
+        // 删除角色不应连带删除仍属于群聊的运行，按 SET NULL 清除原角色归属。
+        val characters = originals.getValue("character")
+        mTables["agent_runs"].orEmpty().forEach { row ->
+            if (!row.isNull("characterId") && row.originalId("characterId") !in characters) {
+                row.put("characterId", JSONObject.NULL)
+            }
+        }
+    }
+
+    /** 汇总通用表仍然引用的历史主键，已删除的宿主也必须占用原号段。 */
+    private fun historicalIds(): Map<String, Long> {
+        val reserved = mutableMapOf<String, Long>()
+        fun JSONObject.reserve(column: String, table: String) {
+            val id = originalId(column) ?: return
+            reserved[table] = maxOf(reserved[table] ?: 0L, id)
+        }
+
+        // 消息边界本身没有外键，按所属会话区分单聊与群聊的独立编号。
+        val memories = mTables["memories"].orEmpty().associateBy { it.originalId("id") }
+        memories.values.forEach { row ->
+            row.reserve("characterId", "character")
+            row.reserve("privateCharacterId", "character")
+            row.reserve("chatSessionId", "chat_sessions")
+            row.reserve("groupSessionId", "group_chat_sessions")
+        }
+        mTables["memory_revisions"].orEmpty().forEach { row ->
+            row.reserve("snapshotPrivateCharacterId", "character")
+            val owner = memories[row.originalId("entryId")]
+            val group = owner?.originalId("groupSessionId") != null
+            row.reserve(
+                "effectiveAfterMessageId",
+                if (group) "group_chat_messages" else "chat_messages"
+            )
+        }
+        mTables["memory_sources"].orEmpty().forEach { row ->
+            row.reserve("chatMessageId", "chat_messages")
+            row.reserve("groupMessageId", "group_chat_messages")
+            row.reserve("groupSummaryId", "group_chat_summaries")
+        }
+
+        // 派生记录只预留主键，不要求父行仍存在，孤立关系交给恢复库的外键清理。
+        mTables["conversation_agent_states"].orEmpty().forEach { row ->
+            row.reserve("chatId", "chat_sessions")
+            row.reserve("groupId", "group_chat_sessions")
+        }
+        for (table in listOf(
+            "character_llm_provider_associations",
+            "regex_character_authorizations",
+            "agent_runs"
+        )) {
+            mTables[table].orEmpty().forEach { it.reserve("characterId", "character") }
+        }
+        for ((table, column) in listOf(
+            "scene_state_revisions" to "effectiveAfterMessageId",
+            "agent_runs" to "messageId", "message_images" to "messageId"
+        )) {
+            mTables[table].orEmpty().forEach { row ->
+                val group = row.optString("conversationKey").startsWith("group/") ||
+                    row.optString("messageType") == "group"
+                row.reserve(column, if (group) "group_chat_messages" else "chat_messages")
+            }
+        }
+        return reserved
+    }
+
+    /**
+     * 保留首次出现的有效主键，重复和缺失主键从现存及历史引用的最大值之后分配。
+     * @param reserved 各主表需要避开的历史引用上界。
+     */
+    private fun resolveIds(reserved: Map<String, Long>) {
+        // 功能文档按各自的主键列独立分配。
         listOf(
             "character" to "id",
             "lorebooks" to "id",
@@ -1722,16 +1837,19 @@ internal class BackupV3Reader(
         ).forEach { (table, column) ->
             val rows = mTables[table] ?: return@forEach
             val seen = hashSetOf<Long>()
+            var highest = reserved[table] ?: 0L
             rows.forEach { row ->
-                if (row.has(column) && !seen.add(row.getLong(column))) {
-                    mReport.warn("$table: duplicate $column ${row.getLong(column)} was reassigned")
+                val id = row.originalId(column)
+                if (id == null || !seen.add(id)) {
+                    if (id != null) mReport.warn("$table: duplicate $column $id was reassigned")
                     row.remove(column)
-                }
+                } else highest = maxOf(highest, id)
             }
-            var next = (rows.maxOfOrNull { it.optLong(column, 0L) } ?: 0L) + 1L
-            rows.filter { !it.has(column) }.forEach {
-                it.put(column, next)
-                next += 1L
+            // 只有实际需要新号时才检查溢出，避免回绕至负数。
+            for (row in rows) {
+                if (row.has(column)) continue
+                require(highest < Long.MAX_VALUE) { "No available primary key in $table." }
+                row.put(column, ++highest)
             }
         }
     }
