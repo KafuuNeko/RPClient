@@ -75,6 +75,33 @@ internal class McpEndpoint(
         url.scheme == target.scheme && url.host == target.host && url.port == target.port
 
     /**
+     * 合并旧查询串时先核对目标，纯改名保留原始地址拼写以维持绑定修订。
+     * @param input 编辑框当前文本。
+     * @param mode 本次选择的查询参数处置方式。
+     * @param originalUrl 原始密文保存的地址。
+     * @return 可交给绑定校验的地址。
+     */
+    fun resolveEditedUrl(input: String, mode: McpSecretEditMode, originalUrl: String): String {
+        val trimmed = input.trim()
+        val target = parseUrl(trimmed)
+        // 无旧参数时编辑器默认使用替换模式，纯改名同样不能触发重新绑定。
+        if (url.encodedQuery == null && target.toString() == displayUrl) return originalUrl
+        // 用户粘贴的新查询串必须显式替换，禁止保留或清除时静默丢弃。
+        if (mode == McpSecretEditMode.Replace) {
+            if (url.encodedQuery != null && target.encodedQuery.isNullOrBlank()) {
+                throw McpException(McpErrorCode.EmptyQueryReplacement)
+            }
+            return trimmed
+        }
+        if (target.encodedQuery != null) throw McpException(McpErrorCode.QueryModeRequired)
+        if (mode == McpSecretEditMode.Clear) return trimmed
+        if (url.encodedQuery != null && !isSameOrigin(target)) throw McpException(McpErrorCode.OriginChanged)
+        // 规范化地址只用于比较，避免改写显式端口、查询串编码或参数顺序。
+        if (target.toString() == displayUrl) return originalUrl
+        return target.newBuilder().encodedQuery(url.encodedQuery).build().toString()
+    }
+
+    /**
      * 递归脱敏服务端返回的 JSON 元素，移除凭据、查询参数与当前会话 ID。
      *
      * @param value 待脱敏的 JSON 节点。
@@ -226,6 +253,21 @@ internal class McpEndpoint(
             ).also(::decode)
         }
 
+        /** 合并查询凭据前与最终绑定共用地址约束，拒绝片段及内嵌认证。 */
+        private fun parseUrl(rawUrl: String): HttpUrl {
+            val url = runCatching { ToolNetworkPolicy.url(rawUrl) }
+                .getOrElse { error ->
+                    throw McpException(
+                        code = McpErrorCode.InvalidUrl,
+                        cause = error
+                    )
+                }
+            if (url.fragment != null) {
+                throw McpException(McpErrorCode.InvalidUrl)
+            }
+            return url
+        }
+
         /**
          * 解码并校验密文绑定，拒绝保留传输头、重复头名与使用明文 HTTP 的公网地址。
          *
@@ -239,16 +281,7 @@ internal class McpEndpoint(
             // 解析地址并拒绝片段及嵌入凭据，公网地址要求必须使用 HTTPS。
             val rawUrl = binding.stringOrNull("url")
                 ?: throw McpException(McpErrorCode.InvalidUrl)
-            val url = runCatching { ToolNetworkPolicy.url(rawUrl) }
-                .getOrElse { error ->
-                    throw McpException(
-                        code = McpErrorCode.InvalidUrl,
-                        cause = error
-                    )
-                }
-            if (url.fragment != null) {
-                throw McpException(McpErrorCode.InvalidUrl)
-            }
+            val url = parseUrl(rawUrl)
             // 组装 Bearer 认证头与自定义请求头，拒绝覆盖协议保留头或出现大小写重复键。
             val bearer = binding.stringOrNull("bearer").orEmpty()
             val transport = McpTransportType.fromPersisted(binding.stringOrNull("transport"))

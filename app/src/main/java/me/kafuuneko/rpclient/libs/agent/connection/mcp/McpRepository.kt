@@ -163,11 +163,13 @@ class McpRepository(
         mMutex.withLock {
             val row = mDao.find(id) ?: return@withContext null
             val secret = binding(row)
+            val endpoint = secret?.let(McpEndpoint::decode)
             val headers = secret?.objectOrNull("headers")
             McpEditorBindingMeta(
                 id = row.id,
                 name = row.name,
-                url = secret?.stringOrNull("url") ?: row.displayUrl,
+                url = endpoint?.displayUrl ?: row.displayUrl.substringBefore('?'),
+                hasExistingQuery = endpoint?.url?.encodedQuery != null,
                 transport = McpTransportType.fromPersisted(
                     raw = secret?.stringOrNull("transport") ?: row.transport
                 ),
@@ -194,6 +196,14 @@ class McpRepository(
                 ?: throw McpException(McpErrorCode.ConnectionMissing)
         }
         val existingSecret = existingRow?.let { mMutex.withLock { binding(it) } }
+        val old = existingSecret?.let(McpEndpoint::decode)
+        val url = old?.resolveEditedUrl(
+            input = input.url, mode = input.queryMode,
+            originalUrl = requireNotNull(existingSecret.stringOrNull("url")),
+        ) ?: input.url.trim()
+        if (input.bearerMode == McpSecretEditMode.Replace && input.bearerValue.isBlank() &&
+            !existingSecret?.stringOrNull("bearer").isNullOrBlank()
+        ) throw McpException(McpErrorCode.EmptyBearerReplacement)
         val resolvedBearer = when (input.bearerMode) {
             McpSecretEditMode.KeepExisting -> existingSecret?.stringOrNull("bearer").orEmpty()
             McpSecretEditMode.Replace -> input.bearerValue.trim()
@@ -225,7 +235,7 @@ class McpRepository(
 
         // 严格校验目标地址、传输方式和请求头后再写入本机密文与 Room。
         val nextBinding = McpEndpoint.binding(
-            url = input.url,
+            url = url,
             bearer = resolvedBearer,
             customHeaders = resolvedHeaders,
             transport = input.transport,
@@ -235,8 +245,8 @@ class McpRepository(
             input.bearerMode == McpSecretEditMode.KeepExisting && resolvedBearer.isNotEmpty()
         val keepsHeaders =
             input.headersMode == McpSecretEditMode.KeepExisting && resolvedHeaders.isNotEmpty()
-        if (existingSecret != null && (keepsBearer || keepsHeaders) &&
-            !McpEndpoint.decode(existingSecret).isSameOrigin(McpEndpoint.decode(nextBinding).url)
+        if (old != null && (keepsBearer || keepsHeaders) &&
+            !old.isSameOrigin(McpEndpoint.decode(nextBinding).url)
         ) {
             throw McpException(McpErrorCode.OriginChanged)
         }
@@ -263,27 +273,33 @@ class McpRepository(
      *
      * @param id MCP 连接 ID。
      * @param enabled 目标启用状态。
+     * @param expectedCatalogRevision 用户看到的目录修订，停用时忽略。
      */
-    suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
-        mMutex.withLock {
-            val row = mDao.find(id) ?: throw McpException(McpErrorCode.ConnectionMissing)
-            updateEnabled(row, enabled)
+    suspend fun setEnabled(id: String, enabled: Boolean, expectedCatalogRevision: String?) =
+        withContext(Dispatchers.IO) {
+            mMutex.withLock {
+                val row = mDao.find(id) ?: throw McpException(McpErrorCode.ConnectionMissing)
+                if (enabled) requireCurrentCatalog(row, expectedCatalogRevision)
+                updateEnabled(row, enabled)
+            }
         }
-    }
 
     /**
      * 核准指定已启用 MCP 服务器当前本机快照中的全部兼容工具定义，不触发网络请求。
      *
      * @param id MCP 连接 ID。
+     * @param expectedCatalogRevision 用户核对过的目录修订。
      */
-    suspend fun approveCatalogById(id: String) = withContext(Dispatchers.IO) {
-        mMutex.withLock {
-            val row = mDao.find(id) ?: throw McpException(McpErrorCode.ConnectionMissing)
-            if (!row.enabled) return@withLock
-            approveSnapshot(row)
-            mConfigurations.invalidate()
+    suspend fun approveCatalogById(id: String, expectedCatalogRevision: String?) =
+        withContext(Dispatchers.IO) {
+            mMutex.withLock {
+                val row = mDao.find(id) ?: throw McpException(McpErrorCode.ConnectionMissing)
+                requireCurrentCatalog(row, expectedCatalogRevision)
+                if (!row.enabled) return@withLock
+                approveSnapshot(row)
+                mConfigurations.invalidate()
+            }
         }
-    }
 
     /**
      * 按连接 ID 删除连接及其本机密文与目录缓存，旧 ID 永不复用。
@@ -517,6 +533,21 @@ class McpRepository(
     /** 核准前试算和实际核准必须使用完全相同的工具集合。 */
     private fun CompiledCatalog.approvalDigests(): Set<String> =
         contracts.mapTo(linkedSetOf()) { it.definition.configurationDigest }
+
+    /** 排序消除工具重排影响，空目录也要绑定凭据与协议版本。 */
+    private fun CompiledCatalog.revision(row: McpConnection): String =
+        AgentJson.digest(
+            "${row.credentialRef}|${version}|${
+                approvalDigests().sorted().joinToString("|")
+            }"
+        )
+
+    /** 由调用方持有目录锁直至核准落盘，防止刷新在比较与写入间替换目录。 */
+    private fun requireCurrentCatalog(row: McpConnection, expected: String?) {
+        if (expected == null || cached(row)?.revision(row) != expected) {
+            throw McpException(McpErrorCode.CatalogChanged)
+        }
+    }
 
     /** 将当前本机快照中的全部兼容工具指纹写入已核准列表，供启用或手动核准复用。 */
     private suspend fun approveSnapshot(row: McpConnection) = withContext(NonCancellable) {
@@ -937,6 +968,7 @@ class McpRepository(
             transport = McpTransportType.fromPersisted(row.transport),
             enabled = row.enabled,
             hasCredential = row.credentialRef != null,
+            catalogRevision = catalog?.revision(row),
             protocolVersion = catalog?.version,
             serverName = catalog?.serverName,
             serverVersion = catalog?.serverVersion,

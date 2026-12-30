@@ -13,11 +13,38 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.textPage
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.base.LocalChangePlan
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import me.kafuuneko.rpclient.utils.jsonObject
+
+/**
+ * 未指定偏移时优先返回完整对象，超出工具协议上限后改用稳定键序的文本页。
+ * @param offset 续读偏移，显式零也请求分页。
+ * @return 带修订号与提案状态的完整快照或文本页。
+ */
+internal fun JsonObject.sceneResult(offset: Int?): ToolResult.Success {
+    if (offset == null) {
+        val whole = ToolResult.Success(this)
+        try {
+            ToolResultCodec.encode(whole)
+            return whole
+        } catch (_: IllegalArgumentException) {
+            // 复用编码器的字符和字节限制，避免自行估算漏算 JSON 转义。
+        }
+    }
+    val page = textPage(
+        text = AgentJson.canonical(get("state")),
+        offset = offset ?: 0,
+        idName = "revision",
+        id = get("revision").asLong,
+    )
+    page.data.addProperty("proposed", get("proposed").asBoolean)
+    return page
+}
 
 /** 剧情变更的准备、预览与提案提交服务，保持逐字证据和乐观修订约束。 */
 class SceneStateService(

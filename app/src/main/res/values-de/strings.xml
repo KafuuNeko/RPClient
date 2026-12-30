@@ -663,6 +663,7 @@
     <string name="no_group_chats_desc">Erstelle eine Gruppe und beginne eine gemeinsame Geschichte</string>
     <string name="group_chat_select_two_characters">Wähle mindestens zwei Charaktere</string>
     <string name="group_chat_select_speaker">Wähle zuerst einen aktiven Sprecher</string>
+    <string name="chat_message_empty">Gib eine Nachricht ein oder füge ein Bild hinzu.</string>
     <string name="group_chat_input_filtered">Die Eingabe wurde durch Regex-Regeln geleert</string>
     <string name="group_chat_keep_one_active_member">Mindestens ein Mitglied muss aktiv bleiben</string>
     <string name="group_chat_not_found">Gruppenchat nicht gefunden</string>
@@ -1656,6 +1657,7 @@
     <string name="memory_scope">Sichtbarkeit ändern</string>
     <string name="memory_scope_confirm">Bestätigen Sie, wer diese Erinnerung nutzen darf. Mehr Sichtbarkeit macht den Text weiteren Personas oder Mitgliedern zugänglich.</string>
     <string name="memory_promote">In Charaktererinnerungen kopieren</string>
+    <string name="memory_excerpt_truncated">Gekürzt. Insgesamt %1$d Zeichen.</string>
     <string name="memory_promote_confirm">Erstellt eine Erinnerung, die andere Chats übernehmen können. Charakter und Persona unten bestätigen.</string>
     <string name="memory_target">Zielcharakter</string>
     <string name="memory_choose">Auswählen…</string>
@@ -1968,6 +1970,7 @@
     <string name="tool_settings_target_query">Query</string>
     <string name="tool_settings_test_auth_failed">Authentifizierung fehlgeschlagen (401/403). Prüfe Zugangsdaten und Auth-Einstellungen.</string>
     <string name="tool_settings_test_cancel">Anfrage abbrechen</string>
+    <string name="tool_settings_test_write_unknown">Der Server hat die Anfrage möglicherweise ausgeführt. Prüfe das Ergebnis, bevor du über einen erneuten Versuch entscheidest.</string>
     <string name="tool_settings_test_cancelled">Testanfrage abgebrochen.</string>
     <string name="tool_settings_test_rate_limited">Rate-Limit vom Zielserver erreicht (429). Später erneut versuchen.</string>
     <string name="tool_settings_test_remote_error">Die entfernte API hat einen Fehler unter errorPath gemeldet.</string>
@@ -2041,7 +2044,14 @@
     <string name="mcp_server_url_label">Server-URL</string>
     <string name="mcp_api_key_label">API-Schlüssel</string>
     <string name="mcp_api_key_placeholder">Schlüssel eingeben (als Bearer-Token gesendet)</string>
-    <string name="mcp_api_key_keep_hint">Ein API-Schlüssel ist gespeichert. Leer lassen zum Behalten oder neuen Schlüssel zum Ersetzen eingeben.</string>
+    <string name="mcp_api_key_keep_hint">Der gespeicherte API-Schlüssel wird beibehalten.</string>
+    <string name="mcp_error_empty_bearer_replacement">Gib einen neuen API-Schlüssel ein oder mache die Änderung rückgängig, um den gespeicherten Schlüssel zu behalten.</string>
+    <string name="mcp_query_keep">Die gespeicherten URL-Abfrageparameter werden beibehalten.</string>
+    <string name="mcp_query_clear">Die bisherigen URL-Abfrageparameter werden beim Speichern entfernt.</string>
+    <string name="mcp_error_origin_changed">Protokoll, Host oder Port hat sich geändert. Lösche oder ersetze vor dem Speichern die gespeicherten Abfrageparameter, den API-Schlüssel und die Header.</string>
+    <string name="mcp_error_query_mode">Wähle „Ersetzen“ für neue Parameter. Zum Entfernen der gespeicherten Parameter wähle „Löschen“ und entferne die Abfrage aus der URL.</string>
+    <string name="mcp_error_empty_query_replacement">Gib neue Parameter nach dem ? in der URL ein oder mache die Änderung rückgängig.</string>
+    <string name="mcp_error_catalog_changed">Der Werkzeugkatalog hat sich geändert. Prüfe ihn vor der Freigabe erneut.</string>
     <string name="mcp_api_key_cleared_hint">Der gespeicherte API-Schlüssel wird beim Speichern entfernt.</string>
     <string name="mcp_auth_and_headers_section">Authentifizierung &amp; Header</string>
     <string name="mcp_custom_headers_title">Benutzerdefinierte Header</string>

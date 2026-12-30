@@ -755,6 +755,7 @@ Gagal: %2$d</string>
     <string name="no_group_chats_desc">Buat daftar pemeran dan mulai cerita bersama</string>
     <string name="group_chat_select_two_characters">Pilih setidaknya dua karakter</string>
     <string name="group_chat_select_speaker">Pilih pembicara aktif terlebih dahulu</string>
+    <string name="chat_message_empty">Masukkan pesan atau tambahkan gambar.</string>
     <string name="group_chat_input_filtered">Input dikosongkan oleh aturan regex</string>
     <string name="group_chat_keep_one_active_member">Setidaknya satu anggota harus tetap aktif</string>
     <string name="group_chat_not_found">Obrolan grup tidak ditemukan</string>
@@ -1651,6 +1652,7 @@ Gagal: %2$d</string>
     <string name="memory_scope">Ubah visibilitas</string>
     <string name="memory_scope_confirm">Konfirmasi siapa yang boleh menggunakan memori ini. Memperluas visibilitas membuat teks terbaca oleh lebih banyak persona atau anggota.</string>
     <string name="memory_promote">Salin ke memori karakter</string>
+    <string name="memory_excerpt_truncated">Teks dipotong. Panjang total %1$d karakter.</string>
     <string name="memory_promote_confirm">Membuat memori yang dapat diwarisi percakapan lain. Konfirmasi karakter dan persona di bawah.</string>
     <string name="memory_target">Karakter tujuan</string>
     <string name="memory_choose">Pilih…</string>
@@ -1961,6 +1963,7 @@ Gagal: %2$d</string>
     <string name="tool_settings_target_query">Kueri</string>
     <string name="tool_settings_test_auth_failed">Autentikasi gagal (401/403). Periksa kredensial dan pengaturan autentikasi.</string>
     <string name="tool_settings_test_cancel">Batalkan permintaan</string>
+    <string name="tool_settings_test_write_unknown">Server mungkin telah memproses permintaan ini. Periksa hasilnya sebelum memutuskan untuk mencoba lagi.</string>
     <string name="tool_settings_test_cancelled">Permintaan uji dibatalkan.</string>
     <string name="tool_settings_test_rate_limited">Batas permintaan server tercapai (429). Coba lagi nanti.</string>
     <string name="tool_settings_test_remote_error">API jarak jauh mengembalikan error yang cocok dengan errorPath.</string>
@@ -2034,7 +2037,14 @@ Gagal: %2$d</string>
     <string name="mcp_server_url_label">URL Server</string>
     <string name="mcp_api_key_label">Kunci API</string>
     <string name="mcp_api_key_placeholder">Masukkan kunci, dikirim sebagai Bearer Token</string>
-    <string name="mcp_api_key_keep_hint">Kunci API tersimpan. Biarkan kosong untuk mempertahankan, atau masukkan kunci baru untuk mengganti.</string>
+    <string name="mcp_api_key_keep_hint">Kunci API yang tersimpan akan dipertahankan.</string>
+    <string name="mcp_error_empty_bearer_replacement">Masukkan kunci API baru atau urungkan perubahan untuk mempertahankan kunci lama.</string>
+    <string name="mcp_query_keep">Parameter kueri URL yang tersimpan akan dipertahankan.</string>
+    <string name="mcp_query_clear">Parameter kueri URL yang lama akan dihapus saat disimpan.</string>
+    <string name="mcp_error_origin_changed">Protokol, host, atau port berubah. Sebelum menyimpan, hapus atau ganti parameter kueri, kunci API, dan header yang tersimpan.</string>
+    <string name="mcp_error_query_mode">Pilih Ganti untuk memasukkan parameter baru. Untuk menghapus parameter tersimpan, pilih Hapus lalu hapus kueri dari URL.</string>
+    <string name="mcp_error_empty_query_replacement">Masukkan parameter baru setelah tanda ? di URL atau urungkan perubahan.</string>
+    <string name="mcp_error_catalog_changed">Katalog alat telah berubah. Periksa kembali sebelum menyetujuinya.</string>
     <string name="mcp_api_key_cleared_hint">Kunci API tersimpan akan dihapus saat Anda menyimpan.</string>
     <string name="mcp_auth_and_headers_section">Autentikasi &amp; Header</string>
     <string name="mcp_custom_headers_title">Header Kustom</string>

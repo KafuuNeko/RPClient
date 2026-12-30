@@ -16,6 +16,35 @@ import org.junit.Test
 class WorldBookActivatorTest {
     private val activator = WorldBookActivator()
 
+    /** 相同优先级沿用编辑器主键升序，深度分组和出口均不可反转。 */
+    @Test
+    fun tiedEntriesKeepAscendingIdsAcrossInjectionGroups() {
+        val entries = listOf(
+            LorebookEntry.POSITION_BEFORE,
+            LorebookEntry.POSITION_AT_DEPTH,
+            LorebookEntry.POSITION_OUTLET,
+        ).flatMapIndexed { group, position ->
+            listOf(3L, 1L, 2L).map { id ->
+                lorebookEntry(
+                    id = group * 10L + id,
+                    constant = true,
+                    order = if (id == 3L) 1 else 2
+                )
+                    .copy(position = position, outletName = "sample")
+            }
+        }
+        val result = activator.activateStructured(
+            context(
+                messages = emptyList(),
+                currentUserMessage = null,
+                entries = entries
+            )
+        )
+        assertEquals(listOf(3L, 1L, 2L), result.beforeCharacter.map { it.id })
+        assertEquals(listOf(13L, 11L, 12L), result.depthEntries.single().entries.map { it.id })
+        assertEquals(listOf(23L, 21L, 22L), result.outletEntries.getValue("sample").map { it.id })
+    }
+
     @Test
     fun constantEntryActivatesWithoutKeywordMatch() {
         val constantEntry = lorebookEntry(id = 1L, constant = true, keywords = "[]")

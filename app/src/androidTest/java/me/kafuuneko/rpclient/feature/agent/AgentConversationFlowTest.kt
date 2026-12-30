@@ -439,20 +439,26 @@ class AgentConversationFlowTest {
                     }
                     models.saveProvider(original.copy(toolCallingSetting = ToolCallingSetting.Disabled))
                     vm.emit(ChatUiIntent.ChangeInputDraft("New message"))
-                    // 等待实际拒绝事件，不能在发送协程启动前就检查旧状态。
-                    withTimeout(15_000) {
-                        val failure = async(start = CoroutineStart.UNDISPATCHED) {
-                            vm.viewEventFlow.first { wrapper ->
-                                var rejected = false
-                                wrapper.consumeIfNotHandled {
-                                    rejected =
-                                        it is AppViewEvent.PopupToastMessage || it is AppViewEvent.PopupToastMessageByResId
+                    // 发送与接话必须先完成预检，失败时原等待卡和草稿都保留。
+                    for (action in listOf(ChatUiIntent.SendMessage, ChatUiIntent.ContinueLast)) {
+                        withTimeout(15_000) {
+                            val failure = async(start = CoroutineStart.UNDISPATCHED) {
+                                vm.viewEventFlow.first { wrapper ->
+                                    var rejected = false
+                                    wrapper.consumeIfNotHandled {
+                                        rejected =
+                                            it is AppViewEvent.PopupToastMessage || it is AppViewEvent.PopupToastMessageByResId
+                                    }
+                                    rejected
                                 }
-                                rejected
                             }
+                            vm.emit(action)
+                            failure.await()
                         }
-                        vm.emit(ChatUiIntent.SendMessage)
-                        failure.await()
+                        assertEquals(
+                            waiting.agentState.question?.runId,
+                            mRuns.active(conversation)?.id
+                        )
                     }
                     assertEquals("New message", states.first().conversationState.inputDraft)
                     assertEquals(waiting.agentState.question?.runId, mRuns.active(conversation)?.id)
@@ -461,6 +467,71 @@ class AgentConversationFlowTest {
                     assertEquals(1, server.requests.size)
                 }
             } finally {
+                mKoin.get<AgentRunManager>().stop(conversation)
+                mChats.deleteSession(id)
+            }
+        }
+    }
+
+    /** 单聊发图后改用纯文本模型，接话预检失败不得撤销原问题或另发请求。 */
+    @Test
+    fun singleContinuationKeepsWaitingImageQuestion(): Unit = runBlocking {
+        server().use { server ->
+            configure(server)
+            val id = mChats.createSession(
+                characterId = mCharacter, title = "Pending image", userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Single(id)
+            val previousCaption = AppModel.imageCaptionEnabled
+            try {
+                // 让真实的原图触发待答任务，避免历史窗口或图片描述掩盖预检失败。
+                AppModel.imageCaptionEnabled = false
+                mRuns.setEnabled(conversation, true)
+                withModel(::ChatViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                    vm.emit(ChatUiIntent.Init(id.toString()))
+                    withTimeout(15_000) { states.first { it.agentState.enabled } }
+                    withPickedImage { picked ->
+                        vm.emit(ChatUiIntent.ImageAction(MessageImageAction.Choose()))
+                        vm.emit(ChatUiIntent.ImageAction(picked))
+                        withTimeout(15_000) {
+                            states.first { it.imageState.draft.size == 1 && !it.imageState.loadState.isBusy }
+                        }
+                    }
+                    vm.emit(ChatUiIntent.SendMessage)
+                    val waiting = withTimeout(15_000) {
+                        states.first {
+                            it.agentState.question != null && !it.agentState.running &&
+                                it.conversationState.generationState == ChatGenerationState.Idle
+                        }
+                    }
+                    assertTrue(server.requests.single().toString().contains("data:image/"))
+
+                    // 仅撤销原图能力，工具能力仍可用。
+                    val models = mKoin.get<LLMRepository>()
+                    val provider = requireNotNull(models.getProviderById(mProvider))
+                    models.saveProvider(provider.copy(imageInputSetting = ImageInputSetting.Unsupported))
+                    vm.emit(ChatUiIntent.ContinueLast)
+                    val failed = withTimeout(15_000) {
+                        states.first { it.conversationState.generationState is ChatGenerationState.Failed }
+                    }
+                    val failure =
+                        failed.conversationState.generationState as ChatGenerationState.Failed
+                    val context = InstrumentationRegistry.getInstrumentation().targetContext
+                    assertEquals(
+                        context.getString(R.string.image_error_unsupported),
+                        failure.message
+                    )
+                    assertEquals(
+                        requireNotNull(waiting.agentState.question).runId,
+                        mRuns.active(conversation)?.id
+                    )
+                    assertEquals(1, server.requests.size)
+                }
+            } finally {
+                AppModel.imageCaptionEnabled = previousCaption
                 mKoin.get<AgentRunManager>().stop(conversation)
                 mChats.deleteSession(id)
             }
@@ -1796,21 +1867,26 @@ class AgentConversationFlowTest {
      * @param vm 已完成会话初始化的群聊页面。
      */
     private suspend fun attachGroupImage(vm: GroupChatViewModel) {
+        withPickedImage { picked ->
+            vm.emit(GroupChatUiIntent.ImageAction(MessageImageAction.Choose()))
+            vm.emit(GroupChatUiIntent.ImageAction(picked))
+            withTimeout(15_000) {
+                vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>().first {
+                    it.imageState.draft.size == 1 && !it.imageState.loadState.isBusy
+                }
+            }
+        }
+    }
+
+    /** 临时图片保留至单聊或群聊的异步导入完成。 */
+    private suspend fun withPickedImage(importImage: suspend (MessageImageAction.Picked) -> Unit) {
         val directory = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         val image = File.createTempFile("agent-lantern", ".png", directory)
         try {
             val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
             image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
-            vm.emit(GroupChatUiIntent.ImageAction(MessageImageAction.Choose()))
-            val picked = MessageImageAction.Picked(listOf(Uri.fromFile(image)))
-            vm.emit(GroupChatUiIntent.ImageAction(picked))
-            // 选择结果异步导入，文件在草稿就绪前仍由图片协调器读取。
-            withTimeout(15_000) {
-                vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>().first {
-                    it.imageState.draft.size == 1 && !it.imageState.loadState.isBusy
-                }
-            }
+            importImage(MessageImageAction.Picked(listOf(Uri.fromFile(image))))
         } finally {
             image.delete()
         }

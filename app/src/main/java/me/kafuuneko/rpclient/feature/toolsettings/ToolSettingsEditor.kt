@@ -13,6 +13,7 @@ import me.kafuuneko.rpclient.feature.toolsettings.presentation.HttpToolListItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.SearchPresetItem
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolConnectionListItem
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolHeadersMode
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsContentState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
@@ -142,11 +143,11 @@ class ToolSettingsEditor(
     /**
      * 保存连接时才合并瞬态请求头，编辑期间不回填已存值。
      * @param draft 连接及认证方式草稿。
-     * @param headers 新输入的完整请求头列表，null 表示保留原值。
+     * @param headers 仅本次提交有效的请求头，保留和清空模式均忽略此列表。
      */
     suspend fun saveConnectionDraft(
         draft: ToolSettingsDialogState.ConnectionEditor,
-        headers: List<KeyValueDraft>?
+        headers: List<KeyValueDraft>
     ) {
         val timeoutSeconds = draft.timeoutSeconds.trim().toLongOrNull()
             ?: throw ToolConfigValidationException(
@@ -158,21 +159,35 @@ class ToolSettingsEditor(
         draft.queryParams.forEach { row ->
             val key = row.key.trim()
             if (key.isEmpty() && row.value.isEmpty()) return@forEach
-            if (key.isEmpty()) throw ToolConfigValidationException(
+            if (key.isEmpty() || key in queryMap) throw ToolConfigValidationException(
                 code = ToolErrorCode.INVALID_MAPPING,
-                message = "Empty query key"
+                message = "Empty or duplicate query key"
             )
             queryMap[key] = row.value
         }
         val headerMap = linkedMapOf<String, String>()
-        headers.orEmpty().forEach { row ->
+        val replacements =
+            if (draft.headersMode == ToolHeadersMode.Replace) headers else emptyList()
+        replacements.forEach { row ->
             val key = row.key.trim()
             if (key.isEmpty() && row.value.isEmpty()) return@forEach
-            if (key.isEmpty()) throw ToolConfigValidationException(
+            if (key.isEmpty() || headerMap.keys.any {
+                    it.equals(
+                        key,
+                        ignoreCase = true
+                    )
+                }) throw ToolConfigValidationException(
                 code = ToolErrorCode.INVALID_HEADERS,
-                message = "Empty header name"
+                message = "Empty or duplicate header name"
             )
             headerMap[key] = row.value
+        }
+        // 旋转会清空瞬态输入，只有显式清除才允许删除已保存的头。
+        if (draft.savedHeaderNames.isNotEmpty() && draft.headersMode == ToolHeadersMode.Replace && headerMap.isEmpty()) {
+            throw ToolConfigValidationException(
+                ToolErrorCode.EMPTY_HEADER_REPLACEMENT,
+                "Missing replacement headers"
+            )
         }
         val config = HttpToolConnection(
             url = draft.url.trim(),
@@ -182,7 +197,7 @@ class ToolSettingsEditor(
             authMode = draft.authMode,
             authHeader = draft.authHeader.trim().ifEmpty { defaultAuthFieldName(draft.authMode) },
             credentialRef = draft.credentialRef,
-            timeoutMillis = timeoutSeconds * 1000L,
+            timeoutMillis = if (draft.timeoutEdited) timeoutSeconds * 1000L else draft.originalTimeoutMillis,
             maxResponseBytes = draft.maxResponseBytes,
         )
         mConfigurations.save(
@@ -192,7 +207,7 @@ class ToolSettingsEditor(
                 configJson = HttpToolConfigCodec.encode(config),
                 enabled = draft.enabled,
             ),
-            keepHeaders = headers == null,
+            keepHeaders = draft.headersMode == ToolHeadersMode.KeepExisting,
         )
     }
 
@@ -241,9 +256,9 @@ class ToolSettingsEditor(
             val key = row.key.trim()
             val path = row.value.trim()
             if (key.isEmpty() && path.isEmpty()) return@forEach
-            if (key.isEmpty()) throw ToolConfigValidationException(
+            if (key.isEmpty() || key in fields) throw ToolConfigValidationException(
                 code = ToolErrorCode.INVALID_MAPPING,
-                message = "Empty field name"
+                message = "Empty or duplicate field name"
             )
             fields[key] = pointer(path)
         }
@@ -500,6 +515,7 @@ class ToolSettingsEditor(
             authHeader = config.authHeader,
             credentialRef = config.credentialRef,
             hasCredential = hasCredential,
+            originalTimeoutMillis = config.timeoutMillis,
             timeoutSeconds = (config.timeoutMillis / 1000L).toString(),
             maxResponseBytes = config.maxResponseBytes,
             queryParams = config.query.map { (k, v) -> KeyValueDraft(key = k, value = v) },

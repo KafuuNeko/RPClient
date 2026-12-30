@@ -731,6 +731,7 @@ Non riusciti: %2$d</string>
     <string name="no_group_chats_desc">Crea un cast e inizia una storia condivisa</string>
     <string name="group_chat_select_two_characters">Seleziona almeno due personaggi</string>
     <string name="group_chat_select_speaker">Seleziona prima un interlocutore attivo</string>
+    <string name="chat_message_empty">Scrivi un messaggio o aggiungi un\'immagine.</string>
     <string name="group_chat_input_filtered">L\'input è stato svuotato dalle regole regex</string>
     <string name="group_chat_keep_one_active_member">Almeno un membro deve rimanere attivo</string>
     <string name="group_chat_not_found">Chat di gruppo non trovata</string>
@@ -1643,6 +1644,7 @@ Non riusciti: %2$d</string>
     <string name="memory_scope">Modifica visibilità</string>
     <string name="memory_scope_confirm">Conferma chi può usare questa memoria. Ampliando la visibilità, altre persone o membri potranno leggerla.</string>
     <string name="memory_promote">Copia nelle memorie del personaggio</string>
+    <string name="memory_excerpt_truncated">Testo troncato. Lunghezza totale di %1$d caratteri.</string>
     <string name="memory_promote_confirm">Crea una memoria ereditabile in altre conversazioni. Conferma il personaggio e la persona qui sotto.</string>
     <string name="memory_target">Personaggio di destinazione</string>
     <string name="memory_choose">Scegli…</string>
@@ -1957,6 +1959,7 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_target_query">Query</string>
     <string name="tool_settings_test_auth_failed">Autenticazione fallita (401/403). Controlla la credenziale associata e le impostazioni.</string>
     <string name="tool_settings_test_cancel">Annulla richiesta</string>
+    <string name="tool_settings_test_write_unknown">Il server potrebbe aver elaborato la richiesta. Controlla il risultato prima di decidere se riprovare.</string>
     <string name="tool_settings_test_cancelled">Richiesta di test annullata.</string>
     <string name="tool_settings_test_rate_limited">Limite di richieste raggiunto sul server (429). Riprova più tardi.</string>
     <string name="tool_settings_test_remote_error">L\'API remota ha restituito un errore corrispondente a errorPath.</string>
@@ -2030,7 +2033,14 @@ Non riusciti: %2$d</string>
     <string name="mcp_server_url_label">URL del server</string>
     <string name="mcp_api_key_label">Chiave API</string>
     <string name="mcp_api_key_placeholder">Inserisci la chiave, inviata come Bearer Token</string>
-    <string name="mcp_api_key_keep_hint">È salvata una chiave API. Lascia vuoto per mantenerla o inseriscine una nuova per sostituirla.</string>
+    <string name="mcp_api_key_keep_hint">La chiave API salvata verrà mantenuta.</string>
+    <string name="mcp_error_empty_bearer_replacement">Inserisci una nuova chiave API o annulla la modifica per mantenere la chiave salvata.</string>
+    <string name="mcp_query_keep">I parametri di query salvati dell\'URL verranno mantenuti.</string>
+    <string name="mcp_query_clear">I vecchi parametri di query dell\'URL verranno rimossi al salvataggio.</string>
+    <string name="mcp_error_origin_changed">Il protocollo, l\'host o la porta sono cambiati. Prima di salvare, cancella o sostituisci i parametri di query, la chiave API e le intestazioni salvate.</string>
+    <string name="mcp_error_query_mode">Per inserire nuovi parametri, scegli Sostituisci. Per eliminare quelli salvati, scegli Cancella e rimuovi la query dall\'URL.</string>
+    <string name="mcp_error_empty_query_replacement">Inserisci nuovi parametri dopo il segno ? nell\'URL o annulla la modifica.</string>
+    <string name="mcp_error_catalog_changed">Il catalogo degli strumenti è cambiato. Ricontrollalo prima di approvarlo.</string>
     <string name="mcp_api_key_cleared_hint">La chiave API salvata verrà rimossa al salvataggio.</string>
     <string name="mcp_auth_and_headers_section">Autenticazione e intestazioni</string>
     <string name="mcp_custom_headers_title">Intestazioni personalizzate</string>

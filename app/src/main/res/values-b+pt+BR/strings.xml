@@ -755,6 +755,7 @@ Falhas: %2$d</string>
     <string name="no_group_chats_desc">Crie um elenco e inicie uma história compartilhada</string>
     <string name="group_chat_select_two_characters">Selecione pelo menos dois personagens</string>
     <string name="group_chat_select_speaker">Selecione primeiro quem irá falar</string>
+    <string name="chat_message_empty">Digite uma mensagem ou adicione uma imagem.</string>
     <string name="group_chat_input_filtered">A entrada foi limpa pelas regras de regex</string>
     <string name="group_chat_keep_one_active_member">Pelo menos um membro deve permanecer ativo</string>
     <string name="group_chat_not_found">Chat em grupo não encontrado</string>
@@ -1668,6 +1669,7 @@ Falhas: %2$d</string>
     <string name="memory_scope">Alterar visibilidade</string>
     <string name="memory_scope_confirm">Confirme quem pode usar esta memória. Ampliar a visibilidade permite que mais personas ou membros leiam o texto.</string>
     <string name="memory_promote">Copiar para memórias do personagem</string>
+    <string name="memory_excerpt_truncated">Texto truncado. Total de %1$d caracteres.</string>
     <string name="memory_promote_confirm">Cria uma memória que pode ser herdada em outras conversas. Confirme o personagem e a persona abaixo.</string>
     <string name="memory_target">Personagem de destino</string>
     <string name="memory_choose">Escolher…</string>
@@ -1982,6 +1984,7 @@ Falhas: %2$d</string>
     <string name="tool_settings_target_query">Consulta</string>
     <string name="tool_settings_test_auth_failed">Falha na autenticação (401/403). Verifique a credencial vinculada e as configurações.</string>
     <string name="tool_settings_test_cancel">Cancelar solicitação</string>
+    <string name="tool_settings_test_write_unknown">O servidor pode ter processado a solicitação. Confira o resultado antes de decidir se deve tentar novamente.</string>
     <string name="tool_settings_test_cancelled">Solicitação de teste cancelada.</string>
     <string name="tool_settings_test_rate_limited">Limite de taxa atingido no servidor (429). Tente novamente mais tarde.</string>
     <string name="tool_settings_test_remote_error">A API remota retornou um erro correspondente a errorPath.</string>
@@ -2055,7 +2058,14 @@ Falhas: %2$d</string>
     <string name="mcp_server_url_label">Endereço do servidor</string>
     <string name="mcp_api_key_label">Chave de API</string>
     <string name="mcp_api_key_placeholder">Insira a chave, enviada como Bearer Token</string>
-    <string name="mcp_api_key_keep_hint">Uma chave de API está salva. Deixe em branco para mantê-la ou insira uma nova para substituir.</string>
+    <string name="mcp_api_key_keep_hint">A chave de API salva será mantida.</string>
+    <string name="mcp_error_empty_bearer_replacement">Insira uma nova chave de API ou desfaça a alteração para manter a chave salva.</string>
+    <string name="mcp_query_keep">Os parâmetros de consulta salvos da URL serão mantidos.</string>
+    <string name="mcp_query_clear">Os parâmetros de consulta da URL serão removidos ao salvar.</string>
+    <string name="mcp_error_origin_changed">O protocolo, o host ou a porta mudou. Limpe ou substitua os parâmetros de consulta, a chave de API e os cabeçalhos salvos antes de salvar.</string>
+    <string name="mcp_error_query_mode">Para inserir novos parâmetros, selecione Substituir. Para apagar os parâmetros salvos, selecione Limpar e remova a consulta da URL.</string>
+    <string name="mcp_error_empty_query_replacement">Insira novos parâmetros após o sinal ? na URL ou desfaça a alteração.</string>
+    <string name="mcp_error_catalog_changed">O catálogo de ferramentas mudou. Revise-o novamente antes de aprovar.</string>
     <string name="mcp_api_key_cleared_hint">A chave de API salva será removida ao salvar.</string>
     <string name="mcp_auth_and_headers_section">Autenticação e cabeçalhos</string>
     <string name="mcp_custom_headers_title">Cabeçalhos personalizados</string>

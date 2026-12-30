@@ -44,6 +44,7 @@ import me.kafuuneko.rpclient.libs.core.ActivityPreview
  * @param backIconPainter 返回图标绘制器
  * @param onBack 点击返回图标的回调
  * @param containerColor 顶栏底板基础颜色
+ * @param backEnabled 是否允许点击返回按钮
  * @param actions 右侧操作按钮槽位
  */
 @Composable
@@ -55,6 +56,7 @@ fun AppTopBar(
     backIconPainter: Painter = painterResource(R.drawable.ic_back),
     onBack: () -> Unit = {},
     containerColor: Color = MaterialTheme.colorScheme.background,
+    backEnabled: Boolean = true,
     actions: @Composable () -> Unit = {},
 ) {
     val hasSubtitle = !subtitle.isNullOrBlank()
@@ -87,11 +89,11 @@ fun AppTopBar(
             Icon(
                 modifier = Modifier
                     .size(32.dp)
-                    .clickable(onClick = { onBack() })
+                    .clickable(enabled = backEnabled, onClick = onBack)
                     .padding(4.dp),
                 painter = backIconPainter,
                 contentDescription = stringResource(R.string.back),
-                tint = MaterialTheme.colorScheme.onBackground,
+                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = if (backEnabled) 1f else 0.38f),
             )
 
             Spacer(modifier = Modifier.width(10.dp))

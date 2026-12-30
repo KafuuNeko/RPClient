@@ -23,6 +23,7 @@ import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
 import me.kafuuneko.rpclient.libs.llm.LLMHttpStatusException
 import me.kafuuneko.rpclient.libs.llm.LLMResponseException
+import me.kafuuneko.rpclient.libs.llm.knownProtocolFailure
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderConfig
@@ -218,8 +219,14 @@ internal fun mergeReasoningContent(reasoningContent: String, content: String): S
  */
 internal fun parseContentStreamEvent(value: String): JsonObject? {
     val json = parseStreamJsonObject(value) ?: return null
-    if (json.objectOrNull("error") != null || json.cleanString("type") == "error") {
-        throw LLMResponseException("stream_error")
+    val error = json.objectOrNull("error")
+    if (error != null || json.cleanString("type") == "error") {
+        // Gemini 的数字 code 可能先于可识别的 status，逐个匹配且不读取 message。
+        val code = listOfNotNull(
+            error?.cleanString("code"), error?.cleanString("type"),
+            error?.cleanString("status"), json.cleanString("code"),
+        ).map { it.trim().lowercase() }.firstOrNull { knownProtocolFailure(it) != null }
+        throw LLMResponseException(code ?: "stream_error")
     }
     return json
 }

@@ -403,6 +403,7 @@ class GroupChatViewModel :
             )
         }
         currentCoroutineContext().ensureActive()
+        clearEditingForGeneration()
         val waitingSpeakerId = ui.agentState.tasks.firstOrNull { it.waiting }?.characterId
         val speakerName = ui.members.firstOrNull { it.id == waitingSpeakerId }?.name ?: ui.title
         mAgentBatchEnabled = true
@@ -417,9 +418,10 @@ class GroupChatViewModel :
                 if (item.id == question.runId) item.copy(waiting = false) else item
             },
         )
-        ui.copy(
+        val current = getOrNull<GroupChatUiState.Normal>() ?: return
+        current.copy(
             agentState = mAgentPanelState,
-            conversationState = ui.conversationState.copy(
+            conversationState = current.conversationState.copy(
                 generationState = GroupChatGenerationState.Generating(
                     speakerName = speakerName,
                     current = 1,
@@ -2127,6 +2129,7 @@ class GroupChatViewModel :
                 }
             }
             clearReplyRetry()
+            clearEditingForGeneration()
             // 若有用户输入则持久化一条 User 消息；保护只属于本次选出的角色。
             suspend fun startReply(triggerId: Long?) = launchGeneration(
                 sessionId = sessionId, speakers = speakers, triggerUserMessageId = triggerId,
@@ -2180,6 +2183,7 @@ class GroupChatViewModel :
             !saveSettingsDraft(state, page = GroupChatPage.Conversation)
         ) return
         clearReplyRetry()
+        clearEditingForGeneration()
         val current = getOrNull<GroupChatUiState.Normal>() ?: return
         val output = ImpersonationOutput.fromKey(AppModel.impersonationOutput)
         val draft =
@@ -2349,6 +2353,7 @@ class GroupChatViewModel :
             sessionId = sessionId, source = GroupChatMessage.Source.User,
             content = content, speakerCharacterId = null, speakerNameSnapshot = userName,
             worldInfoStateJson = prepared.result.worldInfoStateJson,
+            replaceWaiting = true,
             scripts = prepared.scripts,
         )
         return true
@@ -2813,6 +2818,7 @@ class GroupChatViewModel :
      */
     @UiIntentObserver(GroupChatUiIntent.ConfirmSessionLorebookSelection::class)
     private suspend fun onConfirmSessionLorebookSelection() {
+        if (mIsGenerating) return
         val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
         val dialogState = uiState.dialogState as? GroupChatDialogState.SessionLorebook ?: return
         // 提交前剔除已经被删除的条目 ID，再一次性覆盖群聊会话配置。
@@ -3189,11 +3195,11 @@ class GroupChatViewModel :
      */
     @UiIntentObserver(GroupChatUiIntent.SaveEditingMessage::class)
     private suspend fun onSaveEditingMessage() {
+        if (mIsGenerating) return
         if (mImageCoordinator.state.loadState.isBusy) return
         try {
             val uiState = getOrNull<GroupChatUiState.Normal>() ?: return
             val messageId = uiState.conversationState.editingMessageId ?: return
-            if (mImageCoordinator.state.loadState.isBusy || (uiState.conversationState.editingMessageDraft.isBlank() && mImageCoordinator.state.editing.isEmpty())) return
             val data = mMessageDisplayContext ?: return
             val message = mGroupChatRepository.getMessageById(messageId)
                 ?.takeIf { it.sessionId == uiState.sessionId } ?: return
@@ -3216,6 +3222,10 @@ class GroupChatViewModel :
                             )
                         }
                 }
+                // 恢复分离的思考块后再判断，保留纯图与仅含思考块的消息。
+                if (content.isBlank() && finalInputs.isEmpty()) {
+                    throw MessageEditPolicy.EmptyMessage(filtered = rewrittenDraft.isNotBlank())
+                }
                 mGroupChatRepository.editMessageWithImages(
                     uiState.sessionId,
                     messageId,
@@ -3225,6 +3235,10 @@ class GroupChatViewModel :
             }
             // 退出编辑状态并刷新 UI
             refreshState(editingMessageId = null, editingMessageDraft = "")
+        } catch (error: MessageEditPolicy.EmptyMessage) {
+            val prompt =
+                if (error.filtered) R.string.group_chat_input_filtered else R.string.chat_message_empty
+            AppViewEvent.PopupToastMessageByResId(prompt).tryEmit()
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             val failure = error.toGenerationFailurePresentation(
@@ -3232,6 +3246,12 @@ class GroupChatViewModel :
             )
             failure?.let { AppViewEvent.PopupToastMessage(it.message).tryEmit() }
         }
+    }
+
+    /** 生成接管会话时同步释放编辑附件，保留新消息输入框的独立草稿。 */
+    private suspend fun clearEditingForGeneration() {
+        val current = getOrNull<GroupChatUiState.Normal>() ?: return
+        if (current.conversationState.editingMessageId != null) onCancelEditingMessage()
     }
 
     /**
@@ -3320,7 +3340,8 @@ class GroupChatViewModel :
             presentGenerationFailure(uiState.sessionId, error, R.string.regenerate_failed)
             return
         }
-        // 切换 UI 为生成中状态
+        // 先释放编辑区暂存附件，刷新后将无法通过编辑消息 ID 判断是否需要清理。
+        clearEditingForGeneration()
         refreshState(
             editingMessageId = null,
             editingMessageDraft = "",
@@ -3621,6 +3642,7 @@ class GroupChatViewModel :
             presentGenerationFailure(sessionId, error, R.string.generation_failed)
             return
         }
+        if (!fromSend) clearEditingForGeneration()
         mGenerationJob = viewModelScope.launch {
             runCatching {
                 if (fromSend) {
@@ -4849,8 +4871,6 @@ class GroupChatViewModel :
     private companion object {
         /** 内存预览不占用数据库的正数消息 ID。 */
         const val PREVIEW_USER_MESSAGE_ID = -1L
-
-        /** 自动群聊模式下，两轮生成之间的短暂缓冲延时（毫秒）。 */
 
         /** 群聊页面首次和后续向前加载的单页消息数量。 */
         const val MESSAGE_PAGE_SIZE = 50

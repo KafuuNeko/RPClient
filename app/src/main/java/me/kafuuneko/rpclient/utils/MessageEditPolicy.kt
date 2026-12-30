@@ -2,6 +2,9 @@ package me.kafuuneko.rpclient.utils
 
 /** 单次消息编辑使用固定偏好，避免编辑期间更改设置导致思考链丢失或重复。 */
 class MessageEditPolicy(private val mSeparateThinkBlocks: Boolean = true) {
+    /** 中止空消息提交，使附件协调器保留编辑会话和草稿。 */
+    class EmptyMessage(val filtered: Boolean) : IllegalArgumentException("Empty edited message")
+
     companion object {
         private const val OPEN_TAG = "<think>"
         private const val CLOSE_TAG = "</think>"

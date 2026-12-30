@@ -41,6 +41,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAvailabilityState
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideData
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
+import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
@@ -53,6 +54,69 @@ import org.junit.Test
 
 /** 公网地址、结构化映射与分页边界的算法回归，不验证简单字段传递。 */
 class HttpToolBoundaryTest {
+    /** 解码后才出现的凭据不能进入预览、模型或截断错误提示。 */
+    @Test
+    fun rejectsDecodedSecretsOnlyInProjectedOutput() {
+        val mapping =
+            HttpToolMapping(responsePath = "/rows", nextCursorPath = "/next", errorPath = "/error")
+
+        fun mapped(json: String, secret: String = "a/b") = HttpToolResultCodec.map(
+            payload = ToolHttpPayload(json, "application/json"),
+            mapping = mapping,
+            offset = 0,
+            secret = secret,
+        )
+        // 错误正文故意让凭据跨过截断边界。
+        for (json in listOf(
+            """{"rows":[{"value":["a\/b"]}]}""",
+            """{"rows":[{"a\/b":1}]}""",
+            """{"rows":[],"next":"a\/b"}""",
+            """{"rows":[],"next":{"a\/b":1}}""",
+            """{"error":"${"x".repeat(199)}a\/b"}""",
+        )) {
+            val result = mapped(json) as ToolResult.RecoverableError
+            assertEquals(ToolErrorCode.HTTP_INVALID_RESPONSE, result.code)
+            assertEquals(null, result.hint)
+        }
+        // 未投影字段和本地固定键不参与匹配。
+        assertTrue(mapped("""{"rows":[],"ignored":"a\/b"}""") is ToolResult.Success)
+        assertTrue(mapped("""{"rows":[]}""", "untrusted") is ToolResult.Success)
+    }
+
+    /** 投影键和本地偏移不来自远端，嵌套的远端对象键仍可能回显凭据。 */
+    @Test
+    fun checksRemoteKeysBelowProjectionWithoutMatchingLocalPagination() {
+        fun projected(rows: String) = HttpToolResultCodec.map(
+            payload = ToolHttpPayload(rows, "application/json"),
+            mapping = HttpToolMapping(fields = mapOf("field20" to "/data")),
+            offset = 0,
+            secret = "20",
+        )
+        // 本地投影名与下一页偏移都包含短数字凭据。
+        val rows = List(21) { """{"data":"safe"}""" }.joinToString(prefix = "[", postfix = "]")
+        val page = projected(rows) as ToolResult.Success
+        assertEquals("20", page.nextCursor)
+        val nested = projected("""[{"data":[{"\u0032\u0030":1}]}]""") as ToolResult.RecoverableError
+        assertEquals(ToolErrorCode.HTTP_INVALID_RESPONSE, nested.code)
+        assertEquals(null, nested.hint)
+    }
+
+    /** 显式 JSON 空值在编辑和导出时均须保留，未设置的可选配置仍然省略。 */
+    @Test
+    fun literalNullSurvivesConfigurationRoundTrip() {
+        val body = ToolConfigCodec.parse("""{"optional":null}""")
+        val tool = ToolDefinition(
+            id = UUID.randomUUID().toString(), name = "fixture", description = "test",
+            parametersJson = """{"type":"object"}""",
+            mappingJson = HttpToolConfigCodec.encode(HttpToolMapping(body = body)),
+        )
+        val export = ToolConfigCodec.export(emptyList(), listOf(tool), emptyMap())
+        val row = ToolConfigCodec.parse(export).getAsJsonArray("tools").single().asJsonObject
+        assertFalse(row.has("connectionId"))
+        assertEquals(body, row.getAsJsonObject("mapping").getAsJsonObject("body"))
+        assertEquals(body, ToolConfigCodec.parse(ToolConfigCodec.pretty(body)))
+    }
+
     @Test
     fun unresolvedSystemProxyConnectsToValidatedAddressWhileKeepingOriginalHost() = runBlocking {
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { listener ->
@@ -221,6 +285,7 @@ class HttpToolBoundaryTest {
         listOf(
             """{"url":"https://example.com?api_key=secret"}""",
             """{"headers":{"Authorization":"Bearer secret"}}""",
+            """{"headers":{"X-Mode":"one","x-mode":"two"}}""",
             """{"headers":{"Host":"other.example"}}""",
             """{"query":{"access_token":"secret"}}""",
             """{"maxResponseBytes":2097153}""",

@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.feature.mcpsettings.presentation
 
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpSecretEditMode
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpTransportType
 
 /**
@@ -20,7 +21,8 @@ sealed interface McpSettingsUiIntent {
     data object CreateServer : McpSettingsUiIntent
     data class EditServer(val serverId: String) : McpSettingsUiIntent
     data class ChangeEditorName(val value: String) : McpSettingsUiIntent
-    data class ChangeEditorUrl(val value: String) : McpSettingsUiIntent
+    class ChangeEditorUrl(val value: String) : McpSettingsUiIntent
+    data class ChangeQueryMode(val mode: McpSecretEditMode) : McpSettingsUiIntent
     data class SelectEditorTransport(val transport: McpTransportType) : McpSettingsUiIntent
     data object StartReplaceBearer : McpSettingsUiIntent
     data object ClearBearer : McpSettingsUiIntent
@@ -29,6 +31,7 @@ sealed interface McpSettingsUiIntent {
     data object ClearHeaders : McpSettingsUiIntent
     data object KeepExistingHeaders : McpSettingsUiIntent
     class SaveEditor(
+        val url: String,
         val bearerValue: String,
         val customHeaders: List<Pair<String, String>>,
     ) : McpSettingsUiIntent

@@ -64,7 +64,7 @@ object SceneStateCodec {
     fun apply(raw: String, changes: List<SceneStateChange>): String {
         require(changes.size in 1..100) { "Invalid scene change count" }
         val value = AgentJson.parse(normalize(raw)).asJsonObject
-        changes.forEach { change ->
+        changes.forEach changeLoop@{ change ->
             require(
                 change.path.size in 1..5 && change.path.first() in mDomains && change.path.all(
                     ::validKey
@@ -73,6 +73,7 @@ object SceneStateCodec {
             var parent = value
             // 只创建缺失的对象分组，不隐式把已有标量变成对象。
             change.path.dropLast(1).forEach { key ->
+                if (!parent.has(key) && change.value == null) return@changeLoop
                 if (!parent.has(key)) parent.add(key, JsonObject())
                 require(parent[key].isJsonObject) { "Scene change crosses a scalar" }
                 parent = parent.getAsJsonObject(key)

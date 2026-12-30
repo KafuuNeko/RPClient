@@ -1,15 +1,56 @@
 package me.kafuuneko.rpclient.libs.agent
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateCodec
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.sceneResult
+import me.kafuuneko.rpclient.utils.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /** 验证剧情增量不能把受约束的固定域退化为任意整段 JSON。 */
 class SceneStateCodecTest {
+    /** 删除不存在的父路径不创建空组，不放宽标量穿越限制或跳过后续变更。 */
+    @Test
+    fun deletingMissingNestedValueDoesNotCreateParents() {
+        val deletion = SceneStateChange(listOf("custom", "weather", "wind"), null)
+        val next = SceneStateChange(listOf("location"), JsonPrimitive("port"))
+        assertEquals("""{"location":"port"}""", SceneStateCodec.apply("{}", listOf(deletion, next)))
+        assertThrows(IllegalArgumentException::class.java) {
+            SceneStateCodec.apply("""{"custom":{"weather":"sunny"}}""", listOf(deletion))
+        }
+    }
+
+    /** 小场景保持对象协议，长场景的续页可按稳定顺序无损拼回。 */
+    @Test
+    fun scenePagesKeepRevisionProposalsAndCanonicalText() {
+        val snapshot = jsonObject("revision" to 7L, "state" to JsonObject(), "proposed" to true)
+        assertEquals(snapshot, snapshot.sceneResult(null).data)
+        assertEquals("{}", snapshot.sceneResult(0).data["text"].asString)
+        // 逆序写入并跨页拼接，确保按规范键序返回。
+        val fields = JsonObject().apply {
+            for (i in 39 downTo 0) addProperty("field$i", "🍵".repeat(200))
+        }
+        val state = jsonObject("custom" to fields)
+        snapshot.add("state", state)
+        var offset: Int? = null
+        val text = StringBuilder()
+        do {
+            val page = snapshot.sceneResult(offset)
+            ToolResultCodec.encode(page)
+            assertEquals(text.length, page.textOffset)
+            assertEquals(7L, page.data["revision"].asLong)
+            assertEquals(true, page.data["proposed"].asBoolean)
+            text.append(page.data["text"].asString)
+            offset = page.nextOffset
+        } while (offset != null)
+        assertEquals(AgentJson.canonical(state), text.toString())
+    }
+
     /** 多项更新只改变选定路径并保留其他分组。 */
     @Test
     fun appliesTypedChangesWithoutReplacingOtherDomains() {

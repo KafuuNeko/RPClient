@@ -17,5 +17,5 @@ class GetSceneStateTool(config: EffectiveToolConfig, private val mScene: SceneSt
      * @return 带乐观修订号的剧情预览。
      */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult =
-        ToolResult.Success(mScene.scene(context))
+        mScene.scene(context).sceneResult(arguments["offset"]?.asInt)
 }

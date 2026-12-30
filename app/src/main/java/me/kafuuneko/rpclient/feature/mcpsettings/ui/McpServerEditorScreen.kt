@@ -85,6 +85,7 @@ internal fun McpServerEditorScreen(
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
     // 敏感认证输入仅存活于当前组合实例，离开编辑页即释放。
+    var urlInput by remember(state.existingId) { mutableStateOf(state.url) }
     var bearerInput by remember(state.existingId) { mutableStateOf("") }
     var bearerVisible by remember(state.existingId) { mutableStateOf(value = false) }
     var headerRows by remember(state.existingId) {
@@ -99,14 +100,12 @@ internal fun McpServerEditorScreen(
     LaunchedEffect(key1 = state.validationError, key2 = busy) {
         if (!busy && state.validationError != null) listState.scrollToItem(0)
     }
-    val canSave = !busy && state.name.isNotBlank() && state.url.isNotBlank()
+    val canSave = !busy && state.name.isNotBlank() && urlInput.isNotBlank()
     val submitSave = {
-        val nonEmptyHeaders = headerRows
-            .filter { (key, value) -> key.isNotBlank() || value.isNotBlank() }
-            .map { (key, value) -> key.trim() to value }
         McpSettingsUiIntent.SaveEditor(
+            url = urlInput,
             bearerValue = bearerInput,
-            customHeaders = nonEmptyHeaders,
+            customHeaders = headerRows,
         ).emit()
     }
 
@@ -166,6 +165,11 @@ internal fun McpServerEditorScreen(
             item(key = "editor-basic") {
                 EditorBasicPanel(
                     state = state,
+                    urlInput = urlInput,
+                    onUrlChange = { text ->
+                        urlInput = text
+                        McpSettingsUiIntent.ChangeEditorUrl(text).emit()
+                    },
                     busy = busy,
                     emit = emit,
                 )
@@ -195,6 +199,8 @@ internal fun McpServerEditorScreen(
 @Composable
 private fun EditorBasicPanel(
     state: McpSettingsPageState.Editor,
+    urlInput: String,
+    onUrlChange: (String) -> Unit,
     busy: Boolean,
     emit: McpSettingsUiIntent.() -> Unit,
 ) {
@@ -257,8 +263,8 @@ private fun EditorBasicPanel(
 
         // 切换协议时保留用户填写的地址，示例只作占位提示。
         PageOutlinedTextField(
-            value = state.url,
-            onValueChange = { text -> McpSettingsUiIntent.ChangeEditorUrl(text).emit() },
+            value = urlInput,
+            onValueChange = onUrlChange,
             label = { Text(stringResource(R.string.mcp_server_url_label)) },
             placeholder = { Text(urlPlaceholder) },
             singleLine = true,
@@ -268,6 +274,46 @@ private fun EditorBasicPanel(
                 .fillMaxWidth()
                 .generalContentBackground(shape = RoundedCornerShape(12.dp), hasLabel = true),
         )
+        if (state.hasExistingQuery) {
+            QueryModeControls(mode = state.queryMode, busy = busy) { mode ->
+                // 显式撤销替换时一并丢弃临时参数，页面重建后也可恢复为保留模式。
+                if (mode == McpSecretEditMode.KeepExisting) onUrlChange(state.url)
+                McpSettingsUiIntent.ChangeQueryMode(mode).emit()
+            }
+        }
+    }
+}
+
+/** 只展示查询参数是否存在，替换时由用户在地址栏提供新值。 */
+@Composable
+private fun QueryModeControls(
+    mode: McpSecretEditMode,
+    busy: Boolean,
+    onModeChange: (McpSecretEditMode) -> Unit,
+) {
+    val hint = when (mode) {
+        McpSecretEditMode.KeepExisting -> R.string.mcp_query_keep
+        McpSecretEditMode.Replace -> R.string.mcp_error_empty_query_replacement
+        McpSecretEditMode.Clear -> R.string.mcp_query_clear
+    }
+    Text(text = stringResource(hint), style = MaterialTheme.typography.bodySmall)
+    // 替换和清除均可在保存前撤销。
+    Row {
+        if (mode == McpSecretEditMode.KeepExisting) {
+            TextButton(
+                onClick = { onModeChange(McpSecretEditMode.Replace) },
+                enabled = !busy,
+            ) { Text(text = stringResource(R.string.credential_replace)) }
+            TextButton(
+                onClick = { onModeChange(McpSecretEditMode.Clear) },
+                enabled = !busy,
+            ) { Text(text = stringResource(R.string.credential_clear)) }
+        } else {
+            TextButton(
+                onClick = { onModeChange(McpSecretEditMode.KeepExisting) },
+                enabled = !busy,
+            ) { Text(text = stringResource(R.string.credential_undo_change)) }
+        }
     }
 }
 
@@ -467,7 +513,7 @@ private fun BearerCredentialSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.mcp_api_key_keep_hint),
+                    text = stringResource(R.string.mcp_error_empty_bearer_replacement),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),

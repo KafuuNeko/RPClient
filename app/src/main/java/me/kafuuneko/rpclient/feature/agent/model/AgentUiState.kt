@@ -199,6 +199,14 @@ enum class AgentQuestionKind {
     ExternalReadConfirmation,
 }
 
+/** 提升记忆的确认摘要，人设为空表示不限人设。 */
+data class AgentPromotionItem(
+    val target: String,
+    val persona: String?,
+    val excerpt: String,
+    val truncatedLength: Int?,
+)
+
 /** 等待用户输入或写入/外发确认时的交互数据。 */
 data class AgentQuestionItem(
     val runId: String,
@@ -216,6 +224,7 @@ data class AgentQuestionItem(
     val parameterLines: List<Pair<String, String>> = emptyList(),
     val allowPublishToGroup: Boolean = false,
     val invocationId: String,
+    val promotion: AgentPromotionItem? = null,
 )
 
 /** Agent 控件只发送用户行为，持久化和权限收紧由协调器完成。 */

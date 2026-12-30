@@ -419,13 +419,16 @@ private fun CustomChatTopBar(
             }
             IconButton(
                 onClick = { ChatUiIntent.ShowSessionLoreDialog.emit() },
+                enabled = settingsEnabled,
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Book,
                     contentDescription = stringResource(R.string.session_world_book),
                     modifier = Modifier.size(20.dp),
-                    tint = if (sessionLoreDialogVisible) {
+                    tint = if (!settingsEnabled) {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                    } else if (sessionLoreDialogVisible) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)

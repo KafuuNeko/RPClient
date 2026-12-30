@@ -24,6 +24,9 @@ import me.kafuuneko.rpclient.createAppModules
 import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
 import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsEditor
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolHeadersMode
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
@@ -55,6 +58,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentToolHistory
 import me.kafuuneko.rpclient.libs.agent.runtime.ChatAgentRuntime
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentCheckpointCodec
@@ -141,6 +145,8 @@ import me.kafuuneko.rpclient.libs.room.entity.LorebookEntry
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
+import me.kafuuneko.rpclient.libs.room.model.SummaryDraftCommit
+import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
 import me.kafuuneko.rpclient.libs.room.repository.AgentAuthorizationException
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
@@ -250,6 +256,52 @@ class AgentRuntimeIntegrationTest {
         )
         mRuns.setEnabled(group, true)
         return group
+    }
+
+    /** 摘要去重、清理占位与实际提交的等待失效语义分离。 */
+    @Test
+    fun onlyCommittedChangesReplaceWaitingQuestions(): Unit = runBlocking {
+        val group = createAgentGroup()
+        AgentHttpServer { _, _ ->
+            AgentHttpServer.Reply(call("ask_user", jsonObject("question" to "Where?")))
+        }.use { server ->
+            val base = input(provider(server))
+            suspend fun ask(conversation: ConversationRef) {
+                val turn = base.copy(conversation = conversation, speakerName = "Alice")
+                assertTrue(runCatching { mManager.run(turn) }.exceptionOrNull() is AgentWaitingForUser)
+            }
+            // 相同摘要跳过写入，变更后必须在同一事务内撤销旧问题。
+            val unchanged =
+                SummaryDraftCommit(SummaryVersion(), SummaryVersion(), emptyList(), null)
+            val changed = unchanged.copy(summary = SummaryVersion(content = "New context"))
+            ask(mConversation)
+            ask(group)
+            mChats.saveSettings(mConversation.id, unchanged) { it }
+            mGroups.saveSettings(group.id, unchanged) { it }
+            assertNotNull(mManager.waiting(mConversation))
+            assertNotNull(mManager.waiting(group))
+            mChats.saveSettings(mConversation.id, changed) { it }
+            mGroups.saveSettings(group.id, changed) { it }
+            assertNull(mManager.waiting(mConversation))
+            assertNull(mManager.waiting(group))
+
+            // 空正文不影响等待，独立代写实际写入后才清理。
+            ask(mConversation)
+            ask(group)
+            suspend fun write(content: String) = mChats.commitGenerationResult(
+                sessionId = mConversation.id, messageId = null, source = ChatMessage.Source.User,
+                content = content, deleteEmptyPlaceholder = true, worldInfoStateJson = "{}",
+            )
+            write("")
+            assertNotNull(mManager.waiting(mConversation))
+            write("Go north")
+            assertNull(mManager.waiting(mConversation))
+            mGroups.createMessage(
+                sessionId = group.id, source = GroupChatMessage.Source.User, content = "Go west",
+                speakerCharacterId = null, speakerNameSnapshot = "User", replaceWaiting = true,
+            )
+            assertNull(mManager.waiting(group))
+        }
     }
 
     /** 单聊和群聊仅在消息实际变更并提交后撤销旧提问。 */
@@ -2793,6 +2845,8 @@ class AgentRuntimeIntegrationTest {
 
     @Test
     fun decliningConfirmationContinuesInCharacterWithoutApplyingThePromotion(): Unit = runBlocking {
+        // 另一张同名卡不属于当前单聊，提升确认仍需标出实际目标的编号。
+        mDatabase.getCharacterDao().insertOrReplace(character("Alice"))
         mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools("promote_memory_scope")) }
         val memories = get<MemoryRepository>()
         val entry = memories.save(MemoryTarget.Chat(mConversation.id), MemoryDraft("Likes tea."))
@@ -2808,6 +2862,10 @@ class AgentRuntimeIntegrationTest {
             val initial = input(provider(server))
             assertTrue(runCatching { mManager.run(initial) }.exceptionOrNull() is AgentWaitingForUser)
             val run = requireNotNull(mManager.waiting(mConversation))
+            assertEquals("Alice", run.result.details["targetName"].asString)
+            assertEquals(mCharacterId, run.result.details["targetId"].asLong)
+            assertFalse(run.result.details.has("personaId"))
+            assertFalse(run.result.details["truncated"].asBoolean)
             mManager.resume(conversation = mConversation, answer = "", confirmed = false)
             // 回放使用原调用的恢复结果，未获得批准的写入不会出现在最终提交里。
             val result = server.requests[1].getAsJsonArray("messages")
@@ -2820,6 +2878,8 @@ class AgentRuntimeIntegrationTest {
                 mChats.getLatestMessageBySessionId(mConversation.id)?.content
             )
             assertEquals(AgentRunState.Completed, mRuns.get(run.runId)?.state)
+            val history = AgentToolHistory.draft(mRuns.invocations(run.runId)) { it.length }
+            assertTrue(requireNotNull(history).content.contains("promote_memory_scope: Declined"))
             assertTrue(
                 memories.observeEntries(MemoryTarget.Character(mCharacterId)).first().isEmpty()
             )
@@ -3347,6 +3407,7 @@ class AgentRuntimeIntegrationTest {
                 mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools()) }
                 description = "Updated map contract"
                 val enabled = repo.listings().single().connection
+                val previousRevision = repo.summaries().single().catalogRevision
                 repo.refresh(enabled)
                 val changed = repo.tools().single().definition
                 assertEquals(tool.toolId, changed.toolId)
@@ -3360,7 +3421,23 @@ class AgentRuntimeIntegrationTest {
                     assertFalse(model.requests.first().toString().contains(tool.name))
                 }
                 // 手动核准当前目录后，无需关闭重开即可恢复进入模型请求。
-                repo.approveCatalogById(enabled.id)
+                val stale = runCatching {
+                    repo.approveCatalogById(
+                        enabled.id,
+                        previousRevision
+                    )
+                }.exceptionOrNull()
+                assertEquals(McpErrorCode.CatalogChanged, (stale as McpException).code)
+                val staleEnable = runCatching {
+                    repo.setEnabled(
+                        id = enabled.id,
+                        enabled = true,
+                        expectedCatalogRevision = previousRevision
+                    )
+                }.exceptionOrNull()
+                assertEquals(McpErrorCode.CatalogChanged, (staleEnable as McpException).code)
+                assertTrue(repo.summaries().single().hasPendingReview)
+                repo.approveCatalogById(enabled.id, pendingSummary.catalogRevision)
                 val approvedSummary = repo.summaries().single()
                 assertFalse(approvedSummary.hasPendingReview)
                 assertEquals(0, approvedSummary.unapprovedToolCount)
@@ -4005,6 +4082,66 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 保留模式不改变已有请求头和毫秒超时，替换中断及重复键均不得覆盖原配置。 */
+    @Test
+    fun httpEditorPreservesConnectionUntilExplicitChanges(): Unit = runBlocking {
+        val repo = get<ToolConfigRepository>()
+        val editor = get<ToolSettingsEditor>()
+        val config = HttpToolConnection(
+            url = "https://example.org/a",
+            headers = mapOf("X-Mode" to "saved"),
+            timeoutMillis = 1501L,
+        )
+        val row =
+            ToolConnection(UUID.randomUUID().toString(), "Test", HttpToolConfigCodec.encode(config))
+        repo.save(row)
+        suspend fun saved() =
+            HttpToolConfigCodec.connection(requireNotNull(repo.connection(row.id)).configJson)
+        try {
+            // 仅改名时，界面只展示头名和整数秒，重新保存仍应无损。
+            val draft = editor.buildConnectionEditor(row, ToolSettingsEditorMode.Edit)
+                .copy(name = "Renamed")
+            editor.saveConnectionDraft(draft, emptyList())
+            assertEquals(config, saved())
+            suspend fun reject(code: String, submit: suspend () -> Unit) {
+                val error =
+                    runCatching { submit() }.exceptionOrNull() as ToolConfigValidationException
+                assertEquals(code, error.code)
+            }
+            // 敏感输入重建丢失、同名请求头和重复参数都要在提交前阻断。
+            val replace = draft.copy(headersMode = ToolHeadersMode.Replace)
+            reject(ToolErrorCode.EMPTY_HEADER_REPLACEMENT) {
+                editor.saveConnectionDraft(
+                    replace,
+                    emptyList()
+                )
+            }
+            val rows = listOf(KeyValueDraft("X-Key", "a"), KeyValueDraft(" X-Key ", "b"))
+            reject(ToolErrorCode.INVALID_HEADERS) {
+                editor.saveConnectionDraft(replace, rows.take(1) + KeyValueDraft("x-key", "b"))
+            }
+            reject(ToolErrorCode.INVALID_MAPPING) {
+                editor.saveConnectionDraft(draft.copy(queryParams = rows), emptyList())
+            }
+            val tool = editor.buildToolEditor(repo.template(false), ToolSettingsEditorMode.Create)
+            reject(ToolErrorCode.INVALID_MAPPING) { editor.toolDraft(tool.copy(fields = rows)) }
+            assertEquals(config, saved())
+
+            // 显式清除与编辑秒数后才改写这两个字段。
+            editor.saveConnectionDraft(
+                draft.copy(
+                    headersMode = ToolHeadersMode.Clear,
+                    timeoutSeconds = "2",
+                    timeoutEdited = true
+                ),
+                emptyList(),
+            )
+            assertEquals(config.copy(headers = emptyMap(), timeoutMillis = 2000L), saved())
+        } finally {
+            repo.deleteConnection(row.id)
+        }
+    }
+
     /** 编辑地址只能在同源路径间沿用旧凭据和请求头，跨端口也要重新绑定。 */
     @Test
     fun httpEditRequiresRebindingAcrossOrigins(): Unit = runBlocking {
@@ -4042,6 +4179,67 @@ class AgentRuntimeIntegrationTest {
         assertTrue(saved.headers.isEmpty())
     }
 
+    /** 纯改名保留原始绑定，查询凭据既不能回填，也不能隐式转发到新来源。 */
+    @Test
+    fun mcpQueryIsHiddenAndBoundToOrigin(): Unit = runBlocking {
+        val repo = get<McpRepository>()
+        val input = McpServerSaveInput(
+            existingId = null, name = "Test", url = "https://A.example.org:443/mcp?filter=a%2Fb",
+            transport = McpTransportType.StreamableHttp,
+            bearerMode = McpSecretEditMode.Replace, bearerValue = "",
+            headersMode = McpSecretEditMode.Replace, customHeaders = emptyList(),
+        )
+        val id = repo.saveServer(input)
+        try {
+            // 规范化显示地址与原始密文拼写不同，纯改名仍需保持凭据修订。
+            val meta = requireNotNull(repo.editorMeta(id))
+            assertEquals("https://a.example.org/mcp", meta.url)
+            assertTrue(meta.hasExistingQuery)
+            val ref = repo.listings().single().connection.credentialRef
+            val edit = input.copy(existingId = id, name = "Renamed", url = "  ${meta.url}  ")
+            repo.saveServer(edit)
+            assertEquals(ref, repo.listings().single().connection.credentialRef)
+            suspend fun reject(draft: McpServerSaveInput, expected: McpErrorCode) {
+                val error = runCatching { repo.saveServer(draft) }.exceptionOrNull() as McpException
+                assertEquals(expected, error.code)
+            }
+            // 未明确选择替换或清除时不能丢弃输入，也不能跨源保留旧参数。
+            reject(edit.copy(url = meta.url + "?new=1"), McpErrorCode.QueryModeRequired)
+            reject(edit.copy(url = "https://b.example.org/mcp"), McpErrorCode.OriginChanged)
+            reject(
+                edit.copy(queryMode = McpSecretEditMode.Replace),
+                McpErrorCode.EmptyQueryReplacement
+            )
+            repo.saveServer(
+                edit.copy(
+                    queryMode = McpSecretEditMode.Replace,
+                    url = meta.url + "?new=1"
+                )
+            )
+            assertTrue(requireNotNull(repo.editorMeta(id)).hasExistingQuery)
+            repo.saveServer(
+                edit.copy(
+                    queryMode = McpSecretEditMode.Clear,
+                    url = input.url.substringBefore('?')
+                )
+            )
+            val cleared = requireNotNull(repo.editorMeta(id))
+            assertFalse(cleared.hasExistingQuery)
+            // 没有旧查询串时默认允许输入参数，纯改名也不能改变原绑定。
+            val clearedRef = repo.listings().single().connection.credentialRef
+            repo.saveServer(
+                edit.copy(
+                    name = "Again",
+                    url = cleared.url,
+                    queryMode = McpSecretEditMode.Replace
+                )
+            )
+            assertEquals(clearedRef, repo.listings().single().connection.credentialRef)
+        } finally {
+            repo.deleteById(id)
+        }
+    }
+
     /** MCP 编辑器的保留模式不能把任意一类旧密文带到新主机。 */
     @Test
     fun mcpEditRequiresRebindingAcrossOrigins(): Unit = runBlocking {
@@ -4063,6 +4261,15 @@ class AgentRuntimeIntegrationTest {
             )
             repo.saveServer(edit)
             // 页面重建可保留替换模式却丢失输入，空替换不能冒充显式清除。
+            val bearerError = runCatching {
+                repo.saveServer(
+                    edit.copy(
+                        bearerMode = McpSecretEditMode.Replace,
+                        bearerValue = " "
+                    )
+                )
+            }.exceptionOrNull() as McpException
+            assertEquals(McpErrorCode.EmptyBearerReplacement, bearerError.code)
             val emptyReplacement =
                 edit.copy(headersMode = McpSecretEditMode.Replace, customHeaders = emptyList())
             val emptyError =

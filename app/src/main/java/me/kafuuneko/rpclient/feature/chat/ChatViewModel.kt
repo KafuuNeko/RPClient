@@ -92,6 +92,8 @@ import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.llm.GenerationFailure
+import me.kafuuneko.rpclient.libs.llm.ImageRequestException
+import me.kafuuneko.rpclient.libs.llm.ImageRequestFailure
 import me.kafuuneko.rpclient.libs.llm.ImageInputCapabilityResolver
 import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
 import me.kafuuneko.rpclient.libs.llm.LLMProviderSelectionResolver
@@ -392,6 +394,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         mRetryTarget = null
         val task = runCatching { start() }
         currentCoroutineContext().ensureActive()
+        clearEditingForGeneration()
         val ui = getOrNull<ChatUiState.Normal>() ?: return
         mLastGenerationUsedAgent = true
         mHasForegroundAgentFailureDialog = false
@@ -514,13 +517,24 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         templates: PromptTemplateSnapshot? = null,
         page: ChatPage = ChatPage.Conversation,
     ) {
-        // 页面只负责等待结果，离开页面不能连带取消已接管的后台回复。
-        val agent = runCatching {
-            if (target.generationMode.usesCharacterReplyTask()) {
+        // 只有通过能力校验的新请求才能撤销旧提问，预检失败时不闪现请求中。
+        val agent = try {
+            val enabled = if (target.generationMode.usesCharacterReplyTask()) {
+                val supported = checkCharacterToolSupportIfEnabled(
+                    sessionId = target.sessionId,
+                    triggerUserMessageId = target.triggerUserMessageId,
+                )
                 mAgentCoordinator.replaceWaiting(ConversationRef.Single(target.sessionId))
-            }
-            startAgentReply(target, templates)
+                supported
+            } else false
+            startAgentReply(target, templates, enabled = enabled)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            presentGenerationFailure(target.sessionId, error, target.fallbackFailureResId())
+            return
         }
+        clearEditingForGeneration()
         val current = getOrNull<ChatUiState.Normal>() ?: return
         mHasForegroundAgentFailureDialog = false
         current.copy(
@@ -528,14 +542,47 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             conversationState = current.conversationState.copy(generationState = ChatGenerationState.Requesting),
         ).setup()
         mGenerationJob = viewModelScope.launch {
-            runCatching {
-                val built = executeReply(target, agent.getOrThrow(), templates)
+            try {
+                val built = executeReply(target, agent, templates)
                 clearReplyRetry()
                 maybeAutoSummarize(target.sessionId, built.templates, built.persona)
-            }.onFailure { error ->
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 presentGenerationFailure(target.sessionId, error, target.fallbackFailureResId())
             }
         }
+    }
+
+    /**
+     * 发送和接话在提交前按会话实际模型检查工具与原图能力。
+     * @param sessionId 当前会话。
+     * @param triggerUserMessageId 历史中受保护的触发消息。
+     * @param hasDraftImages 新发送的草稿是否含图。
+     * @return 本次是否启用 Agent。
+     */
+    private suspend fun checkCharacterToolSupportIfEnabled(
+        sessionId: Long,
+        triggerUserMessageId: Long? = null,
+        hasDraftImages: Boolean = false,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val session = requireNotNull(mChatRepository.getSessionById(sessionId))
+        // 原图只检查本轮触发消息，历史附件继续由请求构建器按预算处理。
+        val needsImages =
+            !AppModel.imageCaptionEnabled && (hasDraftImages || triggerUserMessageId?.let { id ->
+                if (mChatRepository.getMessageById(id)?.sessionId != sessionId) {
+                    throw ImageRequestException(ImageRequestFailure.Missing)
+                }
+                mChatRepository.getMessagesWithImages(listOf(id)).any { it.images.isNotEmpty() }
+            } == true)
+        if (session.agentEnabled || needsImages) {
+            val character =
+                requireNotNull(mCharacterRepository.getCharacterById(session.characterId))
+            val config = mProviderSelectionResolver.requireCharacterProvider(character).toConfig()
+            if (session.agentEnabled) mToolCapabilities.requireSupported(config)
+            if (needsImages) mImageCapabilities.requireImages(config)
+        }
+        session.agentEnabled
     }
 
     /** 将符合条件的回复交给应用作用域，普通回复继续由页面处理。 */
@@ -1408,32 +1455,22 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         mGenerationJob = viewModelScope.launch {
             var committed = false
             runCatching {
-                val agentEnabled = mChatRepository.getSessionById(sessionId)?.agentEnabled == true
-                if (agentEnabled) {
-                    val character =
-                        requireNotNull(mCharacterRepository.getCharacterById(uiState.character.id))
-                    mToolCapabilities.requireSupported(
-                        mProviderSelectionResolver.requireCharacterProvider(
-                            character
-                        ).toConfig()
-                    )
-                }
+                val agentEnabled = checkCharacterToolSupportIfEnabled(
+                    sessionId = sessionId,
+                    hasDraftImages = images.isNotEmpty(),
+                )
                 // 在任何输入转换之前固定身份，读取失败也走发送流程的错误处理。
                 val persona = mPersonas.resolveChat(sessionId) ?: return@runCatching
-                // 已知不支持时保留草稿，防止先清空输入后才发现模型能力不足。
-                if (images.isNotEmpty() && !AppModel.imageCaptionEnabled) {
-                    val character = mCharacterRepository.getCharacterById(uiState.character.id)
-                        ?: return@runCatching
-                    mImageCapabilities.requireImages(
-                        mProviderSelectionResolver.requireCharacterProvider(
-                            character
-                        ).toConfig()
-                    )
-                }
                 // 执行用户输入端 Source 正则
                 val input = withContext(Dispatchers.IO) {
                     applyUserRegex(sessionId, rawInput, personaOverride = persona)
                 }
+                if (rawInput.isNotBlank() && input.isBlank() && images.isEmpty()) {
+                    AppViewEvent.PopupToastMessageByResId(R.string.group_chat_input_filtered)
+                        .tryEmit()
+                    return@launch
+                }
+                clearEditingForGeneration()
                 // 将用户消息写入数据库，压缩引起的新增图片哈希变化同步改写到正文引用中
                 val (target, agent) = mImageCoordinator.submitWithRewrites { finalInputs, hashRewrites ->
                     val finalContent = MarkdownImageUri.rewriteLocalHashes(input, hashRewrites)
@@ -1496,7 +1533,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         if (!isStateOf<ChatUiState.Normal>()) return
         val sessionId = mSessionId ?: return
         mHasForegroundAgentFailureDialog = false
-        if (!cancelActiveGeneration()) return
+        if (!cancelActiveGeneration()) {
+            val current = getOrNull<ChatUiState.Normal>() ?: return
+            if (current.conversationState.generationState == ChatGenerationState.Idle) return
+        }
         refreshUiState(sessionId = sessionId, generationState = ChatGenerationState.Idle)
     }
 
@@ -1586,6 +1626,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         mWritingReasoning = ""
         val token = Any()
         mActiveWritingToken = token
+        clearEditingForGeneration()
         val current = getOrNull<ChatUiState.Normal>() ?: return
         mHasForegroundAgentFailureDialog = false
         current.copy(
@@ -1621,6 +1662,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     userWritingDraft = originalDraft
                 )
             }
+            mLastGenerationUsedAgent = false
             recordPromptInspection(built.inspection)
             mGenerationActivities.withActivity(ConversationRef.Single(sessionId)) {
                 mWritingRuntime.generate(
@@ -1773,6 +1815,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     /** 打开当前会话的世界书快捷管理对话框。 */
     @UiIntentObserver(ChatUiIntent.ShowSessionLoreDialog::class)
     private fun onShowSessionLoreDialog() {
+        if (mIsGenerating) return
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         if (uiState.dialogState.isBlocking() || mSummaryJob?.isActive == true) return
         val groups = uiState.lorebookState.groups
@@ -2087,6 +2130,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      */
     @UiIntentObserver(ChatUiIntent.ConfirmSessionLorebookSelection::class)
     private suspend fun onConfirmSessionLorebookSelection() {
+        if (mIsGenerating) return
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val dialogState = uiState.dialogState as? ChatDialogState.SessionLorebook ?: return
         val sessionId = mSessionId ?: return
@@ -2883,6 +2927,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      */
     @UiIntentObserver(ChatUiIntent.StartEditMessage::class)
     private suspend fun onStartEditMessage(intent: ChatUiIntent.StartEditMessage) {
+        if (mIsGenerating) return
         if (mImageCoordinator.state.loadState.isSubmitting) return
         val uiState = getOrNull<ChatUiState.Normal>() ?: return
         val message = uiState.conversationState.messages
@@ -2934,6 +2979,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
      */
     @UiIntentObserver(ChatUiIntent.SaveEditingMessage::class)
     private suspend fun onSaveEditingMessage() {
+        if (mIsGenerating) return
         if (mImageCoordinator.state.loadState.isBusy) return
         try {
             val uiState = getOrNull<ChatUiState.Normal>() ?: return
@@ -2971,6 +3017,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                             )
                         }
                 }
+                // 恢复分离的思考块后再判断，保留纯图与仅含思考块的消息。
+                if (content.isBlank() && finalInputs.isEmpty()) {
+                    throw MessageEditPolicy.EmptyMessage(filtered = rewrittenDraft.isNotBlank())
+                }
                 if (message.source != ChatMessage.Source.Summary) {
                     mChatRepository.editMessageWithImages(
                         sessionId,
@@ -2989,6 +3039,10 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 editingMessageId = null,
                 editingMessageDraft = "",
             )
+        } catch (error: MessageEditPolicy.EmptyMessage) {
+            val prompt =
+                if (error.filtered) R.string.group_chat_input_filtered else R.string.chat_message_empty
+            AppViewEvent.PopupToastMessageByResId(prompt).tryEmit()
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             val failure = error.toGenerationFailurePresentation(
@@ -2996,6 +3050,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             )
             failure?.let { AppViewEvent.PopupToastMessage(it.message).tryEmit() }
         }
+    }
+
+    /** 生成接管会话时同步释放编辑附件，保留新消息输入框的独立草稿。 */
+    private suspend fun clearEditingForGeneration() {
+        val current = getOrNull<ChatUiState.Normal>() ?: return
+        if (current.conversationState.editingMessageId != null) onCancelEditingMessage()
     }
 
     /**
@@ -3186,6 +3246,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             generationMode = PromptGenerationMode.Impersonate,
             isUserImpersonation = true,
         )
+        clearEditingForGeneration()
         mGenerationJob = viewModelScope.launch {
             runCatching {
                 refreshUiState(
@@ -3195,6 +3256,7 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                     generationState = ChatGenerationState.Requesting,
                     expandedThinkBlockIds = uiState.conversationState.expandedThinkBlockIds,
                 )
+                mLastGenerationUsedAgent = false
                 // 构建 Impersonate 模式 Prompt 请求
                 val built = withContext(Dispatchers.IO) {
                     mReplyPreparer.prepare(sessionId, PromptGenerationMode.Impersonate)

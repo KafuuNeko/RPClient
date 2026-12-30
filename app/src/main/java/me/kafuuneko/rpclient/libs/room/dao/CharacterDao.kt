@@ -32,6 +32,15 @@ interface CharacterDao : MutableDao<Character> {
     suspend fun countCharacters(): Int
 
     /**
+     * 统计全库同名角色，包含未关联会话的角色卡。
+     *
+     * @param name 待核对的完整角色名。
+     * @return 名称相同的角色卡数量。
+     */
+    @Query("SELECT COUNT(*) FROM character WHERE name = :name")
+    suspend fun countCharactersByName(name: String): Int
+
+    /**
      * 读取角色名称，避免加载完整卡片。
      *
      * @param characterId 角色 ID。

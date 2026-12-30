@@ -21,6 +21,7 @@ object HttpToolResultCodec {
      * @param mapping 用户配置的结构化响应映射。
      * @param offset 本地页偏移，首屏为零。
      * @param method 实际请求方法，决定能否重放请求或返回显式映射的服务端游标。
+     * @param secret 本次请求使用的凭据，仅核对会输出的远端内容。
      * @return 完整资料页或固定错误码。
      */
     fun map(
@@ -28,6 +29,7 @@ object HttpToolResultCodec {
         mapping: HttpToolMapping,
         offset: Int,
         method: String = ToolHttpMethod.Get,
+        secret: String? = null,
     ): ToolResult {
         // HTTP 状态优先于格式错误；配置了远程错误路径时仍允许读取错误正文。
         val statusError = when (payload.status) {
@@ -109,10 +111,14 @@ object HttpToolResultCodec {
                     "{}",
                     "0"
                 )
-            ) return failure(
-                ToolErrorCode.HTTP_REMOTE_ERROR,
-                error.takeIf { it.isJsonPrimitive }?.asString?.take(200)
-            )
+            ) {
+                // 先核对解码后的完整值，截断后可能只剩凭据前缀。
+                val detail = error.takeIf { it.isJsonPrimitive }?.asString
+                if (!secret.isNullOrEmpty() && detail?.contains(secret) == true) {
+                    return failure(ToolErrorCode.HTTP_INVALID_RESPONSE)
+                }
+                return failure(ToolErrorCode.HTTP_REMOTE_ERROR, detail?.take(200))
+            }
         }
         if (statusError != null) return failure(statusError)
         val selected = ToolJsonPointer.read(root, mapping.responsePath)
@@ -146,6 +152,19 @@ object HttpToolResultCodec {
         }
         // 本地偏移只改变响应切片，重发原请求可能重复写入。
         val nextOffset = next.takeIf { allowLocalPaging && it < values.size }
+        // 投影后的顶层键和本地页偏移由客户端生成，只有远端子树与远端游标需要检查。
+        if (!secret.isNullOrEmpty()) {
+            val exposed = if (mapping.fields.isEmpty()) {
+                items.containsSecret(secret)
+            } else {
+                items.any { row ->
+                    row.asJsonObject.entrySet().any { it.value.containsSecret(secret) }
+                }
+            }
+            if (exposed || remoteCursor?.containsSecret(secret) == true) {
+                return failure(ToolErrorCode.HTTP_INVALID_RESPONSE)
+            }
+        }
         val data = untrusted().apply {
             add("items", items)
             addProperty("offset", offset)
@@ -179,6 +198,16 @@ object HttpToolResultCodec {
             textOffset = offset,
             truncated = end < text.length,
             nextCursor = end.toString().takeIf { end < text.length })
+    }
+
+    /** 解码后逐层检查远端对象的键和值，避免 JSON 转义打断匹配。 */
+    private fun JsonElement.containsSecret(secret: String): Boolean = when {
+        isJsonArray -> asJsonArray.any { it.containsSecret(secret) }
+        isJsonObject -> asJsonObject.entrySet()
+            .any { it.key.contains(secret) || it.value.containsSecret(secret) }
+
+        isJsonPrimitive -> asString.contains(secret)
+        else -> false
     }
 
     private fun project(value: JsonElement, fields: Map<String, String>): JsonElement? {

@@ -742,6 +742,7 @@
     <string name="no_group_chats_desc">选择成员，开始一段共同故事</string>
     <string name="group_chat_select_two_characters">请至少选择两个角色</string>
     <string name="group_chat_select_speaker">请先选择一名可发言角色</string>
+    <string name="chat_message_empty">请输入消息内容或添加图片。</string>
     <string name="group_chat_input_filtered">输入内容已被正则规则清空</string>
     <string name="group_chat_keep_one_active_member">至少需要保留一名活跃成员</string>
     <string name="group_chat_not_found">未找到群聊</string>
@@ -1646,6 +1647,7 @@
     <string name="memory_scope">调整范围</string>
     <string name="memory_scope_confirm">请确认谁可以使用这条记忆。扩大范围会让更多人设或成员读到正文。</string>
     <string name="memory_promote">提升为角色通用记忆</string>
+    <string name="memory_excerpt_truncated">已截断，共 %1$d 字。</string>
     <string name="memory_promote_confirm">将创建可被其他会话继承的角色通用记忆。请确认目标角色及下方适用人设。</string>
     <string name="memory_target">目标角色</string>
     <string name="memory_choose">请选择…</string>
@@ -1956,6 +1958,7 @@
     <string name="tool_settings_target_query">查询参数</string>
     <string name="tool_settings_test_auth_failed">鉴权失败（401/403），请检查绑定的凭据与鉴权方式。</string>
     <string name="tool_settings_test_cancel">取消请求</string>
+    <string name="tool_settings_test_write_unknown">远端可能已执行此请求，请先核对结果再决定是否重试。</string>
     <string name="tool_settings_test_cancelled">已取消测试请求。</string>
     <string name="tool_settings_test_rate_limited">远端服务限流（429），请稍后重试。</string>
     <string name="tool_settings_test_remote_error">远端接口返回了错误（已命中 errorPath）。</string>
@@ -2029,7 +2032,14 @@
     <string name="mcp_server_url_label">服务器地址</string>
     <string name="mcp_api_key_label">API 密钥</string>
     <string name="mcp_api_key_placeholder">输入密钥，以 Bearer Token 发送</string>
-    <string name="mcp_api_key_keep_hint">已保存 API 密钥。留空将保持原密钥，输入新密钥即可替换。</string>
+    <string name="mcp_api_key_keep_hint">将保留已保存的 API 密钥。</string>
+    <string name="mcp_error_empty_bearer_replacement">请输入新 API 密钥，或撤销更改以保留原密钥。</string>
+    <string name="mcp_query_keep">将保留已保存的网址查询参数。</string>
+    <string name="mcp_query_clear">保存时将清除原网址查询参数。</string>
+    <string name="mcp_error_origin_changed">协议、主机或端口已更改。请先清除或替换已保存的查询参数、API 密钥和请求头。</string>
+    <string name="mcp_error_query_mode">输入新查询参数前请选择“替换”。如需清除原参数，请选择“清除”并移除网址中的查询串。</string>
+    <string name="mcp_error_empty_query_replacement">请在网址的 ? 后输入新查询参数，或撤销更改。</string>
+    <string name="mcp_error_catalog_changed">工具目录已变更，请重新核对后再批准。</string>
     <string name="mcp_api_key_cleared_hint">保存后将清除已保存的 API 密钥。</string>
     <string name="mcp_auth_and_headers_section">认证与请求头</string>
     <string name="mcp_custom_headers_title">自定义请求头</string>

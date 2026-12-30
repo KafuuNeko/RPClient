@@ -34,6 +34,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigTransferRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
+import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
 import me.kafuuneko.rpclient.libs.agent.connection.ToolNetworkPolicy
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
@@ -118,6 +119,7 @@ class ToolSettingsViewModel :
             return
         }
         if (dialog is ToolSettingsDialogState.Test) {
+            if (dialog.running && dialog.isWrite) return onCancelTest()
             cancelRunningTest()
             state.copy(dialog = dialog.draft ?: ToolSettingsDialogState.None).setup()
             return
@@ -428,7 +430,23 @@ class ToolSettingsViewModel :
     @UiIntentObserver(ToolSettingsUiIntent.ChangeConnectionTimeout::class)
     private fun onChangeConnectionTimeout(intent: ToolSettingsUiIntent.ChangeConnectionTimeout) {
         val digits = intent.value.filter { it.isDigit() }.take(3)
-        updateConnectionDraft { it.copy(timeoutSeconds = digits, errorRes = null) }
+        updateConnectionDraft {
+            it.copy(
+                timeoutSeconds = digits,
+                timeoutEdited = it.timeoutEdited || digits != it.timeoutSeconds,
+                errorRes = null
+            )
+        }
+    }
+
+    /**
+     * 记录请求头的处置方式，重建后仍能区分未填的替换值和主动清空。
+     *
+     * @param intent 用户选择的保留、替换或清空模式。
+     */
+    @UiIntentObserver(ToolSettingsUiIntent.ChangeHeadersMode::class)
+    private fun onChangeHeadersMode(intent: ToolSettingsUiIntent.ChangeHeadersMode) {
+        updateConnectionDraft { it.copy(headersMode = intent.mode, errorRes = null) }
     }
 
     /** 追加一条连接静态 Query 参数草稿。 */
@@ -488,7 +506,8 @@ class ToolSettingsViewModel :
 
     /**
      * 将临时请求头直接交给编辑器，提交成功后回收解绑的凭据。
-     * @param intent 当前表单提交的替换内容或保留标记。
+     *
+     * @param intent 本次提交的临时请求头行，处置方式取自连接草稿。
      */
     @UiIntentObserver(ToolSettingsUiIntent.SaveConnection::class)
     private fun onSaveConnection(intent: ToolSettingsUiIntent.SaveConnection) =
@@ -1062,6 +1081,7 @@ class ToolSettingsViewModel :
     private fun onDismissDialog() {
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
         if (state.dialog is ToolSettingsDialogState.Test) {
+            if (state.dialog.running && state.dialog.isWrite) return onCancelTest()
             cancelRunningTest()
             state.copy(dialog = state.dialog.draft ?: ToolSettingsDialogState.None).setup()
             return
@@ -1087,6 +1107,7 @@ class ToolSettingsViewModel :
         val search = draft.searchMode != SearchMode.None
         val test = ToolSettingsDialogState.Test(
             toolId = tool.id, toolName = tool.name, draft = draft.copy(errorRes = null),
+            isWrite = config.method in ToolHttpMethod.writes,
             connectionDigest = AgentJson.digest(connection.configJson), search = search,
             destination = config.method + " " + ToolNetworkPolicy.url(config.url).host,
             arguments = if (search) "" else defaultTestArguments(tool.parametersJson)
@@ -1119,6 +1140,7 @@ class ToolSettingsViewModel :
         val testDialog = ToolSettingsDialogState.Test(
             toolId = tool.id,
             toolName = tool.name,
+            isWrite = config != null && config.method in ToolHttpMethod.writes,
             kind = tool.kind,
             destination = destination,
             parameterHints = summarizeSchema(tool.parametersJson),
@@ -1177,7 +1199,10 @@ class ToolSettingsViewModel :
                 val latest = getOrNull<ToolSettingsUiState.Normal>()
                 val latestTest = latest?.dialog as? ToolSettingsDialogState.Test
                 if (mTestJob == coroutineContext[Job] && latestTest != null && latestTest.toolId == test.toolId && latestTest.running) {
-                    latest.copy(dialog = latestTest.copy(running = false)).setup()
+                    // 异常中断且未收到明确结果时，写入仍可能已在远端生效。
+                    val status = if (latestTest.isWrite) R.string.tool_settings_test_write_unknown
+                    else R.string.tool_settings_test_cancelled
+                    applyTestFailure(toolId = test.toolId, errorRes = status)
                 }
             }
         }
@@ -1213,14 +1238,15 @@ class ToolSettingsViewModel :
     /** 中止正在进行中的工具测试请求。 */
     @UiIntentObserver(ToolSettingsUiIntent.CancelTest::class)
     private fun onCancelTest() {
-        cancelRunningTest()
         val state = getOrNull<ToolSettingsUiState.Normal>() ?: return
         val test = state.dialog as? ToolSettingsDialogState.Test ?: return
+        if (!test.running) return
+        cancelRunningTest()
         state.copy(
             dialog = test.copy(
                 running = false,
                 passed = false,
-                statusRes = R.string.tool_settings_test_cancelled,
+                statusRes = if (test.isWrite) R.string.tool_settings_test_write_unknown else R.string.tool_settings_test_cancelled,
             ),
         ).setup()
     }
@@ -1395,7 +1421,7 @@ class ToolSettingsViewModel :
                 dialog = test.copy(
                     running = false,
                     passed = false,
-                    statusRes = testErrorResource(result.code),
+                    statusRes = testErrorResource(code = result.code, isWrite = test.isWrite),
                     preview = "",
                     httpStatus = result.httpStatus,
                     resultBytes = null,

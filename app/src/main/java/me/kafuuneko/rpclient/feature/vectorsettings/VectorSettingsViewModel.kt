@@ -72,6 +72,7 @@ class VectorSettingsViewModel :
     @UiIntentObserver(VectorSettingsUiIntent.Back::class)
     private fun onBack() {
         val state = getOrNull<Normal>() ?: return
+        if (state.page == VectorPage.Editor && state.busy) return
         when {
             state.busy -> VectorSettingsUiState.Finished(state).setup()
             state.page == VectorPage.Editor && state.dirty -> {

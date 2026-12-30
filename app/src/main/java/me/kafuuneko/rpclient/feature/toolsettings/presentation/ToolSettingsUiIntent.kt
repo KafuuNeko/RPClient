@@ -44,8 +44,10 @@ sealed interface ToolSettingsUiIntent {
     data class RemoveConnectionQuery(val index: Int) : ToolSettingsUiIntent
     data object UnbindConnectionCredential : ToolSettingsUiIntent
 
-    /** 请求头只随本次提交传递，空列表表示清除，null 表示保留。 */
-    data class SaveConnection(val headers: List<KeyValueDraft>?) : ToolSettingsUiIntent
+    data class ChangeHeadersMode(val mode: ToolHeadersMode) : ToolSettingsUiIntent
+
+    /** 请求头只随本次提交传递，是否清除由独立的显式选择决定。 */
+    data class SaveConnection(val headers: List<KeyValueDraft>) : ToolSettingsUiIntent
 
     // HTTP 工具管理
     data object CreateTool : ToolSettingsUiIntent

@@ -773,6 +773,7 @@
     <string name="no_group_chats_desc">Create a cast and start a shared story</string>
     <string name="group_chat_select_two_characters">Select at least two characters</string>
     <string name="group_chat_select_speaker">Select an active speaker first</string>
+    <string name="chat_message_empty">Enter a message or add an image.</string>
     <string name="group_chat_input_filtered">Input was cleared by regex rules</string>
     <string name="group_chat_keep_one_active_member">At least one member must remain active</string>
     <string name="group_chat_not_found">Group chat not found</string>
@@ -1663,6 +1664,7 @@
     <string name="memory_scope">Change visibility</string>
     <string name="memory_scope_confirm">Confirm who may use this memory. Broadening visibility can expose its text to more personas or members.</string>
     <string name="memory_promote">Copy to character memories</string>
+    <string name="memory_excerpt_truncated">Excerpt only. Full length is %1$d characters.</string>
     <string name="memory_promote_confirm">This creates a character memory that can be inherited in other conversations. Confirm the character and applicable persona below.</string>
     <string name="memory_target">Target character</string>
     <string name="memory_choose">Choose…</string>
@@ -1975,6 +1977,7 @@
     <string name="tool_settings_target_query">Query</string>
     <string name="tool_settings_test_auth_failed">Authentication failed (401/403). Check the bound credential and auth settings.</string>
     <string name="tool_settings_test_cancel">Cancel request</string>
+    <string name="tool_settings_test_write_unknown">The server may have processed this request. Check the result before deciding whether to retry.</string>
     <string name="tool_settings_test_cancelled">Test request cancelled.</string>
     <string name="tool_settings_test_rate_limited">Rate limited by remote server (429). Try again later.</string>
     <string name="tool_settings_test_remote_error">Remote API returned an error matched by errorPath.</string>
@@ -2048,7 +2051,14 @@
     <string name="mcp_server_url_label">Server URL</string>
     <string name="mcp_api_key_label">API Key</string>
     <string name="mcp_api_key_placeholder">Enter key, sent as Bearer Token</string>
-    <string name="mcp_api_key_keep_hint">An API key is saved. Leave blank to keep it, or enter a new key to replace it.</string>
+    <string name="mcp_api_key_keep_hint">The saved API key will be kept.</string>
+    <string name="mcp_error_empty_bearer_replacement">Enter a new API key or undo the change to keep the saved key.</string>
+    <string name="mcp_query_keep">The saved URL query parameters will be kept.</string>
+    <string name="mcp_query_clear">The saved URL query parameters will be cleared when you save.</string>
+    <string name="mcp_error_origin_changed">The scheme, host or port changed. Clear or replace any saved query parameters, API key and headers before saving.</string>
+    <string name="mcp_error_query_mode">To enter new query parameters, select Replace. To clear the saved parameters, select Clear and remove the query from the URL.</string>
+    <string name="mcp_error_empty_query_replacement">Enter new query parameters after ? in the URL or undo the change.</string>
+    <string name="mcp_error_catalog_changed">The tool catalog has changed. Review it again before approving.</string>
     <string name="mcp_api_key_cleared_hint">The saved API key will be cleared when you save.</string>
     <string name="mcp_auth_and_headers_section">Authentication &amp; Headers</string>
     <string name="mcp_custom_headers_title">Custom Headers</string>

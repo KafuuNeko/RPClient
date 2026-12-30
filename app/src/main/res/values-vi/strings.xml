@@ -755,6 +755,7 @@ Thất bại: %2$d</string>
     <string name="no_group_chats_desc">Tạo dàn nhân vật và bắt đầu câu chuyện chung</string>
     <string name="group_chat_select_two_characters">Chọn ít nhất hai nhân vật</string>
     <string name="group_chat_select_speaker">Vui lòng chọn nhân vật phát ngôn trước</string>
+    <string name="chat_message_empty">Nhập tin nhắn hoặc thêm hình ảnh.</string>
     <string name="group_chat_input_filtered">Nội dung nhập đã bị quy tắc regex xóa trống</string>
     <string name="group_chat_keep_one_active_member">Phải giữ lại ít nhất một thành viên hoạt động</string>
     <string name="group_chat_not_found">Không tìm thấy trò chuyện nhóm</string>
@@ -1651,6 +1652,7 @@ Thất bại: %2$d</string>
     <string name="memory_scope">Đổi phạm vi</string>
     <string name="memory_scope_confirm">Xác nhận ai có thể dùng ký ức này. Mở rộng phạm vi sẽ cho thêm hồ sơ hoặc thành viên đọc nội dung.</string>
     <string name="memory_promote">Sao chép vào ký ức nhân vật</string>
+    <string name="memory_excerpt_truncated">Đã rút gọn. Tổng cộng %1$d ký tự.</string>
     <string name="memory_promote_confirm">Tạo ký ức có thể kế thừa trong cuộc trò chuyện khác. Xác nhận nhân vật và hồ sơ bên dưới.</string>
     <string name="memory_target">Nhân vật đích</string>
     <string name="memory_choose">Chọn…</string>
@@ -1961,6 +1963,7 @@ Thất bại: %2$d</string>
     <string name="tool_settings_target_query">Truy vấn</string>
     <string name="tool_settings_test_auth_failed">Xác thực thất bại (401/403). Kiểm tra khóa xác thực và cấu hình.</string>
     <string name="tool_settings_test_cancel">Hủy yêu cầu</string>
+    <string name="tool_settings_test_write_unknown">Máy chủ có thể đã xử lý yêu cầu này. Hãy kiểm tra kết quả trước khi quyết định thử lại.</string>
     <string name="tool_settings_test_cancelled">Đã hủy yêu cầu thử nghiệm.</string>
     <string name="tool_settings_test_rate_limited">Bị giới hạn tần suất từ máy chủ (429). Thử lại sau.</string>
     <string name="tool_settings_test_remote_error">API từ xa trả về lỗi khớp với errorPath.</string>
@@ -2034,7 +2037,14 @@ Thất bại: %2$d</string>
     <string name="mcp_server_url_label">Địa chỉ máy chủ</string>
     <string name="mcp_api_key_label">Khóa API</string>
     <string name="mcp_api_key_placeholder">Nhập khóa, gửi dạng Bearer Token</string>
-    <string name="mcp_api_key_keep_hint">Đã lưu khóa API. Để trống để giữ nguyên hoặc nhập khóa mới để thay thế.</string>
+    <string name="mcp_api_key_keep_hint">Khóa API đã lưu sẽ được giữ nguyên.</string>
+    <string name="mcp_error_empty_bearer_replacement">Nhập khóa API mới hoặc hoàn tác thay đổi để giữ khóa đã lưu.</string>
+    <string name="mcp_query_keep">Các tham số truy vấn URL đã lưu sẽ được giữ nguyên.</string>
+    <string name="mcp_query_clear">Các tham số truy vấn URL cũ sẽ bị xóa khi lưu.</string>
+    <string name="mcp_error_origin_changed">Giao thức, máy chủ hoặc cổng đã thay đổi. Hãy xóa hoặc thay thế các tham số truy vấn, khóa API và tiêu đề đã lưu trước khi lưu.</string>
+    <string name="mcp_error_query_mode">Chọn Thay thế để nhập tham số mới. Để xóa các tham số đã lưu, chọn Xóa và bỏ chuỗi truy vấn khỏi URL.</string>
+    <string name="mcp_error_empty_query_replacement">Nhập tham số mới sau dấu ? trong URL hoặc hoàn tác thay đổi.</string>
+    <string name="mcp_error_catalog_changed">Danh mục công cụ đã thay đổi. Hãy kiểm tra lại trước khi phê duyệt.</string>
     <string name="mcp_api_key_cleared_hint">Khóa API đã lưu sẽ bị xóa khi bạn lưu.</string>
     <string name="mcp_auth_and_headers_section">Xác thực &amp; Tiêu đề</string>
     <string name="mcp_custom_headers_title">Tiêu đề tùy chỉnh</string>

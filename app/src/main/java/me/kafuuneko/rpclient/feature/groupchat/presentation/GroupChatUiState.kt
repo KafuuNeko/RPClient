@@ -48,7 +48,7 @@ sealed class GroupChatUiState {
         val activeActivationStrategy: GroupChatActivationStrategy,
         /** 当前页面正在展示的一级功能区域。 */
         val page: GroupChatPage = GroupChatPage.Conversation,
-        /** 单聊消息列表、输入和生成生命周期状态。 */
+        /** 群聊消息列表、输入和生成生命周期状态。 */
         val conversationState: GroupChatConversationState,
         /** 当前页面设置区域的可渲染状态。 */
         val settingsState: GroupChatSettingsState,

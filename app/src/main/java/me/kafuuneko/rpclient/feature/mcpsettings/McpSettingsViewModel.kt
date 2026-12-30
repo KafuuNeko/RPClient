@@ -207,6 +207,8 @@ class McpSettingsViewModel :
                     name = meta.name,
                     url = meta.url,
                     transport = meta.transport,
+                    hasExistingQuery = meta.hasExistingQuery,
+                    queryMode = if (meta.hasExistingQuery) McpSecretEditMode.KeepExisting else McpSecretEditMode.Replace,
                     hasExistingBearer = meta.hasBearer,
                     bearerMode = if (meta.hasBearer) {
                         McpSecretEditMode.KeepExisting
@@ -241,7 +243,29 @@ class McpSettingsViewModel :
      */
     @UiIntentObserver(McpSettingsUiIntent.ChangeEditorUrl::class)
     private fun onChangeEditorUrl(intent: McpSettingsUiIntent.ChangeEditorUrl) {
-        updateEditor { editor -> editor.copy(url = intent.value, validationError = null) }
+        updateEditor { editor ->
+            editor.copy(
+                url = intent.value.substringBefore('?'),
+                hasDraftQuery = '?' in intent.value,
+                validationError = null,
+            )
+        }
+    }
+
+    /**
+     * 切换查询参数的处置方式，退出替换时清除临时查询串的重填标记。
+     *
+     * @param intent 用户选择的保留、替换或清除模式。
+     */
+    @UiIntentObserver(McpSettingsUiIntent.ChangeQueryMode::class)
+    private fun onChangeQueryMode(intent: McpSettingsUiIntent.ChangeQueryMode) {
+        updateEditor {
+            it.copy(
+                queryMode = intent.mode,
+                hasDraftQuery = intent.mode == McpSecretEditMode.Replace && it.hasDraftQuery,
+                validationError = null,
+            )
+        }
     }
 
     /**
@@ -309,7 +333,7 @@ class McpSettingsViewModel :
      * - 校验失败时保留表单内容并就地展示具体本地化错误。
      * - 从详情页进入编辑保存后返回刷新后的详情页，从列表新建后返回列表页。
      *
-     * @param intent 包含瞬态输入的密钥与自定义请求头映射的保存意图。
+     * @param intent 包含完整地址、密钥和自定义请求头行的瞬态输入。
      */
     @UiIntentObserver(McpSettingsUiIntent.SaveEditor::class)
     private fun onSaveEditor(intent: McpSettingsUiIntent.SaveEditor) {
@@ -317,25 +341,28 @@ class McpSettingsViewModel :
         val editor = uiState.page as? McpSettingsPageState.Editor ?: return
         if (uiState.busy) return
 
-        // 编辑已有密钥且留空时自动退回保持原密钥，避免误清空已保存凭据。
-        val effectiveBearerMode = if (
-            editor.hasExistingBearer &&
-            editor.bearerMode == McpSecretEditMode.Replace &&
-            intent.bearerValue.isBlank()
-        ) {
-            McpSecretEditMode.KeepExisting
-        } else {
-            editor.bearerMode
+        // 页面重建会丢失瞬态输入，已选替换时不得暗中沿用旧密钥。
+        if (editor.hasExistingBearer && editor.bearerMode == McpSecretEditMode.Replace && intent.bearerValue.isBlank()) {
+            updateEditor { it.copy(validationError = McpUiError(R.string.mcp_error_empty_bearer_replacement)) }
+            return
         }
+        if (editor.queryMode == McpSecretEditMode.Replace && editor.hasDraftQuery && '?' !in intent.url) {
+            updateEditor { it.copy(validationError = McpUiError(R.string.mcp_error_empty_query_replacement)) }
+            return
+        }
+        val headers = intent.customHeaders
+            .filter { (key, value) -> key.isNotBlank() || value.isNotBlank() }
+            .map { (key, value) -> key.trim() to value }
         val input = McpServerSaveInput(
             existingId = editor.existingId,
             name = editor.name,
-            url = editor.url,
+            url = intent.url.trim(),
+            queryMode = editor.queryMode,
             transport = editor.transport,
-            bearerMode = effectiveBearerMode,
+            bearerMode = editor.bearerMode,
             bearerValue = intent.bearerValue,
             headersMode = editor.headersMode,
-            customHeaders = intent.customHeaders,
+            customHeaders = headers,
         )
 
         launchAction(
@@ -403,10 +430,14 @@ class McpSettingsViewModel :
     private fun onApproveServerCatalog(intent: McpSettingsUiIntent.ApproveServerCatalog) {
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
         if (uiState.busy) return
+        val target = uiState.displayedServer(intent.serverId) ?: return
         launchAction(
-            onError = { error -> emitErrorToast(mapError(error)) },
+            onError = { error -> showCatalogError(intent.serverId, error) },
         ) {
-            mMcpRepository.approveCatalogById(intent.serverId)
+            mMcpRepository.approveCatalogById(
+                id = intent.serverId,
+                expectedCatalogRevision = target.catalogRevision
+            )
             syncCurrentState(targetDetailId = intent.serverId)
             AppViewEvent.PopupToastMessageByResId(R.string.mcp_catalog_approved).tryEmit()
         }
@@ -422,8 +453,8 @@ class McpSettingsViewModel :
         // 未刷新目录的服务器不能直接启用，先引导用户完成连接验证。
         val uiState = getOrNull<McpSettingsUiState.Normal>() ?: return
         if (uiState.busy) return
-        val target = uiState.servers.firstOrNull { it.id == intent.serverId }
-        if (intent.enabled && target != null && !target.canEnable) {
+        val target = uiState.displayedServer(intent.serverId) ?: return
+        if (intent.enabled && !target.canEnable) {
             val resId = if (!target.hasCredential) {
                 R.string.mcp_reconfigure_detail_hint
             } else {
@@ -433,9 +464,13 @@ class McpSettingsViewModel :
             return
         }
         launchAction(
-            onError = { error -> emitErrorToast(mapError(error)) },
+            onError = { error -> showCatalogError(intent.serverId, error) },
         ) {
-            mMcpRepository.setEnabled(id = intent.serverId, enabled = intent.enabled)
+            mMcpRepository.setEnabled(
+                id = intent.serverId,
+                enabled = intent.enabled,
+                expectedCatalogRevision = target.catalogRevision,
+            )
             syncCurrentState(targetDetailId = intent.serverId)
         }
     }
@@ -495,6 +530,21 @@ class McpSettingsViewModel :
         uiState.copy(page = transform(editor)).setup()
     }
 
+    /** 详情可能比列表更新，核准依据始终取自当前可见页面。 */
+    private fun McpSettingsUiState.Normal.displayedServer(id: String) = when (val visible = page) {
+        is McpSettingsPageState.Detail -> visible.detail.summary.takeIf { it.id == id }
+        McpSettingsPageState.ServerList -> servers.firstOrNull { it.id == id }
+        is McpSettingsPageState.Editor -> null
+    }
+
+    /** 先把变更后的目录交给页面，再提示用户重新核对。 */
+    private suspend fun showCatalogError(id: String, error: Exception) {
+        if (error is McpException && error.code == McpErrorCode.CatalogChanged) {
+            syncCurrentState(targetDetailId = id)
+        }
+        emitErrorToast(mapError(error))
+    }
+
     private suspend fun syncCurrentState(targetDetailId: String) {
         // 用同一轮查询更新列表与详情，已删除的服务器回退到列表。
         val servers = mMcpRepository.summaries()
@@ -520,7 +570,7 @@ class McpSettingsViewModel :
 
     private fun launchAction(
         refreshingServerId: String? = null,
-        onError: (Exception) -> Unit = { error -> emitErrorToast(mapError(error)) },
+        onError: suspend (Exception) -> Unit = { error -> emitErrorToast(mapError(error)) },
         block: suspend () -> Unit,
     ) {
         // 串行处理管理操作，仅追踪网络刷新任务供返回键随时取消。
@@ -552,10 +602,14 @@ class McpSettingsViewModel :
         // 按稳定错误类别映射提示，仅向界面传递允许展示的状态码。
         if (error is McpException) {
             return when (error.code) {
+                McpErrorCode.QueryModeRequired -> McpUiError(R.string.mcp_error_query_mode)
+                McpErrorCode.EmptyQueryReplacement -> McpUiError(R.string.mcp_error_empty_query_replacement)
+                McpErrorCode.EmptyBearerReplacement -> McpUiError(R.string.mcp_error_empty_bearer_replacement)
+                McpErrorCode.CatalogChanged -> McpUiError(R.string.mcp_error_catalog_changed)
                 McpErrorCode.InvalidName -> McpUiError(R.string.mcp_error_invalid_name)
                 McpErrorCode.InvalidUrl -> McpUiError(R.string.mcp_error_invalid_url)
                 McpErrorCode.HttpsRequired -> McpUiError(R.string.mcp_error_https_required)
-                McpErrorCode.OriginChanged -> McpUiError(R.string.tool_settings_error_origin_changed)
+                McpErrorCode.OriginChanged -> McpUiError(R.string.mcp_error_origin_changed)
                 McpErrorCode.InvalidHeaders -> McpUiError(R.string.mcp_error_invalid_headers)
                 McpErrorCode.EmptyHeaderReplacement -> McpUiError(R.string.mcp_error_empty_header_replacement)
                 McpErrorCode.AuthFailed -> McpUiError(R.string.tool_settings_test_auth_failed)

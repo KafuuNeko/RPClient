@@ -33,6 +33,10 @@ enum class McpErrorCode {
     InvalidUrl,
     HttpsRequired,
     InvalidHeaders,
+    QueryModeRequired,
+    EmptyQueryReplacement,
+    EmptyBearerReplacement,
+    CatalogChanged,
     EmptyHeaderReplacement,
     OriginChanged,
     AuthFailed,
@@ -133,6 +137,7 @@ data class McpServerSummary(
     val unapprovedToolCount: Int = 0,
     val promptCount: Int,
     val resourceCount: Int,
+    val catalogRevision: String? = null,
     val updatedAtMillis: Long?,
 ) {
     /** 已成功拉取目录快照且本机凭据存在时允许启用。 */
@@ -158,6 +163,7 @@ data class McpEditorBindingMeta(
     val name: String,
     val url: String,
     val transport: McpTransportType,
+    val hasExistingQuery: Boolean,
     val hasBearer: Boolean,
     val headerNames: List<String>,
 )
@@ -172,6 +178,7 @@ data class McpServerSaveInput(
     val bearerValue: String,
     val headersMode: McpSecretEditMode,
     val customHeaders: List<Pair<String, String>>,
+    val queryMode: McpSecretEditMode = McpSecretEditMode.KeepExisting,
 )
 
 /** 握手或发现阶段从远端提取的服务元信息。 */

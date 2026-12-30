@@ -27,7 +27,8 @@ import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
  */
 object ToolConfigCodec {
     const val MAX_PACKAGE_BYTES = 2 * 1024 * 1024
-    private val mPretty = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+    private val mPretty =
+        GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create()
 
     /**
      * 编辑连接所需的非敏感 JSON。
@@ -207,8 +208,7 @@ object ToolConfigCodec {
                 requireConfig(
                     connection == null && mapping.searchMode == SearchMode.None &&
                         mapping.format == ResponseFormat.Auto &&
-                        schema.properties["url"]?.type == ToolSchema.Type.String &&
-                        "url" in schema.required,
+                        schema.supportsPageReader(),
                     ToolErrorCode.INVALID_SCHEMA,
                     "Invalid read URL template",
                 )
@@ -227,6 +227,15 @@ object ToolConfigCodec {
             validateToolSnapshot(normalized, schema)
             CheckedTool(normalized, schema, mapping)
         }
+
+    /** 网页读取器只支持非空字符串和字符串数组，省略可选字段与元数据探测均合法。 */
+    private fun ToolSchema.supportsPageReader(): Boolean {
+        fun ToolSchema.isText() = type == ToolSchema.Type.String && !nullable && maxLength != 0
+        if ("url" !in required || properties["url"]?.isText() != true) return false
+        if (listOf("select", "find").any { properties[it]?.isText() == false }) return false
+        val fields = properties["fields"] ?: return true
+        return fields.type == ToolSchema.Type.Array && !fields.nullable && fields.items?.isText() == true
+    }
 
     /** 解析并校验工具参数 Schema，保留 page_offset 给客户端分页机制。 */
     private fun parseToolSchema(raw: String): ToolSchema {

@@ -754,6 +754,7 @@
     <string name="no_group_chats_desc">Cree un elenco e inicie una historia compartida</string>
     <string name="group_chat_select_two_characters">Seleccione al menos dos personajes</string>
     <string name="group_chat_select_speaker">Seleccione primero un hablante activo</string>
+    <string name="chat_message_empty">Escribe un mensaje o añade una imagen.</string>
     <string name="group_chat_input_filtered">Las reglas de expresiones regulares vaciaron la entrada</string>
     <string name="group_chat_keep_one_active_member">Debe quedar al menos un miembro activo</string>
     <string name="group_chat_not_found">Chat grupal no encontrado</string>
@@ -1665,6 +1666,7 @@
     <string name="memory_scope">Cambiar visibilidad</string>
     <string name="memory_scope_confirm">Confirma quién puede usar esta memoria. Ampliar la visibilidad permite que más personas o miembros lean el texto.</string>
     <string name="memory_promote">Copiar a memorias del personaje</string>
+    <string name="memory_excerpt_truncated">Texto recortado. El original tiene %1$d caracteres.</string>
     <string name="memory_promote_confirm">Crea una memoria heredable en otras conversaciones. Confirma el personaje y la persona de abajo.</string>
     <string name="memory_target">Personaje de destino</string>
     <string name="memory_choose">Elegir…</string>
@@ -1979,6 +1981,7 @@
     <string name="tool_settings_target_query">Consulta</string>
     <string name="tool_settings_test_auth_failed">Error de autenticación (401/403). Revisa la credencial vinculada y la configuración.</string>
     <string name="tool_settings_test_cancel">Cancelar solicitud</string>
+    <string name="tool_settings_test_write_unknown">Es posible que el servidor haya procesado la solicitud. Comprueba el resultado antes de decidir si quieres reintentar.</string>
     <string name="tool_settings_test_cancelled">Solicitud de prueba cancelada.</string>
     <string name="tool_settings_test_rate_limited">Límite de peticiones alcanzado en el servidor (429). Inténtalo más tarde.</string>
     <string name="tool_settings_test_remote_error">La API remota devolvió un error coincidente con errorPath.</string>
@@ -2052,7 +2055,14 @@
     <string name="mcp_server_url_label">URL del servidor</string>
     <string name="mcp_api_key_label">Clave de API</string>
     <string name="mcp_api_key_placeholder">Introduce la clave, enviada como Bearer Token</string>
-    <string name="mcp_api_key_keep_hint">Hay una clave de API guardada. Déjala vacía para conservarla o escribe una nueva para reemplazarla.</string>
+    <string name="mcp_api_key_keep_hint">Se conservará la clave de API guardada.</string>
+    <string name="mcp_error_empty_bearer_replacement">Introduce una nueva clave de API o deshaz el cambio para conservar la clave guardada.</string>
+    <string name="mcp_query_keep">Se conservarán los parámetros de consulta de la URL guardados.</string>
+    <string name="mcp_query_clear">Al guardar se eliminarán los parámetros de consulta de la URL anteriores.</string>
+    <string name="mcp_error_origin_changed">Cambió el protocolo, el host o el puerto. Antes de guardar, borra o reemplaza los parámetros de consulta, la clave de API y las cabeceras guardadas.</string>
+    <string name="mcp_error_query_mode">Para introducir parámetros nuevos, selecciona Reemplazar. Para borrar los guardados, selecciona Borrar y elimina la consulta de la URL.</string>
+    <string name="mcp_error_empty_query_replacement">Introduce parámetros nuevos después del signo ? en la URL o deshaz el cambio.</string>
+    <string name="mcp_error_catalog_changed">El catálogo de herramientas ha cambiado. Vuelve a revisarlo antes de aprobarlo.</string>
     <string name="mcp_api_key_cleared_hint">La clave de API guardada se eliminará al guardar.</string>
     <string name="mcp_auth_and_headers_section">Autenticación y cabeceras</string>
     <string name="mcp_custom_headers_title">Cabeceras personalizadas</string>

@@ -466,7 +466,7 @@ class WorldBookActivator {
     /**
      * 将最终激活条目按 SillyTavern position 拆成 Prompt 注入分组。
      *
-     * 输入先按 order 降序遍历、再通过头部插入恢复同位置的稳定升序；相同 depth 和 role
+     * 输入按 order 和 id 升序分组；相同 depth 和 role
      * 合并为一条消息，避免协议后处理改变条目之间的相对顺序。
      */
     private fun List<LorebookEntry>.toActivationResult(
@@ -483,23 +483,20 @@ class WorldBookActivator {
         val depth = mutableListOf<WorldBookDepthEntry>()
         val outlet = linkedMapOf<String, MutableList<LorebookEntry>>()
 
-        // 按 order 降序遍历并头插以保留同位置同顺序的稳定升序
-        sortedWith(compareByDescending<LorebookEntry> { it.order }.thenBy { it.id }).forEach { entry ->
+        // 按列表和导出使用的顺序尾插，同优先级以稳定主键决定先后。
+        sortedWith(compareBy<LorebookEntry> { it.order }.thenBy { it.id }).forEach { entry ->
             when (entry.position) {
-                LorebookEntry.POSITION_BEFORE -> before.add(index = 0, element = entry)
-                LorebookEntry.POSITION_AFTER -> after.add(index = 0, element = entry)
-                LorebookEntry.POSITION_EXAMPLE_TOP -> exampleBefore.add(index = 0, element = entry)
-                LorebookEntry.POSITION_EXAMPLE_BOTTOM -> exampleAfter.add(
-                    index = 0,
-                    element = entry
-                )
+                LorebookEntry.POSITION_BEFORE -> before.add(entry)
+                LorebookEntry.POSITION_AFTER -> after.add(entry)
+                LorebookEntry.POSITION_EXAMPLE_TOP -> exampleBefore.add(entry)
+                LorebookEntry.POSITION_EXAMPLE_BOTTOM -> exampleAfter.add(entry)
 
-                LorebookEntry.POSITION_AN_TOP -> anTop.add(index = 0, element = entry)
-                LorebookEntry.POSITION_AN_BOTTOM -> anBottom.add(index = 0, element = entry)
+                LorebookEntry.POSITION_AN_TOP -> anTop.add(entry)
+                LorebookEntry.POSITION_AN_BOTTOM -> anBottom.add(entry)
                 LorebookEntry.POSITION_OUTLET -> {
                     if (entry.outletName.isNotBlank()) {
                         outlet.getOrPut(entry.outletName.trim()) { mutableListOf() }
-                            .add(index = 0, element = entry)
+                            .add(entry)
                     }
                 }
 
@@ -513,7 +510,7 @@ class WorldBookActivator {
                             entries = mutableListOf(entry),
                         )
                     } else {
-                        existing.entries.add(index = 0, element = entry)
+                        existing.entries.add(entry)
                     }
                 }
             }

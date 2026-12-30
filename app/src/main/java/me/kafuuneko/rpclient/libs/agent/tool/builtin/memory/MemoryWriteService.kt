@@ -164,7 +164,9 @@ class MemoryWriteService(
                 visible
             }
             validateMemoryWrite(proposal, entry)
-            val confirmation = promotionConfirmation(entry, operation)
+            val confirmation = if (operation == MemoryOperation.Promote) {
+                promotionConfirmation(context, requireNotNull(entry), entries)
+            } else null
             return staged(proposal, confirmation)
         } catch (error: CancellationException) {
             throw error
@@ -266,27 +268,55 @@ class MemoryWriteService(
         return null
     }
 
-    /** 提升范围时保留事件与关系的强制确认，自动提升策略不能放宽这两类事实。 */
+    /**
+     * 提升确认使用叠加后的正文和源条目的受众，不能将当前会话的人设误当成源记忆的限制。
+     * @param context 本次发言者及会话。
+     * @param entry 叠加本轮有效提案的条目。
+     * @param entries 已授权的持久化源条目。
+     * @return 受限长度的结构化确认，策略允许自动提升时返回空。
+     */
     private suspend fun promotionConfirmation(
-        entry: JsonObject?,
-        operation: MemoryOperation
+        context: ToolExecutionContext,
+        entry: JsonObject,
+        entries: List<MemoryEntry>,
     ): ToolResult.AwaitingUser? {
-        // 记忆范围提升默认要求用户显式确认；即便开启自动提升，事件与关系仍必须确认。
-        return if (operation == MemoryOperation.Promote) {
-            requireNotNull(entry)
-            if (!mRuns.policy().autoPromoteMemory || entry["kind"].asString in setOf(
-                    MemoryKind.event.name,
-                    MemoryKind.relationship.name
-                )
-            ) ToolResult.AwaitingUser(
-                "",
-                kind = ToolUserRequestKind.LocalWriteConfirmation,
-                details = jsonObject(
-                    "operation" to operation.id,
-                    "excerpt" to entry["body"].asString.take(1000)
-                )
-            ) else null
-        } else null
+        // 事件与关系不能由自动提升策略代为确认。
+        if (mRuns.policy().autoPromoteMemory && entry["kind"].asString !in setOf(
+                MemoryKind.event.name, MemoryKind.relationship.name
+            )
+        ) return null
+        val characters = mMemories.targetInfo(mData.target(context)).characters
+        val target = requireNotNull(characters.find { it.id == context.characterId })
+        val key = extractMemoryKey(entry)
+        val source = requireNotNull(entries.find { (it.ref.table.name to it.ref.id) == key })
+        val personaId = source.fields.personaId
+        val personas = if (personaId == null) emptyList() else mMemories.personas()
+        val persona = personas.find { it.id == personaId }
+
+        // 仅展示有界摘录，按码点截取避免拆开表情，完整正文仍留在提案中。
+        val body = entry["body"].asString
+        val total = body.codePointCount(0, body.length)
+        val excerpt = body.substring(0, body.offsetByCodePoints(0, minOf(total, 1000)))
+        val targetAmbiguous =
+            target.name.isBlank() || mMemories.hasDuplicateCharacterName(target.name)
+        val personaAmbiguous =
+            persona == null || persona.name.isBlank() || personas.count { it.name == persona.name } > 1
+        return ToolResult.AwaitingUser(
+            "",
+            kind = ToolUserRequestKind.LocalWriteConfirmation,
+            details = jsonObject(
+                "operation" to MemoryOperation.Promote.id,
+                "targetName" to target.name.take(500),
+                "targetId" to target.id.takeIf { targetAmbiguous || target.name.length > 500 },
+                "personaName" to persona?.name?.take(500),
+                "personaId" to personaId?.takeIf {
+                    personaAmbiguous || (persona?.name?.length ?: 0) > 500
+                },
+                "excerpt" to excerpt,
+                "truncated" to (total > 1000),
+                "totalLength" to total,
+            ),
+        )
     }
 
     /** 检查提案是否指定了非空目标记忆主键。 */

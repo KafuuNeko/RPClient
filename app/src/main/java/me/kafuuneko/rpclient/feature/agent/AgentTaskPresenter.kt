@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.agent
 
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.agent.model.AgentPromotionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionKind
 import me.kafuuneko.rpclient.feature.agent.model.AgentStepItem
@@ -17,6 +18,8 @@ import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
+import me.kafuuneko.rpclient.libs.agent.runtime.isDeclinedConfirmation
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryOperation
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
@@ -133,8 +136,13 @@ class AgentTaskPresenter(
                 key to text
             }
             .orEmpty()
+        val promotion = result.promotionItem()
+        val reserved = setOf(
+            "operation", "toolName", "destinationHost", "parameters",
+            "targetName", "targetId", "personaName", "personaId", "totalLength", "truncated"
+        )
         val details = result.details.entrySet()
-            .filter { it.key !in setOf("operation", "toolName", "destinationHost", "parameters") }
+            .filter { it.key !in reserved && (promotion == null || it.key != "excerpt") }
             .joinToString("\n") { entry ->
                 val value = entry.value
                 if (value.isJsonPrimitive) value.asString else value.toString()
@@ -145,12 +153,35 @@ class AgentTaskPresenter(
             question = result.question,
             options = result.options,
             confirmation = kind != AgentQuestionKind.Input,
+            promotion = promotion,
             details = details,
             kind = kind,
             toolName = toolName,
             destinationHost = host,
             parameterLines = parameters,
             allowPublishToGroup = allowPublishToGroup,
+        )
+    }
+
+    /** 受众单独展示，仅在需要区分同名或缺失名称时附上标识。 */
+    private fun ToolResult.AwaitingUser.promotionItem(): AgentPromotionItem? {
+        fun field(key: String) = details[key]?.takeIf { it.isJsonPrimitive }?.asString
+        if (kind != ToolUserRequestKind.LocalWriteConfirmation ||
+            field("operation") != MemoryOperation.Promote.id
+        ) return null
+
+        fun audience(name: String, id: String): String? {
+            val label = field(name).orEmpty()
+            val suffix = field(id)?.toLongOrNull()?.let { " #$it" }.orEmpty()
+            return (label + suffix).trim().ifEmpty { null }
+        }
+        // 缺少受众信息时仍展示原确认摘录。
+        return AgentPromotionItem(
+            target = audience("targetName", "targetId") ?: return null,
+            persona = audience("personaName", "personaId"),
+            excerpt = field("excerpt").orEmpty(),
+            truncatedLength = field("totalLength")?.toIntOrNull()
+                ?.takeIf { field("truncated").toBoolean() },
         )
     }
 
@@ -167,7 +198,8 @@ class AgentTaskPresenter(
             } else R.string.agent_step_tools
         val label = customLabels[invocation.toolId]
         // 映射调用状态与写入处置标记，终态下不再将未派发或等待态展示为活跃状态。
-        val status = resolveAgentToolCallStatus(
+        val status = if (invocation.isDeclinedConfirmation) AgentToolCallStatus.Cancelled
+        else resolveAgentToolCallStatus(
             invocationState = invocation.state,
             runState = runState,
         )

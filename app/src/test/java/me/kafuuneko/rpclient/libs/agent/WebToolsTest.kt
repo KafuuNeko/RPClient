@@ -13,6 +13,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
 import me.kafuuneko.rpclient.libs.agent.connection.WebPageReader
 import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import me.kafuuneko.rpclient.libs.agent.connection.WebToolSession
+import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
@@ -145,6 +146,42 @@ class WebToolsTest {
         val error = render("text/html") as ToolResult.RecoverableError
         assertEquals(ToolErrorCode.INVALID_TOOL_ARGUMENTS, error.code)
         assertFalse(error.hint.orEmpty().contains("fields=[]"))
+    }
+
+    /** 配置阶段和运行阶段都应拒绝不可执行的网页参数，旧模板也不能走隐式类型转换。 */
+    @Test
+    fun readerRejectsInvalidArgumentShapes() {
+        val reader = ToolDefinition(
+            id = DefaultSearchToolPresets.READER_ID, name = "read_url", description = "reader",
+            parametersJson = DefaultSearchToolPresets.READER_SCHEMA,
+            kind = "ReadUrl",
+        )
+        // 用户可以编辑默认模板，运行时还需处理允许额外属性的历史模板。
+        for (key in listOf("url", "select", "find", "fields")) {
+            val schema = ToolConfigCodec.parse(reader.parametersJson)
+            schema.getAsJsonObject("properties").add(key, jsonObject("type" to "integer"))
+            assertThrows(ToolConfigValidationException::class.java) {
+                ToolConfigCodec.checkedTool(
+                    reader.copy(parametersJson = schema.toString()),
+                    emptySet()
+                )
+            }
+        }
+        // 空筛选项与省略时读取相同正文，显式 null 和非字符串仍应被拒绝。
+        val emptyFilters = """{"url":"https://example.com","select":"","find":""}"""
+        val html = "<p>Visible text</p>"
+        assertEquals(page(html, "{}").data, page(html, emptyFilters).data)
+        for (raw in listOf(
+            """{"url":42}""", """{"url":" "}""", """{"fields":"text"}""", """{"fields":[null]}""",
+            """{"select":false}""", """{"select":null}""", """{"find":42}""", """{"find":null}""",
+            """{"fields":[""]}"""
+        )) {
+            val error = assertThrows(ToolPreparationException::class.java) {
+                WebPageReader.parse(ToolConfigCodec.parse(raw))
+            }
+            assertEquals(ToolErrorCode.INVALID_TOOL_ARGUMENTS, error.code)
+        }
+        assertTrue(WebPageReader.parse(ToolConfigCodec.parse("""{"fields":[]}""")).metadataOnly)
     }
 
     /** 严格限制脚本、复杂选择器和敏感表单读取，失败时不发请求。 */
@@ -315,7 +352,10 @@ class WebToolsTest {
         // 首个来源限流时第二个来源仍以自身的权限与参数派发。
         val response = plan.execute(call = call, base = base) {
             attempts += it
-            if (it.toolId == "b") ToolResult.RecoverableError(ToolErrorCode.HTTP_RATE_LIMITED)
+            if (it.toolId == "b") ToolResult.RecoverableError(
+                ToolErrorCode.HTTP_REMOTE_ERROR,
+                httpStatus = 429
+            )
             else ToolResult.Success(jsonObject("items" to jsonArray((1..5).map { i ->
                 jsonObject(
                     "title" to "result",

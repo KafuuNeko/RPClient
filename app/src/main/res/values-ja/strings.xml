@@ -663,6 +663,7 @@
     <string name="no_group_chats_desc">メンバーを選んで物語を始めましょう</string>
     <string name="group_chat_select_two_characters">2人以上のキャラクターを選択してください</string>
     <string name="group_chat_select_speaker">先に有効な発言者を選択してください</string>
+    <string name="chat_message_empty">メッセージを入力するか画像を追加してください。</string>
     <string name="group_chat_input_filtered">正規表現ルールにより入力が空になりました</string>
     <string name="group_chat_keep_one_active_member">少なくとも1人を有効にしてください</string>
     <string name="group_chat_not_found">グループチャットが見つかりません</string>
@@ -1645,6 +1646,7 @@
     <string name="memory_scope">公開範囲を変更</string>
     <string name="memory_scope_confirm">この記憶を利用できる相手を確認してください。範囲を広げると他のペルソナやメンバーも内容を読めます。</string>
     <string name="memory_promote">キャラクター共通記憶へコピー</string>
+    <string name="memory_excerpt_truncated">一部のみ表示しています。全文は %1$d 文字です。</string>
     <string name="memory_promote_confirm">他の会話でも継承できる共通記憶を作成します。対象キャラクターと適用するペルソナを確認してください。</string>
     <string name="memory_target">対象キャラクター</string>
     <string name="memory_choose">選択…</string>
@@ -1955,6 +1957,7 @@
     <string name="tool_settings_target_query">クエリ</string>
     <string name="tool_settings_test_auth_failed">認証に失敗しました (401/403)。認証情報と認証方式を確認してください。</string>
     <string name="tool_settings_test_cancel">リクエストをキャンセル</string>
+    <string name="tool_settings_test_write_unknown">サーバーで処理が完了している可能性があります。結果を確認してから再試行するか判断してください。</string>
     <string name="tool_settings_test_cancelled">テストリクエストをキャンセルしました。</string>
     <string name="tool_settings_test_rate_limited">リクエスト制限に達しました (429)。しばらくしてから再試行してください。</string>
     <string name="tool_settings_test_remote_error">リモート API が errorPath に一致するエラーを返しました。</string>
@@ -2028,7 +2031,14 @@
     <string name="mcp_server_url_label">サーバー URL</string>
     <string name="mcp_api_key_label">API キー</string>
     <string name="mcp_api_key_placeholder">キーを入力（Bearer Token として送信）</string>
-    <string name="mcp_api_key_keep_hint">API キーは保存済みです。空欄のままにすると維持され、新しく入力すると置き換えられます。</string>
+    <string name="mcp_api_key_keep_hint">保存済みの API キーを保持します。</string>
+    <string name="mcp_error_empty_bearer_replacement">新しい API キーを入力するか、変更を取り消して保存済みのキーを保持してください。</string>
+    <string name="mcp_query_keep">保存済みの URL クエリパラメータを保持します。</string>
+    <string name="mcp_query_clear">保存時に元の URL クエリパラメータを削除します。</string>
+    <string name="mcp_error_origin_changed">プロトコル、ホスト、またはポートが変更されました。保存する前に、保存済みのクエリパラメータ、API キー、ヘッダーを消去するか置換してください。</string>
+    <string name="mcp_error_query_mode">新しいパラメータを入力するには「置換」を選択してください。保存済みのパラメータを消すには「消去」を選択し、URL からクエリを削除してください。</string>
+    <string name="mcp_error_empty_query_replacement">URL の ? の後に新しいクエリパラメータを入力するか、変更を取り消してください。</string>
+    <string name="mcp_error_catalog_changed">ツールカタログが変更されました。再度確認してから承認してください。</string>
     <string name="mcp_api_key_cleared_hint">保存すると保存済みの API キーが削除されます。</string>
     <string name="mcp_auth_and_headers_section">認証とヘッダー</string>
     <string name="mcp_custom_headers_title">カスタムヘッダー</string>

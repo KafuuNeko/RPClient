@@ -162,6 +162,9 @@ data class BuiltinParamDraft(
 /** 工具编辑器中需要全高语法高亮编辑的 JSON 子块目标。 */
 enum class ToolCodeEditorTarget { Parameters, RequestBody }
 
+/** 仅保存处置意图，替换值不随页面重建恢复。 */
+enum class ToolHeadersMode { KeepExisting, Replace, Clear }
+
 /** 互斥对话框与结构化编辑草稿。 */
 sealed interface ToolSettingsDialogState {
     data object None : ToolSettingsDialogState
@@ -179,10 +182,13 @@ sealed interface ToolSettingsDialogState {
         val authHeader: String = "Authorization",
         val credentialRef: String? = null,
         val hasCredential: Boolean = false,
+        val originalTimeoutMillis: Long = 30_000L,
+        val timeoutEdited: Boolean = false,
         val timeoutSeconds: String = "30",
         val maxResponseBytes: Int = HttpToolConnection.MAX_RESPONSE_BYTES,
         val queryParams: List<KeyValueDraft> = emptyList(),
         val savedHeaderNames: List<String> = emptyList(),
+        val headersMode: ToolHeadersMode = if (savedHeaderNames.isEmpty()) ToolHeadersMode.Replace else ToolHeadersMode.KeepExisting,
         val enabled: Boolean = true,
         @param:StringRes val errorRes: Int? = null,
     ) : ToolSettingsDialogState
@@ -244,6 +250,7 @@ sealed interface ToolSettingsDialogState {
         val toolName: String,
         val draft: ToolEditor? = null,
         val connectionDigest: String? = null,
+        val isWrite: Boolean = false,
         val search: Boolean = false,
         val kind: String = HttpToolKind.Http,
         val destination: String = "",

@@ -54,7 +54,7 @@ class RegexScriptActivity : CoreActivityWithEvent() {
     private val mExporter = registerForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
-        uri?.let { selectedUri -> mViewModel.emit(RegexScriptUiIntent.ExportJson(selectedUri)) }
+        mViewModel.emit(RegexScriptUiIntent.ExportJson(uri))
     }
 
     override fun getViewEventFlow() = mViewModel.viewEventFlow

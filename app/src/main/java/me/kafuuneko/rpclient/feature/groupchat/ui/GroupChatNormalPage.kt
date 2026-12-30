@@ -194,6 +194,7 @@ internal fun GroupChatNormalPage(
                 hasAvailableProvider = state.hasAvailableProvider,
                 hasPromptInspection = state.hasPromptInspection,
                 sessionLoreDialogVisible = state.dialogState is GroupChatDialogState.SessionLorebook,
+                settingsEnabled = !generating && state.dialogState != GroupChatDialogState.Summarizing,
                 generating = generating,
                 onBack = { emitIntent(GroupChatUiIntent.Back) },
                 emitIntent = emitIntent,
@@ -353,6 +354,7 @@ private fun CustomGroupChatTopBar(
     hasAvailableProvider: Boolean,
     hasPromptInspection: Boolean,
     sessionLoreDialogVisible: Boolean,
+    settingsEnabled: Boolean,
     generating: Boolean,
     onBack: () -> Unit,
     emitIntent: (GroupChatUiIntent) -> Unit,
@@ -498,13 +500,16 @@ private fun CustomGroupChatTopBar(
             }
             IconButton(
                 onClick = { emitIntent(GroupChatUiIntent.ShowSessionLoreDialog) },
+                enabled = settingsEnabled,
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Book,
                     contentDescription = stringResource(R.string.session_world_books),
                     modifier = Modifier.size(20.dp),
-                    tint = if (sessionLoreDialogVisible) {
+                    tint = if (!settingsEnabled) {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                    } else if (sessionLoreDialogVisible) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
@@ -513,14 +518,14 @@ private fun CustomGroupChatTopBar(
             }
             IconButton(
                 onClick = { emitIntent(GroupChatUiIntent.OpenSettings) },
-                enabled = !generating,
+                enabled = settingsEnabled,
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Tune,
                     contentDescription = stringResource(R.string.settings),
                     modifier = Modifier.size(20.dp),
-                    tint = if (!generating) {
+                    tint = if (settingsEnabled) {
                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                     } else {
                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)

@@ -38,6 +38,7 @@ import me.kafuuneko.rpclient.libs.core.UiIntentObserver
 import me.kafuuneko.rpclient.libs.regex.RegexConflictException
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionContext
 import me.kafuuneko.rpclient.libs.regex.RegexExecutionMode
+import me.kafuuneko.rpclient.libs.regex.RegexFindMacroMode
 import me.kafuuneko.rpclient.libs.regex.RegexImportResult
 import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import me.kafuuneko.rpclient.libs.regex.RegexPlacement
@@ -81,6 +82,10 @@ class RegexScriptViewModel :
     private val mStories by inject<StoryRepository>()
     private val mActivator by inject<StoryCharacterActivator>()
 
+    /** 系统选择器返回前冻结导出范围，单选输出对象，整组输出数组。 */
+    private data class PendingExport(val scripts: List<RegexScript>, val single: Boolean)
+
+    private var mPendingExport: PendingExport? = null
     private var mTransferJob: Job? = null
     private var mTransferToken: Any? = null
     private var mSingleTestJob: Job? = null
@@ -957,8 +962,9 @@ class RegexScriptViewModel :
     private fun onChangeDebuggerInput(intent: RegexScriptUiIntent.ChangeDebuggerInput) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         val debugger = state.debugger ?: return
+        if (debugger.input == intent.value) return
         mLastDebuggerInput = intent.value
-        state.copy(debugger = debugger.copy(input = intent.value)).setup()
+        state.copy(debugger = debugger.copy(input = intent.value, result = null)).setup()
     }
 
     /**
@@ -970,7 +976,8 @@ class RegexScriptViewModel :
     private fun onSelectDebuggerPlacement(intent: RegexScriptUiIntent.SelectDebuggerPlacement) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         val debugger = state.debugger ?: return
-        state.copy(debugger = debugger.copy(placement = intent.placement)).setup()
+        if (debugger.placement == intent.placement) return
+        state.copy(debugger = debugger.copy(placement = intent.placement, result = null)).setup()
     }
 
     /**
@@ -982,7 +989,8 @@ class RegexScriptViewModel :
     private fun onSelectDebuggerMode(intent: RegexScriptUiIntent.SelectDebuggerMode) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         val debugger = state.debugger ?: return
-        state.copy(debugger = debugger.copy(mode = intent.mode)).setup()
+        if (debugger.mode == intent.mode) return
+        state.copy(debugger = debugger.copy(mode = intent.mode, result = null)).setup()
     }
 
     /**
@@ -994,7 +1002,8 @@ class RegexScriptViewModel :
     private fun onChangeDebuggerOptions(intent: RegexScriptUiIntent.ChangeDebuggerOptions) {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         val debugger = state.debugger ?: return
-        state.copy(debugger = debugger.copy(options = intent.options)).setup()
+        if (debugger.options == intent.options) return
+        state.copy(debugger = debugger.copy(options = intent.options, result = null)).setup()
     }
 
     /** 折叠或展开链路调试器的高级上下文参数区。 */
@@ -1012,21 +1021,28 @@ class RegexScriptViewModel :
     private suspend fun onRunDebugger() {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         val debugger = state.debugger ?: return
+        if (debugger.isRunning) return
         val options = debugger.options
         // 校验深度输入必须为空或合法整数。
         if (options.depth.isNotBlank() && options.depth.toIntOrNull() == null) {
+            state.copy(debugger = debugger.copy(result = null)).setup()
             AppViewEvent.PopupToastMessageByResId(R.string.regex_depth_invalid).tryEmit()
             return
         }
-        state.copy(debugger = debugger.copy(isRunning = true)).setup()
-        // 读取生效链失败也要解除运行状态，保留输入和上次成功的结果。
+        state.copy(debugger = debugger.copy(isRunning = true, result = null)).setup()
+        // 读取生效链失败或请求条件改变时，不展示旧结果。
         val result = runOperation {
             withContext(Dispatchers.Default) { executeDebuggerChain(state, debugger) }
         }
         val latest = getOrNull<RegexScriptUiState.Normal>() ?: return
         val current = latest.debugger ?: return
+        if (!current.isRunning) return
+        val sameRequest =
+            current.input == debugger.input && current.placement == debugger.placement &&
+                current.mode == debugger.mode && current.options == options && latest.group == state.group &&
+                latest.scripts == state.scripts && latest.chosen == state.chosen
         latest.copy(
-            debugger = current.copy(result = result ?: current.result, isRunning = false),
+            debugger = current.copy(result = result.takeIf { sameRequest }, isRunning = false),
         ).setup()
     }
 
@@ -1108,15 +1124,33 @@ class RegexScriptViewModel :
     @UiIntentObserver(RegexScriptUiIntent.ExportClick::class)
     private fun onExportClick() {
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
-        if (state.transferInProgress) return
+        if (state.transferInProgress || mPendingExport != null) return
+        val selected = state.selected
+        val scripts = state.scripts.filter { selected.isEmpty() || it.rowId in selected }
+        if (selected.isNotEmpty() && scripts.size != selected.size) {
+            AppViewEvent.PopupToastMessageByResId(R.string.regex_export_failed).tryEmit()
+            return
+        }
+        mPendingExport = PendingExport(scripts = scripts, single = selected.size == 1)
         val rawName = state.group?.name?.trim()?.takeIf { it.isNotBlank() } ?: "regex"
         val safeName = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-        RegexScriptViewEvent.OpenExporter("$safeName.json").tryEmit()
+        // 选择器事件未入队时不会有回调，释放快照以允许再次点击。
+        if (!RegexScriptViewEvent.OpenExporter("$safeName.json").tryEmit()) {
+            mPendingExport = null
+        }
     }
 
     /** 将当前组或选中脚本序列化为酒馆兼容 JSON 并写入目标 URI。 */
     @UiIntentObserver(RegexScriptUiIntent.ExportJson::class)
     private fun onExportJson(intent: RegexScriptUiIntent.ExportJson) {
+        // 取消也要消费快照，进程重建后不能用尚未加载的列表代替原选择。
+        val pending = mPendingExport
+        mPendingExport = null
+        val uri = intent.uri ?: return
+        if (pending == null) {
+            AppViewEvent.PopupToastMessageByResId(R.string.regex_export_failed).tryEmit()
+            return
+        }
         val state = getOrNull<RegexScriptUiState.Normal>() ?: return
         if (state.transferInProgress || mTransferJob?.isActive == true) return
         val token = Any()
@@ -1126,11 +1160,7 @@ class RegexScriptViewModel :
             try {
                 // 单选导出单个酒馆对象，整组或多选导出有序数组。
                 withContext(Dispatchers.IO) {
-                    val selected = state.selected
-                    val scripts = state.scripts.filter {
-                        selected.isEmpty() || it.rowId in selected
-                    }
-                    mRepository.exportToUri(intent.uri, scripts, single = selected.size == 1)
+                    mRepository.exportToUri(uri, pending.scripts, single = pending.single)
                 }
                 AppViewEvent.PopupToastMessageByResId(R.string.regex_export_success).tryEmit()
             } catch (cancellation: CancellationException) {
@@ -1211,9 +1241,13 @@ class RegexScriptViewModel :
             characterName = test.charMacro,
             groupNames = test.groupMacro,
         )
-        // 单独输入片段时仍可脱离位置测试。完整回复按原始分区预览，避免推理规则清空正文。
-        val split = test.input.contains("<think>", ignoreCase = true) &&
-            draft.placements.any { it == RegexPlacement.AiResponse.value || it == RegexPlacement.Reasoning.value }
+        // 推理规则即使面对没有思考块的输入也要按分区执行，避免误匹配正文。
+        val split = draft.placements.any {
+            it == RegexPlacement.AiResponse.value || it == RegexPlacement.Reasoning.value
+        }
+        val bodyPlacement = if (RegexPlacement.UserInput.value in draft.placements &&
+            RegexPlacement.AiResponse.value !in draft.placements
+        ) RegexPlacement.UserInput else RegexPlacement.AiResponse
         val sandboxScript = draft.toScript().copy(
             disabled = false,
             placement = if (split) draft.placements.toList() else listOf(RegexPlacement.AiResponse.value),
@@ -1228,7 +1262,12 @@ class RegexScriptViewModel :
         // 沙盒只使用样例宏，不读写宿主消息。
         val scripts = listOf(ScopedRegexScript(sandboxScript, RegexScriptScope.Global))
         val result = if (split) {
-            mRuntime.executeDisplayMessage(input = test.input, scripts = scripts, macros = macros)
+            mRuntime.executeDisplayMessage(
+                input = test.input,
+                scripts = scripts,
+                macros = macros,
+                bodyPlacement = bodyPlacement,
+            )
         } else {
             mRuntime.execute(
                 input = test.input, scripts = scripts, placement = RegexPlacement.AiResponse,
@@ -1388,9 +1427,16 @@ class RegexScriptViewModel :
             null
         }
         // 与正式执行复用同一个编译器，避免编辑器接受无法执行的表达式。
+        // 非空字母样本使紧跟宏的量词仍有匹配对象，禁用宏时按原文校验。
+        val validationMacros = if (draft.substituteRegex == RegexFindMacroMode.Disabled.value) {
+            emptyMap()
+        } else RegexScriptRuntime.macros(
+            userName = "User", characterName = "Char", userDescription = "Persona",
+            scenario = "Scenario", groupNames = "Group",
+        )
         val findRegexError = when {
             draft.findRegex.isBlank() -> mContext.getString(R.string.regex_find_required)
-            mEngine.validate(draft.toScript()) != null ->
+            mEngine.validate(draft.toScript(), validationMacros) != null ->
                 mContext.getString(R.string.regex_pattern_invalid)
 
             else -> null

@@ -662,6 +662,7 @@
     <string name="no_group_chats_desc">Créez un groupe et commencez une histoire partagée</string>
     <string name="group_chat_select_two_characters">Sélectionnez au moins deux personnages</string>
     <string name="group_chat_select_speaker">Sélectionnez d’abord un intervenant actif</string>
+    <string name="chat_message_empty">Saisissez un message ou ajoutez une image.</string>
     <string name="group_chat_input_filtered">La saisie a été vidée par les règles regex</string>
     <string name="group_chat_keep_one_active_member">Au moins un membre doit rester actif</string>
     <string name="group_chat_not_found">Discussion de groupe introuvable</string>
@@ -1664,6 +1665,7 @@
     <string name="memory_scope">Modifier la visibilité</string>
     <string name="memory_scope_confirm">Confirmez qui peut utiliser ce souvenir. Élargir sa visibilité permet à davantage de personas ou de membres de lire son texte.</string>
     <string name="memory_promote">Copier dans les souvenirs du personnage</string>
+    <string name="memory_excerpt_truncated">Texte tronqué. Le texte complet contient %1$d caractères.</string>
     <string name="memory_promote_confirm">Crée un souvenir utilisable dans les autres conversations. Confirmez le personnage et la persona ci-dessous.</string>
     <string name="memory_target">Personnage cible</string>
     <string name="memory_choose">Choisir…</string>
@@ -1978,6 +1980,7 @@
     <string name="tool_settings_target_query">Requête</string>
     <string name="tool_settings_test_auth_failed">Échec d\'authentification (401/403). Vérifiez l\'identifiant associé et la configuration.</string>
     <string name="tool_settings_test_cancel">Annuler la requête</string>
+    <string name="tool_settings_test_write_unknown">Le serveur a peut-être traité la demande. Vérifiez le résultat avant de décider de réessayer.</string>
     <string name="tool_settings_test_cancelled">Requête de test annulée.</string>
     <string name="tool_settings_test_rate_limited">Limite de requêtes atteinte (429). Réessayez plus tard.</string>
     <string name="tool_settings_test_remote_error">L\'API distante a renvoyé une erreur correspondant à errorPath.</string>
@@ -2051,7 +2054,14 @@
     <string name="mcp_server_url_label">URL du serveur</string>
     <string name="mcp_api_key_label">Clé API</string>
     <string name="mcp_api_key_placeholder">Saisir la clé, envoyée en Bearer Token</string>
-    <string name="mcp_api_key_keep_hint">Une clé API est enregistrée. Laissez vide pour la conserver ou saisissez-en une nouvelle pour la remplacer.</string>
+    <string name="mcp_api_key_keep_hint">La clé API enregistrée sera conservée.</string>
+    <string name="mcp_error_empty_bearer_replacement">Saisissez une nouvelle clé API ou annulez la modification pour conserver la clé enregistrée.</string>
+    <string name="mcp_query_keep">Les paramètres de requête enregistrés de l\'URL seront conservés.</string>
+    <string name="mcp_query_clear">Les anciens paramètres de requête de l\'URL seront supprimés à l\'enregistrement.</string>
+    <string name="mcp_error_origin_changed">Le protocole, l\'hôte ou le port a changé. Avant de sauvegarder, effacez ou remplacez les paramètres de requête, la clé API et les en-têtes enregistrés.</string>
+    <string name="mcp_error_query_mode">Pour saisir de nouveaux paramètres, choisissez Remplacer. Pour supprimer les paramètres enregistrés, choisissez Effacer et retirez la requête de l\'URL.</string>
+    <string name="mcp_error_empty_query_replacement">Saisissez les nouveaux paramètres après le signe ? dans l\'URL ou annulez la modification.</string>
+    <string name="mcp_error_catalog_changed">Le catalogue d\'outils a changé. Vérifiez-le à nouveau avant de l\'approuver.</string>
     <string name="mcp_api_key_cleared_hint">La clé API enregistrée sera supprimée lors de l\'enregistrement.</string>
     <string name="mcp_auth_and_headers_section">Authentification et en-têtes</string>
     <string name="mcp_custom_headers_title">En-têtes personnalisés</string>

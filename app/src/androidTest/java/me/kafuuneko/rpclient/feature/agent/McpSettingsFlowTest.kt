@@ -10,24 +10,78 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.mcpsettings.McpSettingsActivity
+import me.kafuuneko.rpclient.feature.mcpsettings.McpSettingsViewModel
+import me.kafuuneko.rpclient.feature.mcpsettings.presentation.McpSettingsPageState
+import me.kafuuneko.rpclient.feature.mcpsettings.presentation.McpSettingsUiIntent
+import me.kafuuneko.rpclient.feature.mcpsettings.presentation.McpSettingsUiState
 import me.kafuuneko.rpclient.libs.agent.ToolFixtureServer
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpSecretEditMode
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpServerSaveInput
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpTransportType
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.koin.core.context.GlobalContext
 
 /** 从真实管理页新建、测试、查看详情、复核变更并删除连接；刷新行为只允许协议探测和目录查询。 */
 class McpSettingsFlowTest {
     @get:Rule
     val rule = createAndroidComposeRule<McpSettingsActivity>()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    /** 地址栏的临时查询串在重建后丢失，仍可选择保留或明确清除已保存的参数。 */
+    @Test
+    fun recreatedEditorCanKeepOrClearSavedQuery() {
+        val repo = GlobalContext.get().get<McpRepository>()
+        val url = "https://example.org/mcp"
+        val input = McpServerSaveInput(
+            existingId = null, name = "Query fixture", url = "$url?tools=lookup",
+            transport = McpTransportType.StreamableHttp,
+            bearerMode = McpSecretEditMode.Replace, bearerValue = "",
+            headersMode = McpSecretEditMode.Replace, customHeaders = emptyList(),
+        )
+        val id = runBlocking { repo.saveServer(input) }
+        try {
+            val vm =
+                rule.runOnIdle { ViewModelProvider(rule.activity)[McpSettingsViewModel::class.java] }
+
+            fun state() = vm.uiStateFlow.value as? McpSettingsUiState.Normal
+            fun editor() = state()?.page as? McpSettingsPageState.Editor
+
+            // 先保留原值，再次编辑时切换到清除，两条路径都不能要求重填。
+            for (clear in listOf(false, true)) {
+                rule.waitUntil(8000) { state()?.busy == false }
+                vm.emit(McpSettingsUiIntent.EditServer(id))
+                rule.waitUntil(8000) { editor()?.hasExistingQuery == true && state()?.busy == false }
+                rule.onAllNodes(hasSetTextAction())[1].performTextReplacement("$url?tools=draft")
+                rule.waitUntil(8000) { editor()?.hasDraftQuery == true }
+                rule.activityRule.scenario.recreate()
+                waitFor(context.getString(R.string.mcp_query_keep))
+                if (clear) {
+                    rule.onNodeWithText(context.getString(R.string.credential_clear)).performClick()
+                    rule.waitUntil(8000) { editor()?.queryMode == McpSecretEditMode.Clear }
+                    assertEquals(false, editor()?.hasDraftQuery)
+                }
+                rule.onNodeWithText(context.getString(R.string.save)).performClick()
+                rule.waitUntil(8000) { state()?.page == McpSettingsPageState.ServerList && state()?.busy == false }
+                assertEquals(!clear, runBlocking { repo.editorMeta(id)?.hasExistingQuery })
+            }
+        } finally {
+            runBlocking { repo.deleteById(id) }
+        }
+    }
 
     /** 目录里的筛选词可用作工具名，回显凭据的定义只进入跳过计数。 */
     @Test

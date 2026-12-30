@@ -153,13 +153,8 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
             else -> GenerationFailure.HttpFailure(throwable.statusCode)
         }
 
-        is LLMResponseException -> when (throwable.code?.trim()?.lowercase()) {
-            "invalid_api_key", "authentication_error", "authentication", "unauthenticated" -> GenerationFailure.Unauthorized
-            "permission_denied" -> GenerationFailure.Forbidden
-            "rate_limit_exceeded", "insufficient_quota", "quota_exceeded", "resource_exhausted", "too_many_requests" -> GenerationFailure.RateLimited
-            in CONTENT_POLICY_ERROR_CODES -> GenerationFailure.ContentPolicy
-            else -> GenerationFailure.RequestFailure
-        }
+        is LLMResponseException -> knownProtocolFailure(throwable.code)
+            ?: GenerationFailure.RequestFailure
 
         is LLMRequestException -> {
             val cause = throwable.cause
@@ -177,6 +172,16 @@ fun classifyGenerationFailure(throwable: Throwable): GenerationFailure? {
         else -> GenerationFailure.Unknown
     }
 }
+
+/** 流式与完整响应共用同一份错误码白名单，未知值不得作为诊断信息向上传递。 */
+internal fun knownProtocolFailure(code: String?): GenerationFailure? =
+    when (code?.trim()?.lowercase()) {
+        "invalid_api_key", "authentication_error", "authentication", "unauthenticated" -> GenerationFailure.Unauthorized
+        "permission_denied" -> GenerationFailure.Forbidden
+        "rate_limit_exceeded", "insufficient_quota", "quota_exceeded", "resource_exhausted", "too_many_requests" -> GenerationFailure.RateLimited
+        in CONTENT_POLICY_ERROR_CODES -> GenerationFailure.ContentPolicy
+        else -> null
+    }
 
 private const val MaxReportedTokenCount = 100_000_000
 

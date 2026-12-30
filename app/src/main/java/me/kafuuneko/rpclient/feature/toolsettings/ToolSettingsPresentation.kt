@@ -81,6 +81,7 @@ internal fun validationErrorResource(error: Exception): Int {
         ToolErrorCode.INVALID_URL -> R.string.tool_settings_error_invalid_url
         ToolErrorCode.CREDENTIAL_IN_PLAIN_CONFIG -> R.string.tool_settings_error_plain_credential
         ToolErrorCode.ORIGIN_CHANGED -> R.string.tool_settings_error_origin_changed
+        ToolErrorCode.EMPTY_HEADER_REPLACEMENT -> R.string.mcp_error_empty_header_replacement
         ToolErrorCode.INVALID_HEADERS, ToolErrorCode.INVALID_AUTH, ToolErrorCode.INVALID_METHOD, ToolErrorCode.INVALID_LIMITS ->
             R.string.tool_settings_error_invalid_connection
 
@@ -99,20 +100,32 @@ internal fun validationErrorResource(error: Exception): Int {
 
 /** 将工具真机测试返回的可恢复错误码映射为本地化状态提示。 */
 @StringRes
-internal fun testErrorResource(code: String): Int = when (code) {
-    ToolErrorCode.HTTP_NEEDS_CONFIGURATION -> R.string.tool_settings_needs_configuration
-    ToolErrorCode.HTTP_AUTH_REQUIRED -> R.string.tool_settings_test_auth_failed
-    ToolErrorCode.HTTP_RATE_LIMITED -> R.string.tool_settings_test_rate_limited
-    ToolErrorCode.HTTP_TIMEOUT -> R.string.tool_settings_test_timeout
-    ToolErrorCode.HTTP_REMOTE_ERROR -> R.string.tool_settings_test_remote_error
-    ToolErrorCode.HTTP_ADDRESS_BLOCKED, ToolErrorCode.HTTP_UNSAFE_REDIRECT, ToolErrorCode.HTTP_INVALID_URL, ToolErrorCode.HTTP_REDIRECT_LIMIT ->
-        R.string.tool_settings_blocked
+internal fun testErrorResource(code: String, isWrite: Boolean): Int {
+    // 远端可能已处理写入，连接中断、响应损坏或映射失败都不能推断写入未发生。
+    if (isWrite && code in setOf(
+            ToolErrorCode.HTTP_NETWORK_ERROR, ToolErrorCode.HTTP_TIMEOUT,
+            ToolErrorCode.HTTP_INVALID_RESPONSE, ToolErrorCode.HTTP_STATUS_ERROR,
+            ToolErrorCode.HTTP_INVALID_JSON, ToolErrorCode.HTTP_MAPPING_MISSING,
+            ToolErrorCode.HTTP_UNSUPPORTED_CONTENT, ToolErrorCode.HTTP_UNSUPPORTED_ENCODING,
+            ToolErrorCode.HTTP_RESPONSE_TOO_LARGE, ToolErrorCode.HTTP_ITEM_TOO_LARGE,
+            ToolErrorCode.HTTP_CURSOR_TOO_LARGE,
+        )
+    ) return R.string.tool_settings_test_write_unknown
+    return when (code) {
+        ToolErrorCode.HTTP_NEEDS_CONFIGURATION -> R.string.tool_settings_needs_configuration
+        ToolErrorCode.HTTP_AUTH_REQUIRED -> R.string.tool_settings_test_auth_failed
+        ToolErrorCode.HTTP_RATE_LIMITED -> R.string.tool_settings_test_rate_limited
+        ToolErrorCode.HTTP_TIMEOUT -> R.string.tool_settings_test_timeout
+        ToolErrorCode.HTTP_REMOTE_ERROR -> R.string.tool_settings_test_remote_error
+        ToolErrorCode.HTTP_ADDRESS_BLOCKED, ToolErrorCode.HTTP_UNSAFE_REDIRECT, ToolErrorCode.HTTP_INVALID_URL, ToolErrorCode.HTTP_REDIRECT_LIMIT ->
+            R.string.tool_settings_blocked
 
-    ToolErrorCode.HTTP_RESPONSE_TOO_LARGE, ToolErrorCode.HTTP_ITEM_TOO_LARGE -> R.string.tool_settings_too_large
-    ToolErrorCode.HTTP_MAPPING_MISSING, ToolErrorCode.HTTP_INVALID_MAPPING, ToolErrorCode.HTTP_INVALID_JSON, ToolErrorCode.HTTP_UNSUPPORTED_CONTENT ->
-        R.string.tool_settings_mapping_failed
+        ToolErrorCode.HTTP_RESPONSE_TOO_LARGE, ToolErrorCode.HTTP_ITEM_TOO_LARGE -> R.string.tool_settings_too_large
+        ToolErrorCode.HTTP_MAPPING_MISSING, ToolErrorCode.HTTP_INVALID_MAPPING, ToolErrorCode.HTTP_INVALID_JSON, ToolErrorCode.HTTP_UNSUPPORTED_CONTENT ->
+            R.string.tool_settings_mapping_failed
 
-    else -> R.string.tool_settings_test_failed
+        else -> R.string.tool_settings_test_failed
+    }
 }
 
 /** 与搜索调度共用链接过滤和文本裁剪，只预览首批可用条目。 */

@@ -522,6 +522,7 @@ class ChatRepository(
     /** 在设置事务内校验整批历史，按顺序追加，最终选中的记忆最后生效。 */
     private suspend fun saveSummaryDraft(sessionId: Long, draft: SummaryDraftCommit) {
         validateSummaryDraft(sessionId, draft)
+        var changed = false
         var latest = mChatMessageDao.getLatestSummaryBySessionId(sessionId).toSummaryVersion()
         // 所有版本共用外层事务，任一覆盖位置失效都会回滚整批及其他设置。
         for (version in draft.versions) {
@@ -544,7 +545,11 @@ class ChatRepository(
                 )
             )
             latest = summary
+            changed = true
         }
+        // 全部版本与当前摘要相同时，原提问的上下文仍然有效。
+        if (changed) mAppDatabase.getAgentRunDao()
+            .invalidateWaitingForHistoryChange(ConversationRef.Single(sessionId))
     }
 
     /**
@@ -1309,6 +1314,8 @@ class ChatRepository(
                 mChatMessageDao.deleteSummariesCoveringMessage(sessionId, messageId)
                 messageId
             }
+            mAppDatabase.getAgentRunDao()
+                .invalidateWaitingForHistoryChange(ConversationRef.Single(sessionId))
             // 提交会话活跃时间与世界书运行时状态
             mChatSessionDao.updateGenerationMetadata(
                 id = sessionId,
@@ -1593,6 +1600,8 @@ class ChatRepository(
      */
     suspend fun deleteMessagesBySessionId(sessionId: Long) {
         mImages.mutate {
+            mAppDatabase.getAgentRunDao()
+                .invalidateWaitingForHistoryChange(ConversationRef.Single(sessionId))
             mAppDatabase.getAgentRunDao()
                 .removeMessageRuns(ConversationRef.Single(sessionId).key, 1, Long.MAX_VALUE)
             mMemory.rollbackFloor(MemoryTarget.Chat(sessionId), 1, truncate = true)

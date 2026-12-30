@@ -131,7 +131,10 @@ internal fun TestToolDialog(
         else -> stringResource(R.string.tool_settings_needs_configuration)
     }
     AppDialogScaffold(
-        onDismissRequest = { ToolSettingsUiIntent.DismissDialog.emit() },
+        onDismissRequest = {
+            if (dialog.running) ToolSettingsUiIntent.CancelTest.emit()
+            else ToolSettingsUiIntent.DismissDialog.emit()
+        },
         title = stringResource(R.string.tool_settings_test_title, dialog.toolName),
         subtitle = destinationText,
         subtitleMaxLines = 2,

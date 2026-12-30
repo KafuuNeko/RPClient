@@ -830,7 +830,7 @@ private fun AgentConfirmationDetails(question: AgentQuestionItem) {
     val hasExternalMeta = question.toolName != null ||
         question.destinationHost != null ||
         question.parameterLines.isNotEmpty()
-    if (hasExternalMeta || question.details.isNotBlank()) {
+    if (hasExternalMeta || question.promotion != null || question.details.isNotBlank()) {
         AppSurface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(10.dp),
@@ -840,6 +840,32 @@ private fun AgentConfirmationDetails(question: AgentQuestionItem) {
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                question.promotion?.let { promotion ->
+                    Text(
+                        text = stringResource(R.string.memory_promote_confirm),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = stringResource(R.string.memory_target),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Text(text = promotion.target, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = stringResource(R.string.memory_persona),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Text(
+                        text = promotion.persona ?: stringResource(R.string.memory_any_persona),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(text = promotion.excerpt, style = MaterialTheme.typography.bodySmall)
+                    promotion.truncatedLength?.let { total ->
+                        Text(
+                            text = stringResource(R.string.memory_excerpt_truncated, total),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
                 question.toolName?.let { name ->
                     Text(
                         text = stringResource(R.string.agent_confirm_tool_label, name),

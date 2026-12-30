@@ -84,7 +84,10 @@ sealed interface McpSettingsPageState {
      * @property returnToDetailId 从详情页进入编辑时记录返回目标 ID；从列表进入时为 null。
      * @property existingId 编辑已有连接时的目标 ID；新建时为 null。
      * @property name 服务器显示名草稿。
-     * @property url 服务器地址草稿。
+     * @property url 去除查询参数的服务器地址草稿。
+     * @property hasExistingQuery 本机密文是否含查询参数。
+     * @property queryMode 旧查询参数的处置意图。
+     * @property hasDraftQuery 输入过瞬态查询参数，重建后需提醒重新填写。
      * @property transport 当前选择的传输方式。
      * @property hasExistingBearer 已有连接是否保存了 Bearer API 密钥。
      * @property bearerMode 本次保存对 API 密钥的处理策略。
@@ -98,6 +101,9 @@ sealed interface McpSettingsPageState {
         val name: String = "",
         val url: String = "",
         val transport: McpTransportType = McpTransportType.StreamableHttp,
+        val hasExistingQuery: Boolean = false,
+        val queryMode: McpSecretEditMode = McpSecretEditMode.Replace,
+        val hasDraftQuery: Boolean = false,
         val hasExistingBearer: Boolean = false,
         val bearerMode: McpSecretEditMode = McpSecretEditMode.Replace,
         val existingHeaderNames: List<String> = emptyList(),

@@ -905,6 +905,7 @@ class GroupChatRepository(
 
     /**
      * 写入群聊消息，同步刷新会话最近活动时间。
+     * @param replaceWaiting 仅独立代写替换等待，公开回答仍需在原运行内恢复。
      * @param worldInfoStateJson 生成消息对应的世界书快照，与非空正文同时提交。
      * @return 新消息 ID。
      */
@@ -918,6 +919,7 @@ class GroupChatRepository(
         createTime: Long = System.currentTimeMillis(),
         worldInfoStateJson: String? = null,
         scripts: List<ScopedRegexScript> = emptyList(),
+        replaceWaiting: Boolean = false,
     ): Long {
         require(source != GroupChatMessage.Source.User || content.isNotBlank()) {
             "A text-only user message cannot be empty, use the image entry for image-only messages"
@@ -935,6 +937,8 @@ class GroupChatRepository(
                     generationBatchId = generationBatchId,
                 ),
             )
+            if (replaceWaiting) mAppDatabase.getAgentRunDao()
+                .invalidateWaitingForHistoryChange(ConversationRef.Group(sessionId))
             // 已展示的部分代写正文也代表一个用户轮次，写入失败时应一并回滚快照。
             mSessionDao.updateLatestTime(sessionId, createTime)
             if (worldInfoStateJson != null) mSessionDao.updateWorldInfoState(
@@ -1118,6 +1122,8 @@ class GroupChatRepository(
         revokeActive: Boolean,
     ) {
         val id = message.id
+        if (revokeActive) mAppDatabase.getAgentRunDao()
+            .invalidateWaitingForHistoryChange(ConversationRef.Group(message.sessionId))
         // 使用删除前的附件和来源集合回滚派生状态。
         val ids = mMessageDao.getMessageIdsBySessionId(message.sessionId, id)
         mAppDatabase.getAgentRunDao()
@@ -1350,6 +1356,7 @@ class GroupChatRepository(
     /** 按顺序追加全部有效草稿，任一版本依赖失效时回滚整份设置。 */
     private suspend fun saveSummaryDraft(sessionId: Long, draft: SummaryDraftCommit) {
         validateSummaryDraft(sessionId, draft)
+        var changed = false
         var latest = mSummaryDao.getLatest(sessionId).toSummaryVersion()
         // 最终选中稿最后写入，历史版本可逐份恢复，事务失败不会留下半批记录。
         for (version in draft.versions) {
@@ -1368,7 +1375,11 @@ class GroupChatRepository(
                 )
             )
             latest = summary
+            changed = true
         }
+        // 全部版本与当前摘要相同时，原提问的上下文仍然有效。
+        if (changed) mAppDatabase.getAgentRunDao()
+            .invalidateWaitingForHistoryChange(ConversationRef.Group(sessionId))
     }
 
     /**

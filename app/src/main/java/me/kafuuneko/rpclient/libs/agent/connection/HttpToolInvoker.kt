@@ -39,7 +39,11 @@ class HttpToolInvoker(
         // 确认卡从本次调用的参数读取目标，执行闭包复用同一组参数。
         val config = connection?.let { HttpToolConfigCodec.connection(it.configJson) }
         val url =
-            if (tool.kind == HttpToolKind.ReadUrl) arguments["url"].asString else config?.url.orEmpty()
+            if (tool.kind == HttpToolKind.ReadUrl) {
+                arguments["url"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    ?.asString?.takeIf { it.isNotBlank() }
+                    ?: throw ToolPreparationException(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
+            } else config?.url.orEmpty()
         if (url.isBlank()) throw ToolPreparationException(ToolErrorCode.HTTP_NEEDS_CONFIGURATION)
         // 拦截旧参数或手工测试传入的页偏移，派发前失败不会产生结果未知的写入。
         if (config != null && config.method !in ToolHttpMethod.reads && arguments.has("page_offset")) {
@@ -152,7 +156,11 @@ class HttpToolInvoker(
                 allowPrivateNetworkAccess = allowPrivateNetworkAccess
             )
             val result = HttpToolResultCodec.map(
-                payload = payload, mapping = mapping, offset = offset, method = config.method,
+                payload = payload,
+                mapping = mapping,
+                offset = offset,
+                method = config.method,
+                secret = secret,
             )
             if (result is ToolResult.Success) result.data.addProperty("httpStatus", payload.status)
             return result

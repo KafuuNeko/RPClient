@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.KeyValueDraft
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolHeadersMode
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsEditorMode
 import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
@@ -56,8 +57,8 @@ internal fun ConnectionEditorDialog(
         ToolSettingsEditorMode.Copy -> R.string.tool_settings_copy_connection_title
     }
     // 只在弹窗存活期间保存新输入的头值，不随 UiState 或系统状态快照恢复。
-    var headers by remember(dialog.id) {
-        mutableStateOf<List<KeyValueDraft>?>(if (dialog.savedHeaderNames.isEmpty()) emptyList() else null)
+    var headers by remember(dialog.id, dialog.headersMode) {
+        mutableStateOf(emptyList<KeyValueDraft>())
     }
     AppDialogScaffold(
         onDismissRequest = { ToolSettingsUiIntent.DismissDialog.emit() },
@@ -232,8 +233,8 @@ private fun ConnectionAuthenticationFields(
 /** 高级字段折叠只影响显示，不清除静态 Query 与请求头草稿。 */
 @Composable
 private fun ConnectionAdvancedFields(
-    headers: List<KeyValueDraft>?,
-    onHeadersChange: (List<KeyValueDraft>?) -> Unit,
+    headers: List<KeyValueDraft>,
+    onHeadersChange: (List<KeyValueDraft>) -> Unit,
     dialog: ToolSettingsDialogState.ConnectionEditor,
     busy: Boolean,
     emit: ToolSettingsUiIntent.() -> Unit
@@ -279,17 +280,36 @@ private fun ConnectionAdvancedFields(
                         ),
                     )
                 )
-                TextButton(
-                    onClick = { onHeadersChange(if (headers == null) emptyList() else null) },
-                    enabled = !busy,
-                ) {
-                    Text(stringResource(if (headers == null) R.string.mcp_custom_headers_replace else R.string.reset))
+                FlowRow {
+                    if (dialog.headersMode == ToolHeadersMode.KeepExisting) {
+                        TextButton(
+                            onClick = {
+                                ToolSettingsUiIntent.ChangeHeadersMode(ToolHeadersMode.Replace)
+                                    .emit()
+                            },
+                            enabled = !busy,
+                        ) { Text(text = stringResource(R.string.mcp_custom_headers_replace)) }
+                        TextButton(
+                            onClick = {
+                                ToolSettingsUiIntent.ChangeHeadersMode(ToolHeadersMode.Clear).emit()
+                            },
+                            enabled = !busy,
+                        ) { Text(text = stringResource(R.string.credential_clear)) }
+                    } else {
+                        TextButton(
+                            onClick = {
+                                ToolSettingsUiIntent.ChangeHeadersMode(ToolHeadersMode.KeepExisting)
+                                    .emit()
+                            },
+                            enabled = !busy,
+                        ) { Text(text = stringResource(R.string.credential_undo_change)) }
+                    }
                 }
-                if (headers != null && headers.isEmpty()) {
-                    Text(stringResource(R.string.mcp_custom_headers_cleared_hint))
+                if (dialog.headersMode == ToolHeadersMode.Clear) {
+                    Text(text = stringResource(R.string.mcp_custom_headers_cleared_hint))
                 }
             }
-            if (headers != null) {
+            if (dialog.headersMode == ToolHeadersMode.Replace) {
                 KeyValueListSection(
                     title = stringResource(R.string.tool_settings_static_headers),
                     rows = headers,

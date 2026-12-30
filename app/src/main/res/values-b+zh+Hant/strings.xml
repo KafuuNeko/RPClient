@@ -678,6 +678,7 @@
     <string name="no_group_chats_desc">選擇成員，開始一段共同故事</string>
     <string name="group_chat_select_two_characters">請至少選擇兩個角色</string>
     <string name="group_chat_select_speaker">請先選擇一名可發言角色</string>
+    <string name="chat_message_empty">請輸入訊息內容或新增圖片。</string>
     <string name="group_chat_input_filtered">輸入內容已被正規表示式規則清空</string>
     <string name="group_chat_keep_one_active_member">至少需要保留一名活躍成員</string>
     <string name="group_chat_not_found">找不到群聊</string>
@@ -1644,6 +1645,7 @@
     <string name="memory_scope">調整範圍</string>
     <string name="memory_scope_confirm">請確認誰可以使用這條記憶。擴大範圍會讓更多人設或成員讀到正文。</string>
     <string name="memory_promote">提升為角色通用記憶</string>
+    <string name="memory_excerpt_truncated">已截斷，共 %1$d 字。</string>
     <string name="memory_promote_confirm">將建立可被其他對話繼承的角色通用記憶。請確認目標角色及下方適用人設。</string>
     <string name="memory_target">目標角色</string>
     <string name="memory_choose">請選擇…</string>
@@ -1954,6 +1956,7 @@
     <string name="tool_settings_target_query">查詢參數</string>
     <string name="tool_settings_test_auth_failed">驗證失敗（401/403），請檢查綁定的憑證與驗證設定。</string>
     <string name="tool_settings_test_cancel">取消請求</string>
+    <string name="tool_settings_test_write_unknown">遠端可能已執行此請求，請先核對結果再決定是否重試。</string>
     <string name="tool_settings_test_cancelled">已取消測試請求。</string>
     <string name="tool_settings_test_rate_limited">遠端服務限流（429），請稍後再試。</string>
     <string name="tool_settings_test_remote_error">遠端介面回傳錯誤（符合 errorPath）。</string>
@@ -2027,7 +2030,14 @@
     <string name="mcp_server_url_label">伺服器位址</string>
     <string name="mcp_api_key_label">API 金鑰</string>
     <string name="mcp_api_key_placeholder">輸入金鑰，以 Bearer Token 傳送</string>
-    <string name="mcp_api_key_keep_hint">已儲存 API 金鑰。留空將保持原金鑰，輸入新金鑰即可取代。</string>
+    <string name="mcp_api_key_keep_hint">將保留已儲存的 API 金鑰。</string>
+    <string name="mcp_error_empty_bearer_replacement">請輸入新的 API 金鑰，或復原變更以保留原金鑰。</string>
+    <string name="mcp_query_keep">將保留已儲存的網址查詢參數。</string>
+    <string name="mcp_query_clear">儲存時將清除原網址查詢參數。</string>
+    <string name="mcp_error_origin_changed">通訊協定、主機或連接埠已變更。請先清除或替換已儲存的查詢參數、API 金鑰和請求標頭。</string>
+    <string name="mcp_error_query_mode">輸入新查詢參數前請選擇「替換」。若要清除原參數，請選擇「清除」並移除網址中的查詢字串。</string>
+    <string name="mcp_error_empty_query_replacement">請在網址的 ? 後輸入新查詢參數，或復原變更。</string>
+    <string name="mcp_error_catalog_changed">工具目錄已變更，請重新核對後再核准。</string>
     <string name="mcp_api_key_cleared_hint">儲存後將清除已儲存的 API 金鑰。</string>
     <string name="mcp_auth_and_headers_section">認證與標頭</string>
     <string name="mcp_custom_headers_title">自訂標頭</string>

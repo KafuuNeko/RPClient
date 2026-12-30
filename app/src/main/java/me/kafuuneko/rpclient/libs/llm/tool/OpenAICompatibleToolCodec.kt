@@ -8,7 +8,6 @@ import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.intOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.parseOpenAIUsage
-import me.kafuuneko.rpclient.libs.llm.adapter.reasoningContent
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
@@ -95,7 +94,7 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             .add(jsonObject("type" to "text", "text" to text))
         else last.addProperty(
             "content",
-            listOf(last.cleanString("content"), text).filter { it.isNotBlank() }
+            listOf(last.stringFragment("content"), text).filter { it.isNotEmpty() }
                 .joinToString("\n\n")
         )
     }
@@ -127,13 +126,13 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             )
         }
         return LLMToolTurn(
-            message.cleanString("content"),
+            message.stringFragment("content"),
             calls,
             jsonArray(listOf(message)),
             choice.required("finish_reason"),
             response.cleanString("model").ifEmpty { model },
             parseOpenAIUsage(response.toString()),
-            message.reasoningContent(),
+            message.toolReasoningContent(),
         )
     }
 
@@ -162,8 +161,8 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             val delta =
                 data.objects("choices").firstOrNull()?.objectOrNull("delta") ?: return emptyList()
             return previews(
-                delta.cleanString("content"),
-                delta.reasoningContent(),
+                delta.stringFragment("content"),
+                delta.toolReasoningContent(),
                 delta.toolCalls().isNotEmpty()
             )
         }
@@ -186,9 +185,9 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
             // 只有明确的停止原因才结束调用聚合，[DONE] 或 EOF 不能补齐半截参数。
             delta.cleanString("refusal").takeIf { it.isNotEmpty() }
                 ?.let { throw LLMToolProtocolException("refusal") }
-            mMessage.append("content", delta.cleanString("content"))
+            mMessage.append("content", delta.stringFragment("content"))
             for (field in listOf("reasoning_content", "reasoning", "reasoningContent")) {
-                mMessage.append(field, delta.cleanString(field))
+                mMessage.append(field, delta.stringFragment(field))
             }
             delta.toolCalls().forEach { mergeCall(it) }
             choice.cleanString("finish_reason").takeIf { it.isNotEmpty() }
@@ -266,3 +265,11 @@ internal class OpenAICompatibleToolCodec : ToolProtocolCodec {
 /** 兼容网关可用 JSON null 表示没有工具调用，非空字段仍须通过数组和元素校验。 */
 private fun JsonObject.toolCalls(): List<JsonObject> =
     if (get("tool_calls")?.isJsonNull == true) emptyList() else objects("tool_calls")
+
+/** 工具通道只跳过非字符串，别名冲突时优先有效推理，独立空白帧仍保留。 */
+private fun JsonObject.toolReasoningContent(): String {
+    val candidates =
+        listOf("reasoning_content", "reasoning", "reasoningContent").map(::stringFragment)
+    return candidates.firstOrNull { it.isNotBlank() }
+        ?: candidates.firstOrNull { it.isNotEmpty() }.orEmpty()
+}

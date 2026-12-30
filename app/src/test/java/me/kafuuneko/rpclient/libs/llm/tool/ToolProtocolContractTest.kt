@@ -66,6 +66,31 @@ class ToolProtocolContractTest {
         ), listOf(mDefinition)
     )
 
+    /** 工具流中 JSON null 不贡献内容，字面量与空白帧在预览和最终续接中均不能丢失。 */
+    @Test
+    fun toolStreamPreservesLiteralNullAndWhitespace() {
+        val stream = OpenAICompatibleToolCodec().stream()
+        val previews = mutableListOf<LLMToolStreamEvent>()
+        // 同一轮分别发送字符串、空白和 JSON 空值。
+        for (part in listOf("\"null\"", "\" \\n\"", "null")) {
+            val frame =
+                parseObject("""{"choices":[{"delta":{"content":$part,"reasoning_content":$part}}]}""")
+            previews += stream.preview("", frame)
+            stream.accept("", frame)
+        }
+        stream.accept("", parseObject("""{"choices":[{"finish_reason":"stop"}]}"""))
+        val turn = stream.finish("model")
+        // 预览和终态需逐字一致，避免预览正常而实际续接丢字。
+        assertEquals("null \n", turn.content)
+        assertEquals(turn.content, turn.reasoning)
+        val fragments = previews.filterIsInstance<LLMToolStreamEvent.Preview>()
+        for (reasoning in listOf(false, true)) {
+            assertEquals(
+                turn.content,
+                fragments.filter { it.reasoning == reasoning }.joinToString("") { it.text })
+        }
+    }
+
     @Test
     fun optionalAndNullableRemainDistinctAcrossProtocols() {
         val schema = wireSchema(mDefinition.parameters)

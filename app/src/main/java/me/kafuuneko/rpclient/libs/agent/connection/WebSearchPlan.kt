@@ -157,9 +157,10 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
                 definitionDigest = route.digest, argumentsJson = arguments.toString(), search = null
             )
             val result = dispatch(attempt)
-            if (result is ToolResult.RecoverableError && result.code == ToolErrorCode.HTTP_RATE_LIMITED) {
-                session.cool(route.id)
-            }
+            // 自定义错误路径可能覆盖业务码，HTTP 限流状态仍应触发冷却与换源。
+            val limited = result is ToolResult.RecoverableError &&
+                (result.httpStatus == 429 || result.code == ToolErrorCode.HTTP_RATE_LIMITED)
+            if (limited) session.cool(route.id)
             if (result is ToolResult.Success) {
                 val items = result.data.getAsJsonArray("items")
                     ?: return ToolResult.RecoverableError(ToolErrorCode.HTTP_INVALID_RESPONSE)
@@ -196,7 +197,7 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
                 if (result is ToolResult.RecoverableError && result.code == ToolErrorCode.ACTIVE_TIME_LIMIT) {
                     return fallback ?: result
                 }
-                if (result !is ToolResult.RecoverableError || result.code !in mRetryable) return result
+                if (result !is ToolResult.RecoverableError || (!limited && result.code !in mRetryable)) return result
                 last = result
             }
         }

@@ -3,17 +3,53 @@ package me.kafuuneko.rpclient.libs.llm.adapter
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import me.kafuuneko.rpclient.libs.llm.GenerationFailure
 import me.kafuuneko.rpclient.libs.llm.LLMEmptyResponseException
 import me.kafuuneko.rpclient.libs.llm.LLMResponseException
+import me.kafuuneko.rpclient.libs.llm.classifyGenerationFailure
 import me.kafuuneko.rpclient.libs.llm.model.LLMStreamEvent
 import me.kafuuneko.rpclient.libs.llm.requireNonEmptyContent
+import me.kafuuneko.rpclient.model.GenerationFailureAction
+import me.kafuuneko.rpclient.model.toFailureAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证 OpenAI Compatible、Anthropic 与 Gemini 旧流式解析器保留纯换行与纯空白增量。 */
 class StreamPartParserTest {
+    /** 流内策略或权限拒绝不可重试，未知错误不泄漏服务端明文。 */
+    @Test
+    fun rejectionCodesSurviveStreamParsing() {
+        val cases = mapOf(
+            """{"error":{"code":"content_policy_violation"}}""" to GenerationFailure.ContentPolicy,
+            """{"error":{"type":"authentication_error"}}""" to GenerationFailure.Unauthorized,
+            """{"error":{"code":403,"status":"PERMISSION_DENIED"}}""" to GenerationFailure.Forbidden,
+            """{"error":{"status":"UNAUTHENTICATED"}}""" to GenerationFailure.Unauthorized,
+            """{"type":"error","code":"content_filter"}""" to GenerationFailure.ContentPolicy,
+        )
+        // 分类和页面提供的动作都必须匹配拒绝语义。
+        for ((frame, expected) in cases) {
+            val error =
+                assertThrows(LLMResponseException::class.java) { parseContentStreamEvent(frame) }
+            val failure = requireNotNull(classifyGenerationFailure(error))
+            assertEquals(expected, failure)
+            assertTrue(failure.toFailureAction() != GenerationFailureAction.Retry)
+        }
+        // 配额耗尽仍走已有的限流分类。
+        val limited = assertThrows(LLMResponseException::class.java) {
+            parseContentStreamEvent("""{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}""")
+        }
+        assertEquals(GenerationFailure.RateLimited, classifyGenerationFailure(limited))
+        // 未知错误码与可能包含敏感信息的原始消息均不应透传。
+        val unknown = assertThrows(LLMResponseException::class.java) {
+            parseContentStreamEvent("""{"error":{"code":"vendor_detail","message":"Private fixture token"}}""")
+        }
+        assertEquals("stream_error", unknown.code)
+        assertFalse(unknown.message.orEmpty().contains("Private fixture token"))
+    }
+
     /** 先收到正文也不能把显式错误当作正常结束，缺少结束标记本身仍允许。 */
     @Test
     fun explicitErrorsAfterContentInterruptAllContentStreams() {

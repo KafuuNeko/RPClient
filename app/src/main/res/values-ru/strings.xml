@@ -662,6 +662,7 @@
     <string name="no_group_chats_desc">Создайте группу и начните общую историю</string>
     <string name="group_chat_select_two_characters">Выберите минимум двух персонажей</string>
     <string name="group_chat_select_speaker">Сначала выберите активного собеседника</string>
+    <string name="chat_message_empty">Введите сообщение или добавьте изображение.</string>
     <string name="group_chat_input_filtered">Ввод был очищен правилами регулярных выражений</string>
     <string name="group_chat_keep_one_active_member">Хотя бы один участник должен быть активен</string>
     <string name="group_chat_not_found">Групповой чат не найден</string>
@@ -1677,6 +1678,7 @@
     <string name="memory_scope">Изменить видимость</string>
     <string name="memory_scope_confirm">Подтвердите, кому доступна запись. Расширение видимости откроет текст другим персонам или участникам.</string>
     <string name="memory_promote">Копировать в память персонажа</string>
+    <string name="memory_excerpt_truncated">Показан фрагмент. Всего символов — %1$d.</string>
     <string name="memory_promote_confirm">Создаст память для других чатов. Подтвердите персонажа и применимую персону ниже.</string>
     <string name="memory_target">Целевой персонаж</string>
     <string name="memory_choose">Выбрать…</string>
@@ -1993,6 +1995,7 @@
     <string name="tool_settings_target_query">Запрос</string>
     <string name="tool_settings_test_auth_failed">Ошибка авторизации (401/403). Проверьте привязанный ключ и способ авторизации.</string>
     <string name="tool_settings_test_cancel">Отменить запрос</string>
+    <string name="tool_settings_test_write_unknown">Возможно, сервер уже выполнил запрос. Проверьте результат, прежде чем решать, стоит ли повторять запрос.</string>
     <string name="tool_settings_test_cancelled">Тестовый запрос отменён.</string>
     <string name="tool_settings_test_rate_limited">Превышен лимит запросов сервера (429). Попробуйте позже.</string>
     <string name="tool_settings_test_remote_error">Удалённый API вернул ошибку по errorPath.</string>
@@ -2066,7 +2069,14 @@
     <string name="mcp_server_url_label">Адрес сервера</string>
     <string name="mcp_api_key_label">Ключ API</string>
     <string name="mcp_api_key_placeholder">Введите ключ (отправляется как Bearer Token)</string>
-    <string name="mcp_api_key_keep_hint">Ключ API сохранён. Оставьте поле пустым, чтобы сохранить его, или введите новый для замены.</string>
+    <string name="mcp_api_key_keep_hint">Сохранённый ключ API останется без изменений.</string>
+    <string name="mcp_error_empty_bearer_replacement">Введите новый ключ API или отмените изменение, чтобы оставить прежний ключ.</string>
+    <string name="mcp_query_keep">Сохранённые параметры запроса URL останутся без изменений.</string>
+    <string name="mcp_query_clear">При сохранении прежние параметры запроса URL будут удалены.</string>
+    <string name="mcp_error_origin_changed">Изменился протокол, хост или порт. Перед сохранением удалите или замените сохранённые параметры запроса, ключ API и заголовки.</string>
+    <string name="mcp_error_query_mode">Для ввода новых параметров выберите «Заменить». Чтобы удалить сохранённые параметры, выберите «Удалить» и уберите строку запроса из URL.</string>
+    <string name="mcp_error_empty_query_replacement">Введите новые параметры после знака ? в URL или отмените изменение.</string>
+    <string name="mcp_error_catalog_changed">Каталог инструментов изменился. Проверьте его ещё раз перед одобрением.</string>
     <string name="mcp_api_key_cleared_hint">Сохранённый ключ API будет удалён при сохранении.</string>
     <string name="mcp_auth_and_headers_section">Авторизация и заголовки</string>
     <string name="mcp_custom_headers_title">Пользовательские заголовки</string>

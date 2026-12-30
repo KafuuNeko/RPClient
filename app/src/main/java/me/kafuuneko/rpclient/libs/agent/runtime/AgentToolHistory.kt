@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
+import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
+import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.prompt.model.PromptMessageDraft
@@ -7,6 +9,11 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
 import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
+
+/** 用户拒绝授权也会以完成态回传结果，普通问答不需要授权。 */
+internal val ToolInvocation.isDeclinedConfirmation: Boolean
+    get() = state == ToolInvocationState.Completed && awaitingKind != null &&
+        awaitingKind != ToolUserRequestKind.Input.name && !confirmationGranted
 
 /** 将审计元数据投影成最先可裁剪的提示块，结果正文及协议签名没有跨轮用途。 */
 internal object AgentToolHistory {
@@ -59,6 +66,7 @@ internal object AgentToolHistory {
         lines.asReversed().joinToString("\n", prefix = "$HEADER\n")
 
     private fun outcome(invocation: ToolInvocation): String {
+        if (invocation.isDeclinedConfirmation) return "- ${invocation.toolId}: Declined"
         // 摘要的自由文本可能包含骰子理由等敏感信息，仅读取工具计算出的最终数值。
         val summary = invocation.displaySummary?.takeIf { it.length < 240 }
             ?.substringAfterLast(" = ", "").orEmpty()

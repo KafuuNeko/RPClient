@@ -108,6 +108,15 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
     suspend fun personas() = mDatabase.getUserPersonaDao().list()
 
     /**
+     * 判断跨会话记忆的目标角色是否需要在名称后附加编号。
+     *
+     * @param name 目标角色的完整名称。
+     * @return 全库存在同名角色卡时返回真。
+     */
+    suspend fun hasDuplicateCharacterName(name: String): Boolean =
+        mDatabase.getCharacterDao().countCharactersByName(name) > 1
+
+    /**
      * 读取并复核目标，已删除的页面不能继续保存到其他范围。
      *
      * @param target 类别及真实正 ID

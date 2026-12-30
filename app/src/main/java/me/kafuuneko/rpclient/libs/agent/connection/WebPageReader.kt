@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
@@ -57,6 +58,18 @@ internal class WebPageReader private constructor(
             arguments: JsonObject,
             allowPrivateNetworkAccess: Boolean = false
         ): WebPageReader {
+            // 历史模板及允许额外属性的契约也不能把非字符串隐式转换为读取参数。
+            fun JsonElement.isText() = isJsonPrimitive && asJsonPrimitive.isString
+            fun JsonElement.isNonBlankText() = isText() && asString.isNotBlank()
+
+            // 空选择器与空搜索词等价于省略选项，地址和字段名仍须有实际内容。
+            val invalidText = arguments["url"]?.isNonBlankText() == false ||
+                listOf("select", "find").any { arguments[it]?.isText() == false }
+            val invalidFields = arguments["fields"]?.let { value ->
+                // 空数组是既有的元数据探测指令，数组本身与各元素都不能是 JSON null。
+                !value.isJsonArray || value.asJsonArray.any { !it.isNonBlankText() }
+            } == true
+            if (invalidText || invalidFields) throw ToolPreparationException(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
             val selector = arguments["select"]?.asString?.trim().orEmpty()
             val fields =
                 arguments["fields"]?.asJsonArray?.map { it.asString.lowercase() }?.distinct()

@@ -182,6 +182,7 @@ private fun SettingsContent(
             Column {
                 AppTopBar(
                     title = stringResource(titleRes),
+                    backEnabled = state.page != VectorPage.Editor || !state.busy,
                     onBack = { Intent.Back.emit() },
                     actions = {
                         when (state.page) {

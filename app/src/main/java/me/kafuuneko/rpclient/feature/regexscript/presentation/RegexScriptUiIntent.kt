@@ -143,5 +143,5 @@ sealed class RegexScriptUiIntent {
 
     data object ExportClick : RegexScriptUiIntent()
 
-    data class ExportJson(val uri: Uri) : RegexScriptUiIntent()
+    data class ExportJson(val uri: Uri?) : RegexScriptUiIntent()
 }

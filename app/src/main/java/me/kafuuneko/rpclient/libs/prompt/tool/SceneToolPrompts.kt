@@ -5,8 +5,10 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 /** 剧情工具的模型说明与参数契约，文本不参与宏展开。 */
 object SceneToolPrompts {
     val GetSceneState = ToolPromptSpec(
-        description = "Read current scene state plus this run's proposed changes, with an optimistic revision number.",
-        parameters = objectSchema(),
+        description = "Read current scene state plus this run's proposed changes, with an optimistic revision number. Large states return canonical JSON text. Continue with nextOffset as offset. If revision changes, restart at offset 0.",
+        parameters = objectSchema(
+            "offset" to integer(0).copy(description = "Character offset from nextOffset. Restart at 0 if revision changes."),
+        ),
     )
 
     private const val DOMAIN_SCHEMA =

@@ -169,6 +169,11 @@ object HttpToolConfigCodec {
             code = ToolErrorCode.INVALID_AUTH,
             message = "Invalid authentication header",
         )
+        requireConfig(
+            condition = result.headers.keys.distinctBy { it.lowercase() }.size == result.headers.size,
+            code = ToolErrorCode.INVALID_HEADERS,
+            message = "Duplicate HTTP header",
+        )
         // 验证静态请求头格式并校验非空 URL 的协议与敏感参数约束。
         try {
             Headers.Builder().apply { result.headers.forEach { (name, text) -> add(name, text) } }
