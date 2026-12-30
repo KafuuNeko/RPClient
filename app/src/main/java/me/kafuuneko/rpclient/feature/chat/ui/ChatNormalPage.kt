@@ -199,11 +199,14 @@ internal fun ChatNormalPage(
             itemContentType = { message -> message.role },
             itemContentKey = { message ->
                 if (activeLiveAgentTask != null && (message.id == "$AGENT_LIVE_MESSAGE_PREFIX${activeLiveAgentTask.id}" || message.id == activeLiveAgentTask.replacingMessageId?.toString())) {
+                    val isExpanded = activeLiveAgentTask.id in state.agentState.expandedRunIds
+                    // 思考区已固定高度并内部滚动，仅在展开态首次出现思考时跟随一次，避免按字符长度高频跳底。
                     listOf(
                         message.content,
                         activeLiveAgentTask.steps.size,
                         activeLiveAgentTask.toolCalls,
-                        activeLiveAgentTask.reasoning.length,
+                        isExpanded,
+                        isExpanded && activeLiveAgentTask.reasoning.isNotBlank(),
                         activeLiveAgentTask.runState,
                     )
                 } else {
