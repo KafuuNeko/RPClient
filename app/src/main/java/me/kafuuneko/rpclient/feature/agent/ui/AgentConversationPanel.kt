@@ -6,16 +6,20 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.agent.model.AgentPromotionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionKind
 import me.kafuuneko.rpclient.feature.agent.model.AgentStepItem
@@ -755,15 +760,17 @@ private fun AgentQuestionSection(
 
 @Composable
 private fun AgentConfirmationControls(question: AgentQuestionItem, emit: (AgentUiAction) -> Unit) {
-    // 按确认类型展示准确标题与说明，区分记忆范围提升、外部写入与不可信内容后的二次外发。
-    val titleRes = when (question.kind) {
-        AgentQuestionKind.ExternalWriteConfirmation -> R.string.agent_confirm_external_write
-        AgentQuestionKind.ExternalReadConfirmation -> R.string.agent_confirm_external_read
+    // 按确认类型展示准确标题与说明，区分记忆提升、记忆范围调整、外部写入与不可信内容后的二次外发。
+    val titleRes = when {
+        question.promotion != null -> R.string.memory_promote
+        question.kind == AgentQuestionKind.ExternalWriteConfirmation -> R.string.agent_confirm_external_write
+        question.kind == AgentQuestionKind.ExternalReadConfirmation -> R.string.agent_confirm_external_read
         else -> R.string.agent_confirm_write
     }
-    val descRes = when (question.kind) {
-        AgentQuestionKind.ExternalWriteConfirmation -> R.string.agent_confirm_external_write_desc
-        AgentQuestionKind.ExternalReadConfirmation -> R.string.agent_confirm_external_read_desc
+    val descRes = when {
+        question.promotion != null -> R.string.memory_promote_confirm
+        question.kind == AgentQuestionKind.ExternalWriteConfirmation -> R.string.agent_confirm_external_write_desc
+        question.kind == AgentQuestionKind.ExternalReadConfirmation -> R.string.agent_confirm_external_read_desc
         else -> null
     }
     Text(
@@ -837,34 +844,11 @@ private fun AgentConfirmationDetails(question: AgentQuestionItem) {
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f * bubbleOpacity),
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 question.promotion?.let { promotion ->
-                    Text(
-                        text = stringResource(R.string.memory_promote_confirm),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        text = stringResource(R.string.memory_target),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Text(text = promotion.target, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = stringResource(R.string.memory_persona),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Text(
-                        text = promotion.persona ?: stringResource(R.string.memory_any_persona),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(text = promotion.excerpt, style = MaterialTheme.typography.bodySmall)
-                    promotion.truncatedLength?.let { total ->
-                        Text(
-                            text = stringResource(R.string.memory_excerpt_truncated, total),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
+                    AgentPromotionDetails(promotion = promotion)
                 }
                 question.toolName?.let { name ->
                     Text(
@@ -897,6 +881,86 @@ private fun AgentConfirmationDetails(question: AgentQuestionItem) {
                 }
             }
         }
+    }
+}
+
+/** 渲染记忆提升确认卡的目标受众与引用摘录，完整保留重名标识避免误确认。 */
+@Composable
+private fun AgentPromotionDetails(promotion: AgentPromotionItem) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // 目标角色与适用人设各自成组，避免标签与取值在视觉上粘连。
+        AgentPromotionField(
+            label = stringResource(R.string.memory_target),
+            value = promotion.target,
+        )
+        AgentPromotionField(
+            label = stringResource(R.string.memory_persona),
+            value = promotion.persona ?: stringResource(R.string.memory_any_persona),
+        )
+        // 有摘录或截断说明时用轻分隔线与左竖线引用块承接正文。
+        if (promotion.excerpt.isNotBlank() || promotion.truncatedLength != null) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (promotion.excerpt.isNotBlank()) {
+                        Text(
+                            text = promotion.excerpt,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    promotion.truncatedLength?.let { total ->
+                        Text(
+                            text = stringResource(R.string.memory_excerpt_truncated, total),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 提升确认卡内的单条受众字段，弱化标签并突出完整取值。 */
+@Composable
+private fun AgentPromotionField(
+    label: String,
+    value: String,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

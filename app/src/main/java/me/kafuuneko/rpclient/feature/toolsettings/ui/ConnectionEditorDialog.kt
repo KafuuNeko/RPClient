@@ -3,10 +3,12 @@
 package me.kafuuneko.rpclient.feature.toolsettings.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -15,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -39,6 +43,8 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
 import me.kafuuneko.rpclient.model.LocalNetworkBannerState
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
+import me.kafuuneko.rpclient.ui.widgets.AppSurface
+import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField
 
 
@@ -56,9 +62,15 @@ internal fun ConnectionEditorDialog(
         ToolSettingsEditorMode.Edit -> R.string.tool_settings_edit_connection_title
         ToolSettingsEditorMode.Copy -> R.string.tool_settings_copy_connection_title
     }
-    // 只在弹窗存活期间保存新输入的头值，不随 UiState 或系统状态快照恢复。
+    // 只在弹窗存活期间保存新输入的头值，进入替换已有头时预置首行便于直接填写。
     var headers by remember(dialog.id, dialog.headersMode) {
-        mutableStateOf(emptyList<KeyValueDraft>())
+        mutableStateOf(
+            if (dialog.savedHeaderNames.isNotEmpty() && dialog.headersMode == ToolHeadersMode.Replace) {
+                listOf(KeyValueDraft())
+            } else {
+                emptyList()
+            },
+        )
     }
     AppDialogScaffold(
         onDismissRequest = { ToolSettingsUiIntent.DismissDialog.emit() },
@@ -269,62 +281,173 @@ private fun ConnectionAdvancedFields(
                     ToolSettingsUiIntent.RemoveConnectionQuery(idx).emit()
                 },
             )
-            // 已保存的头仅显示名称；替换和清除都需用户主动选择后再保存。
-            if (dialog.savedHeaderNames.isNotEmpty()) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+            )
+            ConnectionStaticHeadersSection(
+                headers = headers,
+                onHeadersChange = onHeadersChange,
+                savedHeaderNames = dialog.savedHeaderNames,
+                headersMode = dialog.headersMode,
+                busy = busy,
+                emit = emit,
+            )
+        }
+    }
+}
+
+/** 渲染连接静态请求头区，区分已保存请求头的保留、清除与替换编辑态。 */
+@Composable
+private fun ConnectionStaticHeadersSection(
+    headers: List<KeyValueDraft>,
+    onHeadersChange: (List<KeyValueDraft>) -> Unit,
+    savedHeaderNames: List<String>,
+    headersMode: ToolHeadersMode,
+    busy: Boolean,
+    emit: ToolSettingsUiIntent.() -> Unit,
+) {
+    // 已保存请求头且处于保留或清除态时，收进卡片展示单一清晰状态与主次动作。
+    if (savedHeaderNames.isNotEmpty() && headersMode != ToolHeadersMode.Replace) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DialogFieldLabel(text = stringResource(R.string.tool_settings_static_headers))
+            SavedHeadersStatusCard(
+                savedHeaderNames = savedHeaderNames,
+                headersMode = headersMode,
+                busy = busy,
+                emit = emit,
+            )
+        }
+        return
+    }
+
+    // 新建或替换态渲染可编辑键值对列表，替换已有头时在下方附紧凑撤销底栏。
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        KeyValueListSection(
+            title = stringResource(R.string.tool_settings_static_headers),
+            rows = headers,
+            keyLabel = stringResource(R.string.tool_settings_key_label),
+            valueLabel = stringResource(R.string.tool_settings_value_label),
+            enabled = !busy,
+            onAdd = { onHeadersChange(headers + KeyValueDraft()) },
+            onUpdate = { index, key, value ->
+                onHeadersChange(
+                    headers.toMutableList().apply {
+                        this[index] = KeyValueDraft(key = key.take(128), value = value.take(2048))
+                    },
+                )
+            },
+            onRemove = { index ->
+                onHeadersChange(headers.filterIndexed { idx, _ -> idx != index })
+            },
+        )
+        if (savedHeaderNames.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = stringResource(
                         id = R.string.mcp_custom_headers_saved_summary,
                         formatArgs = arrayOf<Any>(
-                            dialog.savedHeaderNames.size,
-                            dialog.savedHeaderNames.joinToString()
+                            savedHeaderNames.size,
+                            savedHeaderNames.joinToString(", "),
                         ),
-                    )
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
-                FlowRow {
-                    if (dialog.headersMode == ToolHeadersMode.KeepExisting) {
-                        TextButton(
-                            onClick = {
-                                ToolSettingsUiIntent.ChangeHeadersMode(ToolHeadersMode.Replace)
-                                    .emit()
-                            },
-                            enabled = !busy,
-                        ) { Text(text = stringResource(R.string.mcp_custom_headers_replace)) }
-                        TextButton(
-                            onClick = {
-                                ToolSettingsUiIntent.ChangeHeadersMode(ToolHeadersMode.Clear).emit()
-                            },
-                            enabled = !busy,
-                        ) { Text(text = stringResource(R.string.credential_clear)) }
-                    } else {
-                        TextButton(
-                            onClick = {
-                                ToolSettingsUiIntent.ChangeHeadersMode(ToolHeadersMode.KeepExisting)
-                                    .emit()
-                            },
-                            enabled = !busy,
-                        ) { Text(text = stringResource(R.string.credential_undo_change)) }
-                    }
-                }
-                if (dialog.headersMode == ToolHeadersMode.Clear) {
-                    Text(text = stringResource(R.string.mcp_custom_headers_cleared_hint))
+                TextButton(
+                    onClick = {
+                        ToolSettingsUiIntent.ChangeHeadersMode(ToolHeadersMode.KeepExisting).emit()
+                    },
+                    enabled = !busy,
+                ) {
+                    Text(text = stringResource(R.string.credential_undo_change))
                 }
             }
-            if (dialog.headersMode == ToolHeadersMode.Replace) {
-                KeyValueListSection(
-                    title = stringResource(R.string.tool_settings_static_headers),
-                    rows = headers,
-                    keyLabel = stringResource(R.string.tool_settings_key_label),
-                    valueLabel = stringResource(R.string.tool_settings_value_label),
-                    enabled = !busy,
-                    onAdd = { onHeadersChange(headers + KeyValueDraft()) },
-                    onUpdate = { index, key, value ->
-                        onHeadersChange(headers.toMutableList().apply {
-                            this[index] =
-                                KeyValueDraft(key = key.take(128), value = value.take(2048))
-                        })
+        }
+    }
+}
+
+/** 渲染已保存请求头的浅底状态卡，与 MCP 编辑页的请求头处置样式保持一致。 */
+@Composable
+private fun SavedHeadersStatusCard(
+    savedHeaderNames: List<String>,
+    headersMode: ToolHeadersMode,
+    busy: Boolean,
+    emit: ToolSettingsUiIntent.() -> Unit,
+) {
+    // 卡片内仅展示当前生效的状态说明，避免同时并列“已保存”与“将清除”造成歧义。
+    AppSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(
+            width = 0.6.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = if (headersMode == ToolHeadersMode.Clear) {
+                    stringResource(R.string.mcp_custom_headers_cleared_hint)
+                } else {
+                    stringResource(
+                        id = R.string.mcp_custom_headers_saved_summary,
+                        formatArgs = arrayOf<Any>(
+                            savedHeaderNames.size,
+                            savedHeaderNames.joinToString(", "),
+                        ),
+                    )
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // 使用流式按钮排布，突出替换主操作并以警示色区分清除。
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PageOutlinedButton(
+                    onClick = {
+                        ToolSettingsUiIntent.ChangeHeadersMode(ToolHeadersMode.Replace).emit()
                     },
-                    onRemove = { index -> onHeadersChange(headers.filterIndexed { idx, _ -> idx != index }) },
-                )
+                    enabled = !busy,
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text(text = stringResource(R.string.mcp_custom_headers_replace))
+                }
+                if (headersMode == ToolHeadersMode.KeepExisting) {
+                    TextButton(
+                        onClick = {
+                            ToolSettingsUiIntent.ChangeHeadersMode(ToolHeadersMode.Clear).emit()
+                        },
+                        enabled = !busy,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.credential_clear),
+                            color = MaterialTheme.colorScheme.error.copy(
+                                alpha = if (busy) 0.38f else 1f,
+                            ),
+                        )
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            ToolSettingsUiIntent.ChangeHeadersMode(ToolHeadersMode.KeepExisting)
+                                .emit()
+                        },
+                        enabled = !busy,
+                    ) {
+                        Text(text = stringResource(R.string.credential_undo_change))
+                    }
+                }
             }
         }
     }

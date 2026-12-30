@@ -261,58 +261,124 @@ private fun EditorBasicPanel(
             }
         }
 
-        // 切换协议时保留用户填写的地址，示例只作占位提示。
-        PageOutlinedTextField(
-            value = urlInput,
-            onValueChange = onUrlChange,
-            label = { Text(stringResource(R.string.mcp_server_url_label)) },
-            placeholder = { Text(urlPlaceholder) },
-            singleLine = true,
-            enabled = !busy,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .generalContentBackground(shape = RoundedCornerShape(12.dp), hasLabel = true),
-        )
-        if (state.hasExistingQuery) {
-            QueryModeControls(mode = state.queryMode, busy = busy) { mode ->
-                // 显式撤销替换时一并丢弃临时参数，页面重建后也可恢复为保留模式。
-                if (mode == McpSecretEditMode.KeepExisting) onUrlChange(state.url)
-                McpSettingsUiIntent.ChangeQueryMode(mode).emit()
+        // 切换协议时保留用户填写的地址，示例只作占位提示；查询参数控制紧随地址栏成组。
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PageOutlinedTextField(
+                value = urlInput,
+                onValueChange = onUrlChange,
+                label = { Text(stringResource(R.string.mcp_server_url_label)) },
+                placeholder = { Text(urlPlaceholder) },
+                singleLine = true,
+                enabled = !busy,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .generalContentBackground(shape = RoundedCornerShape(12.dp), hasLabel = true),
+            )
+            if (state.hasExistingQuery) {
+                QueryModeControls(
+                    mode = state.queryMode,
+                    busy = busy,
+                    onModeChange = { mode ->
+                        // 显式撤销替换时一并丢弃临时参数，页面重建后也可恢复为保留模式。
+                        if (mode == McpSecretEditMode.KeepExisting) onUrlChange(state.url)
+                        McpSettingsUiIntent.ChangeQueryMode(mode).emit()
+                    },
+                )
             }
         }
     }
 }
 
-/** 只展示查询参数是否存在，替换时由用户在地址栏提供新值。 */
+/** 只展示查询参数是否存在，视觉与同页的密钥及请求头处置区保持一致。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QueryModeControls(
     mode: McpSecretEditMode,
     busy: Boolean,
     onModeChange: (McpSecretEditMode) -> Unit,
 ) {
-    val hint = when (mode) {
-        McpSecretEditMode.KeepExisting -> R.string.mcp_query_keep
-        McpSecretEditMode.Replace -> R.string.mcp_error_empty_query_replacement
-        McpSecretEditMode.Clear -> R.string.mcp_query_clear
+    // 保留或清除态收进浅底圆角卡，突出替换主操作并用警示色标注清除动作。
+    if (mode != McpSecretEditMode.Replace) {
+        AppSurface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            border = BorderStroke(
+                width = 0.6.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+            ),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        id = if (mode == McpSecretEditMode.Clear) {
+                            R.string.mcp_query_clear
+                        } else {
+                            R.string.mcp_query_keep
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // 使用流式按钮排布，避免多语言长文案在窄屏挤压溢出。
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PageOutlinedButton(
+                        onClick = { onModeChange(McpSecretEditMode.Replace) },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(text = stringResource(R.string.credential_replace))
+                    }
+                    if (mode == McpSecretEditMode.KeepExisting) {
+                        TextButton(
+                            onClick = { onModeChange(McpSecretEditMode.Clear) },
+                            enabled = !busy,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.credential_clear),
+                                color = MaterialTheme.colorScheme.error.copy(
+                                    alpha = if (busy) 0.38f else 1f,
+                                ),
+                            )
+                        }
+                    } else {
+                        TextButton(
+                            onClick = { onModeChange(McpSecretEditMode.KeepExisting) },
+                            enabled = !busy,
+                        ) {
+                            Text(text = stringResource(R.string.credential_undo_change))
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
-    Text(text = stringResource(hint), style = MaterialTheme.typography.bodySmall)
-    // 替换和清除均可在保存前撤销。
-    Row {
-        if (mode == McpSecretEditMode.KeepExisting) {
-            TextButton(
-                onClick = { onModeChange(McpSecretEditMode.Replace) },
-                enabled = !busy,
-            ) { Text(text = stringResource(R.string.credential_replace)) }
-            TextButton(
-                onClick = { onModeChange(McpSecretEditMode.Clear) },
-                enabled = !busy,
-            ) { Text(text = stringResource(R.string.credential_clear)) }
-        } else {
-            TextButton(
-                onClick = { onModeChange(McpSecretEditMode.KeepExisting) },
-                enabled = !busy,
-            ) { Text(text = stringResource(R.string.credential_undo_change)) }
+
+    // 替换态收敛为紧凑底栏，在地址栏下方提示输入位置并提供一键撤销。
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.mcp_error_empty_query_replacement),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = { onModeChange(McpSecretEditMode.KeepExisting) },
+            enabled = !busy,
+        ) {
+            Text(text = stringResource(R.string.credential_undo_change))
         }
     }
 }
