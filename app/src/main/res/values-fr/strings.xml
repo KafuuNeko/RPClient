@@ -856,6 +856,8 @@
     <string name="regex_temporary">temporaire</string>
     <string name="prompt_inspector_regex_title">Exécutions Regex (%1$d)</string>
     <string name="prompt_inspector_regex_errors">Erreurs Regex (%1$d)</string>
+    <string name="credential_show">Afficher la clé</string>
+    <string name="credential_hide">Masquer la clé</string>
     <string name="credential_not_set">Non configuré</string>
     <string name="credential_keep_existing">Conserver la valeur enregistrée</string>
     <string name="credential_replace_on_save">La valeur de remplacement confirmée sera utilisée pour le test et l’enregistrement</string>
@@ -1671,6 +1673,7 @@
     <string name="memory_choose">Choisir…</string>
     <string name="memory_import">Importer des souvenirs</string>
     <string name="memory_export">Exporter des souvenirs</string>
+    <string name="memory_import_scope_mismatch">La portée de ce paquet de souvenirs est différente. Choisissez un paquet qui correspond à la portée actuelle.</string>
     <string name="memory_import_confirm">Importer dans « %1$s » : %2$d souvenirs. Associez les identités ; les noms ne sont pas liés automatiquement.</string>
     <string name="memory_map_persona">Associer la persona : %1$s</string>
     <string name="memory_map_member">Associer le lecteur privé : %1$s</string>
@@ -2387,7 +2390,7 @@
     <string name="debug_mode_enable_confirm_title">Activer le mode débogage ?</string>
     <string name="debug_mode_enable_confirm_subtitle">Le mode débogage est uniquement destiné au dépannage des requêtes réseau et de modèles.</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">Des données sensibles seront enregistrées en texte clair. Les journaux HTTP bruts et les journaux de requêtes de modèles incluent les clés API, les en-têtes d\'authentification et personnalisés, les identifiants d\'outils et MCP, les URL de requête, les conversations privées, les prompts et les réponses brutes.</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">Ne partagez jamais de journaux exportés ni de captures d\'écran sans avoir d\'abord retiré les clés API et les informations sensibles. Désactivez le mode débogage et effacez les journaux dès la fin du dépannage.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Ne partagez jamais de journaux exportés ni de captures d\'écran sans avoir d\'abord retiré les clés API et les informations sensibles. Une fois le dépannage terminé, effacez d\'abord les journaux, puis désactivez sans tarder le mode débogage.</string>
     <string name="debug_mode_enable_confirm_note_local">Les journaux de débogage restent sur cet appareil et sont exclus des sauvegardes complètes, mais la journalisation continue augmente l\'utilisation du stockage local.</string>
     <string name="debug_mode_enable_confirm_action">Activer le débogage</string>
     <string name="backup_export_confirm_title">Exporter une sauvegarde non chiffrée ?</string>

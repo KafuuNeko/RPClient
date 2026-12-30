@@ -617,6 +617,8 @@ Gagal: %2$d</string>
     <string name="provider_use_server_reported_usage">Gunakan penggunaan token yang dilaporkan server</string>
     <string name="prompt_post_processing_provider_title">Pascapemrosesan prompt konfigurasi model</string>
     <string name="custom_headers_json">JSON Header Permintaan Kustom</string>
+    <string name="credential_show">Tampilkan kredensial</string>
+    <string name="credential_hide">Sembunyikan kredensial</string>
     <string name="credential_not_set">Belum dikonfigurasi</string>
     <string name="credential_keep_existing">Pertahankan nilai tersimpan yang ada</string>
     <string name="credential_replace_on_save">Penggantian yang dikonfirmasi akan digunakan untuk pengujian dan penyimpanan</string>
@@ -1658,6 +1660,7 @@ Gagal: %2$d</string>
     <string name="memory_choose">Pilih…</string>
     <string name="memory_import">Impor paket memori</string>
     <string name="memory_export">Ekspor paket memori</string>
+    <string name="memory_import_scope_mismatch">Cakupan paket memori ini berbeda. Pilih paket yang sesuai dengan cakupan saat ini.</string>
     <string name="memory_import_confirm">Impor ke “%1$s”: %2$d memori. Petakan identitas; nama tidak dicocokkan otomatis.</string>
     <string name="memory_map_persona">Petakan persona: %1$s</string>
     <string name="memory_map_member">Petakan pembaca privat: %1$s</string>
@@ -2364,7 +2367,7 @@ Gagal: %2$d</string>
     <string name="debug_mode_enable_confirm_title">Aktifkan Mode Debug?</string>
     <string name="debug_mode_enable_confirm_subtitle">Mode Debug hanya ditujukan untuk memecahkan masalah jaringan dan permintaan model.</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">Data sensitif akan direkam dalam teks biasa. Log HTTP mentah dan log permintaan model mencakup kunci API, header autentikasi dan khusus, kredensial alat dan MCP, URL permintaan, percakapan pribadi, prompt, serta respons mentah.</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">Jangan pernah membagikan log yang diekspor atau tangkapan layar tanpa menghapus kunci API dan detail sensitif terlebih dahulu. Matikan Mode Debug dan hapus log segera setelah pemecahan masalah selesai.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Jangan pernah membagikan log yang diekspor atau tangkapan layar tanpa menghapus kunci API dan detail sensitif terlebih dahulu. Setelah pemecahan masalah selesai, hapus log terlebih dahulu, lalu segera matikan Mode Debug.</string>
     <string name="debug_mode_enable_confirm_note_local">Log debug tetap berada di perangkat ini dan dikecualikan dari cadangan lengkap, namun pencatatan terus-menerus akan meningkatkan penggunaan penyimpanan lokal.</string>
     <string name="debug_mode_enable_confirm_action">Aktifkan Mode Debug</string>
     <string name="backup_export_confirm_title">Ekspor Cadangan Tanpa Enkripsi?</string>

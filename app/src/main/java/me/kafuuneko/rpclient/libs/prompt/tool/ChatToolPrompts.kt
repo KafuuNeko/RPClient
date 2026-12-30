@@ -1,15 +1,15 @@
 package me.kafuuneko.rpclient.libs.prompt.tool
 
+import me.kafuuneko.rpclient.libs.search.SearchTextCodec
 
 /** 聊天检索工具的模型说明与参数契约，文本不参与宏展开。 */
 object ChatToolPrompts {
     val SearchChat = ToolPromptSpec(
         description = "Search only committed text in the current conversation. Returned cursors must be passed unchanged.",
         parameters = objectSchema(
-            "query" to string(
-                1,
-                200
-            ).copy(description = "Words to search for in this conversation."),
+            "query" to string(min = 1, max = SearchTextCodec.MAX_QUERY_POINTS).copy(
+                description = "Search text, limited to ${SearchTextCodec.MAX_QUERY_POINTS} Unicode code points after normalization.",
+            ),
             "cursor" to string(
                 1,
                 2000

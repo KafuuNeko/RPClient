@@ -335,21 +335,21 @@ private fun CharacterExportFormatDialog(
     state: CharacterListDialogState.ExportFormatSelection,
     emit: CharacterListUiIntent.() -> Unit
 ) {
-    // 混合头像批次明确展示 JSON 回退规则，避免用户误以为所有条目都会包含图片。
+    // 短回退提醒保留在标题下方，不定长的正则组清单放于操作卡片下方的可滚动说明区。
     AppActionListDialog(
         onDismissRequest = { CharacterListUiIntent.DismissDialog.emit() },
         title = stringResource(R.string.character_export_format_title),
-        subtitle = buildList {
-            if (state.hasAvatar && state.hasCharactersWithoutAvatar) add(stringResource(R.string.character_export_png_fallback))
-            state.regexGroups.forEach { group ->
-                add(
-                    stringResource(
-                        R.string.regex_export_group,
-                        group.name + " #" + group.id,
-                        group.size
-                    )
-                )
-            }
+        subtitle = if (state.hasAvatar && state.hasCharactersWithoutAvatar) {
+            stringResource(R.string.character_export_png_fallback)
+        } else {
+            null
+        },
+        scrollingDescription = state.regexGroups.map { group ->
+            stringResource(
+                R.string.regex_export_group,
+                group.name + " #" + group.id,
+                group.size,
+            )
         }.joinToString("\n").ifEmpty { null },
         badgeIcon = Icons.Rounded.FileUpload,
         dismissText = stringResource(android.R.string.cancel),

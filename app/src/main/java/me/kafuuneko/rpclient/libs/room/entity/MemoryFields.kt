@@ -3,7 +3,7 @@ package me.kafuuneko.rpclient.libs.room.entity
 import androidx.room.ColumnInfo
 import androidx.room.Embedded
 
-/** 三类主表共享的持久化字段；同构字段只定义一次。 */
+/** 角色、单聊和群聊记忆统一保存在 memories 表，共用这些持久化字段。 */
 data class MemoryFields(
     val uuid: String,
     val personaId: Long? = null,

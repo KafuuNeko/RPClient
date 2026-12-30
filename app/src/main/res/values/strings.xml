@@ -633,6 +633,8 @@
     <string name="provider_use_server_reported_usage">Use server-reported token usage</string>
     <string name="prompt_post_processing_provider_title">Model configuration prompt post-processing</string>
     <string name="custom_headers_json">Custom Request Headers JSON</string>
+    <string name="credential_show">Show credential</string>
+    <string name="credential_hide">Hide credential</string>
     <string name="credential_not_set">Not configured</string>
     <string name="credential_keep_existing">Keep the existing saved value</string>
     <string name="credential_replace_on_save">A confirmed replacement will be used for test and save</string>
@@ -1670,6 +1672,7 @@
     <string name="memory_choose">Choose…</string>
     <string name="memory_import">Import memory package</string>
     <string name="memory_export">Export memory package</string>
+    <string name="memory_import_scope_mismatch">This memory package belongs to a different scope. Choose a package for the current scope.</string>
     <string name="memory_import_confirm">Import into “%1$s”: %2$d memories. Map identities explicitly; names are never matched automatically.</string>
     <string name="memory_map_persona">Map persona: %1$s</string>
     <string name="memory_map_member">Map private reader: %1$s</string>
@@ -2381,7 +2384,7 @@
     <string name="debug_mode_enable_confirm_title">Enable Debug Mode?</string>
     <string name="debug_mode_enable_confirm_subtitle">Debug Mode is intended only for troubleshooting network and model requests.</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">Sensitive data will be recorded in plain text. Raw HTTP logs and model request logs include API keys, authentication and custom headers, tool and MCP credentials, request URLs, private conversations, prompts, and raw responses.</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">Never share exported logs or screenshots without removing API keys and sensitive details first. Turn off Debug Mode and clear logs promptly after troubleshooting.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Never share exported logs or screenshots without removing API keys and sensitive details first. After troubleshooting, clear the logs first, then promptly turn off Debug Mode.</string>
     <string name="debug_mode_enable_confirm_note_local">Debug logs remain on this device and are excluded from complete backups, though continuous logging increases local storage usage.</string>
     <string name="debug_mode_enable_confirm_action">Enable Debug Mode</string>
     <string name="backup_export_confirm_title">Export Unencrypted Backup?</string>

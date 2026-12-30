@@ -239,10 +239,10 @@ class MemoryRepositoryTest {
         assertTrue(dao.personaMemoryVersions(fresh.id).isEmpty())
     }
 
-    /** 同名卡、三表同主键、人设和局部覆盖都使用完整身份进行隔离。 */
+    /** 同名角色、不同会话范围、人设和局部覆盖均按真实身份隔离。 */
     @Test
     fun ownerPersonaAndLocalOverrideIsolation() = runBlocking {
-        // 写入三张物理表并确认相同自增主键不能跨表误删。
+        // 三种范围在 memories 表中分配不同主键，跨范围删除即使指定真实主键也必须失败。
         val common = mMemory.save(MemoryTarget.Character(mCharA), MemoryDraft("tea", pinned = true))
         val local = mMemory.save(MemoryTarget.Chat(mSession), MemoryDraft("local"))
         val private = mMemory.save(

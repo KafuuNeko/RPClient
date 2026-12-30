@@ -258,6 +258,44 @@ class AgentRuntimeIntegrationTest {
         return group
     }
 
+    /** 模拟时钟回拨与同毫秒启动，任务选择必须以执行代次为准。 */
+    @Test
+    fun latestRunIgnoresClockRollbackAndTiedTimestamps(): Unit = runBlocking {
+        // 等待启动恢复结束，避免它将测试中直接创建的运行识别为上次中断。
+        assertNull(mManager.waiting(mConversation))
+        val dao = mDatabase.getAgentRunDao()
+        val first = mRuns.start(mConversation, mCharacterId, 1)
+        mRuns.finish(first, AgentRunState.Failed)
+        val old = requireNotNull(dao.run(first.runId))
+        val next = mRuns.start(mConversation, mCharacterId, 1)
+        val current = requireNotNull(dao.run(next.runId))
+        // 旧任务时间更晚，另一个旧任务与当前任务同毫秒但 ID 排序更靠前。
+        dao.updateRun(old.copy(createdAt = current.createdAt + 1000))
+        dao.insertRun(old.copy(id = "zz-older", executionEpoch = 0, createdAt = current.createdAt))
+        assertEquals(current.id, mRuns.observe(mConversation).first().first().id)
+        mRuns.finish(next, AgentRunState.Cancelled)
+    }
+
+    /** 已发出的非流式请求不能因响应抵达前开启调试而被补录。 */
+    @Test
+    fun enablingDebugDuringToolTurnOnlyLogsNextRequest(): Unit = runBlocking {
+        val logs = mLogs.getLLMRequestLogDao()
+        // 回环服务收到首个请求后再开启调试，使开关切换严格落在请求与响应之间。
+        AgentHttpServer { index, _ ->
+            if (index == 1) AppModel.debugModeEnabled = true
+            AgentHttpServer.Reply(text("Reply $index"))
+        }.use { server ->
+            val turn = input(provider(server))
+            mManager.run(turn)
+            assertTrue(logs.getLogOverviews(previewLength = 512, limit = 2).isEmpty())
+            // 下一轮须正常记录，防止无条件禁用日志也能通过校验。
+            mManager.run(turn)
+            val recorded = logs.getLogOverviews(previewLength = 512, limit = 2).single()
+            assertFalse(recorded.isStreaming)
+            assertTrue(recorded.responsePreview.contains("Reply 2"))
+        }
+    }
+
     /** 摘要去重、清理占位与实际提交的等待失效语义分离。 */
     @Test
     fun onlyCommittedChangesReplaceWaitingQuestions(): Unit = runBlocking {
@@ -1160,8 +1198,10 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 收尾和错误引导仅在本轮检查器中记录一次裁剪，后续检查点不继承本轮引导。 */
     @Test
     fun oversizedGuidanceAfterAToolCallStillAllowsAReply(): Unit = runBlocking {
+        // 分别触发工具额度用尽和工具参数错误两条引导路径。
         for (guidanceType in listOf(PromptType.AgentFinalize, PromptType.AgentToolErrorGuidance)) {
             val finalizing = guidanceType == PromptType.AgentFinalize
             mRuns.updateTestPolicy {
@@ -1182,7 +1222,7 @@ class AgentRuntimeIntegrationTest {
                     values = turn.templates.values +
                         (guidanceType to "Oversized marker " + "detail ".repeat(4000))
                 )
-                mManager.run(turn.copy(templates = templates))
+                val plan = mManager.run(turn.copy(templates = templates))
                 // 两个请求须维持原调用与结果的配对，超限的可选指令未被发送。
                 assertEquals(2, server.requests.size)
                 val request = server.requests.last()
@@ -1195,6 +1235,12 @@ class AgentRuntimeIntegrationTest {
                         .any { it.asJsonObject["role"].asString == "tool" })
                 assertFalse(request.toString().contains("Oversized marker"))
                 assertEquals("Done.", mChats.getLatestMessageBySessionId(mConversation.id)?.content)
+                // 检查器比可恢复的计划只多出该轮引导，且没有携带被裁掉的正文。
+                val omitted = requireNotNull(mManager.inspection(mConversation)).omittedItems
+                assertEquals(plan.omittedItems, omitted.dropLast(1))
+                assertEquals(PromptSourceKind.AuxiliaryPrompt, omitted.last().source.kind)
+                assertEquals(PromptOmissionReason.ContextBudget, omitted.last().reason)
+                assertTrue(omitted.last().tokenCount > 0)
             }
         }
     }
@@ -2250,21 +2296,35 @@ class AgentRuntimeIntegrationTest {
                     )
                 )
 
-                3, 4 -> AgentHttpServer.Reply(body = "busy", status = 503)
+                3, 4 -> {
+                    // 在回环服务发出响应头之前模拟慢失败，客户端可能不读取错误正文。
+                    Thread.sleep(150)
+                    AgentHttpServer.Reply(body = "busy", status = 503)
+                }
+
                 else -> AgentHttpServer.Reply(text(evidence))
             }
         }.use { server ->
             // 提案已暂存，等待用户回答后模型连续两次不可用。
-            val turn = input(provider(server)).copy(conversation = group, speakerName = "Alice")
+            val batchId = "retry-scene"
+            val turn = input(provider(server)).copy(
+                conversation = group,
+                speakerName = "Alice",
+                batchId = batchId,
+            )
             assertTrue(runCatching { mManager.run(turn) }.exceptionOrNull() is AgentWaitingForUser)
             val runId = requireNotNull(mManager.waiting(group)).runId
+            val before = mRuns.groupBatchActiveMillis(group, batchId)
             val first = runCatching {
                 mManager.resume(group, answer = "North", confirmed = false)
             }.exceptionOrNull() as AgentReplyFailure
+            val afterFirst = mRuns.groupBatchActiveMillis(group, batchId)
+            assertTrue(afterFirst - before >= 100)
             val second = runCatching {
                 mManager.startConversation(group) { mManager.retryReply(group, first.retry) }
                     .await()
             }.exceptionOrNull() as AgentReplyFailure
+            assertTrue(mRuns.groupBatchActiveMillis(group, batchId) - afterFirst >= 100)
             assertEquals(0L, scenes.get(group).revision)
             assertNull(mGroups.getLatestMessage(group.id))
 

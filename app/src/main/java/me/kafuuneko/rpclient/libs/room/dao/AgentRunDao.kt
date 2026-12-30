@@ -106,9 +106,9 @@ interface AgentRunDao {
      * 观察低频运行摘要，原始协议载荷不经过此流。
      *
      * @param key 区分单聊和群聊的会话键。
-     * @return 按创建时间倒序排列的近期运行摘要流。
+     * @return 按会话执行代次倒序排列的近期运行摘要流，避免时钟回拨影响最新任务选择。
      */
-    @Query("SELECT * FROM agent_runs WHERE conversationKey = :key ORDER BY createdAt DESC, id DESC LIMIT 100")
+    @Query("SELECT * FROM agent_runs WHERE conversationKey = :key ORDER BY executionEpoch DESC, id DESC LIMIT 100")
     fun observeRuns(key: String): Flow<List<AgentRun>>
 
     /**

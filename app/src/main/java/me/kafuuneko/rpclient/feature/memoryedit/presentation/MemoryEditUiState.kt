@@ -41,6 +41,24 @@ sealed interface MemoryEditLoadState {
     data object Loaded : MemoryEditLoadState
 }
 
+/** 筛选弹窗与快捷筛选栏使用的纯筛选条件快照，与记忆列表条目解耦。 */
+data class MemoryEditFilterState(
+    val query: String = "",
+    val kind: MemoryKind? = null,
+    val pinnedOnly: Boolean = false,
+    val status: MemoryStatus? = null,
+    val persona: Long = -1,
+    val audience: Long = -1,
+) {
+    /** 已激活的高级筛选维度计数（状态、适用人设、可见范围），用于筛选入口角标展示。 */
+    val advancedFilterCount: Int
+        get() = listOf(
+            status != null,
+            persona != -1L,
+            audience != -1L,
+        ).count { active -> active }
+}
+
 /** 当前范围与只读继承区分别渲染，筛选条件不会改变底层授权。 */
 data class MemoryEditContentState(
     val phase: MemoryEditLoadState = MemoryEditLoadState.Loading,
@@ -55,13 +73,20 @@ data class MemoryEditContentState(
     val persona: Long = -1,
     val audience: Long = -1,
 ) {
+    /** 供快捷筛选栏与筛选弹窗直接订阅的纯筛选条件视图。 */
+    val filterState: MemoryEditFilterState
+        get() = MemoryEditFilterState(
+            query = query,
+            kind = kind,
+            pinnedOnly = pinnedOnly,
+            status = status,
+            persona = persona,
+            audience = audience,
+        )
+
     /** 已激活的高级筛选维度计数（状态、适用人设、可见范围），用于筛选入口角标展示。 */
     val advancedFilterCount: Int
-        get() = listOf(
-            status != null,
-            persona != -1L,
-            audience != -1L,
-        ).count { active -> active }
+        get() = filterState.advancedFilterCount
 
     /** 判断当前是否启用了任意会收窄条目列表的搜索或筛选条件。 */
     val hasActiveFilters: Boolean

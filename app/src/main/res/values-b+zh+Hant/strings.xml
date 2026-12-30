@@ -547,6 +547,8 @@
     <string name="provider_use_server_reported_usage">使用服務端回報用量</string>
     <string name="prompt_post_processing_provider_title">模型設定 Prompt 後處理</string>
     <string name="custom_headers_json">自訂請求標頭 JSON</string>
+    <string name="credential_show">顯示金鑰</string>
+    <string name="credential_hide">隱藏金鑰</string>
     <string name="credential_not_set">尚未設定</string>
     <string name="credential_keep_existing">保留已儲存的值</string>
     <string name="credential_replace_on_save">測試與儲存時將使用已確認的替換值</string>
@@ -1651,6 +1653,7 @@
     <string name="memory_choose">請選擇…</string>
     <string name="memory_import">匯入記憶包</string>
     <string name="memory_export">匯出記憶包</string>
+    <string name="memory_import_scope_mismatch">記憶包與目前範圍不符，請選擇相同範圍的記憶包。</string>
     <string name="memory_import_confirm">向「%1$s」匯入 %2$d 條記憶。請明確對應身分，不會依名稱自動匹配。</string>
     <string name="memory_map_persona">對應人設：%1$s</string>
     <string name="memory_map_member">對應私有讀者：%1$s</string>
@@ -2357,7 +2360,7 @@
     <string name="debug_mode_enable_confirm_title">開啟偵錯模式？</string>
     <string name="debug_mode_enable_confirm_subtitle">偵錯模式僅用於排查網路與模型請求問題。</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">開啟後將以明文記錄敏感資料。原始 HTTP 與模型請求記錄會包含 API 金鑰、驗證與自訂請求標頭、工具與 MCP 憑證、請求網址、私密對話、提示詞及完整回應。</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">切勿在未去識別化的情況下分享匯出記錄或截圖。排查完成後請及時關閉偵錯模式並清空記錄。</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">切勿在未去識別化的情況下分享匯出記錄或截圖。排查完成後請先清空記錄，再及時關閉偵錯模式。</string>
     <string name="debug_mode_enable_confirm_note_local">偵錯記錄僅儲存在本機且不會納入完整備份；持續記錄會增加本機儲存空間佔用。</string>
     <string name="debug_mode_enable_confirm_action">確認開啟</string>
     <string name="backup_export_confirm_title">匯出未加密備份？</string>

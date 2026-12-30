@@ -236,6 +236,7 @@ class MemoryCenterViewModel :
      */
     @UiIntentObserver(MemoryCenterUiIntent.OpenCharacter::class)
     private fun onOpenCharacter(intent: MemoryCenterUiIntent.OpenCharacter) {
+        if (!isStateOf<MemoryCenterUiState.Normal>()) return
         if (intent.id <= 0L) return
         AppViewEvent.StartActivity(
             MemoryEditActivity::class.java,
@@ -250,6 +251,7 @@ class MemoryCenterViewModel :
      */
     @UiIntentObserver(MemoryCenterUiIntent.OpenConversation::class)
     private fun onOpenConversation(intent: MemoryCenterUiIntent.OpenConversation) {
+        if (!isStateOf<MemoryCenterUiState.Normal>()) return
         AppViewEvent.StartActivity(
             MemoryEditActivity::class.java,
             MemoryEditActivity.extras(intent.target),
@@ -263,6 +265,7 @@ class MemoryCenterViewModel :
      */
     @UiIntentObserver(MemoryCenterUiIntent.VisibleCharactersChanged::class)
     private fun onVisibleCharactersChanged(intent: MemoryCenterUiIntent.VisibleCharactersChanged) {
+        if (!isStateOf<MemoryCenterUiState.Normal>()) return
         mAvatarLoader.value.updateVisibleCharacters(
             characterIds = intent.ids,
             targetSizePx = AVATAR_TARGET_SIZE_PX,

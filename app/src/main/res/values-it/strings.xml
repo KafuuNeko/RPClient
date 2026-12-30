@@ -601,6 +601,8 @@ Non riusciti: %2$d</string>
     <string name="provider_use_server_reported_usage">Usa utilizzo token segnalato dal server</string>
     <string name="prompt_post_processing_provider_title">Post-elaborazione prompt configurazione modello</string>
     <string name="custom_headers_json">JSON intestazioni di richiesta personalizzate</string>
+    <string name="credential_show">Mostra credenziale</string>
+    <string name="credential_hide">Nascondi credenziale</string>
     <string name="credential_not_set">Non configurato</string>
     <string name="credential_keep_existing">Mantieni il valore salvato esistente</string>
     <string name="credential_replace_on_save">Una sostituzione confermata verrà utilizzata per il test e il salvataggio</string>
@@ -1650,6 +1652,7 @@ Non riusciti: %2$d</string>
     <string name="memory_choose">Scegli…</string>
     <string name="memory_import">Importa pacchetto memorie</string>
     <string name="memory_export">Esporta pacchetto memorie</string>
+    <string name="memory_import_scope_mismatch">Questo pacchetto di memorie ha un ambito diverso. Scegli un pacchetto per l\'ambito attuale.</string>
     <string name="memory_import_confirm">Importa in “%1$s”: %2$d memorie. Associa le identità; i nomi non vengono abbinati automaticamente.</string>
     <string name="memory_map_persona">Associa persona: %1$s</string>
     <string name="memory_map_member">Associa lettore privato: %1$s</string>
@@ -2366,7 +2369,7 @@ Non riusciti: %2$d</string>
     <string name="debug_mode_enable_confirm_title">Attivare la modalità debug?</string>
     <string name="debug_mode_enable_confirm_subtitle">La modalità debug è destinata solo alla risoluzione di problemi di rete e richieste ai modelli.</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">I dati sensibili verranno registrati in chiaro. I log HTTP grezzi e i log delle richieste ai modelli includono chiavi API, intestazioni di autenticazione e personalizzate, credenziali di strumenti e MCP, URL delle richieste, conversazioni private, prompt e risposte grezze.</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">Non condividere mai log esportati o schermate senza aver prima rimosso le chiavi API e i dettagli sensibili. Disattiva la modalità debug e cancella i log subito dopo la verifica.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Non condividere mai log esportati o schermate senza aver prima rimosso le chiavi API e i dettagli sensibili. Al termine della verifica, cancella prima i log e subito dopo disattiva la modalità debug.</string>
     <string name="debug_mode_enable_confirm_note_local">I log di debug restano su questo dispositivo e sono esclusi dai backup completi, ma la registrazione continua aumenta lo spazio di archiviazione locale utilizzato.</string>
     <string name="debug_mode_enable_confirm_action">Attiva debug</string>
     <string name="backup_export_confirm_title">Esportare backup non crittografato?</string>

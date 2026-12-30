@@ -85,6 +85,7 @@ import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditInheritedItem
 import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditOwnerUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditSettingsUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditContentState
+import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditFilterState
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditLoadState
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditTab
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditUiIntent
@@ -265,7 +266,9 @@ private fun LazyListScope.scopeTabItems(
         }
         item(key = "quick_filters") {
             MemoryQuickFilterBar(
-                state = state,
+                filter = state.content.filterState,
+                personas = state.personas,
+                characters = state.settings?.characters.orEmpty(),
                 enabled = enabled,
                 emit = emit,
             )
@@ -302,7 +305,8 @@ private fun LazyListScope.scopeTabItems(
     ) { entry ->
         EntryCard(
             entry = entry,
-            state = state,
+            personas = state.personas,
+            characters = state.settings?.characters.orEmpty(),
             enabled = enabled,
             emit = emit,
         )
@@ -336,7 +340,7 @@ private fun LazyListScope.inheritedTabItems(
         InheritedEntryCard(
             owner = item.owner,
             entry = item.entry,
-            state = state,
+            personas = state.personas,
             enabled = enabled,
             onOpenCharacter = {
                 MemoryEditUiIntent.OpenCharacterMemory(item.owner.id).emit()
@@ -561,11 +565,12 @@ private fun FilterTriggerButton(
 
 @Composable
 private fun MemoryQuickFilterBar(
-    state: MemoryEditUiState.Normal,
+    filter: MemoryEditFilterState,
+    personas: List<MemoryEditOwnerUiModel>,
+    characters: List<MemoryEditOwnerUiModel>,
     enabled: Boolean,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
-    val filter = state.content
     fun updateSearch(
         kind: MemoryKind? = filter.kind,
         pinned: Boolean = filter.pinnedOnly,
@@ -599,7 +604,7 @@ private fun MemoryQuickFilterBar(
                 label = stringResource(
                     R.string.memory_filter_value,
                     stringResource(R.string.memory_persona),
-                    personaLabel(filter.persona.takeIf { it > 0L }, state),
+                    personaLabel(filter.persona.takeIf { it > 0L }, personas),
                 ),
                 enabled = enabled,
                 onClear = {
@@ -612,7 +617,7 @@ private fun MemoryQuickFilterBar(
                 label = stringResource(
                     R.string.memory_filter_value,
                     stringResource(R.string.memory_audience),
-                    audienceLabel(filter.audience.takeIf { it > 0L }, state),
+                    audienceLabel(filter.audience.takeIf { it > 0L }, characters),
                 ),
                 enabled = enabled,
                 onClear = {
@@ -757,7 +762,8 @@ private fun rememberEntryCardVisualStyle(entry: MemoryEditEntryItem): EntryCardV
 @Composable
 private fun EntryCard(
     entry: MemoryEditEntryItem,
-    state: MemoryEditUiState.Normal,
+    personas: List<MemoryEditOwnerUiModel>,
+    characters: List<MemoryEditOwnerUiModel>,
     enabled: Boolean,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
@@ -809,7 +815,7 @@ private fun EntryCard(
                     }
                     EntryOverflowMenu(
                         entry = entry,
-                        showPromote = state.target !is MemoryTarget.Character,
+                        showPromote = entry.target !is MemoryTarget.Character,
                         enabled = enabled,
                         emit = emit,
                     )
@@ -825,7 +831,8 @@ private fun EntryCard(
                 )
                 EntryCardMetaFooter(
                     entry = entry,
-                    state = state,
+                    personas = personas,
+                    characters = characters,
                     isDisputed = isDisputed,
                     enabled = enabled,
                     emit = emit,
@@ -838,7 +845,8 @@ private fun EntryCard(
 @Composable
 private fun EntryCardMetaFooter(
     entry: MemoryEditEntryItem,
-    state: MemoryEditUiState.Normal,
+    personas: List<MemoryEditOwnerUiModel>,
+    characters: List<MemoryEditOwnerUiModel>,
     isDisputed: Boolean,
     enabled: Boolean,
     emit: MemoryEditUiIntent.() -> Unit,
@@ -846,9 +854,9 @@ private fun EntryCardMetaFooter(
     // 汇总重要度、人设、可见范围及局部覆盖标记。
     val metaItems = buildList {
         add(stringResource(R.string.memory_importance, entry.importance))
-        add(personaLabel(entry.personaId, state))
-        if (state.target !is MemoryTarget.Character) {
-            add(audienceLabel(entry.privateCharacterId, state))
+        add(personaLabel(entry.personaId, personas))
+        if (entry.target !is MemoryTarget.Character) {
+            add(audienceLabel(entry.privateCharacterId, characters))
         }
         if (entry.overrideCharacterMemoryId != null) {
             add(stringResource(R.string.memory_override_badge))
@@ -1117,7 +1125,7 @@ private fun InheritedNoticeBanner(
 private fun InheritedEntryCard(
     owner: MemoryEditOwnerUiModel,
     entry: MemoryEditEntryItem,
-    state: MemoryEditUiState.Normal,
+    personas: List<MemoryEditOwnerUiModel>,
     enabled: Boolean,
     onOpenCharacter: () -> Unit,
     onOverride: () -> Unit,
@@ -1171,7 +1179,7 @@ private fun InheritedEntryCard(
                     RpMetaRow(
                         items = listOf(
                             stringResource(R.string.memory_importance, entry.importance),
-                            personaLabel(entry.personaId, state),
+                            personaLabel(entry.personaId, personas),
                         ),
                     )
                 }

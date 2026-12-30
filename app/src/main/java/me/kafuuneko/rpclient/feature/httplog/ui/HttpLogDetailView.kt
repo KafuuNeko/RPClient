@@ -114,7 +114,7 @@ internal fun HttpLogDetailContent(
             },
             tabLabel = { side ->
                 stringResource(
-                    if (side == HttpLogSide.Request) {
+                    id = if (side == HttpLogSide.Request) {
                         R.string.http_log_request
                     } else {
                         R.string.http_log_response
@@ -410,7 +410,7 @@ private fun HttpLogHeadersCard(
                     Icon(
                         imageVector = Icons.Rounded.ExpandMore,
                         contentDescription = stringResource(
-                            if (expanded) R.string.hide else R.string.show,
+                            id = if (expanded) R.string.hide else R.string.show,
                         ),
                         modifier = Modifier
                             .padding(end = 6.dp)
@@ -797,7 +797,9 @@ private fun HttpLogBodyFooterSurface(
     exporting: Boolean,
     emit: HttpLogUiIntent.() -> Unit,
 ) {
-    val loadedLabel = formatByteSize(detail.bodyCharLimit.toLong())
+    // 解码后的字符数与传输字节数不同，到达上限时提示配置的字符预算。
+    val charCount = if (detail.canLoadMoreBody) detail.rawBody.length else detail.bodyCharLimit
+    val loadedLabel = stringResource(R.string.extensions_json_size, charCount)
     val noticeText = if (detail.canLoadMoreBody) {
         stringResource(R.string.http_log_preview_truncated, loadedLabel)
     } else {
@@ -894,7 +896,7 @@ private fun BodyFormatTogglePill(
     ) {
         Text(
             text = stringResource(
-                if (isFormatted) R.string.http_log_formatted else R.string.http_log_raw,
+                id = if (isFormatted) R.string.http_log_formatted else R.string.http_log_raw,
             ),
             modifier = Modifier
                 .clip(shape)

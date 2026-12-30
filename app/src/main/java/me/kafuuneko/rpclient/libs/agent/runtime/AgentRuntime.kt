@@ -472,6 +472,11 @@ class AgentRuntime(
                 outcomeCode = "image_rejected"
             )
             throw error
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            recordFailedRequestTime(token, start, error)
+            throw error
         }
         // 完整正文以协议终态为准，按服务端上报或同源估算核销本步用量。
         if (turn.calls.isEmpty()) mPartials.computeIfPresent(token.conversation.key) { _, partial ->
@@ -492,6 +497,25 @@ class AgentRuntime(
             activeMillis = (System.nanoTime() - start) / 1_000_000
         )
         return turn
+    }
+
+    /**
+     * 补记未进入正常核销流程的模型耗时，避免同批重试重新获得已经消耗的时间。
+     *
+     * @param token 本次运行的执行令牌。
+     * @param start 发起请求前的单调时钟读数，单位为纳秒。
+     * @param error 原始请求异常，记账失败时仅附加诊断信息。
+     */
+    private suspend fun recordFailedRequestTime(
+        token: AgentExecutionToken,
+        start: Long,
+        error: Exception,
+    ) {
+        try {
+            mRuns.addActiveTime(token = token, elapsed = (System.nanoTime() - start) / 1_000_000)
+        } catch (accountingError: Exception) {
+            error.addSuppressed(accountingError)
+        }
     }
 
     /** 已开始的正文和工具请求按协议读到终态，主动时长只限制后续新操作。 */
@@ -670,14 +694,25 @@ class AgentRuntime(
         // 账本已预占本次开销，只有模型报告可用时才按服务端用量替换。
         val tokenizer = mTokenizers.resolve(plan.input.provider)
         val start = System.nanoTime()
-        val response = requestCompaction(token, plan, request, policy)
+        val response = try {
+            requestCompaction(token, plan, request, policy)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            recordFailedRequestTime(token, start, error)
+            throw error
+        }
+        // 降级为本地重排的空响应仍由下方统一核销，避免重复计算耗时。
         val usage = response?.usage?.takeIf { plan.input.provider.useServerReportedUsage }
         val actual = if (response == null) estimate else (usage?.promptTokens?.toLong() ?: input) +
             (usage?.completionTokens ?: tokenizer.countText(response.content + response.reasoning))
         val usable = response != null && !response.isTruncated && response.calls.isEmpty() &&
             tokenizer.countText(response.content) < removed
         mRuns.completeRequest(
-            token, step, actual, (System.nanoTime() - start) / 1_000_000,
+            token = token,
+            stepId = step,
+            tokens = actual,
+            activeMillis = (System.nanoTime() - start) / 1_000_000,
             outcomeCode = if (usable) "completed" else "discarded_summary"
         )
         return response?.content?.takeIf { usable }

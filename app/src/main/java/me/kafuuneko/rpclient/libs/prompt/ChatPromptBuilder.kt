@@ -886,9 +886,20 @@ private class ChatPromptBuildSession(
         val originalDraft = context.userWritingDraft ?: return null
         require(context.generationMode == PromptGenerationMode.Impersonate) { "User writing requires impersonation mode" }
         val template = mPreferences.userWritingPrompt
-        return buildUserWritingPrompt(template, originalDraft) { part ->
-            resolve(part, template).text
-        }
+        // 草稿两侧的模板独立展开，按首次引用顺序合并依赖，不解析用户草稿中的字面宏。
+        val dependencies = linkedSetOf<Long>()
+        val sources = linkedSetOf<PromptSource>()
+        val draft = buildUserWritingPrompt(template, originalDraft) { part ->
+            val expansion = resolve(text = part, original = template)
+            dependencies += expansion.captionDependencies()
+            sources += expansion.outletSources()
+            expansion.text
+        } ?: return null
+        // 历史原消息可能被预算裁剪，保留的代写任务仍需独立携带图片与世界书来源。
+        return draft.copy(
+            captionDependencies = dependencies,
+            sources = draft.sources + sources,
+        )
     }
 
     /**

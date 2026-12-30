@@ -856,6 +856,8 @@
     <string name="regex_temporary">temporär</string>
     <string name="prompt_inspector_regex_title">Regex-Ausführungen (%1$d)</string>
     <string name="prompt_inspector_regex_errors">Regex-Fehler (%1$d)</string>
+    <string name="credential_show">Zugangsdaten anzeigen</string>
+    <string name="credential_hide">Zugangsdaten ausblenden</string>
     <string name="credential_not_set">Nicht konfiguriert</string>
     <string name="credential_keep_existing">Gespeicherten Wert beibehalten</string>
     <string name="credential_replace_on_save">Eine bestätigte Ersetzung wird zum Testen und Speichern verwendet</string>
@@ -1663,6 +1665,7 @@
     <string name="memory_choose">Auswählen…</string>
     <string name="memory_import">Erinnerungspaket importieren</string>
     <string name="memory_export">Erinnerungspaket exportieren</string>
+    <string name="memory_import_scope_mismatch">Dieses Erinnerungspaket gehört zu einem anderen Bereich. Wählen Sie ein Paket für den aktuellen Bereich aus.</string>
     <string name="memory_import_confirm">In „%1$s“ importieren: %2$d Erinnerungen. Identitäten zuordnen; Namen werden nicht automatisch abgeglichen.</string>
     <string name="memory_map_persona">Persona zuordnen: %1$s</string>
     <string name="memory_map_member">Privaten Leser zuordnen: %1$s</string>
@@ -2374,7 +2377,7 @@
     <string name="debug_mode_enable_confirm_title">Debug-Modus aktivieren?</string>
     <string name="debug_mode_enable_confirm_subtitle">Der Debug-Modus ist nur für die Fehlerbehebung bei Netzwerk- und Modellanfragen gedacht.</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">Sensible Daten werden im Klartext aufgezeichnet. Rohe HTTP- und Modellanfrageprotokolle enthalten API-Schlüssel, Authentifizierungs- und eigene Header, Tool- und MCP-Zugangsdaten, Anfrage-URLs, private Gespräche, Prompts und Rohantworten.</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">Teilen Sie exportierte Protokolle oder Screenshots niemals, ohne zuvor API-Schlüssel und sensible Daten zu entfernen. Deaktivieren Sie den Debug-Modus und löschen Sie die Protokolle direkt nach der Fehlerbehebung.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Teilen Sie exportierte Protokolle oder Screenshots niemals, ohne zuvor API-Schlüssel und sensible Daten zu entfernen. Löschen Sie nach der Fehlerbehebung zuerst die Protokolle und deaktivieren Sie unmittelbar danach den Debug-Modus.</string>
     <string name="debug_mode_enable_confirm_note_local">Debug-Protokolle bleiben auf diesem Gerät und sind nicht in vollständigen Backups enthalten; dauerhafte Protokollierung erhöht jedoch den lokalen Speicherverbrauch.</string>
     <string name="debug_mode_enable_confirm_action">Debug-Modus aktivieren</string>
     <string name="backup_export_confirm_title">Unverschlüsseltes Backup exportieren?</string>

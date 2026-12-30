@@ -97,9 +97,9 @@ class SceneStateRepository(
     /**
      * 在分支事务中复制截断点有效的剧情状态，重映射消息边界。
      *
-     * @param source 分支来源的记忆范围。
-     * @param target 本次记忆操作的目标范围。
-     * @param messageIds 对应回复的消息主键集合。
+     * @param source 提供剧情快照的原会话。
+     * @param target 继承剧情状态的同类型分支会话。
+     * @param messageIds 已复制消息从原会话主键到分支主键的映射。
      */
     suspend fun copyBranch(
         source: ConversationRef,

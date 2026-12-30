@@ -1066,7 +1066,7 @@ class MemoryRepository(private val mDatabase: AppDatabase) {
      * @param source 原会话范围
      * @param target 已创建的新会话范围
      * @param messages 已复制的消息 ID 映射，包含单聊摘要映射
-     * @param summaries 群聊有效摘要映射
+     * @param summaries 已复制的群聊摘要从原 ID 到新 ID 的映射，与消息 ID 分开重映射证据
      */
     suspend fun copyBranch(
         source: MemoryTarget,

@@ -10,6 +10,10 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.tool.ToolWireRequest
 import me.kafuuneko.rpclient.libs.prompt.model.AgentBudgetInspection
 import me.kafuuneko.rpclient.libs.prompt.model.AgentRequestDecision
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
+import me.kafuuneko.rpclient.libs.prompt.model.PromptOmittedItem
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
+import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizer
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
@@ -23,6 +27,8 @@ internal data class AgentProjection(
     val inspection: AgentBudgetInspection,
     /** 群聊时长和请求额度共用 GroupLimit，必须保留本次实际试排的触发原因。 */
     val stoppedByActiveTime: Boolean = false,
+    /** 引导每轮重新选择，裁剪记录仅供本次检查器使用，不随检查点累积。 */
+    val omittedGuidance: PromptOmittedItem? = null,
 )
 
 /**
@@ -138,18 +144,29 @@ internal class AgentRequestPlanner(
         }
         val batches = initial.batches.zip(history) { batch, kept -> batch.copy(exchange = kept) }
         return AgentProjection(
-            initial.copy(
+            checkpoint = initial.copy(
                 plan = fitted.copy(omittedItems = fitted.omittedItems + omissions),
                 batches = batches
             ),
-            if (include) guided else base,
-            if (include) tokens else cost(fitted),
-            before,
-            AgentBudgetInspection(
-                decision, limit, budget.requests, budget.remaining, base.tools.size,
-                initial.batches.lastOrNull()
+            request = if (include) guided else base,
+            tokens = if (include) tokens else cost(fitted),
+            beforeTrimming = before,
+            inspection = AgentBudgetInspection(
+                decision = decision,
+                inputLimit = limit,
+                remainingRequests = budget.requests,
+                remainingTokens = budget.remaining,
+                clientToolCount = base.tools.size,
+                filteredMatches = initial.batches.lastOrNull()
                     ?.let { ToolDiscovery.filteredMatches(it.exchange, names) } ?: 0
-            )
+            ),
+            omittedGuidance = if (!include && guidance.isNotBlank()) {
+                PromptOmittedItem(
+                    source = PromptSource(PromptSourceKind.AuxiliaryPrompt),
+                    tokenCount = mTokenizer.countText(guidance),
+                    reason = PromptOmissionReason.ContextBudget,
+                )
+            } else null,
         )
     }
 

@@ -4,6 +4,9 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import me.kafuuneko.rpclient.model.MessageContentPart
 import me.kafuuneko.rpclient.ui.message.AdaptiveImageLayout
+import me.kafuuneko.rpclient.utils.MarkdownBlock
+import me.kafuuneko.rpclient.utils.MarkdownInline
+import me.kafuuneko.rpclient.utils.MarkdownParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -50,6 +53,26 @@ class MarkdownImageUriAndLayoutTest {
         )
         invalidTargets.forEach { raw ->
             assertNull("Expected invalid target to be rejected: $raw", MarkdownImageUri.parse(raw))
+        }
+    }
+
+    /** 复制后再次解析时，不成对的括号和说明末尾的反斜杠都不能改变图片边界。 */
+    @Test
+    fun copiedImageRoundTripsEscapedAltAndUnbalancedDestinations() {
+        val alt = "a\\[b]\rc\nd\\"
+        val expectedAlt = "a\\[b] c d\\"
+        for (suffix in listOf("a(b.png", "a)b.png", "a.png?q=x\\)y")) {
+            val url = "https://example.com/$suffix"
+            val target = MarkdownImageTarget.RemoteUrl(url)
+            val markdown = MarkdownImageUri.formatMarkdown(target = target, alt = alt)
+            // 独立图片必须完整占据一行，行内图片不能吃掉后面的普通文本。
+            val block = MarkdownParser.parseBlocks(markdown).single() as MarkdownBlock.Image
+            assertEquals(expectedAlt, block.alt)
+            assertEquals(target, MarkdownImageUri.parse(block.destination))
+            assertEquals(
+                listOf(MarkdownInline.Image(expectedAlt, url), MarkdownInline.Text("after")),
+                MarkdownParser.parseInline(markdown + "after"),
+            )
         }
     }
 

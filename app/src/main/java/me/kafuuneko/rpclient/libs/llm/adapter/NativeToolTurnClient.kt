@@ -39,8 +39,9 @@ internal class NativeToolTurnClient(
      * @return 通过协议终态校验的完整工具回合。
      */
     suspend fun generate(request: LLMToolGenerationRequest): LLMToolTurn {
+        val capture = AppModel.debugModeEnabled
         val model = request.base.model ?: mProvider.model
-        val http = prepare(request, false)
+        val http = prepare(request, stream = false)
         var raw: String? = null
         var failure: Throwable? = null
         try {
@@ -61,14 +62,16 @@ internal class NativeToolTurnClient(
             ) else error
         } finally {
             try {
-                // 调试关闭时 trySaveLog 直接返回，避免构建日志正文或阻塞释放。
-                mLogs.trySaveLog(
-                    provider = mProvider,
-                    model = model,
-                    isStreaming = false,
-                    requestJson = http.payloadJson,
-                    responseJson = { raw ?: failure?.toErrorJson() },
-                )
+                // 请求中途开启调试时不补录，写入时仍由日志仓库检查当前开关。
+                if (capture) {
+                    mLogs.trySaveLog(
+                        provider = mProvider,
+                        model = model,
+                        isStreaming = false,
+                        requestJson = http.payloadJson,
+                        responseJson = { raw ?: failure?.toErrorJson() },
+                    )
+                }
             } finally {
                 http.temporaryFile?.delete()
             }

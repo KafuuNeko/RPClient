@@ -617,6 +617,8 @@ Falhas: %2$d</string>
     <string name="provider_use_server_reported_usage">Usar uso de tokens informado pelo servidor</string>
     <string name="prompt_post_processing_provider_title">Pós-processamento de prompt da configuração do modelo</string>
     <string name="custom_headers_json">JSON de Cabeçalhos de Requisição Personalizados</string>
+    <string name="credential_show">Mostrar credencial</string>
+    <string name="credential_hide">Ocultar credencial</string>
     <string name="credential_not_set">Não configurado</string>
     <string name="credential_keep_existing">Manter o valor salvo existente</string>
     <string name="credential_replace_on_save">Uma substituição confirmada será usada para testar e salvar</string>
@@ -1675,6 +1677,7 @@ Falhas: %2$d</string>
     <string name="memory_choose">Escolher…</string>
     <string name="memory_import">Importar pacote de memórias</string>
     <string name="memory_export">Exportar pacote de memórias</string>
+    <string name="memory_import_scope_mismatch">O escopo do pacote de memórias é diferente do atual. Escolha um pacote do mesmo escopo.</string>
     <string name="memory_import_confirm">Importar memórias para “%1$s”: %2$d. Mapeie as identidades; nomes não são associados automaticamente.</string>
     <string name="memory_map_persona">Mapear persona: %1$s</string>
     <string name="memory_map_member">Mapear leitor privado: %1$s</string>
@@ -2391,7 +2394,7 @@ Falhas: %2$d</string>
     <string name="debug_mode_enable_confirm_title">Ativar Modo de Depuração?</string>
     <string name="debug_mode_enable_confirm_subtitle">O Modo de Depuração destina-se apenas à solução de problemas de rede e solicitações de modelo.</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">Dados sensíveis serão gravados em texto simples. Os registros brutos de HTTP e de solicitações de modelo incluem chaves de API, cabeçalhos de autenticação e personalizados, credenciais de ferramentas e MCP, URLs de solicitação, conversas privadas, prompts e respostas brutas.</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">Nunca compartilhe registros exportados ou capturas de tela sem remover antes chaves de API e dados sensíveis. Desative o Modo de Depuração e limpe os registros assim que terminar.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Nunca compartilhe registros exportados ou capturas de tela sem remover antes chaves de API e dados sensíveis. Após a solução de problemas, limpe primeiro os registros e desative o Modo de Depuração logo em seguida.</string>
     <string name="debug_mode_enable_confirm_note_local">Os registros de depuração permanecem apenas neste dispositivo e não são incluídos em backups completos, mas o registro contínuo aumenta o uso de armazenamento local.</string>
     <string name="debug_mode_enable_confirm_action">Ativar depuração</string>
     <string name="backup_export_confirm_title">Exportar backup sem criptografia?</string>

@@ -616,6 +616,8 @@
     <string name="provider_use_server_reported_usage">使用服务端上报用量</string>
     <string name="prompt_post_processing_provider_title">模型配置 Prompt 后处理</string>
     <string name="custom_headers_json">自定义请求头 JSON</string>
+    <string name="credential_show">显示密钥</string>
+    <string name="credential_hide">隐藏密钥</string>
     <string name="credential_not_set">未配置</string>
     <string name="credential_keep_existing">保留已保存的值</string>
     <string name="credential_replace_on_save">测试和保存时将使用已确认的替换值</string>
@@ -1653,6 +1655,7 @@
     <string name="memory_choose">请选择…</string>
     <string name="memory_import">导入记忆包</string>
     <string name="memory_export">导出记忆包</string>
+    <string name="memory_import_scope_mismatch">记忆包与当前范围不匹配，请选择同一范围的记忆包。</string>
     <string name="memory_import_confirm">向“%1$s”导入 %2$d 条记忆。请显式映射身份，不会按名称自动匹配。</string>
     <string name="memory_map_persona">映射人设：%1$s</string>
     <string name="memory_map_member">映射私有读者：%1$s</string>
@@ -2359,7 +2362,7 @@
     <string name="debug_mode_enable_confirm_title">开启调试模式？</string>
     <string name="debug_mode_enable_confirm_subtitle">调试模式仅用于排查网络与模型请求问题。</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">开启后将以明文记录敏感数据。原始 HTTP 与模型请求日志会包含 API 密钥、认证与自定义请求头、工具与 MCP 凭据、请求地址、私密对话、提示词及完整响应。</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">切勿在未脱敏的情况下分享导出日志或截图。排查完成后请及时关闭调试模式并清空日志。</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">切勿在未脱敏的情况下分享导出日志或截图。排查完成后请先清空日志，再及时关闭调试模式。</string>
     <string name="debug_mode_enable_confirm_note_local">调试日志仅保存在本机且不会包含在完整备份中；持续记录会增加本地存储占用。</string>
     <string name="debug_mode_enable_confirm_action">确认开启</string>
     <string name="backup_export_confirm_title">导出未加密备份？</string>

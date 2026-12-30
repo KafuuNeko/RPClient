@@ -854,6 +854,8 @@
     <string name="regex_temporary">임시</string>
     <string name="prompt_inspector_regex_title">Regex 실행 (%1$d)</string>
     <string name="prompt_inspector_regex_errors">Regex 오류 (%1$d)</string>
+    <string name="credential_show">인증 정보 표시</string>
+    <string name="credential_hide">인증 정보 숨기기</string>
     <string name="credential_not_set">설정되지 않음</string>
     <string name="credential_keep_existing">저장된 값을 유지합니다</string>
     <string name="credential_replace_on_save">확정한 대체 값을 테스트와 저장에 사용합니다</string>
@@ -1651,6 +1653,7 @@
     <string name="memory_choose">선택…</string>
     <string name="memory_import">기억 패키지 가져오기</string>
     <string name="memory_export">기억 패키지 내보내기</string>
+    <string name="memory_import_scope_mismatch">기억 패키지의 범위가 현재 범위와 다릅니다. 현재 범위에 맞는 패키지를 선택하세요.</string>
     <string name="memory_import_confirm">“%1$s”에 기억 %2$d개를 가져옵니다. 이름으로 자동 연결하지 않으므로 대상을 직접 지정하세요.</string>
     <string name="memory_map_persona">페르소나 연결: %1$s</string>
     <string name="memory_map_member">비공개 독자 연결: %1$s</string>
@@ -2357,7 +2360,7 @@
     <string name="debug_mode_enable_confirm_title">디버그 모드를 켤까요?</string>
     <string name="debug_mode_enable_confirm_subtitle">디버그 모드는 네트워크 및 모델 요청 문제 해결 전용입니다.</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">민감한 데이터가 평문으로 기록됩니다. 원본 HTTP 로그와 모델 요청 로그에는 API 키, 인증 및 사용자 지정 헤더, 도구 및 MCP 자격 증명, 요청 URL, 비공개 대화, 프롬프트, 원본 응답이 포함됩니다.</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">API 키와 민감한 정보를 제거하기 전에는 내보낸 로그나 스크린샷을 절대 공유하지 마세요. 문제 해결 후에는 즉시 디버그 모드를 끄고 로그를 삭제하세요.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">API 키와 민감한 정보를 제거하기 전에는 내보낸 로그나 스크린샷을 절대 공유하지 마세요. 문제 해결 후에는 먼저 로그를 삭제한 다음 바로 디버그 모드를 끄세요.</string>
     <string name="debug_mode_enable_confirm_note_local">디버그 로그는 이 기기에만 저장되며 전체 백업에는 포함되지 않지만, 지속적으로 기록하면 로컬 저장 공간 사용량이 늘어납니다.</string>
     <string name="debug_mode_enable_confirm_action">디버그 모드 켜기</string>
     <string name="backup_export_confirm_title">암호화되지 않은 백업을 내보낼까요?</string>

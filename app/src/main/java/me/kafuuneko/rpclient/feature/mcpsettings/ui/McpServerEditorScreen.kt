@@ -497,7 +497,9 @@ private fun BearerCredentialSection(
                         } else {
                             Icons.Rounded.Visibility
                         },
-                        contentDescription = null,
+                        contentDescription = stringResource(
+                            id = if (bearerVisible) R.string.credential_hide else R.string.credential_show,
+                        ),
                     )
                 }
             },

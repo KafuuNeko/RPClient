@@ -92,8 +92,17 @@ object MarkdownImageUri {
             is MarkdownImageTarget.LocalHash -> "$LOCAL_SCHEME://$LOCAL_HOST/${target.sha256}"
             is MarkdownImageTarget.RemoteUrl -> target.url
         }
-        val safeAlt = alt.replace("[", "\\[").replace("]", "\\]").replace("\n", " ").trim()
-        return "![$safeAlt]($destination)"
+        // 先保护原有反斜杠，避免末尾反斜杠吞掉分隔符或重复转义后续插入的符号。
+        val safeAlt = alt.replace("\\", "\\\\")
+            .replace("[", "\\[")
+            .replace("]", "\\]")
+            .replace('\n', ' ')
+            .replace('\r', ' ')
+            .trim()
+        val safeDestination = destination.replace("\\", "\\\\")
+            .replace("(", "\\(")
+            .replace(")", "\\)")
+        return "![$safeAlt]($safeDestination)"
     }
 
     /**

@@ -105,6 +105,8 @@ class HttpLogExportRepository(
                     checkActive = context::ensureActive,
                 )
                 context.ensureActive()
+                // 分块读取遇到淘汰也会返回空块，仍在增长的响应则允许导出当前快照。
+                check(mLogs.findLog(logId) != null) { "HTTP log removed during export." }
                 PreparedHttpLogExport(
                     token = token,
                     fileName = "http-log-$logId-$sideSuffix.$extension",
@@ -161,6 +163,7 @@ class HttpLogExportRepository(
                     output.flush()
                 }
                 context.ensureActive()
+                check(mLogs.findLog(logId) != null) { "HTTP log removed during export." }
                 PreparedHttpLogExport(
                     token = token,
                     fileName = "http-log-$logId-exchange.txt",

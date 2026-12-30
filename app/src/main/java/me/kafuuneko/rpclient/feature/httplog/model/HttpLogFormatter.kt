@@ -257,7 +257,7 @@ internal fun formatDurationSecondsValue(durationMillis: Long): String {
 }
 
 /**
- * 将字节数或近似字符预算格式化为紧凑的人类可读体积（B / KB / MB）。
+ * 将字节数格式化为紧凑的人类可读体积（B / KB / MB）。
  *
  * @param bytes 字节数。
  * @return 标准化体积标签，如 `512 B`、`14.2 KB`、`2.35 MB`。
@@ -267,8 +267,11 @@ internal fun formatByteSize(bytes: Long): String {
     if (safe < 1024L) return "$safe B"
     val kib = safe / 1024.0
     if (kib < 1024.0) {
-        val pattern = if (kib >= 100.0) "%.0f" else "%.1f"
-        val number = String.format(Locale.US, pattern, kib).trimEnd('0').trimEnd('.')
+        val number = if (kib >= 100.0) {
+            String.format(Locale.US, "%.0f", kib)
+        } else {
+            String.format(Locale.US, "%.1f", kib).removeSuffix(".0")
+        }
         return "$number KB"
     }
     val mib = kib / 1024.0

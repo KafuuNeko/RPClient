@@ -159,9 +159,9 @@ class AgentPromptComposer(
         val tokenizer = mTokenizers.resolve(plan.input.provider)
         // 缓存与真实发送同源的 Token 统计结果，不暴露原始工具交换链。
         val inspection = PromptInspection(
-            plan.input.provider.model,
-            tokenizer.name,
-            tokenizer.strategy,
+            model = plan.input.provider.model,
+            tokenizerName = tokenizer.name,
+            tokenizerStrategy = tokenizer.strategy,
             tokenizerReservePercent = tokenizer.reservePercent,
             contextLimit = plan.input.provider.contextTokens,
             responseReserve = plan.outputLimit,
@@ -173,7 +173,7 @@ class AgentPromptComposer(
                 projectedTokens
             ).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             items = inspectionItems(plan, request, tokenizer),
-            omittedItems = plan.omittedItems,
+            omittedItems = plan.omittedItems + listOfNotNull(projection.omittedGuidance),
             postProcessingMode = PromptPostProcessingMode.fromOrdinal(plan.input.provider.promptPostProcessingMode),
             vectorRecall = plan.input.vectorRecall,
             worldBookMatches = plan.input.worldBookMatches,

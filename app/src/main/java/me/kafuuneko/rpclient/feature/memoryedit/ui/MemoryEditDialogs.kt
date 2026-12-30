@@ -46,9 +46,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditOwnerUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditRevisionUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.model.MemoryEditSourceUiModel
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditDialogState
+import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditFilterState
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditUiIntent
 import me.kafuuneko.rpclient.feature.memoryedit.presentation.MemoryEditUiState
 import me.kafuuneko.rpclient.libs.memory.MemoryKind
@@ -68,22 +70,36 @@ import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpMetaRow
 import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 
-/** 记忆编辑页互斥弹窗分发入口，复用应用级编辑、筛选与确认对话框。 */
+/**
+ * 记忆编辑页互斥弹窗分发入口，按弹窗类型向下传递最小所需状态。
+ *
+ * @param state 当前正常页面状态。
+ * @param emit 上报用户操作。
+ */
 @Composable
 internal fun DialogSwitch(
     state: MemoryEditUiState.Normal,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
     // 危险操作、筛选与表单弹窗互斥，提交期间禁用重复确认。
+    val showAudienceScope = state.target !is MemoryTarget.Character
+    val characters = state.settings?.characters.orEmpty()
     when (val dialog = state.dialog) {
         MemoryEditDialogState.None -> Unit
         MemoryEditDialogState.Filter -> FilterDialog(
-            state = state,
+            filter = state.content.filterState,
+            personas = state.personas,
+            characters = characters,
+            showAudienceScope = showAudienceScope,
+            busy = state.busy,
             emit = emit,
         )
 
         is MemoryEditDialogState.Edit -> EditEntryDialog(
-            state = state,
+            personas = state.personas,
+            characters = characters,
+            showAudienceScope = showAudienceScope,
+            busy = state.busy,
             dialog = dialog,
             emit = emit,
         )
@@ -105,27 +121,46 @@ internal fun DialogSwitch(
         )
 
         is MemoryEditDialogState.History -> HistoryDialog(dialog = dialog, emit = emit)
-        is MemoryEditDialogState.Scope -> ScopeDialog(state = state, dialog = dialog, emit = emit)
-        is MemoryEditDialogState.Promote -> PromoteDialog(
-            state = state,
+        is MemoryEditDialogState.Scope -> ScopeDialog(
+            personas = state.personas,
+            characters = characters,
+            showAudienceScope = showAudienceScope,
+            busy = state.busy,
             dialog = dialog,
             emit = emit,
         )
 
-        is MemoryEditDialogState.Import -> ImportDialog(state = state, dialog = dialog, emit = emit)
+        is MemoryEditDialogState.Promote -> PromoteDialog(
+            personas = state.personas,
+            busy = state.busy,
+            dialog = dialog,
+            emit = emit,
+        )
+
+        is MemoryEditDialogState.Import -> ImportDialog(
+            title = state.title,
+            personas = state.personas,
+            characters = characters,
+            busy = state.busy,
+            dialog = dialog,
+            emit = emit,
+        )
     }
 }
 
 @Composable
 private fun FilterDialog(
-    state: MemoryEditUiState.Normal,
+    filter: MemoryEditFilterState,
+    personas: List<MemoryEditOwnerUiModel>,
+    characters: List<MemoryEditOwnerUiModel>,
+    showAudienceScope: Boolean,
+    busy: Boolean,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
-    val filter = state.content
     val hasAdvancedFilters = filter.advancedFilterCount > 0
-    val showPersonaFilter = state.personas.isNotEmpty() || filter.persona != -1L
-    val showAudienceFilter = state.target !is MemoryTarget.Character &&
-        (state.settings?.characters.orEmpty().isNotEmpty() || filter.audience != -1L)
+    val showPersonaFilter = personas.isNotEmpty() || filter.persona != -1L
+    val showAudienceFilter = showAudienceScope &&
+        (characters.isNotEmpty() || filter.audience != -1L)
     // 将状态、人设与可见范围等低频多维筛选收拢至弹窗，改动即时生效并支持一键重置。
     AppDialogScaffold(
         onDismissRequest = { MemoryEditUiIntent.DismissDialog.emit() },
@@ -148,7 +183,7 @@ private fun FilterDialog(
         ) {
             FilterStatusSection(
                 selectedStatus = filter.status,
-                enabled = !state.busy,
+                enabled = !busy,
                 onSelect = { status ->
                     MemoryEditUiIntent.Filter(status, filter.persona, filter.audience).emit()
                 },
@@ -161,8 +196,8 @@ private fun FilterDialog(
                     options = listOf(
                         -1L to stringResource(R.string.memory_all),
                         0L to stringResource(R.string.memory_any_persona),
-                    ) + state.personas.map { owner -> owner.id to owner.name },
-                    enabled = !state.busy,
+                    ) + personas.map { owner -> owner.id to owner.name },
+                    enabled = !busy,
                     onSelect = { personaId ->
                         MemoryEditUiIntent.Filter(filter.status, personaId, filter.audience).emit()
                     },
@@ -176,9 +211,8 @@ private fun FilterDialog(
                     options = listOf(
                         -1L to stringResource(R.string.memory_all),
                         0L to stringResource(R.string.memory_shared),
-                    ) + state.settings?.characters.orEmpty()
-                        .map { owner -> owner.id to owner.name },
-                    enabled = !state.busy,
+                    ) + characters.map { owner -> owner.id to owner.name },
+                    enabled = !busy,
                     onSelect = { audienceId ->
                         MemoryEditUiIntent.Filter(filter.status, filter.persona, audienceId).emit()
                     },
@@ -230,7 +264,7 @@ private fun FilterStatusSection(
                     label = {
                         Text(
                             text = stringResource(
-                                if (option == null) R.string.memory_all else statusLabel(option),
+                                id = if (option == null) R.string.memory_all else statusLabel(option),
                             ),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -249,36 +283,37 @@ private fun FilterStatusSection(
 
 @Composable
 private fun EditEntryDialog(
-    state: MemoryEditUiState.Normal,
+    personas: List<MemoryEditOwnerUiModel>,
+    characters: List<MemoryEditOwnerUiModel>,
+    showAudienceScope: Boolean,
+    busy: Boolean,
     dialog: MemoryEditDialogState.Edit,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
     // 准备新建或编辑模式的范围下拉选项与固定范围文案。
     val isEditing = dialog.entry != null
-    val showAudience = state.target !is MemoryTarget.Character
     val personaOptions = listOf(
         MemoryDialogOption(id = null, label = stringResource(R.string.memory_any_persona)),
-    ) + state.personas.map { owner -> MemoryDialogOption(id = owner.id, label = owner.name) }
+    ) + personas.map { owner -> MemoryDialogOption(id = owner.id, label = owner.name) }
     val audienceOptions = listOf(
         MemoryDialogOption(id = null, label = stringResource(R.string.memory_shared)),
-    ) + state.settings?.characters.orEmpty()
-        .map { owner -> MemoryDialogOption(id = owner.id, label = owner.name) }
+    ) + characters.map { owner -> MemoryDialogOption(id = owner.id, label = owner.name) }
     // 复用公共条目编辑弹窗并将全部交互转为页面意图。
     MemoryEntryEditorDialog(
         onDismissRequest = { MemoryEditUiIntent.DismissDialog.emit() },
         draft = dialog.draft,
         isEditing = isEditing,
         allowScopeSelection = !isEditing && dialog.draft.overrideCharacterMemoryId == null,
-        showAudienceScope = showAudience,
+        showAudienceScope = showAudienceScope,
         personaOptions = personaOptions,
         audienceOptions = audienceOptions,
-        fixedPersonaLabel = personaLabel(dialog.draft.personaId, state),
-        fixedAudienceLabel = if (showAudience) {
-            audienceLabel(dialog.draft.privateCharacterId, state)
+        fixedPersonaLabel = personaLabel(dialog.draft.personaId, personas),
+        fixedAudienceLabel = if (showAudienceScope) {
+            audienceLabel(dialog.draft.privateCharacterId, characters)
         } else {
             null
         },
-        isSaving = state.busy,
+        isSaving = busy,
         onDraftChange = { draft -> MemoryEditUiIntent.ChangeDraft(draft).emit() },
         onReload = if (isEditing) {
             { MemoryEditUiIntent.Reload.emit() }
@@ -420,7 +455,10 @@ private fun RevisionSourceQuote(source: MemoryEditSourceUiModel) {
 
 @Composable
 private fun ScopeDialog(
-    state: MemoryEditUiState.Normal,
+    personas: List<MemoryEditOwnerUiModel>,
+    characters: List<MemoryEditOwnerUiModel>,
+    showAudienceScope: Boolean,
+    busy: Boolean,
     dialog: MemoryEditDialogState.Scope,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
@@ -431,8 +469,8 @@ private fun ScopeDialog(
         badgeIcon = Icons.Rounded.Visibility,
         badgeTone = DialogBadgeTone.Warning,
         compactHeader = true,
-        confirmEnabled = !state.busy,
-        isConfirmLoading = state.busy,
+        confirmEnabled = !busy,
+        isConfirmLoading = busy,
         onConfirm = { MemoryEditUiIntent.ConfirmScope.emit() },
         scrollableContent = true,
     ) {
@@ -443,11 +481,13 @@ private fun ScopeDialog(
         ) {
             DialogNoticeBox(text = stringResource(R.string.memory_scope_confirm))
             ScopeFields(
-                state = state,
+                personas = personas,
+                characters = characters,
+                showAudienceScope = showAudienceScope,
                 personaId = dialog.personaId,
                 privateId = dialog.privateId,
-                enabled = !state.busy,
-                audienceEnabled = !state.busy && dialog.canChangeAudience,
+                enabled = !busy,
+                audienceEnabled = !busy && dialog.canChangeAudience,
                 onChange = { persona, privateId ->
                     MemoryEditUiIntent.ChangeScope(persona, privateId).emit()
                 },
@@ -458,13 +498,13 @@ private fun ScopeDialog(
 
 @Composable
 private fun PromoteDialog(
-    state: MemoryEditUiState.Normal,
+    personas: List<MemoryEditOwnerUiModel>,
+    busy: Boolean,
     dialog: MemoryEditDialogState.Promote,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
     // 可选角色已由 ViewModel 按私有受众预筛，此处直接映射为下拉选项。
-    val characterOptions =
-        dialog.eligibleCharacters.map { owner -> owner.id as Long? to owner.name }
+    val characterOptions = dialog.eligibleCharacters.map { it.id to it.name }
     // 渲染提升至角色通用范围的确认弹窗。
     AppDialogScaffold(
         onDismissRequest = { MemoryEditUiIntent.DismissDialog.emit() },
@@ -472,8 +512,8 @@ private fun PromoteDialog(
         badgeIcon = Icons.Rounded.NorthEast,
         badgeTone = DialogBadgeTone.Primary,
         compactHeader = true,
-        confirmEnabled = !state.busy && dialog.characterId != null,
-        isConfirmLoading = state.busy,
+        confirmEnabled = !busy && dialog.characterId != null,
+        isConfirmLoading = busy,
         onConfirm = { MemoryEditUiIntent.ConfirmPromotion.emit() },
         scrollableContent = true,
     ) {
@@ -488,7 +528,7 @@ private fun PromoteDialog(
                     stringResource(
                         R.string.memory_filter_value,
                         stringResource(R.string.memory_persona),
-                        personaLabel(dialog.entry.personaId, state),
+                        personaLabel(dialog.entry.personaId, personas),
                     ),
                 ),
             )
@@ -496,7 +536,7 @@ private fun PromoteDialog(
                 label = stringResource(R.string.memory_target),
                 selected = dialog.characterId,
                 options = characterOptions,
-                enabled = !state.busy,
+                enabled = !busy,
                 onSelect = { characterId ->
                     if (characterId != null) {
                         MemoryEditUiIntent.ChangePromotion(characterId).emit()
@@ -509,10 +549,16 @@ private fun PromoteDialog(
 
 @Composable
 private fun ImportDialog(
-    state: MemoryEditUiState.Normal,
+    title: String,
+    personas: List<MemoryEditOwnerUiModel>,
+    characters: List<MemoryEditOwnerUiModel>,
+    busy: Boolean,
     dialog: MemoryEditDialogState.Import,
     emit: MemoryEditUiIntent.() -> Unit,
 ) {
+    // 每组映射共享本机候选，来源标签仅用于展示，不参与自动匹配。
+    val personaOptions = personas.map { it.id to it.name }
+    val memberOptions = characters.map { it.id to it.name }
     // 仅当全部外部人设和成员完成显式映射后才允许确认导入。
     AppDialogScaffold(
         onDismissRequest = { MemoryEditUiIntent.DismissDialog.emit() },
@@ -520,8 +566,8 @@ private fun ImportDialog(
         badgeIcon = Icons.Rounded.FileDownload,
         badgeTone = DialogBadgeTone.Primary,
         compactHeader = true,
-        confirmEnabled = !state.busy && dialog.isComplete,
-        isConfirmLoading = state.busy,
+        confirmEnabled = !busy && dialog.isComplete,
+        isConfirmLoading = busy,
         onConfirm = { MemoryEditUiIntent.ConfirmImport.emit() },
         scrollableContent = true,
     ) {
@@ -533,7 +579,7 @@ private fun ImportDialog(
             DialogNoticeBox(
                 text = stringResource(
                     R.string.memory_import_confirm,
-                    state.title,
+                    title,
                     dialog.entryCount,
                 ),
             )
@@ -542,8 +588,8 @@ private fun ImportDialog(
                 MemoryDropdownField(
                     label = stringResource(R.string.memory_map_persona, mappingItem.label),
                     selected = dialog.personas[mappingItem.sourceId],
-                    options = state.personas.map { owner -> owner.id as Long? to owner.name },
-                    enabled = !state.busy,
+                    options = personaOptions,
+                    enabled = !busy,
                     onSelect = { targetId ->
                         if (targetId != null) {
                             MemoryEditUiIntent.MapPersona(mappingItem.sourceId, targetId).emit()
@@ -555,9 +601,8 @@ private fun ImportDialog(
                 MemoryDropdownField(
                     label = stringResource(R.string.memory_map_member, mappingItem.label),
                     selected = dialog.members[mappingItem.sourceId],
-                    options = state.settings?.characters.orEmpty()
-                        .map { owner -> owner.id as Long? to owner.name },
-                    enabled = !state.busy,
+                    options = memberOptions,
+                    enabled = !busy,
                     onSelect = { targetId ->
                         if (targetId != null) {
                             MemoryEditUiIntent.MapMember(mappingItem.sourceId, targetId).emit()
@@ -587,7 +632,9 @@ private fun DialogNoticeBox(text: String) {
 
 @Composable
 private fun ScopeFields(
-    state: MemoryEditUiState.Normal,
+    personas: List<MemoryEditOwnerUiModel>,
+    characters: List<MemoryEditOwnerUiModel>,
+    showAudienceScope: Boolean,
     personaId: Long?,
     privateId: Long?,
     enabled: Boolean,
@@ -599,18 +646,17 @@ private fun ScopeFields(
         label = stringResource(R.string.memory_persona),
         selected = personaId,
         options = listOf(null to stringResource(R.string.memory_any_persona)) +
-            state.personas.map { owner -> owner.id as Long? to owner.name },
+            personas.map { owner -> owner.id to owner.name },
         enabled = enabled,
         onSelect = { chosen -> onChange(chosen, privateId) },
     )
     // 会话范围额外展示共享或成员私有受众选择。
-    if (state.target !is MemoryTarget.Character) {
+    if (showAudienceScope) {
         MemoryDropdownField(
             label = stringResource(R.string.memory_audience),
             selected = privateId,
             options = listOf(null to stringResource(R.string.memory_shared)) +
-                state.settings?.characters.orEmpty()
-                    .map { owner -> owner.id as Long? to owner.name },
+                characters.map { owner -> owner.id to owner.name },
             enabled = audienceEnabled,
             onSelect = { chosen -> onChange(personaId, chosen) },
         )
@@ -630,7 +676,7 @@ private fun <T> MemoryDropdownField(
     // 维护下拉展开临时态并解析当前选中展示文本。
     var expanded by remember(enabled) { mutableStateOf(false) }
     val displayText = options.firstOrNull { it.first == selected }?.second
-        ?: stringResource(R.string.memory_choose)
+        ?: if (selected is Long) "#$selected" else stringResource(R.string.memory_choose)
     // 锚定只读文本输入框并在展开时展示可选列表。
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -691,23 +737,21 @@ private fun <T> MemoryDropdownField(
 @Composable
 internal fun personaLabel(
     id: Long?,
-    state: MemoryEditUiState.Normal,
+    personas: List<MemoryEditOwnerUiModel>,
 ): String = if (id == null) {
     stringResource(R.string.memory_any_persona)
 } else {
-    state.personas.firstOrNull { it.id == id }?.name
-        ?: stringResource(R.string.memory_target_missing)
+    personas.firstOrNull { it.id == id }?.name ?: "#$id"
 }
 
 @Composable
 internal fun audienceLabel(
     privateCharacterId: Long?,
-    state: MemoryEditUiState.Normal,
+    characters: List<MemoryEditOwnerUiModel>,
 ): String = if (privateCharacterId == null) {
     stringResource(R.string.memory_shared)
 } else {
-    state.settings?.characters.orEmpty().firstOrNull { it.id == privateCharacterId }?.name
-        ?: stringResource(R.string.memory_target_missing)
+    characters.firstOrNull { it.id == privateCharacterId }?.name ?: "#$privateCharacterId"
 }
 
 internal fun kindLabel(kind: MemoryKind): Int = when (kind) {

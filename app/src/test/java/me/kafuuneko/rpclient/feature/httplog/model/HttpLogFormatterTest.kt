@@ -130,6 +130,7 @@ class HttpLogFormatterTest {
         }
     }
 
+    /** KB 切换到整数精度后，末尾的零仍属于有效数字。 */
     @Test
     fun formatDurationAndByteSizeProduceCompactUnits() {
         assertEquals("1.42", formatDurationSecondsValue(1_420L))
@@ -138,6 +139,9 @@ class HttpLogFormatterTest {
         assertEquals("0 B", formatByteSize(0L))
         assertEquals("512 B", formatByteSize(512L))
         assertEquals("1.5 KB", formatByteSize(1_536L))
+        assertEquals("90 KB", formatByteSize(90L * 1024))
+        assertEquals("100 KB", formatByteSize(100L * 1024))
+        assertEquals("1000 KB", formatByteSize(1000L * 1024))
         assertEquals("128 KB", formatByteSize(131_072L))
         assertEquals("2.5 MB", formatByteSize(2_621_440L))
     }

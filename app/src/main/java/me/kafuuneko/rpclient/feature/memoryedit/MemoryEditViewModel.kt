@@ -32,7 +32,6 @@ import me.kafuuneko.rpclient.libs.memory.MemoryStatus
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
 import me.kafuuneko.rpclient.libs.memory.MemoryTargetMissingException
 import me.kafuuneko.rpclient.libs.memory.MemoryTransferRepository
-import me.kafuuneko.rpclient.libs.room.repository.MemoryOwner
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRevisionDetail
 import me.kafuuneko.rpclient.libs.room.repository.MemoryTargetInfo
@@ -109,22 +108,19 @@ class MemoryEditViewModel :
                 try {
                     // 复核目标标题、成员列表、当前人设及只读继承条目。
                     val info = mRepository.targetInfo(target)
+                    val settings = info.toUiModel()
                     val personas = mRepository.personas()
                         .filter { target is MemoryTarget.Character || it.id == info.personaId }
-                        .map { option ->
-                            MemoryEditOwnerUiModel(
-                                id = option.id,
-                                name = option.name
-                            )
-                        }
+                        .associate { it.id to it.name }
+                        .toOwnerOptions()
                     val inherited = if (target is MemoryTarget.Character) {
                         emptyList()
                     } else {
-                        info.characters.flatMap { owner ->
+                        settings.characters.flatMap { owner ->
                             mRepository.inherited(target, owner.id, requireNotNull(info.personaId))
                                 .map { entry ->
                                     MemoryEditInheritedItem(
-                                        owner = owner.toUiModel(),
+                                        owner = owner,
                                         entry = entry.toUiModel(),
                                     )
                                 }
@@ -135,7 +131,7 @@ class MemoryEditViewModel :
                     val state = getOrNull<MemoryEditUiState.Normal>() ?: return@collect
                     state.copy(
                         title = info.title,
-                        settings = info.toUiModel(),
+                        settings = settings,
                         personas = personas,
                         content = state.content.copy(
                             phase = MemoryEditLoadState.Loaded,
@@ -509,9 +505,14 @@ class MemoryEditViewModel :
     private fun onImportResult(intent: MemoryEditUiIntent.ImportResult) {
         clearPicker()
         val uri = intent.uri ?: return
-        perform {
-            // 在 IO 层解析完整便携包，并缓存在 ViewModel 私有快照中。
+        perform { state ->
+            // 先核对范围，避免为无法导入的包收集身份映射或保留快照。
             val data = mTransfer.readPackage(uri)
+            if (data.table != state.target.table) {
+                AppViewEvent.PopupToastMessageByResId(R.string.memory_import_scope_mismatch)
+                    .tryEmit()
+                return@perform
+            }
             mPendingImport = data
             // 提取导入包及其历史修订涉及的全部待映射外部人设与成员标识。
             val requiredPersonas = data.entries
@@ -519,13 +520,7 @@ class MemoryEditViewModel :
                     listOfNotNull(entry.fields.personaId) +
                         entry.history.mapNotNull { revision -> revision.fields.snapshotPersonaId }
                 }
-                .distinct()
-                .map { sourceId ->
-                    MemoryEditImportMappingItem(
-                        sourceId = sourceId,
-                        label = data.personas[sourceId].orEmpty(),
-                    )
-                }
+                .importMappings(data.personas)
             val requiredMembers = data.entries
                 .flatMap { entry ->
                     listOfNotNull(entry.privateId) +
@@ -533,13 +528,7 @@ class MemoryEditViewModel :
                             revision.fields.snapshotPrivateCharacterId
                         }
                 }
-                .distinct()
-                .map { sourceId ->
-                    MemoryEditImportMappingItem(
-                        sourceId = sourceId,
-                        label = data.owners[sourceId].orEmpty(),
-                    )
-                }
+                .importMappings(data.owners)
             // 发布映射确认弹窗状态。
             getOrNull<MemoryEditUiState.Normal>()?.copy(
                 dialog = MemoryEditDialogState.Import(
@@ -671,11 +660,29 @@ class MemoryEditViewModel :
         overrideCharacterMemoryId = entry.overrideCharacterMemoryId,
     )
 
-    private fun MemoryOwner.toUiModel() = MemoryEditOwnerUiModel(id = id, name = name)
+    /** 历史读者可能已离群，按实际引用的来源 ID 去重，缺名时仍保留映射入口。 */
+    private fun List<Long>.importMappings(names: Map<Long, String>): List<MemoryEditImportMappingItem> =
+        associateWith { names[it].orEmpty() }.toOwnerOptions().map { owner ->
+            MemoryEditImportMappingItem(sourceId = owner.id, label = owner.name)
+        }
+
+    /** 各来源与本机候选列表独立统计重名，显示标识不参与身份匹配或持久化。 */
+    private fun Map<Long, String>.toOwnerOptions(): List<MemoryEditOwnerUiModel> {
+        val names = mapValues { it.value.trim() }
+        val counts = names.values.groupingBy { it }.eachCount()
+        return names.map { (id, name) ->
+            val label = when {
+                name.isBlank() -> "#$id"
+                counts.getValue(name) > 1 -> "$name #$id"
+                else -> name
+            }
+            MemoryEditOwnerUiModel(id = id, name = label)
+        }
+    }
 
     private fun MemoryTargetInfo.toUiModel() = MemoryEditSettingsUiModel(
         title = title,
-        characters = characters.map { owner -> owner.toUiModel() },
+        characters = characters.associate { it.id to it.name }.toOwnerOptions(),
         personaId = personaId,
         inherit = inherit,
         recall = recall,

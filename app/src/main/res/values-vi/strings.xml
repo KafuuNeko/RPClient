@@ -617,6 +617,8 @@ Thất bại: %2$d</string>
     <string name="provider_use_server_reported_usage">Sử dụng lượng token do máy chủ báo cáo</string>
     <string name="prompt_post_processing_provider_title">Hậu xử lý prompt của cấu hình mô hình</string>
     <string name="custom_headers_json">JSON tiêu đề yêu cầu tùy chỉnh</string>
+    <string name="credential_show">Hiện thông tin xác thực</string>
+    <string name="credential_hide">Ẩn thông tin xác thực</string>
     <string name="credential_not_set">Chưa cấu hình</string>
     <string name="credential_keep_existing">Giữ giá trị đã lưu hiện tại</string>
     <string name="credential_replace_on_save">Giá trị thay thế đã xác nhận sẽ được dùng để kiểm tra và lưu</string>
@@ -1658,6 +1660,7 @@ Thất bại: %2$d</string>
     <string name="memory_choose">Chọn…</string>
     <string name="memory_import">Nhập gói ký ức</string>
     <string name="memory_export">Xuất gói ký ức</string>
+    <string name="memory_import_scope_mismatch">Gói ký ức này thuộc phạm vi khác. Hãy chọn gói phù hợp với phạm vi hiện tại.</string>
     <string name="memory_import_confirm">Nhập vào “%1$s”: %2$d ký ức. Ánh xạ danh tính rõ ràng; tên không được tự động ghép.</string>
     <string name="memory_map_persona">Ánh xạ hồ sơ: %1$s</string>
     <string name="memory_map_member">Ánh xạ người đọc riêng: %1$s</string>
@@ -2364,7 +2367,7 @@ Thất bại: %2$d</string>
     <string name="debug_mode_enable_confirm_title">Bật Chế độ gỡ lỗi?</string>
     <string name="debug_mode_enable_confirm_subtitle">Chế độ gỡ lỗi chỉ dùng để khắc phục sự cố mạng và yêu cầu mô hình.</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">Dữ liệu nhạy cảm sẽ được ghi ở dạng văn bản thuần. Nhật ký HTTP thô và nhật ký yêu cầu mô hình bao gồm khóa API, tiêu đề xác thực và tiêu đề tùy chỉnh, thông tin đăng nhập công cụ và MCP, URL yêu cầu, hội thoại riêng tư, prompt và phản hồi thô.</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">Không bao giờ chia sẻ nhật ký đã xuất hoặc ảnh chụp màn hình khi chưa xóa khóa API và thông tin nhạy cảm. Hãy tắt Chế độ gỡ lỗi và xóa nhật ký ngay sau khi khắc phục xong.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Không bao giờ chia sẻ nhật ký đã xuất hoặc ảnh chụp màn hình khi chưa xóa khóa API và thông tin nhạy cảm. Sau khi khắc phục sự cố, hãy xóa nhật ký trước rồi tắt ngay Chế độ gỡ lỗi.</string>
     <string name="debug_mode_enable_confirm_note_local">Nhật ký gỡ lỗi chỉ lưu trên thiết bị này và không nằm trong bản sao lưu đầy đủ, tuy nhiên việc ghi liên tục sẽ làm tăng dung lượng lưu trữ cục bộ.</string>
     <string name="debug_mode_enable_confirm_action">Bật gỡ lỗi</string>
     <string name="backup_export_confirm_title">Xuất bản sao lưu không mã hóa?</string>

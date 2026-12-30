@@ -52,6 +52,16 @@ data class AppActionItem(
  * 列表动作/选项选择对话框。
  *
  * 适用于包含多个动作入口的操作面板（如导入导出、多格式操作集合等）。
+ *
+ * @param onDismissRequest 关闭弹窗的回调。
+ * @param title 弹窗标题。
+ * @param modifier 弹窗容器修饰符。
+ * @param subtitle 标题下方的固定短说明。
+ * @param badgeIcon 标题图标。
+ * @param badgeTone 图标色调。
+ * @param actions 按展示顺序排列的操作。
+ * @param dismissText 关闭按钮文案。
+ * @param scrollingDescription 位于操作列表下方的可滚动补充说明，适用于长度不定的明细清单。
  */
 @Composable
 fun AppActionListDialog(
@@ -63,7 +73,9 @@ fun AppActionListDialog(
     badgeTone: DialogBadgeTone = DialogBadgeTone.Primary,
     actions: List<AppActionItem>,
     dismissText: String = stringResource(R.string.close),
+    scrollingDescription: String? = null,
 ) {
+    // 固定标题与底部关闭按钮，内容高度由弹窗统一约束。
     AppDialogScaffold(
         modifier = modifier,
         onDismissRequest = onDismissRequest,
@@ -84,6 +96,25 @@ fun AppActionListDialog(
         ) {
             actions.forEach { action ->
                 ActionItemRow(action = action, onDismissRequest = onDismissRequest)
+            }
+            // 长附注与清单置于操作卡片下方并包裹柔和底板，避免将核心操作顶出首屏。
+            if (!scrollingDescription.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
+                    border = BorderStroke(
+                        width = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    ),
+                ) {
+                    Text(
+                        text = scrollingDescription,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

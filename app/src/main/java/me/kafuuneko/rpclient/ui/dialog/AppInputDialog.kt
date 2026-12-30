@@ -142,7 +142,9 @@ fun AppInputDialog(
                                 } else {
                                     Icons.Rounded.Visibility
                                 },
-                                contentDescription = null,
+                                contentDescription = stringResource(
+                                    id = if (passwordVisible) R.string.credential_hide else R.string.credential_show,
+                                ),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }

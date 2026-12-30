@@ -859,6 +859,8 @@
     <string name="regex_temporary">временный</string>
     <string name="prompt_inspector_regex_title">Выполнения Regex (%1$d)</string>
     <string name="prompt_inspector_regex_errors">Ошибки Regex (%1$d)</string>
+    <string name="credential_show">Показать ключ</string>
+    <string name="credential_hide">Скрыть ключ</string>
     <string name="credential_not_set">Не настроено</string>
     <string name="credential_keep_existing">Сохранить текущее значение</string>
     <string name="credential_replace_on_save">Подтверждённая замена будет использована для проверки и сохранения</string>
@@ -1684,6 +1686,7 @@
     <string name="memory_choose">Выбрать…</string>
     <string name="memory_import">Импортировать пакет памяти</string>
     <string name="memory_export">Экспортировать пакет памяти</string>
+    <string name="memory_import_scope_mismatch">Область действия пакета памяти отличается от текущей. Выберите пакет для текущей области.</string>
     <string name="memory_import_confirm">Импорт в «%1$s»: %2$d записей. Сопоставьте личности; имена не связываются автоматически.</string>
     <string name="memory_map_persona">Сопоставить персону: %1$s</string>
     <string name="memory_map_member">Сопоставить читателя: %1$s</string>
@@ -2405,7 +2408,7 @@
     <string name="debug_mode_enable_confirm_title">Включить режим отладки?</string>
     <string name="debug_mode_enable_confirm_subtitle">Режим отладки предназначен только для диагностики сетевых и модельных запросов.</string>
     <string name="debug_mode_enable_confirm_risk_plaintext">Конфиденциальные данные будут записываться в открытом виде. Сырые журналы HTTP и запросов к моделям содержат ключи API, заголовки авторизации и пользовательские заголовки, учётные данные инструментов и MCP, URL-адреса запросов, личные беседы, промпты и сырые ответы.</string>
-    <string name="debug_mode_enable_confirm_risk_sharing">Никогда не делитесь экспортированными журналами и снимками экрана без предварительного удаления ключей API и конфиденциальных данных. После диагностики сразу отключите режим отладки и очистите журналы.</string>
+    <string name="debug_mode_enable_confirm_risk_sharing">Никогда не делитесь экспортированными журналами и снимками экрана без предварительного удаления ключей API и конфиденциальных данных. После диагностики сначала очистите журналы, а затем сразу отключите режим отладки.</string>
     <string name="debug_mode_enable_confirm_note_local">Журналы отладки хранятся только на этом устройстве и не попадают в полную резервную копию, однако постоянная запись увеличивает расход локальной памяти.</string>
     <string name="debug_mode_enable_confirm_action">Включить отладку</string>
     <string name="backup_export_confirm_title">Экспортировать незашифрованную копию?</string>

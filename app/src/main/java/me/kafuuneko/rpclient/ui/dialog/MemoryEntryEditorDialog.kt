@@ -792,22 +792,24 @@ private fun FixedScopeChip(
     icon: ImageVector,
     label: String,
 ) {
-    // 图标与单行固定归属标签紧凑排列。
+    // 长名称允许适度换行以保留末尾编号，图标对齐首行并限制最大行数避免撑高信息条。
     Row(
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier
+                .padding(top = 1.dp)
+                .size(15.dp),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -823,10 +825,10 @@ private fun DialogScopeDropdown(
     enabled: Boolean,
     onSelect: (Long?) -> Unit,
 ) {
-    // 管理下拉展开临时状态并解析当前选中选项展示文本。
+    // 候选标签已按各自范围区分同名项，选项消失时仍保留已选身份。
     var expanded by remember(enabled) { mutableStateOf(false) }
     val displayText = options.firstOrNull { it.id == selectedId }?.label
-        ?: stringResource(R.string.memory_choose)
+        ?: if (selectedId != null) "#$selectedId" else stringResource(R.string.memory_choose)
     // 锚定只读外框输入框并展开可选归属列表。
     ExposedDropdownMenuBox(
         expanded = expanded,

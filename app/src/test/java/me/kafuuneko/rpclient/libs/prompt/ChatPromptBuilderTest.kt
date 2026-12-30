@@ -37,6 +37,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** 验证单聊模板展开、来源追踪、预算裁剪与最终请求的一致性。 */
 class ChatPromptBuilderTest {
     /** 同一请求重新计量时保留互斥组赢家，下一次发言必须独立扫描。 */
     @Test
@@ -49,7 +50,7 @@ class ChatPromptBuilderTest {
             entries = choices,
             messages = listOf(chatMessage(10, ChatMessage.Source.User, "Look")),
         )
-        val build = builder.prepareImageBuild(base)
+        val build = mBuilder.prepareImageBuild(base)
         fun images(caption: String) = PromptImagePreparation(
             references = emptyMap(),
             unavailable = emptyMap(),
@@ -72,7 +73,7 @@ class ChatPromptBuilderTest {
             content
         )
         val next =
-            builder.prepareImageBuild(base.copy(candidateLorebookEntries = emptyList()))(images("Sunset"))
+            mBuilder.prepareImageBuild(base.copy(candidateLorebookEntries = emptyList()))(images("Sunset"))
         assertFalse(next.request.messages.any { "RED_GATE" in it.content || "BLUE_GATE" in it.content })
     }
 
@@ -92,9 +93,9 @@ class ChatPromptBuilderTest {
             summary = "<think>PRIVATE_MEMORY</think>KNOWN_MEMORY",
         ).copy(summaryInstruction = "SUMMARIZE_CURRENT_CONTEXT")
         // 预算以只保留近期消息的真实请求为基准，要求裁掉旧历史并保留已有记忆。
-        val minimum = builder.buildWithMetadata(input.copy(messages = listOf(recent)), preferences)
+        val minimum = mBuilder.buildWithMetadata(input.copy(messages = listOf(recent)), preferences)
             .inspection.finalTokenCount
-        val result = builder.buildWithMetadata(
+        val result = mBuilder.buildWithMetadata(
             input.copy(maxContextTokens = minimum + input.maxResponseTokens + 32), preferences,
         )
         val text = result.request.messages.joinToString("\n") { it.content }
@@ -121,15 +122,15 @@ class ChatPromptBuilderTest {
             messages = listOf(chatMessage(1, ChatMessage.Source.Char, "<think>private</think>")),
         ).copy(summaryInstruction = "Summarize current context")
         assertThrows(IllegalArgumentException::class.java) {
-            builder.build(input, TestPromptPreferences(includeThinkInContext = true))
+            mBuilder.build(input, TestPromptPreferences(includeThinkInContext = true))
         }
     }
 
-    private val historyBuilder = FormattedHistoryBuilder()
-    private val builder = ChatPromptBuilder(
+    private val mHistoryBuilder = FormattedHistoryBuilder()
+    private val mBuilder = ChatPromptBuilder(
         mPreferences = TestPromptPreferences(),
-        mMacroResolver = PromptMacroResolver(historyBuilder),
-        mHistoryBuilder = historyBuilder,
+        mMacroResolver = PromptMacroResolver(mHistoryBuilder),
+        mHistoryBuilder = mHistoryBuilder,
         mWorldBookActivator = WorldBookActivator(),
     )
 
@@ -147,7 +148,7 @@ class ChatPromptBuilderTest {
         )
         val original = "  我指着纸上的 {{history}}、{{char}}、{{draft}} 与 <USER>，轻声说：  "
         // 续写复用人格和模板，但起始文字既不展开宏也不作为历史消息。
-        val result = builder.buildWithMetadata(
+        val result = mBuilder.buildWithMetadata(
             context = context(
                 userDescription = "PERSONA_MARKER",
                 messages = listOf(chatMessage(1, ChatMessage.Source.Char, "HISTORY_MARKER")),
@@ -175,11 +176,59 @@ class ChatPromptBuilderTest {
         })
     }
 
+    /** 代写模板独立保留草稿两侧的图片与插槽来源，避免裁掉原历史后丢失依赖。 */
+    @Test
+    fun writingCollectsOnlyExpandedCaptionAndOutletDependenciesInOrder() {
+        val rules = lorebookEntry(
+            id = 10L,
+            order = 100,
+            depth = 0,
+            content = "Rules",
+            position = LorebookEntry.POSITION_OUTLET,
+            outletName = "rules",
+        )
+        // 草稿中的宏必须保留为原文，不能把未使用的旧图和插槽带入依赖。
+        val input = context(
+            messages = listOf(
+                chatMessage(1, ChatMessage.Source.Char, "Old"),
+                chatMessage(2, ChatMessage.Source.User, "Look"),
+                chatMessage(3, ChatMessage.Source.Char, "Here"),
+            ),
+            entries = listOf(
+                rules,
+                rules.copy(id = 11L, outletName = "place", content = "Gate"),
+                rules.copy(id = 12L, outletName = "unused", content = "Unused"),
+            ),
+            generationMode = PromptGenerationMode.Impersonate,
+        ).copy(
+            userWritingDraft = "{{history}} {{outlet::unused}}",
+            imageCaptions = (1L..3L).associateWith { id ->
+                ImageCaptionLayout(
+                    mTemplates = ImageCaptionTemplates(emptyMap()),
+                    mMessageId = id,
+                    mSlots = listOf(CaptionSlot(hash = null, caption = "pic$id"))
+                )
+            },
+        )
+        val preferences = TestPromptPreferences(
+            userWritingPrompt = "{{lastCharMessage}} {{outlet::place}} {{draft}} " +
+                "{{lastUserMessage}} {{lastCharMessage}} {{outlet::rules}} {{outlet::place}}",
+        )
+        // 单独核对保留的代写区段，不依赖历史消息是否也进入最终请求。
+        val result = mBuilder.buildWithMetadata(context = input, preferences = preferences)
+        val draft = result.retainedDrafts.last()
+        assertTrue(draft.content.contains("{{history}} {{outlet::unused}}"))
+        assertEquals(listOf(3L, 2L), draft.captionDependencies.toList())
+        assertEquals(PromptSourceKind.ImpersonationNudge, draft.sources.first().kind)
+        assertEquals(listOf(11L, 10L), draft.sources.drop(1).map { it.referenceId })
+        assertTrue(draft.sources.drop(1).all { it.kind == PromptSourceKind.WorldInfo })
+    }
+
     @Test
     fun writingContinuesExistingTextOrStartsEmptyInputWithoutAdvancingWorldInfoSnapshot() {
         val input = context(generationMode = PromptGenerationMode.Impersonate)
-        val baseline = builder.buildWithMetadata(input)
-        val continuation = builder.buildWithMetadata(
+        val baseline = mBuilder.buildWithMetadata(input)
+        val continuation = mBuilder.buildWithMetadata(
             input.copy(
                 userWritingDraft = "我走到门口",
             )
@@ -191,7 +240,7 @@ class ChatPromptBuilderTest {
         assertEquals(baseline.worldInfoStateJson, continuation.worldInfoStateJson)
         // 即使自定义续写模板非空，空串和纯空白也只发送身份指令，并保持输入框推理分离。
         listOf("", " \t\n").forEach { draft ->
-            val emptyInput = builder.buildWithMetadata(
+            val emptyInput = mBuilder.buildWithMetadata(
                 context = input.copy(userWritingDraft = draft),
                 preferences = TestPromptPreferences(userWritingPrompt = "CUSTOM_CONTINUATION {{draft}}"),
             )
@@ -211,11 +260,11 @@ class ChatPromptBuilderTest {
         val custom =
             PromptTemplateSnapshot.resolve(7, 1, mapOf("user_writing" to "CUSTOM {{user}}"))
         val empty = PromptTemplateSnapshot.resolve(7, 2, mapOf("user_writing" to ""))
-        val customResult = builder.build(input, custom)
-        val emptyResult = builder.build(input, empty)
+        val customResult = mBuilder.build(input, custom)
+        val emptyResult = mBuilder.build(input, empty)
         assertEquals("CUSTOM User\n\n$original", customResult.messages.last().content)
         assertEquals(original, emptyResult.messages.last().content)
-        assertEquals(customResult, builder.build(input, custom))
+        assertEquals(customResult, mBuilder.build(input, custom))
         assertFalse(emptyResult.messages.any { it.content.contains("[User writing task]") })
     }
 
@@ -247,15 +296,15 @@ class ChatPromptBuilderTest {
                 character = context().character.copy(systemPrompt = "override {{original}}"),
                 userDescription = "{{char}}",
             )
-        val first = builder.build(input, old)
-        val second = builder.build(input, next)
-        val repeated = builder.build(input, old)
+        val first = mBuilder.build(input, old)
+        val second = mBuilder.build(input, next)
+        val repeated = mBuilder.build(input, old)
         assertTrue(first.messages.any { it.content == "override old Char" })
         assertTrue(second.messages.any { it.content == "override new Char" })
         assertEquals(first.messages, repeated.messages)
         val empty = PromptTemplateSnapshot.resolve(3L, 1, mapOf("main" to ""))
         assertFalse(
-            builder.buildWithMetadata(
+            mBuilder.buildWithMetadata(
                 context(),
                 empty
             ).inspection.items.any { item -> item.sources.any { it.kind == PromptSourceKind.MainPrompt } })
@@ -269,8 +318,8 @@ class ChatPromptBuilderTest {
         }
         val configuredBuilder = ChatPromptBuilder(
             mPreferences = preferences,
-            mMacroResolver = PromptMacroResolver(historyBuilder),
-            mHistoryBuilder = historyBuilder,
+            mMacroResolver = PromptMacroResolver(mHistoryBuilder),
+            mHistoryBuilder = mHistoryBuilder,
             mWorldBookActivator = WorldBookActivator(),
         )
         val context = context(
@@ -302,7 +351,7 @@ class ChatPromptBuilderTest {
             scope = RegexScriptScope.Global,
         )
 
-        val result = builder.buildWithMetadata(
+        val result = mBuilder.buildWithMetadata(
             context = context(
                 messages = listOf(
                     element = chatMessage(
@@ -335,7 +384,7 @@ class ChatPromptBuilderTest {
             scope = RegexScriptScope.Global,
         )
 
-        val result = builder.buildWithMetadata(
+        val result = mBuilder.buildWithMetadata(
             context = context(
                 messages = listOf(
                     chatMessage(
@@ -377,7 +426,7 @@ class ChatPromptBuilderTest {
             ),
             scope = RegexScriptScope.Global,
         )
-        val first = builder.buildWithMetadata(
+        val first = mBuilder.buildWithMetadata(
             context = context(
                 messages = listOf(
                     chatMessage(
@@ -390,7 +439,7 @@ class ChatPromptBuilderTest {
                 regexScripts = listOf(script),
             ),
         )
-        val second = builder.buildWithMetadata(
+        val second = mBuilder.buildWithMetadata(
             context = context(
                 session = session().copy(worldInfoStateJson = first.worldInfoStateJson),
                 messages = listOf(
@@ -418,13 +467,13 @@ class ChatPromptBuilderTest {
             entries = entries,
             generationMode = PromptGenerationMode.Continue,
         )
-        val first = builder.buildWithMetadata(context = input)
+        val first = mBuilder.buildWithMetadata(context = input)
         val text = first.request.messages.joinToString { it.content }
         assertTrue(text.contains("BEFORE_LORE") && text.contains("AFTER_LORE"))
         assertFalse(text.contains("OUTLET_LORE"))
 
         // 普通回复重新包含主提示，只应取回上一轮没有使用的出口。
-        val next = builder.buildWithMetadata(
+        val next = mBuilder.buildWithMetadata(
             context = input.copy(
                 session = input.session.copy(worldInfoStateJson = first.worldInfoStateJson),
                 generationMode = PromptGenerationMode.Normal,
@@ -459,8 +508,8 @@ class ChatPromptBuilderTest {
         }
         val disabledBuilder = ChatPromptBuilder(
             mPreferences = TestPromptPreferences(),
-            mMacroResolver = PromptMacroResolver(historyBuilder),
-            mHistoryBuilder = historyBuilder,
+            mMacroResolver = PromptMacroResolver(mHistoryBuilder),
+            mHistoryBuilder = mHistoryBuilder,
             mWorldBookActivator = WorldBookActivator(),
             mRequestFinalizer = PromptRequestFinalizer { tokenizer },
             mExampleDialogueBehaviorProvider = ExampleDialogueBehaviorProvider {
@@ -486,7 +535,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun fixedPromptSectionsFollowMainAndCharacterWorldInfoOrder() {
-        val result = builder.buildWithMetadata(
+        val result = mBuilder.buildWithMetadata(
             context = context(
                 character = Character(
                     id = 1L,
@@ -564,11 +613,11 @@ class ChatPromptBuilderTest {
             revision = 1L,
             overrides = mapOf("description_format" to "Profile of {{char}}: {{description}}"),
         )
-        val request = builder.build(input, formatted)
+        val request = mBuilder.build(input, formatted)
         assertTrue(request.messages.any { it.content == "Profile of Char: Char knows User." })
 
         val blankDescription = context(character = character.copy(description = "  "))
-        assertFalse(builder.build(blankDescription, formatted).messages.any {
+        assertFalse(mBuilder.build(blankDescription, formatted).messages.any {
             it.content.startsWith("Profile of ")
         })
 
@@ -579,14 +628,14 @@ class ChatPromptBuilderTest {
                 revision = 1L,
                 overrides = mapOf("description_format" to template),
             )
-            val fallbackRequest = builder.build(input, fallbackPreset)
+            val fallbackRequest = mBuilder.build(input, fallbackPreset)
             assertTrue(fallbackRequest.messages.any { it.content == "Char knows User." })
         }
     }
 
     @Test
     fun userNoteUsesDefaultDepthFour() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 session = session(userNote = "User note"),
                 messages = listOf(
@@ -614,7 +663,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun worldInfoDepthControlsInChatInsertionPoint() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 messages = listOf(
                     chatMessage(id = 1L, source = ChatMessage.Source.User, content = "Message 1"),
@@ -648,7 +697,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun creatorNotesStayMetadataButDepthPromptIsInjected() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 character = Character(
                     id = 1L,
@@ -681,7 +730,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun outletEntriesResolveIntoPromptMacros() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 character = Character(
                     id = 1L,
@@ -724,7 +773,7 @@ class ChatPromptBuilderTest {
             character = context().character.copy(systemPrompt = "{{outlet::rules}}"),
             entries = listOf(entry, entry.copy(id = 11, outletName = "unused")),
         ).copy(vectorRecall = VectorRecall(mapOf(10L to .9, 11L to .8)))
-        val result = builder.buildWithMetadata(context = input)
+        val result = mBuilder.buildWithMetadata(context = input)
         val rows = result.inspection.vectorRows().associateBy { it.id }
         assertTrue(rows.getValue(10L).included)
         assertFalse(rows.getValue(11L).included)
@@ -732,7 +781,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun outletEntriesKeepHigherOrderContentFirst() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 character = Character(
                     id = 1L,
@@ -776,7 +825,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun alternateGreetingsResolveAsFirstMessageChoices() {
-        val resolved = PromptMacroResolver(historyBuilder).resolve(
+        val resolved = PromptMacroResolver(mHistoryBuilder).resolve(
             template = "{{charFirstMessage}}|{{charFirstMessage::0}}|{{charFirstMessage::1}}|{{charFirstMessage::2}}",
             context = context(
                 character = Character(
@@ -801,7 +850,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun nonConstantWorldInfoWithoutKeywordMatchIsNotInjected() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 messages = listOf(
                     element = chatMessage(
@@ -828,7 +877,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun impersonateModeRemovesCharacterReplyTasksAndEndsWithUserControl() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 character = Character(
                     id = 1L,
@@ -860,7 +909,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun continueFallbackRemovesCharacterReplyTasksAndEndsWithUserNudge() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 character = Character(
                     id = 1L,
@@ -908,7 +957,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun continueAlwaysEndsWithUserNudge() {
-        val result = builder.buildWithMetadata(
+        val result = mBuilder.buildWithMetadata(
             context = context(
                 messages = listOf(
                     chatMessage(id = 1L, source = ChatMessage.Source.User, content = "Question"),
@@ -934,7 +983,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun singleUserModeKeepsContinueNudgeInFlattenedUserMessage() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 messages = listOf(
                     chatMessage(id = 1L, source = ChatMessage.Source.User, content = "Question"),
@@ -956,7 +1005,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun normalPostHistoryInstructionsUseTerminalUserRole() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 character = Character(
                     id = 1L,
@@ -1016,7 +1065,7 @@ class ChatPromptBuilderTest {
                 template?.let { mapOf(PromptType.CharacterReplyNudge.key to it) }.orEmpty()
             val preferences =
                 PromptTemplateSnapshot.resolve(presetId = 41, revision = 1, overrides = overrides)
-            val last = builder.build(context = input, preferences = preferences).messages.last()
+            val last = mBuilder.build(context = input, preferences = preferences).messages.last()
             assertEquals(LLMMessageRole.User, last.role)
             assertEquals(expected, last.content)
         }
@@ -1024,7 +1073,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun summaryDefaultsToImmediatelyAfterMainPrompt() {
-        val result = builder.buildWithMetadata(context(summary = "Known events"))
+        val result = mBuilder.buildWithMetadata(context(summary = "Known events"))
         val kinds = result.inspection.items
             .flatMap { it.sources }
             .map { it.kind }
@@ -1038,7 +1087,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun sameDepthAndRoleWorldInfoEntriesAreJoined() {
-        val result = builder.buildWithMetadata(
+        val result = mBuilder.buildWithMetadata(
             context = context(
                 messages = listOf(
                     chatMessage(
@@ -1067,7 +1116,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun exampleDialogueUsesUserAndAssistantRoles() {
-        val request = builder.build(
+        val request = mBuilder.build(
             context = context(
                 character = Character(
                     id = 1L,
@@ -1157,7 +1206,7 @@ class ChatPromptBuilderTest {
     @Test
     fun sessionExampleSwitchDoesNotAffectExplicitExampleMacros() {
         val examples = "<START>\nChar: CARD_EXAMPLE_STYLE"
-        val resolver = PromptMacroResolver(historyBuilder)
+        val resolver = PromptMacroResolver(mHistoryBuilder)
         val template = "Examples={{mesExamples}};Raw={{mesExamplesRaw}}"
         val enabledContext = context(
             character = context().character.copy(examplesOfDialogue = examples),
@@ -1190,7 +1239,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun chineseHistoryIsTrimmedByFinalTokenizerBudget() {
-        val result = builder.buildWithMetadata(
+        val result = mBuilder.buildWithMetadata(
             context = context(
                 messages = listOf(
                     chatMessage(
@@ -1370,7 +1419,7 @@ class ChatPromptBuilderTest {
         )
 
         assertThrows(PromptBudgetExceededException::class.java) {
-            builder.buildWithMetadata(
+            mBuilder.buildWithMetadata(
                 context = context(
                     character = character,
                     messages = listOf(
@@ -1442,8 +1491,8 @@ class ChatPromptBuilderTest {
         }
         return ChatPromptBuilder(
             mPreferences = TestPromptPreferences(),
-            mMacroResolver = PromptMacroResolver(historyBuilder),
-            mHistoryBuilder = historyBuilder,
+            mMacroResolver = PromptMacroResolver(mHistoryBuilder),
+            mHistoryBuilder = mHistoryBuilder,
             mWorldBookActivator = WorldBookActivator(),
             mRequestFinalizer = PromptRequestFinalizer { tokenizer },
             mExampleDialogueBehaviorProvider = ExampleDialogueBehaviorProvider { behavior },
