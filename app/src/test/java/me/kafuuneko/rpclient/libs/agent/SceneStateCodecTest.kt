@@ -6,7 +6,7 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
-import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.sceneResult
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.ScenePreviewState
 import me.kafuuneko.rpclient.utils.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -28,19 +28,19 @@ class SceneStateCodecTest {
     /** 小场景保持对象协议，长场景的续页可按稳定顺序无损拼回。 */
     @Test
     fun scenePagesKeepRevisionProposalsAndCanonicalText() {
-        val snapshot = jsonObject("revision" to 7L, "state" to JsonObject(), "proposed" to true)
-        assertEquals(snapshot, snapshot.sceneResult(null).data)
-        assertEquals("{}", snapshot.sceneResult(0).data["text"].asString)
+        val empty = ScenePreviewState(revision = 7L, state = JsonObject(), proposed = true)
+        assertEquals(empty.toSnapshotJson(), empty.toToolResult(null).data)
+        assertEquals("{}", empty.toToolResult(0).data["text"].asString)
         // 逆序写入并跨页拼接，确保按规范键序返回。
         val fields = JsonObject().apply {
             for (i in 39 downTo 0) addProperty("field$i", "🍵".repeat(200))
         }
         val state = jsonObject("custom" to fields)
-        snapshot.add("state", state)
+        val snapshot = ScenePreviewState(revision = 7L, state = state, proposed = true)
         var offset: Int? = null
         val text = StringBuilder()
         do {
-            val page = snapshot.sceneResult(offset)
+            val page = snapshot.toToolResult(offset)
             ToolResultCodec.encode(page)
             assertEquals(text.length, page.textOffset)
             assertEquals(7L, page.data["revision"].asLong)

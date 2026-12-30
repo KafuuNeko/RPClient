@@ -103,6 +103,14 @@ class AgentCheckpointCodec(
     }
 
     /**
+     * 读取运行检查点中绑定的服务商主键，避免上层直接按字符串键解析快照。
+     *
+     * @param value 解密后的检查点载荷。
+     * @return 本轮冻结的模型服务商主键。
+     */
+    fun providerId(value: JsonObject): Long = value["providerId"].asLong
+
+    /**
      * 用当前会话和模型配置重建检查点，拒绝不匹配的运行快照。
      *
      * @param value 解密后待校验的检查点对象。

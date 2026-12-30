@@ -178,6 +178,15 @@ object HttpToolResultCodec {
         )
     }
 
+    /** 读取 HTTP 工具成功结果中附带的远端状态码，未附带时返回空。 */
+    fun httpStatus(result: ToolResult.Success): Int? =
+        result.data["httpStatus"]?.takeIf { it.isJsonPrimitive }?.asInt
+
+    /** 将远端状态码写入测试或预览结果的数据体，供设置页和协议层共享同一键名。 */
+    fun putHttpStatus(target: JsonObject, status: Int?) {
+        status?.let { target.addProperty("httpStatus", it) }
+    }
+
     /**
      * 将已净化网页正文按字符分页，避免代理对截断 JSON 进行二次容错。
      *

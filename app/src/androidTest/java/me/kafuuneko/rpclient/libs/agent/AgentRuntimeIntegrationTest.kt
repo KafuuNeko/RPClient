@@ -98,6 +98,8 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.EditableDefaultSpec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolRegistration
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolSpecification
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.CustomProposal
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyBatch
@@ -4743,10 +4745,11 @@ class AgentRuntimeIntegrationTest {
                 override val operations = setOf("custom_note")
                 override suspend fun commit(
                     context: ToolExecutionContext,
-                    proposal: JsonObject,
+                    proposal: LocalProposal,
                     finalMessageId: Long,
                 ): Boolean {
-                    committed += "${proposal["tag"].asString}:${proposal["evidence"].asString}" to finalMessageId
+                    val custom = proposal as CustomProposal
+                    committed += "${custom.payload["tag"].asString}:${custom.payload["evidence"].asString}" to finalMessageId
                     return true
                 }
             }
@@ -4785,11 +4788,11 @@ class AgentRuntimeIntegrationTest {
                             context: ToolExecutionContext,
                             arguments: JsonObject,
                         ): LocalChangePlan {
-                            val proposal = arguments.deepCopy().apply {
-                                addProperty("operation", "custom_note")
-                                addProperty("proposalId", context.invocationId)
-                                addProperty("sourceMessageId", 0L)
-                            }
+                            val proposal = CustomProposal(
+                                operation = "custom_note",
+                                proposalId = context.invocationId,
+                                payload = arguments.deepCopy(),
+                            )
                             return LocalChangePlan(
                                 result = ToolResult.Success(
                                     jsonObject("staged" to true),

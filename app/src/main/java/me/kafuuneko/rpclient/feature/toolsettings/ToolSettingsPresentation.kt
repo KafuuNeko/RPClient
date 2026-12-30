@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.connection.compactSearchHit
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
@@ -141,13 +142,14 @@ internal fun searchPreview(
     val hits = items.mapNotNull {
         if (it.isJsonObject) compactSearchHit(it.asJsonObject, allowPrivate) else null
     }
+    val httpStatus = HttpToolResultCodec.httpStatus(response)
     if (!items.isEmpty && hits.isEmpty()) return ToolResult.RecoverableError(
         code = if (isWrite) ToolErrorCode.TOOL_OUTCOME_UNKNOWN else ToolErrorCode.HTTP_MAPPING_MISSING,
-        httpStatus = response.data["httpStatus"]?.asInt,
+        httpStatus = httpStatus,
     )
     // 只保留首批可展示的搜索条目，内部元数据不进入预览。
     val data = JsonObject().apply {
-        response.data["httpStatus"]?.let { add("httpStatus", it) }
+        HttpToolResultCodec.putHttpStatus(this, httpStatus)
         add("items", JsonArray().apply { hits.take(5).forEach { add(it) } })
     }
     return response.copy(data = data, truncated = response.truncated || hits.size > 5)

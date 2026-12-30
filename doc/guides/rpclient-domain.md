@@ -85,3 +85,12 @@
 5. 群聊发言者轮询算法、输出 Think 块清洗、摘要 Prompt 构建。
  
 > **注意**：上述领域的简单 UI 展示、字段透传、基础 DTO 1:1 映射或普通 CRUD 均不属于必须测试范围，严禁编写无业务价值的仪式性单测。
+
+---
+
+## 9. Agent 工具、记忆与延后提案
+
+- 内置工具统一在 `BuiltinToolRegistrations` 声明规格与工厂，由 `ToolCatalog` 冻结默认配置、`ToolRegistry` 按配置版本刷新，不在 ViewModel、执行器或提交器中增加工具名条件分支。
+- 延后写入提案统一使用 `LocalProposal` 封闭类型体系（`MemoryProposal`、`SceneUpdateProposal`、`CustomProposal`），与加密检查点 JSON 之间的转换收拢在 `LocalProposalCodec`；业务层的预览叠加、回滚来源复核（`MemoryRollbackIdentity` + `MemoryRef`）与前序依赖校验只操作强类型对象。
+- 最终回复原子提交通过 `LocalProposalHandler.beginCommit()` 返回的 `LocalProposalCommitSession` 由各领域自行捕获截断前基线并执行领域策略，不在 `AgentReplyCommitter` 写入特定领域的实现细节。
+- 已编码工具结果与用户确认详情的读取收拢在 `ToolResultCodec`、`ToolConfirmationDetailsCodec` 与 `HttpToolResultCodec`，运行循环和展示层不得重复硬编码协议字段名。

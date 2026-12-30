@@ -5,6 +5,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractLocalWriteTool
 import me.kafuuneko.rpclient.libs.agent.tool.base.LocalChangePlan
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.MemoryOperation
 
 /** 记忆写工具按目录选择具体操作并保持统一授权提交边界。 */
 class MemoryWriteTool(

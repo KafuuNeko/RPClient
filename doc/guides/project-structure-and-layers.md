@@ -36,12 +36,24 @@ feature/about/
 
 ```text
 libs/core/       # MVI 与 Activity 基类，非必要不改
-libs/room/       # AppDatabase、Entity、DAO、Repository
+libs/room/       # AppDatabase、RequestLogDatabase、Entity、DAO、Repository
+libs/agent/      # Agent 运行循环、工具目录/执行器、延后提案、HTTP 与 MCP 连接
+libs/memory/     # 角色与会话记忆领域模型、召回、导入导出与校验
 libs/character/  # Character Card 导入导出与映射
+libs/chat/       # 单聊回复准备、归档、摘要与写作辅助
 libs/groupchat/  # 群聊 Prompt、成员选择、摘要和输出清理
-libs/llm/        # LLM Provider、请求模型、客户端适配
-libs/prompt/     # Prompt 构建、宏、世界书激活、预算和检查
-libs/regex/      # SillyTavern Regex 脚本解析、存储与运行
+libs/story/      # 连续故事上下文选择、角色激活、Prompt 与归档
+libs/llm/        # LLM Provider、多协议适配、工具协议编解码、Embedding 与图片能力
+libs/prompt/     # Prompt 构建、宏、世界书激活、预算、预设与工具说明
+libs/regex/      # SillyTavern Regex 脚本解析、分组授权、存储与运行
+libs/search/     # FTS 与原文扫描双引擎内容检索
+libs/vector/     # 世界书向量库、索引管理与向量召回
+libs/media/      # 图片附件、裁剪、识图与 Coil 图片加载
+libs/backup/     # 便携完整备份与恢复
+libs/security/   # 设备密钥与加密检查点封装
+libs/httplog/    # HTTP 调试日志拦截与导出
+libs/appearance/ # 页面背景与对话外观管理
+libs/upgrade/    # 跨发布版本业务升级步骤
 libs/utils/      # 通用工具
 ui/theme/        # AppTheme、颜色、字体
 ui/widgets/      # 通用组件

@@ -1,9 +1,9 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
-import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
@@ -133,7 +133,9 @@ internal class AgentRequestPlanner(
         // 引导只使用剩余空间，避免挤掉结果正文或最近对话。
         val guidance = when {
             final -> plan.finalizeInstruction
-            history.lastOrNull()?.results?.any { it["kind"]?.asString != "success" } == true -> plan.errorInstruction
+            history.lastOrNull()?.results?.any { !ToolResultCodec.isSuccess(it) } == true ->
+                plan.errorInstruction
+
             else -> ""
         }
         val guided = base.copy(tailInstruction = guidance)
@@ -192,9 +194,11 @@ internal class AgentRequestPlanner(
             canReduce = { effects[it] == ToolEffect.ReadOnly && latest.turn.calls[it].name != ToolDiscovery.ID },
             cost = ::cost
         )
-        if (latest.resultImages == null && latest.results.any { it.has("textOffset") }) {
+        if (latest.resultImages == null && latest.results.any(ToolResultCodec::isTextPage)) {
             val fitted = page(latest)
-            if (cost(fitted) <= limit && fitted.results.any { it.has("textOffset") }) return older + fitted
+            if (cost(fitted) <= limit && fitted.results.any(ToolResultCodec::isTextPage)) {
+                return older + fitted
+            }
         }
 
         // 旧写入、随机值、用户回答与搜索契约始终按原序保留。
@@ -209,7 +213,7 @@ internal class AgentRequestPlanner(
         if (cost(textOnly) <= limit) return older + textOnly
         // 写入返回过大时仅精简数据，不能把已经成功的动作报告为可重试错误。
         val bounded = textOnly.copy(results = latest.results.mapIndexed { index, result ->
-            if (effects[index] == ToolEffect.ExternalWrite) withoutPayload(result) else result
+            if (effects[index] == ToolEffect.ExternalWrite) ToolResultCodec.withoutPayload(result) else result
         })
         return older + page(bounded)
     }
@@ -232,28 +236,19 @@ internal class AgentRequestPlanner(
     ): LLMToolExchange {
         val results = exchange.results.mapIndexed { index, result ->
             // 批量跳过时，重复的收尾引导可能超过写入前预留的占位成本。最小版本仍保留每个配对错误码。
-            if (minimumReply && result["code"]?.asString == ToolErrorCode.ACTIVE_TIME_LIMIT) {
-                return@mapIndexed result.deepCopy().apply { remove("hint") }
+            if (minimumReply && ToolResultCodec.errorCode(result) == ToolErrorCode.ACTIVE_TIME_LIMIT) {
+                return@mapIndexed ToolResultCodec.stripHint(result)
             }
-            if (result["kind"]?.asString != "success") return@mapIndexed result
-            if (effects[index] == ToolEffect.ExternalWrite && minimumReply) return@mapIndexed withoutPayload(
-                result
-            )
+            if (!ToolResultCodec.isSuccess(result)) return@mapIndexed result
+            if (effects[index] == ToolEffect.ExternalWrite && minimumReply) {
+                return@mapIndexed ToolResultCodec.withoutPayload(result)
+            }
             if (effects[index] != ToolEffect.ReadOnly || exchange.turn.calls[index].name == ToolDiscovery.ID) return@mapIndexed result
             // 已向模型发送过的页不改写游标，保留继续读取的位置。
             if (!minimumReply && mTokenizer.countText(result.toString()) <= MIN_EXCHANGE_TOKENS) return@mapIndexed result
-            withoutPayload(result)
+            ToolResultCodec.withoutPayload(result)
         }
         return exchange.copy(results = results, resultImages = null)
-    }
-
-    private fun withoutPayload(result: JsonObject): JsonObject {
-        if (result["kind"]?.asString != "success") return result
-        if (result.getAsJsonObject("data").size() == 0) return result
-        return result.deepCopy().apply {
-            add("data", JsonObject())
-            addProperty("truncated", true)
-        }
     }
 }
 

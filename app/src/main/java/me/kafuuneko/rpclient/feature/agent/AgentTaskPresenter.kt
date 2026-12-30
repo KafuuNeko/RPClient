@@ -19,7 +19,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.isDeclinedConfirmation
-import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryOperation
+import me.kafuuneko.rpclient.libs.agent.tool.ToolConfirmationDetailsCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
@@ -125,28 +125,12 @@ class AgentTaskPresenter(
             ToolUserRequestKind.ExternalReadConfirmation -> AgentQuestionKind.ExternalReadConfirmation
         }
         // 外部联网确认提取工具名、目标主机和脱敏参数键值，本地确认保留原摘录文本。
-        val toolName = result.details["toolName"]?.takeIf { it.isJsonPrimitive }?.asString
-            ?.takeIf(String::isNotBlank)
-        val host = result.details["destinationHost"]?.takeIf { it.isJsonPrimitive }?.asString
-            ?.takeIf(String::isNotBlank)
-        val parameters = result.details["parameters"]?.takeIf { it.isJsonObject }?.asJsonObject
-            ?.entrySet()
-            ?.map { (key, value) ->
-                val text = if (value.isJsonPrimitive) value.asString else value.toString()
-                key to text
-            }
-            .orEmpty()
+        val external = ToolConfirmationDetailsCodec.decodeExternal(result.details)
         val promotion = result.promotionItem()
-        val reserved = setOf(
-            "operation", "toolName", "destinationHost", "parameters",
-            "targetName", "targetId", "personaName", "personaId", "totalLength", "truncated"
+        val details = ToolConfirmationDetailsCodec.extraDetailsText(
+            raw = result.details,
+            excludeExcerpt = promotion != null,
         )
-        val details = result.details.entrySet()
-            .filter { it.key !in reserved && (promotion == null || it.key != "excerpt") }
-            .joinToString("\n") { entry ->
-                val value = entry.value
-                if (value.isJsonPrimitive) value.asString else value.toString()
-            }
         return AgentQuestionItem(
             runId = runId,
             invocationId = invocationId,
@@ -156,32 +140,29 @@ class AgentTaskPresenter(
             promotion = promotion,
             details = details,
             kind = kind,
-            toolName = toolName,
-            destinationHost = host,
-            parameterLines = parameters,
+            toolName = external.toolName,
+            destinationHost = external.destinationHost,
+            parameterLines = external.parameters,
             allowPublishToGroup = allowPublishToGroup,
         )
     }
 
     /** 受众单独展示，仅在需要区分同名或缺失名称时附上标识。 */
     private fun ToolResult.AwaitingUser.promotionItem(): AgentPromotionItem? {
-        fun field(key: String) = details[key]?.takeIf { it.isJsonPrimitive }?.asString
-        if (kind != ToolUserRequestKind.LocalWriteConfirmation ||
-            field("operation") != MemoryOperation.Promote.id
-        ) return null
+        if (kind != ToolUserRequestKind.LocalWriteConfirmation) return null
+        val decoded = ToolConfirmationDetailsCodec.decodePromotion(details) ?: return null
 
-        fun audience(name: String, id: String): String? {
-            val label = field(name).orEmpty()
-            val suffix = field(id)?.toLongOrNull()?.let { " #$it" }.orEmpty()
+        fun audience(name: String?, id: Long?): String? {
+            val label = name.orEmpty()
+            val suffix = id?.let { " #$it" }.orEmpty()
             return (label + suffix).trim().ifEmpty { null }
         }
         // 缺少受众信息时仍展示原确认摘录。
         return AgentPromotionItem(
-            target = audience("targetName", "targetId") ?: return null,
-            persona = audience("personaName", "personaId"),
-            excerpt = field("excerpt").orEmpty(),
-            truncatedLength = field("totalLength")?.toIntOrNull()
-                ?.takeIf { field("truncated").toBoolean() },
+            target = audience(decoded.targetName, decoded.targetId) ?: return null,
+            persona = audience(decoded.personaName, decoded.personaId),
+            excerpt = decoded.excerpt,
+            truncatedLength = decoded.totalLength.takeIf { decoded.truncated },
         )
     }
 

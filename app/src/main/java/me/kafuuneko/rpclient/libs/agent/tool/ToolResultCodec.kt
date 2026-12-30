@@ -64,6 +64,42 @@ object ToolResultCodec {
         require(toString().toByteArray(Charsets.UTF_8).size <= MAX_RESULT_BYTES && contentLength <= MAX_TEXT_CHARACTERS) { "Tool result is too large" }
     }
 
+    /** 判断已编码的工具结果是否表示执行成功。 */
+    fun isSuccess(encoded: JsonObject): Boolean = encoded["kind"]?.asString == "success"
+
+    /** 判断已编码的工具结果是否为可恢复错误，可选同时匹配指定错误码。 */
+    fun isRecoverableError(encoded: JsonObject, code: String? = null): Boolean =
+        encoded["kind"]?.asString == "recoverable_error" &&
+            (code == null || encoded["code"]?.asString == code)
+
+    /** 读取已编码错误结果中的稳定诊断码，成功结果返回空。 */
+    fun errorCode(encoded: JsonObject): String? = encoded["code"]?.asString
+
+    /** 判断已编码结果是否声明了可按字符续读的文本页偏移。 */
+    fun isTextPage(encoded: JsonObject): Boolean = encoded.has("textOffset")
+
+    /** 读取可续读文本页中的当前正文片段，非文本页返回空。 */
+    fun textPageContent(encoded: JsonObject): String? =
+        if (isTextPage(encoded)) encoded.getAsJsonObject("data")?.get("text")?.asString else null
+
+    /** 返回移除修正提示后的结果副本，供最低正文预算试算压缩错误占位。 */
+    fun stripHint(encoded: JsonObject): JsonObject = encoded.deepCopy().apply { remove("hint") }
+
+    /**
+     * 裁剪成功结果的数据体并保留截断标记，非成功或已空载荷原样返回。
+     *
+     * @param encoded 已编码的工具结果 JSON。
+     * @return 精简数据体后的结果对象。
+     */
+    fun withoutPayload(encoded: JsonObject): JsonObject {
+        if (!isSuccess(encoded)) return encoded
+        if (encoded.getAsJsonObject("data").size() == 0) return encoded
+        return encoded.deepCopy().apply {
+            add("data", JsonObject())
+            addProperty("truncated", true)
+        }
+    }
+
     /**
      * 仅缩小工具显式声明可续读的文本页，保留外部资料标签和对应的续读偏移。
      *

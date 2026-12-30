@@ -262,7 +262,7 @@ class AgentRuntime(
         batches.any { batch ->
             batch.effects.indices.any { index ->
                 batch.effects[index] == ToolEffect.ExternalWrite &&
-                    batch.exchange.results[index]["kind"]?.asString == "success"
+                    ToolResultCodec.isSuccess(batch.exchange.results[index])
             }
         }
 

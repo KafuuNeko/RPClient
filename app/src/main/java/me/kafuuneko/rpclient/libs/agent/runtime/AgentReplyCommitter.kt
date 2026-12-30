@@ -1,19 +1,16 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
-import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
-import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryOperation
-import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.extractMemoryKey
-import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.rollbackSources
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalRegistry
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposedWrite
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatOutputSanitizer
 import me.kafuuneko.rpclient.libs.llm.adapter.mergeReasoningContent
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
+import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
-import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
@@ -156,7 +153,7 @@ class AgentReplyCommitter(
         token: AgentExecutionToken,
         input: AgentTurnInput,
         accepted: String,
-        proposals: List<AgentLocalDataRepository.ProposedWrite>,
+        proposals: List<ProposedWrite>,
         truncate: suspend () -> Unit = {},
     ) {
         mRuns.completeReply(token) {
@@ -167,73 +164,26 @@ class AgentReplyCommitter(
                 characterId = input.characterId,
                 personaId = input.personaId,
             )
-            // 截断或原位替换会删除旧修订。必须在同一事务内先固定实际来源，再按提案逐条比较。
-            val sources =
-                if (token.replacingMessageId != null && proposals.any { it.writesMemory }) {
-                    mData.memories(context).rollbackSources()
-                } else emptyMap()
+            // 在截断或原位替换删除旧修订前，由各领域提案处理器捕获各自的提交基线。
+            val commitSession = mProposals.beginCommit(context, proposals) { evidence, messageId ->
+                mData.proposalSource(context, evidence, messageId) != null
+            }
             truncate()
             val id = persistBody(input, accepted)
             // 提案可能来自挂起前的工具调用，写入时应用同一份当前全局策略。
             val policy = mRuns.policy()
             val enabledTools = mRuns.enabledTools(policy)
-            val appliedProposals = mutableSetOf<String>()
-            val failedMemoryMutations = mutableSetOf<Pair<String, Long>>()
             proposals.forEach { proposal ->
-                val body = proposal.body
-                val memoryKey = if (proposal.writesMemory) extractMemoryKey(body) else null
-                val dependsOn = body["dependsOn"]?.takeUnless { it.isJsonNull }?.asString
-                val promotion = body["operation"].asString == MemoryOperation.Promote.id
-
-                // 先验证显式依赖，并按目标拦截缺少依赖字段的旧检查点。
-                val outcome = when {
-                    memoryKey != null && body["rollbackSource"] != sources[memoryKey] -> ProposalOutcome.Conflict
-                    dependsOn != null && dependsOn !in appliedProposals -> ProposalOutcome.Conflict
-                    memoryKey != null && memoryKey in failedMemoryMutations -> ProposalOutcome.Conflict
-                    proposal.toolId !in enabledTools || policy.memoryReadOnly && proposal.writesMemory ->
-                        ProposalOutcome.PolicyRejected
-
-                    promotion && !proposal.confirmationGranted &&
-                        (!policy.autoPromoteMemory || requiresExplicitConsent(
-                            context,
-                            memoryKey
-                        )) ->
-                        ProposalOutcome.PolicyRejected
-
-                    mData.proposalSource(
-                        context,
-                        body,
-                        id
-                    ) == null -> ProposalOutcome.EvidenceRejected
-
-                    mProposals.commit(context, body, id) -> ProposalOutcome.Applied
-                    else -> ProposalOutcome.Conflict
-                }
-                // 提升不会改源版本，自身失败不阻断后续编辑或独立条目。
-                if (outcome == ProposalOutcome.Applied) {
-                    body["proposalId"]?.takeUnless { it.isJsonNull }
-                        ?.let { appliedProposals.add(it.asString) }
-                } else if (memoryKey != null && !promotion) {
-                    failedMemoryMutations.add(memoryKey)
-                }
+                val outcome = commitSession.commit(
+                    write = proposal,
+                    policy = policy,
+                    enabledTools = enabledTools,
+                    finalMessageId = id,
+                )
                 // 人工重试只新建模型请求，审核结果仍归入首次执行工具的记录。
                 mRuns.resolveProposals(proposal.runId, proposal.invocationIds, outcome)
             }
             id
-        }
-    }
-
-    /** 最终提交时按实际源条目复核强制确认的记忆类别。 */
-    private suspend fun requiresExplicitConsent(
-        context: ToolExecutionContext,
-        key: Pair<String, Long>?
-    ): Boolean {
-        if (key == null) return true
-        val (table, id) = key
-        val current = context.copy(token = context.token.copy(replacingMessageId = null))
-        return mData.memories(current).any {
-            it.ref.id == id && it.ref.table.name == table &&
-                it.fields.content.kind in setOf("event", "relationship")
         }
     }
 

@@ -22,6 +22,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.dao.AgentRunDao
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
@@ -1102,11 +1103,14 @@ class AgentRunRepository(
         publish: (suspend () -> Long)? = null,
     ): Pair<AgentExecutionToken, Long?> {
         if (declined) {
-            require(publish == null && payload.getAsJsonObject("result")["code"]?.asString == "user_declined")
+            val encodedResult = payload.getAsJsonObject("result")
             require(
-                payload.getAsJsonObject("result")["kind"]?.asString == "recoverable_error" && !payload.has(
-                    "proposal"
-                )
+                publish == null &&
+                    ToolResultCodec.isRecoverableError(
+                        encodedResult,
+                        ToolErrorCode.USER_DECLINED
+                    ) &&
+                    !payload.has("proposal")
             )
         }
         require(publish == null || token.conversation is ConversationRef.Group)

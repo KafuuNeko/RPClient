@@ -1,7 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
 import android.util.LruCache
-import com.google.gson.JsonParser
+import com.google.gson.Gson
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import me.kafuuneko.rpclient.libs.AppModel
@@ -47,6 +47,7 @@ import me.kafuuneko.rpclient.libs.prompt.request.PromptPostProcessingNames
 import me.kafuuneko.rpclient.libs.prompt.request.PromptRequestFinalizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizer
 import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
+import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldInfoRuntimeState
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
@@ -838,7 +839,7 @@ internal fun fitToolExchange(
     val results = exchange.results.toMutableList()
     fun candidate(limit: Int) = exchange.copy(results = results.mapIndexed { index, result ->
         if (!canReduce(index)) return@mapIndexed result
-        val text = result.get("textOffset")?.let { result.getAsJsonObject("data")["text"].asString }
+        val text = ToolResultCodec.textPageContent(result)
         if (text.isNullOrEmpty() || text.length <= limit) result
         else if (limit == 0) tooLarge
         else ToolResultCodec.limitTextPage(
@@ -852,7 +853,9 @@ internal fun fitToolExchange(
     var fixedCost = cost(minimum)
     if (fixedCost > budget) {
         val structured = results.indices.filter {
-            canReduce(it) && !results[it].has("textOffset") && results[it]["kind"]?.asString == "success"
+            canReduce(it) && !ToolResultCodec.isTextPage(results[it]) && ToolResultCodec.isSuccess(
+                results[it]
+            )
         }.sortedByDescending { results[it].toString().length }
         var needed = fixedCost - budget
         for (index in structured) {
@@ -869,9 +872,9 @@ internal fun fitToolExchange(
             return candidate(0)
         }
     }
-    val texts =
-        results.filterIndexed { index, result -> canReduce(index) && result.has("textOffset") }
-            .map { it.getAsJsonObject("data")["text"].asString }
+    val texts = results.mapIndexedNotNull { index, result ->
+        if (canReduce(index)) ToolResultCodec.textPageContent(result) else null
+    }
     val maxLength = texts.maxOfOrNull { it.length } ?: return minimum
     if (maxLength == 0) return minimum
 
@@ -926,6 +929,8 @@ internal fun AgentTurnInput.turnPlan(prefixCount: Int): AgentTurnPlan {
     )
 }
 
+private val WORLD_INFO_STATE_GSON = Gson()
+
 /** 仅撤销本轮被额外预算裁掉的条目，先前楼层进入冷却的其他条目继续保留。 */
 private fun AgentTurnInput.retainedWorldInfo(kept: List<PromptMessageDraft>): String {
     fun ids(rows: List<PromptMessageDraft>) =
@@ -933,16 +938,8 @@ private fun AgentTurnInput.retainedWorldInfo(kept: List<PromptMessageDraft>): St
             .mapNotNull { it.referenceId }.toSet()
 
     val removed = ids(drafts) - ids(kept)
-    if (removed.isEmpty()) return worldInfoStateJson
-    val state = JsonParser.parseString(worldInfoStateJson).asJsonObject
-    // 黏性条目沿用旧触发时刻；仅撤回本轮新触发的倒计时。
-    val floor = state["lastMessageCount"]?.asInt
-    state.getAsJsonObject("entries")?.let { entries ->
-        removed.map(Long::toString).forEach { key ->
-            if (entries.getAsJsonObject(key)
-                    ?.get("activatedAt")?.asInt == floor
-            ) entries.remove(key)
-        }
-    }
-    return state.toString()
+    if (removed.isEmpty() || worldInfoStateJson.isBlank()) return worldInfoStateJson
+    return WorldInfoRuntimeState.fromJson(worldInfoStateJson, WORLD_INFO_STATE_GSON)
+        .discardCurrentTurnEntries(removed)
+        .toJson(WORLD_INFO_STATE_GSON)
 }

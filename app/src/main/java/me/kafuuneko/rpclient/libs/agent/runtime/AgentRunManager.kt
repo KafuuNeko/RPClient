@@ -26,9 +26,11 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentRetryPoint
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposedWrite
 import me.kafuuneko.rpclient.libs.llm.ToolCallingCapabilityResolver
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.room.entity.EXTERNAL_WRITE_DISPATCHED
@@ -265,7 +267,7 @@ class AgentRunManager(
             } else {
                 // 玩家拒绝只结束当前工具，角色仍能根据结果继续回复。
                 val declined = ToolResult.RecoverableError(
-                    "user_declined",
+                    ToolErrorCode.USER_DECLINED,
                     hint = "The player declined this action. Continue in character without performing it.",
                 )
                 val payload = jsonObject("result" to ToolResultCodec.encode(declined))
@@ -430,7 +432,7 @@ class AgentRunManager(
         payload: JsonObject
     ): AgentRuntimeCheckpoint {
         val provider =
-            mProviders.getProviderById(payload["providerId"].asLong) ?: throw AgentRuntimeException(
+            mProviders.getProviderById(mCodec.providerId(payload)) ?: throw AgentRuntimeException(
                 "provider_missing"
             )
         val checkpoint = mCodec.decode(payload, provider, conversation)
@@ -521,14 +523,14 @@ internal class AgentExternalWriteFailure(val failure: Exception) :
 internal class AgentResumeFailure(
     val checkpoint: AgentRuntimeCheckpoint,
     val failure: Exception,
-    val proposals: List<AgentLocalDataRepository.ProposedWrite>,
+    val proposals: List<ProposedWrite>,
 ) : IllegalStateException("Model request failed after resume", failure)
 
 /** 仅由失败弹窗持有，关闭后释放；编码快照不包含模型密钥。 */
 internal class AgentReplyRetry(
     val point: AgentRetryPoint,
     val payload: JsonObject,
-    val proposals: List<AgentLocalDataRepository.ProposedWrite>,
+    val proposals: List<ProposedWrite>,
 )
 
 /** 清理旧运行后向会话入口交付可恢复的工具结果和原始错误。 */

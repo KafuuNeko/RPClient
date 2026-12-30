@@ -8,6 +8,10 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalCodec
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposalEvidenceRef
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposedWrite
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatMacros
 import me.kafuuneko.rpclient.libs.groupchat.cardMembers
 import me.kafuuneko.rpclient.libs.groupchat.renderGroupMacros
@@ -396,62 +400,61 @@ class AgentLocalDataRepository(
         )
 
     /**
-     * 查询已完成调用里的未提交提案，检查点缺失必须停止，不能重算副作用。
+     * 查询已完成调用里的未提交强类型提案，检查点缺失必须停止，不能重算副作用。
      *
      * @param runId 所属运行的唯一标识。
      * @return 当前运行尚待处理的变更提案。
      */
-    suspend fun proposals(runId: String): List<JsonObject> = proposedWrites(runId).map { it.body }
+    suspend fun proposals(runId: String): List<LocalProposal> =
+        proposedWrites(runId).map { it.proposal }
 
     /** 读取待提交提案和当时调用的工具身份，供最终写入按当前策略落库。 */
     internal suspend fun proposedWrites(runId: String): List<ProposedWrite> {
-        // 在正文提交事务外核验本机载荷，缺失时不能根据旧调用重新执行写入。
+        // 在正文提交事务外核验本机载荷并解码为强类型提案，缺失时不能重新执行写入。
         return mDatabase.getAgentRunDao().invocations(runId)
             .filter { it.writeDisposition == ToolWriteDisposition.Proposed.name }
             .map { invocation ->
                 val payload = mRuns.readCheckpoint(runId, invocation.id)
                     ?: error("Proposal checkpoint missing")
-                val proposal = payload.getAsJsonObject("proposal").deepCopy()
+                val rawProposal = payload.getAsJsonObject("proposal")
+                val proposal = LocalProposalCodec.decode(rawProposal)
                 ProposedWrite(
                     runId = runId,
                     invocationIds = listOf(invocation.id),
                     toolId = invocation.toolId,
                     writesMemory = payload["writesMemory"].asBoolean,
                     confirmationGranted = invocation.confirmationGranted,
-                    body = proposal,
+                    proposal = proposal,
                 )
-            }.groupBy { it.body["proposalId"]?.asString ?: AgentJson.canonical(it.body) }
+            }.groupBy { write ->
+                write.proposal.proposalId.ifBlank {
+                    AgentJson.canonical(LocalProposalCodec.encode(write.proposal))
+                }
+            }
             .values.map { copies ->
                 copies.first().copy(invocationIds = copies.flatMap { it.invocationIds })
             }
     }
 
-    /** 已完成调用暂存的写入，只有正文提交时才会生效。 */
-    internal data class ProposedWrite(
-        val runId: String,
-        val invocationIds: List<String>,
-        val toolId: String,
-        val writesMemory: Boolean,
-        val confirmationGranted: Boolean,
-        val body: JsonObject,
-    )
-
     /**
      * 指定历史来源时冻结其指纹，省略来源时由最终回复提供楼层。
      *
      * @param context 本次调用的授权上下文。
-     * @param proposal 尚待核验的本地变更提案。
+     * @param sourceMessageId 历史消息主键；为 0 表示绑定到最终提交的角色回复。
+     * @return 冻结指纹后的历史消息引用，绑定到最终回复时返回空。
      */
-    suspend fun bindEvidence(context: ToolExecutionContext, proposal: JsonObject) {
-        val id = proposal["sourceMessageId"]?.asLong ?: 0L
-        if (id == 0L) return
-        if (context.token.replacingMessageId?.let { id >= it } == true) {
+    suspend fun bindEvidence(
+        context: ToolExecutionContext,
+        sourceMessageId: Long,
+    ): ProposalEvidenceRef? {
+        if (sourceMessageId == 0L) return null
+        if (context.token.replacingMessageId?.let { sourceMessageId >= it } == true) {
             throw ToolPreparationException(ToolErrorCode.MESSAGE_NOT_VISIBLE)
         }
-        val source = message(context.token.conversation, id)
-        proposal.addProperty(
-            "sourceFingerprint",
-            MemoryRestoreValidator.fingerprint(source.content)
+        val source = message(context.token.conversation, sourceMessageId)
+        return ProposalEvidenceRef(
+            sourceMessageId = sourceMessageId,
+            sourceFingerprint = MemoryRestoreValidator.fingerprint(source.content),
         )
     }
 
@@ -459,17 +462,17 @@ class AgentLocalDataRepository(
      * 重新核实当前会话、来源楼层与指纹；暂存后的编辑或删除会使该条依据失效。
      *
      * @param context 本次调用的授权上下文。
-     * @param proposal 尚待核验的本地变更提案。
+     * @param evidence 提案冻结的历史消息依据，为空时核验最终提交的角色回复。
      * @param finalMessageId 本次最终提交的角色消息主键。
      * @return 仍符合证据指纹的消息，已失效时为空。
      */
     suspend fun proposalSource(
         context: ToolExecutionContext,
-        proposal: JsonObject,
-        finalMessageId: Long
+        evidence: ProposalEvidenceRef?,
+        finalMessageId: Long,
     ): AgentMessage? {
         // 历史依据必须早于本轮最终回复，且仍能通过原始内容指纹校验。
-        val historicalId = proposal["sourceMessageId"]?.asLong?.takeIf { it > 0 }
+        val historicalId = evidence?.sourceMessageId?.takeIf { it > 0L }
         if (historicalId != null && historicalId >= finalMessageId) return null
         val source = try {
             message(context.token.conversation, historicalId ?: finalMessageId)
@@ -477,9 +480,8 @@ class AgentLocalDataRepository(
             return null
         }
         return source.takeIf {
-            historicalId == null || proposal["sourceFingerprint"]?.asString == MemoryRestoreValidator.fingerprint(
-                it.content
-            )
+            historicalId == null ||
+                evidence.sourceFingerprint == MemoryRestoreValidator.fingerprint(it.content)
         }
     }
 

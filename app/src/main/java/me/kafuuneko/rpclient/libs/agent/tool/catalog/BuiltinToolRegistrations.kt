@@ -13,10 +13,10 @@ import me.kafuuneko.rpclient.libs.agent.tool.builtin.lore.ReadLoreEntryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.lore.SearchLoreTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.math.CalculateTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.math.RollDiceTool
-import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryOperation
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.MemoryWriteTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.ReadMemoryTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.SearchMemoryTool
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.MemoryOperation
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.GetSceneStateTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.UpdateSceneStateTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.time.GetCurrentTimeTool

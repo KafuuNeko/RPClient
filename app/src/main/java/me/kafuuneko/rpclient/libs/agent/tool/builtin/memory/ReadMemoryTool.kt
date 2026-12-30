@@ -20,23 +20,27 @@ class ReadMemoryTool(config: EffectiveToolConfig, private val mMemory: MemoryWri
      */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
         // 优先按提案 ID 定位未提交预览，否则按表与主键匹配可见记忆。
-        val entry = mMemory.memoryView(context).firstOrNull {
-            if (arguments.has("proposalId")) it["proposalId"] == arguments["proposalId"]
-            else arguments.has("memoryId") && arguments.has("table") && it["memoryId"] == arguments["memoryId"] && it["table"] == arguments["table"]
+        val entry = if (arguments.has("proposalId")) {
+            val proposalId = arguments["proposalId"]?.takeUnless { it.isJsonNull }?.asString
+                ?: return ToolResult.RecoverableError(ToolErrorCode.MEMORY_NOT_VISIBLE)
+            mMemory.memoryView(context).firstOrNull { it.proposalId == proposalId }
+        } else {
+            val target = parseMemoryRefOrNull(arguments)
+                ?: return ToolResult.RecoverableError(ToolErrorCode.MEMORY_NOT_VISIBLE)
+            mMemory.memoryView(context).firstOrNull { it.ref == target }
         } ?: return ToolResult.RecoverableError(ToolErrorCode.MEMORY_NOT_VISIBLE)
         // 按固定字符窗口分页返回正文，并附带当前提案与状态标记。
         val page = textPage(
-            entry["body"].asString,
-            arguments["offset"]?.asInt ?: 0,
-            "revision",
-            entry["revision"].asLong
+            text = entry.body,
+            offset = arguments["offset"]?.asInt ?: 0,
+            idName = "revision",
+            id = entry.revision,
         )
-        return page.copy(data = page.data.apply {
-            add(
-                "proposed",
-                entry["proposed"]
-            )
-            add("status", entry["status"])
-        })
+        return page.copy(
+            data = page.data.apply {
+                addProperty("proposed", entry.proposed)
+                addProperty("status", entry.status.name)
+            }
+        )
     }
 }

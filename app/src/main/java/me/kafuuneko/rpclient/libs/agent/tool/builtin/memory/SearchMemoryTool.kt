@@ -22,19 +22,17 @@ class SearchMemoryTool(config: EffectiveToolConfig, private val mMemory: MemoryW
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
         // 联合检索已提交记忆和本轮提案，保留两种来源各自的标识。
         val query = arguments["query"].asString
-        val items = mMemory.memoryView(context).filter {
-            it["status"].asString == MemoryStatus.Active.name
-        }.sortedWith(
-            compareBy(
-                { it["memoryId"]?.asLong ?: Long.MAX_VALUE },
-                { it["table"]?.asString },
-                { it["proposalId"]?.asString })
-        )
-            .rankToolResults(query) { listOf(it["kind"].asString, it["body"].asString) }
-            .map { entry ->
-                entry.deepCopy()
-                    .apply { addProperty("excerpt", remove("body").asString.take(180)) }
-            }
+        val items = mMemory.memoryView(context)
+            .filter { it.status == MemoryStatus.Active }
+            .sortedWith(
+                compareBy(
+                    { it.ref?.id ?: Long.MAX_VALUE },
+                    { it.ref?.table?.name },
+                    { it.proposalId },
+                )
+            )
+            .rankToolResults(query) { listOf(it.kind.name, it.body) }
+            .map(MemoryPreviewEntry::toSearchItemJson)
         return page(items, arguments, context)
     }
 }

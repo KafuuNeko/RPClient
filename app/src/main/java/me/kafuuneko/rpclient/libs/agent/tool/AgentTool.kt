@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.ToolAuthorization
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 
 /** 工具副作用决定执行、确认与重试策略，随机读取不能当作确定性只读重算。 */
@@ -92,7 +93,7 @@ sealed interface ToolAction {
     class LocalWrite(
         val result: ToolResult.Success,
         val confirmation: ToolResult.AwaitingUser? = null,
-        val stagedProposal: JsonObject? = null,
+        val stagedProposal: LocalProposal? = null,
         val commit: suspend () -> Unit = {},
     ) : ToolAction
 

@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.tool
 
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import java.util.Locale
 import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.rankToolResults
@@ -65,10 +67,10 @@ class ToolDiscovery(
             // 仅展示实际加入本轮模型目录的工具，避免推荐无法派发的名称。
             if (exchange.turn.calls.none { it.name == ID }) return exchange
             val results = exchange.turn.calls.zip(exchange.results).map { (call, result) ->
-                if (call.name != ID || result["kind"]?.asString != "success") return@map result
-                val tools = result.getAsJsonObject("data").getAsJsonArray("tools")
-                val offered = tools.filter { it.asJsonObject["name"].asString in names }
-                if (offered.size == tools.size()) return@map result
+                if (call.name != ID || !ToolResultCodec.isSuccess(result)) return@map result
+                val tools = discoveredToolEntries(result)
+                val offered = tools.filter { discoveredToolName(it) in names }
+                if (offered.size == tools.size) return@map result
                 result.deepCopy().apply {
                     getAsJsonObject("data").apply {
                         add("tools", jsonArray(offered))
@@ -85,9 +87,8 @@ class ToolDiscovery(
         /** 区分真实空搜和因权限、预算或收尾而不可调用的命中，无需记录原始名称。 */
         internal fun filteredMatches(exchange: LLMToolExchange, names: Set<String>): Int =
             exchange.turn.calls.zip(exchange.results).sumOf { (call, result) ->
-                if (call.name == ID && result["kind"]?.asString == "success") {
-                    result.getAsJsonObject("data").getAsJsonArray("tools")
-                        .count { it.asJsonObject["name"].asString !in names }
+                if (call.name == ID && ToolResultCodec.isSuccess(result)) {
+                    discoveredToolEntries(result).count { discoveredToolName(it) !in names }
                 } else 0
             }
 
@@ -221,14 +222,17 @@ class ToolDiscovery(
             val byName = tools.associateBy { it.definition.name }
             return history.asReversed().asSequence().flatMap { exchange ->
                 exchange.turn.calls.zip(exchange.results).asReversed().asSequence()
-                    .filter { (call, result) -> call.name == ID && result["kind"]?.asString == "success" }
-                    .flatMap { (_, result) ->
-                        result.getAsJsonObject("data").getAsJsonArray("tools")?.asSequence()
-                            .orEmpty()
-                    }
-                    .mapNotNull { byName[it.asJsonObject["name"].asString] }
+                    .filter { (call, result) -> call.name == ID && ToolResultCodec.isSuccess(result) }
+                    .flatMap { (_, result) -> discoveredToolEntries(result).asSequence() }
+                    .mapNotNull { byName[discoveredToolName(it)] }
             }.distinct().toList()
         }
+
+        private fun discoveredToolEntries(result: JsonObject): List<JsonElement> =
+            result.getAsJsonObject("data")?.getAsJsonArray("tools")?.toList().orEmpty()
+
+        private fun discoveredToolName(entry: JsonElement): String =
+            entry.asJsonObject["name"].asString
 
         /** 单个声明超限时继续试放后续候选，内置命中不消耗外部目录的位置。 */
         private fun fitCandidates(

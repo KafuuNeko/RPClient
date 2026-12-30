@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.agent
 import com.google.gson.JsonArray
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -23,9 +24,12 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
+import me.kafuuneko.rpclient.libs.agent.tool.MemoryPromotionDetails
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
+import me.kafuuneko.rpclient.libs.agent.tool.ToolConfirmationDetailsCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
@@ -51,9 +55,20 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolRegistration
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolSpecification
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.CustomProposal
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalCodec
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.MemoryProposal
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.MemoryRollbackIdentity
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.MemoryVisibility
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposalEvidenceRef
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.SceneUpdateProposal
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolTurn
+import me.kafuuneko.rpclient.libs.memory.MemoryKind
+import me.kafuuneko.rpclient.libs.memory.MemoryRef
+import me.kafuuneko.rpclient.libs.memory.MemoryRollbackSource
+import me.kafuuneko.rpclient.libs.memory.MemoryTable
 import me.kafuuneko.rpclient.libs.prompt.tool.ToolPromptSpec
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.utils.jsonArray
@@ -658,6 +673,125 @@ class ToolArchitectureTest {
             "body",
             extractor.extract("<template>hidden</template><svg>shape</svg><noscript>fallback</noscript>body")
         )
+    }
+
+    /** 强类型提案编解码保持既有检查点字段兼容，并在反序列化后提供精确值相等语义。 */
+    @Test
+    fun localProposalCodecPreservesCheckpointsAndRejectsIncompleteReferences() {
+        // 模拟 CheckpointCipher 使用 JsonParser 反序列化出的 LazilyParsedNumber 节点，验证强类型值语义一致。
+        val rollback = MemoryRollbackIdentity(
+            uuid = "mem-uuid-1",
+            source = MemoryRollbackSource(headRevision = 5L, retainedRevisionId = 42L),
+        )
+        val promote = MemoryProposal.Promote(
+            proposalId = "inv-1",
+            target = MemoryRef(MemoryTable.Group, 12L),
+            expectedRevision = 4L,
+            evidenceQuote = "quote",
+            evidence = ProposalEvidenceRef(sourceMessageId = 99L, sourceFingerprint = "fp-99"),
+            rollbackSource = rollback,
+            dependsOn = "inv-0",
+        )
+        val reparsedPromote =
+            JsonParser.parseString(LocalProposalCodec.encode(promote).toString()).asJsonObject
+        assertEquals(promote, LocalProposalCodec.decode(reparsedPromote))
+
+        val upsert = MemoryProposal.Upsert(
+            proposalId = "inv-2",
+            body = "Prefers tea",
+            kind = MemoryKind.preference,
+            visibility = MemoryVisibility.Private,
+        )
+        val reparsedUpsert =
+            JsonParser.parseString(LocalProposalCodec.encode(upsert).toString()).asJsonObject
+        assertEquals(upsert, LocalProposalCodec.decode(reparsedUpsert))
+
+        // 兼容旧检查点中剧情变更使用 value_json 编码的写法，且正确处理空路径删除。
+        val legacySceneJson = JsonParser.parseString(
+            """{"operation":"update_scene_state","proposalId":"inv-3","expectedRevision":2,"sourceMessageId":0,"changes":[{"path":["location"],"value_json":"\"tower\""},{"path":["time"]}]}"""
+        ).asJsonObject
+        val decodedScene = LocalProposalCodec.decode(legacySceneJson) as SceneUpdateProposal
+        assertEquals(
+            SceneUpdateProposal(
+                proposalId = "inv-3",
+                expectedRevision = 2L,
+                changes = listOf(
+                    SceneStateChange(listOf("location"), JsonPrimitive("tower")),
+                    SceneStateChange(listOf("time"), null),
+                ),
+            ),
+            decodedScene,
+        )
+
+        // 自定义提案往返时保留扩展字段，不把外框字段重复混入 payload。
+        val custom = CustomProposal(
+            operation = "custom_note",
+            proposalId = "inv-4",
+            evidence = ProposalEvidenceRef(sourceMessageId = 7L, sourceFingerprint = "fp-7"),
+            payload = jsonObject("tag" to "quest", "evidence" to "found key"),
+        )
+        val reparsedCustom =
+            JsonParser.parseString(LocalProposalCodec.encode(custom).toString()).asJsonObject
+        assertEquals(custom, LocalProposalCodec.decode(reparsedCustom))
+
+        // 缺少表名或非法主键的记忆提案必须在编解码边界明确失败。
+        assertThrows(IllegalArgumentException::class.java) {
+            LocalProposalCodec.decode(
+                jsonObject(
+                    "operation" to "upsert_memory",
+                    "proposalId" to "inv-bad",
+                    "memoryId" to 1L,
+                    "body" to "text",
+                    "kind" to "fact",
+                )
+            )
+        }
+    }
+
+    /** 确认详情编解码保留外部参数原文并过滤结构化字段，避免展示层硬编码协议键。 */
+    @Test
+    fun confirmationDetailsCodecRoundTripsExternalAndPromotionPayloads() {
+        // 验证外部调用参数按长度上限截断且字符串保持原文。
+        val rawArgs = jsonObject(
+            "query" to "plain text",
+            "limit" to 5,
+            "longKey".repeat(20) to "v".repeat(300),
+        )
+        val external = ToolConfirmationDetailsCodec.fromExternalArguments(
+            toolName = "search_web",
+            destinationHost = "example.com",
+            arguments = rawArgs,
+        )
+        val decodedExternal =
+            ToolConfirmationDetailsCodec.decodeExternal(
+                ToolConfirmationDetailsCodec.encodeExternal(
+                    external
+                )
+            )
+        assertEquals("search_web", decodedExternal.toolName)
+        assertEquals("example.com", decodedExternal.destinationHost)
+        assertEquals("plain text", decodedExternal.parameters.first { it.first == "query" }.second)
+        assertTrue(decodedExternal.parameters.all { it.first.length <= 100 && it.second.length <= 250 })
+
+        // 验证记忆提升确认详情往返及非提升操作过滤，且附加说明排除已结构化展示字段。
+        val promotion = MemoryPromotionDetails(
+            targetName = "Alice",
+            targetId = 3L,
+            personaName = "Traveler",
+            personaId = null,
+            excerpt = "Met at the harbor",
+            truncated = true,
+            totalLength = 1200,
+        )
+        val encodedPromotion = ToolConfirmationDetailsCodec.encodePromotion(promotion).apply {
+            addProperty("customNote", "extra")
+        }
+        assertEquals(promotion, ToolConfirmationDetailsCodec.decodePromotion(encodedPromotion))
+        assertEquals(
+            "extra",
+            ToolConfirmationDetailsCodec.extraDetailsText(encodedPromotion, excludeExcerpt = true)
+        )
+        assertNull(ToolConfirmationDetailsCodec.decodePromotion(jsonObject("operation" to "upsert_memory")))
     }
 
     private fun definition(schema: ToolSchema = ToolSchema(ToolSchema.Type.Object)) =

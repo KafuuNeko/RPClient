@@ -834,6 +834,20 @@ data class WorldInfoRuntimeState(
         return gson.toJson(this)
     }
 
+    /**
+     * 仅撤回本轮新触发且被额外预算裁掉的条目，保留更早轮次仍在倒计时的状态。
+     *
+     * @param removedIds 本轮因额外预算被裁掉的世界书条目主键集合。
+     * @return 清理本轮被裁条目后的时序状态。
+     */
+    fun discardCurrentTurnEntries(removedIds: Set<Long>): WorldInfoRuntimeState {
+        if (removedIds.isEmpty()) return this
+        val removedKeys = removedIds.mapTo(hashSetOf(), Long::toString)
+        return copy(entries = entries.filterNot { (key, entry) ->
+            key in removedKeys && entry.activatedAt == lastMessageCount
+        })
+    }
+
     companion object {
         fun fromJson(json: String, gson: Gson): WorldInfoRuntimeState {
             if (json.isBlank()) return WorldInfoRuntimeState()

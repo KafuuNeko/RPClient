@@ -30,6 +30,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.DefaultSearchToolPresets
 import me.kafuuneko.rpclient.libs.agent.connection.HttpAgentTools
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigTransferRepository
@@ -1413,7 +1414,7 @@ class ToolSettingsViewModel :
                         resultBytes = result.data.toString().toByteArray(Charsets.UTF_8).size,
                         truncated = result.truncated || preview.length > 2000,
                         preview = preview.take(2000),
-                        httpStatus = result.data["httpStatus"]?.asInt,
+                        httpStatus = HttpToolResultCodec.httpStatus(result),
                     ),
                 ).setup()
             }

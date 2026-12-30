@@ -77,4 +77,5 @@ object ToolErrorCode {
     const val TOOL_CALL_LIMIT = "tool_call_limit"
     const val TOOL_TIMEOUT = "tool_timeout"
     const val UNKNOWN_TOOL = "unknown_tool"
+    const val USER_DECLINED = "user_declined"
 }

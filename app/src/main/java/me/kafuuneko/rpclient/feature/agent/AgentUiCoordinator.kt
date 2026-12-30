@@ -14,7 +14,6 @@ import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRow
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneSection
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
-import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
@@ -25,6 +24,7 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.MAX_AGENT_ANSWER_LENGTH
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
+import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
 import me.kafuuneko.rpclient.libs.regex.RegexMessageProcessor
@@ -178,7 +178,7 @@ class AgentUiCoordinator(
         // 读取内置覆写显示名与已配置 HTTP 工具名，用于任务卡。
         val overrideDisplayNames = mToolConfigurations?.overrides().orEmpty().mapNotNull { entry ->
             val label = runCatching {
-                ToolConfigCodec.parse(entry.configJson)["displayName"]?.asString
+                BuiltinToolOverrideCodec.decode(entry.configJson).displayName
             }.getOrNull()?.takeIf(String::isNotBlank)
             label?.let { entry.toolId to it }
         }.toMap()

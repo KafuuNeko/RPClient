@@ -5,14 +5,14 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolAction
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
 
 /** 本地写入规划值；commit 只能在执行器或最终回复的授权短事务内执行。 */
 data class LocalChangePlan(
     val result: ToolResult.Success,
     val confirmation: ToolResult.AwaitingUser? = null,
-    val stagedProposal: JsonObject,
-
-    )
+    val stagedProposal: LocalProposal,
+)
 
 /** 将领域写入规划封装成统一动作，不自行开启事务或提交提案。 */
 abstract class AbstractLocalWriteTool(config: EffectiveToolConfig) : AbstractAgentTool(config) {

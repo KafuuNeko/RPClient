@@ -18,6 +18,8 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAuthorizationRevokedException
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalCodec
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
@@ -265,10 +267,11 @@ class ToolExecutor(
     ): ToolResult {
         val action = try {
             val prepared = tool.handler.prepare(context = context, arguments = arguments)
-            // 重新准备仍要执行当前授权和可见性检查，但确认仅适用于原卡片绑定的提案。
+            // 重新准备仍要执行当前授权和可见性检查，但确认仅适用于原卡片绑定的强类型提案。
             if (invocation.confirmationGranted && tool.definition.writesMemory && prepared is ToolAction.LocalWrite) {
                 val confirmed = mRuns.readCheckpoint(runId = token.runId, slot = invocation.id)
                     ?.getAsJsonObject("proposal")
+                    ?.let { raw -> runCatching { LocalProposalCodec.decode(raw) }.getOrNull() }
                 if (confirmed == null || confirmed != prepared.stagedProposal) {
                     throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
                 }
@@ -382,11 +385,13 @@ class ToolExecutor(
         return ToolResult.AwaitingUser(
             question = "",
             kind = kind,
-            details = JsonObject().apply {
-                addProperty("toolName", toolName)
-                addProperty("destinationHost", host)
-                add("parameters", confirmationSummary(parameters))
-            },
+            details = ToolConfirmationDetailsCodec.encodeExternal(
+                ToolConfirmationDetailsCodec.fromExternalArguments(
+                    toolName = toolName,
+                    destinationHost = host,
+                    arguments = parameters,
+                )
+            ),
         )
     }
 
@@ -427,7 +432,7 @@ class ToolExecutor(
         tool: RegisteredAgentTool,
         invocation: ToolInvocation,
         result: ToolResult,
-        stagedProposal: JsonObject? = null,
+        stagedProposal: LocalProposal? = null,
         commit: suspend () -> Unit = {},
     ): ToolResult {
         // 写入结果超限时不能执行 commit，避免界面报错但实际已悄悄修改数据。
@@ -442,7 +447,7 @@ class ToolExecutor(
             else -> ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE)
         }
         val payload = JsonObject().apply {
-            stagedProposal?.let { add("proposal", it) }
+            stagedProposal?.let { add("proposal", LocalProposalCodec.encode(it)) }
             addProperty("writesMemory", tool.definition.writesMemory)
             add("result", encoded ?: ToolResultCodec.encode(accepted))
         }
@@ -479,18 +484,6 @@ class ToolExecutor(
             is ToolAction.AwaitingUser -> true
         }
         check(valid) { "Tool action does not match declared effect" }
-    }
-
-    /** 确认卡只显示有界摘要，字符串参数保持原文避免二次引号转义。 */
-    private fun confirmationSummary(arguments: JsonObject): JsonObject = JsonObject().apply {
-        arguments.entrySet().take(20).forEach { (name, value) ->
-            val preview = if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
-                value.asString
-            } else {
-                value.toString()
-            }
-            addProperty(name.take(100), preview.take(250))
-        }
     }
 
     private fun canParallel(call: ToolCallRequest): Boolean = call.independent &&
