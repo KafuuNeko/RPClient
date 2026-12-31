@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
@@ -55,7 +56,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
 import me.kafuuneko.rpclient.libs.media.MarkdownImageSizeCache
@@ -86,6 +86,8 @@ private val USER_BUBBLE_MAX_WIDTH = 310.dp
 private val OTHER_BUBBLE_MAX_WIDTH = 295.dp
 private val BUBBLE_HORIZONTAL_PADDING = 15.dp
 private val MIN_COMPACT_IMAGE_CONTENT_WIDTH = 156.dp
+private val THINK_BLOCK_STREAMING_HEIGHT = 160.dp
+private val THINK_BLOCK_MAX_HEIGHT = 240.dp
 private const val COMPACT_SHORT_TEXT_MAX_LINES = 2
 
 /** 会话消息在展示层中的视觉角色，用于统一单聊与群聊的气泡样式。 */
@@ -765,11 +767,9 @@ private fun ConversationThinkBlock(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    // 思考块继承气泡透明度且不重复采样壁纸模糊，点击整块切换展开态。
+    // 思考块继承气泡透明度且不重复采样壁纸模糊，仅标题行响应折叠以避免滚动正文时误触。
     AppSurface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle),
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = surfaceAlpha),
     ) {
@@ -778,6 +778,11 @@ private fun ConversationThinkBlock(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onToggle)
+                    .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -815,11 +820,12 @@ private fun ConversationThinkBlock(
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
-                Text(
-                    text = part.content,
-                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
+                ReasoningScrollViewport(
+                    viewportKey = part.id,
+                    reasoning = part.content,
+                    streaming = isThinking,
+                    streamingHeight = THINK_BLOCK_STREAMING_HEIGHT,
+                    completedMaxHeight = THINK_BLOCK_MAX_HEIGHT,
                 )
             }
         }

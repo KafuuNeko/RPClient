@@ -45,11 +45,35 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.model.MessageContentPart
 import me.kafuuneko.rpclient.model.MessageHistoryLoadState
 import me.kafuuneko.rpclient.ui.widgets.draggableLazyListScrollIndicator
 
 /** 当前窗口顶部进入该范围时预取更早消息。 */
 private const val HISTORY_LOAD_THRESHOLD = 4
+
+/**
+ * 计算普通消息用于列表跟底的稳定监听键。
+ * - 思考块已采用固定高度并内部滚动，流式阶段不按思考字符数高频触发外层跳底。
+ * - 仅在正文片段变化、思考块出现/闭合或展开状态切换时驱动外层列表跟底。
+ *
+ * @param parts 按正文与思考块拆分后的展示片段列表。
+ * @param expandedThinkBlockIds 当前已展开的思考块标识集合。
+ * @return 用于 [ConversationMessageList] 判断尾部高度是否需要重新贴底的监听键。
+ */
+internal fun messageScrollFollowKey(
+    parts: List<MessageContentPart>,
+    expandedThinkBlockIds: Set<String>,
+): Any = parts.map { part ->
+    when (part) {
+        is MessageContentPart.Text -> part.content
+        is MessageContentPart.Think -> Triple(
+            first = part.id,
+            second = part.isComplete,
+            third = part.id in expandedThinkBlockIds,
+        )
+    }
+}
 
 /**
  * 单聊与群聊共用的消息列表容器，统一滚动跟随、历史分页、搜索定位、软键盘视口补偿与列表边距。

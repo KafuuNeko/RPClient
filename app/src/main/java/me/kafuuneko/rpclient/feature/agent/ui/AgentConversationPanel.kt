@@ -6,10 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,18 +48,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -69,7 +62,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.util.Locale
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentPromotionItem
@@ -87,6 +79,7 @@ import me.kafuuneko.rpclient.feature.agent.model.selectPendingAgentTasks
 import me.kafuuneko.rpclient.feature.agent.model.AgentWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
+import me.kafuuneko.rpclient.ui.message.ReasoningScrollViewport
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.LocalPageBubbleOpacity
@@ -538,9 +531,7 @@ private fun AgentTaskExpandedDetails(task: AgentTaskItem) {
 }
 
 /**
- * 渲染限高独立滚动的思考区，避免流式思考持续撑高外层气泡并引发列表抖动。
- * - 活跃流式阶段锁定固定视口高度，保持步骤时间线与消息位置稳定。
- * - 用户未手动上滑离开底部时在容器内跟随最新内容，手动上滑后暂停跟随以便稳定阅读。
+ * 渲染任务卡内带标题的限高独立滚动思考区，复用通用思考视口保持交互与高度策略一致。
  *
  * @param runId 所属运行的唯一标识，用于隔离不同任务的滚动状态。
  * @param reasoning 当前任务累计的可展示思考文本。
@@ -552,55 +543,6 @@ private fun AgentTaskReasoningSection(
     reasoning: String,
     streaming: Boolean,
 ) {
-    val bubbleOpacity = LocalPageBubbleOpacity.current
-    val scrollState = remember(runId) { ScrollState(initial = 0) }
-    val isDragged by scrollState.interactionSource.collectIsDraggedAsState()
-    val bottomTolerancePx = with(LocalDensity.current) {
-        AGENT_REASONING_BOTTOM_TOLERANCE.roundToPx()
-    }
-    var followBottom by remember(runId) { mutableStateOf(streaming) }
-
-    // 活跃阶段按用户拖动位置维护容器内底端跟随，手动上滑后立即停止自动滚动。
-    LaunchedEffect(scrollState, streaming, bottomTolerancePx) {
-        if (!streaming) {
-            followBottom = false
-            return@LaunchedEffect
-        }
-        snapshotFlow {
-            Triple(scrollState.value, scrollState.maxValue, isDragged)
-        }.collect { (value, maxValue, dragged) ->
-            // 首次测量前 ScrollState.maxValue 为 Int.MAX_VALUE，忽略未测量帧避免误判位置。
-            if (maxValue == Int.MAX_VALUE) return@collect
-            val atBottom = maxValue <= 0 || value >= maxValue - bottomTolerancePx
-            if (dragged) {
-                followBottom = atBottom
-            } else if (atBottom) {
-                followBottom = true
-            }
-        }
-    }
-
-    // 仅在容器内部跟随新增思考末尾，避免抢占用户手动滚动或触动外层消息列表。
-    LaunchedEffect(streaming, scrollState.maxValue) {
-        val maxValue = scrollState.maxValue
-        if (!streaming || !followBottom || isDragged || scrollState.isScrollInProgress) {
-            return@LaunchedEffect
-        }
-        if (maxValue in 1 until Int.MAX_VALUE && maxValue > scrollState.value) {
-            scrollState.scrollTo(maxValue)
-        }
-    }
-
-    // 活跃流式期锁定高度避免反复重排，等待与终态改用上限高度兼顾短内容紧凑度。
-    val viewportModifier = if (streaming) {
-        Modifier
-            .fillMaxWidth()
-            .height(AGENT_ACTIVE_REASONING_HEIGHT)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = AGENT_COMPLETED_REASONING_MAX_HEIGHT)
-    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = stringResource(R.string.thought_process),
@@ -608,25 +550,18 @@ private fun AgentTaskReasoningSection(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Box(
-            modifier = viewportModifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f * bubbleOpacity))
-                .verticalScroll(scrollState)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-        ) {
-            Text(
-                text = reasoning,
-                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        ReasoningScrollViewport(
+            viewportKey = runId,
+            reasoning = reasoning,
+            streaming = streaming,
+            streamingHeight = AGENT_ACTIVE_REASONING_HEIGHT,
+            completedMaxHeight = AGENT_COMPLETED_REASONING_MAX_HEIGHT,
+        )
     }
 }
 
 private val AGENT_ACTIVE_REASONING_HEIGHT = 140.dp
 private val AGENT_COMPLETED_REASONING_MAX_HEIGHT = 180.dp
-private val AGENT_REASONING_BOTTOM_TOLERANCE = 4.dp
 
 /** 将单个运行步骤渲染为清晰的时间线项；工具步骤展开展示每个具体工具的名称与结果。 */
 @Composable

@@ -88,6 +88,7 @@ import me.kafuuneko.rpclient.ui.message.ConversationMessageItem
 import me.kafuuneko.rpclient.ui.message.ConversationMessageList
 import me.kafuuneko.rpclient.ui.message.ConversationMessageRole
 import me.kafuuneko.rpclient.ui.message.ConversationQuickAction
+import me.kafuuneko.rpclient.ui.message.messageScrollFollowKey
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.theme.NarratorAvatarColor
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
@@ -210,7 +211,10 @@ internal fun ChatNormalPage(
                         activeLiveAgentTask.runState,
                     )
                 } else {
-                    message.content
+                    messageScrollFollowKey(
+                        parts = message.parts,
+                        expandedThinkBlockIds = conversation.expandedThinkBlockIds,
+                    )
                 }
             },
             canLoadOlderMessages = conversation.canLoadOlderMessages,
