@@ -66,14 +66,38 @@ sealed interface AgentDialogState {
     data class Scene(@param:StringRes val error: Int? = null) : AgentDialogState
 }
 
+/** 剧情状态固定领域的语义分类，用于驱动结构化排版、图标与差异展示。 */
+enum class AgentSceneDomain {
+    Location,
+
+    Time,
+
+    PresentCharacters,
+
+    Relationships,
+
+    Inventory,
+
+    Goals,
+
+    Attributes,
+
+    Custom,
+}
+
 /** 最近修订的可读差异，不把工具原始参数作为界面数据。 */
 data class AgentSceneRevisionItem(
     val revision: Long,
-    val changes: List<AgentSceneChange> = emptyList()
+    val changes: List<AgentSceneChange> = emptyList(),
 )
 
-/** 按玩家可识别的栏目组织剧情属性，标记保存物品数量或目标状态。 */
-data class AgentSceneSection(@param:StringRes val titleRes: Int, val rows: List<AgentSceneRow>)
+/** 按玩家可识别的栏目组织剧情属性，标记保存物品数量、目标状态或字段值。 */
+data class AgentSceneSection(
+    @param:StringRes val titleRes: Int,
+    val rows: List<AgentSceneRow>,
+    val domain: AgentSceneDomain = AgentSceneDomain.Custom,
+)
+
 data class AgentSceneRow(
     val key: String,
     val title: String,
@@ -86,7 +110,8 @@ data class AgentSceneRow(
 data class AgentSceneChange(
     @param:StringRes val domain: Int,
     val before: AgentSceneRow?,
-    val after: AgentSceneRow?
+    val after: AgentSceneRow?,
+    val domainKind: AgentSceneDomain = AgentSceneDomain.Custom,
 )
 
 /** 单次 Agent 运行摘要，区分流式正文预览与可折叠思考过程。 */

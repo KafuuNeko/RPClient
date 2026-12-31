@@ -1,20 +1,22 @@
 package me.kafuuneko.rpclient.feature.agent
 
-import me.kafuuneko.rpclient.libs.AppModel
+import androidx.annotation.StringRes
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneChange
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneDomain
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRow
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneSection
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
+import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
+import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
@@ -417,56 +419,73 @@ class AgentUiCoordinator(
     private fun sceneSections(raw: String): List<AgentSceneSection> = runCatching {
         // 剧情展示只读取快照，损坏的快照按空栏目处理。
         val state = AgentJson.parse(raw).asJsonObject
-        val domains = mapOf(
-            "location" to R.string.agent_location,
-            "time" to R.string.agent_time,
-            "presentCharacters" to R.string.agent_present_characters,
-            "relationships" to R.string.agent_relationships,
-            "inventory" to R.string.agent_inventory,
-            "goals" to R.string.agent_goals,
-            "attributes" to R.string.agent_attributes,
-            "custom" to R.string.agent_custom
+        val domains = listOf(
+            SceneDomainSpec("location", R.string.agent_location, AgentSceneDomain.Location),
+            SceneDomainSpec("time", R.string.agent_time, AgentSceneDomain.Time),
+            SceneDomainSpec(
+                key = "presentCharacters",
+                titleRes = R.string.agent_present_characters,
+                domain = AgentSceneDomain.PresentCharacters,
+            ),
+            SceneDomainSpec(
+                key = "relationships",
+                titleRes = R.string.agent_relationships,
+                domain = AgentSceneDomain.Relationships,
+            ),
+            SceneDomainSpec("inventory", R.string.agent_inventory, AgentSceneDomain.Inventory),
+            SceneDomainSpec("goals", R.string.agent_goals, AgentSceneDomain.Goals),
+            SceneDomainSpec("attributes", R.string.agent_attributes, AgentSceneDomain.Attributes),
+            SceneDomainSpec("custom", R.string.agent_custom, AgentSceneDomain.Custom),
         )
-        // 地点与时间置顶，物品和目标保留各自的名称、数量或状态。
-        domains.mapNotNull { (key, title) ->
-            val value = state[key] ?: return@mapNotNull null
+        // 地点与时间置顶，物品和目标保留各自的名称、数量或状态，其余领域按键值展开。
+        domains.mapNotNull { spec ->
+            val value = state[spec.key] ?: return@mapNotNull null
             val rows = runCatching {
-                when (key) {
-                    "location", "time" -> listOf(
+                when (spec.domain) {
+                    AgentSceneDomain.Location, AgentSceneDomain.Time -> listOf(
                         AgentSceneRow(
-                            key,
-                            value.asString
-                        )
-                    ).filter { it.title.isNotBlank() }
+                            key = spec.key,
+                            title = value.asString,
+                        ),
+                    ).filter { row -> row.title.isNotBlank() }
 
-                    "presentCharacters" -> value.asJsonArray.map {
+                    AgentSceneDomain.PresentCharacters -> value.asJsonArray.map { entry ->
                         AgentSceneRow(
-                            it.asString,
-                            it.asString
-                        )
-                    }
-
-                    "inventory", "goals" -> value.asJsonObject.entrySet().map { (id, item) ->
-                        val record = item.asJsonObject
-                        fun field(key: String) = record[key]?.takeIf { it.isJsonPrimitive }
-                        AgentSceneRow(
-                            id,
-                            (field("name") ?: field("title"))?.asString ?: id,
-                            field("quantity")?.let { "×" + it.asString }
-                                ?: field("status")?.asString.orEmpty(),
-                            field("notes")?.asString.orEmpty(),
-                            owner = field("owner")?.asString,
-                            equipped = field("equipped")?.asJsonPrimitive?.takeIf { it.isBoolean }?.asBoolean,
+                            key = entry.asString,
+                            title = entry.asString,
                         )
                     }
 
-                    else -> sceneFields(value, emptyList())
+                    AgentSceneDomain.Inventory, AgentSceneDomain.Goals -> value.asJsonObject.entrySet()
+                        .map { (id, item) ->
+                            val record = item.asJsonObject
+                            fun field(name: String) = record[name]?.takeIf { it.isJsonPrimitive }
+                            AgentSceneRow(
+                                key = id,
+                                title = (field("name") ?: field("title"))?.asString ?: id,
+                                badge = field("quantity")?.let { quantity -> "×" + quantity.asString }
+                                    ?: field("status")?.asString.orEmpty(),
+                                notes = field("notes")?.asString.orEmpty(),
+                                owner = field("owner")?.asString,
+                                equipped = field("equipped")?.asJsonPrimitive?.takeIf { it.isBoolean }?.asBoolean,
+                            )
+                        }
+
+                    AgentSceneDomain.Relationships,
+                    AgentSceneDomain.Attributes,
+                    AgentSceneDomain.Custom -> sceneFields(value, emptyList())
                 }
             }.getOrElse {
                 // 保留此栏原始值供玩家核对，其他栏仍按结构化字段展示。
-                listOf(AgentSceneRow(key, value.toString()))
+                listOf(AgentSceneRow(key = spec.key, title = value.toString()))
             }
-            rows.takeIf { it.isNotEmpty() }?.let { AgentSceneSection(title, it) }
+            rows.takeIf { it.isNotEmpty() }?.let { nonEmptyRows ->
+                AgentSceneSection(
+                    titleRes = spec.titleRes,
+                    rows = nonEmptyRows,
+                    domain = spec.domain,
+                )
+            }
         }
     }.getOrDefault(emptyList())
 
@@ -475,22 +494,56 @@ class AgentUiCoordinator(
             .flatMap { (name, child) -> sceneFields(child, path + name) }
         val text =
             if (value.isJsonArray) value.asJsonArray.joinToString(" · ") { it.asString } else value.asString
-        return listOf(AgentSceneRow(path.joinToString("/") {
-            it.replace("~", "~0").replace("/", "~1")
-        }, path.joinToString(" › "), text))
+        return listOf(
+            AgentSceneRow(
+                key = path.joinToString("/") { segment ->
+                    segment.replace("~", "~0").replace("/", "~1")
+                },
+                title = path.joinToString(" › "),
+                badge = text,
+            ),
+        )
     }
 
     /** 逐条比较领域记录，避免背包单项变更淹没在整份快照中。 */
     private fun sceneDifference(previous: String, current: String): List<AgentSceneChange> {
+        // 以领域语义与条目键作为唯一身份，保证展示与撤销前后差异可精确对应。
         fun rows(raw: String) = sceneSections(raw).flatMap { section ->
-            section.rows.map { (section.titleRes to it.key) to it }
+            section.rows.map { row ->
+                SceneRowIdentity(
+                    titleRes = section.titleRes,
+                    domain = section.domain,
+                    key = row.key,
+                ) to row
+            }
         }.toMap()
 
         val before = rows(previous)
         val after = rows(current)
-        return (before.keys + after.keys).filter { before[it] != after[it] }.map {
-            AgentSceneChange(it.first, before[it], after[it])
-        }
+        return (before.keys + after.keys)
+            .filter { identity -> before[identity] != after[identity] }
+            .map { identity ->
+                AgentSceneChange(
+                    domain = identity.titleRes,
+                    before = before[identity],
+                    after = after[identity],
+                    domainKind = identity.domain,
+                )
+            }
     }
+
+    /** 描述单个固定剧情领域的序列化键、展示标题与结构分类。 */
+    private data class SceneDomainSpec(
+        val key: String,
+        @param:StringRes val titleRes: Int,
+        val domain: AgentSceneDomain,
+    )
+
+    /** 标识同一剧情条目在修订对比中的归属领域与稳定键。 */
+    private data class SceneRowIdentity(
+        @param:StringRes val titleRes: Int,
+        val domain: AgentSceneDomain,
+        val key: String,
+    )
 
 }
