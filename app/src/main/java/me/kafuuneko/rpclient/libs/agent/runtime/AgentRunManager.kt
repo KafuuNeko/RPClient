@@ -28,6 +28,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInvocationCheckpointCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposedWrite
@@ -37,7 +38,6 @@ import me.kafuuneko.rpclient.libs.room.entity.EXTERNAL_WRITE_DISPATCHED
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
-import me.kafuuneko.rpclient.utils.jsonObject
 
 /** 等待卡的调用身份与可见选项来自同一运行的本机检查点。 */
 data class AgentWaitingQuestion(
@@ -270,7 +270,7 @@ class AgentRunManager(
                     ToolErrorCode.USER_DECLINED,
                     hint = "The player declined this action. Continue in character without performing it.",
                 )
-                val payload = jsonObject("result" to ToolResultCodec.encode(declined))
+                val payload = ToolInvocationCheckpointCodec.encode(ToolResultCodec.encode(declined))
                 current = mRuns.answerInput(current, invocation.id, payload, declined = true).first
                 token = current
             }
@@ -309,12 +309,14 @@ class AgentRunManager(
             if (canPublish) mRuntime.preparePublicAnswer(checkpoint.plan, answer) else null
         val payload = mRuns.readCheckpoint(token.runId, invocationId)
             ?: throw AgentRuntimeException("checkpoint_missing")
-        val result = jsonObject("answer" to (publicText ?: answer))
-        if (canPublish) result.addProperty("published", true)
-        payload.add("result", ToolResultCodec.encode(ToolResult.Success(result)))
+        val answered = ToolInvocationCheckpointCodec.withAnswer(
+            payload = payload,
+            answer = publicText ?: answer,
+            published = canPublish,
+        )
         // 公开回答和其对应的工具结果同事务写入，接下来的成员仍能读取这条消息。
         val (updated, publishedId) = mRuns.answerInput(
-            token, invocationId, payload,
+            token, invocationId, answered,
             publish = publicText?.let { text -> { mRuntime.publishAnswer(checkpoint.plan, text) } })
         if (publishedId == null) return updated to checkpoint
         val schedule =
@@ -402,7 +404,7 @@ class AgentRunManager(
                 ?: return null
         val payload = mRuns.readCheckpoint(run.id, invocation.id) ?: return null
         val result =
-            ToolResultCodec.decode(payload.getAsJsonObject("result")) as? ToolResult.AwaitingUser
+            ToolInvocationCheckpointCodec.decodeResult(payload) as? ToolResult.AwaitingUser
                 ?: return null
         // 群聊普通提问才读取运行快照，冷启动后仍按原轮次判断能否追加公开消息。
         val canPublish =

@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.ExternalRequestPlan
+import me.kafuuneko.rpclient.libs.agent.tool.intArgument
 import me.kafuuneko.rpclient.libs.media.ToolImageSession
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
@@ -58,12 +59,15 @@ class HttpToolInvoker(
             arguments = arguments,
             allowPrivateNetworkAccess = allowPrivateNetworkAccess
         ) else null
+        // 仅检查客户端保留的分页参数，远端自定义数值按原始精度传递。
+        val offset = if (reader == null) arguments.intArgument("page_offset") ?: 0 else 0
         return ExternalRequestPlan(destinationHost = host, parameterSummary = arguments) {
             execute(
                 tool = tool,
                 connection = connection,
                 arguments = arguments,
                 reader = reader,
+                offset = offset,
                 allowPrivateNetworkAccess = allowPrivateNetworkAccess
             )
         }
@@ -114,10 +118,10 @@ class HttpToolInvoker(
         connection: ToolConnection?,
         arguments: JsonObject,
         reader: WebPageReader?,
+        offset: Int,
         allowPrivateNetworkAccess: Boolean,
     ): ToolResult {
         try {
-            val offset = arguments["page_offset"]?.asInt ?: 0
             // read_url 始终使用无认证连接。
             if (reader != null) {
                 return readPage(tool = tool, url = arguments["url"].asString, reader = reader)

@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.textPage
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
+import me.kafuuneko.rpclient.libs.agent.tool.intArgument
 
 /** read_memory 的领域读取实现，结果与重试由统一执行器管理。 */
 class ReadMemoryTool(config: EffectiveToolConfig, private val mMemory: MemoryWriteService) :
@@ -19,20 +20,24 @@ class ReadMemoryTool(config: EffectiveToolConfig, private val mMemory: MemoryWri
      * @return 当前授权范围内的有界结果。
      */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
+        val offset = arguments.intArgument("offset") ?: 0
+        val target = parseMemoryRefOrNull(arguments)
+        if (arguments.has("memoryId") && target == null) {
+            return ToolResult.RecoverableError(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
+        }
         // 优先按提案 ID 定位未提交预览，否则按表与主键匹配可见记忆。
         val entry = if (arguments.has("proposalId")) {
             val proposalId = arguments["proposalId"]?.takeUnless { it.isJsonNull }?.asString
                 ?: return ToolResult.RecoverableError(ToolErrorCode.MEMORY_NOT_VISIBLE)
             mMemory.memoryView(context).firstOrNull { it.proposalId == proposalId }
         } else {
-            val target = parseMemoryRefOrNull(arguments)
-                ?: return ToolResult.RecoverableError(ToolErrorCode.MEMORY_NOT_VISIBLE)
+            if (target == null) return ToolResult.RecoverableError(ToolErrorCode.MEMORY_NOT_VISIBLE)
             mMemory.memoryView(context).firstOrNull { it.ref == target }
         } ?: return ToolResult.RecoverableError(ToolErrorCode.MEMORY_NOT_VISIBLE)
         // 按固定字符窗口分页返回正文，并附带当前提案与状态标记。
         val page = textPage(
             text = entry.body,
-            offset = arguments["offset"]?.asInt ?: 0,
+            offset = offset,
             idName = "revision",
             id = entry.revision,
         )

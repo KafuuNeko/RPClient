@@ -330,10 +330,7 @@ class AgentRuntime(
             val search = plan.search ?: return effects
             return pending.calls.mapIndexed { index, call ->
                 if (call.name != search.name) return@mapIndexed effects[index]
-                val source = results[index].getAsJsonObject("data")?.get("source")?.asString
-                search.sources.firstOrNull { it.key == source }?.let {
-                    if (it.read) ToolEffect.ReadOnly else ToolEffect.ExternalWrite
-                }
+                search.resolvedEffect(results[index])
             }
         }
 

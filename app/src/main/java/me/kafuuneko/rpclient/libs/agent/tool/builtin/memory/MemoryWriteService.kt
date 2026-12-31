@@ -8,12 +8,12 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentLocalDataRepository
-import me.kafuuneko.rpclient.libs.agent.runtime.AgentMessage
 import me.kafuuneko.rpclient.libs.agent.tool.MemoryPromotionDetails
 import me.kafuuneko.rpclient.libs.agent.tool.ToolConfirmationDetailsCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.base.LocalChangePlan
+import me.kafuuneko.rpclient.libs.agent.tool.longArgument
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalCommitSession
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
@@ -23,73 +23,18 @@ import me.kafuuneko.rpclient.libs.agent.tool.proposal.MemoryRollbackIdentity
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.MemoryVisibility
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposalEvidenceRef
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposedWrite
-import me.kafuuneko.rpclient.libs.memory.MemoryDraft
 import me.kafuuneko.rpclient.libs.memory.MemoryEntry
 import me.kafuuneko.rpclient.libs.memory.MemoryKind
 import me.kafuuneko.rpclient.libs.memory.MemoryRef
-import me.kafuuneko.rpclient.libs.memory.MemoryRestoreValidator
 import me.kafuuneko.rpclient.libs.memory.MemoryStatus
 import me.kafuuneko.rpclient.libs.memory.MemoryTable
 import me.kafuuneko.rpclient.libs.memory.MemoryWriteValidator
-import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
-import me.kafuuneko.rpclient.libs.room.entity.MemorySourceFields
-import me.kafuuneko.rpclient.libs.room.entity.ProposalOutcome
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.utils.jsonObject
 
-/** 叠加本轮待提交提案后的记忆只读预览项，供检索、读取和写入校验共用。 */
-data class MemoryPreviewEntry(
-    val ref: MemoryRef? = null,
-    val revision: Long,
-    val kind: MemoryKind,
-    val status: MemoryStatus,
-    val body: String,
-    val proposed: Boolean,
-    val proposalId: String? = null,
-) {
-    /** 转换为模型搜索结果项的有界 JSON 视图。 */
-    fun toSearchItemJson(): JsonObject = jsonObject(
-        "memoryId" to ref?.id,
-        "table" to ref?.table?.name,
-        "revision" to revision,
-        "kind" to kind.name,
-        "status" to status.name,
-        "proposed" to proposed,
-        "proposalId" to proposalId,
-        "excerpt" to body.take(180),
-    )
-}
-
 /**
- * 从工具动态入参中解析目标记忆引用，供读取与写入边界共用。
- *
- * @param arguments 工具调用的结构化参数。
- * @return 合法的表名与正整数主键；缺失或非法时返回空。
- */
-internal fun parseMemoryRefOrNull(arguments: JsonObject): MemoryRef? {
-    val id = arguments["memoryId"]?.takeUnless { it.isJsonNull }?.asLong?.takeIf { it > 0L }
-        ?: return null
-    val tableName = arguments["table"]?.takeUnless { it.isJsonNull }?.asString ?: return null
-    val table = MemoryTable.entries.firstOrNull { it.name == tableName } ?: return null
-    return MemoryRef(table = table, id = id)
-}
-
-/**
- * 提取回滚预览的强类型持久化来源，供规划、后续工具读取和最终回滚前复核。
- *
- * @return 按强类型 [MemoryRef] 索引的回滚来源身份，不进入模型可见的记忆视图。
- */
-internal fun List<MemoryEntry>.rollbackSources(): Map<MemoryRef, MemoryRollbackIdentity> =
-    buildMap {
-        for (entry in this@rollbackSources) {
-            val source = entry.rollbackSource ?: continue
-            put(entry.ref, MemoryRollbackIdentity(uuid = entry.fields.uuid, source = source))
-        }
-    }
-
-/**
- * 记忆写入领域服务，同时承担准备、叠加预览和最终回复提案提交。
+ * 记忆写入领域服务，负责规划、预览与提升确认。
  * - 不持有当前调用状态，不自行开启跨网络或检查点 IO 的事务。
  * - 通过强类型提案与提交会话完整收拢回滚复核、依赖链与提升授权规则。
  */
@@ -107,75 +52,7 @@ class MemoryWriteService(
      * @return 合并当前运行待处理提案后的强类型记忆视图。
      */
     suspend fun memoryView(context: ToolExecutionContext): List<MemoryPreviewEntry> =
-        memoryView(mData.memories(context), mData.proposals(context.token.runId))
-
-    /**
-     * 在已提交的记忆之上按顺序预演本轮提案，供后续工具读取与写入校验。
-     *
-     * @param entries 当前会话允许读取的记忆。
-     * @param proposals 尚未提交的本轮强类型操作。
-     * @param sources 与预览一起读取的回滚来源。
-     * @return 带提案标记和预览版本的临时记忆列表。
-     */
-    private fun memoryView(
-        entries: List<MemoryEntry>,
-        proposals: List<LocalProposal>,
-        sources: Map<MemoryRef, MemoryRollbackIdentity> = entries.rollbackSources(),
-    ): List<MemoryPreviewEntry> {
-        // 先加载数据库内当前会话可见的已提交记忆快照。
-        val view = entries.map { entry ->
-            MemoryPreviewEntry(
-                ref = entry.ref,
-                revision = entry.fields.currentRevision,
-                kind = MemoryKind.valueOf(entry.fields.content.kind),
-                status = MemoryStatus.valueOf(entry.fields.content.status),
-                body = entry.fields.content.body,
-                proposed = false,
-            )
-        }.toMutableList()
-        // 前序修改过期后，后续提案即使碰巧与手工版本同号也不能继续叠加。
-        val stale = mutableSetOf<MemoryRef>()
-        proposals.filterIsInstance<MemoryProposal>().forEach { proposal ->
-            if (proposal is MemoryProposal.Promote) return@forEach
-            val target = proposal.target
-            val old = if (target != null) {
-                if (target in stale) return@forEach
-                val current = view.firstOrNull { it.ref == target }
-                val sourceChanged = proposal.rollbackSource != sources[target]
-                if (sourceChanged || current == null || current.revision != proposal.expectedRevision) {
-                    stale.add(target)
-                    return@forEach
-                }
-                current
-            } else {
-                if (proposal !is MemoryProposal.Upsert) return@forEach
-                null
-            }
-            val next = when (proposal) {
-                is MemoryProposal.Upsert -> MemoryPreviewEntry(
-                    ref = old?.ref,
-                    revision = (old?.revision ?: 0L) + 1L,
-                    kind = proposal.kind,
-                    status = MemoryStatus.Active,
-                    body = proposal.body,
-                    proposed = true,
-                    proposalId = proposal.proposalId,
-                )
-
-                is MemoryProposal.Invalidate -> requireNotNull(old).copy(
-                    status = MemoryStatus.Invalidated,
-                    revision = old.revision + 1L,
-                    proposed = true,
-                    proposalId = proposal.proposalId,
-                )
-
-                is MemoryProposal.Promote -> return@forEach
-            }
-            if (old != null) view.remove(old)
-            view.add(next)
-        }
-        return view
-    }
+        buildMemoryPreview(mData.memories(context), mData.proposals(context.token.runId))
 
     /**
      * 规划记忆变更，先校验证据、可见性及乐观版本，提交由统一执行器负责。
@@ -198,7 +75,7 @@ class MemoryWriteService(
             val proposals = mData.proposals(context.token.runId)
             var target = request.target
             var expectedRevision = request.expectedRevision
-            if (operation == MemoryOperation.Upsert && !request.hasTargetIdentity) {
+            if (operation == MemoryOperation.Upsert && request.target == null) {
                 findDuplicateOrExisting(context, request, entries, proposals)?.let { match ->
                     when (match) {
                         is DuplicateMatch.ReuseProposal -> return staged(match.proposal)
@@ -209,16 +86,15 @@ class MemoryWriteService(
                     }
                 }
             }
-            val resolution = if (request.hasTargetIdentity || target != null) {
+            // 重复内容可能定位到已保存条目，与显式目标共用同一套版本和依赖校验。
+            val resolution = target?.let { ref ->
                 resolveExistingTarget(
                     context = context,
-                    target = target,
+                    target = ref,
                     expectedRevision = expectedRevision,
                     entries = entries,
                     proposals = proposals,
                 )
-            } else {
-                null
             }
             val proposal = buildProposal(
                 operation = operation,
@@ -230,8 +106,10 @@ class MemoryWriteService(
                 rollbackSource = resolution?.rollbackSource,
                 dependsOn = resolution?.dependsOn,
             )
+            // 提升需要向用户展示已核验的源条目，其余操作直接暂存。
             val confirmation = if (proposal is MemoryProposal.Promote) {
-                promotionConfirmation(context, requireNotNull(resolution).visible, entries)
+                val source = requireNotNull(resolution) { "Missing promotion target" }
+                promotionConfirmation(context, source.visible, entries)
             } else {
                 null
             }
@@ -266,72 +144,22 @@ class MemoryWriteService(
         } else {
             emptyMap()
         }
-        return MemoryCommitSession(mContext = context, mRollbackSources = rollbackSources)
+        return MemoryCommitSession(
+            mData = mData,
+            mMemories = mMemories,
+            mContext = context,
+            mRollbackSources = rollbackSources,
+        )
     }
 
-    /** 单次最终回复短事务内的记忆提案提交会话。 */
-    private inner class MemoryCommitSession(
-        private val mContext: ToolExecutionContext,
-        private val mRollbackSources: Map<MemoryRef, MemoryRollbackIdentity>,
-    ) : LocalProposalCommitSession {
-        private val mAppliedProposals = mutableSetOf<String>()
-        private val mFailedTargets = mutableSetOf<MemoryRef>()
-
-        override suspend fun commit(
-            write: ProposedWrite,
-            policy: AgentPolicy,
-            enabledTools: Set<String>,
-            finalMessageId: Long,
-            verifyEvidence: suspend (ProposalEvidenceRef?) -> Boolean,
-        ): ProposalOutcome {
-            val proposal = write.proposal as? MemoryProposal
-                ?: error("Unexpected proposal type for memory commit session")
-            val target = proposal.target
-            val isPromotion = proposal is MemoryProposal.Promote
-            // 保持冲突优先于策略拒绝、策略优先于证据校验的既定裁决顺序。
-            val outcome = when {
-                target != null && proposal.rollbackSource != mRollbackSources[target] ->
-                    ProposalOutcome.Conflict
-
-                proposal.dependsOn != null && proposal.dependsOn !in mAppliedProposals ->
-                    ProposalOutcome.Conflict
-
-                target != null && target in mFailedTargets ->
-                    ProposalOutcome.Conflict
-
-                write.toolId !in enabledTools || policy.memoryReadOnly && write.writesMemory ->
-                    ProposalOutcome.PolicyRejected
-
-                isPromotion && !write.confirmationGranted &&
-                    (!policy.autoPromoteMemory || requiresExplicitConsent(mContext, target)) ->
-                    ProposalOutcome.PolicyRejected
-
-                else -> {
-                    val source = mData.proposalSource(mContext, proposal.evidence, finalMessageId)
-                    when {
-                        source == null -> ProposalOutcome.EvidenceRejected
-                        commitMemory(
-                            mContext,
-                            proposal,
-                            source,
-                            finalMessageId
-                        ) -> ProposalOutcome.Applied
-
-                        else -> ProposalOutcome.Conflict
-                    }
-                }
-            }
-            // 提升不会改源版本，自身失败不阻断后续编辑或独立条目。
-            if (outcome == ProposalOutcome.Applied) {
-                if (proposal.proposalId.isNotBlank()) mAppliedProposals.add(proposal.proposalId)
-            } else if (target != null && !isPromotion) {
-                mFailedTargets.add(target)
-            }
-            return outcome
-        }
-    }
-
-    /** 解析并前置校验工具动态入参，隔离 JSON 读取边界与核心领域逻辑。 */
+    /**
+     * 在查询证据和可见记忆前，校验目标身份并将动态入参转换为写入请求。
+     * @param context 决定新建目标表的会话上下文。
+     * @param arguments 模型提供的工具参数。
+     * @param operation 本次记忆操作。
+     * @return 规范化后的规划输入。
+     * @throws ToolPreparationException 目标身份不完整、数值越界或正文无效。
+     */
     private fun parseRequest(
         context: ToolExecutionContext,
         arguments: JsonObject,
@@ -352,58 +180,33 @@ class MemoryWriteService(
         } else {
             null
         }
-        val visibility = if (operation == MemoryOperation.Upsert) {
-            MemoryVisibility.fromWireValue(
-                arguments["visibility"]?.takeUnless { it.isJsonNull }?.asString
-            )
-        } else {
+        val visibility = arguments["visibility"]?.let {
+            MemoryVisibility.fromWireValue(it.asString)
+                ?: throw ToolPreparationException(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
+        }
+        // 非法主键不可被当作缺省值，否则原本的更新会变成新建。
+        val id = arguments.longArgument("memoryId")
+        val table = arguments["table"]?.takeUnless { it.isJsonNull }?.asString
+        val revision = arguments.longArgument("expectedRevision")
+        val target = if (operation == MemoryOperation.Upsert && id == null) {
+            validateNewMemoryIdentity(context, table, revision)
             null
-        }
-        val rawMemoryId = arguments["memoryId"]?.takeUnless { it.isJsonNull }?.asLong
-        val hasTable = arguments.has("table")
-        val rawTable = arguments["table"]?.takeUnless { it.isJsonNull }?.asString
-        val hasExpectedRevision = arguments.has("expectedRevision")
-        val rawExpectedRevision =
-            arguments["expectedRevision"]?.takeUnless { it.isJsonNull }?.asLong
-        val sourceMessageId =
-            arguments["sourceMessageId"]?.takeUnless { it.isJsonNull }?.asLong ?: 0L
-        val evidenceQuote =
-            arguments["evidence"]?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-
-        // 新建记忆先归一化表名和 0 版本等常见冗余参数，再进入证据与去重校验。
-        if (operation == MemoryOperation.Upsert && rawMemoryId == null) {
-            validateNewMemoryIdentity(context, rawTable, rawExpectedRevision)
-            return ParsedMemoryRequest(
-                hasTargetIdentity = false,
-                target = null,
-                expectedRevision = null,
-                body = body,
-                kind = kind,
-                visibility = visibility,
-                sourceMessageId = sourceMessageId,
-                evidenceQuote = evidenceQuote,
-            )
-        }
-        if (rawMemoryId == null) {
-            if (operation != MemoryOperation.Upsert || hasTable || hasExpectedRevision) {
+        } else {
+            if (id == null || table == null || revision == null) {
                 throw ToolPreparationException(ToolErrorCode.INCOMPLETE_MEMORY_IDENTITY)
             }
+            memoryRefOrNull(id, table)
+                ?: throw ToolPreparationException(ToolErrorCode.MEMORY_NOT_VISIBLE)
         }
-        if (!hasTable || !hasExpectedRevision) {
-            throw ToolPreparationException(ToolErrorCode.INCOMPLETE_MEMORY_IDENTITY)
-        }
-        val target = parseMemoryRefOrNull(arguments)
-        val expectedRevision = rawExpectedRevision
-            ?: throw ToolPreparationException(ToolErrorCode.INCOMPLETE_MEMORY_IDENTITY)
+        // 新建时允许的冗余表名和零版本不进入持久化提案。
         return ParsedMemoryRequest(
-            hasTargetIdentity = true,
             target = target,
-            expectedRevision = expectedRevision,
+            expectedRevision = revision.takeIf { target != null },
             body = body,
             kind = kind,
             visibility = visibility,
-            sourceMessageId = sourceMessageId,
-            evidenceQuote = evidenceQuote,
+            sourceMessageId = arguments.longArgument("sourceMessageId") ?: 0L,
+            evidenceQuote = arguments["evidence"]?.takeUnless { it.isJsonNull }?.asString.orEmpty(),
         )
     }
 
@@ -433,10 +236,19 @@ class MemoryWriteService(
         }
     }
 
-    /** 校验已有目标记忆的可见性、回滚来源边界、前序提案依赖与乐观版本号。 */
+    /**
+     * 校验已有记忆的可见性、回滚边界、同轮依赖与乐观版本。
+     * @param context 包含本轮回滚修订上限的调用上下文。
+     * @param target 已有记忆的表与主键。
+     * @param expectedRevision 写入所依赖的预览版本。
+     * @param entries 当前可见的持久化条目。
+     * @param proposals 本轮已暂存的提案。
+     * @return 通过校验的目标预览、回滚来源与前序依赖。
+     * @throws ToolPreparationException 目标不可修改、版本过期或依赖失效。
+     */
     private fun resolveExistingTarget(
         context: ToolExecutionContext,
-        target: MemoryRef?,
+        target: MemoryRef,
         expectedRevision: Long?,
         entries: List<MemoryEntry>,
         proposals: List<LocalProposal>,
@@ -445,26 +257,21 @@ class MemoryWriteService(
             expectedRevision
                 ?: throw ToolPreparationException(ToolErrorCode.INCOMPLETE_MEMORY_IDENTITY)
         val sources = entries.rollbackSources()
-        val visible = target?.let { key ->
-            memoryView(entries = entries, proposals = proposals, sources = sources)
-                .firstOrNull { it.ref == key }
+        val visible =
+            buildMemoryPreview(entries, proposals, sources).firstOrNull { it.ref == target }
+        val rollbackSource = sources[target]
+        // 本轮开始后才保存的保留修订可能与先前读到的回滚预估版本同号。
+        val limit = context.token.rollbackRevisionLimit
+        if (limit != null && rollbackSource != null && rollbackSource.source.retainedRevisionId > limit) {
+            throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
         }
-        val rollbackSource = target?.let { key ->
-            sources[key]?.also { source ->
-                // 本轮开始后才保存的保留修订可能与先前读到的回滚预估版本同号。
-                val limit = context.token.rollbackRevisionLimit
-                if (limit != null && source.source.retainedRevisionId > limit) {
-                    throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
-                }
-            }
-        }
-        val dependsOn = target?.let { key -> resolveParentProposalId(key, visible, proposals) }
+        val dependsOn = resolveParentProposalId(target, visible, proposals)
         // 目标记忆必须存在于当前可见集，防止跨会话主键越权。
         if (visible == null) throw ToolPreparationException(ToolErrorCode.MEMORY_NOT_VISIBLE)
         if (visible.status != MemoryStatus.Active) {
             throw ToolPreparationException(ToolErrorCode.MEMORY_PENDING_INVALIDATION)
         }
-        if (visible.ref?.table == MemoryTable.Character) {
+        if (target.table == MemoryTable.Character) {
             throw ToolPreparationException(ToolErrorCode.INHERITED_MEMORY_READ_ONLY)
         }
         // 连续提案使用叠加视图的版本；已提交来源不能越过尚未发生的前序变更。
@@ -629,7 +436,7 @@ class MemoryWriteService(
         entries: List<MemoryEntry>,
     ): ToolResult.AwaitingUser? {
         // 事件与关系不能由自动提升策略代为确认。
-        if (mRuns.policy().autoPromoteMemory && entry.kind !in AUTO_PROMOTE_BLOCKED_KINDS) {
+        if (mRuns.policy().autoPromoteMemory && !entry.kind.requiresPromotionConfirmation) {
             return null
         }
         val characters = mMemories.targetInfo(mData.target(context)).characters
@@ -665,132 +472,7 @@ class MemoryWriteService(
         )
     }
 
-    /** 最终提交时按实际源条目复核强制确认的记忆类别。 */
-    private suspend fun requiresExplicitConsent(
-        context: ToolExecutionContext,
-        target: MemoryRef?,
-    ): Boolean {
-        if (target == null) return true
-        val current = context.copy(token = context.token.copy(replacingMessageId = null))
-        return mData.memories(current).any { entry ->
-            entry.ref == target && MemoryKind.valueOf(entry.fields.content.kind) in AUTO_PROMOTE_BLOCKED_KINDS
-        }
-    }
-
-    private fun privateReader(
-        context: ToolExecutionContext,
-        visibility: MemoryVisibility?,
-    ): Long? = context.characterId.takeIf { visibility == MemoryVisibility.Private }
-
-    /**
-     * 短事务内复核修订并落库记忆，继承条目只能通过显式提升授权写入。
-     *
-     * @param context 本次调用的授权上下文。
-     * @param proposal 已通过冲突与策略复核的强类型记忆提案。
-     * @param source 已通过指纹核验的依据消息。
-     * @param finalMessageId 本次最终提交的角色消息主键。
-     * @return 提案是否仍然有效并已写入。
-     */
-    private suspend fun commitMemory(
-        context: ToolExecutionContext,
-        proposal: MemoryProposal,
-        source: AgentMessage,
-        finalMessageId: Long,
-    ): Boolean {
-        val sourceId = source.id
-        val quote = proposal.evidenceQuote
-        val exact = AgentLocalDataRepository.matchEvidenceQuote(source.content, quote)
-        val start = exact?.let(source.content::indexOf)
-        // 引用只能来自当前可见集；写入继承条目必须显式提升授权，不能跨表偷偷改通用记忆。
-        val existing = proposal.target?.let { target ->
-            mData.memories(context.copy(token = context.token.copy(replacingMessageId = null)))
-                .firstOrNull { it.ref == target }
-                ?: return false
-        }
-        if (existing != null && existing.fields.currentRevision != proposal.expectedRevision) {
-            return false
-        }
-        if (proposal is MemoryProposal.Promote) {
-            val promotedSource = requireNotNull(existing)
-            return mMemories.tryPromote(
-                target = promotedSource.target,
-                ref = promotedSource.ref,
-                expectedRevision = proposal.expectedRevision,
-                characterId = context.characterId,
-            ) != null
-        }
-        require(existing == null || existing.target == mData.target(context)) {
-            "Inherited memory is read only"
-        }
-        val draft = when (proposal) {
-            is MemoryProposal.Upsert -> MemoryDraft(
-                body = proposal.body,
-                kind = proposal.kind,
-                status = MemoryStatus.Active,
-                importance = existing?.fields?.content?.importance ?: 50,
-                pinned = existing?.fields?.content?.pinned ?: false,
-                personaId = if (existing != null) existing.fields.personaId else context.personaId,
-                privateCharacterId = if (existing != null) {
-                    existing.privateCharacterId
-                } else {
-                    privateReader(context, proposal.visibility)
-                },
-                overrideCharacterMemoryId = existing?.overrideCharacterMemoryId,
-            )
-
-            is MemoryProposal.Invalidate -> {
-                val targetEntry = requireNotNull(existing)
-                MemoryDraft(
-                    body = targetEntry.fields.content.body,
-                    kind = MemoryKind.valueOf(targetEntry.fields.content.kind),
-                    status = MemoryStatus.Invalidated,
-                    importance = targetEntry.fields.content.importance,
-                    pinned = targetEntry.fields.content.pinned,
-                    personaId = targetEntry.fields.personaId,
-                    privateCharacterId = targetEntry.privateCharacterId,
-                    overrideCharacterMemoryId = targetEntry.overrideCharacterMemoryId,
-                )
-            }
-
-            is MemoryProposal.Promote -> error("Unreachable promotion branch")
-        }
-        val evidence = MemorySourceFields(
-            revisionId = 0,
-            sourceKind = if (context.token.conversation is ConversationRef.Single) {
-                "ChatMessage"
-            } else {
-                "GroupMessage"
-            },
-            confidence = "Observed",
-            sourceKey = "${context.token.conversation.key}/$sourceId",
-            chatMessageId = sourceId.takeIf { context.token.conversation is ConversationRef.Single },
-            groupMessageId = sourceId.takeIf { context.token.conversation is ConversationRef.Group },
-            authorKey = when {
-                source.user -> "user"
-                context.token.conversation is ConversationRef.Single -> "character/${context.characterId}"
-                source.speakerCharacterId != null -> "character/${source.speakerCharacterId}"
-                else -> source.speaker.orEmpty()
-            },
-            fingerprint = MemoryRestoreValidator.fingerprint(source.content),
-            quote = exact ?: quote,
-            rangeStart = start,
-            rangeEnd = start?.let { it + exact.length },
-            originRef = proposal.proposalId.ifBlank { context.invocationId },
-            createdAt = System.currentTimeMillis(),
-        )
-        mMemories.saveAgent(
-            target = mData.target(context),
-            draft = draft,
-            ref = existing?.ref,
-            expectedRevision = proposal.expectedRevision ?: 0L,
-            evidence = listOf(evidence),
-            floorMessageId = finalMessageId,
-        )
-        return true
-    }
-
     private data class ParsedMemoryRequest(
-        val hasTargetIdentity: Boolean,
         val target: MemoryRef?,
         val expectedRevision: Long?,
         val body: String,
@@ -810,8 +492,14 @@ class MemoryWriteService(
         data class ReuseProposal(val proposal: MemoryProposal.Upsert) : DuplicateMatch
         data class ExistingEntry(val entry: MemoryEntry) : DuplicateMatch
     }
-
-    companion object {
-        private val AUTO_PROMOTE_BLOCKED_KINDS = setOf(MemoryKind.event, MemoryKind.relationship)
-    }
 }
+
+/** 提案规划和最终提交都必须对事件与关系重新核实显式授权。 */
+internal val MemoryKind.requiresPromotionConfirmation: Boolean
+    get() = this == MemoryKind.event || this == MemoryKind.relationship
+
+/** 私有记忆只能归属当前发言者，去重与最终保存使用相同的受众规则。 */
+internal fun privateReader(
+    context: ToolExecutionContext,
+    visibility: MemoryVisibility?,
+): Long? = context.characterId.takeIf { visibility == MemoryVisibility.Private }

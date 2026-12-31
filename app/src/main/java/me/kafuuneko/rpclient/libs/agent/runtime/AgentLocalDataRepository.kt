@@ -1,11 +1,11 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
-import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInvocationCheckpointCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
@@ -32,7 +32,6 @@ import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.LorebookRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.libs.search.SearchCursor
-import me.kafuuneko.rpclient.libs.search.SearchEngineKind
 import me.kafuuneko.rpclient.libs.search.SearchKind
 import me.kafuuneko.rpclient.libs.search.SearchRequest
 import me.kafuuneko.rpclient.libs.search.SearchScope
@@ -228,7 +227,7 @@ class AgentLocalDataRepository(
     suspend fun searchChat(
         context: ToolExecutionContext,
         query: String,
-        cursor: JsonObject?
+        cursor: SearchCursor?
     ): ToolResult.Success {
         val conversation = context.token.conversation
         // 仅在当前会话正文中执行分页检索，透传带索引版本的游标。
@@ -238,31 +237,11 @@ class AgentLocalDataRepository(
                 if (conversation is ConversationRef.Single) SearchKind.Chat else SearchKind.Group,
                 SearchScope.Body,
                 conversation.id
-            ), cursor?.let {
-                SearchCursor(
-                    it["revision"].asLong,
-                    it["phase"].asInt,
-                    it["time"].asLong,
-                    it["kind"].asInt,
-                    it["id"].asLong,
-                    it["sourceId"].asLong,
-                    SearchEngineKind.valueOf(it["engine"].asString),
-                    it["session"].asString
-                )
-            })
+            ),
+            cursor
+        )
         // 仅编码下一页游标与截断后的摘要片段，避免暴露整条原始消息。
-        val next = page.next?.let {
-            jsonObject(
-                "revision" to it.revision,
-                "phase" to it.phase,
-                "time" to it.time,
-                "kind" to it.kind,
-                "id" to it.id,
-                "sourceId" to it.sourceId,
-                "engine" to it.engine.name,
-                "session" to it.session
-            )
-        }?.toString()
+        val next = page.next?.let(ChatSearchCursorCodec::encode)
         return ToolResult.Success(
             jsonObject(
                 "items" to jsonArray(
@@ -416,13 +395,12 @@ class AgentLocalDataRepository(
             .map { invocation ->
                 val payload = mRuns.readCheckpoint(runId, invocation.id)
                     ?: error("Proposal checkpoint missing")
-                val rawProposal = payload.getAsJsonObject("proposal")
-                val proposal = LocalProposalCodec.decode(rawProposal)
+                val proposal = ToolInvocationCheckpointCodec.decodeProposal(payload)
                 ProposedWrite(
                     runId = runId,
                     invocationIds = listOf(invocation.id),
                     toolId = invocation.toolId,
-                    writesMemory = payload["writesMemory"].asBoolean,
+                    writesMemory = ToolInvocationCheckpointCodec.writesMemory(payload),
                     confirmationGranted = invocation.confirmationGranted,
                     proposal = proposal,
                 )

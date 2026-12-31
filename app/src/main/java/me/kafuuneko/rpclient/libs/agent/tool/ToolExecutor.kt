@@ -19,7 +19,6 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.base.ToolAuthorizationRevokedException
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
-import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalCodec
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.room.entity.ToolInvocation
@@ -270,8 +269,9 @@ class ToolExecutor(
             // 重新准备仍要执行当前授权和可见性检查，但确认仅适用于原卡片绑定的强类型提案。
             if (invocation.confirmationGranted && tool.definition.writesMemory && prepared is ToolAction.LocalWrite) {
                 val confirmed = mRuns.readCheckpoint(runId = token.runId, slot = invocation.id)
-                    ?.getAsJsonObject("proposal")
-                    ?.let { raw -> runCatching { LocalProposalCodec.decode(raw) }.getOrNull() }
+                    ?.let { payload ->
+                        runCatching { ToolInvocationCheckpointCodec.decodeProposal(payload) }.getOrNull()
+                    }
                 if (confirmed == null || confirmed != prepared.stagedProposal) {
                     throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
                 }
@@ -406,7 +406,7 @@ class ToolExecutor(
         val payload = mRuns.readCheckpoint(runId = invocation.runId, slot = invocation.id)
             ?: return ToolResult.FatalError(ToolErrorCode.TOOL_CHECKPOINT_MISSING)
         return runCatching {
-            when (val result = ToolResultCodec.decode(payload.getAsJsonObject("result"))) {
+            when (val result = ToolInvocationCheckpointCodec.decodeResult(payload)) {
                 is ToolResult.Success -> result.copy(displaySummary = invocation.displaySummary)
                 else -> result
             }
@@ -446,11 +446,11 @@ class ToolExecutor(
 
             else -> ToolResult.RecoverableError(ToolErrorCode.TOOL_RESULT_TOO_LARGE)
         }
-        val payload = JsonObject().apply {
-            stagedProposal?.let { add("proposal", LocalProposalCodec.encode(it)) }
-            addProperty("writesMemory", tool.definition.writesMemory)
-            add("result", encoded ?: ToolResultCodec.encode(accepted))
-        }
+        val payload = ToolInvocationCheckpointCodec.encode(
+            encodedResult = encoded ?: ToolResultCodec.encode(accepted),
+            writesMemory = tool.definition.writesMemory,
+            proposal = stagedProposal,
+        )
         val state = when (accepted) {
             is ToolResult.Success -> ToolInvocationState.Completed
             is ToolResult.AwaitingUser -> ToolInvocationState.AwaitingUser

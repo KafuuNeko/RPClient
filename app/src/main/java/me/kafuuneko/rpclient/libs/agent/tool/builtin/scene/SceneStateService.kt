@@ -16,9 +16,10 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.base.LocalChangePlan
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.textPage
+import me.kafuuneko.rpclient.libs.agent.tool.longArgument
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalCodec
-import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.SimpleLocalProposalHandler
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.SCENE_UPDATE_OPERATION
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.SceneUpdateProposal
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
@@ -68,7 +69,7 @@ data class ScenePreviewState(
 class SceneStateService(
     private val mData: AgentLocalDataRepository,
     private val mScenes: SceneStateRepository,
-) : LocalProposalHandler {
+) : SimpleLocalProposalHandler() {
     override val operations = setOf(OPERATION)
 
     /**
@@ -100,14 +101,13 @@ class SceneStateService(
      */
     suspend fun planChange(context: ToolExecutionContext, arguments: JsonObject): LocalChangePlan {
         // 先核验证据，再使用叠加视图检查依赖的修订与路径约束。
-        val sourceMessageId =
-            arguments["sourceMessageId"]?.takeUnless { it.isJsonNull }?.asLong ?: 0L
+        val sourceMessageId = arguments.longArgument("sourceMessageId") ?: 0L
+        val requestedRevision = arguments.longArgument("expectedRevision")
         val evidenceQuote =
             arguments["evidence"]?.takeUnless { it.isJsonNull }?.asString.orEmpty()
         val evidence = mData.bindEvidence(context, sourceMessageId)
         val state = scene(context)
-        val expectedRevision =
-            arguments["expectedRevision"]?.takeUnless { it.isJsonNull }?.asLong ?: state.revision
+        val expectedRevision = requestedRevision ?: state.revision
         if (state.revision != expectedRevision) {
             throw ToolPreparationException(ToolErrorCode.SCENE_REVISION_CONFLICT)
         }

@@ -9,6 +9,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import java.io.ByteArrayOutputStream
+import java.math.BigInteger
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -100,7 +101,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolRegistration
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolSpecification
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.CustomProposal
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
-import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalHandler
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.SimpleLocalProposalHandler
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplyBatch
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatReplySchedule
@@ -2519,6 +2520,7 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 在真实调用与回放路径上检查可见范围、主键精度和乐观版本。 */
     @Test
     fun builtinToolsEnforceLoreMessageAndPrivateMemoryScopeAndReplayDice(): Unit = runBlocking {
         val books = mDatabase.getLorebookDao()
@@ -2639,6 +2641,20 @@ class AgentRuntimeIntegrationTest {
                 jsonObject("memoryId" to memory.ref.id, "table" to "Chat")
             ) is ToolResult.Success
         )
+        // 越界主键的低位与可见记忆相同，读取和修改都必须在定位前拒绝。
+        val oversized = BigInteger.ONE.shiftLeft(64).add(BigInteger.valueOf(memory.ref.id))
+        for (invalid in listOf(oversized, 1.5)) {
+            val args = jsonObject("memoryId" to invalid, "table" to "Chat")
+            val read = execute("read_memory", args) as ToolResult.RecoverableError
+            assertEquals(ToolErrorCode.INVALID_TOOL_ARGUMENTS, read.code)
+            args.addProperty("expectedRevision", memory.fields.currentRevision)
+            args.addProperty("body", "Unexpected update.")
+            args.addProperty("kind", "preference")
+            args.addProperty("sourceMessageId", source)
+            args.addProperty("evidence", "like tea")
+            val update = execute("upsert_memory", args) as ToolResult.RecoverableError
+            assertEquals(ToolErrorCode.INVALID_TOOL_ARGUMENTS, update.code)
+        }
         // 准备时版本不匹配的调用必须固定为错误，之后版本匹配也不能重放成写入。
         val correction = requireNotNull(registry.find("upsert_memory"))
         val rejected = ToolCallRequest(
@@ -4806,7 +4822,7 @@ class AgentRuntimeIntegrationTest {
     fun singleCustomRegistrationFlowsThroughPolicyEditorRuntimeAndProposalCommit(): Unit =
         runBlocking {
             val committed = mutableListOf<Pair<String, Long>>()
-            val proposalHandler = object : LocalProposalHandler {
+            val proposalHandler = object : SimpleLocalProposalHandler() {
                 override val operations = setOf("custom_note")
                 override suspend fun commit(
                     context: ToolExecutionContext,

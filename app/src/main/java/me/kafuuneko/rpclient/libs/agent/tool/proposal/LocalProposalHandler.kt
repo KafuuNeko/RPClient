@@ -35,13 +35,30 @@ interface LocalProposalHandler {
 
     /**
      * 在截断旧消息前初始化本次提交事务的领域会话。
-     * - 无跨提案状态或截断前基线的处理器可直接复用默认实现并覆写 [commit]。
+     * - 无跨提案状态或截断前基线的处理器可继承 [SimpleLocalProposalHandler]。
      *
      * @param context 本次最终提交的授权上下文。
      * @param proposals 本批待核验的全部延后提案。
      * @return 绑定本次提交事务的领域会话。
      */
     suspend fun beginCommit(
+        context: ToolExecutionContext,
+        proposals: List<ProposedWrite>,
+    ): LocalProposalCommitSession
+}
+
+/**
+ * 无跨提案依赖的处理器，统一在授权与证据复核后调用领域写入。
+ * - 固定会话创建流程，子类必须提供实际提交逻辑。
+ */
+abstract class SimpleLocalProposalHandler : LocalProposalHandler {
+    /**
+     * 在当前回复事务内绑定授权上下文，提交时再复核策略与证据。
+     * @param context 本次最终提交的授权上下文。
+     * @param proposals 本批延后提案，简单处理器无需预读其他提案。
+     * @return 仅在当前事务内有效的提交会话。
+     */
+    final override suspend fun beginCommit(
         context: ToolExecutionContext,
         proposals: List<ProposedWrite>,
     ): LocalProposalCommitSession = DefaultLocalProposalCommitSession(context, this)
@@ -54,17 +71,17 @@ interface LocalProposalHandler {
      * @param finalMessageId 本次最终提交的角色消息主键。
      * @return 短事务内是否成功提交；乐观锁或领域条件不满足时返回 false。
      */
-    suspend fun commit(
+    abstract suspend fun commit(
         context: ToolExecutionContext,
         proposal: LocalProposal,
         finalMessageId: Long,
-    ): Boolean = false
+    ): Boolean
 }
 
 /** 适用于无跨提案依赖链的默认提交会话，统一处理策略与证据门禁。 */
 private class DefaultLocalProposalCommitSession(
     private val mContext: ToolExecutionContext,
-    private val mHandler: LocalProposalHandler,
+    private val mHandler: SimpleLocalProposalHandler,
 ) : LocalProposalCommitSession {
     override suspend fun commit(
         write: ProposedWrite,

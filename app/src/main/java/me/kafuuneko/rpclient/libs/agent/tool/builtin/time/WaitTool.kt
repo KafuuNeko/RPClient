@@ -9,6 +9,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
+import me.kafuuneko.rpclient.libs.agent.tool.intArgument
 import me.kafuuneko.rpclient.utils.jsonObject
 
 /** 在当前运行内串行挂起，协程取消时立即退出，不创建独立计时任务。 */
@@ -21,7 +22,8 @@ class WaitTool(config: EffectiveToolConfig) : AbstractReadTool(config) {
      * @return 实际耗时，或可供模型调整等待时长的错误提示。
      */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
-        val seconds = arguments["seconds"].asInt
+        val seconds = arguments.intArgument("seconds")
+            ?: return ToolResult.RecoverableError(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
         // 预留数据库事务与调度余量，避免临界时长触发外层致命超时。
         val available = (context.availableMillis - SAFETY_MARGIN_MILLIS).coerceAtLeast(0L) / 1000L
         if (seconds > available) {

@@ -6,6 +6,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolDiscovery
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
+import me.kafuuneko.rpclient.libs.agent.tool.intArgument
 
 /** 内置和外部工具的发现入口，结果由统一工具账本保存与回放。 */
 class ToolDiscoveryTool(
@@ -22,7 +23,7 @@ class ToolDiscoveryTool(
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult =
         mDiscovery.search(
             arguments["query"].asString,
-            arguments["offset"]?.asInt ?: 0,
+            arguments.intArgument("offset") ?: 0,
             context.externalCandidates
         )
 }

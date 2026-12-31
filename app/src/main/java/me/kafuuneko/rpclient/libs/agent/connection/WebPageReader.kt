@@ -7,6 +7,7 @@ import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.intArgument
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -95,7 +96,7 @@ internal class WebPageReader private constructor(
                 mSelector = selector,
                 mFields = fields,
                 mFind = find,
-                mOffset = arguments["page_offset"]?.asInt ?: 0,
+                mOffset = arguments.intArgument("page_offset") ?: 0,
                 allowPrivateNetworkAccess = allowPrivateNetworkAccess
             )
         }

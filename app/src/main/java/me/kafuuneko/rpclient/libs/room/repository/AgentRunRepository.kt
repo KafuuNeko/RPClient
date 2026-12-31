@@ -22,7 +22,7 @@ import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
-import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInvocationCheckpointCodec
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.dao.AgentRunDao
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
@@ -477,7 +477,7 @@ class AgentRunRepository(
             // 恢复确认时若源版本已变，准备阶段即被拒绝，不会再进入正文的提案循环。
             val confirmationConflict = definition.writesMemory && invocation.confirmationGranted &&
                 state == ToolInvocationState.Failed &&
-                payload.getAsJsonObject("result")?.get("code")?.asString in setOf(
+                ToolInvocationCheckpointCodec.errorCode(payload) in setOf(
                 ToolErrorCode.MEMORY_REVISION_CONFLICT, ToolErrorCode.MEMORY_NOT_VISIBLE
             )
             mDao.updateInvocation(
@@ -1103,15 +1103,9 @@ class AgentRunRepository(
         publish: (suspend () -> Long)? = null,
     ): Pair<AgentExecutionToken, Long?> {
         if (declined) {
-            val encodedResult = payload.getAsJsonObject("result")
-            require(
-                publish == null &&
-                    ToolResultCodec.isRecoverableError(
-                        encodedResult,
-                        ToolErrorCode.USER_DECLINED
-                    ) &&
-                    !payload.has("proposal")
-            )
+            require(publish == null && ToolInvocationCheckpointCodec.isDeclined(payload)) {
+                "Invalid declined tool result"
+            }
         }
         require(publish == null || token.conversation is ConversationRef.Group)
         val checkpoint = CheckpointCipher.seal(token.runId, invocationId, payload)

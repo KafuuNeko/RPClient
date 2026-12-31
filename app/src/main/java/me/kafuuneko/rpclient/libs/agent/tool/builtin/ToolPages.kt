@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.agent.tool.builtin
 import com.google.gson.JsonObject
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.intArgument
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 
@@ -13,8 +14,8 @@ internal fun page(
     context: ToolExecutionContext
 ): ToolResult.Success {
     // 只按完整条目分页，游标永远指向下一条而不是截断 JSON。
-    val offset = args["offset"]?.asInt ?: 0
-    val limit = args["limit"]?.asInt ?: 20
+    val offset = args.intArgument("offset") ?: 0
+    val limit = args.intArgument("limit") ?: 20
     require(offset in 0..items.size) { "Invalid page offset" }
     val selected = items.drop(offset).take(limit)
     val more = offset + selected.size < items.size

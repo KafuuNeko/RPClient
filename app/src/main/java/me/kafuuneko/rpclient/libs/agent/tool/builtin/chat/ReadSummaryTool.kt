@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.textPage
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
+import me.kafuuneko.rpclient.libs.agent.tool.intArgument
 
 /** 返回当前会话最近一次持久化摘要，按字符偏移续读。 */
 class ReadSummaryTool(config: EffectiveToolConfig, private val mData: AgentLocalDataRepository) :
@@ -19,7 +20,8 @@ class ReadSummaryTool(config: EffectiveToolConfig, private val mData: AgentLocal
      * @return 带可见性和分页约束的工具结果。
      */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
+        val offset = arguments.intArgument("offset") ?: 0
         val (id, text) = mData.summary(context.token.conversation, context.token.replacingMessageId)
-        return textPage(text, arguments["offset"]?.asInt ?: 0, "summaryId", id)
+        return textPage(text, offset, "summaryId", id)
     }
 }

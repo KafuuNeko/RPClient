@@ -7,6 +7,8 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.base.AbstractReadTool
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.textPage
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
+import me.kafuuneko.rpclient.libs.agent.tool.intArgument
+import me.kafuuneko.rpclient.libs.agent.tool.longArgument
 import me.kafuuneko.rpclient.libs.prompt.PromptLocalImageResolver
 import me.kafuuneko.rpclient.utils.stripThinkBlocks
 
@@ -21,18 +23,23 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
      * @return 当前授权范围内的有界结果。
      */
     override suspend fun read(context: ToolExecutionContext, arguments: JsonObject): ToolResult {
+        // 在选择窗口前检查全部数字参数，避免定位读取掩盖无效的续页主键。
+        val offset = arguments.intArgument("offset") ?: 0
+        val id = arguments.longArgument("message_id")
+        val before = arguments.longArgument("before_message_id")
+        val limit = arguments.intArgument("limit") ?: 5
+        val radius = arguments.intArgument("context") ?: 0
+        val messages = if (id == null) {
+            mData.recentMessages(context, before, limit)
+        } else {
+            mData.messageWindow(
+                context.token.conversation,
+                id,
+                radius,
+                excludedMessageId = context.token.replacingMessageId
+            )
+        }
         // 定位窗口和最近窗口共用历史快照里的发言者名。
-        val id = arguments["message_id"]?.asLong
-        val messages = if (id == null) mData.recentMessages(
-            context,
-            arguments["before_message_id"]?.asLong,
-            arguments["limit"]?.asInt ?: 5
-        ) else mData.messageWindow(
-            context.token.conversation,
-            id,
-            arguments["context"]?.asInt ?: 0,
-            excludedMessageId = context.token.replacingMessageId
-        )
         val names = mData.macros(context)
         val imageSlots = mData.imageSlots(context.token.conversation, messages.map { it.id })
         val text = messages.joinToString("\n\n") { message ->
@@ -57,7 +64,7 @@ class ReadMessagesTool(config: EffectiveToolConfig, private val mData: AgentLoca
         }
         return textPage(
             text,
-            arguments["offset"]?.asInt ?: 0,
+            offset,
             "messageId",
             id ?: messages.lastOrNull()?.id ?: 0L
         )

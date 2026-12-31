@@ -14,7 +14,9 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
+import me.kafuuneko.rpclient.libs.agent.tool.intArgument
 import me.kafuuneko.rpclient.libs.memory.MemoryRetriever
 import me.kafuuneko.rpclient.utils.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -120,6 +122,21 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
         )
     }
 
+    /**
+     * 仅依据客户端写入的成功结果和本轮冻结的来源契约判断实际副作用。
+     * @param encodedResult 已编码的聚合工具结果，可能是预算试算占位。
+     * @return 已知来源的读写性质，尚未执行或无法确认来源时为空。
+     */
+    internal fun resolvedEffect(encodedResult: JsonObject): ToolEffect? {
+        if (!ToolResultCodec.isSuccess(encodedResult)) return null
+        val data = encodedResult["data"]?.takeIf { it.isJsonObject } ?: return null
+        val source =
+            data.asJsonObject["source"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                ?: return null
+        val route = sources.firstOrNull { it.key == source.asString } ?: return null
+        return if (route.read) ToolEffect.ReadOnly else ToolEffect.ExternalWrite
+    }
+
     /** 一次模型调用可对应多次串行读取，显式来源和续页不参与自动切换。 */
     internal suspend fun execute(
         call: ToolCallRequest,
@@ -127,15 +144,22 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
         allowPrivateNetworkAccess: Boolean = false,
         dispatch: suspend (ToolCallRequest) -> ToolResult,
     ): ToolResult {
-        val arguments = try {
-            ToolInputParser.parse(raw = call.argumentsJson, schema = definition(base).parameters)
+        val arguments: JsonObject
+        val limit: Int
+        val offset: Int
+        try {
+            arguments = ToolInputParser.parse(
+                raw = call.argumentsJson,
+                schema = definition(base).parameters
+            )
+            limit = arguments.intArgument("limit") ?: 5
+            offset = arguments.intArgument("page_offset") ?: 0
         } catch (error: ToolPreparationException) {
             return ToolResult.RecoverableError(code = error.code, hint = error.hint)
         }
-        val limit = arguments.remove("limit")?.asInt ?: 5
+        arguments.remove("limit")
         if (arguments["query"].asString.isBlank()) return ToolResult.RecoverableError(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
         val source = arguments.remove("source")?.asString
-        val offset = arguments["page_offset"]?.asInt ?: 0
         val session = currentCoroutineContext()[WebToolSession] ?: WebToolSession()
         // 续页必须使用原来源，不能把一个搜索引擎的偏移套到另一个引擎上。
         if (offset > 0 && source == null && sources.size > 1) {
