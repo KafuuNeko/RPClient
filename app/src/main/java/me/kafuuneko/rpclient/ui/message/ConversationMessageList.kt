@@ -1,5 +1,7 @@
 package me.kafuuneko.rpclient.ui.message
 
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,9 +24,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import me.kafuuneko.rpclient.R
@@ -51,6 +56,23 @@ import me.kafuuneko.rpclient.ui.widgets.draggableLazyListScrollIndicator
 
 /** 当前窗口顶部进入该范围时预取更早消息。 */
 private const val HISTORY_LOAD_THRESHOLD = 4
+
+/** 仅尾消息接收展开完成回调，历史消息和列表外的任务卡不参与跟随。 */
+private val LocalOnTailExpanded = compositionLocalOf<(suspend () -> Unit)?> { null }
+
+/** 等待思考块或任务卡实际展开后补一次贴底，跳过已展开内容重新进入视口的初始帧。 */
+@Composable
+internal fun AnimatedVisibilityScope.FollowTailAfterExpansion() {
+    val onExpanded = LocalOnTailExpanded.current ?: return
+    LaunchedEffect(transition, onExpanded) {
+        snapshotFlow {
+            transition.currentState == EnterExitState.Visible &&
+                transition.targetState == EnterExitState.Visible && !transition.isRunning
+        }.drop(1).collect { expanded ->
+            if (expanded) onExpanded()
+        }
+    }
+}
 
 /**
  * 计算普通消息用于列表跟底的稳定监听键。
@@ -162,6 +184,16 @@ internal fun <T> ConversationMessageList(
     val latestMessagesSize by rememberUpdatedState(messages.size)
     val latestHeaderCount by rememberUpdatedState(headerCount)
     var previousListHeight by remember { mutableIntStateOf(0) }
+    val onTailExpanded: suspend () -> Unit = remember(listState) {
+        {
+            // 动画过程中用户可能已经开始回看或跳转搜索，按结束时的状态判断。
+            if (activeSearchAnchor == null && flags.shouldFollowBottom &&
+                !flags.isScrollIndicatorDragged && !listState.isScrollInProgress && listState.canScrollForward
+            ) {
+                listState.scrollToItem(latestMessagesSize + latestHeaderCount)
+            }
+        }
+    }
 
     // 软键盘弹出或收起改变视口高度时，将高度差转化为滚动偏移以保持当前阅读位置稳定。
     LazyColumn(
@@ -222,7 +254,11 @@ internal fun <T> ConversationMessageList(
             key = { _, message -> itemId(message) },
             contentType = { _, message -> itemContentType(message) },
         ) { index, message ->
-            messageContent(index, message)
+            CompositionLocalProvider(
+                LocalOnTailExpanded provides if (index == messages.lastIndex) onTailExpanded else null,
+            ) {
+                messageContent(index, message)
+            }
         }
         item(key = "conversation-end") {
             if (activeSearchAnchor != null && canLoadNewerMessages) {

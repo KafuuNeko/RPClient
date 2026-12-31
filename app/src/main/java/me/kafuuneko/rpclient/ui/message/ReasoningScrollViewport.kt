@@ -58,8 +58,9 @@ internal fun ReasoningScrollViewport(
     }
     var followBottom by remember(viewportKey) { mutableStateOf(streaming) }
     var autoScrolling by remember(viewportKey) { mutableStateOf(false) }
+    var thumbDragged by remember(viewportKey) { mutableStateOf(false) }
 
-    // 活跃阶段按内容拖动及滚动条拖动结果更新跟随意愿，用户离开底端后立即停止自动滚动。
+    // 内容拖动和惯性滚动由视口观察，滑块接管期间只听从手势回调。
     LaunchedEffect(scrollState, streaming, bottomTolerancePx) {
         if (!streaming) {
             followBottom = false
@@ -74,7 +75,7 @@ internal fun ReasoningScrollViewport(
             )
         }.collect { snapshot ->
             // 首次测量前 ScrollState.maxValue 为 Int.MAX_VALUE，忽略未测量帧避免误判位置。
-            if (snapshot.maxValue == Int.MAX_VALUE) return@collect
+            if (snapshot.maxValue == Int.MAX_VALUE || thumbDragged) return@collect
             val atBottom = snapshot.maxValue <= 0 ||
                 snapshot.value >= snapshot.maxValue - bottomTolerancePx
             if (snapshot.dragged || (snapshot.scrolling && !autoScrolling)) {
@@ -115,7 +116,15 @@ internal fun ReasoningScrollViewport(
         modifier = viewportModifier
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f * bubbleOpacity))
-            .draggableScrollIndicator(state = scrollState)
+            .draggableScrollIndicator(
+                state = scrollState,
+                onDragStateChanged = { dragging ->
+                    // 滑块的离散定位可能在同一帧完成，松手后按最终位置恢复跟随。
+                    thumbDragged = dragging
+                    followBottom = streaming && !dragging &&
+                        scrollState.value >= scrollState.maxValue - bottomTolerancePx
+                },
+            )
             .verticalScroll(scrollState)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {

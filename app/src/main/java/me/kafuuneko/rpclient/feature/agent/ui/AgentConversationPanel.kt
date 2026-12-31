@@ -79,6 +79,7 @@ import me.kafuuneko.rpclient.feature.agent.model.selectPendingAgentTasks
 import me.kafuuneko.rpclient.feature.agent.model.AgentWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.appearance.PageSurfaceKind
+import me.kafuuneko.rpclient.ui.message.FollowTailAfterExpansion
 import me.kafuuneko.rpclient.ui.message.ReasoningScrollViewport
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
@@ -276,6 +277,7 @@ fun AgentTaskCard(
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
+                FollowTailAfterExpansion()
                 AgentTaskExpandedDetails(task = task)
             }
             // 等待态快捷交互始终可见，用户无需展开步骤列表即可回答或确认。

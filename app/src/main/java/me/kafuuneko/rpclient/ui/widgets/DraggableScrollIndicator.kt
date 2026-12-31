@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -42,6 +43,7 @@ import kotlin.math.roundToInt
  * @param state 目标容器的纵向滚动状态
  * @param color 滑块颜色
  * @param thumbThickness 滑块宽度
+ * @param onDragStateChanged 按下滑块时通知开始，最后一次定位处理完毕后通知结束。
  * @return 安装滚动指示器后的 Modifier
  */
 @Composable
@@ -49,6 +51,7 @@ fun Modifier.draggableScrollIndicator(
     state: ScrollState,
     color: Color = MaterialTheme.colorScheme.outline.copy(alpha = SCROLL_INDICATOR_THUMB_OPACITY),
     thumbThickness: Dp = ScrollIndicatorThickness,
+    onDragStateChanged: (Boolean) -> Unit = {},
 ): Modifier {
     val scroll = remember(state) {
         object : PixelScrollIndicatorState {
@@ -69,7 +72,12 @@ fun Modifier.draggableScrollIndicator(
             }
         }
     }
-    return draggableScrollIndicator(scroll, color, thumbThickness)
+    return draggableScrollIndicator(
+        state = scroll,
+        color = color,
+        thumbThickness = thumbThickness,
+        onDragStateChanged = onDragStateChanged,
+    )
 }
 
 /** 向像素滚动指示器提供原生视图或 Compose 容器的滚动范围。 */
@@ -92,6 +100,7 @@ internal interface PixelScrollIndicatorState {
  * @param state 视口尺寸、滚动范围及定位动作。
  * @param color 滑块颜色。
  * @param thumbThickness 滑块宽度。
+ * @param onDragStateChanged 滑块接管滚动及完成最后一次定位时的回调。
  * @return 绘制指示器并响应拖动的 Modifier。
  */
 @Composable
@@ -99,10 +108,12 @@ internal fun Modifier.draggableScrollIndicator(
     state: PixelScrollIndicatorState,
     color: Color = MaterialTheme.colorScheme.outline.copy(alpha = SCROLL_INDICATOR_THUMB_OPACITY),
     thumbThickness: Dp = ScrollIndicatorThickness,
+    onDragStateChanged: (Boolean) -> Unit = {},
 ): Modifier {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val thumbDraggedState = remember { mutableStateOf(false) }
+    val currentOnDragStateChanged = rememberUpdatedState(onDragStateChanged)
+    val thumbDraggedState = remember(state) { mutableStateOf(false) }
     val indicatorAlpha = rememberScrollIndicatorAlpha(
         isScrolling = remember(state) { { state.isScrolling } },
         thumbDraggedState = thumbDraggedState,
@@ -131,6 +142,7 @@ internal fun Modifier.draggableScrollIndicator(
         )
     }.pointerInput(state, layoutDirection, density) {
         coroutineScope {
+            var dragGeneration = 0L
             awaitEachGesture {
                 val down = awaitFirstDown(
                     requireUnconsumed = false,
@@ -152,8 +164,19 @@ internal fun Modifier.draggableScrollIndicator(
 
                 val dragAnchor = down.position.y - geometry.thumbStart
                 down.consume()
-                val scrollTargets = launchScrollIndicatorDrag(scrollTo = state::scrollTo)
+                val currentDragGeneration = ++dragGeneration
                 thumbDraggedState.value = true
+                currentOnDragStateChanged.value(true)
+                val scrollTargets = this@coroutineScope.launchScrollIndicatorDrag(
+                    scrollTo = state::scrollTo,
+                    onFinished = {
+                        // 连续拖动时，上一轮的收尾不能提前结束新手势。
+                        if (currentDragGeneration == dragGeneration) {
+                            thumbDraggedState.value = false
+                            currentOnDragStateChanged.value(false)
+                        }
+                    },
+                )
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -177,7 +200,6 @@ internal fun Modifier.draggableScrollIndicator(
                     }
                 } finally {
                     scrollTargets.close()
-                    thumbDraggedState.value = false
                 }
             }
         }

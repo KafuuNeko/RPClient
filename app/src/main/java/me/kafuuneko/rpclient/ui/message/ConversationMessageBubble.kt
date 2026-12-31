@@ -820,6 +820,7 @@ private fun ConversationThinkBlock(
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
+                FollowTailAfterExpansion()
                 ReasoningScrollViewport(
                     viewportKey = part.id,
                     reasoning = part.content,
