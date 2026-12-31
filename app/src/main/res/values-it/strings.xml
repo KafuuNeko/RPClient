@@ -907,6 +907,8 @@ Non riusciti: %2$d</string>
     <string name="prompt_st_imported_with_book">Preset importato · Libro del mondo creato</string>
     <string name="prompt_st_imported_with_book_and_regex">Preset importato · Libro del mondo creato · Script Regex %1$d</string>
     <string name="markdown_details_default_title">Dettagli</string>
+    <string name="markdown_task_checked">Completato</string>
+    <string name="markdown_task_unchecked">Non completato</string>
     <string name="prompt_hint_main">In cima, mai tagliato. Per le regole principali di scrittura e gioco di ruolo.</string>
     <string name="prompt_hint_auxiliary">Dopo la scheda del personaggio, viene tagliato per primo se manca spazio. Per note aggiuntive.</string>
     <string name="prompt_hint_post_history">In fondo alla cronologia, mai tagliato. Ha la massima influenza sul formato e sui vincoli della risposta.</string>

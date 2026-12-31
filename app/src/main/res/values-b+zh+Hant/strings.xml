@@ -858,6 +858,8 @@
     <string name="prompt_st_imported_with_book">預設已匯入 · 已建立配套世界書</string>
     <string name="prompt_st_imported_with_book_and_regex">預設已匯入 · 已建立配套世界書 · 指令碼 %1$d 筆</string>
     <string name="markdown_details_default_title">詳細資料</string>
+    <string name="markdown_task_checked">已完成</string>
+    <string name="markdown_task_unchecked">未完成</string>
     <string name="prompt_hint_main">位於頂端系統訊息，不受預算裁剪。適合核心寫作及角色扮演規則。</string>
     <string name="prompt_hint_auxiliary">位於角色卡之後，上下文滿時優先裁剪。適合次要補充說明。</string>
     <string name="prompt_hint_post_history">位於對話歷史最底部，不受預算裁剪。對回覆格式和嚴格限制的影響最強。</string>

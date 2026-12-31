@@ -1,6 +1,8 @@
 package me.kafuuneko.rpclient.ui.message
 
+import me.kafuuneko.rpclient.libs.media.MarkdownImageUri
 import me.kafuuneko.rpclient.libs.search.SearchTextCodec
+import me.kafuuneko.rpclient.model.MessageContentPart
 import me.kafuuneko.rpclient.utils.MarkdownBlock
 import me.kafuuneko.rpclient.utils.MarkdownHighlightMapper
 import me.kafuuneko.rpclient.utils.MarkdownHighlightRange
@@ -535,5 +537,307 @@ class MarkdownParserTest {
             listOf(MarkdownHighlightRange(0, 3, 1, 3)),
             MarkdownHighlightMapper.findRanges(MarkdownParser.parseBlocks(source), "尾字"),
         )
+    }
+
+    /** Setext 标题只提升下划线上方的单行，单个连字符仍留给流式输出中的列表标记。 */
+    @Test
+    fun setextUnderlinePromotesOnlyThePrecedingLine() {
+        assertEquals(
+            listOf(
+                MarkdownBlock.Paragraph("前文"),
+                MarkdownBlock.Heading(level = 2, content = "小节"),
+                MarkdownBlock.Heading(level = 1, content = "总标题"),
+                MarkdownBlock.Paragraph("正文"),
+            ),
+            MarkdownParser.parseBlocks("前文\n小节\n---\n总标题\n===\n正文"),
+        )
+        assertEquals(
+            listOf(MarkdownBlock.Paragraph("正文"), MarkdownBlock.Divider),
+            MarkdownParser.parseBlocks("正文\n\n---"),
+        )
+        assertEquals(
+            listOf(MarkdownBlock.Paragraph("正文\n-")),
+            MarkdownParser.parseBlocks("正文\n-"),
+        )
+        assertEquals(
+            listOf(
+                MarkdownBlock.ListBlock(listOf(MarkdownListItem("-", "项"))),
+                MarkdownBlock.Divider,
+            ),
+            MarkdownParser.parseBlocks("- 项\n---"),
+        )
+        val located = MarkdownParser.parseLocatedBlocks("标题\n---").single()
+        assertEquals(0 to 6, located.sourceStart to located.sourceEnd)
+        assertEquals("标题", located.sourceText?.text)
+    }
+
+    /** 任务标记从正文剥离，列表项原文映射也跳过标记，故事预览与高亮保持对齐。 */
+    @Test
+    fun taskListItemsExposeCheckedState() {
+        val source = "- [ ] 待办\n- [x] 完成\n1. [X] 有序\n- [ ]\n- [y] 普通"
+        val located = MarkdownParser.parseLocatedBlocks(source).single()
+
+        assertEquals(
+            MarkdownBlock.ListBlock(
+                listOf(
+                    MarkdownListItem("-", "待办", checked = false),
+                    MarkdownListItem("-", "完成", checked = true),
+                    MarkdownListItem("1.", "有序", checked = true),
+                    MarkdownListItem("-", "[ ]"),
+                    MarkdownListItem("-", "[y] 普通"),
+                ),
+            ),
+            located.block,
+        )
+        val firstItem = located.listSources.first().sourceText
+        assertEquals("待办", firstItem.text)
+        assertEquals(source.indexOf("待办"), firstItem.spans.single().sourceStart)
+    }
+
+    /** 裸网址可点击，地址止于中文与末尾句读，未配对右括号和单词中间的片段不并入链接。 */
+    @Test
+    fun bareUrlsBecomeLinksWithGfmTrailingRules() {
+        assertEquals(
+            listOf(
+                MarkdownInline.Text("详见"),
+                MarkdownInline.Link(
+                    listOf(MarkdownInline.Text("https://example.com/a_(b)")),
+                    "https://example.com/a_(b)",
+                ),
+                MarkdownInline.Text("。"),
+            ),
+            MarkdownParser.parseInline("详见https://example.com/a_(b)。"),
+        )
+        assertEquals(
+            listOf(
+                MarkdownInline.Text("(see "),
+                MarkdownInline.Link(
+                    listOf(MarkdownInline.Text("www.example.com/path")),
+                    "http://www.example.com/path",
+                ),
+                MarkdownInline.Text(")."),
+            ),
+            MarkdownParser.parseInline("(see www.example.com/path)."),
+        )
+        listOf(
+            "xhttps://example.com",
+            "www.",
+            "www.foo",
+            "http://",
+            "https\\://example.com",
+            "[label](https://example.com/par",
+        ).forEach { text ->
+            assertEquals(text.replace("\\", ""), visibleInline(MarkdownParser.parseInline(text)))
+            assertEquals(
+                false,
+                MarkdownParser.parseInline(text).any { it is MarkdownInline.Link },
+            )
+        }
+        assertEquals(
+            listOf(
+                MarkdownInline.Text("上"),
+                MarkdownInline.Text("\n"),
+                MarkdownInline.Link(
+                    listOf(MarkdownInline.Text("https://example.com")),
+                    "https://example.com/",
+                ),
+            ),
+            MarkdownParser.parseInline("上<br>https://example.com"),
+        )
+        // 链接标签内的网址只展示文字，不再嵌套第二层链接。
+        assertEquals(
+            listOf(
+                MarkdownInline.Link(
+                    listOf(MarkdownInline.Text("https://a.example")),
+                    "https://b.example/",
+                ),
+            ),
+            MarkdownParser.parseInline("[https://a.example](https://b.example)"),
+        )
+    }
+
+    /** `<br>` 与行尾反斜杠渲染为换行，可见坐标仍按每个换行占一个字符映射。 */
+    @Test
+    fun lineBreakTagsAndTrailingBackslashRenderAsNewlines() {
+        assertEquals(
+            "上\n中\n下\n尾",
+            visibleInline(MarkdownParser.parseInline("上<br>中<BR/>下<br />尾")),
+        )
+        assertEquals(
+            "第一行\n第二行",
+            visibleInline(MarkdownParser.parseInline("第一行\\\n第二行"))
+        )
+        assertEquals("字面 <br>", visibleInline(MarkdownParser.parseInline("字面 \\<br>")))
+        assertEquals(listOf(MarkdownInline.Code("<br>")), MarkdownParser.parseInline("`<br>`"))
+
+        val (_, ranges) = MarkdownParser.parseInlineWithHighlight("a<br>b", listOf(5..5))
+        assertEquals(listOf(2..2), ranges)
+        val table = MarkdownParser.parseBlocks("| 项目 | 说明 |\n|---|---|\n| 天气 | 小雨<br>8°C |")
+            .single()
+        assertEquals(
+            "天气 小雨 8°C",
+            SearchTextCodec.project("| 天气 | 小雨<br>8°C |\n|---|---|").replace('\n', ' ')
+        )
+        assertEquals(
+            listOf(MarkdownHighlightRange(0, 3, 3, 6)),
+            MarkdownHighlightMapper.findRanges(listOf(table), "8°C"),
+        )
+    }
+
+    /** 整行中文破折号、制表横线与 `<hr>` 均解析为分割线，含正文或单个破折号保持普通段落。 */
+    @Test
+    fun unicodeAndHtmlHorizontalRulesRenderAsDividers() {
+        val weatherSample = """
+            上海现在（12月31日 周四 傍晚17点左右）
+            ——
+            | 项目 | 情况 |
+            | --- | --- |
+            | 天气 | 小毛毛雨 |
+        """.trimIndent()
+        val weatherBlocks = MarkdownParser.parseBlocks(weatherSample)
+        assertEquals(3, weatherBlocks.size)
+        assertEquals(
+            MarkdownBlock.Paragraph("上海现在（12月31日 周四 傍晚17点左右）"),
+            weatherBlocks[0],
+        )
+        assertEquals(MarkdownBlock.Divider, weatherBlocks[1])
+        assertEquals(true, weatherBlocks[2] is MarkdownBlock.Table)
+
+        listOf(
+            "——",
+            "———",
+            "───",
+            "━━━",
+            "═══",
+            "――",
+            "<hr>",
+            "<hr/>",
+            " <HR /> "
+        ).forEach { line ->
+            assertEquals(listOf(MarkdownBlock.Divider), MarkdownParser.parseBlocks(line))
+        }
+        listOf("—", "——鲁迅", "“怎么了——”", "<hr>正文").forEach { line ->
+            assertEquals(listOf(MarkdownBlock.Paragraph(line)), MarkdownParser.parseBlocks(line))
+        }
+    }
+
+    /** 支持 `~~~` 波浪线围栏，反引号围栏信息串含反引号时降级为普通行内代码而非吞没后文。 */
+    @Test
+    fun tildeCodeFencesAndBacktickInfoStringGuardWorkConsistently() {
+        assertEquals(
+            listOf(
+                MarkdownBlock.Code("markdown", "```kt\nval x = 1\n```"),
+                MarkdownBlock.Paragraph("后文"),
+            ),
+            MarkdownParser.parseBlocks("~~~markdown\n```kt\nval x = 1\n```\n~~~\n后文"),
+        )
+        assertEquals(
+            listOf(MarkdownBlock.Code("text", "~~~\nkeep\n~~~")),
+            MarkdownParser.parseBlocks("```text\n~~~\nkeep\n~~~\n```"),
+        )
+        // 单行反引号行内代码不触发未闭合代码块，也不吞掉后续段落。
+        val inlineTriple = MarkdownParser.parseBlocks("```inline```\n后文")
+        assertEquals(listOf(MarkdownBlock.Paragraph("```inline```\n后文")), inlineTriple)
+        assertEquals(
+            listOf(MarkdownInline.Code("inline")),
+            MarkdownParser.parseInline("```inline```"),
+        )
+        // 扫描图片和解析折叠块同样跳过波浪线围栏内的示例内容。
+        assertEquals(
+            emptyList<Any>(),
+            MarkdownParser.findImageSpans("~~~\n![ignored](https://example.com/a.png)\n~~~"),
+        )
+        val details = MarkdownParser.parseBlocks(
+            "<details><summary>示例</summary>\n~~~\n</details>\n~~~\n</details>",
+        ).single() as MarkdownBlock.Details
+        assertEquals("</details>", (details.children.single() as MarkdownBlock.Code).content)
+    }
+
+    /** 行内代码不将反斜杠视为转义，闭合反引号长度严格匹配，未闭合反引号组整段按字面保留。 */
+    @Test
+    fun inlineCodeSpansRespectBackslashAndExactBacktickRuns() {
+        assertEquals(listOf(MarkdownInline.Code("\\")), MarkdownParser.parseInline("`\\`"))
+        assertEquals(
+            listOf(MarkdownInline.Code("C:\\Users\\")),
+            MarkdownParser.parseInline("`C:\\Users\\`"),
+        )
+        assertEquals(
+            listOf(MarkdownInline.Code("a `` b")),
+            MarkdownParser.parseInline("`a `` b`"),
+        )
+        val (padded, paddedRanges) = MarkdownParser.parseInlineWithHighlight(
+            "`` ` ``",
+            listOf(3..3)
+        )
+        assertEquals(listOf(MarkdownInline.Code("`")), padded)
+        assertEquals(listOf(0..0), paddedRanges)
+        assertEquals(
+            listOf(MarkdownInline.Text("``foo "), MarkdownInline.Code("bar")),
+            MarkdownParser.parseInline("``foo `bar`"),
+        )
+    }
+
+    /** ATX 标题仅剥离前置空白的尾部 `#`，不误截断语言名称中的 `#`。 */
+    @Test
+    fun atxHeadingsPreserveTrailingHashesWithoutPrecedingSpace() {
+        assertEquals(
+            listOf(
+                MarkdownBlock.Heading(2, "C#"),
+                MarkdownBlock.Heading(3, "F#"),
+            ),
+            MarkdownParser.parseBlocks("## C#\n### F# ##"),
+        )
+    }
+
+    /** 结构化引用支持嵌套引用、列表、代码块、搜索索引、高亮路径与本地图片去重。 */
+    @Test
+    fun nestedAndRichBlockquotesPreserveStructureSearchAndHighlight() {
+        val hash = "b".repeat(64)
+        val source = """
+            > ### 注意
+            > - [x] 第一项
+            >   - 子项
+            > > 内层引用
+            > ```kt
+            >   val x = 1
+            > ```
+            > ![图](rpclient://image/$hash)
+        """.trimIndent()
+        val blocks = MarkdownParser.parseBlocks(source)
+        val quote = blocks.single() as MarkdownBlock.Quote
+        assertEquals(5, quote.children.size)
+        assertEquals(MarkdownBlock.Heading(3, "注意"), quote.children[0])
+        assertEquals(
+            MarkdownBlock.ListBlock(
+                listOf(
+                    MarkdownListItem("-", "第一项", indentLevel = 0, checked = true),
+                    MarkdownListItem("-", "子项", indentLevel = 1),
+                ),
+            ),
+            quote.children[1],
+        )
+        assertEquals(MarkdownBlock.Quote("内层引用"), quote.children[2])
+        assertEquals(MarkdownBlock.Code("kt", "  val x = 1"), quote.children[3])
+        assertEquals(
+            MarkdownBlock.Image(alt = "图", destination = "rpclient://image/$hash"),
+            quote.children[4],
+        )
+        assertEquals(
+            listOf(MarkdownHighlightRange(0, null, 0, 4, listOf(2))),
+            MarkdownHighlightMapper.findRanges(blocks, "内层引用"),
+        )
+        assertEquals(
+            "注意\n第一项\n子项\n内层引用\n  val x = 1\n图",
+            SearchTextCodec.project(source),
+        )
+        assertEquals(
+            setOf(hash),
+            MarkdownImageUri.extractReferencedLocalHashes(listOf(MessageContentPart.Text(source))),
+        )
+        // 超出嵌套上限的引用保留原文，防止深层输入无限递归。
+        val deep = "> > > > > 底层"
+        var current: MarkdownBlock = MarkdownParser.parseBlocks(deep).single()
+        repeat(3) { current = (current as MarkdownBlock.Quote).children.single() }
+        assertEquals(MarkdownBlock.Quote("> 底层"), current)
     }
 }

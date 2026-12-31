@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,12 +22,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -36,6 +36,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,8 +63,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -132,7 +137,8 @@ internal class MarkdownUriHandler(private val mOnOpen: (String) -> Unit) : UriHa
 /**
  * 渲染聊天消息支持的轻量 Markdown 子集，支持标准图片语法（在线 HTTP/HTTPS 与本地 `rpclient://image/<sha256>`）。
  *
- * 解析器不执行 HTML；支持角色动作/心理描写（斜体弱化）、对白、代码块、引用、列表、表格与自适应图片渲染。
+ * 解析器不执行 HTML（仅将 `<br>` 视为换行）；支持角色动作/心理描写（斜体弱化）、对白、标题、代码块、引用、
+ * 列表与任务列表、表格、裸网址自动链接与自适应图片渲染。
  * 单条正文使用独立选择容器，避免选择跨越消息边界。
  *
  * @param content 待解析和渲染的 Markdown 消息正文
@@ -366,15 +372,18 @@ internal fun MarkdownBlockContent(
         )
 
         is MarkdownBlock.Quote -> MarkdownQuoteBlock(
-            content = block.content,
+            block = block,
+            isUser = isUser,
             color = textColor,
             narrationColor = narrationColor,
             linkColor = linkColor,
             strongColor = strongColor,
             highlightedRanges = highlightedRanges,
             highlightedSourceRanges = highlightedSourceRanges,
+            nestedRanges = nestedRanges,
             inlineContent = inlineContent,
             backgroundColor = blockColor,
+            onCopyCodeBlock = onCopyCodeBlock,
             localImageUuidsByHash = localImageUuidsByHash,
             onLocalImageClick = onLocalImageClick,
             onRemoteImageClick = onRemoteImageClick,
@@ -1214,55 +1223,99 @@ private fun AnnotatedString.withHighlightRanges(
     }
 }
 
+/**
+ * 渲染 Markdown 引用块，左侧强调竖条随内容实际高度伸缩并支持内部嵌套块级结构。
+ *
+ * - 使用 `drawBehind` 绘制圆角竖条，避免 `IntrinsicSize` 与子图片或约束布局冲突；
+ * - 含子块时按与折叠块一致的路径递归渲染并透传高亮与代码块复制回调。
+ */
 @Composable
 private fun MarkdownQuoteBlock(
-    content: String,
+    block: MarkdownBlock.Quote,
+    isUser: Boolean,
     color: Color,
     narrationColor: Color,
     linkColor: Color,
     strongColor: Color,
     highlightedRanges: List<IntRange> = emptyList(),
     highlightedSourceRanges: List<IntRange> = emptyList(),
+    nestedRanges: List<MarkdownHighlightRange> = emptyList(),
     inlineContent: List<MarkdownInline>? = null,
     backgroundColor: Color,
+    onCopyCodeBlock: ((String) -> Unit)? = null,
     localImageUuidsByHash: Map<String, String> = emptyMap(),
     onLocalImageClick: ((String) -> Unit)? = null,
     onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)? = null,
     onImageMeasured: ((String, MessageImageSize) -> Unit)? = null,
 ) {
+    val accentColor = color.copy(alpha = 0.55f)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = backgroundColor,
         border = BorderStroke(width = 0.5.dp, color = color.copy(alpha = 0.08f)),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Top,
+        // 竖条绘制在内容区起始侧并贴合完整内容高度，RTL 下自动镜像到右侧。
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .drawBehind {
+                    val barWidth = 3.5.dp.toPx()
+                    val barX = if (layoutDirection == LayoutDirection.Rtl) {
+                        size.width - barWidth
+                    } else {
+                        0f
+                    }
+                    val radius = barWidth / 2f
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(x = barX, y = 0f),
+                        size = Size(width = barWidth, height = size.height),
+                        cornerRadius = CornerRadius(x = radius, y = radius),
+                    )
+                }
+                .padding(start = 13.5.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.5.dp)
-                    .heightIn(min = 22.dp)
-                    .background(color.copy(alpha = 0.55f), CircleShape),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            MarkdownInlineText(
-                modifier = Modifier.weight(1f),
-                content = content,
-                color = color,
-                narrationColor = narrationColor,
-                linkColor = linkColor,
-                strongColor = strongColor,
-                highlightedRanges = highlightedRanges,
-                highlightedSourceRanges = highlightedSourceRanges,
-                inlineContent = inlineContent,
-                style = MaterialTheme.typography.bodyMedium,
-                localImageUuidsByHash = localImageUuidsByHash,
-                onLocalImageClick = onLocalImageClick,
-                onRemoteImageClick = onRemoteImageClick,
-                onImageMeasured = onImageMeasured,
-            )
+            if (block.children.isEmpty()) {
+                MarkdownInlineText(
+                    modifier = Modifier.fillMaxWidth(),
+                    content = block.content,
+                    color = color,
+                    narrationColor = narrationColor,
+                    linkColor = linkColor,
+                    strongColor = strongColor,
+                    highlightedRanges = highlightedRanges,
+                    highlightedSourceRanges = highlightedSourceRanges,
+                    inlineContent = inlineContent,
+                    style = MaterialTheme.typography.bodyMedium,
+                    localImageUuidsByHash = localImageUuidsByHash,
+                    onLocalImageClick = onLocalImageClick,
+                    onRemoteImageClick = onRemoteImageClick,
+                    onImageMeasured = onImageMeasured,
+                )
+            } else {
+                // 结构化引用按子块路径分发高亮，复用与折叠块一致的递归渲染。
+                val childrenByIndex = nestedRanges.groupBy { it.childPath.first() }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    block.children.forEachIndexed { index, child ->
+                        HighlightedBlock(
+                            block = child,
+                            isUser = isUser,
+                            ranges = childrenByIndex[index].orEmpty()
+                                .map { it.copy(childPath = it.childPath.drop(1)) },
+                            onCopyCodeBlock = onCopyCodeBlock,
+                            localImageUuidsByHash = localImageUuidsByHash,
+                            onLocalImageClick = onLocalImageClick,
+                            onRemoteImageClick = onRemoteImageClick,
+                            onImageMeasured = onImageMeasured,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1286,15 +1339,42 @@ private fun MarkdownListBlock(
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         block.items.forEachIndexed { itemIndex, item ->
             Row(
-                modifier = Modifier.padding(start = (item.indentLevel * 14).dp),
+                modifier = Modifier.padding(start = LIST_INDENT_STEP * item.indentLevel),
                 verticalAlignment = Alignment.Top,
             ) {
-                Text(
-                    modifier = Modifier.width(24.dp),
-                    text = item.marker,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = markerColor,
-                )
+                // 按任务项、无序项、有序项与续段分片渲染对应标记，并保持嵌套层级与正文起始列对齐。
+                val checked = item.checked
+                when {
+                    checked != null -> MarkdownTaskCheckbox(
+                        checked = checked,
+                        checkedColor = linkColor,
+                        uncheckedColor = markerColor,
+                    )
+
+                    item.marker == "-" -> MarkdownUnorderedBullet(
+                        indentLevel = item.indentLevel,
+                        color = markerColor,
+                    )
+
+                    item.marker.isEmpty() -> Spacer(
+                        modifier = Modifier.width(
+                            LIST_UNORDERED_MARKER_WIDTH
+                        )
+                    )
+
+                    else -> DisableSelection {
+                        Text(
+                            modifier = Modifier
+                                .widthIn(min = LIST_ORDERED_MIN_MARKER_WIDTH)
+                                .padding(end = 6.dp),
+                            text = item.marker,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = markerColor,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
                 MarkdownInlineText(
                     modifier = Modifier.weight(1f),
                     content = item.content,
@@ -1314,6 +1394,139 @@ private fun MarkdownListBlock(
                 )
             }
         }
+    }
+}
+
+private const val LIST_MARKER_INLINE_ID = "list_marker"
+private val LIST_INDENT_STEP = 16.dp
+private val LIST_UNORDERED_MARKER_WIDTH = 16.dp
+private val LIST_ORDERED_MIN_MARKER_WIDTH = 20.dp
+private val LIST_TASK_MIN_MARKER_WIDTH = 22.dp
+
+/**
+ * 借助 `bodyMedium` 文本排版与 `PlaceholderVerticalAlign.TextCenter` 渲染列表图形标记。
+ *
+ * - 与正文共用相同的字号和行高计算，避免因 `lineHeight` 底部行距留白导致标记下坠；
+ * - 标记尺寸随正文字号和系统字体缩放联动，外层禁用划词以防止拖选正文时带出占位符。
+ */
+@Composable
+private fun MarkdownInlineAlignedMarker(
+    minColumnWidth: Dp,
+    markerSizeFactor: Float,
+    contentKey: Any,
+    content: @Composable () -> Unit,
+) {
+    val bodyStyle = MaterialTheme.typography.bodyMedium
+    // 按正文字号比例确定占位尺寸，保证落入字形上下界内且基线与正文首行完全一致。
+    val markerSize = if (bodyStyle.fontSize.isSp) {
+        bodyStyle.fontSize * markerSizeFactor
+    } else {
+        (14f * markerSizeFactor).sp
+    }
+    val inlineText = remember {
+        buildAnnotatedString {
+            appendInlineContent(id = LIST_MARKER_INLINE_ID, alternateText = "\uFFFC")
+        }
+    }
+    val inlineContent = remember(contentKey, markerSize) {
+        mapOf(
+            LIST_MARKER_INLINE_ID to InlineTextContent(
+                placeholder = Placeholder(
+                    width = markerSize,
+                    height = markerSize,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                ),
+            ) {
+                content()
+            },
+        )
+    }
+    // 外层禁用划词并保持与普通标记一致的单行布局，避免拖选正文时带出占位字符。
+    DisableSelection {
+        Text(
+            modifier = Modifier
+                .widthIn(min = minColumnWidth)
+                .padding(end = 6.dp),
+            text = inlineText,
+            inlineContent = inlineContent,
+            style = bodyStyle,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/** 按嵌套层级绘制实心圆、空心圆与实心圆角方块无序列表圆点，避免不同系统字体符号大小与基线不一。 */
+@Composable
+private fun MarkdownUnorderedBullet(
+    indentLevel: Int,
+    color: Color,
+) {
+    val styleLevel = indentLevel.coerceIn(0, 2)
+    // 通过内联占位让圆点始终与首行字形垂直居中，三层分别采用实心圆、空心圆与圆角方块。
+    MarkdownInlineAlignedMarker(
+        minColumnWidth = LIST_UNORDERED_MARKER_WIDTH,
+        markerSizeFactor = 0.6f,
+        contentKey = styleLevel to color,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            // 半径按占位尺寸比例计算，保证在各系统字体和缩放倍率下视觉大小均衡。
+            val dotRadius = minOf(size.width, size.height) * 0.27f
+            when (styleLevel) {
+                0 -> drawCircle(
+                    color = color,
+                    radius = dotRadius,
+                    center = center,
+                )
+
+                1 -> drawCircle(
+                    color = color,
+                    radius = dotRadius,
+                    center = center,
+                    style = Stroke(width = 1.2.dp.toPx()),
+                )
+
+                else -> {
+                    val side = dotRadius * 1.85f
+                    val corner = side * 0.22f
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(x = center.x - side / 2f, y = center.y - side / 2f),
+                        size = Size(width = side, height = side),
+                        cornerRadius = CornerRadius(x = corner, y = corner),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 只读展示 GFM 任务项的勾选状态，通过行内占位符与正文首行字形垂直居中对齐。 */
+@Composable
+private fun MarkdownTaskCheckbox(
+    checked: Boolean,
+    checkedColor: Color,
+    uncheckedColor: Color,
+) {
+    val tint = if (checked) checkedColor else uncheckedColor
+    // 使用与正文同字号比例的占位复选框，兼顾完成态对比度与只读无障碍播报。
+    MarkdownInlineAlignedMarker(
+        minColumnWidth = LIST_TASK_MIN_MARKER_WIDTH,
+        markerSizeFactor = 1.15f,
+        contentKey = checked to tint,
+    ) {
+        Icon(
+            imageVector = if (checked) {
+                Icons.Rounded.CheckBox
+            } else {
+                Icons.Rounded.CheckBoxOutlineBlank
+            },
+            contentDescription = stringResource(
+                if (checked) R.string.markdown_task_checked else R.string.markdown_task_unchecked,
+            ),
+            tint = tint,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

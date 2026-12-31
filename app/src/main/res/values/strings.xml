@@ -949,6 +949,8 @@
     <string name="prompt_st_imported_with_book">Preset imported · Companion world book created</string>
     <string name="prompt_st_imported_with_book_and_regex">Preset imported · Companion world book created · Regex scripts %1$d</string>
     <string name="markdown_details_default_title">Details</string>
+    <string name="markdown_task_checked">Completed</string>
+    <string name="markdown_task_unchecked">Not completed</string>
     <string name="prompt_hint_main">Fixed at the top and never trimmed. Use for core writing and roleplay rules.</string>
     <string name="prompt_hint_auxiliary">Follows the character card and is trimmed first when space runs low. Use for extra guidance.</string>
     <string name="prompt_hint_post_history">Last after chat history and never trimmed. Has the strongest effect on reply format and strict rules.</string>

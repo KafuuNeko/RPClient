@@ -842,6 +842,8 @@
     <string name="prompt_st_imported_with_book">Vorlage importiert · Begleitendes Weltbuch erstellt</string>
     <string name="prompt_st_imported_with_book_and_regex">Vorlage importiert · Begleitendes Weltbuch erstellt · Regex-Skripte %1$d</string>
     <string name="markdown_details_default_title">Details</string>
+    <string name="markdown_task_checked">Erledigt</string>
+    <string name="markdown_task_unchecked">Nicht erledigt</string>
     <string name="prompt_hint_main">Steht ganz oben und wird nie gekürzt. Für zentrale Schreib- und Rollenspielregeln.</string>
     <string name="prompt_hint_auxiliary">Folgt der Charakterkarte und wird bei Platzmangel zuerst gekürzt. Für ergänzende Hinweise.</string>
     <string name="prompt_hint_post_history">Steht am Ende des Chatverlaufs und wird nie gekürzt. Wirkt am stärksten auf Antwortformat und strikte Vorgaben.</string>

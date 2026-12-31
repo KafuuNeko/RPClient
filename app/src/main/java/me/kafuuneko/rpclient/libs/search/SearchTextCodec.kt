@@ -49,7 +49,12 @@ object SearchTextCodec {
                 is MarkdownBlock.Code -> block.content
                 is MarkdownBlock.Paragraph -> inlineText(block.content)
                 is MarkdownBlock.Heading -> inlineText(block.content)
-                is MarkdownBlock.Quote -> inlineText(block.content)
+                is MarkdownBlock.Quote -> if (block.children.isEmpty()) {
+                    inlineText(block.content)
+                } else {
+                    projectBlocks(block.children)
+                }
+
                 is MarkdownBlock.ListBlock -> block.items.joinToString("\n") { markdownListItem ->
                     inlineText(
                         markdownListItem.content

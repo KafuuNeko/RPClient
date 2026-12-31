@@ -917,6 +917,8 @@
     <string name="prompt_st_imported_with_book">预设已导入 · 已生成配套世界书</string>
     <string name="prompt_st_imported_with_book_and_regex">预设已导入 · 已生成配套世界书 · 正则脚本 %1$d 条</string>
     <string name="markdown_details_default_title">详情</string>
+    <string name="markdown_task_checked">已完成</string>
+    <string name="markdown_task_unchecked">未完成</string>
     <string name="prompt_hint_main">位于顶部系统消息，不随预算裁剪。适合核心写作和角色扮演规则。</string>
     <string name="prompt_hint_auxiliary">位于角色卡之后，上下文满时优先裁剪。适合次要补充说明。</string>
     <string name="prompt_hint_post_history">位于聊天历史最底部，不随预算裁剪。对回复格式和强约束的影响最强。</string>

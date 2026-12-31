@@ -843,6 +843,8 @@
     <string name="prompt_st_imported_with_book">Пресет импортирован · Создана книга мира</string>
     <string name="prompt_st_imported_with_book_and_regex">Пресет импортирован · Создана книга мира · Скрипты Regex %1$d</string>
     <string name="markdown_details_default_title">Подробнее</string>
+    <string name="markdown_task_checked">Выполнено</string>
+    <string name="markdown_task_unchecked">Не выполнено</string>
     <string name="prompt_hint_main">В начале системного сообщения, не обрезается. Для основных правил письма и ролевой игры.</string>
     <string name="prompt_hint_auxiliary">После карточки персонажа, обрезается первым при нехватке места. Для дополнений.</string>
     <string name="prompt_hint_post_history">В конце истории чата, не обрезается. Сильнее всего влияет на формат ответа и строгие ограничения.</string>

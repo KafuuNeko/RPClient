@@ -930,6 +930,8 @@ Thất bại: %2$d</string>
     <string name="prompt_st_imported_with_book">Đã nhập mẫu · Đã tạo sách thế giới kèm theo</string>
     <string name="prompt_st_imported_with_book_and_regex">Đã nhập mẫu · Đã tạo sách thế giới kèm theo · Tập lệnh Regex %1$d</string>
     <string name="markdown_details_default_title">Chi tiết</string>
+    <string name="markdown_task_checked">Đã hoàn thành</string>
+    <string name="markdown_task_unchecked">Chưa hoàn thành</string>
     <string name="prompt_hint_main">Ở đầu thông điệp hệ thống và không bị cắt. Dùng cho quy tắc viết và nhập vai cốt lõi.</string>
     <string name="prompt_hint_auxiliary">Sau thẻ nhân vật và bị cắt trước khi thiếu chỗ. Dùng cho ghi chú bổ sung.</string>
     <string name="prompt_hint_post_history">Ở cuối lịch sử trò chuyện và không bị cắt. Ảnh hưởng mạnh nhất đến định dạng và ràng buộc của câu trả lời.</string>

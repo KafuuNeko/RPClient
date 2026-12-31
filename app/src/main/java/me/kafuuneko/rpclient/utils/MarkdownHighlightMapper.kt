@@ -147,7 +147,14 @@ internal object MarkdownHighlightMapper {
         when (block) {
             is MarkdownBlock.Paragraph -> addText(visibleInlineText(block.content))
             is MarkdownBlock.Heading -> addText(visibleInlineText(block.content))
-            is MarkdownBlock.Quote -> addText(visibleInlineText(block.content))
+            is MarkdownBlock.Quote -> if (block.children.isEmpty()) {
+                addText(visibleInlineText(block.content))
+            } else {
+                block.children.forEachIndexed { index, child ->
+                    collectChunks(child, root, path + index, target)
+                }
+            }
+
             is MarkdownBlock.Code -> addText(block.content)
             is MarkdownBlock.ListBlock -> block.items.forEachIndexed { index, item ->
                 addText(visibleInlineText(item.content), index)

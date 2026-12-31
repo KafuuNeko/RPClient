@@ -842,6 +842,8 @@
     <string name="prompt_st_imported_with_book">Préréglage importé · Livre du monde créé</string>
     <string name="prompt_st_imported_with_book_and_regex">Préréglage importé · Livre du monde créé · Scripts Regex %1$d</string>
     <string name="markdown_details_default_title">Détails</string>
+    <string name="markdown_task_checked">Terminé</string>
+    <string name="markdown_task_unchecked">Non terminé</string>
     <string name="prompt_hint_main">En tête, jamais tronqué. Pour les règles essentielles d’écriture et de jeu de rôle.</string>
     <string name="prompt_hint_auxiliary">Après la fiche du personnage, tronqué en premier si l’espace manque. Pour les précisions secondaires.</string>
     <string name="prompt_hint_post_history">En fin d’historique, jamais tronqué. Influence le plus le format et les contraintes de réponse.</string>

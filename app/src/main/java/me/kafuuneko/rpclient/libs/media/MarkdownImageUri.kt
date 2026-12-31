@@ -188,10 +188,14 @@ object MarkdownImageUri {
                     target
                 )
 
-                is MarkdownBlock.Quote -> collectInlineHashes(
-                    MarkdownParser.parseInline(block.content),
-                    target
-                )
+                is MarkdownBlock.Quote -> if (block.children.isEmpty()) {
+                    collectInlineHashes(
+                        MarkdownParser.parseInline(block.content),
+                        target,
+                    )
+                } else {
+                    collectBlockHashes(block.children, target)
+                }
 
                 is MarkdownBlock.ListBlock -> block.items.forEach { item ->
                     collectInlineHashes(MarkdownParser.parseInline(item.content), target)

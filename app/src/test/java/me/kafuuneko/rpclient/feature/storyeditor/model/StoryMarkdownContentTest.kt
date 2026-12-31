@@ -150,4 +150,26 @@ class StoryMarkdownContentTest {
         assertEquals("first\n\nlast", details.content)
         assertEquals(MarkdownBlock.Paragraph("next"), full.items.last().block)
     }
+
+    /** 长段落中的裸网址与 `<br>` 不被分片切断，长任务列表项只在首段显示复选框。 */
+    @Test
+    fun longStorySlicesPreserveBareUrlsLineBreaksAndTaskCheckbox() {
+        val url = "https://example.org/story"
+        val paragraph = "甲".repeat(2_040) + "<br>" + url + "乙".repeat(30)
+        val preview = StoryMarkdownContent.parse(StoryDraftSnapshot(1L, paragraph)) {}
+        assertEquals(2, preview.items.size)
+        val links = preview.items.flatMap { it.inlineContent.orEmpty() }
+            .filterIsInstance<MarkdownInline.Link>()
+        assertTrue(links.isNotEmpty())
+        assertTrue(links.all { it.url == url })
+
+        val longTask = "- [x] " + "丙".repeat(2_100)
+        val taskPreview = StoryMarkdownContent.parse(StoryDraftSnapshot(1L, longTask)) {}
+        assertEquals(2, taskPreview.items.size)
+        val firstList = taskPreview.items[0].block as MarkdownBlock.ListBlock
+        val secondList = taskPreview.items[1].block as MarkdownBlock.ListBlock
+        assertEquals(true, firstList.items.single().checked)
+        assertEquals(null, secondList.items.single().checked)
+        assertEquals("", secondList.items.single().marker)
+    }
 }

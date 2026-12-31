@@ -840,6 +840,8 @@
     <string name="prompt_st_imported_with_book">프리셋 가져옴 · 연동 월드북 생성됨</string>
     <string name="prompt_st_imported_with_book_and_regex">프리셋 가져옴 · 연동 월드북 생성됨 · 정규식 %1$d개</string>
     <string name="markdown_details_default_title">세부 정보</string>
+    <string name="markdown_task_checked">완료됨</string>
+    <string name="markdown_task_unchecked">완료되지 않음</string>
     <string name="prompt_hint_main">맨 위 시스템 메시지에 위치하며 잘리지 않습니다. 핵심 작문 및 역할극 규칙에 적합합니다.</string>
     <string name="prompt_hint_auxiliary">캐릭터 카드 뒤에 오며 공간이 부족할 때 먼저 잘립니다. 부가 설명에 적합합니다.</string>
     <string name="prompt_hint_post_history">대화 기록 맨 끝에 오며 잘리지 않습니다. 답변 형식과 엄격한 제약에 가장 큰 영향을 줍니다.</string>

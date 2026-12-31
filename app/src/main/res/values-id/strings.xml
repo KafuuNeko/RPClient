@@ -930,6 +930,8 @@ Gagal: %2$d</string>
     <string name="prompt_st_imported_with_book">Preset diimpor · Buku dunia pendamping dibuat</string>
     <string name="prompt_st_imported_with_book_and_regex">Preset diimpor · Buku dunia pendamping dibuat · Skrip Regex %1$d</string>
     <string name="markdown_details_default_title">Detail</string>
+    <string name="markdown_task_checked">Selesai</string>
+    <string name="markdown_task_unchecked">Belum selesai</string>
     <string name="prompt_hint_main">Di bagian teratas dan tidak pernah dipangkas. Untuk aturan utama penulisan dan permainan peran.</string>
     <string name="prompt_hint_auxiliary">Setelah kartu karakter, dipangkas lebih dulu jika ruang terbatas. Untuk catatan tambahan.</string>
     <string name="prompt_hint_post_history">Di akhir riwayat obrolan dan tidak pernah dipangkas. Paling berpengaruh pada format dan batasan jawaban.</string>

@@ -931,6 +931,8 @@ Falhas: %2$d</string>
     <string name="prompt_st_imported_with_book">Predefinição importada · Livro de mundo criado</string>
     <string name="prompt_st_imported_with_book_and_regex">Predefinição importada · Livro de mundo criado · Scripts Regex %1$d</string>
     <string name="markdown_details_default_title">Detalhes</string>
+    <string name="markdown_task_checked">Concluído</string>
+    <string name="markdown_task_unchecked">Não concluído</string>
     <string name="prompt_hint_main">No topo, nunca é cortado. Use para regras centrais de escrita e interpretação.</string>
     <string name="prompt_hint_auxiliary">Após a ficha do personagem, é cortado primeiro se faltar espaço. Use para notas extras.</string>
     <string name="prompt_hint_post_history">No fim do histórico, nunca é cortado. Tem maior influência no formato e nas restrições da resposta.</string>

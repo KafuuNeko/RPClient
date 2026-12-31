@@ -930,6 +930,8 @@
     <string name="prompt_st_imported_with_book">Ajuste importado · Libro del mundo creado</string>
     <string name="prompt_st_imported_with_book_and_regex">Ajuste importado · Libro del mundo creado · Scripts Regex %1$d</string>
     <string name="markdown_details_default_title">Detalles</string>
+    <string name="markdown_task_checked">Completado</string>
+    <string name="markdown_task_unchecked">No completado</string>
     <string name="prompt_hint_main">Va al principio y nunca se recorta. Úsalo para reglas esenciales de escritura y rol.</string>
     <string name="prompt_hint_auxiliary">Va tras la ficha del personaje y se recorta primero si falta espacio. Ideal para notas adicionales.</string>
     <string name="prompt_hint_post_history">Al final del historial, nunca se recorta. Tiene la mayor influencia en el formato y las restricciones de la respuesta.</string>

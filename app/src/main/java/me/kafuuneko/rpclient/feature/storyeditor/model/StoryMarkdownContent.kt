@@ -204,8 +204,13 @@ private fun LocatedMarkdownBlock.toStoryItems(checkCancelled: () -> Unit): List<
     }
 }
 
+/** 长列表项分片后只在首段展示标记与任务复选框，后续分片仅保留缩进。 */
 private fun MarkdownListItem.withText(text: String, first: Boolean): MarkdownListItem =
-    copy(marker = if (first) marker else "", content = text)
+    copy(
+        marker = if (first) marker else "",
+        content = text,
+        checked = checked.takeIf { first },
+    )
 
 private fun MarkdownSourceText.toItems(
     sourceStart: Int,
@@ -217,7 +222,7 @@ private fun MarkdownSourceText.toItems(
     if (text.length <= MAX_ITEM_CHARACTERS && text.count { it == '\n' } < MAX_ITEM_LINES) {
         return listOf(StoryMarkdownItem(block(text, true), sourceStart, sourceEnd, this, fullCode))
     }
-    val inline = if (fullCode == null && text.indexOfAny(INLINE_MARKERS) >= 0) {
+    val inline = if (fullCode == null && text.mayContainInlineMarkdown()) {
         compileStoryInline(this, checkCancelled)
     } else {
         null
@@ -415,7 +420,13 @@ private fun previewSliceEnd(text: String, start: Int): Int {
     return end
 }
 
-private val INLINE_MARKERS = charArrayOf('\\', '*', '_', '`', '~', '[', '!')
+/** 快速判断长文本是否可能包含行内标记、换行标签或裸网址，避免纯文字段落额外构建行内树。 */
+private fun String.mayContainInlineMarkdown(): Boolean =
+    indexOfAny(INLINE_MARKERS) >= 0
+        || contains("://")
+        || contains("www.", ignoreCase = true)
+
+private val INLINE_MARKERS = charArrayOf('\\', '*', '_', '`', '~', '[', '!', '<')
 
 private const val MAX_ITEM_CHARACTERS = 2_048
 private const val MAX_ITEM_LINES = 32
