@@ -261,23 +261,6 @@ class AgentRunRepository(
         AgentExecutionToken(conversation, run.id, fingerprint, epoch)
     }
 
-    /**
-     * 分配低频步骤，协议 requestId 的唯一约束防止重复账本条目。
-     *
-     * @param token 绑定会话与运行版本的执行令牌。
-     * @param kind 本次记账的运行步骤类型。
-     * @param requestId 关联模型请求与步骤记录的标识。
-     * @return 本次追加的步骤主键。
-     */
-    suspend fun appendStep(
-        token: AgentExecutionToken,
-        kind: String,
-        requestId: String? = null
-    ): Long = mDatabase.withTransaction {
-        checkAuthorized(token)
-        insertStep(token.runId, kind, requestId)
-    }
-
     /** 在调用方的授权事务内分配序号，将预估成本与步骤一并写入。 */
     private suspend fun insertStep(
         runId: String,
@@ -433,9 +416,8 @@ class AgentRunRepository(
     }
 
     /**
-     * 保存结果引用并原子执行本地变更；文件载荷必须由调用方在事务外预先发布。
+     * 在事务外加密结果与提案，在同一短事务中持久化检查点和调用状态。
      *
-     * @param commit 仅执行短时本地数据库操作，禁止网络、文件 IO、等待和长计算。
      * @param token 绑定会话与运行版本的执行令牌。
      * @param invocationId 本次工具调用的唯一标识。
      * @param definition 派发前需要复核的工具契约。
@@ -454,7 +436,6 @@ class AgentRunRepository(
         writeDisposition: String?,
         awaitingKind: String? = null,
         displaySummary: String? = null,
-        commit: suspend () -> Unit = {},
     ) {
         val checkpoint = CheckpointCipher.seal(token.runId, invocationId, payload)
         mDatabase.withTransaction {
@@ -471,9 +452,8 @@ class AgentRunRepository(
                     ToolInvocationState.AwaitingUser
                 )
             ) { "Invalid tool completion state" }
-            // 处理器写入与完成标记同一事务，取消或冲突时整批回滚。
+            // 调用完成后必须能够回放同一份提案，任一写入失败时整批回滚。
             mDao.saveCheckpoint(checkpoint)
-            commit()
             // 恢复确认时若源版本已变，准备阶段即被拒绝，不会再进入正文的提案循环。
             val confirmationConflict = definition.writesMemory && invocation.confirmationGranted &&
                 state == ToolInvocationState.Failed &&
@@ -528,30 +508,6 @@ class AgentRunRepository(
                 state = ToolInvocationState.UnknownOutcome
             )
         )
-    }
-
-    /**
-     * 在同一短事务执行消息/状态提交并推进运行自身的历史时钟。
-     *
-     * @param commit 已清洗、已计量的数据库变更，禁止网络及文件 IO。
-     * @param token 绑定会话与运行版本的执行令牌。
-     * @return 提交后的新令牌，群聊下一成员必须使用此令牌。
-     */
-    suspend fun commitAuthorized(
-        token: AgentExecutionToken,
-        commit: suspend () -> Unit
-    ): AgentExecutionToken = mDatabase.withTransaction {
-        checkAuthorized(token, verifyHistory = true)
-        // 本次提交自身触发的历史时钟变更要回写给后续角色运行。
-        commit()
-        val historyFingerprint = fingerprint(token.conversation)
-        mDao.updateRun(
-            requireNotNull(mDao.run(token.runId)).copy(
-                historyFingerprint = historyFingerprint,
-                updatedAt = System.currentTimeMillis()
-            )
-        )
-        token.copy(historyFingerprint = historyFingerprint)
     }
 
     /**
@@ -678,19 +634,6 @@ class AgentRunRepository(
                         mDao.interrupt(run, AgentRunState.Expired)
                 }
             }
-        }
-
-    /**
-     * 完成或失败收尾并释放会话归属。
-     *
-     * @param token 绑定会话与运行版本的执行令牌。
-     * @param state 目标运行状态。
-     */
-    suspend fun finish(token: AgentExecutionToken, state: AgentRunState) =
-        mDatabase.withTransaction {
-            require(state.isTerminal) { "Expected terminal agent state" }
-            val run = checkAuthorized(token)
-            mDao.interrupt(run, state)
         }
 
     /**

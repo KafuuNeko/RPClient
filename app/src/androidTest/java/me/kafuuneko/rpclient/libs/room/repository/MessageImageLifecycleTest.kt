@@ -277,7 +277,11 @@ class MessageImageLifecycleTest {
         assertNotNull(files.getFile(characterAvatar))
 
         // 删除角色先释放其 UUID；最后清空第二个人设才回收原图。
-        characters.deleteCharacter(characterId)
+        characters.deleteCharactersWithSessions(
+            listOf(characterId),
+            chatsConfirmed = true,
+            lorebookId = null
+        )
         assertNull(files.getFileEntity(characterAvatar))
         assertEquals(1, database.getFileDao().countByHash(hash))
         files.withFileLease(secondAvatar) { file ->
@@ -822,7 +826,14 @@ class MessageImageLifecycleTest {
         )
         assertEquals(single.key.messageId, kept.key.messageId)
         val c = prepared("remove")
-        val removed = group.createUserMessageWithImages(
+        val replyId = group.createMessage(
+            sessionId = groupId,
+            source = GroupChatMessage.Source.Character,
+            content = "Reply to regenerate",
+            speakerCharacterId = characterId,
+            speakerNameSnapshot = "Character",
+        )
+        group.createUserMessageWithImages(
             groupId,
             "",
             listOf(MessageImageInput.Prepared(c)),
@@ -845,7 +856,9 @@ class MessageImageLifecycleTest {
             "user"
         )
         // 按会话截断后，再走角色级联删除验证两种类型隔离。
-        group.deleteMessagesFrom(removed.key.messageId)
+        val reply = requireNotNull(group.getMessageById(replyId))
+        val version = requireNotNull(group.regenerationVersion(reply))
+        group.commitRegeneration(reply, version) { truncate -> truncate() }
         assertNull(files.getFileEntity(c.file.uuid))
         assertNotNull(files.getFileEntity(d.file.uuid))
 
@@ -854,13 +867,26 @@ class MessageImageLifecycleTest {
         )
         val selected = listOf(unlinkedId, characterId)
         // 即使先选中的是无对话角色，未确认时也必须保留整个批次及单聊附件。
-        assertFalse(characters.deleteCharacters(ids = selected, chatsConfirmed = false))
+        assertNull(
+            characters.deleteCharactersWithSessions(
+                ids = selected,
+                chatsConfirmed = false,
+                lorebookId = null
+            )
+        )
         assertNotNull(characters.getCharacterById(unlinkedId))
         assertNotNull(characters.getCharacterById(characterId))
         assertNotNull(database.getChatSessionDao().getSessionById(sessionId))
         assertNotNull(files.getFileEntity(a.file.uuid))
 
-        assertTrue(characters.deleteCharacters(ids = selected, chatsConfirmed = true))
+        assertEquals(
+            listOf(sessionId),
+            characters.deleteCharactersWithSessions(
+                ids = selected,
+                chatsConfirmed = true,
+                lorebookId = null
+            )
+        )
         assertNull(characters.getCharacterById(unlinkedId))
         assertNull(characters.getCharacterById(characterId))
         assertNull(database.getChatSessionDao().getSessionById(sessionId))
@@ -891,8 +917,8 @@ class MessageImageLifecycleTest {
 
         // 该角色没有单聊，群聊成员关系仍应阻止未确认的删除。
         val ids = listOf(memberId)
-        assertFalse(
-            characters.deleteCharacters(
+        assertNull(
+            characters.deleteCharactersWithSessions(
                 ids = ids,
                 chatsConfirmed = false,
                 lorebookId = lorebookId
@@ -903,8 +929,9 @@ class MessageImageLifecycleTest {
         assertEquals(memberId, members.getMembers(groupId).single().characterId)
 
         // 允许删除角色和世界书后，群聊会话仍然保留。
-        assertTrue(
-            characters.deleteCharacters(
+        assertEquals(
+            emptyList<Long>(),
+            characters.deleteCharactersWithSessions(
                 ids = ids,
                 chatsConfirmed = true,
                 lorebookId = lorebookId

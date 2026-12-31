@@ -450,7 +450,7 @@ class ToolArchitectureTest {
             listOf(readTool(definition().copy(description = "version/$version")))
         }, mConfigurationVersion = { version })
         registry.refresh()
-        val old = registry.available(setOf("test")).single()
+        val old = registry.available { it.toolId == "test" }.single()
         repeat(10) { registry.refresh() }
         assertEquals(1, loads)
 
@@ -646,10 +646,7 @@ class ToolArchitectureTest {
         listOf("kind", "description", "enabled", "mapping", "connectionId").forEach { key ->
             val malformed = base.deepCopy().apply { add(key, JsonArray()) }
             assertThrows(ToolConfigValidationException::class.java) {
-                ToolConfigCodec.readTool(
-                    malformed,
-                    id
-                )
+                ToolConfigCodec.toolDraft(malformed, id)
             }
         }
         assertThrows(ToolPreparationException::class.java) {

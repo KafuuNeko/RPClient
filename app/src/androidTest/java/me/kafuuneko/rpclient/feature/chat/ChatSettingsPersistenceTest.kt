@@ -25,6 +25,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
@@ -82,7 +83,8 @@ class ChatSettingsPersistenceTest {
     /** 删除本测试创建的角色及关联会话。 */
     @After
     fun tearDown() = runBlocking {
-        if (mCharacterId != 0L) mCharacters.deleteCharacter(mCharacterId)
+        if (mCharacterId != 0L) GlobalContext.get().get<AgentDataLifecycle>()
+            .deleteCharacters(listOf(mCharacterId), chatsConfirmed = true)
     }
 
     /** 返回确认、取消与放弃不丢草稿，保存标题不应固化角色备注继承。 */

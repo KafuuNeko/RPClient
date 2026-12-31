@@ -230,7 +230,10 @@ class MarkdownImageUriAndLayoutTest {
         val codeHash = "b".repeat(64)
         val source =
             "<details><details>![img](rpclient://image/$hash)\n```\n![](rpclient://image/$codeHash)\n```\n</details></details>"
-        assertEquals(setOf(hash), MarkdownImageUri.extractReferencedLocalHashes(source))
+        assertEquals(
+            setOf(hash),
+            MarkdownImageUri.extractReferencedLocalHashes(listOf(MessageContentPart.Text(source)))
+        )
     }
 
     /** 表头和嵌套样式中的图片参与附件去重，行内代码、截掉的列与分段文本保留附件。 */
@@ -246,10 +249,11 @@ class MarkdownImageUriAndLayoutTest {
         // 进入分段模式后整张表格仅展示替代文字，附件区接管所有本地图片。
         assertEquals(
             setOf(headerHash, bodyHash),
-            MarkdownImageUri.extractReferencedLocalHashes(header + body),
+            MarkdownImageUri.extractReferencedLocalHashes(listOf(MessageContentPart.Text(header + body))),
         )
         val longTable = header + body + "\n|" + "甲".repeat(70_000) + "|"
-        assertTrue(MarkdownImageUri.extractReferencedLocalHashes(longTable).isEmpty())
+        val segmented = listOf(MessageContentPart.Text(longTable))
+        assertTrue(MarkdownImageUri.extractReferencedLocalHashes(segmented).isEmpty())
     }
 
     /** 网格按真实图片数量限制加载，行内代码和转义的图片语法不占用额度。 */
@@ -260,7 +264,12 @@ class MarkdownImageUriAndLayoutTest {
         val header = "|图片|示例|\n|---|---|\n"
         val row = "|**$image**|`$image` \\$image|\n"
         val table = header + row.repeat(24)
-        assertEquals(setOf(hash), MarkdownImageUri.extractReferencedLocalHashes(table))
-        assertTrue(MarkdownImageUri.extractReferencedLocalHashes(table + row).isEmpty())
+        assertEquals(
+            setOf(hash),
+            MarkdownImageUri.extractReferencedLocalHashes(listOf(MessageContentPart.Text(table)))
+        )
+        // 超出图片额度后整表回退到文本展示，原附件需要保留。
+        val overflow = listOf(MessageContentPart.Text(table + row))
+        assertTrue(MarkdownImageUri.extractReferencedLocalHashes(overflow).isEmpty())
     }
 }

@@ -8,7 +8,6 @@ import me.kafuuneko.rpclient.libs.regex.RegexGroupInfo
 import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import me.kafuuneko.rpclient.libs.regex.RegexPlacement
 import me.kafuuneko.rpclient.libs.regex.RegexScript
-import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
 import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
 import me.kafuuneko.rpclient.libs.regex.RegexSettings
 import me.kafuuneko.rpclient.libs.regex.RegexSkip
@@ -307,11 +306,4 @@ sealed class RegexScriptDialogState {
 
 /** 只有明确进入某个组时才具备直接写入脚本的目标。 */
 internal fun RegexScriptUiState.Normal.targetOrNull(): RegexScriptTarget? =
-    group?.id?.let(::scriptTarget)
-
-/** 根据组主键构造仓库写入目标，0 唯一表示虚拟全局组。 */
-internal fun scriptTarget(id: Long): RegexScriptTarget = if (id == 0L) {
-    RegexScriptTarget(RegexScriptScope.Global)
-} else {
-    RegexScriptTarget(RegexScriptScope.Manual, groupId = id)
-}
+    group?.id?.let(::RegexScriptTarget)

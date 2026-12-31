@@ -800,10 +800,8 @@ class MemoryRepositoryTest {
     fun lateSummaryIdRemapsEvidenceWithoutExpandingBranchBoundary(): Unit = runBlocking {
         val target = MemoryTarget.Chat(mSession)
         val conversation = ConversationRef.Single(mSession)
-        val scenes = SceneStateRepository(
-            mDatabase,
-            AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
-        )
+        val runs = AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
+        val scenes = SceneStateRepository(mDatabase, runs)
         val first = message("first scene")
         val future = message("future scene")
         mChat.saveSummary(mSession, "early summary", first)
@@ -821,18 +819,21 @@ class MemoryRepositoryTest {
             1,
             listOf(chatEvidence(future, "future scene"))
         )
-        scenes.update(
-            conversation,
-            0,
-            listOf(SceneStateChange(listOf("location"), JsonPrimitive("early"))),
-            first
-        )
-        scenes.update(
-            conversation,
-            1,
-            listOf(SceneStateChange(listOf("location"), JsonPrimitive("future"))),
-            future
-        )
+        mDatabase.withTransaction {
+            runs.ensureConversationState(conversation)
+            scenes.applyAgentProposal(
+                conversation,
+                0,
+                listOf(SceneStateChange(listOf("location"), JsonPrimitive("early"))),
+                first
+            )
+            scenes.applyAgentProposal(
+                conversation,
+                1,
+                listOf(SceneStateChange(listOf("location"), JsonPrimitive("future"))),
+                future
+            )
+        }
         val branch = mChat.createBranchSession(mSession, first, "Early branch")
         val branchTarget = MemoryTarget.Chat(branch)
         val copied = mMemory.observeEntries(branchTarget).first().single()

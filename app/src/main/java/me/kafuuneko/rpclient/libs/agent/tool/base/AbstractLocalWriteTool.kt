@@ -7,7 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.EffectiveToolConfig
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
 
-/** 本地写入规划值；commit 只能在执行器或最终回复的授权短事务内执行。 */
+/** 本地写入计划只提供预览与提案，领域处理器在最终回复的授权事务内提交。 */
 data class LocalChangePlan(
     val result: ToolResult.Success,
     val confirmation: ToolResult.AwaitingUser? = null,

@@ -34,8 +34,8 @@ data class AgentToolDefinition(
     override val isLocalRead: Boolean get() = effect == ToolEffect.ReadOnly && !external
 }
 
-/** 写入结果必须区分待正文核验的提案与已持久化事实。 */
-enum class ToolWriteDisposition { Proposed, Committed }
+/** 工具交换只记录暂存状态，最终裁决随正文提交。 */
+enum class ToolWriteDisposition { Proposed }
 
 /**
  * 工具执行结果，只进入工具交换链及本机检查点。
@@ -79,7 +79,7 @@ internal fun ToolResult.isWriteOutcomeUnknown(): Boolean =
 
 /**
  * 准备阶段与副作用阶段分开，支持结果先落检查点后短事务提交。
- * - 本地写入的 commit 只能访问本地事务数据，禁止网络、文件 IO 或长计算。
+ * - 本地写入只暂存提案，由对应领域处理器随最终正文提交。
  * - 读取和外部请求在事务外执行，随机结果与外部写入未决时禁止自动重试。
  */
 sealed interface ToolAction {
@@ -93,8 +93,7 @@ sealed interface ToolAction {
     class LocalWrite(
         val result: ToolResult.Success,
         val confirmation: ToolResult.AwaitingUser? = null,
-        val stagedProposal: LocalProposal? = null,
-        val commit: suspend () -> Unit = {},
+        val stagedProposal: LocalProposal,
     ) : ToolAction
 
     class ExternalWrite(

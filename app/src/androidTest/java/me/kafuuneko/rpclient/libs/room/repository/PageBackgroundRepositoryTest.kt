@@ -446,7 +446,11 @@ class PageBackgroundRepositoryTest {
             general.copy(fileUuid = portrait.file.uuid),
             backgrounds.observeCharacterContent(id).first(),
         )
-        characters.deleteCharacter(id)
+        characters.deleteCharactersWithSessions(
+            listOf(id),
+            chatsConfirmed = true,
+            lorebookId = null
+        )
         assertNull(files.getFileEntity(portrait.file.uuid))
         assertEquals(common.file.uuid, backgrounds.observeChat(id).first().fileUuid)
         assertEquals(general, backgrounds.observeCharacterContent(id).first())

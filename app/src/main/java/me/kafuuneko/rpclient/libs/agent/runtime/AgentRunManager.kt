@@ -123,7 +123,7 @@ class AgentRunManager(
      * @param input 生成入口采集的本轮输入快照。
      * @return 完成时使用的运行计划。
      */
-    suspend fun run(input: AgentTurnInput): AgentTurnPlan =
+    internal suspend fun run(input: AgentTurnInput): AgentTurnPlan =
         startConversation(input.conversation) { runTurn(input) }.await()
 
     /** 在已取得会话租约的任务内执行一个发言角色。 */
@@ -162,7 +162,7 @@ class AgentRunManager(
      * @param publishToGroup 是否将回答写入群聊历史。
      * @return 续跑完成时实际使用的计划。
      */
-    suspend fun resume(
+    internal suspend fun resume(
         conversation: ConversationRef,
         answer: String,
         confirmed: Boolean,
@@ -421,7 +421,7 @@ class AgentRunManager(
      * @param conversation 当前单聊或群聊的唯一标识。
      * @return 通过恢复检查的运行快照。
      */
-    suspend fun load(conversation: ConversationRef): AgentRuntimeCheckpoint {
+    internal suspend fun load(conversation: ConversationRef): AgentRuntimeCheckpoint {
         val run = mRuns.active(conversation) ?: throw AgentRuntimeException("run_missing")
         val payload =
             mRuns.readCheckpoint(run.id) ?: throw AgentRuntimeException("checkpoint_missing")

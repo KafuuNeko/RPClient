@@ -199,28 +199,6 @@ object HttpToolResultCodec {
         status?.let { target.addProperty("httpStatus", it) }
     }
 
-    /**
-     * 将已净化网页正文按字符分页，避免代理对截断 JSON 进行二次容错。
-     *
-     * @param text 已净化且不参与宏展开的正文。
-     * @param offset 本地页偏移，首屏为零。
-     * @return 有界正文页及下一页游标。
-     */
-    fun text(text: String, offset: Int): ToolResult {
-        if (offset < 0 || offset > text.length) return ToolResult.RecoverableError(ToolErrorCode.HTTP_INVALID_CURSOR)
-        var end = minOf(text.length, offset + 7600)
-        if (end < text.length && end > offset && text[end - 1].isHighSurrogate()) end--
-        val data = untrusted().apply {
-            addProperty("text", text.substring(offset, end))
-            if (end < text.length) addProperty("nextPageOffset", end)
-        }
-        return ToolResult.Success(
-            data,
-            textOffset = offset,
-            truncated = end < text.length,
-            nextCursor = end.toString().takeIf { end < text.length })
-    }
-
     /** 解码后逐层检查远端对象的键和值，避免 JSON 转义打断匹配。 */
     private fun JsonElement.containsSecret(secret: String): Boolean = when {
         isJsonArray -> asJsonArray.any { it.containsSecret(secret) }

@@ -42,7 +42,7 @@ class PromptPresetMigrationTest {
                         "Imported", "kept", mapOf("main" to "", "future_key" to "  future\n")
                     )
                 )
-                val imported = repository.importPreset(json)
+                val imported = repository.importPreset(PromptPresetCodec.decode(json))
                 assertEquals(active, repository.getActiveSnapshot().presetId)
                 assertEquals("", repository.getDetail(imported).snapshot.mainPrompt)
                 assertEquals(
@@ -52,7 +52,7 @@ class PromptPresetMigrationTest {
                 // 注入真实 SQLite 写入故障，确认新元数据不会成为孤立的半成品。
                 val sql = database.openHelper.writableDatabase
                 sql.execSQL("CREATE TRIGGER reject_portable BEFORE INSERT ON prompt_preset_entries BEGIN SELECT RAISE(ABORT, 'fixture'); END")
-                assertTrue(runCatching { repository.importPreset(json) }.isFailure)
+                assertTrue(runCatching { repository.importPreset(PromptPresetCodec.decode(json)) }.isFailure)
                 sql.query("SELECT COUNT(*) FROM prompt_presets").use {
                     it.moveToFirst()
                     assertEquals(2, it.getInt(0))

@@ -380,13 +380,14 @@ class MultimodalImageIntegrationTest {
         var settings = ImageSendSettings(ImageSendMode.Original)
         val runtime = MessageImageRuntime(context, files) { settings }
         val prepared = runtime.prepare("settings", Uri.fromFile(original))
-        val saved = runtime.submit(listOf(MessageImageInput.Prepared(prepared))) { items ->
-            chat.createUserMessageWithImages(
-                sessionId,
-                "",
-                items.filterIsInstance<MessageImageInput.Prepared>()
-            )
-        }
+        val saved =
+            runtime.submitWithHashMap(listOf(MessageImageInput.Prepared(prepared))) { items, _ ->
+                chat.createUserMessageWithImages(
+                    sessionId,
+                    "",
+                    items.filterIsInstance<MessageImageInput.Prepared>()
+                )
+            }
         val reference = runtime
             .references(listOf(saved))
             .getValue(saved.key.messageId)
@@ -413,13 +414,14 @@ class MultimodalImageIntegrationTest {
                 .single(),
         )
         val next = runtime.prepare("settings", Uri.fromFile(original))
-        val compressed = runtime.submit(listOf(MessageImageInput.Prepared(next))) { items ->
-            chat.createUserMessageWithImages(
-                sessionId,
-                "",
-                items.filterIsInstance<MessageImageInput.Prepared>()
-            )
-        }
+        val compressed =
+            runtime.submitWithHashMap(listOf(MessageImageInput.Prepared(next))) { items, _ ->
+                chat.createUserMessageWithImages(
+                    sessionId,
+                    "",
+                    items.filterIsInstance<MessageImageInput.Prepared>()
+                )
+            }
         val custom = runtime
             .references(listOf(compressed))
             .getValue(compressed.key.messageId)
@@ -469,7 +471,7 @@ class MultimodalImageIntegrationTest {
         assertEquals(1, coordinator.state.draft.size)
         // 选图不预生成发送文件；失败不能创建空消息或丢失用户草稿。
         val failure = runCatching {
-            coordinator.submit { items ->
+            coordinator.submitWithRewrites { items, _ ->
                 chat.createUserMessageWithImages(
                     sessionId = sessionId,
                     content = "",
@@ -487,7 +489,7 @@ class MultimodalImageIntegrationTest {
             maxWidth = 1024,
             maxHeight = 1024
         )
-        val saved = coordinator.submit { items ->
+        val saved = coordinator.submitWithRewrites { items, _ ->
             chat.createUserMessageWithImages(
                 sessionId,
                 "",
@@ -538,7 +540,7 @@ class MultimodalImageIntegrationTest {
             )
         }
         val inputs = listOf(first, second).map(MessageImageInput::Prepared)
-        val saved = runtime.submit(inputs) { items ->
+        val saved = runtime.submitWithHashMap(inputs) { items, _ ->
             chat.createUserMessageWithImages(
                 sessionId,
                 "",
@@ -558,7 +560,12 @@ class MultimodalImageIntegrationTest {
         var committed = false
         assertTrue(
             runCatching {
-                runtime.submit(listOf(good, bad).map(MessageImageInput::Prepared)) {
+                runtime.submitWithHashMap(
+                    listOf(
+                        good,
+                        bad
+                    ).map(MessageImageInput::Prepared)
+                ) { _, _ ->
                     committed = true
                 }
             }.isFailure,
@@ -621,7 +628,7 @@ class MultimodalImageIntegrationTest {
                 )
             )
         )
-        val saved = coordinator.submit { items ->
+        val saved = coordinator.submitWithRewrites { items, _ ->
             chat.createUserMessageWithImages(
                 sessionId,
                 "old",
@@ -652,7 +659,7 @@ class MultimodalImageIntegrationTest {
         )
         assertTrue(
             runCatching {
-                coordinator.submit(editing = true) { items ->
+                coordinator.submitWithRewrites(editing = true) { items, _ ->
                     chat.editMessageWithImages(
                         sessionId = sessionId,
                         messageId = saved.key.messageId,
@@ -677,7 +684,7 @@ class MultimodalImageIntegrationTest {
                 .map { file -> file.name }
                 .toSet(),
         )
-        val edited = coordinator.submit(editing = true) { items ->
+        val edited = coordinator.submitWithRewrites(editing = true) { items, _ ->
             chat.editMessageWithImages(sessionId, saved.key.messageId, "new", items)
         }
         assertFalse(removed.exists())

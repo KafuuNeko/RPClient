@@ -256,20 +256,6 @@ class MessageImageRuntime(
     }
 
     /**
-     * 为发送和编辑保存统一处理新增附件；已有附件保持不变。
-     * - 图片处理可取消且在事务外完成；提交失败只释放处理结果，保留源草稿供重试。
-     * - 提交与成功收尾不可中断，避免数据库已提交却仍把原草稿当作待发送图片。
-     *
-     * @param inputs 本次冻结的有序附件列表。
-     * @param commit 接收最终附件并原子提交消息的操作，不应包含网络请求。
-     * @return 提交结果。
-     */
-    suspend fun <T> submit(
-        inputs: List<MessageImageInput>,
-        commit: suspend (List<MessageImageInput>) -> T,
-    ): T = submitWithHashMap(inputs) { finalInputs, _ -> commit(finalInputs) }
-
-    /**
      * 为发送和编辑保存统一处理新增附件，并向提交回调提供「暂存原哈希 → 最终入库哈希」改写表。
      *
      * - 用户在草稿或新增编辑态长按插入的引用携带压缩前的暂存哈希；

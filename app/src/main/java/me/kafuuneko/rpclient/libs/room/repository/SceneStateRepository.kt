@@ -2,7 +2,6 @@ package me.kafuuneko.rpclient.libs.room.repository
 
 import java.util.TreeMap
 import androidx.room.withTransaction
-import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateCodec
@@ -41,43 +40,12 @@ class SceneStateRepository(
         mDao.revisions(conversation.key)
 
     /**
-     * 应用有界增量；用户编辑撤销当前运行，Agent 编辑必须持有有效执行令牌。
-     *
-     * @param effectiveAfterMessageId 已提交的生效消息；0 表示会话起点。
-     * @param conversation 当前单聊或群聊的唯一标识。
-     * @param expectedRevision 发起操作时读取的修订号，用于拒绝过期写入。
-     * @param changes 按顺序应用的剧情状态变更。
-     * @param token 绑定会话与运行版本的执行令牌。
-     * @return 提交后的剧情状态快照。
+     * 在正文提案事务中复核版本与生效边界，避免覆盖同轮之前的剧情变更。
+     * @param conversation 持有剧情状态的会话。
+     * @param expectedRevision 提案基于的修订号。
+     * @param changes 本次已验证的剧情增量。
+     * @param boundary 剧情生效的消息主键，会话起点使用零。
      */
-    suspend fun update(
-        conversation: ConversationRef,
-        expectedRevision: Long,
-        changes: List<SceneStateChange>,
-        effectiveAfterMessageId: Long,
-        token: AgentExecutionToken? = null,
-    ): SceneState {
-        val current = get(conversation)
-        val json = SceneStateCodec.apply(current.stateJson, changes)
-        var result: SceneState? = null
-        val commit: suspend () -> Unit = {
-            val latest = get(conversation)
-            check(latest.revision == expectedRevision && latest == current) { "Scene revision conflict" }
-            validateBoundary(conversation, effectiveAfterMessageId)
-            val previousBoundary =
-                mDao.revisions(conversation.key).lastOrNull()?.effectiveAfterMessageId ?: 0
-            check(effectiveAfterMessageId >= previousBoundary) { "Scene boundary cannot move backwards" }
-            result = append(latest, json, effectiveAfterMessageId)
-        }
-        // JSON 转换与校验先在事务外执行，事务只复核版本和持久化。
-        if (token != null) {
-            require(token.conversation == conversation) { "Invalid scene execution owner" }
-            mRuns.commitAuthorized(token, commit)
-        } else mDatabase.withTransaction { mRuns.revoke(conversation); commit() }
-        return requireNotNull(result)
-    }
-
-    /** 仅供已获执行器或正文提交事务授权的内置工具调用，不另行撤权或嵌套校验旧历史时钟。 */
     internal suspend fun applyAgentProposal(
         conversation: ConversationRef,
         expectedRevision: Long,

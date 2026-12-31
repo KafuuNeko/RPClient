@@ -23,6 +23,7 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.agent.runtime.ConversationGenerationActivityRegistry
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.room.AppDatabase
@@ -31,7 +32,6 @@ import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
-import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
@@ -53,7 +53,7 @@ class ChatSettingsRecoveryTest {
     private val mDatabase = mKoin.get<AppDatabase>()
     private val mChats = mKoin.get<ChatRepository>()
     private val mGroups = mKoin.get<GroupChatRepository>()
-    private val mCharacters = mKoin.get<CharacterRepository>()
+    private val mLifecycle = mKoin.get<AgentDataLifecycle>()
     private val mPersonas = mKoin.get<UserPersonaRepository>()
     private val mCharacterIds = mutableListOf<Long>()
     private val mPersonaIds = mutableListOf<Long>()
@@ -88,7 +88,7 @@ class ChatSettingsRecoveryTest {
         mPersonas.select(mOriginalDefault)
         mChatIds.forEach { mChats.deleteSession(it) }
         mGroupIds.forEach { mGroups.deleteSession(it) }
-        mCharacterIds.forEach { mCharacters.deleteCharacter(it) }
+        mLifecycle.deleteCharacters(mCharacterIds.toList(), chatsConfirmed = true)
         mPersonaIds.forEach { mPersonas.deleteTestPersona(it) }
     }
 
@@ -260,7 +260,8 @@ class ChatSettingsRecoveryTest {
             withTimeout(15_000) {
                 states.first { candidateId in (it.dialogState as? GroupChatDialogState.AddMembers)?.selectedCharacterIds.orEmpty() }
             }
-            mCharacters.deleteCharacter(candidateId)
+            // 选中之后再删除候选角色，复现成员确认时的外键冲突。
+            mLifecycle.deleteCharacters(listOf(candidateId), chatsConfirmed = true)
             val notification = async(start = CoroutineStart.UNDISPATCHED) {
                 withTimeout(15_000) { vm.viewEventFlow.first() }
             }

@@ -23,6 +23,7 @@ import me.kafuuneko.rpclient.libs.llm.tool.functionDefinition
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.utils.jsonArray
 import me.kafuuneko.rpclient.utils.jsonObject
 import org.jsoup.Jsoup
@@ -426,12 +427,12 @@ class WebToolsTest {
         assertTrue(missing is ToolResult.RecoverableError)
         // 保存时即拒绝会自动重放的 POST 绑定，手动来源仍需走正常确认。
         val mapping = HttpToolConfigCodec.mapping(preset.mappingJson)
+        val schema = ToolSchemaCodec.decode(preset.parametersJson)
         assertThrows(IllegalArgumentException::class.java) {
-            ToolConfigCodec.validateBindings(preset, ToolHttpMethod.Post)
+            ToolConfigCodec.validateBindings(schema, mapping, ToolHttpMethod.Post)
         }
-        val manual =
-            preset.copy(mappingJson = HttpToolConfigCodec.encode(mapping.copy(searchMode = SearchMode.Manual)))
-        ToolConfigCodec.validateBindings(manual, ToolHttpMethod.Post)
+        val manual = mapping.copy(searchMode = SearchMode.Manual)
+        ToolConfigCodec.validateBindings(schema, manual, ToolHttpMethod.Post)
     }
 
     /** 续页从上游实际消费的位置开始，过滤掉的条目也占用偏移。 */

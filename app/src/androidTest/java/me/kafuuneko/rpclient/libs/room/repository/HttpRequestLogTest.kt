@@ -35,6 +35,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -91,7 +92,10 @@ class HttpRequestLogTest {
             assertEquals(2, server.requests.size)
             val rows = mLogs.page(Long.MAX_VALUE, 10)
             assertEquals(listOf(503, 503), rows.map { it.status })
-            assertEquals("busy", mLogs.detail(rows.last().id, true, 0).body)
+            assertEquals(
+                "busy",
+                mLogs.preview(rows.last().id, response = true, maxChars = 8192).body
+            )
         }
     }
 
@@ -148,11 +152,17 @@ class HttpRequestLogTest {
             val rows = mLogs.page(Long.MAX_VALUE, 10)
             assertEquals(3, rows.size)
             assertTrue(rows.last().url.endsWith("q=hello&key=fixture-key"))
-            assertEquals("echo fixture-key", mLogs.detail(rows.last().id, true, 0).body)
-            val discovery = mLogs.detail(rows[1].id, false, 0)
-            assertTrue(discovery.head.contains("Bearer fixture-key"))
+            assertEquals(
+                "echo fixture-key",
+                mLogs.preview(rows.last().id, response = true, maxChars = 8192).body
+            )
+            val discovery = mLogs.preview(rows[1].id, response = false, maxChars = 8192)
+            assertTrue(discovery.log.requestHeaders.contains("Bearer fixture-key"))
             assertEquals(server.requests[2].body, discovery.body)
-            assertEquals(vector, mLogs.detail(rows.first().id, true, 0).body)
+            assertEquals(
+                vector,
+                mLogs.preview(rows.first().id, response = true, maxChars = 8192).body
+            )
             assertTrue(mDatabase.getLLMRequestLogDao().getLogOverviews(32, 10).isEmpty())
         }
     }
@@ -170,7 +180,8 @@ class HttpRequestLogTest {
             )
             LLMClientFactory(mClient, modelLogs).create(provider).generate("hello")
             val id = mLogs.page(Long.MAX_VALUE, 10).single().id
-            assertEquals(raw, mLogs.detail(id, true, 0).body)
+            assertEquals(raw, mLogs.preview(id, response = true, maxChars = 8192).body)
+            // 清除传输日志后，模型请求的独立预览必须仍可读取。
             mLogs.clear()
             assertTrue(mLogs.page(Long.MAX_VALUE, 10).isEmpty())
             assertEquals(raw, modelLogs.getLogOverviews(200, 10).single().responsePreview)
@@ -198,7 +209,7 @@ class HttpRequestLogTest {
             }
             val row = mLogs.page(Long.MAX_VALUE, 10).single()
             assertNotNull(row.durationMillis)
-            assertEquals(first + last, mLogs.detail(row.id, true, 0).body)
+            assertEquals(first + last, mLogs.preview(row.id, response = true, maxChars = 8192).body)
         }
     }
 
@@ -216,18 +227,22 @@ class HttpRequestLogTest {
                 Request.Builder().url(server.baseUrl).post("{}".toRequestBody()).build()
             )
             call.execute().use { response ->
+                // 服务端保持连接，在主动取消前就应能查看已消费的片段。
                 assertEquals("data: first", response.body!!.source().readUtf8Line())
                 val id = mLogs.page(Long.MAX_VALUE, 10).single().id
-                assertTrue(mLogs.detail(id, true, 0).body.isNotEmpty())
+                assertTrue(mLogs.preview(id, response = true, maxChars = 8192).body.isNotEmpty())
                 call.cancel()
             }
             val row = mLogs.page(Long.MAX_VALUE, 10).single()
             assertTrue(row.failed)
-            assertEquals("data: first\n\n", mLogs.detail(row.id, true, 0).body)
+            assertEquals(
+                "data: first\n\n",
+                mLogs.preview(row.id, response = true, maxChars = 8192).body
+            )
         }
     }
 
-    /** 大正文跨越存储块和查看分页边界，保留代理对、重复认证头及原始编码内容。 */
+    /** 大正文跨越存储块和预览边界，保留代理对、重复认证头及原始编码内容。 */
     @Test
     fun largePayloadRoundTripsAcrossChunks() {
         val text = "a".repeat(8191) + "🙂" + "测试".repeat(14000)
@@ -241,16 +256,15 @@ class HttpRequestLogTest {
             mClient.newCall(request).execute().use { assertEquals(text, it.body!!.string()) }
             val id = mLogs.page(Long.MAX_VALUE, 10).single().id
             // 原始值不能经过 OkHttp 的头部脱敏或模型日志的长编码内容过滤。
-            val head = mLogs.detail(id, false, 0).head
-            assertTrue(head.contains("Cookie: first=one\r\nCookie: second=two"))
+            val preview = mLogs.preview(id, response = false, maxChars = 8192)
+            assertTrue(preview.log.requestHeaders.contains("Cookie: first=one\r\nCookie: second=two"))
+            assertTrue(preview.hasMore)
+            assertEquals("a".repeat(8191), preview.body)
+
+            // 预览边界不能截断表情，完整读取超出预算时也不能返回残缺的正文。
             for (response in listOf(false, true)) {
-                val content = StringBuilder()
-                var page = 0L
-                do {
-                    val part = mLogs.detail(id, response, page++)
-                    content.append(part.body)
-                } while (part.hasMore)
-                assertEquals(text, content.toString())
+                assertNull(mLogs.readFullTextIfWithin(id, response, maxChars = text.length - 1))
+                assertEquals(text, mLogs.readFullTextIfWithin(id, response, maxChars = text.length))
             }
         }
     }
@@ -277,7 +291,7 @@ class HttpRequestLogTest {
             val row = mLogs.page(Long.MAX_VALUE, 10).first()
             assertEquals(401, row.status)
             assertNotNull(row.durationMillis)
-            assertEquals("raw error", mLogs.detail(row.id, true, 0).body)
+            assertEquals("raw error", mLogs.preview(row.id, response = true, maxChars = 8192).body)
         }
         // 未被业务读取的 2xx 成功探测响应关闭时不得由日志拦截器补读正文。
         ToolFixtureServer {
@@ -291,7 +305,7 @@ class HttpRequestLogTest {
             val row = mLogs.page(Long.MAX_VALUE, 10).first()
             assertEquals(200, row.status)
             assertNotNull(row.durationMillis)
-            assertEquals("", mLogs.detail(row.id, true, 0).body)
+            assertEquals("", mLogs.preview(row.id, response = true, maxChars = 8192).body)
         }
     }
 }

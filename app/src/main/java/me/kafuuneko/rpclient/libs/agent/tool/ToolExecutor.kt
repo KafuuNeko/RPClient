@@ -51,7 +51,7 @@ data class ToolCallRequest(
 /**
  * 所有工具共用的强校验与执行入口。
  * - 调用前复核身份、工具白名单、记忆写入模式和参数 Schema。
- * - 结果先发布检查点，本地写入与完成标记在一个短事务提交。
+ * - 调用检查点与完成标记一起保存，本地提案随最终正文提交。
  * - 最多两个独立确定性读取并发，其余动作保持模型原序。
  */
 class ToolExecutor(
@@ -123,7 +123,7 @@ class ToolExecutor(
      * @param call 当前待执行的工具调用。
      * @return 已处理授权及重复派发的调用结果。
      */
-    suspend fun execute(token: AgentExecutionToken, call: ToolCallRequest): ToolResult =
+    internal suspend fun execute(token: AgentExecutionToken, call: ToolCallRequest): ToolResult =
         execute(token, call) {}
 
     /**
@@ -243,7 +243,7 @@ class ToolExecutor(
     }
 
     /**
-     * 在事务外准备与执行，只有本地 commit 进入持久化短事务。
+     * 在事务外准备与执行，结果与待提交提案一起写入调用检查点。
      * @param token 本轮执行授权。
      * @param tool 已解析的工具契约和处理器。
      * @param invocation 当前调用的持久化记录。
@@ -321,14 +321,12 @@ class ToolExecutor(
             mRuns.markUnknown(invocation.id)
             return ToolResult.FatalError(ToolErrorCode.TOOL_OUTCOME_UNKNOWN)
         }
-        val commit = (action as? ToolAction.LocalWrite)?.commit ?: {}
         return saveResult(
             token = token,
             tool = tool,
             invocation = invocation,
             result = result,
             stagedProposal = (action as? ToolAction.LocalWrite)?.stagedProposal,
-            commit = commit
         )
     }
 
@@ -352,12 +350,12 @@ class ToolExecutor(
         if (!invocation.confirmationGranted || !tool.definition.writesMemory || action !is ToolAction.LocalWrite) {
             return action
         }
-        // 不能在提案缺失时把两次空值当作确认匹配。
+        // 确认依据必须与重新准备的提案一致，快照缺失或损坏都不能继续。
         val payload = mRuns.readCheckpoint(runId = invocation.runId, slot = invocation.id)
         val confirmed = payload?.let {
             runCatching { ToolInvocationCheckpointCodec.decodeProposal(it) }.getOrNull()
         }
-        if (confirmed == null || confirmed != action.stagedProposal) {
+        if (confirmed != action.stagedProposal) {
             throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
         }
         return action
@@ -438,13 +436,12 @@ class ToolExecutor(
     }
 
     /**
-     * 在结果通过容量检查后保存调用状态及关联的本地变更。
+     * 在结果通过容量检查后保存调用状态及关联的本地提案。
      * @param token 当前运行的执行凭证。
      * @param tool 本次调用对应的工具定义。
      * @param invocation 已登记的调用记录。
      * @param result 工具执行得到的原始结果。
      * @param stagedProposal 等待核验的写入提案。
-     * @param commit 结果可接受时才执行的本地提交操作。
      * @return 通过容量检查后的实际结果。
      */
     private suspend fun saveResult(
@@ -453,9 +450,8 @@ class ToolExecutor(
         invocation: ToolInvocation,
         result: ToolResult,
         stagedProposal: LocalProposal? = null,
-        commit: suspend () -> Unit = {},
     ): ToolResult {
-        // 写入结果超限时不能执行 commit，避免界面报错但实际已悄悄修改数据。
+        // 本地结果和提案必须一起保存，超限时不能留下待提交的变更。
         val encoded = runCatching { ToolResultCodec.encode(result) }.getOrNull()
         require(encoded != null || tool.definition.effect != ToolEffect.LocalWrite) { "Local write result is too large" }
         // 远端已成功时只省略超限载荷，不能把本地编码失败反馈成可再次执行的错误。
@@ -485,7 +481,6 @@ class ToolExecutor(
             writeDisposition = (accepted as? ToolResult.Success)?.writeDisposition?.name,
             displaySummary = (accepted as? ToolResult.Success)?.displaySummary,
             awaitingKind = (accepted as? ToolResult.AwaitingUser)?.kind?.name,
-            commit = commit,
         )
         return accepted
     }

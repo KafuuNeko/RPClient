@@ -209,13 +209,6 @@ class PromptPresetRepository(private val mDatabase: AppDatabase, private val mGs
         )
     }
 
-    /**
-     * 导入为独立自定义副本，保留未知键和显式空值。
-     * @param json 用户选定文件的正文。
-     * @return 新副本 ID，是否启用仍由用户单独选择。
-     */
-    suspend fun importPreset(json: String): Long = importPreset(PromptPresetCodec.decode(json))
-
     /** 已完成严格校验的原生预设直接写入，不重新读取外部文件。 */
     internal suspend fun importPreset(portable: PortablePromptPreset): Long =
         mDatabase.withTransaction {

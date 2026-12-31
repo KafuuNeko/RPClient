@@ -29,6 +29,7 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
@@ -41,7 +42,6 @@ import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.model.SummaryVersion
 import me.kafuuneko.rpclient.libs.room.model.toSummaryVersion
-import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.model.SummaryEditorUiState
@@ -107,8 +107,8 @@ class SummaryDraftWorkflowTest {
             AppModel.summaryResponseTokens = mPreferences[4].toInt()
         }
         if (mGroupId != 0L) mGroups.deleteSession(mGroupId)
-        if (mCharacterId != 0L) GlobalContext.get().get<CharacterRepository>()
-            .deleteCharacter(mCharacterId)
+        if (mCharacterId != 0L) GlobalContext.get().get<AgentDataLifecycle>()
+            .deleteCharacters(listOf(mCharacterId), chatsConfirmed = true)
         if (mProviderId != 0L) mDatabase.getLLMProviderDao().deleteProviderById(mProviderId)
     }
 

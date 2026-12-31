@@ -206,29 +206,6 @@ class CharacterRepository(
         ids.chunked(900).any { mCharacterDao.hasAssociatedChats(it) }
 
     /**
-     * 删除指定角色。
-     *
-     * @param id 角色 id。
-     */
-    suspend fun deleteCharacter(id: Long) {
-        deleteCharacters(ids = listOf(id), chatsConfirmed = true)
-    }
-
-    /**
-     * 在同一事务内检查对话关联并删除所选角色、单聊与专属附件。
-     *
-     * @param ids 要删除的角色 ID，重复项只处理一次。
-     * @param chatsConfirmed 用户是否已确认处理关联对话。
-     * @param lorebookId 单卡编辑时已选择一并删除的世界书 ID。
-     * @return 无需进一步确认时返回 true，存在未确认的对话关联时整批保留并返回 false。
-     */
-    suspend fun deleteCharacters(
-        ids: List<Long>,
-        chatsConfirmed: Boolean,
-        lorebookId: Long? = null,
-    ): Boolean = deleteCharactersWithSessions(ids, chatsConfirmed, lorebookId) != null
-
-    /**
      * 在删除事务内收集实际级联删除的单聊，供提交后清理会话缓存。
      * @param ids 待删除的角色主键。
      * @param chatsConfirmed 用户是否已确认处理关联对话。

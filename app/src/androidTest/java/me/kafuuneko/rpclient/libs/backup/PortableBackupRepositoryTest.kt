@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
@@ -12,10 +13,11 @@ import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportOptions
 import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportStrategy
 import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernPresetCodec
+import me.kafuuneko.rpclient.libs.regex.RegexDestination
+import me.kafuuneko.rpclient.libs.regex.RegexOwnerType
 import me.kafuuneko.rpclient.libs.regex.RegexScript
 import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
-import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
 import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
 import me.kafuuneko.rpclient.libs.story.StoryArchiveCodec
 import me.kafuuneko.rpclient.libs.story.StoryArchiveRepository
@@ -228,8 +230,7 @@ class PortableBackupRepositoryTest {
         // 成功后只在新作用域归一化冲突 ID，副本保留顺序但重建行主键。
         val before = AppModel.activePromptPresetId
         val imported = presets.importSillyTavernPreset(parsed, options)
-        val dao = primary.getRegexScriptDao()
-        val rows = dao.getPresetScripts(imported.presetId)
+        val rows = presetScripts(imported.presetId)
         assertEquals(2, rows.map { it.scriptId }.distinct().size)
         assertEquals(
             "module",
@@ -239,18 +240,24 @@ class PortableBackupRepositoryTest {
         val copy = presets.create(imported.presetId, "Copy", "")
         assertEquals(before, AppModel.activePromptPresetId)
         presets.delete(imported.presetId)
-        assertTrue(dao.getPresetScripts(imported.presetId).isEmpty())
+        assertTrue(presetScripts(imported.presetId).isEmpty())
+        val copied = presetScripts(copy)
         assertEquals(
-            rows.map { it.copy(rowId = 0, groupId = dao.getPresetScripts(copy).first().groupId) },
-            dao.getPresetScripts(copy).map { it.copy(rowId = 0) })
+            rows.map { it.copy(rowId = 0, groupId = copied.first().groupId) },
+            copied.map { it.copy(rowId = 0) })
         val merged = presets.importSillyTavernPreset(
             parsed,
             options.copy(strategy = SillyTavernImportStrategy.MergeIntoPreset, importRegex = false)
         )
         assertEquals(0, merged.regexCount)
         assertEquals(null, merged.lorebookId)
-        assertTrue(dao.getPresetScripts(merged.presetId).isEmpty())
+        assertTrue(presetScripts(merged.presetId).isEmpty())
     }
+
+    private suspend fun presetScripts(id: Long) =
+        primary.getPromptPresetDao().getPreset(id)?.regexGroupId?.let { group ->
+            primary.getRegexScriptDao().entries(listOf(group))
+        }.orEmpty()
 
     /** 脚本使用独立标准数组往返，手工删除来源预设时只跳过孤立文件。 */
     @Test
@@ -265,15 +272,20 @@ class PortableBackupRepositoryTest {
         )
         val gson = Gson()
         val regex = RegexScriptRepository(context, gson, primary, RegexScriptCodec(gson))
+
         // 全局替换不能删除预设和角色脚本，未授权的角色脚本只保存不执行。
-        val targets = listOf(
-            RegexScriptTarget(RegexScriptScope.Preset, presetId = id),
-            RegexScriptTarget(RegexScriptScope.Character, character),
-            RegexScriptTarget(RegexScriptScope.Global)
-        )
-        targets.forEach { target ->
-            val key = target.scope.name
-            regex.updateScripts(target) { listOf(RegexScript(key, key, key, "replacement")) }
+        suspend fun bind(type: RegexOwnerType, ownerId: Long): Long {
+            val key = type.name
+            val group = regex.create(key, listOf(RegexScript(key, key, key, "replacement")))
+            val settings = regex.settings(RegexDestination(type, ownerId))
+            regex.save(settings, listOf(group), enabled = false)
+            return group
+        }
+
+        val presetGroup = bind(RegexOwnerType.Preset, id)
+        val characterGroup = bind(RegexOwnerType.Character, character)
+        regex.updateScripts(RegexScriptTarget(groupId = 0)) {
+            listOf(RegexScript("Global", "Global", "Global", "replacement"))
         }
         val chatId = primary.getChatSessionDao().insertOrReplace(
             ChatSession(
@@ -288,7 +300,8 @@ class PortableBackupRepositoryTest {
         assertEquals(
             listOf("Global", "Preset"),
             regex.chat(chatId, id).map { it.script.id })
-        regex.setCharacterAuthorized(character, true)
+        val settings = regex.settings(RegexDestination(RegexOwnerType.Character, character))
+        regex.save(settings, listOf(characterGroup), enabled = true)
         assertEquals(
             listOf("Global", "Preset", "Character"),
             regex.chat(chatId, id).map { it.script.id })
@@ -309,16 +322,18 @@ class PortableBackupRepositoryTest {
         assertEquals(
             listOf("Preset"),
             ids(
-                "regex/groups/" + primary.getRegexScriptDao().getPresetScripts(id)
+                "regex/groups/" + presetScripts(id)
                     .single().groupId + ".json"
             )
         )
-        targets.forEach { target -> regex.updateScripts(target) { emptyList() } }
+        listOf(0L, presetGroup, characterGroup).forEach { group ->
+            regex.updateScripts(RegexScriptTarget(group)) { emptyList() }
+        }
         repository.restoreArchive(uri)
         openPrimaryDatabase()
         val dao = primary.getRegexScriptDao()
         assertEquals("Global", dao.getGlobalScripts().single().scriptId)
-        assertEquals("Preset", dao.getPresetScripts(id).single().scriptId)
+        assertEquals("Preset", presetScripts(id).single().scriptId)
         assertEquals("Character", dao.getCharacterScripts(character).single().scriptId)
 
         // 缺失父记录不能导致整个备份失败，也不能将专属脚本降级为全局。
@@ -332,7 +347,7 @@ class PortableBackupRepositoryTest {
         ).restoreArchive(uri, report)
         openPrimaryDatabase()
         assertTrue(report.text().contains("missing regex owner"))
-        assertTrue(primary.getRegexScriptDao().getPresetScripts(id).isEmpty())
+        assertTrue(presetScripts(id).isEmpty())
         assertEquals("Global", primary.getRegexScriptDao().getGlobalScripts().single().scriptId)
     }
 
@@ -640,7 +655,7 @@ class PortableBackupRepositoryTest {
             runs.activatePolicy(policyId)
             File(root, "shared_prefs/" + AppModel.kotprefName + ".xml")
                 .writeText("""<map><long name="activeAgentPolicyId" value="$policyId" /></map>""")
-            koin.get<SceneStateRepository>().update(
+            koin.get<SceneStateRepository>().applyAgentProposal(
                 conversation,
                 0,
                 listOf(SceneStateChange(listOf("location"), JsonPrimitive("rain"))),
@@ -859,10 +874,8 @@ class PortableBackupRepositoryTest {
             )
         )
         val files = FileRepository(context, primary)
-        val scenes = SceneStateRepository(
-            primary,
-            AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
-        )
+        val runs = AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
+        val scenes = SceneStateRepository(primary, runs)
         val chats = ChatRepository(
             primary, Gson(), MessageImageRepository(primary, files),
             UserPersonaRepository(primary, files), MemoryRepository(primary), scenes
@@ -876,12 +889,15 @@ class PortableBackupRepositoryTest {
         )
         val conversation = ConversationRef.Single(id)
         val floor = chats.createMessage(id, ChatMessage.Source.User, "Original message")
-        scenes.update(
-            conversation = conversation,
-            expectedRevision = 0,
-            changes = listOf(SceneStateChange(listOf("location"), JsonPrimitive("tower"))),
-            effectiveAfterMessageId = floor,
-        )
+        primary.withTransaction {
+            runs.ensureConversationState(conversation)
+            scenes.applyAgentProposal(
+                conversation = conversation,
+                expectedRevision = 0,
+                changes = listOf(SceneStateChange(listOf("location"), JsonPrimitive("tower"))),
+                boundary = floor,
+            )
+        }
         // 群聊与单聊允许使用相同的数字主键，但分别检查各自的消息及剧情。
         val group = primary.getGroupChatSessionDao().insertOrReplace(
             GroupChatSession(title = "Group archive", createTime = 1, latestTime = 1)
@@ -893,12 +909,16 @@ class PortableBackupRepositoryTest {
                 content = "Original message", speakerNameSnapshot = "User",
             )
         )
-        scenes.update(
-            conversation = ConversationRef.Group(group),
-            expectedRevision = 0,
-            changes = listOf(SceneStateChange(listOf("location"), JsonPrimitive("bridge"))),
-            effectiveAfterMessageId = message,
-        )
+        val groupConversation = ConversationRef.Group(group)
+        primary.withTransaction {
+            runs.ensureConversationState(groupConversation)
+            scenes.applyAgentProposal(
+                conversation = groupConversation,
+                expectedRevision = 0,
+                changes = listOf(SceneStateChange(listOf("location"), JsonPrimitive("bridge"))),
+                boundary = message,
+            )
+        }
         val backup = PortableBackupRepository(
             context, primary, BackupArchiveRepository(context, primary)
         )
@@ -972,10 +992,8 @@ class PortableBackupRepositoryTest {
             )
         )
         val files = FileRepository(context, primary)
-        val scenes = SceneStateRepository(
-            primary,
-            AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
-        )
+        val runs = AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
+        val scenes = SceneStateRepository(primary, runs)
         val chats = ChatRepository(
             primary, Gson(), MessageImageRepository(primary, files),
             UserPersonaRepository(primary, files), MemoryRepository(primary), scenes
@@ -991,18 +1009,21 @@ class PortableBackupRepositoryTest {
         val first = chats.createMessage(id, ChatMessage.Source.User, "Before")
         val middle = chats.createMessage(id, ChatMessage.Source.Char, "Removed")
         val last = chats.createMessage(id, ChatMessage.Source.User, "After")
-        scenes.update(
-            conversation,
-            0,
-            listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
-            middle
-        )
-        scenes.update(
-            conversation,
-            1,
-            listOf(SceneStateChange(listOf("location"), JsonPrimitive("tower"))),
-            last
-        )
+        primary.withTransaction {
+            runs.ensureConversationState(conversation)
+            scenes.applyAgentProposal(
+                conversation,
+                0,
+                listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
+                middle
+            )
+            scenes.applyAgentProposal(
+                conversation,
+                1,
+                listOf(SceneStateChange(listOf("location"), JsonPrimitive("tower"))),
+                last
+            )
+        }
         chats.deleteMessage(middle)
 
         // 归档允许手工改开关的 JSON 布尔值，剧情旧锚点仍必须对应幸存的楼层。

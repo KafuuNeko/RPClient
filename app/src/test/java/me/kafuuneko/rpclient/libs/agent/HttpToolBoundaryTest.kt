@@ -23,6 +23,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpException
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpMethod
+import me.kafuuneko.rpclient.libs.agent.connection.WebToolSession
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
 import me.kafuuneko.rpclient.libs.agent.connection.ToolJsonPointer
 import me.kafuuneko.rpclient.libs.agent.connection.ToolNetworkPolicy
@@ -376,12 +377,13 @@ class HttpToolBoundaryTest {
                 0
             )
         )
-        val text = HttpToolResultCodec.text("x".repeat(20_000), 0) as ToolResult.Success
+        val session = WebToolSession()
+        val text = session.text(JsonObject(), "x".repeat(20_000), offset = 0) as ToolResult.Success
         assertTrue(text.truncated)
         ToolResultCodec.encode(text)
         assertEquals(
             ToolResult.RecoverableError("http_invalid_cursor"),
-            HttpToolResultCodec.text("short", 50)
+            session.text(JsonObject(), "short", offset = 50)
         )
     }
 
@@ -415,10 +417,10 @@ class HttpToolBoundaryTest {
         )
         ToolSchemaCodec.decode(value["parameters"].toString())
         assertThrows(Exception::class.java) {
-            ToolConfigCodec.readTool(value, UUID.randomUUID().toString())
+            checkTool(value)
         }
         value.getAsJsonObject("parameters").getAsJsonObject("properties").remove("arg1022")
-        ToolConfigCodec.readTool(value, UUID.randomUUID().toString())
+        checkTool(value)
     }
 
     @Test
@@ -436,7 +438,7 @@ class HttpToolBoundaryTest {
         )
         ToolSchemaCodec.decode(value["parameters"].toString())
         assertThrows(Exception::class.java) {
-            ToolConfigCodec.readTool(value, UUID.randomUUID().toString())
+            checkTool(value)
         }
     }
 
@@ -567,10 +569,16 @@ class HttpToolBoundaryTest {
         Unit
     }
 
+    /** 按导入和编辑器共用的校验流程解析工具，后续绑定复用同一份契约。 */
+    private fun checkTool(value: JsonObject) = ToolConfigCodec.checkedTool(
+        row = ToolConfigCodec.toolDraft(value, UUID.randomUUID().toString()),
+        reservedNames = BuiltinToolRegistrations.catalog.reservedNames,
+    )
+
     @Test
     fun toolBindingValidationRejectsGetBodyBindingsAndUnknownArguments() {
         // GET/HEAD 不允许写入 body，且绑定参数名必须存在于 Schema properties 中。
-        val toolWithBodyBinding = ToolConfigCodec.readTool(
+        val toolWithBodyBinding = checkTool(
             jsonObject(
                 "name" to "search_api",
                 "parameters" to jsonObject(
@@ -589,14 +597,21 @@ class HttpToolBoundaryTest {
                     )
                 ),
             ),
-            UUID.randomUUID().toString(),
         )
         assertThrows(ToolConfigValidationException::class.java) {
-            ToolConfigCodec.validateBindings(toolWithBodyBinding, "GET")
+            ToolConfigCodec.validateBindings(
+                toolWithBodyBinding.schema,
+                toolWithBodyBinding.mapping,
+                connectionMethod = "GET"
+            )
         }
-        ToolConfigCodec.validateBindings(toolWithBodyBinding, "POST")
+        ToolConfigCodec.validateBindings(
+            toolWithBodyBinding.schema,
+            toolWithBodyBinding.mapping,
+            connectionMethod = "POST"
+        )
 
-        val unknownArgTool = ToolConfigCodec.readTool(
+        val unknownArgTool = checkTool(
             jsonObject(
                 "name" to "unknown_arg_api",
                 "parameters" to jsonObject(
@@ -615,10 +630,13 @@ class HttpToolBoundaryTest {
                     )
                 ),
             ),
-            UUID.randomUUID().toString(),
         )
         assertThrows(ToolConfigValidationException::class.java) {
-            ToolConfigCodec.validateBindings(unknownArgTool, "GET")
+            ToolConfigCodec.validateBindings(
+                unknownArgTool.schema,
+                unknownArgTool.mapping,
+                connectionMethod = "GET"
+            )
         }
     }
 

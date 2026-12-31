@@ -20,8 +20,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.libs.regex.RegexScriptCodec
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
-import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
-import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.model.PreparedFile
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
@@ -214,9 +212,7 @@ class CharacterCardRepository(
 
     /** JSON、PNG 与 ZIP 从同一角色快照生成正文，确保文件名与角色名一致。 */
     private suspend fun encodeCharacter(character: Character): String {
-        val regexScripts = mRegexRepository.getScripts(
-            target = RegexScriptTarget(RegexScriptScope.Character, character.id),
-        )
+        val regexScripts = mRegexRepository.characterScripts(character.id)
         val book = character.characterLorebookId.takeIf { it > 0 }
             ?.let { mLorebookRepository.getExportBook(it) }
         return mMapper.toV2Json(

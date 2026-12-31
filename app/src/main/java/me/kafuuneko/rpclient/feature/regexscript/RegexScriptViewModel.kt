@@ -29,7 +29,6 @@ import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexScriptViewEve
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexSingleTestState
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexSingleTestStatus
 import me.kafuuneko.rpclient.feature.regexscript.presentation.RegexTestOptions
-import me.kafuuneko.rpclient.feature.regexscript.presentation.scriptTarget
 import me.kafuuneko.rpclient.feature.regexscript.presentation.targetOrNull
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
@@ -292,7 +291,7 @@ class RegexScriptViewModel :
                             nextGroupId = createdId
                         }
                     } else {
-                        mRepository.updateScripts(scriptTarget(destinationId)) { current ->
+                        mRepository.updateScripts(RegexScriptTarget(destinationId)) { current ->
                             current + mImport
                         }
                         nextGroupId = destinationId
@@ -307,7 +306,7 @@ class RegexScriptViewModel :
                 }
 
                 GroupAction.Move, GroupAction.CopyEntries -> {
-                    val destination = scriptTarget(requireNotNull(form.destination))
+                    val destination = RegexScriptTarget(requireNotNull(form.destination))
                     val isMove = form.action == GroupAction.Move
                     mRepository.transfer(
                         source = requireNotNull(state.targetOrNull()),
@@ -1498,7 +1497,7 @@ class RegexScriptViewModel :
         val info = groupId?.let { key ->
             items.singleOrNull { it.id == key } ?: throw RegexConflictException()
         }
-        mExpected = groupId?.let { mRepository.getScripts(scriptTarget(it)) }.orEmpty()
+        mExpected = groupId?.let { mRepository.getScripts(RegexScriptTarget(it)) }.orEmpty()
         // 同名消歧只针对普通组，保持全局入口独立。
         val duplicateNames = items.drop(1)
             .groupingBy { it.name }

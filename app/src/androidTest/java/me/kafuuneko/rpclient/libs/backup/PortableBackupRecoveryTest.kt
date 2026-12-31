@@ -452,7 +452,7 @@ class PortableBackupRecoveryTest {
     private suspend fun seedAgentHistory(conversation: ConversationRef, messageId: Long) {
         val runs = AgentRunRepository(mPrimary, BuiltinToolRegistrations.catalog.defaultToolIds)
         runs.setEnabled(conversation, enabled = true)
-        SceneStateRepository(mPrimary, runs).update(
+        SceneStateRepository(mPrimary, runs).applyAgentProposal(
             conversation,
             0,
             listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),

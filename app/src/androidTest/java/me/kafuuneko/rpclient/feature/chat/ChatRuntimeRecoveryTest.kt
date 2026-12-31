@@ -20,6 +20,7 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatDialogState
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.prompt.model.SummaryMode
@@ -29,7 +30,6 @@ import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
-import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import okio.buffer
@@ -52,7 +52,7 @@ class ChatRuntimeRecoveryTest {
     private val mDatabase = GlobalContext.get().get<AppDatabase>()
     private val mChats = GlobalContext.get().get<ChatRepository>()
     private val mGroups = GlobalContext.get().get<GroupChatRepository>()
-    private val mCharacters = GlobalContext.get().get<CharacterRepository>()
+    private val mLifecycle = GlobalContext.get().get<AgentDataLifecycle>()
     private val mCharacterIds = mutableListOf<Long>()
     private val mGroupIds = mutableListOf<Long>()
 
@@ -74,7 +74,7 @@ class ChatRuntimeRecoveryTest {
     @After
     fun tearDown(): Unit = runBlocking {
         mGroupIds.forEach { mGroups.deleteSession(it) }
-        mCharacterIds.forEach { mCharacters.deleteCharacter(it) }
+        mLifecycle.deleteCharacters(mCharacterIds.toList(), chatsConfirmed = true)
     }
 
     /** 库内仍为空占位时恢复页面，已流出的正文不能清空，结束后仍能回到空闲状态。 */

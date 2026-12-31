@@ -114,15 +114,6 @@ interface RegexScriptDao {
     suspend fun getCharacterScripts(characterId: Long): List<RegexScriptEntity>
 
     /**
-     * 读取预设绑定组的全部脚本。
-     *
-     * @param presetId 预设主键。
-     * @return 按执行顺序排列的绑定脚本。
-     */
-    @Query("SELECT * FROM regex_entries WHERE groupId=(SELECT regexGroupId FROM prompt_presets WHERE id=:presetId) ORDER BY sortOrder,rowId")
-    suspend fun getPresetScripts(presetId: Long): List<RegexScriptEntity>
-
-    /**
      * 清除组内条目，保留组和绑定。
      *
      * @param id 目标组主键。

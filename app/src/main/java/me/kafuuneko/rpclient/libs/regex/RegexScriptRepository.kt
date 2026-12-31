@@ -32,47 +32,19 @@ class RegexScriptRepository(
         if (!matches) throw RegexConflictException()
     }
 
-    /**
-     * 解析实际写入目标，宿主消失时绝不回退到全局。
-     *
-     * @param target 脚本所属作用域及宿主。
-     * @param create 仅写入时允许给未绑定的角色或预设建组。
-     * @return 全局组、普通组的主键或未找到时的空值。
-     */
-    private suspend fun groupId(target: RegexScriptTarget, create: Boolean = false): Long? {
-        // 显式全局和手选组不依赖角色、预设绑定。
-        return when (target.scope) {
-            RegexScriptScope.Global -> 0L
-            RegexScriptScope.Manual -> mRegexDao.group(requireNotNull(target.groupId))?.id
-            RegexScriptScope.Preset -> {
-                val id = target.presetId ?: return null
-                val preset = mAppDatabase.getPromptPresetDao().getPreset(id) ?: return null
-                if (!create || preset.regexGroupId != null) return preset.regexGroupId
-                // 新绑定必须推进预设修订，旧编辑窗口不能覆盖这次写入。
-                val group =
-                    mRegexDao.createGroup(preset.name.ifBlank { "#$id" }, emptyList(), mGson)
-                ensureCurrent(mRegexDao.bindPreset(id, group, delta = 1) == 1)
-                group
-            }
+    /** 全局组没有实体行，普通组被删除时不能将编辑错误地落到全局组。 */
+    private suspend fun groupId(target: RegexScriptTarget): Long? =
+        if (target.groupId == 0L) 0L else mRegexDao.group(target.groupId)?.id
 
-            RegexScriptScope.Character -> {
-                val id = target.characterId ?: return null
-                val actor = mAppDatabase.getCharacterDao().getCharacterById(id) ?: return null
-                if (!create || actor.regexGroupId != null) return actor.regexGroupId
-                // 创建角色组不会自动取得执行授权。
-                val group = mRegexDao.createGroup(actor.name.ifBlank { "#$id" }, emptyList(), mGson)
-                mRegexDao.revokeCharacterAuthorization(id)
-                ensureCurrent(mRegexDao.bindCharacter(id, group) == 1)
-                group
-            }
-        }
-    }
+    /** 导出角色卡时只读取绑定组，不受运行时执行授权影响。 */
+    internal suspend fun characterScripts(characterId: Long): List<RegexScript> =
+        mRegexDao.getCharacterScripts(characterId).map { it.toDomain() }
 
     /**
      * 读取组内有序条目。
      *
-     * @param target 目标作用域及宿主。
-     * @return 按执行顺序排列的脚本，未绑定时为空。
+     * @param target 需要读取的脚本组。
+     * @return 按执行顺序排列的脚本，目标组不存在时为空。
      */
     suspend fun getScripts(target: RegexScriptTarget): List<RegexScript> =
         mAppDatabase.withTransaction {
@@ -95,10 +67,7 @@ class RegexScriptRepository(
         transform: (List<RegexScript>) -> List<RegexScript>
     ): List<RegexScript> = mAppDatabase.withTransaction {
         // 先核对目标与快照，避免删除后的空组被当成新建目标。
-        val id = groupId(target, create = true) ?: run {
-            ensureCurrent(expected == null && target.groupId == null)
-            return@withTransaction emptyList()
-        }
+        val id = groupId(target) ?: throw RegexConflictException()
         val old = read(id)
         ensureCurrent(expected == null || expected == old)
         val next = transform(old)
@@ -149,33 +118,15 @@ class RegexScriptRepository(
         }
     }
 
-    /**
-     * 按当前角色独立保存执行授权。
-     *
-     * @param characterId 角色卡主键。
-     * @param authorized 是否允许执行角色绑定的脚本。
-     * @throws IllegalStateException 授权时角色不存在或未绑定正则组。
-     */
-    suspend fun setCharacterAuthorized(characterId: Long, authorized: Boolean) =
-        mAppDatabase.withTransaction {
-            if (authorized) {
-                check(
-                    mAppDatabase.getCharacterDao()
-                        .getCharacterById(characterId)?.regexGroupId != null
-                )
-                mRegexDao.authorizeCharacter(RegexCharacterAuthorization(characterId))
-            } else mRegexDao.revokeCharacterAuthorization(characterId)
-            mRegexDao.touchStories(characterId)
+    /** 绑定在当前保存事务中已复核，授权只属于当前角色，不能随共享组传播。 */
+    private suspend fun setCharacterAuthorized(characterId: Long, authorized: Boolean) {
+        if (authorized) {
+            mRegexDao.authorizeCharacter(RegexCharacterAuthorization(characterId))
+        } else {
+            mRegexDao.revokeCharacterAuthorization(characterId)
         }
-
-    /**
-     * 查询角色卡授权。
-     *
-     * @param characterId 角色卡主键。
-     * @return 该角色是否已获得脚本执行授权。
-     */
-    suspend fun isCharacterAuthorized(characterId: Long) =
-        mRegexDao.isCharacterAuthorized(characterId)
+        mRegexDao.touchStories(characterId)
+    }
 
     /**
      * 独立组导入和手动创建共用事务。

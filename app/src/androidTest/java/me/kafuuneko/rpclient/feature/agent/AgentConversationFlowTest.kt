@@ -48,6 +48,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.onlyTestTools
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.toolModelReply
@@ -156,8 +157,9 @@ class AgentConversationFlowTest {
     fun close(): Unit = runBlocking {
         // 先移除测试会话，释放其关联的成员和摘要。
         if (mGroup > 0) mGroups.deleteSession(mGroup)
-        if (mOtherCharacter > 0) mKoin.get<CharacterRepository>().deleteCharacter(mOtherCharacter)
-        mKoin.get<CharacterRepository>().deleteCharacter(mCharacter)
+        if (mOtherCharacter > 0) mKoin.get<AgentDataLifecycle>()
+            .deleteCharacters(listOf(mOtherCharacter), chatsConfirmed = true)
+        mKoin.get<AgentDataLifecycle>().deleteCharacters(listOf(mCharacter), chatsConfirmed = true)
         AppModel.currentLLMProvider = mOldProvider
         AppModel.streamEnabled = mOldStreaming
         AppModel.maxPromptHistoryMessages = mOldHistory
@@ -1938,7 +1940,8 @@ class AgentConversationFlowTest {
                     assertEquals(1, fixture.requests.size)
                 }
             } finally {
-                mKoin.get<CharacterRepository>().deleteCharacter(third)
+                mKoin.get<AgentDataLifecycle>()
+                    .deleteCharacters(listOf(third), chatsConfirmed = true)
             }
         }
     }

@@ -88,33 +88,6 @@ class HttpRequestLogRepository(private val mDatabase: RequestLogDatabase) {
     fun pageFailed(before: Long, limit: Int): List<HttpLogOverview> = mDao.pageFailed(before, limit)
 
     /**
-     * 加载所选请求或响应的头部和一页正文。
-     *
-     * @param id 请求交换标识。
-     * @param response 是否查看响应侧。
-     * @param page 目标正文页。
-     * @return 包含头部与指定正文页的详情。
-     */
-    fun detail(id: Long, response: Boolean, page: Long): HttpLogDetail =
-        inspect(id, response, page).detail
-
-    /**
-     * 加载所选交换的完整元信息、头部与单页正文，供调试详情页结构化展示。
-     *
-     * @param id 请求交换标识。
-     * @param response 是否查看响应侧。
-     * @param page 目标正文页。
-     * @return 结构化详情及当前页的读取结果。
-     */
-    fun inspect(id: Long, response: Boolean, page: Long): HttpLogInspection {
-        val log = requireNotNull(mDao.find(id)) { "HTTP log $id is unavailable." }
-        val detail = readHttpLogDetail(log, response, page) { position ->
-            mDao.chunk(id, response, position)
-        }
-        return HttpLogInspection(log = log, detail = detail)
-    }
-
-    /**
      * 按最大字符上限读取连续预览快照与传输字节数，不将超大载荷或二进制内容装入内存。
      *
      * @param id 请求交换标识。

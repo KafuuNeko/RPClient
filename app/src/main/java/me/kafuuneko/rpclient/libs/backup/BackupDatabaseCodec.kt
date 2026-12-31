@@ -216,13 +216,6 @@ internal object BackupDatabaseCodec {
         }
     }
 
-    /** 封装协议中的表名与行数组映射。 */
-    fun tableRows(vararg tables: Pair<String, JSONArray>): JSONObject {
-        val result = JSONObject()
-        tables.forEach { (name, rows) -> result.put(name, rows) }
-        return result
-    }
-
     /**
      * 收集功能文档携带的无损行；不把私有附件中的 JSON 当作业务记录。
      *

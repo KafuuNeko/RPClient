@@ -120,15 +120,6 @@ class ToolRegistry(
     fun find(toolId: String, digest: String? = null): RegisteredAgentTool? =
         mTools.firstOrNull { it.definition.toolId == toolId && (digest == null || it.digest == digest) }
 
-    /**
-     * 保持注册顺序并按会话白名单选择，用于冻结模型请求前缀。
-     *
-     * @param enabledIds 当前选中的工具标识集合。
-     * @return 当前策略下可供模型选择的工具。
-     */
-    fun available(enabledIds: Set<String>): List<RegisteredAgentTool> =
-        available { it.toolId in enabledIds }
-
     /** 按调用方权限选出工具，保留注册顺序。 */
     internal fun available(accept: (AgentToolDefinition) -> Boolean): List<RegisteredAgentTool> =
         mTools.filter { accept(it.definition) }

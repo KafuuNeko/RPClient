@@ -40,6 +40,7 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.libs.AppModel
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.chat.ChatReplyPreparer
 import me.kafuuneko.rpclient.libs.chat.ChatSummaryGenerator
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatGenerationMode
@@ -70,8 +71,6 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.regex.RegexPlacement
 import me.kafuuneko.rpclient.libs.regex.RegexScript
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
-import me.kafuuneko.rpclient.libs.regex.RegexScriptScope
-import me.kafuuneko.rpclient.libs.regex.RegexScriptTarget
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.deleteTestPersona
 import me.kafuuneko.rpclient.libs.room.entity.Character
@@ -84,7 +83,6 @@ import me.kafuuneko.rpclient.libs.room.entity.GroupChatSession
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 import me.kafuuneko.rpclient.libs.room.model.MessageImageInput
-import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.FileRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
@@ -1286,7 +1284,6 @@ class ImageConversationFlowTest {
         withFixture(contextTokens = 8_192) { fixture ->
             val koin = GlobalContext.get()
             val groups = koin.get<GroupChatRepository>()
-            val regex = koin.get<RegexScriptRepository>()
             val id = groups.createSession(
                 title = "Group classic summary coverage",
                 characterIds = fixture.characters,
@@ -1298,26 +1295,24 @@ class ImageConversationFlowTest {
             try {
                 // 保留本地状态消息，仅在构建模型请求时过滤正文。
                 val characterId = fixture.characters.first()
-                regex.updateScripts(
-                    target = RegexScriptTarget(RegexScriptScope.Character, characterId),
-                ) {
-                    listOf(
-                        RegexScript(
-                            id = "remove-status-only",
-                            scriptName = "Remove status message from prompt",
-                            findRegex = "^STATUS_ONLY$",
-                            replaceString = "",
-                            placement = listOf(RegexPlacement.UserInput.value),
-                            promptOnly = true,
-                        ),
-                    )
-                }
+                fixture.bindCharacterScript(
+                    characterId = characterId,
+                    enabled = false,
+                    script = RegexScript(
+                        id = "remove-status-only",
+                        scriptName = "Remove status message from prompt",
+                        findRegex = "^STATUS_ONLY$",
+                        replaceString = "",
+                        placement = listOf(RegexPlacement.UserInput.value),
+                        promptOnly = true,
+                    ),
+                )
                 // 经典摘要只继承公共链，显式选择角色的组作为本群共有规则。
-                val selection = regex.settings(RegexDestination(RegexOwnerType.Group, id))
+                val selection = fixture.regex.settings(RegexDestination(RegexOwnerType.Group, id))
                 val shared =
                     requireNotNull(selection.characters.single { it.id == characterId }.groupId)
-                regex.save(selection, listOf(shared), enabled = true)
-                assertFalse(regex.isCharacterAuthorized(characterId))
+                fixture.regex.save(selection, listOf(shared), enabled = true)
+                assertFalse(fixture.db.getRegexScriptDao().isCharacterAuthorized(characterId))
                 AppModel.summaryMode = SummaryMode.Classic.persistedValue
                 AppModel.summaryTriggerMessageCount = 3
                 AppModel.autoSummaryEnabled = true
@@ -1382,7 +1377,6 @@ class ImageConversationFlowTest {
         withFixture(contextTokens = 8_192) { fixture ->
             val koin = GlobalContext.get()
             val chats = koin.get<ChatRepository>()
-            val regex = koin.get<RegexScriptRepository>()
             val characterId = fixture.characters.first()
             val sessionId = chats.createSession(
                 characterId = characterId,
@@ -1394,24 +1388,18 @@ class ImageConversationFlowTest {
             val statusOnly = "STATUS_ONLY"
             try {
                 // 保留一条能通过 Prompt 校验的历史，使被过滤的目标边界成为唯一拒绝原因。
-                regex.updateScripts(
-                    target = RegexScriptTarget(
-                        RegexScriptScope.Character,
-                        characterId
-                    )
-                ) {
-                    listOf(
-                        RegexScript(
-                            id = "remove-status-only",
-                            scriptName = "Remove status message from prompt",
-                            findRegex = "^STATUS_ONLY$",
-                            replaceString = "",
-                            placement = listOf(RegexPlacement.UserInput.value),
-                            promptOnly = true,
-                        ),
-                    )
-                }
-                regex.setCharacterAuthorized(characterId = characterId, authorized = true)
+                fixture.bindCharacterScript(
+                    characterId = characterId,
+                    enabled = true,
+                    script = RegexScript(
+                        id = "remove-status-only",
+                        scriptName = "Remove status message from prompt",
+                        findRegex = "^STATUS_ONLY$",
+                        replaceString = "",
+                        placement = listOf(RegexPlacement.UserInput.value),
+                        promptOnly = true,
+                    ),
+                )
                 AppModel.summaryMode = SummaryMode.Classic.persistedValue
                 AppModel.summaryTriggerMessageCount = 3
                 AppModel.autoSummaryEnabled = true
@@ -1637,6 +1625,18 @@ class ImageConversationFlowTest {
         verifyPersonaSnapshot(SummaryMode.Classic)
     }
 
+    /** 与角色设置页共用建组、绑定和授权流程。 */
+    private suspend fun Fixture.bindCharacterScript(
+        characterId: Long,
+        enabled: Boolean,
+        script: RegexScript,
+    ) {
+        val group = regex.create(script.scriptName, listOf(script))
+        createdGroups += group
+        val original = regex.settings(RegexDestination(RegexOwnerType.Character, characterId))
+        regex.save(original, listOf(group), enabled)
+    }
+
     /**
      * 在用户消息提交与请求构建之间制造确定的身份切换，验证实际发出的内容。
      * @param mode 本轮自动摘要采用的模式。
@@ -1668,26 +1668,19 @@ class ImageConversationFlowTest {
                 WHEN NEW.sessionId = $id AND NEW.source = 'User'
                 BEGIN UPDATE chat_sessions SET userPersonaId = $second WHERE id = $id; END"""
             )
-            val regex = koin.get<RegexScriptRepository>()
-            regex.updateScripts(
-                RegexScriptTarget(
-                    RegexScriptScope.Character,
-                    fixture.characters.first()
-                )
-            ) {
-                listOf(
-                    RegexScript(
-                        id = "persona-snapshot", scriptName = "Persona snapshot",
-                        findRegex = "identity|A blue square is visible\\.",
-                        replaceString = "{{user}}:{{persona}}",
-                        placement = listOf(
-                            RegexPlacement.UserInput.value,
-                            RegexPlacement.AiResponse.value
-                        ),
-                    )
-                )
-            }
-            regex.setCharacterAuthorized(fixture.characters.first(), true)
+            fixture.bindCharacterScript(
+                characterId = fixture.characters.first(),
+                enabled = true,
+                script = RegexScript(
+                    id = "persona-snapshot", scriptName = "Persona snapshot",
+                    findRegex = "identity|A blue square is visible\\.",
+                    replaceString = "{{user}}:{{persona}}",
+                    placement = listOf(
+                        RegexPlacement.UserInput.value,
+                        RegexPlacement.AiResponse.value
+                    ),
+                ),
+            )
             AppModel.autoSummaryEnabled = true
             AppModel.summaryMode = mode.persistedValue
             AppModel.summaryTriggerMessageCount = 1
@@ -2624,6 +2617,14 @@ internal object ConversationFlowFixture {
         )
         val characters = mutableListOf<Long>()
         val image = File(context.cacheDir, "image-flow-fixture.png")
+        val fixture = Fixture(
+            context = context,
+            db = db,
+            characters = characters,
+            server = server,
+            image = image,
+            regex = koin.get(),
+        )
         // 经由真实 Choose → Activity 回调登记选择归属，仅替换外部系统选择器的结果。
         val pickerIntent =
             ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4).createIntent(
@@ -2697,15 +2698,7 @@ internal object ConversationFlowFixture {
             AppModel.summaryResponseTokens = minOf(1_000, contextTokens / 4)
             AppModel.maxPromptHistoryMessages = 100
             AppModel.imageSendSettings = ImageSendSettings().encode()
-            block(
-                Fixture(
-                    context = context,
-                    db = db,
-                    characters = characters,
-                    server = server,
-                    image = image
-                )
-            )
+            block(fixture)
         } finally {
             AppModel.imageCaptionEnabled = oldCaptionEnabled
             AppModel.imageCaptionLLMProvider = oldVisionProvider
@@ -2721,7 +2714,13 @@ internal object ConversationFlowFixture {
             AppModel.summaryMode = previousSummaryMode
             AppModel.summaryResponseTokens = previousSummaryResponseTokens
             AppModel.summaryMaxMessagesPerRequest = previousSummaryMaxMessages
-            characters.forEach { koin.get<CharacterRepository>().deleteCharacter(it) }
+            koin.get<AgentDataLifecycle>()
+                .deleteCharacters(characters.toList(), chatsConfirmed = true)
+            // 普通正则组独立于角色存在，只清理本次测试创建的组。
+            if (fixture.createdGroups.isNotEmpty()) {
+                fixture.regex.catalog().filter { it.id in fixture.createdGroups }
+                    .forEach { fixture.regex.delete(it) }
+            }
             llm.deleteProvider(providerId)
             image.delete()
             server.close()
@@ -2731,7 +2730,10 @@ internal object ConversationFlowFixture {
     internal data class Fixture(
         val context: Context, val db: AppDatabase,
         val characters: List<Long>, val server: LocalModelServer, val image: File,
-    )
+        val regex: RegexScriptRepository,
+    ) {
+        val createdGroups = mutableListOf<Long>()
+    }
 
     /** 只监听设备回环地址，返回固定文本并记录合成测试请求。 */
     internal class LocalModelServer : AutoCloseable {

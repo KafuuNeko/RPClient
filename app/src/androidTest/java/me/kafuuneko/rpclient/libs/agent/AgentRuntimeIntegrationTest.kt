@@ -237,6 +237,8 @@ class AgentRuntimeIntegrationTest {
             )
         )
         mRuns.setEnabled(conversation = mConversation, enabled = true)
+        // 直接调用仓库的用例也要等启动恢复结束，避免新运行被当作上次中断的任务。
+        assertNull(mManager.waiting(mConversation))
     }
 
     @After
@@ -269,11 +271,9 @@ class AgentRuntimeIntegrationTest {
     /** 模拟时钟回拨与同毫秒启动，任务选择必须以执行代次为准。 */
     @Test
     fun latestRunIgnoresClockRollbackAndTiedTimestamps(): Unit = runBlocking {
-        // 等待启动恢复结束，避免它将测试中直接创建的运行识别为上次中断。
-        assertNull(mManager.waiting(mConversation))
         val dao = mDatabase.getAgentRunDao()
         val first = mRuns.start(mConversation, mCharacterId, 1)
-        mRuns.finish(first, AgentRunState.Failed)
+        mRuns.abortOwned(first, AgentRunState.Failed)
         val old = requireNotNull(dao.run(first.runId))
         val next = mRuns.start(mConversation, mCharacterId, 1)
         val current = requireNotNull(dao.run(next.runId))
@@ -281,7 +281,7 @@ class AgentRuntimeIntegrationTest {
         dao.updateRun(old.copy(createdAt = current.createdAt + 1000))
         dao.insertRun(old.copy(id = "zz-older", executionEpoch = 0, createdAt = current.createdAt))
         assertEquals(current.id, mRuns.observe(mConversation).first().first().id)
-        mRuns.finish(next, AgentRunState.Cancelled)
+        mRuns.revoke(next.conversation)
     }
 
     /** 已发出的非流式请求不能因响应抵达前开启调试而被补录。 */
@@ -555,7 +555,7 @@ class AgentRuntimeIntegrationTest {
                 placement = listOf(RegexPlacement.UserInput.value),
                 promptOnly = true,
             )
-            get<RegexScriptRepository>().updateScripts(RegexScriptTarget(RegexScriptScope.Global)) {
+            get<RegexScriptRepository>().updateScripts(RegexScriptTarget(groupId = 0)) {
                 listOf(rule, rule.copy(id = "broken", findRegex = "/[/g"))
             }
             val group = createAgentGroup()
@@ -895,10 +895,11 @@ class AgentRuntimeIntegrationTest {
     fun regenerationDefersPlayerFactsUntilReplacementCommits(): Unit = runBlocking {
         val source =
             mChats.createMessage(mConversation.id, ChatMessage.Source.User, "My lantern is blue.")
+        // 原回复已关联剧情，重生成期间仍须对外保留这份快照。
         val original =
             mChats.createMessage(mConversation.id, ChatMessage.Source.Char, "The lantern went out.")
         val scenes = get<SceneStateRepository>()
-        scenes.update(
+        scenes.applyAgentProposal(
             mConversation,
             0,
             listOf(SceneStateChange(listOf("location"), JsonPrimitive("out"))),
@@ -944,6 +945,7 @@ class AgentRuntimeIntegrationTest {
                         1
                     ).isEmpty()
                 )
+                // 中止时丢弃整组提案，续跑成功才一并替换原回复、剧情和记忆。
                 if (attempt == 0) {
                     mManager.stop(mConversation)
                     assertEquals(
@@ -1105,12 +1107,13 @@ class AgentRuntimeIntegrationTest {
     @Test
     fun scenePrefixSupportsDirectRevisionAndInvalidInventoryCanBeCorrected(): Unit = runBlocking {
         val scenes = get<SceneStateRepository>()
-        val state = scenes.update(
+        scenes.applyAgentProposal(
             mConversation,
             0,
             listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
             0
         )
+        val state = scenes.get(mConversation)
         val evidence = "The lantern glows."
         AgentHttpServer { index, _ ->
             // 两次提案使用同一份可见证据和修订，仅修正物品结构。
@@ -2587,7 +2590,7 @@ class AgentRuntimeIntegrationTest {
             MemoryDraft(body = "An earlier tea fact.")
         )
         val token = mRuns.start(mConversation, mCharacterId, 1)
-        val step = mRuns.appendStep(token, "Tools")
+        val step = mRuns.beginTools(token)
         val registry = get<ToolRegistry>()
         registry.refresh()
         var ordinal = 0
@@ -3344,7 +3347,7 @@ class AgentRuntimeIntegrationTest {
                 it.copy(memoryReadOnly = true)
             }
             val token = mRuns.start(mConversation, mCharacterId, 1)
-            val step = mRuns.appendStep(token, "Tools")
+            val step = mRuns.beginTools(token)
             val tool = requireNotNull(get<ToolRegistry>().find("upsert_memory"))
             val result = get<ToolExecutor>().execute(
                 token,
@@ -4994,7 +4997,7 @@ class AgentRuntimeIntegrationTest {
             val configurations = get<ToolConfigRepository>()
             // 先验证畸形 value_json 在剧情写入准备阶段仍返回可恢复错误，而非中止整次运行。
             val prepToken = mRuns.start(mConversation, mCharacterId, 1)
-            val prepStep = mRuns.appendStep(prepToken, "Tools")
+            val prepStep = mRuns.beginTools(prepToken)
             val registry = get<ToolRegistry>().also { it.refresh() }
             val sceneTool = requireNotNull(registry.find("update_scene_state"))
             val malformedResult = get<ToolExecutor>().execute(
@@ -5020,8 +5023,12 @@ class AgentRuntimeIntegrationTest {
                     ).toString(),
                 ),
             )
-            assertTrue(malformedResult is ToolResult.RecoverableError)
-            mRuns.finish(prepToken, AgentRunState.Completed)
+            assertEquals(
+                malformedResult.toString(),
+                ToolErrorCode.INVALID_SCENE_CHANGE,
+                (malformedResult as? ToolResult.RecoverableError)?.code
+            )
+            mRuns.revoke(prepToken.conversation)
 
             // 等待期间改为按需加载，新建冷容器恢复仍须使用已发起的提问。
             AgentHttpServer { index, _ ->

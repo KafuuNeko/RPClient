@@ -184,7 +184,6 @@ class AgentTaskPresenter(
             runState = runState,
         )
         val disposition = when (invocation.writeDisposition) {
-            ToolWriteDisposition.Committed.name -> AgentWriteDisposition.Committed
             ToolWriteDisposition.Proposed.name -> when (invocation.proposalOutcome) {
                 ProposalOutcome.Applied.name -> AgentWriteDisposition.Committed
                 ProposalOutcome.EvidenceRejected.name -> AgentWriteDisposition.EvidenceRejected

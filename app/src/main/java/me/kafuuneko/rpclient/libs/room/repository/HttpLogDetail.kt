@@ -14,20 +14,6 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okio.ByteString.Companion.toByteString
 import okio.buffer
 
-/** 仅供用户打开调试详情时展示的单页快照。 */
-data class HttpLogDetail(
-    val head: String,
-    val body: String,
-    val hasMore: Boolean,
-    val base64: Boolean,
-)
-
-/** 单次 HTTP 交换的结构化调试快照，包含原始记录元信息与当前页解码正文。 */
-data class HttpLogInspection(
-    val log: HttpRequestLog,
-    val detail: HttpLogDetail,
-)
-
 /** 详情页连续预览使用的有界快照，不将超长响应或二进制载荷整体装入内存。 */
 data class HttpLogPreview(
     val log: HttpRequestLog,
@@ -45,40 +31,8 @@ internal data class HttpBodyDescriptor(
     val binary: Boolean,
 )
 
-private const val PAGE_SIZE = 8192
 private const val STREAM_BUFFER_SIZE = 8192
 private const val BASE64_CHUNK_BYTES = 3 * 1024
-
-/**
- * 按需解码一页正文，不将整个响应或解压结果装入内存。
- * - 文本按 UTF-16 偏移展示，分页边界不拆分代理对。
- * - 非文本或无法解压的内容可用 Base64 查看原始字节。
- */
-internal fun readHttpLogDetail(
-    log: HttpRequestLog,
-    response: Boolean,
-    page: Long,
-    chunk: (Int) -> ByteArray?,
-): HttpLogDetail {
-    val head = formatHttpLogHead(log = log, response = response)
-    val descriptor = describeHttpBody(log = log, response = response)
-    // 仅对文本且支持解压的流按分页窗口解码，避免整段正文驻留内存。
-    if (!descriptor.binary) {
-        try {
-            return openDecodedStream(encoding = descriptor.encoding, chunk = chunk)
-                .textPage(head = head, page = page, charset = descriptor.charset)
-        } catch (_: IOException) {
-            // 不完整的压缩流仍可检查已收到的原始数据。
-        }
-    }
-    val bytes = chunk(page.toInt())
-    return HttpLogDetail(
-        head = head,
-        body = bytes?.toByteString()?.base64().orEmpty(),
-        hasMore = bytes != null && chunk(page.toInt() + 1) != null,
-        base64 = true,
-    )
-}
 
 /**
  * 按最大字符预算连续读取解码后的正文前缀，供详情页无缝滚动与按需向下追加使用。
@@ -257,21 +211,6 @@ internal fun streamBase64HttpBodyChunks(
     }
 }
 
-/** 拼装单侧标准起始行与原始头部文本。 */
-internal fun formatHttpLogHead(log: HttpRequestLog, response: Boolean): String {
-    val headers = if (response) log.responseHeaders.orEmpty() else log.requestHeaders
-    return if (response) {
-        listOfNotNull(
-            log.protocol,
-            log.status,
-            log.message,
-            log.error,
-        ).joinToString(" ") + "\n" + headers
-    } else {
-        "${log.method} ${log.url}\n$headers"
-    }
-}
-
 /** 打开原始或透明解压后的输入流，只在读取时按需拉取下一分块。 */
 private fun openDecodedStream(
     encoding: String?,
@@ -290,8 +229,8 @@ private fun InputStream.readBoundedText(
     maxChars: Int,
     charset: Charset,
 ): Pair<String, Boolean> = bufferedReader(charset).use { reader ->
-    val builder = StringBuilder(minOf(maxChars, PAGE_SIZE))
-    val buffer = CharArray(PAGE_SIZE)
+    val builder = StringBuilder(minOf(maxChars, STREAM_BUFFER_SIZE))
+    val buffer = CharArray(STREAM_BUFFER_SIZE)
     var remaining = maxChars
     var hasMore = false
     // 读取满预算后再多探测一个字符以确定是否存在后续内容。
@@ -310,29 +249,3 @@ private fun InputStream.readBoundedText(
     }
     builder.toString() to hasMore
 }
-
-/** 页码按固定窗口计算，跨页的代理对整体归到下一页。 */
-private fun InputStream.textPage(head: String, page: Long, charset: Charset): HttpLogDetail =
-    bufferedReader(charset).use { reader ->
-        var remaining = (page * PAGE_SIZE - 1).coerceAtLeast(0)
-        while (remaining > 0) {
-            val skipped = reader.skip(remaining)
-            if (skipped == 0L) break
-            remaining -= skipped
-        }
-        // 前后各多看一个字符，避免拆分跨页表情。
-        val prefix = if (page == 0L) -1 else reader.read()
-        val text = CharArray(PAGE_SIZE + 1)
-        var size = 0
-        while (size < text.size) {
-            val count = reader.read(text, size, text.size - size)
-            if (count < 0) break
-            size += count
-        }
-        val body = buildString {
-            if (prefix >= 0 && prefix.toChar().isHighSurrogate()) append(prefix.toChar())
-            append(text, 0, minOf(size, PAGE_SIZE))
-            if (lastOrNull()?.isHighSurrogate() == true) deleteCharAt(lastIndex)
-        }
-        HttpLogDetail(head, body, hasMore = size > PAGE_SIZE, base64 = false)
-    }

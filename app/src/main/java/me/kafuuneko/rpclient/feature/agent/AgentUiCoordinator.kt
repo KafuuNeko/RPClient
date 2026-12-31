@@ -23,7 +23,6 @@ import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentRunManager
 import me.kafuuneko.rpclient.libs.agent.runtime.MAX_AGENT_ANSWER_LENGTH
-import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolOverrideCodec
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolCatalog
@@ -392,7 +391,6 @@ class AgentUiCoordinator(
         val hasImportantSideEffect = invocations.any { invocation ->
             invocation.state == ToolInvocationState.UnknownOutcome
                 || invocation.writeDisposition == EXTERNAL_WRITE_DISPATCHED
-                || invocation.writeDisposition == ToolWriteDisposition.Committed.name
                 || invocation.proposalOutcome == ProposalOutcome.Applied.name
         }
         if (hasImportantSideEffect) return state

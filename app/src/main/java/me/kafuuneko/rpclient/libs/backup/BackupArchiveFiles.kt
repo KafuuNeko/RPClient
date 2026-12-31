@@ -9,7 +9,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.Writer
 import java.security.MessageDigest
 import java.util.zip.CRC32
 import java.util.zip.ZipFile
@@ -123,12 +122,6 @@ internal object BackupArchiveFiles {
             || name.contains('\\')
         if (hasUnsafePathSyntax) return false
         return name.removeSuffix("/").split('/').none { it.isBlank() || it == "." || it == ".." }
-    }
-
-    /** 输出单条 UTF-8 JSONL 记录，换行由写入器统一追加。 */
-    fun writeJsonLine(json: JSONObject, writer: Writer) {
-        writer.write(json.toString())
-        writer.write("\n")
     }
 
     /** 创建父目录后写入 UTF-8 文档。 */

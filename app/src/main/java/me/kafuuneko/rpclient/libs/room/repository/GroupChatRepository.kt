@@ -1100,18 +1100,7 @@ class GroupChatRepository(
                     mMessageDao.getMessageById(original.id) == original &&
                     historyVersion(original.sessionId) == fingerprint
             ) { "Group history changed before regeneration" }
-            commit { truncateMessages(this, original, revokeActive = false) }
-        }
-    }
-
-    /**
-     * 从指定消息起删除后续历史。
-     * @param id 截断起点，含当前消息。
-     */
-    suspend fun deleteMessagesFrom(id: Long) {
-        mImages.mutate {
-            val message = mMessageDao.getMessageById(id) ?: return@mutate
-            truncateMessages(this, message, revokeActive = true)
+            commit { truncateMessages(this, original) }
         }
     }
 
@@ -1119,11 +1108,8 @@ class GroupChatRepository(
     private suspend fun truncateMessages(
         mutation: FileRepository.Mutation,
         message: GroupChatMessage,
-        revokeActive: Boolean,
     ) {
         val id = message.id
-        if (revokeActive) mAppDatabase.getAgentRunDao()
-            .invalidateWaitingForHistoryChange(ConversationRef.Group(message.sessionId))
         // 使用删除前的附件和来源集合回滚派生状态。
         val ids = mMessageDao.getMessageIdsBySessionId(message.sessionId, id)
         mAppDatabase.getAgentRunDao()
@@ -1133,7 +1119,11 @@ class GroupChatRepository(
             message.id,
             truncate = true
         )
-        mScenes.truncateHistory(ConversationRef.Group(message.sessionId), message.id, revokeActive)
+        mScenes.truncateHistory(
+            ConversationRef.Group(message.sessionId),
+            message.id,
+            revokeActive = false
+        )
         mMemory.invalidateSources(
             groupIds = ids, summaryIds = mSummaryDao.memorySummaryIds(message.sessionId, id)
         )

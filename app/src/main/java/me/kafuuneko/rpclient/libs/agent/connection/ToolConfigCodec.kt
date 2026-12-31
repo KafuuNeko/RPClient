@@ -16,7 +16,6 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaValidator
-import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.room.entity.ToolConnection
 import me.kafuuneko.rpclient.libs.room.entity.ToolDefinition
 
@@ -60,16 +59,6 @@ object ToolConfigCodec {
         add("parameters", AgentJson.parse(value.parametersJson, maxDepth = 32))
         add("mapping", AgentJson.parse(value.mappingJson, maxDepth = 24))
     }
-
-    /**
-     * 读取编辑内容，稳定身份由调用者提供而非从文件信任。
-     *
-     * @param value 经过领域校验的配置或 JSON 值。
-     * @param id 客户端持有的稳定身份。
-     * @return 通过校验的连接配置。
-     */
-    fun readConnection(value: JsonObject, id: String): ToolConnection =
-        checkedConnection(connectionDraft(value, id)).first
 
     /** 校验导入记录的外层类型，只提取一次待保存的强类型字段。 */
     internal fun connectionDraft(value: JsonObject, id: String): ToolConnection =
@@ -128,20 +117,6 @@ object ToolConfigCodec {
             "Invalid configuration identity"
         )
     }
-
-    /**
-     * 严格校验跨协议名字及 Schema；分页参数由运行时补充，禁止配置抢占。
-     *
-     * @param value 经过领域校验的配置或 JSON 值。
-     * @param id 客户端持有的稳定身份。
-     * @param reservedNames 不允许自定义工具占用的函数名集合。
-     * @return 通过校验的工具定义。
-     */
-    fun readTool(
-        value: JsonObject,
-        id: String,
-        reservedNames: Set<String> = BuiltinToolRegistrations.catalog.reservedNames
-    ): ToolDefinition = checkedTool(toolDraft(value, id), reservedNames).row
 
     /** 从便携包提取工具字段，名称与契约按编辑器保存路径统一校验。 */
     internal fun toolDraft(value: JsonObject, id: String): ToolDefinition =
@@ -277,26 +252,6 @@ object ToolConfigCodec {
                 error.message ?: "Tool definition is too large"
             )
         }
-    }
-
-    /**
-     * 校验工具映射中的参数引用与绑定连接的 HTTP 方法是否兼容，供保存、导入与恢复共用。
-     *
-     * @param tool 已完成自身结构校验的工具定义。
-     * @param connectionMethod 绑定连接的 HTTP 方法，未绑定时为空。
-     */
-    fun validateBindings(tool: ToolDefinition, connectionMethod: String?) {
-        // 先校验映射与 Schema 本身结构合法。
-        val mapping = HttpToolConfigCodec.mapping(tool.mappingJson)
-        val schema = try {
-            ToolSchemaCodec.decode(tool.parametersJson)
-        } catch (error: Exception) {
-            throw ToolConfigValidationException(
-                ToolErrorCode.INVALID_SCHEMA,
-                error.message ?: "Invalid parameter schema"
-            )
-        }
-        validateBindings(schema, mapping, connectionMethod)
     }
 
     /** 模型映射不能与连接声明的凭据参数重名。 */

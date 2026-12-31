@@ -69,18 +69,6 @@ object MarkdownImageUri {
     }
 
     /**
-     * 将 64 位 SHA-256 哈希格式化为标准本地图片 URI。
-     *
-     * @param sha256 文件内容的 SHA-256 哈希。
-     * @return 规范化的 `rpclient://image/<sha256>` 地址；哈希无效时返回 null。
-     */
-    fun formatLocalHash(sha256: String): String? {
-        val normalized = sha256.trim().lowercase()
-        if (!mSha256Regex.matches(normalized)) return null
-        return "$LOCAL_SCHEME://$LOCAL_HOST/$normalized"
-    }
-
-    /**
      * 将已解析的图片目标格式化为可直接粘贴使用的 Markdown 图片语法。
      *
      * @param target 图片目标（本地哈希或在线 URL）。
@@ -172,14 +160,6 @@ object MarkdownImageUri {
                 collectReferencedLocalHashes(markdown = part.content, target = result)
             }
         }
-        return result
-    }
-
-    /** 解析单段 Markdown 文本并将块级与行内图片中的本地哈希收集到目标集合。 */
-    internal fun extractReferencedLocalHashes(markdown: String): Set<String> {
-        if (markdown.isBlank()) return emptySet()
-        val result = linkedSetOf<String>()
-        collectReferencedLocalHashes(markdown = markdown, target = result)
         return result
     }
 

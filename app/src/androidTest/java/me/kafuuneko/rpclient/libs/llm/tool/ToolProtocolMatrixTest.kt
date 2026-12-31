@@ -25,11 +25,13 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInvocationCheckpointCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.SceneUpdateProposal
 import me.kafuuneko.rpclient.libs.llm.LLMClientFactory
 import me.kafuuneko.rpclient.libs.llm.model.LLMGenerationRequest
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessage
@@ -101,6 +103,7 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
         mLogs = Room.inMemoryDatabaseBuilder(mContext, RequestLogDatabase::class.java).build()
         mRuns = AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
         mScenes = SceneStateRepository(mDatabase, mRuns)
+        // 每种协议使用独立的真实会话，以便核对检查点归属和调用顺序。
         val character = mDatabase.getCharacterDao().insertOrReplace(
             Character(
                 name = "Fixture",
@@ -132,25 +135,20 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
                 context: ToolExecutionContext,
                 arguments: JsonObject
             ): ToolAction {
-                val current = mScenes.get(mConversation)
+                val query = arguments["query"].asString
+                // 用请求内容标识剧情变更，回放后可核对参数是否与对应调用匹配。
+                val change = SceneStateChange(listOf("location"), JsonPrimitive(query))
                 return ToolAction.LocalWrite(
-                    ToolResult.Success(
-                        jsonObject("value" to arguments["query"].asString),
-                        ToolWriteDisposition.Committed
-                    )
-                ) {
-                    mScenes.applyAgentProposal(
-                        mConversation,
-                        current.revision,
-                        listOf(
-                            SceneStateChange(
-                                listOf("location"),
-                                JsonPrimitive(arguments["query"].asString)
-                            )
-                        ),
-                        0
-                    )
-                }
+                    result = ToolResult.Success(
+                        jsonObject("value" to query),
+                        ToolWriteDisposition.Proposed
+                    ),
+                    stagedProposal = SceneUpdateProposal(
+                        proposalId = context.invocationId,
+                        expectedRevision = mScenes.get(mConversation).revision,
+                        changes = listOf(change),
+                    ),
+                )
             }
         }
         mRegistry = ToolRegistry(listOf(tool))
@@ -200,7 +198,7 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
                 mDatabase.getChatSessionDao().getSessionById(mConversation.id)
             ).characterId
             val token = mRuns.start(mConversation, character, 1)
-            val step = mRuns.appendStep(token, "Tools")
+            val step = mRuns.beginTools(token)
             val registered = requireNotNull(mRegistry.find("lookup"))
             val calls = turn.calls.mapIndexed { index, call ->
                 ToolCallRequest(
@@ -216,7 +214,15 @@ class ToolProtocolMatrixTest(private val mProtocol: LLMProviderProtocol) {
             val results = calls.map { call -> mExecutor.execute(token, call) }
             assertTrue(results.all { it is ToolResult.Success })
             calls.forEach { assertTrue(mExecutor.execute(token, it) is ToolResult.Success) }
-            assertEquals(2L, mScenes.get(mConversation).revision)
+            // 重放不能多生成提案，也不能在模型最终答复前提前落库。
+            val staged = mRuns.invocations(token.runId).sortedBy { it.ordinal }.map { invocation ->
+                val payload = requireNotNull(mRuns.readCheckpoint(token.runId, invocation.id))
+                val proposal =
+                    ToolInvocationCheckpointCodec.decodeProposal(payload) as SceneUpdateProposal
+                proposal.changes.single().value?.asString
+            }
+            assertEquals(listOf("one", "two"), staged)
+            assertEquals(0L, mScenes.get(mConversation).revision)
             val final = client.generateToolTurn(
                 request.copy(
                     exchanges = listOf(

@@ -124,18 +124,6 @@ class MessageImageCoordinator(
     )
 
     /**
-     * 冻结附件并提交最终图片；失败保持当前编辑或新消息草稿供重试。
-     *
-     * @param editing 是否提交历史消息编辑。
-     * @param commit 将处理后的附件与正文一起提交的操作。
-     * @return 已提交消息的业务结果。
-     */
-    suspend fun <T> submit(
-        editing: Boolean = false,
-        commit: suspend (List<MessageImageInput>) -> T
-    ): T = submitWithRewrites(editing = editing) { finalInputs, _ -> commit(finalInputs) }
-
-    /**
      * 冻结附件并提交最终图片，同时将压缩引起的草稿哈希变更映射交给提交回调改写正文引用。
      *
      * @param editing 是否提交历史消息编辑。

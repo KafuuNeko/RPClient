@@ -27,11 +27,13 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolCallRequest
 import me.kafuuneko.rpclient.libs.agent.tool.ToolEffect
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
 import me.kafuuneko.rpclient.libs.agent.tool.ToolExecutor
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInvocationCheckpointCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolRegistry
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.model.ToolUserRequestKind
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.SceneUpdateProposal
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.Character
@@ -148,12 +150,15 @@ class AgentFoundationTest {
             ToolRegistry(listOf(tool(ToolEffect.ReadOnly) { ToolAction.Read { success() } }))
         val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
+        // 每轮经过模型预算预留和工具派发，保留实际的步骤排序。
         val ids = List(2) {
             val token = mRuns.start(mSingle, mCharacterId, 1)
-            mRuns.appendStep(token, "Model")
-            val step = mRuns.appendStep(token, "Tools")
+            mRuns.reserveRequest(token, requestId = token.runId, estimate = 1, compaction = false)
+            val step = mRuns.beginTools(token)
             for (ordinal in listOf(1, 0)) executor.execute(token, call(registry, step, ordinal))
-            mRuns.finish(token, AgentRunState.Completed)
+            mRuns.completeReply(token) {
+                mChats.createMessage(mSingle.id, ChatMessage.Source.Char, "Completed reply")
+            }
             token.runId
         }.sorted()
         // 让重复的真实运行分布在不同输入位置，并混入不存在的身份。
@@ -193,20 +198,16 @@ class AgentFoundationTest {
         )
         assertThrows(AgentAuthorizationException::class.java) {
             runBlocking {
-                mRuns.commitAuthorized(
-                    old
-                ) { error("Must not commit") }
+                mRuns.completeReply(old) { error("Must not commit") }
             }
         }
-        mRuns.commitAuthorized(group) { }
+        mRuns.completeReply(group) { groupReply() }
         mRuns.revoke(mSingle)
         val fresh = mRuns.start(mSingle, mCharacterId, 1)
         assertTrue(fresh.executionEpoch > old.executionEpoch)
         assertThrows(AgentAuthorizationException::class.java) {
             runBlocking {
-                mRuns.commitAuthorized(
-                    old
-                ) { }
+                mRuns.completeReply(old) { error("Must not commit") }
             }
         }
     }
@@ -241,29 +242,36 @@ class AgentFoundationTest {
         assertNull(mRuns.readCheckpoint(token.runId))
     }
 
-    /** 本地写入完成后回放原结果，不按远程 callId 去重，也不再次提交。 */
+    /** 工具重放复用原提案，独立调用即使复用远端标识也必须分别暂存。 */
     @Test
-    fun localWriteAndCompletionMarkerAreAtomicAndReplayable(): Unit = runBlocking {
+    fun localProposalsReplayByInvocationAndStayPendingUntilReply(): Unit = runBlocking {
         // 同一客户端调用重试必须回放，远程关联 ID 重复不能合并新调用。
-        var commits = 0
-        val tool = tool(ToolEffect.LocalWrite) {
-            ToolAction.LocalWrite(success(ToolWriteDisposition.Committed)) {
-                mDatabase.getChatSessionDao().updateSessionUserNote(mSingle.id, "committed")
-                commits++
-            }
+        var preparations = 0
+        val tool = tool(ToolEffect.LocalWrite) { context ->
+            preparations++
+            sceneAction(context)
         }
         val registry = ToolRegistry(listOf(tool))
         val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
-        val step = mRuns.appendStep(token, "Tools")
+        val step = mRuns.beginTools(token)
         val call = call(registry, step, 0)
         val first = executor.execute(token, call)
         assertEquals(first, executor.execute(token, call))
-        assertEquals(1, commits)
-        assertEquals("committed", requireNotNull(mChats.getSessionById(mSingle.id)).userNote)
+        assertEquals(1, preparations)
         assertTrue(executor.execute(token, call.copy(ordinal = 1)) is ToolResult.Success)
-        assertEquals(2, commits)
+        assertEquals(2, preparations)
+
+        // 两次调用的检查点各自绑定提案，正式提交前不能改变会话剧情。
+        val invocations = mRuns.invocations(token.runId)
+        assertEquals(2, invocations.size)
+        for (invocation in invocations) {
+            val payload = requireNotNull(mRuns.readCheckpoint(token.runId, invocation.id))
+            val proposal = ToolInvocationCheckpointCodec.decodeProposal(payload)
+            assertEquals(invocation.id, proposal.proposalId)
+        }
+        assertEquals(0L, mScenes.get(mSingle).revision)
     }
 
     /** prepare 不持有数据库锁，关闭设置可即时撤权并阻断迟到本地变更。 */
@@ -272,23 +280,21 @@ class AgentFoundationTest {
         // 准备阶段故意挂起，验证关闭设置无需等待工具完成。
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        val tool = tool(ToolEffect.LocalWrite) {
+        val tool = tool(ToolEffect.LocalWrite) { context ->
             entered.complete(Unit)
             release.await()
-            ToolAction.LocalWrite(success(ToolWriteDisposition.Committed)) {
-                mDatabase.getChatSessionDao().updateSessionUserNote(mSingle.id, "late")
-            }
+            sceneAction(context)
         }
         val registry = ToolRegistry(listOf(tool))
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
-        val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
+        val call = call(registry, mRuns.beginTools(token), 0)
         val job = async { ToolExecutor(registry, mRuns).execute(token, call) }
         entered.await()
         mRuns.setEnabled(conversation = mSingle, enabled = false)
         release.complete(Unit)
         assertEquals(ToolResult.FatalError("tool_authorization_revoked"), job.await())
-        assertEquals("", requireNotNull(mChats.getSessionById(mSingle.id)).userNote)
+        assertTrue(mRuns.invocations(token.runId).none { it.writeDisposition != null })
     }
 
     /** 随机读取被取消后只留下结果未知，重试不能再次产生随机结果。 */
@@ -310,7 +316,7 @@ class AgentFoundationTest {
         val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
-        val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
+        val call = call(registry, mRuns.beginTools(token), 0)
         val job = async { executor.execute(token, call) }
         entered.await()
         job.cancelAndJoin()
@@ -339,7 +345,7 @@ class AgentFoundationTest {
         enable(mSingle, "test")
         mRuns.updateTestPolicy { it.copy(skipExternalConfirmation = false) }
         val token = mRuns.start(mSingle, mCharacterId, 1)
-        val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
+        val call = call(registry, mRuns.beginTools(token), 0)
         val waiting = executor.execute(token, call) as ToolResult.AwaitingUser
         assertEquals(ToolUserRequestKind.ExternalWriteConfirmation, waiting.kind)
         assertEquals(0, sends)
@@ -370,7 +376,7 @@ class AgentFoundationTest {
         enable(mSingle, "test")
         mRuns.updateTestPolicy { it.copy(skipExternalConfirmation = false) }
         val token = mRuns.start(mSingle, mCharacterId, 1)
-        val step = mRuns.appendStep(token, "Tools")
+        val step = mRuns.beginTools(token)
         // 首次外发结果建立不可信输入边界，随后读取必须先持久化等待态。
         assertTrue(executor.execute(token, call(registry, step, 0)) is ToolResult.Success)
         val next = call(registry, step, 1)
@@ -396,7 +402,7 @@ class AgentFoundationTest {
                 arguments: JsonObject
             ): ToolAction {
                 preparations++
-                return ToolAction.LocalWrite(success(ToolWriteDisposition.Proposed)) { error("Must not commit") }
+                error("Unauthorized preparation")
             }
         }
         val registry = ToolRegistry(listOf(tool))
@@ -408,7 +414,7 @@ class AgentFoundationTest {
             )
         }
         val token = mRuns.start(mSingle, mCharacterId, 1)
-        val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
+        val call = call(registry, mRuns.beginTools(token), 0)
         val executor = ToolExecutor(registry, mRuns)
         assertEquals(
             ToolResult.FatalError("tool_authorization_revoked"),
@@ -427,13 +433,16 @@ class AgentFoundationTest {
         // 两版剧情分别绑定已提交消息，分支不能读到第二版。
         enable(mGroup, "test")
         val first = groupMessage(1)
-        val second = groupMessage(2)
-        mScenes.update(mGroup, 0, location("tower"), first)
-        mScenes.update(mGroup, 1, location("harbor"), second)
+        val second = groupReply()
+        mScenes.applyAgentProposal(mGroup, 0, location("tower"), first)
+        mScenes.applyAgentProposal(mGroup, 1, location("harbor"), second)
         val branch = ConversationRef.Group(mGroups.createBranchSession(mGroup.id, first, "Branch"))
         assertTrue(requireNotNull(mGroups.getSessionById(branch.id)).agentEnabled)
         assertEquals("tower", sceneLocation(branch))
-        mGroups.deleteMessagesFrom(second)
+        // 走正式重生成事务，只有被替换回复及之后的剧情需要回滚。
+        val reply = requireNotNull(mGroups.getMessageById(second))
+        val version = requireNotNull(mGroups.regenerationVersion(reply))
+        mGroups.commitRegeneration(reply, version) { truncate -> truncate() }
         assertEquals("tower", sceneLocation(mGroup))
         assertTrue(mScenes.revisions(mGroup).none { it.effectiveAfterMessageId == second })
     }
@@ -444,8 +453,8 @@ class AgentFoundationTest {
         enable(mGroup, "test")
         val first = groupMessage(1)
         val second = groupMessage(2)
-        mScenes.update(mGroup, 0, location("tower"), first)
-        mScenes.update(mGroup, 1, location("harbor"), second)
+        mScenes.applyAgentProposal(mGroup, 0, location("tower"), first)
+        mScenes.applyAgentProposal(mGroup, 1, location("harbor"), second)
         mScenes.undo(mGroup, 2)
         assertEquals("tower", sceneLocation(mGroup))
         mScenes.undo(mGroup, 3)
@@ -461,8 +470,8 @@ class AgentFoundationTest {
         enable(mGroup, "test")
         val first = groupMessage(1)
         val second = groupMessage(2)
-        mScenes.update(mGroup, 0, location("tower"), first)
-        mScenes.update(mGroup, 1, location("harbor"), second)
+        mScenes.applyAgentProposal(mGroup, 0, location("tower"), first)
+        mScenes.applyAgentProposal(mGroup, 1, location("harbor"), second)
         mGroups.updateMessageContent(second, "Return to the tower.")
         assertEquals("tower", sceneLocation(mGroup))
         assertTrue(mScenes.revisions(mGroup).none { it.effectiveAfterMessageId == second })
@@ -474,9 +483,10 @@ class AgentFoundationTest {
         enable(mGroup, "test")
         val first = groupMessage(1)
         val later = groupMessage(2)
-        mScenes.update(mGroup, 0, location("tower"), first)
-        mScenes.update(mGroup, 1, location("harbor"), later)
+        mScenes.applyAgentProposal(mGroup, 0, location("tower"), first)
+        mScenes.applyAgentProposal(mGroup, 1, location("harbor"), later)
         val revisions = mScenes.revisions(mGroup)
+        // 删除中间楼层只重定位该层剧情，后续快照仍受原消息边界约束。
         mGroups.updateMessageContent(first, "Edited beginning.")
         mGroups.deleteMessage(first)
         assertEquals(revisions.map {
@@ -493,7 +503,7 @@ class AgentFoundationTest {
     fun restoreRevokesRuntimeReferencesAndValidatesOwners(): Unit = runBlocking {
         // 恢复只保留权威配置和剧情，不保留旧执行资格。
         enable(mSingle, "test")
-        mScenes.update(mSingle, 0, location("tower"), 0)
+        mScenes.applyAgentProposal(mSingle, 0, location("tower"), 0)
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val db = mDatabase.openHelper.writableDatabase
         enable(mGroup, "test")
@@ -522,9 +532,11 @@ class AgentFoundationTest {
         enable(mSingle, "test")
         suspend fun completedRun(): String {
             val token = mRuns.start(mSingle, mCharacterId, 1)
-            val request = call(registry, mRuns.appendStep(token, "Tools"), 0)
+            val request = call(registry, mRuns.beginTools(token), 0)
             assertTrue(executor.execute(token, request) is ToolResult.Success)
-            mRuns.finish(token, AgentRunState.Completed)
+            mRuns.completeReply(token) {
+                mChats.createMessage(mSingle.id, ChatMessage.Source.Char, "Completed reply")
+            }
             return token.runId
         }
 
@@ -562,7 +574,7 @@ class AgentFoundationTest {
         val registry = ToolRegistry(listOf(tool))
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
-        val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
+        val call = call(registry, mRuns.beginTools(token), 0)
         val first = ToolExecutor(registry, mRuns).execute(token, call)
         // 重建仓库与文件存储后只回放等待问题，不重新执行处理器。
         val restarted = ToolExecutor(
@@ -581,25 +593,36 @@ class AgentFoundationTest {
         assertNull(mDatabase.getAgentRunDao().activeRun(mSingle.key))
     }
 
-    /** 写入中途异常必须同时回滚业务数据和完成标记，重试也不得二次执行。 */
+    /** 调用结算失败必须回滚提案检查点，未决调用不能重放为成功。 */
     @Test
-    fun failedLocalCommitRollsBackBusinessData(): Unit = runBlocking {
+    fun failedInvocationRollsBackProposalCheckpoint(): Unit = runBlocking {
+        // 先准备真实的待提交提案，保留派发次数用于核对重试语义。
         var attempts = 0
-        val tool = tool(ToolEffect.LocalWrite) {
-            ToolAction.LocalWrite(success(ToolWriteDisposition.Committed)) {
-                attempts++
-                mDatabase.getChatSessionDao().updateSessionUserNote(mSingle.id, "partial")
-                error("Simulated local commit failure")
-            }
+        val tool = tool(ToolEffect.LocalWrite) { context ->
+            attempts++
+            sceneAction(context)
         }
         val registry = ToolRegistry(listOf(tool))
         val executor = ToolExecutor(registry, mRuns)
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
-        val call = call(registry, mRuns.appendStep(token, "Tools"), 0)
-        // 结果文件已发布并不能替代事务内的完成标记。
-        assertEquals(ToolResult.FatalError("tool_execution_failed"), executor.execute(token, call))
-        assertEquals("", requireNotNull(mChats.getSessionById(mSingle.id)).userNote)
+        val call = call(registry, mRuns.beginTools(token), 0)
+        // 在检查点写入后拒绝完成标记，验证两个数据库写入原子回滚。
+        val db = mDatabase.openHelper.writableDatabase
+        db.execSQL(
+            "CREATE TRIGGER reject_completion BEFORE UPDATE ON tool_invocations " +
+                "WHEN NEW.state = 'Completed' BEGIN SELECT RAISE(ABORT, 'reject'); END"
+        )
+        try {
+            assertEquals(
+                ToolResult.FatalError("tool_execution_failed"),
+                executor.execute(token, call)
+            )
+        } finally {
+            db.execSQL("DROP TRIGGER reject_completion")
+        }
+        val invocation = mRuns.invocations(token.runId).single()
+        assertNull(mRuns.readCheckpoint(token.runId, invocation.id))
         assertEquals(ToolResult.FatalError("tool_outcome_unknown"), executor.execute(token, call))
         assertEquals(1, attempts)
     }
@@ -630,7 +653,7 @@ class AgentFoundationTest {
         val registry = ToolRegistry(listOf(tool))
         enable(mSingle, "test")
         val token = mRuns.start(mSingle, mCharacterId, 1)
-        val step = mRuns.appendStep(token, "Tools")
+        val step = mRuns.beginTools(token)
         // 两个读取之间的数据库准入不能跨读取过程持锁。
         val calls = (0..2).map { call(registry, step, it).copy(independent = true) }
         assertTrue(
@@ -677,13 +700,21 @@ class AgentFoundationTest {
     private fun definition(effect: ToolEffect) =
         AgentToolDefinition("test", "test", 1, "Test", ToolSchema(ToolSchema.Type.Object), effect)
 
-    private fun tool(effect: ToolEffect, prepare: suspend () -> ToolAction): AgentTool =
+    private fun sceneAction(context: ToolExecutionContext) = ToolAction.LocalWrite(
+        result = success(ToolWriteDisposition.Proposed),
+        stagedProposal = SceneUpdateProposal(context.invocationId, 0, location("tower")),
+    )
+
+    private fun tool(
+        effect: ToolEffect,
+        prepare: suspend (ToolExecutionContext) -> ToolAction
+    ): AgentTool =
         object : AgentTool {
             override val definition = definition(effect)
             override suspend fun prepare(
                 context: ToolExecutionContext,
                 arguments: JsonObject
-            ): ToolAction = prepare()
+            ): ToolAction = prepare(context)
         }
 
     private fun success(disposition: ToolWriteDisposition? = null) =
@@ -704,6 +735,14 @@ class AgentFoundationTest {
 
     private suspend fun sceneLocation(conversation: ConversationRef) =
         AgentJson.parse(mScenes.get(conversation).stateJson).asJsonObject["location"].asString
+
+    private suspend fun groupReply() = mGroups.createMessage(
+        sessionId = mGroup.id,
+        source = GroupChatMessage.Source.Character,
+        content = "Reply",
+        speakerCharacterId = mCharacterId,
+        speakerNameSnapshot = "Character",
+    )
 
     private suspend fun groupMessage(time: Long) = mDatabase.getGroupChatMessageDao()
         .insertOrReplace(
