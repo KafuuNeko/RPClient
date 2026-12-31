@@ -1736,6 +1736,8 @@ Falhas: %2$d</string>
     <string name="prompt_agent_instruction">Instruções do agente</string>
     <string name="prompt_agent_group_instruction">Instruções do agente em grupo</string>
     <string name="prompt_agent_tool_guidance">Orientações de ferramentas</string>
+    <string name="prompt_agent_proactive_scene_state">Instruções para atualizar o estado da cena</string>
+    <string name="prompt_agent_proactive_memory">Instruções para atualizar memórias</string>
     <string name="prompt_agent_finalize">Orientações da resposta final</string>
     <string name="prompt_agent_tool_error_guidance">Orientações para erros de ferramentas</string>
     <string name="prompt_agent_compaction_guidance">Orientações de compactação do contexto</string>
@@ -1744,6 +1746,8 @@ Falhas: %2$d</string>
     <string name="agent_model_capability_hint">O suporte a ferramentas segue o modelo. Modelos desconhecidos usam chamadas nativas sem teste pago.</string>
     <string name="agent_memory_read_only">Memória somente leitura</string>
     <string name="agent_auto_promote">Permitir promoção automática de memória</string>
+    <string name="agent_proactive_scene_state">Atualizar estado da cena proativamente</string>
+    <string name="agent_proactive_memory">Atualizar memórias proativamente</string>
     <string name="agent_select_tools">Escolher ferramentas</string>
     <string name="agent_limit_rounds">Rodadas de ferramentas</string>
     <string name="agent_limit_calls">Chamadas de ferramentas</string>

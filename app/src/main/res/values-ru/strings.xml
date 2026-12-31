@@ -1745,6 +1745,8 @@
     <string name="prompt_agent_instruction">Инструкции агента</string>
     <string name="prompt_agent_group_instruction">Инструкции агента в группе</string>
     <string name="prompt_agent_tool_guidance">Правила использования инструментов</string>
+    <string name="prompt_agent_proactive_scene_state">Инструкции по обновлению состояния сцены</string>
+    <string name="prompt_agent_proactive_memory">Инструкции по обновлению памяти</string>
     <string name="prompt_agent_finalize">Правила итогового ответа</string>
     <string name="prompt_agent_tool_error_guidance">Обработка ошибок инструментов</string>
     <string name="prompt_agent_compaction_guidance">Правила сжатия контекста</string>
@@ -1753,6 +1755,8 @@
     <string name="agent_model_capability_hint">Поддержка инструментов зависит от модели. Для неизвестной модели выполняется нативный вызов без платной проверки.</string>
     <string name="agent_memory_read_only">Память только для чтения</string>
     <string name="agent_auto_promote">Разрешить автоматическое повышение памяти</string>
+    <string name="agent_proactive_scene_state">Самостоятельно обновлять состояние сцены</string>
+    <string name="agent_proactive_memory">Самостоятельно обновлять память</string>
     <string name="agent_select_tools">Выбрать инструменты</string>
     <string name="agent_limit_rounds">Раунды инструментов</string>
     <string name="agent_limit_calls">Вызовы инструментов</string>

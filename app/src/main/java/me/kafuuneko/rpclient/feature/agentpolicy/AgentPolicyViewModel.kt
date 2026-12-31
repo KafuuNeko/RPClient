@@ -159,6 +159,16 @@ class AgentPolicyViewModel :
     private fun onToggleAutoPromote(intent: AgentPolicyUiIntent.ToggleAutoPromote) =
         updateForm { if (it.memoryReadOnly) it else it.copy(autoPromoteMemory = intent.enabled) }
 
+    /** 仅在允许更新剧情时修改主动维护偏好。 */
+    @UiIntentObserver(AgentPolicyUiIntent.ToggleProactiveSceneState::class)
+    private fun onToggleProactiveSceneState(intent: AgentPolicyUiIntent.ToggleProactiveSceneState) =
+        updateForm { if (it.maintenanceAccess.scene) it.copy(proactiveSceneState = intent.enabled) else it }
+
+    /** 记忆只读或保存工具停用时保留原偏好。 */
+    @UiIntentObserver(AgentPolicyUiIntent.ToggleProactiveMemory::class)
+    private fun onToggleProactiveMemory(intent: AgentPolicyUiIntent.ToggleProactiveMemory) =
+        updateForm { if (it.maintenanceAccess.memory) it.copy(proactiveMemory = intent.enabled) else it }
+
     /**
      * 修改联网工具免确认草稿，随整份策略保存。
      * @param intent 包含开关的新状态。
@@ -360,6 +370,8 @@ class AgentPolicyViewModel :
                 .mapTo(linkedSetOf()) { it.id },
             memoryReadOnly = source.memoryReadOnly,
             autoPromoteMemory = source.autoPromoteMemory,
+            proactiveSceneState = source.proactiveSceneState,
+            proactiveMemory = source.proactiveMemory,
             skipExternalConfirmation = source.skipExternalConfirmation,
             allowPrivateNetworkAccess = source.allowPrivateNetworkAccess,
             limits = source.toLimitDraft(),
@@ -398,6 +410,8 @@ class AgentPolicyViewModel :
             }.toString(),
             memoryReadOnly = form.memoryReadOnly,
             autoPromoteMemory = form.autoPromoteMemory,
+            proactiveSceneState = form.proactiveSceneState,
+            proactiveMemory = form.proactiveMemory,
             skipExternalConfirmation = form.skipExternalConfirmation,
             allowPrivateNetworkAccess = form.allowPrivateNetworkAccess,
         )

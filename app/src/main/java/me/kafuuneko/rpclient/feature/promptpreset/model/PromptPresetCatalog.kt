@@ -107,6 +107,18 @@ val promptPresetFields = listOf(
         chatScopes + PromptPresetScope.Agent
     ),
     PromptPresetField(
+        PromptType.AgentProactiveSceneState,
+        R.string.prompt_agent_proactive_scene_state,
+        PromptPresetSection.Agent,
+        chatScopes + PromptPresetScope.Agent
+    ),
+    PromptPresetField(
+        PromptType.AgentProactiveMemory,
+        R.string.prompt_agent_proactive_memory,
+        PromptPresetSection.Agent,
+        chatScopes + PromptPresetScope.Agent
+    ),
+    PromptPresetField(
         PromptType.AgentFinalize,
         R.string.prompt_agent_finalize,
         PromptPresetSection.Agent,
@@ -402,6 +414,8 @@ internal fun availableMacros(type: PromptType): List<String> {
         PromptType.AgentInstruction,
         PromptType.AgentGroupInstruction,
         PromptType.AgentToolGuidance,
+        PromptType.AgentProactiveSceneState,
+        PromptType.AgentProactiveMemory,
         PromptType.AgentFinalize,
         PromptType.AgentToolErrorGuidance,
         PromptType.AgentCompactionGuidance -> listOf("{{char}}", "{{user}}", "{{group}}")

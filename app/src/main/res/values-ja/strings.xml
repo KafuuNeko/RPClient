@@ -1713,6 +1713,8 @@
     <string name="prompt_agent_instruction">Agent の行動指示</string>
     <string name="prompt_agent_group_instruction">グループ Agent の指示</string>
     <string name="prompt_agent_tool_guidance">ツール利用の指針</string>
+    <string name="prompt_agent_proactive_scene_state">シーン状態の能動的な更新指示</string>
+    <string name="prompt_agent_proactive_memory">メモリの能動的な更新指示</string>
     <string name="prompt_agent_finalize">最終返信の指針</string>
     <string name="prompt_agent_tool_error_guidance">ツールエラー対応の指針</string>
     <string name="prompt_agent_compaction_guidance">コンテキスト圧縮の指針</string>
@@ -1721,6 +1723,8 @@
     <string name="agent_model_capability_hint">ツール対応はモデル設定に従います。不明なモデルは有料の事前確認なしでネイティブ呼び出しを試します。</string>
     <string name="agent_memory_read_only">メモリを読み取り専用にする</string>
     <string name="agent_auto_promote">メモリ範囲の自動昇格を許可</string>
+    <string name="agent_proactive_scene_state">シーン状態を能動的に更新</string>
+    <string name="agent_proactive_memory">メモリを能動的に更新</string>
     <string name="agent_select_tools">ツールを選択</string>
     <string name="agent_limit_rounds">ツールラウンド数</string>
     <string name="agent_limit_calls">ツール呼び出し数</string>

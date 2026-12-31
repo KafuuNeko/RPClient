@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.feature.agentpolicy.presentation
 
 import androidx.annotation.StringRes
+import me.kafuuneko.rpclient.libs.agent.model.AgentMaintenanceAccess
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyLimits
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 
@@ -32,10 +33,13 @@ data class AgentPolicyForm(
     val enabledToolIds: Set<String> = emptySet(),
     val memoryReadOnly: Boolean = false,
     val autoPromoteMemory: Boolean = false,
+    val proactiveSceneState: Boolean = false,
+    val proactiveMemory: Boolean = false,
     val skipExternalConfirmation: Boolean = true,
     val allowPrivateNetworkAccess: Boolean = false,
     val limits: AgentLimitDraft = AgentLimitDraft(),
 ) {
+    internal val maintenanceAccess = AgentMaintenanceAccess(enabledToolIds, memoryReadOnly)
     val enabledVisibleCount: Int = tools.count { it.id in enabledToolIds }
     val allToolsSelected: Boolean = tools.isNotEmpty() && enabledVisibleCount == tools.size
     val toolGroups: Map<ToolGroup, AgentPolicyToolGroup> =

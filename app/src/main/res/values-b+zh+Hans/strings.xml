@@ -1714,6 +1714,8 @@
     <string name="prompt_agent_instruction">Agent 行动指令</string>
     <string name="prompt_agent_group_instruction">群聊 Agent 指令</string>
     <string name="prompt_agent_tool_guidance">工具使用引导</string>
+    <string name="prompt_agent_proactive_scene_state">主动维护剧情状态指令</string>
+    <string name="prompt_agent_proactive_memory">主动维护记忆指令</string>
     <string name="prompt_agent_finalize">最终回复引导</string>
     <string name="prompt_agent_tool_error_guidance">工具错误处理引导</string>
     <string name="prompt_agent_compaction_guidance">上下文压缩引导</string>
@@ -1722,6 +1724,8 @@
     <string name="agent_model_capability_hint">工具能力遵循模型设置。能力未知时直接尝试原生调用，不额外付费探测。</string>
     <string name="agent_memory_read_only">只读记忆</string>
     <string name="agent_auto_promote">允许自动提升记忆范围</string>
+    <string name="agent_proactive_scene_state">主动维护剧情状态</string>
+    <string name="agent_proactive_memory">主动维护记忆</string>
     <string name="agent_select_tools">选择工具</string>
     <string name="agent_limit_rounds">工具轮次</string>
     <string name="agent_limit_calls">工具调用次数</string>

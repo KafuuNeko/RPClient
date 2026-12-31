@@ -1733,6 +1733,8 @@
     <string name="prompt_agent_instruction">Instrucciones del agente</string>
     <string name="prompt_agent_group_instruction">Instrucciones del agente en grupo</string>
     <string name="prompt_agent_tool_guidance">Guía de herramientas</string>
+    <string name="prompt_agent_proactive_scene_state">Instrucciones para actualizar el estado de la escena</string>
+    <string name="prompt_agent_proactive_memory">Instrucciones para actualizar recuerdos</string>
     <string name="prompt_agent_finalize">Guía de respuesta final</string>
     <string name="prompt_agent_tool_error_guidance">Guía de errores de herramientas</string>
     <string name="prompt_agent_compaction_guidance">Guía de compresión del contexto</string>
@@ -1741,6 +1743,8 @@
     <string name="agent_model_capability_hint">Las herramientas dependen del modelo. Los modelos desconocidos se prueban con llamadas nativas, sin sondeos de pago.</string>
     <string name="agent_memory_read_only">Memoria de solo lectura</string>
     <string name="agent_auto_promote">Permitir ampliar la memoria automáticamente</string>
+    <string name="agent_proactive_scene_state">Actualizar el estado de la escena de forma proactiva</string>
+    <string name="agent_proactive_memory">Actualizar recuerdos de forma proactiva</string>
     <string name="agent_select_tools">Elegir herramientas</string>
     <string name="agent_limit_rounds">Rondas de herramientas</string>
     <string name="agent_limit_calls">Llamadas a herramientas</string>

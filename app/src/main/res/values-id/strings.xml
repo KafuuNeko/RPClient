@@ -1719,6 +1719,8 @@ Gagal: %2$d</string>
     <string name="prompt_agent_instruction">Instruksi agen</string>
     <string name="prompt_agent_group_instruction">Instruksi agen grup</string>
     <string name="prompt_agent_tool_guidance">Panduan penggunaan alat</string>
+    <string name="prompt_agent_proactive_scene_state">Petunjuk pembaruan status adegan</string>
+    <string name="prompt_agent_proactive_memory">Petunjuk pembaruan memori</string>
     <string name="prompt_agent_finalize">Panduan balasan akhir</string>
     <string name="prompt_agent_tool_error_guidance">Panduan kesalahan alat</string>
     <string name="prompt_agent_compaction_guidance">Panduan pemadatan konteks</string>
@@ -1727,6 +1729,8 @@ Gagal: %2$d</string>
     <string name="agent_model_capability_hint">Dukungan alat mengikuti pengaturan model. Model yang belum diketahui memakai panggilan asli tanpa uji berbayar.</string>
     <string name="agent_memory_read_only">Memori hanya baca</string>
     <string name="agent_auto_promote">Izinkan promosi memori otomatis</string>
+    <string name="agent_proactive_scene_state">Perbarui status adegan secara proaktif</string>
+    <string name="agent_proactive_memory">Perbarui memori secara proaktif</string>
     <string name="agent_select_tools">Pilih alat</string>
     <string name="agent_limit_rounds">Putaran alat</string>
     <string name="agent_limit_calls">Panggilan alat</string>

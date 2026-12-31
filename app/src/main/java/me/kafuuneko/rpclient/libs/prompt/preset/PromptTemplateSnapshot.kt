@@ -46,6 +46,10 @@ data class PromptTemplateSnapshot(
         get() = values.getValue(PromptType.AgentGroupInstruction)
     val agentToolGuidance: String
         get() = values.getValue(PromptType.AgentToolGuidance)
+    val agentProactiveSceneState: String
+        get() = values.getValue(PromptType.AgentProactiveSceneState)
+    val agentProactiveMemory: String
+        get() = values.getValue(PromptType.AgentProactiveMemory)
     val agentFinalize: String
         get() = values.getValue(PromptType.AgentFinalize)
     val agentToolErrorGuidance: String

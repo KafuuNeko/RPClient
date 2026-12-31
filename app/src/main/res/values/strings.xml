@@ -1731,6 +1731,8 @@
     <string name="prompt_agent_instruction">Agent instructions</string>
     <string name="prompt_agent_group_instruction">Group Agent instructions</string>
     <string name="prompt_agent_tool_guidance">Tool guidance</string>
+    <string name="prompt_agent_proactive_scene_state">Scene state update instructions</string>
+    <string name="prompt_agent_proactive_memory">Memory update instructions</string>
     <string name="prompt_agent_finalize">Final reply guidance</string>
     <string name="prompt_agent_tool_error_guidance">Tool error guidance</string>
     <string name="prompt_agent_compaction_guidance">Context compaction guidance</string>
@@ -1739,6 +1741,8 @@
     <string name="agent_model_capability_hint">Tool support follows model settings. Unknown models use native calls without a paid probe.</string>
     <string name="agent_memory_read_only">Read-only memory</string>
     <string name="agent_auto_promote">Allow automatic memory promotion</string>
+    <string name="agent_proactive_scene_state">Proactively update scene state</string>
+    <string name="agent_proactive_memory">Proactively update memories</string>
     <string name="agent_select_tools">Choose tools</string>
     <string name="agent_limit_rounds">Tool rounds</string>
     <string name="agent_limit_calls">Tool calls</string>

@@ -13,6 +13,8 @@ data class AgentPolicy(
     val toolOverridesJson: String = "{}",
     val memoryReadOnly: Boolean = false,
     val autoPromoteMemory: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val proactiveSceneState: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val proactiveMemory: Boolean = false,
     val maxToolRounds: Int = AgentPolicyLimits.Rounds.default,
     val maxToolCalls: Int = AgentPolicyLimits.Calls.default,
     val maxModelRequests: Int = AgentPolicyLimits.Requests.default,

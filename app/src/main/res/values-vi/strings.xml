@@ -1719,6 +1719,8 @@ Thất bại: %2$d</string>
     <string name="prompt_agent_instruction">Chỉ dẫn cho tác nhân</string>
     <string name="prompt_agent_group_instruction">Chỉ dẫn cho tác nhân trong nhóm</string>
     <string name="prompt_agent_tool_guidance">Hướng dẫn dùng công cụ</string>
+    <string name="prompt_agent_proactive_scene_state">Hướng dẫn cập nhật trạng thái cảnh</string>
+    <string name="prompt_agent_proactive_memory">Hướng dẫn cập nhật bộ nhớ</string>
     <string name="prompt_agent_finalize">Hướng dẫn trả lời cuối cùng</string>
     <string name="prompt_agent_tool_error_guidance">Hướng dẫn xử lý lỗi công cụ</string>
     <string name="prompt_agent_compaction_guidance">Hướng dẫn nén ngữ cảnh</string>
@@ -1727,6 +1729,8 @@ Thất bại: %2$d</string>
     <string name="agent_model_capability_hint">Công cụ tuân theo cài đặt mô hình. Mô hình chưa rõ khả năng sẽ gọi trực tiếp mà không kiểm tra trả phí.</string>
     <string name="agent_memory_read_only">Bộ nhớ chỉ đọc</string>
     <string name="agent_auto_promote">Cho phép tự động nâng phạm vi bộ nhớ</string>
+    <string name="agent_proactive_scene_state">Chủ động cập nhật trạng thái cảnh</string>
+    <string name="agent_proactive_memory">Chủ động cập nhật bộ nhớ</string>
     <string name="agent_select_tools">Chọn công cụ</string>
     <string name="agent_limit_rounds">Vòng công cụ</string>
     <string name="agent_limit_calls">Lần gọi công cụ</string>

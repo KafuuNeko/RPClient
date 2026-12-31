@@ -1724,6 +1724,8 @@
     <string name="prompt_agent_instruction">Agentenanweisungen</string>
     <string name="prompt_agent_group_instruction">Agentenanweisungen im Gruppenchat</string>
     <string name="prompt_agent_tool_guidance">Hinweise zur Werkzeugnutzung</string>
+    <string name="prompt_agent_proactive_scene_state">Anweisungen zur Pflege des Szenenstatus</string>
+    <string name="prompt_agent_proactive_memory">Anweisungen zur Pflege von Erinnerungen</string>
     <string name="prompt_agent_finalize">Hinweise zur endgültigen Antwort</string>
     <string name="prompt_agent_tool_error_guidance">Hinweise zu Werkzeugfehlern</string>
     <string name="prompt_agent_compaction_guidance">Hinweise zur Kontextverdichtung</string>
@@ -1732,6 +1734,8 @@
     <string name="agent_model_capability_hint">Die Modellkonfiguration bestimmt die Werkzeugunterstützung. Unbekannte Modelle werden direkt ohne kostenpflichtigen Test aufgerufen.</string>
     <string name="agent_memory_read_only">Erinnerungen nur lesen</string>
     <string name="agent_auto_promote">Erinnerungen automatisch hochstufen</string>
+    <string name="agent_proactive_scene_state">Szenenstatus aktiv pflegen</string>
+    <string name="agent_proactive_memory">Erinnerungen aktiv pflegen</string>
     <string name="agent_select_tools">Werkzeuge auswählen</string>
     <string name="agent_limit_rounds">Werkzeugrunden</string>
     <string name="agent_limit_calls">Werkzeugaufrufe</string>

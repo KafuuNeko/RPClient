@@ -1,7 +1,15 @@
 package me.kafuuneko.rpclient.libs.agent.model
 
 import com.google.gson.JsonObject
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.MemoryOperation
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.SCENE_UPDATE_OPERATION
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
+
+/** 编辑草稿和请求构建共用写入条件，临时禁用工具时保留用户的维护偏好。 */
+internal class AgentMaintenanceAccess(enabledToolIds: Set<String>, memoryReadOnly: Boolean) {
+    val scene = SCENE_UPDATE_OPERATION in enabledToolIds
+    val memory = !memoryReadOnly && MemoryOperation.Upsert.id in enabledToolIds
+}
 
 /** 运行配置与备份恢复共用的策略格式约束。 */
 object AgentPolicyValidator {

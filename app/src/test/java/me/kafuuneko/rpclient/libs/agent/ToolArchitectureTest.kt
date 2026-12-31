@@ -17,6 +17,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.SanitizingHtmlTextExtractor
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpPayload
 import me.kafuuneko.rpclient.libs.agent.connection.WebToolSession
+import me.kafuuneko.rpclient.libs.agent.model.AgentMaintenanceAccess
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyLimits
 import me.kafuuneko.rpclient.libs.agent.model.AgentToolPermissions
 import me.kafuuneko.rpclient.libs.agent.model.ToolConfigValidationException
@@ -25,6 +26,7 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentPolicyValidator
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
+import me.kafuuneko.rpclient.libs.agent.runtime.renderAgentInstructions
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
 import me.kafuuneko.rpclient.libs.agent.tool.AgentToolDefinition
 import me.kafuuneko.rpclient.libs.agent.tool.MemoryPromotionDetails
@@ -69,6 +71,9 @@ import me.kafuuneko.rpclient.libs.memory.MemoryKind
 import me.kafuuneko.rpclient.libs.memory.MemoryRef
 import me.kafuuneko.rpclient.libs.memory.MemoryRollbackSource
 import me.kafuuneko.rpclient.libs.memory.MemoryTable
+import me.kafuuneko.rpclient.libs.macro.MacroScope
+import me.kafuuneko.rpclient.libs.macro.MacroValue
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.tool.ToolPromptSpec
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.utils.jsonArray
@@ -130,6 +135,56 @@ class ToolArchitectureTest {
             write.properties.getValue("visibility").enumValues?.map { it.asString })
         val scene = definitions.single { it.name == "update_scene_state" }.parameters
         assertEquals(setOf("changes"), scene.required)
+    }
+
+    /** 独立开关不能绕过工具授权和只读约束，也不能改变原有指令顺序。 */
+    @Test
+    fun proactiveInstructionsRespectPermissionsAndPresetOverrides() {
+        val overrides = mapOf(
+            "agent_instruction" to "base",
+            "agent_tool_guidance" to "tools",
+            "agent_proactive_scene_state" to "scene {{char}}",
+            "agent_proactive_memory" to "memory",
+            "agent_group_instruction" to "group",
+        )
+        val scope = MacroScope(mapOf("char" to MacroValue.Literal("Alex")))
+
+        // 从实际内置目录解析权限，覆盖显式关闭单个写入工具的场景。
+        fun render(
+            policy: AgentPolicy,
+            conversation: ConversationRef = ConversationRef.Single(1),
+            preset: Map<String, String> = overrides,
+        ): String {
+            val ids = AgentPolicyValidator.enabledTools(
+                policy.toolOverridesJson, BuiltinToolRegistrations.catalog.defaultToolIds
+            )
+            val access = AgentMaintenanceAccess(ids, policy.memoryReadOnly)
+            return PromptTemplateSnapshot.resolve(1, 1, preset)
+                .renderAgentInstructions(policy, access, conversation, scope)
+        }
+
+        // 不注入时保留旧前缀，群聊约束始终位于维护指令之后。
+        val both = AgentPolicy(proactiveSceneState = true, proactiveMemory = true)
+        val base = "base\n\ntools"
+        val scene = "$base\n\nscene Alex"
+        val memory = "$base\n\nmemory"
+        assertEquals(base, render(AgentPolicy()))
+        assertEquals(scene, render(both.copy(proactiveMemory = false)))
+        assertEquals(memory, render(both.copy(proactiveSceneState = false)))
+        assertEquals("$scene\n\nmemory\n\ngroup", render(both, ConversationRef.Group(1)))
+        assertEquals(scene, render(both.copy(memoryReadOnly = true)))
+        assertEquals(scene, render(both.copy(toolOverridesJson = """{"upsert_memory":false}""")))
+        assertEquals(
+            memory,
+            render(both.copy(toolOverridesJson = """{"update_scene_state":false}"""))
+        )
+        assertEquals(
+            base, render(
+                both, preset = overrides + mapOf(
+                    "agent_proactive_scene_state" to "", "agent_proactive_memory" to "  "
+                )
+            )
+        )
     }
 
     /** 常驻覆写仅改变首轮声明，不影响已开始的调用或发现器本身。 */

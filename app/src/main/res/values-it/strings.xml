@@ -1711,6 +1711,8 @@ Non riusciti: %2$d</string>
     <string name="prompt_agent_instruction">Istruzioni agente</string>
     <string name="prompt_agent_group_instruction">Istruzioni agente di gruppo</string>
     <string name="prompt_agent_tool_guidance">Guida agli strumenti</string>
+    <string name="prompt_agent_proactive_scene_state">Istruzioni per aggiornare lo stato della scena</string>
+    <string name="prompt_agent_proactive_memory">Istruzioni per aggiornare i ricordi</string>
     <string name="prompt_agent_finalize">Guida alla risposta finale</string>
     <string name="prompt_agent_tool_error_guidance">Guida agli errori degli strumenti</string>
     <string name="prompt_agent_compaction_guidance">Guida alla compressione del contesto</string>
@@ -1719,6 +1721,8 @@ Non riusciti: %2$d</string>
     <string name="agent_model_capability_hint">Gli strumenti seguono le impostazioni del modello. I modelli sconosciuti usano chiamate native senza test a pagamento.</string>
     <string name="agent_memory_read_only">Memoria in sola lettura</string>
     <string name="agent_auto_promote">Consenti promozione automatica della memoria</string>
+    <string name="agent_proactive_scene_state">Aggiorna proattivamente lo stato della scena</string>
+    <string name="agent_proactive_memory">Aggiorna proattivamente i ricordi</string>
     <string name="agent_select_tools">Scegli strumenti</string>
     <string name="agent_limit_rounds">Turni con strumenti</string>
     <string name="agent_limit_calls">Chiamate agli strumenti</string>

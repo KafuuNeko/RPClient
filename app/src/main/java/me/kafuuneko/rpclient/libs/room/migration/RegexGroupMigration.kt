@@ -321,6 +321,8 @@ object RegexGroupMigration : Migration(6, 7) {
                 `toolOverridesJson` TEXT NOT NULL,
                 `memoryReadOnly` INTEGER NOT NULL,
                 `autoPromoteMemory` INTEGER NOT NULL,
+                `proactiveSceneState` INTEGER NOT NULL DEFAULT 0,
+                `proactiveMemory` INTEGER NOT NULL DEFAULT 0,
                 `maxToolRounds` INTEGER NOT NULL,
                 `maxToolCalls` INTEGER NOT NULL,
                 `maxModelRequests` INTEGER NOT NULL,

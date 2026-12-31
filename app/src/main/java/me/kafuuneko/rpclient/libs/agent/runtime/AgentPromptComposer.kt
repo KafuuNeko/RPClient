@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
+import me.kafuuneko.rpclient.libs.agent.model.AgentMaintenanceAccess
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
@@ -40,6 +41,7 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptRetentionPolicy
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.markRegexOmissions
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.request.DEFAULT_STRICT_PROMPT_PLACEHOLDER
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptFinalizationResult
@@ -270,12 +272,10 @@ class AgentPromptComposer(
         // 复用基础请求的快照，避免预设切换导致同一轮使用不同来源的模板。
         val templates = input.templates
         val scope = MacroScope(input.macros.mapValues { MacroValue.Literal(it.value) })
-        val render: (String) -> String = { text -> promptMacroExpander.expand(text, scope).text }
-        val instruction = listOf(
-            templates.agentInstruction, templates.agentToolGuidance,
-            templates.agentGroupInstruction.takeIf { input.conversation is ConversationRef.Group }
-                .orEmpty()
-        ).map(render).filter(String::isNotBlank).joinToString("\n\n")
+        val policy = mRuns.policy()
+        val access = AgentMaintenanceAccess(mRuns.enabledTools(policy), policy.memoryReadOnly)
+        val instruction =
+            templates.renderAgentInstructions(policy, access, input.conversation, scope)
         // 组装固定系统前缀、当前剧情状态与去重后的可见记忆上下文。
         val scene = mScenes.forGeneration(input.conversation, input.replacingMessageId)
         val skippedMemories = mutableListOf<PromptOmittedItem>()
@@ -291,7 +291,7 @@ class AgentPromptComposer(
             }
             appendSystem(input.provider.systemPrompt, PromptSourceKind.ModelSystemPrompt)
             appendSystem(instruction, PromptSourceKind.AuxiliaryPrompt)
-            if (scene.stateJson != "{}" || "update_scene_state" in mRuns.enabledTools(mRuns.policy())) {
+            if (scene.stateJson != "{}" || access.scene) {
                 val state =
                     if (scene.stateJson == "{}") "[Scene state (revision=${scene.revision}, empty)]"
                     else "[Scene state (revision=${scene.revision})]\n${scene.stateJson}"
@@ -808,6 +808,30 @@ internal fun applyPrefixPostProcessing(
     )
     return listOf(combined) + rest.drop(1)
 }
+
+/**
+ * 在本轮固定前缀中按权限加入维护指令，不改变已有剧情快照和记忆召回的可见性。
+ *
+ * @param policy 本轮开始时选中的策略。
+ * @param access 当前策略允许的写入操作。
+ * @param conversation 用于判断是否追加群聊约束的会话。
+ * @param scope 本轮角色和人设宏。
+ * @return 已展开宏并跳过空模板的 Agent 指令。
+ */
+internal fun PromptTemplateSnapshot.renderAgentInstructions(
+    policy: AgentPolicy,
+    access: AgentMaintenanceAccess,
+    conversation: ConversationRef,
+    scope: MacroScope,
+): String = listOfNotNull(
+    agentInstruction,
+    agentToolGuidance,
+    agentProactiveSceneState.takeIf { policy.proactiveSceneState && access.scene },
+    agentProactiveMemory.takeIf { policy.proactiveMemory && access.memory },
+    agentGroupInstruction.takeIf { conversation is ConversationRef.Group },
+).map { promptMacroExpander.expand(it, scope).text }
+    .filter(String::isNotBlank)
+    .joinToString("\n\n")
 
 /** 保留最近几个候选即可复用目录试算、草稿裁剪和最终复核的结果。 */
 private const val PROJECTION_CACHE_SIZE = 4

@@ -14,6 +14,8 @@ sealed interface AgentPolicyUiIntent {
     data class ChangeName(val name: String) : AgentPolicyUiIntent
     data class ToggleMemoryReadOnly(val enabled: Boolean) : AgentPolicyUiIntent
     data class ToggleAutoPromote(val enabled: Boolean) : AgentPolicyUiIntent
+    data class ToggleProactiveSceneState(val enabled: Boolean) : AgentPolicyUiIntent
+    data class ToggleProactiveMemory(val enabled: Boolean) : AgentPolicyUiIntent
     data class ToggleSkipExternalConfirmation(val enabled: Boolean) : AgentPolicyUiIntent
     data class TogglePrivateNetworkAccess(val enabled: Boolean) : AgentPolicyUiIntent
     data class ToggleTool(val id: String) : AgentPolicyUiIntent

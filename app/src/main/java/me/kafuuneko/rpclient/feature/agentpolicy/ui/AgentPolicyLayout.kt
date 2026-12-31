@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +52,8 @@ import me.kafuuneko.rpclient.feature.agentpolicy.presentation.AgentToolItem
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.ToolGroup
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.theme.AccentAmberColor
+import me.kafuuneko.rpclient.ui.theme.AccentBlueColor
+import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AccentIndigoColor
 import me.kafuuneko.rpclient.ui.theme.AccentVioletColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
@@ -228,10 +232,7 @@ private fun AgentPolicyContent(
             AgentPolicyTab.Permissions -> {
                 item(key = "policy-permissions") {
                     PolicyPermissionsCard(
-                        memoryReadOnly = state.form.memoryReadOnly,
-                        autoPromoteMemory = state.form.autoPromoteMemory,
-                        skipExternalConfirmation = state.form.skipExternalConfirmation,
-                        allowPrivateNetworkAccess = state.form.allowPrivateNetworkAccess,
+                        form = state.form,
                         enabled = enabled && editable,
                         emit = emit,
                     )
@@ -286,24 +287,21 @@ private fun PolicyNameCard(
     }
 }
 
-/** 渲染记忆读写和联网工具确认的策略开关。 */
+/** 渲染记忆、剧情和联网工具的策略开关。 */
 @Composable
 private fun PolicyPermissionsCard(
-    memoryReadOnly: Boolean,
-    autoPromoteMemory: Boolean,
-    skipExternalConfirmation: Boolean,
-    allowPrivateNetworkAccess: Boolean,
+    form: AgentPolicyForm,
     enabled: Boolean,
     emit: AgentPolicyUiIntent.() -> Unit,
 ) {
-    // 只读时保留已选的提升偏好，解除只读后继续沿用。
+    // 权限受限时只禁用交互，保留已选偏好。
     RpSettingsGroup {
         RpSettingsSwitchTile(
             icon = Icons.Rounded.Lock,
             iconColor = AccentAmberColor,
             iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
             title = stringResource(R.string.agent_memory_read_only),
-            checked = memoryReadOnly,
+            checked = form.memoryReadOnly,
             enabled = enabled,
             onCheckedChange = { checked ->
                 AgentPolicyUiIntent.ToggleMemoryReadOnly(checked).emit()
@@ -315,10 +313,34 @@ private fun PolicyPermissionsCard(
             iconColor = AccentVioletColor,
             iconContainerColor = AccentVioletColor.copy(alpha = 0.14f),
             title = stringResource(R.string.agent_auto_promote),
-            checked = autoPromoteMemory,
-            enabled = enabled && !memoryReadOnly,
+            checked = form.autoPromoteMemory,
+            enabled = enabled && !form.memoryReadOnly,
             onCheckedChange = { checked ->
                 AgentPolicyUiIntent.ToggleAutoPromote(checked).emit()
+            },
+        )
+        RpSettingsDivider()
+        RpSettingsSwitchTile(
+            icon = Icons.Rounded.AutoStories,
+            iconColor = AccentEmeraldColor,
+            iconContainerColor = AccentEmeraldColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.agent_proactive_scene_state),
+            checked = form.proactiveSceneState,
+            enabled = enabled && form.maintenanceAccess.scene,
+            onCheckedChange = { checked ->
+                AgentPolicyUiIntent.ToggleProactiveSceneState(checked).emit()
+            },
+        )
+        RpSettingsDivider()
+        RpSettingsSwitchTile(
+            icon = Icons.Rounded.Psychology,
+            iconColor = AccentBlueColor,
+            iconContainerColor = AccentBlueColor.copy(alpha = 0.14f),
+            title = stringResource(R.string.agent_proactive_memory),
+            checked = form.proactiveMemory,
+            enabled = enabled && form.maintenanceAccess.memory,
+            onCheckedChange = { checked ->
+                AgentPolicyUiIntent.ToggleProactiveMemory(checked).emit()
             },
         )
         RpSettingsDivider()
@@ -327,7 +349,7 @@ private fun PolicyPermissionsCard(
             iconColor = AccentIndigoColor,
             iconContainerColor = AccentIndigoColor.copy(alpha = 0.14f),
             title = stringResource(R.string.agent_policy_skip_external_confirmation),
-            checked = skipExternalConfirmation,
+            checked = form.skipExternalConfirmation,
             enabled = enabled,
             onCheckedChange = { checked ->
                 AgentPolicyUiIntent.ToggleSkipExternalConfirmation(checked).emit()
@@ -339,7 +361,7 @@ private fun PolicyPermissionsCard(
             iconColor = AccentAmberColor,
             iconContainerColor = AccentAmberColor.copy(alpha = 0.14f),
             title = stringResource(R.string.agent_policy_private_network),
-            checked = allowPrivateNetworkAccess,
+            checked = form.allowPrivateNetworkAccess,
             enabled = enabled,
             onCheckedChange = { checked ->
                 AgentPolicyUiIntent.TogglePrivateNetworkAccess(checked).emit()

@@ -1732,6 +1732,8 @@
     <string name="prompt_agent_instruction">Instructions de l’agent</string>
     <string name="prompt_agent_group_instruction">Instructions de l’agent en groupe</string>
     <string name="prompt_agent_tool_guidance">Consignes des outils</string>
+    <string name="prompt_agent_proactive_scene_state">Consignes de mise à jour de l’état de la scène</string>
+    <string name="prompt_agent_proactive_memory">Consignes de mise à jour des souvenirs</string>
     <string name="prompt_agent_finalize">Consignes de réponse finale</string>
     <string name="prompt_agent_tool_error_guidance">Consignes en cas d’erreur d’outil</string>
     <string name="prompt_agent_compaction_guidance">Consignes de compression du contexte</string>
@@ -1740,6 +1742,8 @@
     <string name="agent_model_capability_hint">Les outils dépendent du modèle. Les modèles inconnus utilisent directement les appels natifs sans test payant.</string>
     <string name="agent_memory_read_only">Mémoire en lecture seule</string>
     <string name="agent_auto_promote">Autoriser la promotion automatique de mémoire</string>
+    <string name="agent_proactive_scene_state">Tenir à jour l’état de la scène</string>
+    <string name="agent_proactive_memory">Tenir à jour les souvenirs</string>
     <string name="agent_select_tools">Choisir les outils</string>
     <string name="agent_limit_rounds">Tours avec outils</string>
     <string name="agent_limit_calls">Appels aux outils</string>
